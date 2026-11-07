@@ -390,3 +390,30 @@ so all 28) into one below 44.1 kHz; the merge is now the contiguous run from the
 40–50 Hz at 48 kHz and expressive-lead failed +1e-4 cent (1.38 dB); under three it is 40–100 Hz and all four pass
 (0.30–0.62 dB), with every must-fail case still failing. The limit is three. `demo/scene-4` is empty (no clip on any
 track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
+* Step 4: the allocation probe. `tests/harness/alloc.ts` (with `alloc.test.ts`), `tests/measure/engine-alloc.measure.test.ts`,
+  `ALLOC_SITES=1` (sites by stack and by function) and `ALLOC_SITES=noinline` (the whole run without inlining).
+  **Method, as built:** new-space, new-large-object and large-object growth plus `process.memoryUsage().arrayBuffers`
+  per window, `gc` entries from a `PerformanceObserver` (two event-loop turns, then `takeRecords()`), the reading's own
+  cost subtracted; a window that collects is rendered again on a fork of the engine advanced to the same block, in
+  chunks, dropping the chunks that collect (forks are asserted exact over every trial window). Nodes: 50 000 blocks of
+  warm-up, then windows until two agree (up to 100 000), windows of 3 750 blocks, a floor of 256 bytes per window, the
+  order fixed (`caseOrder`). Scenes: settled the same way, trials of whole loops (Drop 2 880 blocks). Rows carry an
+  absolute tolerance of 1 byte per block; `compare-runs.ts` refuses runs with different inlining and warns on different
+  Node or V8 versions, which every harness JSON now records. The file is `cpu-alloc.json`, not the design's
+  `alloc-*.json` (the report helper's naming). **The check:** two runs at da02c12 (run-1 and run-2 in the campaign
+  folder, with sites), 81 rows, 0 flagged; scenes within 0.02%. **Today's garbage, I1's worklist:** 13 of 78 node cases
+  are clean (midiCC, oscillator, envelope, output, trackIn and its stereo row, trackOut, returnIn, masterIn, groupIn,
+  flipFlop, counter, divider) under the harness's inputs; 65 allocate, from 16 bytes per block (one number per block)
+  to 12 288 (sampler, stereoReverb), most in multiples of 2 048 (one boxed number per sample). *Drop* allocates
+  774 700 bytes per block (about 290 MB/s), the voice-steal scene 317 000, the automation scene 429 900. **Causes,
+  measured by the performance review:** the optional chain `input?.[i]` in a sample loop boxes one number per sample
+  (`gain`: 2 048 bytes per block with it, 0 with the null check hoisted; `?? 0` is innocent); the math nodes box through
+  their per-sample `fn(a, b, c)` call (`add` 6 144 against 0 with a typed loop). **EG18's sites:** `processStage` is
+  the largest (234 000 bytes per block, 29% of *Drop*, closures inlined into it); `TrackRuntime.schedule`'s
+  `clearAutomation`, `clipEvents` and the note-effects graph, and `mixSegment`'s `MixContext` appear; `VoicePool.allocate`'s
+  sorted copy is real but negligible (about 2.6 KB per steal); the automation scene's top site is `tick`
+  (`automation.ts`, 106 000) and `processAutomatedRun` (29 000). **Kept findings, left for later:** the clean list is
+  conditional on the harness's inputs (`oscillator` is clean alone and allocates about 25 000 bytes per block in
+  *Drop*); rows depend on the run order and the JIT's inlining (without inlining *Drop* reads about 60% more); on Node
+  22 `returnIn`, `masterIn` and `groupIn` catch a stray collection; a run takes about 160 s (Drop's settling replays its
+  forks from block 0); one automation window now and then reads about 5.6% high, which the median absorbs.
