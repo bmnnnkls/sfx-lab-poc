@@ -150,8 +150,8 @@ until I4.
 * `compareAudio(a, b)`: the maximum absolute frame difference and the RMS difference in dB, per channel, after
   trimming both to the shorter length and checking the lengths agree within one block.
 * `fingerprint(audio, sampleRate)`: per channel, an STFT with a 4096 Hann window and a 2048 hop (`createStft`), the
-  energy in 24 third-octave bands from 40 Hz to 20 kHz per frame, in dB; stored as integers in tenths of a dB
-  (`fingerprints/<id>.json`, about 20 KB per minute of stereo audio). `compareFingerprints(a, b)`: the maximum and
+  energy in the 28 third-octave bands from 40 Hz to 20 kHz (standard centres) per frame, in dB; stored as Int16 in
+  tenths of a dB, base64 in a small JSON envelope (`fingerprints/<id>.json`). `compareFingerprints(a, b)`: the maximum and
   mean band difference, ignoring bands below −80 dBFS in both.
 * Two modes: **exact** (max abs ≤ 1e-6; for I1's port, and the harness self-check against the fresh references at 0)
   and **settled** (max band difference ≤ 1 dB; for everything after I2). A failure prints which render, channel, time
@@ -166,8 +166,8 @@ until I4.
 | Low Light | each of its 8 scenes | 4 bars, 4 s of tail at most, 48 kHz, 32-bit float, not normalized |
 | Glass Rain | each of its 6 scenes | the same (4 bars at 92 BPM are 10.4 s) |
 | The demo project | each of its scenes | the same |
-| The Starters | each track alone, the reference phrase | the same; effects over their own sine |
-| The Factory | each instrument item alone, the reference phrase; each effect over a sine | the same |
+| The Starters | each track alone, the reference phrase | the whole phrase (6 bars), otherwise the same; effects over their own sine |
+| The Factory | each instrument item alone, the reference phrase; each effect over a sine | the whole phrase (6 bars), otherwise the same |
 
 Each render has an id (`low-light/scene-7-drop`, `factory/keys-and-synths/pad`), and the manifest records the
 options, the frame count, the peak in dBFS, the sha256 of the WAV bytes, and the fingerprint file. The script writes
@@ -192,8 +192,8 @@ Each step is a commit; the link check runs before each.
    collections per second; `ALLOC_SITES=1` names the sites, and those EG18 predicts appear; two runs agree. The list is
    I1's worklist.
 5. **The golden harness.** `golden.ts`, `references.ts`, `content.golden.test.ts`, the `golden` script.
-   *Check:* a render compared with itself passes both modes; a 0.5 dB gain change fails *settled*; a 1e-7
-   perturbation passes *exact* and fails nothing else.
+   *Check:* a render compared with itself passes both modes; a 0.5 dB gain change fails *exact* and a 1.5 dB one fails
+   *settled*; a 1e-7 perturbation passes *exact* and fails nothing else.
 6. **The reference set.** `render-references.ts`, the manifest, the fingerprints, the README.
    *Check:* a second render at the same commit reproduces every hash; the golden test passes against the set in
    *exact* mode; every render is finite and audible.
@@ -228,10 +228,10 @@ Signed off on 2026-11-07, every row as recommended.
 |---|---|---|---|
 | 1 | Where the reference WAVs live | Outside git, under `$SFX_RENDERS_DIR/<commit>/`; hashes, fingerprints and the script committed (ADR-0012 rule 7; the repository already carries 150 MB of logs, W2) | Committed under `docs/measurements/`: about 250 MB at 32-bit float, 120 MB at 16-bit |
 | 2 | The size of the reference set | The table above: both examples' scenes, the demo project, the Starters, and every Factory item alone (I6's listening pass can then go item by item) | Only the examples' scenes and the Starters |
-| 3 | Render settings | 4 bars, 4 s of tail, 48 kHz, 32-bit float, not normalized; the reference phrase for items without clips | 2 bars, or 16-bit (halves the size, loses the exact mode) |
+| 3 | Render settings | 4 bars, 4 s of tail, 48 kHz, 32-bit float, not normalized; the reference phrase for items without clips (amended: the whole 6-bar phrase) | 2 bars, or 16-bit (halves the size, loses the exact mode) |
 | 4 | The allocation probe's technique | New-space and large-object growth plus GC events after warm-up and a forced collection, with the sampling heap profiler as the diagnostic mode | Constructor counting (misses literals, closures and spreads); `--trace-gc` parsing (coarse) |
 | 5 | The harness's home and runner | `tests/harness/` with vitest runners under `MEASURE=1` and `GOLDEN=1`, scripts only for the renders and the worklet | Plain Node scripts through the loader (needs Node 24 locally, flags in CI) |
-| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, 24 third-octave bands, 4096/2048 Hann, bands below −80 dBFS ignored | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
+| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, third-octave bands from 40 Hz to 20 kHz (amended: 28, not 24), 4096/2048 Hann, bands below −80 dBFS ignored | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
 | 7 | When the golden test arms by default | `GOLDEN=1` only in I0 and I1 (the hash test guards I1); on by default from I2, references retaken at the end of I2, I3 and I5 after a listening check (ADR-0012 rule 8) | On from I0, retaken every iteration |
 | 8 | The worklet trace's scope | Two 30 s steady runs (Low Light *Drop*, Glass Rain *Storm*) in production Chromium; the first callback as a baseline against 3.265 ms | The full capacity campaign (120 s and 310 s runs) |
 | 9 | The flagship reference voice for O7 | 3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains with today's nodes, in `patches.ts`; O7's ≤ 40 µs is measured on the same patch with routes after I2 | Define it only in I2, when routes exist |
@@ -348,3 +348,10 @@ it lists every one with its bytes per block, as I1's worklist.
   reference voice 27.2 / 28.2 µs per voice per block (chord ÷ 4: 28.2), the 7-saw stack 10.0 / 10.7 (10.9). Two-voice
   pools roughly double against chord ÷ 4 (the Factory bass 14.8 against 8.5), the Organ stab halves (30.3 against
   62.0); idle tracks cost 4–14 µs per block.
+
+**The owner's calls on step 5** (2026-11-07, decisions 3 and 6 amended). A uniform 0.5 dB gain change moves every band
+by 0.5 dB, so it can't fail a 1 dB *settled* limit: the check is now a 0.5 dB change failing *exact* and a 1.5 dB one
+failing *settled*; the 1 dB limit stays. True third-octaves from 40 Hz to 20 kHz are 28 bands, not 24: the fingerprint
+uses the 28 standard centres. The Factory and Starters render the whole 6-bar phrase (4 bars missed the sixteenth
+pattern); the scenes stay at 4 bars. Fingerprints were 360 KB per minute of stereo as plain JSON, not 20 KB: they are
+stored as base64 Int16. With `GOLDEN=1` a missing manifest fails rather than skips.
