@@ -285,4 +285,4 @@ and each of these steps' entries says "baseline pending" until then.
   baseline pending, and the README's top ten with it (mono rows; stereo listed apart). **Kept findings, left for
   later:** `node/follower` moves ±10% between processes, not within one (cause not found); a single slow trial now
   and then under load (the median absorbs it); `edge` never fires on noise at −12 dBFS; 2 000 consecutive calls to one
-  node let the branch predictor learn the call, so small rows are a lower bound against the engine.
+  node let the branch predictor learn the call, so small rows are a lower bound against the engine. Commit 0bbf1e0 (this hash added in a second commit).
