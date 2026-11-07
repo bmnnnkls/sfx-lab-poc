@@ -418,3 +418,24 @@ track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
   22 `returnIn`, `masterIn` and `groupIn` catch a stray collection; a run takes about 160 s (Drop's settling replays its
   forks from block 0); one automation window now and then reads about 5.6% high, which the median absorbs. Commits da02c12 (the code)
   and c01ab37 (the runs and this entry).
+* Step 5: the golden harness, built in a worktree beside step 4 and brought over. `tests/harness/golden.ts` (with
+  `golden.test.ts`, 33 tests), `references.ts` (with `references.test.ts`, 19), `tests/golden/content.golden.test.ts`,
+  `npm run golden` (`GOLDEN=1 vitest run tests/golden`, the default config: renders are bit-identical under it and
+  under the native one). **As built, after two blockers and the owner's calls above:** 28 third-octave bands with edges
+  from the exact centres (the labels' edges had left 30 bins in no band); *settled* on power averaged over 8 frames,
+  floored at max(−80, the group's loudest − 50 dB) and clamped, the contiguous low bands under three bins merged (40–100
+  Hz at 48 kHz), aligned on the lag within ±128 samples by cross-correlation when the reference WAV is there; *exact*
+  pads with zeros and keeps the one-block length rule; *stochastic* (renders whose playing graph holds a node with a
+  seed, a random LFO shape or a random arpeggiator pattern: 33 of 61) is a 6 dB whole-render guard; NaN fails every
+  mode. The set is 61 renders: 17 scenes (Low Light 8, Glass Rain 6, the demo project 3, its empty fourth skipped), 8
+  Starters tracks and 36 Factory items (26 instruments, 10 effects; note effects and clips left out), the phrase
+  renders at 6 bars. Fingerprints are base64 Int16 in tenths of a dB, about 210 KB per minute of stereo. With `GOLDEN=1`
+  and no manifest the run fails; without `GOLDEN` nothing is read. **Check:** a render against itself passes both
+  modes; +0.5 dB fails *exact*, +1.5 dB fails *settled* (1.50 dB); a seeded broadband 1e-7 perturbation passes *exact*
+  (1.04e-7) and fails nothing. **Measured on the build:** +1e-4 cent passes on the flagship, bass, basic-synth and
+  expressive-lead (0.30–0.62 dB); a 1-sample shift 0.04–0.08 dB; cutoff × 1.06 fails at 2.0–7.9 dB, attack × 2 at
+  9.6–14.1, a −20 dBFS 14.1 kHz tone at 50 dB. The harness tests take about 1.4 s on Node 24 and 1.7 s on Node 22.
+  **Kept findings, left for later:** basic-synth's release × 0.8 passes *settled* (0.69 dB) and expressive-lead's
+  changes nothing; the wind +1 reseed is at 6.17 dB against the 6 dB guard (reseeds retake goldens); the guard misses a
+  muted bass or hat in a scene (2.4, 3.0 dB); stochastic detection reads stored parameters only, not a wired switch to
+  random. Commit dfdaec5 (cherry-picked from `imp/i0-step5`).
