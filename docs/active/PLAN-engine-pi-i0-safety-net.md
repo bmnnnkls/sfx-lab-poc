@@ -179,7 +179,7 @@ until I4.
 
 Each render has an id (`low-light/scene-7-drop`, `factory/keys-and-synths/pad`), and the manifest records the
 options, the frame count, the peak in dBFS, the sha256 of the WAV bytes, and the fingerprint file. The script writes
-the WAVs to `$SFX_RENDERS_DIR/<commit>/` (default `~/sfx-lab-renders/`) and the manifest, fingerprints and README into
+the WAVs to `$SFX_RENDERS_DIR/<commit>/` (default `renders/` in the repository, gitignored) and the manifest, fingerprints and README into
 `docs/measurements/engine-pi-i0/`; rendering again at the same commit must reproduce every hash (ADR-0012).
 
 ## Steps
@@ -439,3 +439,7 @@ track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
   changes nothing; the wind +1 reseed is at 6.17 dB against the 6 dB guard (reseeds retake goldens); the guard misses a
   muted bass or hat in a scene (2.4, 3.0 dB); stochastic detection reads stored parameters only, not a wired switch to
   random. Commit dfdaec5 (cherry-picked from `imp/i0-step5`).
+
+**The owner's call on step 6** (2026-11-07). The reference WAVs live in `renders/<commit>/` inside the repository,
+gitignored, not in `~/sfx-lab-renders/`; `SFX_RENDERS_DIR` still points elsewhere. Each checkout and worktree has its
+own folder.
