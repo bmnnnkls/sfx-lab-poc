@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-06
+status: guideline
+date: 2026-11-07
 deciders: project owner
 ---
 # ADR-0009: Feedback: inside primitives, or through an explicit block delay
@@ -22,10 +22,13 @@ deciders: project owner
    loops at sample rate. This is a rule for node design (ADR-0005).
 2. **Graph feedback goes through an explicit *Feedback* node pair**: *Feedback send* and *Feedback return*, sharing an
    id.
-   * The return outputs what the send received **one block earlier** (128 samples, 2.67 ms at 48 kHz). That is
-     enough for slow feedback textures, delay networks and modulation loops (a follower driving its own source).
+   * The return outputs what the send received **128 samples earlier** (2.67 ms at 48 kHz), from a ring buffer. The
+     delay is fixed, whatever the engine's segmentation of the block (EG19), so the sound never depends on unrelated
+     events (ADR-0012). That is enough for slow feedback textures, delay networks and modulation loops (a follower
+     driving its own source).
    * The compiler treats the pair as cut, so the graph stays acyclic for ordering.
-   * Within a voice the pair is per voice; across stages it is refused (voice→shared only flows one way).
+   * The pair works within any one stage, insert graphs included; in the voice stage it is per voice. Across stages
+     it is refused (voice→shared only flows one way).
 3. Other cycles are refused, as today, with a hint naming the *Feedback* node.
 
 ## Options considered
@@ -38,7 +41,12 @@ deciders: project owner
 ## Consequences
 
 * N9 (FM operator), N10 (modal), N11 (string) and N12 (phaser) in the flagship report are self-contained by design.
-* The pair is low priority in the PI (Iteration 5, optional).
+* The pair is a stretch item of the PI (EG15, I6; [§6](../../active/REPORT-engine-gaps.md#6-decisions-to-make)).
+
+## Changes
+
+* 2026-11-07, review: the pair's delay is a fixed 128 samples, independent of segmentation; it works within any one
+  stage; its place in the PI points to the report.
 
 ## Related
 

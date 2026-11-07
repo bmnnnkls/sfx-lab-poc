@@ -112,7 +112,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG10 | Voices | Hard steal, state inherited, 16 max, allocation on steal | ●● | Steal with a 3 ms fade in a spare voice; `reset()`; 32 max | C2 | M | 0007 |
 | EG11 | Voices | No note number, release velocity, per-voice random, lane, age | ●● | Note node outputs (release velocity deferred); seed by note-on counter | C2 | S | 0007, 0012 |
 | EG12 | Life cycle | Graphs compiled on the audio thread (1.3 ms measured, 3–5 ms for flagship sizes) | ●●● | A plan from the main thread; sliced instantiation | C4 | L | 0010 |
-| EG13 | Life cycle | Structural edits cut held notes and effect tails | ●●● | Swap by node identity, carry state, crossfade | C4 | L | 0010 |
+| EG13 | Life cycle | Structural edits cut held notes and effect tails | ●●● | Swap by node identity, carry state, duck sounding-path edits for 10 ms | C4 | L | 0010 |
 | EG14 | Life cycle | Every node always runs; bypass is structural; presets can't switch engines | ●●● | An `active` switch with a socket on every node and module use (off or bypass), fades, dormancy backward, forward and per voice, routing nodes | C3 | L | 0008 |
 | EG15 | Life cycle | No feedback in graphs | ● | Primitives, plus an explicit one-block pair | C2 | M | 0009 |
 | EG16 | Life cycle | Stage inferred only from type and wiring; no override | ● | A per-node `stage` hint for nodes that may be either | C1 | S | 0005 |
@@ -252,7 +252,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
   | Option | C | Effort | Notes |
   |---|---|---|---|
   | a. Make compile cheaper | C2 | M | Still one-shot; still cuts notes (EG13) |
-  | b. Plan on the main thread + sliced instantiation in the worklet + lazy voices | C4 | L | Bounded work per quantum |
+  | b. Plan on the main thread + sliced instantiation in the worklet + voices built in the background | C4 | L | Bounded work per quantum |
   | c. Compile in a worker | — | — | Impossible: instances can't be transferred into a worklet |
 
 * **Recommended: b** (ADR-0010).
@@ -261,7 +261,8 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 * *Evidence:* `setPatch` and `setVoices` replace the instrument; `setFx` replaces the insert graph
   (`engine/track-runtime.ts:133`). Sounding notes stop, and a reverb's tail stops dead.
 * *Fix:* keep instances whose node id and type are unchanged (with their state); build only what changed; re-attach
-  held notes; crossfade the old output into the new one over 10 ms. C4, L. Shares the machinery with EG12.
+  held notes; when the edit changes a sounding path, duck the track's output for 10 ms around the swap (a true
+  crossfade would need a state copy in every node; ADR-0010). C4, L. Shares the machinery with EG12.
 
 **EG14 — No dormancy.**
 * *Evidence:* every node of a stage runs every block. Bypass is structural, and presets never replace graphs
@@ -452,7 +453,7 @@ Each objective is measurable at the PI's end.
 | **I1** | Node contract and the plan executor | EG17, EG18, EG3, EG21, EG23, EG24, (EG16) | Node API v2 with the N-channel buffer model and channel policies (ADR-0006: still only mono and stereo in use); every node ported; flat plan executor; automation writes parameter buffers; `processAutomatedRun` removed; `reset`, `tailSeconds`, `latencySamples`; bounce uses `tailSeconds`; boundary sanitizing | **Sound-neutral**: `old-projects.test.ts` hashes unchanged; automated renders within 1e-6; the allocation probe reports 0 in steady state; automated parameter ≤ 1.2× | XL |
 | **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, polarity) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; `old-projects.test.ts` deleted (ADR-0002); route tests (order-independence, clamp, polarity by meaning, rounding, newest voice across voice → shared) | L |
 | **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, and *Downmix* from *Mono sum*) with the documented pan curves and downmix table; the per-node channel override in place of `PatchNode.stereo`; project `outputLayout`, track, return and group `layout` fields (mono and stereo only, so the device request and the bounce stay stereo), the strip-converter slot; the `voices` settings object (count, mode, priority, glide, unison), carried by presets and library items; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, two spare voices, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking; project and track tuning (reference pitch, Scala tables such as just intonation, 24-TET or meantone, a per-track override) applied at note-on, and the *Tuning* node (ADR-0003) | O2 measures pass; determinism with 8 against 32 voices | XL |
-| **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation and lazy voices; swaps by node identity with state carried and a 10 ms crossfade; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
+| **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation, voices and lanes built in the background; swaps by node identity with state carried and a 10 ms duck on sounding-path edits; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
 | **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting; quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
 | **I6** | Hardening and release (IP) | format bump, examples, docs, EG20 (stretch), EG15 (stretch) | **Format v16**, with a migration step for the rewrites that are straightforward (ADR-0002) and the rest refused and listed; Low Light, Glass Rain, the starters and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice (route list, depth handles, rings) if the spec allows | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
 
@@ -475,7 +476,7 @@ Each objective is measurable at the PI's end.
 |---|---|---|
 | Porting about 70 nodes (I1) takes longer than planned | Medium | **Mitigate**: equivalence test per node (old against new output), mechanical nodes in batches, sound nodes one by one |
 | The modulation UI is a design problem, not just plumbing | High | **Mitigate**: the spec in I2; engine first; UI slice in I6 or its own round after the PI |
-| Swaps with state carry-over (I4) have subtle bugs (stuck notes, clicks) | Medium | **Mitigate**: identity rules kept simple (same id and type ⇒ keep); tests for held notes across every edit kind; fall back to a crossfade with retrigger when in doubt |
+| Swaps with state carry-over (I4) have subtle bugs (stuck notes, clicks) | Medium | **Mitigate**: identity rules kept simple (same id and type ⇒ keep); tests for held notes across every edit kind; fall back to a duck with retrigger when in doubt |
 | Old saved files or library entries don't carry over | High | **Accept** (ADR-0002): no users yet; the content that matters is rebuilt from code; each break is listed |
 | The long-lived branch conflicts with the redesign | Low | **Resolved by the order below**: 12d and 13a land on `main` before the PI starts; 13b comes after it |
 | Performance regresses (parameter buffers, stereo) | Low | **Mitigate**: the harness in I0 and an O7 gate every iteration |
@@ -508,7 +509,7 @@ Decided 2026-11-06:
 ## 6. Decisions to make
 
 1. **Accept the ADR drafts** 0001–0015, or mark the ones to rework. The ones the PI cannot start without are 0002,
-   0003, 0004, 0005 and 0013. *In progress: 0001–0008 and 0013 are guidelines; the [ADR index](../decisions/adr/README.md#index)
+   0003, 0004, 0005 and 0013. *In progress: 0001–0010 and 0013 are guidelines; the [ADR index](../decisions/adr/README.md#index)
    shows each status.*
 2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
    slice).
