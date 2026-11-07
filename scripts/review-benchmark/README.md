@@ -49,7 +49,7 @@ fixtures) alongside build hashes. Run before a verification/capture series and v
 node --experimental-transform-types --disable-warning=ExperimentalWarning scripts/review-benchmark/source-identity.ts
 ```
 
-`worklet-capacity.ts` runs against a separately started production preview on port 4173. It temporarily prepends a
+`worklet-capacity.ts` runs against a separately started production preview on port 4173 (`PW_PORT` picks another). It temporarily prepends a
 trace-only shim to the built worklet and restores it in `finally`; never run concurrent builds/captures. The real
 Chromium worklet lacks `performance`, so native trace timestamps bracket engine render and the complete callback.
 1,000 empty timestamp pairs characterize part of the instrumentation cost. Whole-callback measurements include
@@ -98,3 +98,28 @@ is not proof of quiescence. See `docs/measurements/f1-fix/README.md` for exact s
 it to the actual Engine, preserving its instance shape. The default remains the instance hook. Short A/B reports
 suggest an observer effect but do not establish causation or acceptance; C6 was not approved before wrap-up. Do not
 substitute these diagnostics for the retained failed full campaign. See `docs/REPORT-fix-F1-implementation-status.md`.
+
+### Engine PI I0: the worklet trace
+
+`CAPACITY_SCENE` picks the scene the run launches, by 1-based number as the UI shows it or by name (case-insensitive);
+unset or empty, the scenario decides (Storm for `glass`, Drop for the `low` ones; scene 1 for `arrangement`, which walks
+every scene itself and refuses `CAPACITY_SCENE`). `CAPACITY_CAMPAIGN=pi-i0` writes
+`docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/report.json`, and the gzipped trace beside it, where
+`trace-outliers.ts` looks; the trace is gitignored (`CAPACITY_OUTPUT` still overrides the report folder). The report adds
+the scene, the dirty state of the working tree (`null` without git; this campaign's own reports excluded), the machine,
+`traceFile` (relative to the repository root) and `callback.firstCallbackBaselineMs` (the accepted 3.265 ms) beside
+`callback.first`. The first callback is a baseline, not a gate, until I4.
+
+Build, then keep the preview running in a second terminal (stop it with Ctrl-C; the port is `PW_PORT`, default 4173):
+
+```sh
+npm run build
+PW_PORT=4173 npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
+```
+
+Then, on a quiet machine, run these one at a time in the first terminal, with the same `PW_PORT`:
+
+```sh
+PW_PORT=4173 CAPACITY_CAMPAIGN=pi-i0 CAPACITY_SECONDS=30 CAPACITY_ACTIVITY=steady CAPACITY_SCENARIO=low CAPACITY_SCENE=7 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/review-benchmark/worklet-capacity.ts
+PW_PORT=4173 CAPACITY_CAMPAIGN=pi-i0 CAPACITY_SECONDS=30 CAPACITY_ACTIVITY=steady CAPACITY_SCENARIO=glass CAPACITY_SCENE=5 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/review-benchmark/worklet-capacity.ts
+```

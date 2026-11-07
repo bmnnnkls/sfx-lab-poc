@@ -1,4 +1,4 @@
-/** Opt-in production-bundle trace. Run with the TS loader, against a built preview on :4173. */
+/** Opt-in production-bundle trace. Run with the TS loader, against a built preview on :4173 (PW_PORT picks another). */
 import { chromium } from '@playwright/test'
 import { writeFileSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib'
 import os from 'node:os'
 import { engineNoteGraph, noteGraphFrom } from '../../src/core/patch/index.ts'
 import { execFileSync } from 'node:child_process'
+import { relative, resolve } from 'node:path'
 import { exampleProjects } from '../../src/core/examples/index.ts'
 import { serializeProject } from '../../src/core/persistence/index.ts'
 
@@ -19,9 +20,38 @@ const diagnostics = process.env.CAPACITY_DIAGNOSTICS === '1'
 const prototypeHook = process.env.CAPACITY_PROTOTYPE_HOOK === '1'
 if (!['interactive', 'steady', 'arrangement'].includes(activity)) throw Error('Unknown activity mode')
 const scenario = process.env.CAPACITY_SCENARIO ?? 'low-notes'
-const output = process.env.CAPACITY_OUTPUT ?? 'docs/measurements/f1-fix/worklet'
-mkdirSync(output, { recursive: true })
+// CAPACITY_CAMPAIGN=pi-i0 is the engine PI safety-net convention: the report goes to
+// docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/. The trace stays beside the report, where trace-outliers.ts
+// looks for it, and is gitignored there.
+const campaign = process.env.CAPACITY_CAMPAIGN
+if (campaign !== undefined && campaign !== 'pi-i0') throw Error('Unknown campaign')
+const port = Number(process.env.PW_PORT ?? 4173)
 let project = exampleProjects[scenario.startsWith('glass') ? 1 : 0]!.create()
+// CAPACITY_SCENE picks the scene to launch, by 1-based number as the UI shows it or by name (case-insensitive), against the
+// scenario's project. Unset or empty, the scenario decides as before: scene 1 for the arrangement activity, otherwise Storm
+// for glass and Drop for the Low Light scenarios. The arrangement activity walks every scene itself, so it refuses a choice.
+const sceneRequest = process.env.CAPACITY_SCENE || undefined
+if (sceneRequest !== undefined && activity === 'arrangement') throw Error('CAPACITY_SCENE cannot be combined with the arrangement activity, which starts at scene 1')
+const sceneIndex = (): number => {
+  if (sceneRequest === undefined) return activity === 'arrangement' ? 0 : scenario.startsWith('glass') ? 4 : 6
+  const byNumber = /^\d+$/.test(sceneRequest) ? Number(sceneRequest) - 1 : -1
+  const index = byNumber >= 0 ? byNumber : (project.sceneNames ?? []).findIndex(name => name.toLowerCase() === sceneRequest.toLowerCase())
+  if (!Number.isInteger(index) || index < 0 || index >= project.sceneCount) throw Error(`Unknown scene '${sceneRequest}' (1-${project.sceneCount}: ${(project.sceneNames ?? []).join(', ')})`)
+  return index
+}
+const launchScene = sceneIndex()
+const output = process.env.CAPACITY_OUTPUT ?? (campaign === 'pi-i0' ? `docs/measurements/engine-pi-i0/worklet-${scenario}-scene-${launchScene + 1}` : 'docs/measurements/f1-fix/worklet')
+mkdirSync(output, { recursive: true })
+// Relative to the repository root when the trace is inside it, absolute otherwise (a report folder in $TMPDIR).
+const repositoryRoot = resolve(import.meta.dirname, '../..')
+const traceRelative = relative(repositoryRoot, resolve(output, 'trace.json.gz'))
+const traceFile = traceRelative.startsWith('..') ? resolve(output, 'trace.json.gz') : traceRelative
+// Recorded before the bundle is touched; dist/ is ignored, so the shim never shows here, and this campaign's earlier
+// reports are left out. Without git (CAPACITY_REVISION set outside a checkout) the dirty state is unknown, not an error.
+const git = (...args: string[]) => { try { return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null } }
+const commit = process.env.CAPACITY_REVISION ?? git('rev-parse', 'HEAD')?.trim() ?? null
+const status = git('status', '--porcelain', '--', '.', ':!docs/measurements/engine-pi-i0/worklet-*')
+const dirty = status === null ? null : status.split('\n').filter(Boolean)
 if (scenario.includes('notes')) {
   const track = project.tracks.find(t => t.id === 'stab')!
   if (track.kind !== 'instrument') throw Error('missing stab')
@@ -90,17 +120,18 @@ try {
   }, serializeProject(project))
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Tracing.start', { categories: 'devtools.timeline,blink.console,disabled-by-default-audio' + (diagnostics ? ',v8,disabled-by-default-v8.compile' : ''), transferMode: 'ReturnAsStream' })
-  await page.goto('http://127.0.0.1:4173')
+  await page.goto(`http://127.0.0.1:${port}`)
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.waitForFunction(() => (window as any).__capacity.probes.length > 0, undefined, { timeout: 10000 })
-  await page.evaluate(scene => (window as any).__capacityCommand({ type: 'scene/launch', scene }), activity === 'arrangement' ? 0 : scenario.startsWith('glass') ? 4 : 6)
+  await page.evaluate(scene => (window as any).__capacityCommand({ type: 'scene/launch', scene }), launchScene)
   const editedTrack = project.tracks.find(t => t.kind === 'instrument')!
   if (editedTrack.kind !== 'instrument') throw Error('missing instrument')
   const graphEdit = { type: 'track/setNoteGraph', trackId: editedTrack.id, graph: engineNoteGraph(editedTrack.noteGraph, project.modules) }
   // Status traffic stays active. Exercise launches/stops, tempo, scalar edits and graph updates.
   const sceneCount = project.tracks.reduce((n,t) => Math.max(n,t.kind === 'return' ? 0 : t.clips.length),0)
   const sceneBeats = Array.from({ length: sceneCount }, (_, scene) => Math.max(4, ...project.tracks.map(t => t.kind === 'return' ? 0 : t.clips[scene]?.lengthBeats ?? 0)))
-  const scenes: { scene: number; requestedBeat: number; minimumPatternBeats: number }[] = [{ scene: activity === 'arrangement' ? 0 : scenario.startsWith('glass') ? 4 : 6, requestedBeat: 0, minimumPatternBeats: sceneBeats[activity === 'arrangement' ? 0 : scenario.startsWith('glass') ? 4 : 6]! }]
+  const firstScene = launchScene
+  const scenes: { scene: number; requestedBeat: number; minimumPatternBeats: number }[] = [{ scene: firstScene, requestedBeat: 0, minimumPatternBeats: sceneBeats[firstScene]! }]
   const start = Date.now()
   let nextSceneBeat = sceneBeats[0]! + 4, scene = 0, edits = 0, lastEdit = start, tails = false
   while (Date.now() - start < seconds * 1000) {
@@ -171,7 +202,7 @@ try {
     }))
     return { ...summary(intervals.map(i=>i.ms)), first: intervals[0]?.ms, afterFirstTwoSeconds: summary(intervals.filter(i=>i.start-first>=2e6).map(i=>i.ms)), overruns }
   }
-  const report = { scenario, seconds, activity, diagnostics, hookMode: prototypeHook ? 'prototype' : 'instance', scenes, harnessSHA256, renderedAudioSeconds: traffic.report.frames / traffic.report.rate, initialLoad, finalLoad: os.loadavg(), dataLossOccurred, cpu: os.cpus()[0]?.model, elapsed: (Date.now()-start)/1000, browser: browser.version(), commit: process.env.CAPACITY_REVISION ?? execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(), bundles, traffic, edits, preparation: { ...durations('prepare'), audioDeadlineApplies: false }, engine: durations('engine'), callback: durations('callback'), overhead: durations('overhead'), eventNames: [...new Set(events.map((e:any)=>e.name))] }
+  const report = { scenario, scene: { index: launchScene, number: launchScene + 1, name: project.sceneNames?.[launchScene] ?? null, requested: sceneRequest ?? null }, campaign: campaign ?? null, seconds, activity, diagnostics, hookMode: prototypeHook ? 'prototype' : 'instance', scenes, harnessSHA256, renderedAudioSeconds: traffic.report.frames / traffic.report.rate, initialLoad, finalLoad: os.loadavg(), dataLossOccurred, cpu: os.cpus()[0]?.model, machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, platform: os.platform(), release: os.release(), arch: os.arch(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, dirty: dirty && dirty.length > 0, dirtyFiles: dirty, traceFile, elapsed: (Date.now()-start)/1000, browser: browser.version(), commit, bundles, traffic, edits, preparation: { ...durations('prepare'), audioDeadlineApplies: false }, engine: durations('engine'), callback: { ...durations('callback'), firstCallbackBaselineMs: 3.265 }, overhead: durations('overhead'), eventNames: [...new Set(events.map((e:any)=>e.name))] }
   writeFileSync(`${output}/report.json`, JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
 } finally { writeFileSync(bundlePath, originalBundle); await browser.close() }
