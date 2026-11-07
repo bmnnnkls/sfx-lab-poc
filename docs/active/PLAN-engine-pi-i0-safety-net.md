@@ -107,7 +107,9 @@ and Chromium outside the sandbox. `npm test` runs on Node 22 in CI.
 * **The reference phrase** (ADR-0015 rule 6, shared with the preset gate): at 120 BPM, a held C3 for 2 bars, a C3–G3–
   C4–E4 chord for 2 bars, then a sixteenth-note pattern over C3 to C4 for 2 bars, velocity 0.8. The harness renders
   the three parts separately with 1 s of warm-up each and five 1 s trials, and reports µs per block for each and **µs
-  per voice per block** as the chord's cost divided by four. That figure is the one ADR-0015 budgets at 40.
+  per voice per block**: the chord's cost less the same track's idle cost (no notes), divided by the voices sounding
+  during the chord. That is the cost each voice adds (a track costs its idle part plus voices × this), and the figure
+  ADR-0015 budgets at 40. The chord's cost divided by four stays beside it, for comparison.
 * **Per preset.** The phrase on: each Factory instrument item (inserted into an empty project as `factory.test.ts`
   does; effects over a sine), each instrument track of both examples alone, the Starters, and the reference patches in
   `patches.ts`: the **flagship reference voice** (3 saws through a 24 dB filter, 2 envelopes, 2 LFOs, six modulation
@@ -185,8 +187,10 @@ Each step is a commit; the link check runs before each.
    Factory, the examples' tracks and the Starters.
    *Check:* the flagship reference voice's µs per voice per block recorded as O7's starting point; two runs within 10%.
 4. **The allocation probe.** `alloc.ts`, `engine-alloc.measure.test.ts`, the `ALLOC_SITES` mode.
-   *Check:* the per-node run names the nodes that allocate (expected: none, or few); the *Drop* run reports today's
-   bytes per block and collections per second, and the sites EG18 predicts appear; two runs agree.
+   *Check:* the per-node run names every node that allocates and its bytes per block (today most do, on non-zero
+   inputs: step 2's review saw collections in 62 of 78 rows); the *Drop* run reports today's bytes per block and
+   collections per second; `ALLOC_SITES=1` names the sites, and those EG18 predicts appear; two runs agree. The list is
+   I1's worklist.
 5. **The golden harness.** `golden.ts`, `references.ts`, `content.golden.test.ts`, the `golden` script.
    *Check:* a render compared with itself passes both modes; a 0.5 dB gain change fails *settled*; a 1e-7
    perturbation passes *exact* and fails nothing else.
@@ -327,3 +331,11 @@ and each of these steps' entries says "baseline pending" until then.
   3.38, `comb` 2.62 / 2.69, `eq` 2.21 / 2.19, `filter` 2.14 / 2.13, `gain` 0.75 / 0.74, `trackIn` 0.22 / 0.22. **O7's
   starting point** (µs per voice per block, chord ÷ 4): the flagship reference voice 27.6 / 27.8 (the 40 µs target
   holds with room), the 7-saw stack 10.7 / 10.7.
+
+**The owner's calls after step 3** (2026-11-07). (1) The flagship's sixth chain keeps saw 2's detune in place of pulse
+width: the cost shape is the same, I2 measures the same patch, and I5's band-limited oscillator brings a real pulse
+with PWM; no engine change in I0. (2) **µs per voice is the cost each voice adds**: (chord − the track's idle cost) ÷
+the voices sounding during the chord, with chord ÷ 4 kept beside it (Design, "The reference phrase", rewritten). Chord
+÷ 4 put the track's fixed cost into the voices and was off up to 2× for the 33 instrument cases that don't sound four
+voices. The presets baseline is retaken with it. (3) Step 4's check no longer expects "none, or few" allocating nodes:
+it lists every one with its bytes per block, as I1's worklist.
