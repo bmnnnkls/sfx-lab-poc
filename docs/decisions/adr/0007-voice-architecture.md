@@ -41,7 +41,7 @@ These are table stakes for a flagship, and the flagship's voice-core contract (A
 
    Phase is random per lane at note-on, seeded (ADR-0012). The voice runs its stage **once per lane**, and the lanes'
    outputs are summed with a gain of 1/√N. Envelopes and stealing stay per note. A unison-aware oscillator may handle
-   lanes internally for speed (ADR-0005, `cost`); the generic per-lane path works for any patch.
+   lanes internally for speed; the generic per-lane path works for any patch.
 4. **Stealing.** In order:
    1. Steal a released voice, the quietest first. A voice already measures its peak.
    2. Otherwise steal the oldest held voice, protecting the lowest and the highest held notes.

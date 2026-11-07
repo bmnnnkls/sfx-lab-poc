@@ -299,8 +299,8 @@ shared filter). C1, S. **Optional.**
   copies).
 * *Options:*
   * (a) add `setParamBuffer` beside `setParam`: C2, M. Two paths in every node.
-  * (b) Node API v2 (`ParamFrame` by index, `rate`, `smoothMs`, `channels`, `reset`, `tailSeconds`,
-    `latencySamples`), and port every node: C3, XL.
+  * (b) Node API v2 (`ParamFrame` of values and buffers by index, `rate`, `smoothMs`, `channels`, `reset`,
+    `tailSeconds`, `latencySamples`), and port every node: C3, XL.
 * **Recommended: b** (ADR-0005). About 70 types: most are mechanical (math, logic, controls, indicators); about 15
   sound nodes need care. Porting under an equivalence test keeps it safe: identical output before and after for every
   node.
@@ -308,7 +308,8 @@ shared filter). C1, S. **Optional.**
 **EG18 — Garbage on the audio thread.**
 * *Evidence:*
   * `processStage`: `sources.some(...)`, `node.paramFeeds.some(...)` and `.filter(...)` per node per block, and a
-    `WeakSet` per block.
+    module-wide `WeakSet` cleared and refilled per block.
+  * `Instrument` and `Voice`: a new context object for every `processStage` call.
   * `TrackRuntime.schedule`: `map`, spread, sort, and a `run: () => …` closure per event per block.
   * `Engine.mixSegment`: a `MixContext` object per segment.
   * `VoicePool`: a sort copy per steal and `filter` in `activeCount`.
@@ -504,7 +505,7 @@ Decided 2026-11-06:
 ## 6. Decisions to make
 
 1. **Accept the ADR drafts** 0001–0015, or mark the ones to rework. The ones the PI cannot start without are 0002,
-   0003, 0004, 0005 and 0013. *In progress: 0001–0004 are guidelines; the [ADR index](../decisions/adr/README.md#index)
+   0003, 0004, 0005 and 0013. *In progress: 0001–0005 are guidelines; the [ADR index](../decisions/adr/README.md#index)
    shows each status.*
 2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
    slice).

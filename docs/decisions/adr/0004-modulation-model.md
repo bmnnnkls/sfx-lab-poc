@@ -54,7 +54,7 @@ value = snap( denorm( clamp01( norm(base) + Σ route.depth × shape(route.source
 6. **`snap`** rounds to the parameter's `step`, or to an option index. Enum and switch parameters take wires like any
    other numeric parameter. They are evaluated once per block and never ramp.
 7. **Parameters without a real knob range** (math operands, a control's own range: the ±100000 bounds) take
-   **bindings only**, marked by a `ParamSpec` flag. To modulate them, wire into the node's input port.
+   **bindings only**, marked `bindingsOnly` (ADR-0005). To modulate them, wire into the node's input port.
 8. **Which wire is which.** A wire into a parameter with no role is a binding, so today's sockets keep their meaning.
    The default role of a newly drawn wire is the modulation UI spec's call, within two rules: a wire made by *Add to
    panel* (or a module knob) is a binding, and a macro's wires are routes (ADR-0015).
