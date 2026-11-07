@@ -538,7 +538,7 @@ own folder.
   adding a scene, example or Factory item changes the pinned counts and the reference set; the Design is folded to what
   was built; STATUS and BACKLOG X1 say I0 is built and awaits landing, I1 next. `measurements/README.md` is a single
   report, not an index, so it gets no link; a campaign index is the owner's call. Both reviews found one blocker, the
-  allocation warm-up given as 2 s, fixed. Commit: the commit of this entry.
+  allocation warm-up given as 2 s, fixed. Commit a62635c.
 * **Verification, the plan as a whole** (2026-11-07, at the step 8 tree). The Node harness reproduces within 10% on a
   rerun in a quiet window: scenes, nodes and presets 0 flagged of 19, 78 and 309 rows, allocation 0 of 81. The worklet
   p50 repeats within 4%; *Drop*'s p99 and first callback moved 23% between two runs (step 7), recorded for the owner.
