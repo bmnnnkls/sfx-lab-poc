@@ -25,14 +25,19 @@ supersedes: "decisions 5 and 43 (old projects stay bit for bit)"
 1. **Compatibility is not a constraint during the PI.** Node parameters, port names, graph shapes and the sound change
    wherever the result is better. The checks are I0's reference renders (for listening) and the CPU harness, not
    hashes.
+   * **Backward compatibility and migration are nice to have.** Where either would cost quality or performance in the
+     result, or add significant complexity to the engine work, it is dropped.
+   * There are no intermediate releases: the PI merges to `main` once, with the format bump.
 2. **The bit-exact hashes guard the refactor only.** `old-projects.test.ts` stays green through I1, which is meant to be
    sound-neutral. The first iteration that changes the sound on purpose (I2's ramps) deletes the test. Golden renders
-   of the rebuilt examples replace it once the sound has settled (EG26).
+   of the rebuilt examples replace it once the sound has settled (EG26). Sound-neutrality is a way to verify the
+   refactor, not a promise: where it would cost the new design quality, that node leaves the hash check.
 3. **The examples, the starters and the Factory are rebuilt in code** against the new conventions, and compared by ear
    with I0's reference renders. Their structural tests stay; their audio thresholds are re-tuned.
 4. **Saved files and library entries are migrated when it is straightforward, and broken when it isn't.**
    * Straightforward: a renamed parameter or port, a wire moved to another port, a value rescaled, a field with a
-     default. Such a rewrite goes into the format bump's migration step.
+     default, and adding no complexity to the engine. Such a rewrite goes into the format bump's migration step.
+     Even then it is optional: if time is short, the file is refused instead.
    * Not straightforward: anything needing a judgment about the sound or the graph's structure. The loader then drops
      or refuses that part with a warning, or refuses the file.
    * The PI bumps the format once (v16). The library catalog and bundle versions bump with it if their graphs
@@ -61,7 +66,13 @@ supersedes: "decisions 5 and 43 (old projects stay bit for bit)"
 
 ## Changes
 
-(None yet. Breaks made during the PI are listed here.)
+* 2026-11-07: backward compatibility and migration are nice to have, dropped wherever they would cost quality,
+  performance or significant engine complexity; no intermediate releases; I1's sound-neutrality is a verification
+  aid, not a promise.
+
+Breaks made during the PI are listed below.
+
+(None yet.)
 
 ## Related
 

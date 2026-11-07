@@ -1,7 +1,7 @@
 ---
 status: active
-date: 2026-11-06
-note: "Analysis and the engine PI (BACKLOG X1). Its rules are the ADR guidelines in decisions/adr/; the decisions in §6 are being settled."
+date: 2026-11-07
+note: "Analysis and the engine PI (BACKLOG X1). Its rules are the ADR guidelines in decisions/adr/; the decisions in §6 are settled. Open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching main."
 ---
 # Engine gaps: analysis, fixes, and an engine-improvements PI
 
@@ -119,7 +119,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG17 | Node API | Scalar parameters by string id; no reset, tail, latency or stereo-native mode | ●●● | Node API v2 (ParamFrame, indices, declarations) | C3 | XL | 0005 |
 | EG18 | Performance | Closures and allocations per block (stage loop, scheduling, segments) | ●● | A compiled plan executor; pooled events; allocation test | C2 | M | 0005 |
 | EG19 | Performance | Any event in any track splits the whole mix into segments | ●● | Per-track sample offsets for note events | C3 | M | — |
-| EG20 | Performance | Idle effects and muted tracks run (P2) | ●● | Declared-tail sleep for effects (in the PI); muted-track suspension (stretch) | C3 | M | 0008 |
+| EG20 | Performance | Idle effects and muted tracks run (P2) | ●● | Declared-tail sleep for effects (in the PI); muted-track suspension (after the PI, P2) | C3 | M | 0008 |
 | EG21 | Robustness | NaN and denormal handling ad hoc | ●● | Sanitize at stage boundaries; guards in feedback nodes | C1 | S | 0003, 0005 |
 | EG22 | DSP | No anti-aliasing kit; naive oscillators | ●●● | BLEP, mipmaps, ADAA, halfband helpers; upgrade the core nodes | C3 | L | 0011, 0014 |
 | EG23 | DSP | No latency reporting | ● | `latencySamples` in the contract; compensation later | C2 | S | 0005 |
@@ -289,7 +289,8 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
     their notes.
 
 **EG15 — No graph feedback.** Cycles are refused (BACKLOG G5). Fix per ADR-0009: tight loops live inside primitives,
-and an explicit *Feedback send/return* pair has one block of delay. C2, M. **Optional** in this PI.
+and an explicit *Feedback send/return* pair has a fixed 128-sample delay. C2, M. **Not in this PI** (§6); BACKLOG
+G5 keeps it.
 
 **EG16 — Stage inference only.** "A node's stage is decided by its type and wiring; there is no per-node override"
 ([limits](../reference/limits.md)). Add a `stage` hint for nodes that can be either (a delay per voice for a flam, a
@@ -335,7 +336,8 @@ shared filter). C1, S. **Optional.**
 * **Declared-tail sleep for effects** is now part of ADR-0008 and I4, as CLAP and VST3 do it: not a generator, a
   finite tail, input silent beyond the tail; silence flags propagate; wake at the next non-silent block. C2, S on top
   of EG14.
-* **Muted-track suspension** stays a **stretch** item (C3, M). It touches routing, taps and held notes.
+* **Muted-track suspension** is **not in this PI** (§6): whether a muted track keeps running is BACKLOG P2's product
+  question (C3, M; it touches routing, taps and held notes).
 
 **EG21 — NaN and denormals.**
 * *Evidence:* no sanitizing at stage boundaries. Feedback nodes (comb, reverb, filters) carry state with no denormal
@@ -424,12 +426,13 @@ The order follows from this:
 ### Shape
 
 * **Seven iterations of about two weeks**, on one long-lived branch (`feat/engine-pi`).
-* It merges to `main` once, at the format bump (ADR-0002: older builds can't open v16).
+* It merges to `main` once, at the format bump (ADR-0002: older builds can't open v16). There are no intermediate
+  releases.
 * Iterations 0–1 are **sound-neutral**: a project without automation renders bit for bit as before, and automated
   ones match within float tolerance. Today's hashes check the refactor, so it can be verified before anything
   breaks. Iteration 2 changes only the ramps on wired and modulated parameters.
-* **Sizing is for one developer working with an agent:** about **14 weeks nominal, 11–18 weeks as a range.** The
-  stretch items are marked; drop them first.
+* **Sizing is for one developer working with an agent:** about **14 weeks nominal, 11–18 weeks as a range.** What
+  I5 drops if time runs short is decided before I5 starts (§6).
 
 ### PI objectives
 
@@ -442,7 +445,7 @@ Each objective is measurable at the PI's end.
 | O3 | Editing never interrupts | A held note survives a rewire; a reverb tail survives an unrelated insert edit; no quantum above budget while building a 32-voice, 80-node patch (worklet trace) |
 | O4 | Unused engines cost nothing | A disabled or dormant branch measures 0 µs; switching on, off and bypass is click-free; an idle effect sleeps after its tail and wakes without a click |
 | O5 | Clean core DSP | Saw at C7 and a 2 kHz PWM sweep: aliasing ≥ 50 dB below the fundamental (threshold tuned in I5); SVF self-oscillation within ±5 cents; ADAA shaper tests |
-| O6 | The examples carry over | Low Light, Glass Rain, the starters and the Factory are rebuilt and pass a listening pass; an older file either migrates or is refused with a clear message, and every break is listed in ADR-0002 |
+| O6 | The examples carry over | Low Light, Glass Rain, the starters and the Factory are rebuilt and pass a listening pass; an older file migrates where that is straightforward and cheap, or is refused with a clear message, and every break is listed in ADR-0002 |
 | O7 | Measured budget | The CPU harness in CI-runnable form; the flagship reference voice (3 band-limited oscillators, SVF, 2 envelopes, 2 LFOs, 6 routes) ≤ 40 µs/voice/block in Node; worklet first-callback not worse than today's 3.265 ms |
 
 ### Iterations
@@ -455,7 +458,7 @@ Each objective is measurable at the PI's end.
 | **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, and *Downmix* from *Mono sum*) with the documented pan curves and downmix table; the per-node channel override in place of `PatchNode.stereo`; project `outputLayout`, track, return and group `layout` fields (mono and stereo only, so the device request and the bounce stay stereo), the strip-converter slot; the `voices` settings object (count, mode, priority, glide, unison), carried by presets and library items; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, two spare voices, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking; project and track tuning (reference pitch, Scala tables such as just intonation, 24-TET or meantone, a per-track override) applied at note-on, and the *Tuning* node (ADR-0003) | O2 measures pass; determinism with 8 against 32 voices | XL |
 | **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation, voices and lanes built in the background; swaps by node identity with state carried and a 10 ms duck on sounding-path edits; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
 | **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting (the bounce renders at it; *Export at high quality* as an option); quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
-| **I6** | Hardening and release (IP) | format bump, examples, docs, EG20 (stretch), EG15 (stretch) | **Format v16**, with a migration step for the rewrites that are straightforward (ADR-0002) and the rest refused and listed; Low Light, Glass Rain, the starters and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice (route list, depth handles, rings) if the spec allows | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
+| **I6** | Hardening and release (IP) | format bump, examples, docs, the modulation UI's first slice | **Format v16**, with a migration step for the rewrites that are straightforward (ADR-0002) and the rest refused and listed; Low Light, Glass Rain, the starters and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice: the route list in the property editor (add, depth, polarity, remove) and rings on knobs from I2's telemetry | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
 
 ### Carrying the examples over
 
@@ -468,7 +471,8 @@ Each objective is measurable at the PI's end.
   About **M**, mostly mechanical. The examples' structural tests stay; their audio thresholds are re-tuned.
 * **Listening pass.** I0 archives renders of every scene of both examples. I6 renders them again; one person listens
   in pairs and notes anything that is more than "the same, cleaner". This is a human check, like BACKLOG V4 and V12.
-* **Saved files** are migrated where that is straightforward and refused otherwise (ADR-0002). There are no users yet.
+* **Saved files** are migrated where that is straightforward and adds no engine complexity, and refused otherwise
+  (ADR-0002). Migration is a nice-to-have; there are no users yet.
 
 ### Risks (ROAM)
 
@@ -478,7 +482,7 @@ Each objective is measurable at the PI's end.
 | The modulation UI is a design problem, not just plumbing | High | **Mitigate**: the spec in I2; engine first; UI slice in I6 or its own round after the PI |
 | Swaps with state carry-over (I4) have subtle bugs (stuck notes, clicks) | Medium | **Mitigate**: identity rules kept simple (same id and type ⇒ keep); tests for held notes across every edit kind; fall back to a duck with retrigger when in doubt |
 | Old saved files or library entries don't carry over | High | **Accept** (ADR-0002): no users yet; the content that matters is rebuilt from code; each break is listed |
-| The long-lived branch conflicts with the redesign | Low | **Resolved by the order below**: 12d and 13a land on `main` before the PI starts; 13b comes after it |
+| The long-lived branch conflicts with the redesign | Low | **Resolved by the order below**: `feat/engine-pi` starts from `feat/ui-themes-1`, which holds 12d and 13a; 13b comes after the PI |
 | Performance regresses (parameter buffers, stereo) | Low | **Mitigate**: the harness in I0 and an O7 gate every iteration |
 | No human time for listening passes | Medium | **Accept**, with a reduced pass (the busiest scene of each example, plus the Factory starters) |
 | Firefox and Safari untested (V2, V3) | Existing | **Accept** for the PI; MIDI and audio behaviour unchanged in kind |
@@ -490,6 +494,9 @@ Each objective is measurable at the PI's end.
 * Delay compensation.
 * Flagship nodes beyond the core upgrades: wavetable, ladder, FM, modal, chorus, phaser and the waveshaper. These are
   flagship phases 2–3 and are built **on** the PI.
+* The feedback pair (EG15, ADR-0009) and muted-track suspension (EG20's second half, BACKLOG P2).
+* The modulation UI beyond the route list and rings: depth handles on wires and the polished look (round 13b or a
+  round of its own).
 * The full modulation UI beyond its first slice.
 * Granular and spectral nodes.
 
@@ -501,19 +508,21 @@ Decided 2026-11-06:
 
 | When | What |
 |---|---|
-| Done (2026-11-06) | **Round 12d**, touch recording into the arrangement (its signed-off spec, §4 of [SPEC-round-12](../archive/ui-redesign/SPEC-round-12-arrangement-editor.md)). It closes round 12. Its tests then guard I1's rewrite of the automation path. |
-| Next | **Round 13a, UI foundations**, scoped in the [roadmap](ui-redesign-roadmap.md#round-13a-ui-foundations-before-the-engine-pi): design tokens, no hard-coded colours, the theme mechanism with light and high-contrast token sets, one icon set, shared control states. New UI in the PI is built on them. |
-| Then | **This PI**, I0 to I6. Its UI (power and bypass controls in headers, dormant and sleep states, routing-node cards, the route list, depth handles and rings) uses 13a's tokens and icons. |
+| Done (2026-11-06, on `feat/ui-themes-1`) | **Round 12d**, touch recording into the arrangement (its signed-off spec, §4 of [SPEC-round-12](../archive/ui-redesign/SPEC-round-12-arrangement-editor.md)). It closes round 12. Its tests then guard I1's rewrite of the automation path. |
+| Done (2026-11-07, on `feat/ui-themes-1`) | **Round 13a, UI foundations**, scoped in the [roadmap](ui-redesign-roadmap.md#round-13a-ui-foundations-before-the-engine-pi): design tokens, no hard-coded colours, the theme mechanism with light and high-contrast token sets, one icon set, shared control states. New UI in the PI is built on them. |
+| Now | **This PI**, I0 to I6, on `feat/engine-pi` (from `feat/ui-themes-1`). Its UI (power and bypass controls in headers, dormant and sleep states, routing-node cards, the route list and rings) uses 13a's tokens and icons. 12d and 13a reach `main` with a later PR of `feat/ui-themes-1`. |
 | After the PI | **Round 13b, the design pass**: the look and feel of the whole app with the PI's UI in place. Its own spec. |
 
 ## 6. Decisions to make
 
 1. ~~Accept the ADR drafts~~: settled 2026-11-07. All fifteen were reviewed and are guidelines (ADR-0001), each
    with its amendments under `## Changes`; the [ADR index](../decisions/adr/README.md#index) shows the status.
-2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
-   slice).
+2. ~~PI scope and the stretch items~~: settled 2026-11-07. The feedback pair (EG15) and muted-track suspension
+   (EG20's second half) are out of the PI. The modulation UI's first slice is in I6, cut down to the route list in the
+   property editor and rings on knobs (O1 needs them); depth handles on wires come after the PI.
 3. ~~Order against the redesign~~: decided (above).
-4. **One merge at v16** (recommended), or ship the early iterations I0–I2 to `main` as they land (no breaking change and no format
-   change before I3).
-5. **Where the core node upgrades go:** in the PI (I5, recommended, so there is one format bump and one rebuild of the
-   examples), or in flagship phase 2.
+4. ~~One merge at v16, or I0–I2 early~~: settled 2026-11-07. One merge at v16; there are no intermediate releases.
+   (I0's deliverable "12d and 13a landed on `main`" is still open: they reach `main` with the later PR of
+   `feat/ui-themes-1`.)
+5. ~~Where the core node upgrades go~~: settled 2026-11-07. In the PI (I5), so there is one format bump and one
+   rebuild of the examples. What I5 drops if time runs short is decided before I5 starts.

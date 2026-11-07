@@ -41,12 +41,12 @@ deciders: project owner
 ## Consequences
 
 * N9 (FM operator), N10 (modal), N11 (string) and N12 (phaser) in the flagship report are self-contained by design.
-* The pair is a stretch item of the PI (EG15, I6; [§6](../../active/REPORT-engine-gaps.md#6-decisions-to-make)).
+* The pair is not in the PI ([§6](../../active/REPORT-engine-gaps.md#6-decisions-to-make)); BACKLOG G5 keeps it.
 
 ## Changes
 
 * 2026-11-07, review: the pair's delay is a fixed 128 samples, independent of segmentation; it works within any one
-  stage; its place in the PI points to the report.
+  stage; not in the PI (§6).
 
 ## Related
 
