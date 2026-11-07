@@ -242,7 +242,28 @@ A render that hasn't been listened to is only a record of what the engine did; I
 
 ## The worklet trace
 
-Step 7, to come.
+Step 7: `scripts/review-benchmark/worklet-capacity.ts` against the production build in Chromium 156, 30 s with
+`CAPACITY_ACTIVITY=steady`, at 42b2704 (the tree held uncommitted docs only), the Apple M3 Pro, two runs per scene
+back to back at load 2.4–4.7. Reports: `worklet-low-scene-7/` and `-run-2/`, `worklet-glass-scene-5/` and `-run-2/`
+(`report.json`; the gzipped trace beside it is gitignored).
+
+| ms | *Drop* run 1 | run 2 | *Storm* run 1 | run 2 |
+|---|---|---|---|---|
+| engine p50 / p99 / max | 0.460 / 1.195 / 1.743 | 0.467 / 0.979 / 1.946 | 0.530 / 1.134 / 1.691 | 0.548 / 1.217 / 1.583 |
+| callback p50 / p99 / max | 0.468 / 1.230 / 1.748 | 0.477 / 1.000 / 1.968 | 0.538 / 1.168 / 1.751 | 0.557 / 1.250 / 1.661 |
+| first callback (accepted: 3.265) | 1.192 | 1.466 | 1.143 | 1.158 |
+| callbacks over the quantum | 0 | 0 | 0 | 0 |
+
+The first callback is well under the accepted 3.265 ms in all four runs; it is a baseline, not a gate, until I4. The
+p50 repeats within 4%; the p99 and the first callback, a single event, move by up to 23% between runs (*Drop*), so
+they are compared over several runs, not one.
+
+Run it: `npm run build`; in a second terminal `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`; then
+`CAPACITY_CAMPAIGN=pi-i0 PW_PORT=4173 CAPACITY_SECONDS=30 CAPACITY_ACTIVITY=steady CAPACITY_SCENARIO=low
+CAPACITY_SCENE=7 node --experimental-transform-types --disable-warning=ExperimentalWarning --import
+./scripts/review-benchmark/loader.mjs scripts/review-benchmark/worklet-capacity.ts` (and `glass`, scene 5); a
+second run of each takes `CAPACITY_OUTPUT=docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>-run-2`.
+Chromium needs Claude Code's sandbox off.
 
 ## Rerunning
 
