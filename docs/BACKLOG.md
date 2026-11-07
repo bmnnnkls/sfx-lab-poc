@@ -147,7 +147,7 @@ Things that shipped without the check their plan asked for.
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
-  `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are reviewed guidelines and its decisions settled
+  `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); next is I0. Open: what I5 drops if time runs short, decided before I5. It covers P2 in part (sleep
   for idle effects); muted-track suspension (P2) and the feedback pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI

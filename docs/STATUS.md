@@ -53,8 +53,9 @@ browser; one icon set replaces the text glyphs, with words as the buttons' names
 and `data-power` is ready for the PI's switched-off parts; `?gallery` shows it all. Its hand pass is BACKLOG V16.
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
-   decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are reviewed guidelines, amended
-   under their `## Changes`; compatibility and migration are nice to have (ADR-0002); one merge at v16; the feedback
+   decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
+   edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
+   content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
    `main`. **Next: I0**, the safety net. It prepares the flagship synth and its Factory library
