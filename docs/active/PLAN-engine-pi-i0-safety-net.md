@@ -416,4 +416,5 @@ track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
   conditional on the harness's inputs (`oscillator` is clean alone and allocates about 25 000 bytes per block in
   *Drop*); rows depend on the run order and the JIT's inlining (without inlining *Drop* reads about 60% more); on Node
   22 `returnIn`, `masterIn` and `groupIn` catch a stray collection; a run takes about 160 s (Drop's settling replays its
-  forks from block 0); one automation window now and then reads about 5.6% high, which the median absorbs.
+  forks from block 0); one automation window now and then reads about 5.6% high, which the median absorbs. Commits da02c12 (the code)
+  and c01ab37 (the runs and this entry).
