@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-06
+status: guideline
+date: 2026-11-07
 deciders: project owner
 ---
 # ADR-0012: Determinism: seeded sources, reproducible renders
@@ -22,10 +22,17 @@ deciders: project owner
    * for per-note values, the **note-on counter** of the instrument, not the slot.
 
    The same notes in the same order give the same randomness, whatever the voice allocation does.
+   * The counter resets at transport start, and the bounce starts at 0, so notes played before ▶ change nothing.
+   * Note-ons on the same frame are counted in the scheduler's fixed order (clip order, then pitch).
+   * A unison lane's randomness derives from the note-on counter and the lane index (ADR-0007).
 2. **One generator.** `dsp/random.ts` (seeded, fast) is the only source. `Math.random()` is banned in `core/dsp` and
    `core/instrument` (an architecture test).
-3. **Live and offline agree.** The bounce and the worklet run the same code on the same events and produce the same
-   samples, within float tolerance where block cuts differ. The existing loop audio spec is the model.
+3. **Live and offline agree** at the same quality setting (ADR-0011). The bounce and the worklet run the same code
+   on the same events and produce the same samples, within float tolerance where block cuts differ. The existing
+   loop audio spec is the model.
+   * Renders are reproducible **on the same JavaScript engine**. `Math.sin`, `exp` and `pow` aren't correctly
+     rounded, so V8 and JavaScriptCore may differ in the last bits; across browsers, renders agree within float
+     tolerance. Golden renders run in Node.
 4. **Variations are seeds.** A Variation (mutation, randomize) stores its seed and amount, so a shared project
    reproduces it exactly.
 5. **Analog drift and other slow randomness** is seeded per voice salt and note counter, and runs on render time
@@ -40,6 +47,11 @@ deciders: project owner
 
 * The voice-seed tests move from slot to counter.
 * A test renders the same clip with 8 and with 32 voices and requires identical per-note random values.
+
+## Changes
+
+* 2026-11-07, review: the note-on counter resets at transport start, with a fixed order for simultaneous notes;
+  per-lane randomness; agreement at the same quality; exact reproduction per JavaScript engine.
 
 ## Related
 

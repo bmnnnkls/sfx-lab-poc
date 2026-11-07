@@ -348,7 +348,7 @@ shared filter). C1, S. **Optional.**
 **EG22 — Anti-aliasing kit and core node upgrades.**
 * *Evidence:* "Oscillators are naive (alias at high pitches); no band-limiting or oversampling"
   ([limits](../reference/limits.md)).
-* *Fix:* shared helpers (PolyBLEP/BLAMP, a mipmap builder, ADAA antiderivatives, a 2× halfband helper), then the
+* *Fix:* shared helpers (PolyBLEP/BLAMP, a mipmap builder, ADAA antiderivatives, a 2× polyphase IIR halfband helper), then the
   in-place upgrades of ADR-0014:
   * oscillator → band-limited VA with PWM, sync and `pm`;
   * filter → ZDF SVF with drive;
@@ -454,7 +454,7 @@ Each objective is measurable at the PI's end.
 | **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, polarity) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; `old-projects.test.ts` deleted (ADR-0002); route tests (order-independence, clamp, polarity by meaning, rounding, newest voice across voice → shared) | L |
 | **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, and *Downmix* from *Mono sum*) with the documented pan curves and downmix table; the per-node channel override in place of `PatchNode.stereo`; project `outputLayout`, track, return and group `layout` fields (mono and stereo only, so the device request and the bounce stay stereo), the strip-converter slot; the `voices` settings object (count, mode, priority, glide, unison), carried by presets and library items; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, two spare voices, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking; project and track tuning (reference pitch, Scala tables such as just intonation, 24-TET or meantone, a per-track override) applied at note-on, and the *Tuning* node (ADR-0003) | O2 measures pass; determinism with 8 against 32 voices | XL |
 | **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation, voices and lanes built in the background; swaps by node identity with state carried and a 10 ms duck on sounding-path edits; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
-| **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting; quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
+| **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting (the bounce renders at it; *Export at high quality* as an option); quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
 | **I6** | Hardening and release (IP) | format bump, examples, docs, EG20 (stretch), EG15 (stretch) | **Format v16**, with a migration step for the rewrites that are straightforward (ADR-0002) and the rest refused and listed; Low Light, Glass Rain, the starters and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice (route list, depth handles, rings) if the spec allows | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
 
 ### Carrying the examples over
@@ -509,7 +509,7 @@ Decided 2026-11-06:
 ## 6. Decisions to make
 
 1. **Accept the ADR drafts** 0001–0015, or mark the ones to rework. The ones the PI cannot start without are 0002,
-   0003, 0004, 0005 and 0013. *In progress: 0001–0010 and 0013 are guidelines; the [ADR index](../decisions/adr/README.md#index)
+   0003, 0004, 0005 and 0013. *In progress: 0001–0014 are guidelines; the [ADR index](../decisions/adr/README.md#index)
    shows each status.*
 2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
    slice).

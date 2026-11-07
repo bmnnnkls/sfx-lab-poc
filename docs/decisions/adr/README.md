@@ -26,10 +26,10 @@ version each one is reviewed: accepted (and given a row in the decisions table),
 | [0008](0008-switching-parts-off.md) | Switching parts off: off, bypass, dormancy, selectors, sleep | guideline |
 | [0009](0009-feedback-policy.md) | Feedback: inside primitives, or through an explicit block delay | guideline |
 | [0010](0010-graph-swaps.md) | Graph swaps: built off the critical path, installed without cutting notes | guideline |
-| [0011](0011-anti-aliasing.md) | Anti-aliasing and oversampling policy | proposed |
-| [0012](0012-determinism.md) | Determinism: seeded sources, reproducible renders | proposed |
+| [0011](0011-anti-aliasing.md) | Anti-aliasing and oversampling policy | guideline |
+| [0012](0012-determinism.md) | Determinism: seeded sources, reproducible renders | guideline |
 | [0013](0013-runtime-language.md) | Runtime: TypeScript first, WASM for measured hot kernels | guideline |
-| [0014](0014-node-evolution.md) | Node evolution: upgrade in place, migrate, no legacy twins | proposed |
+| [0014](0014-node-evolution.md) | Node evolution: upgrade in place, migrate, no legacy twins | guideline |
 | [0015](0015-macros-and-presets.md) | Macro and Factory preset conventions | proposed |
 
 ## Statuses
