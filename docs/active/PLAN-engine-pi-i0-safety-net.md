@@ -311,4 +311,4 @@ and each of these steps' entries says "baseline pending" until then.
   `low-light/arp`'s pattern falls silent after about 4 s inside the window (no loop there; its arpeggiator on 0.2-beat
   notes, not investigated); one-shots are silent through held and chord (`audibleInTrials: false`), so those rows
   price decaying voices; the voice count is read at each trial's end inside the timed call (once per 375 blocks); the
-  Starters appear twice (the Factory's folder and the project), a free noise gauge.
+  Starters appear twice (the Factory's folder and the project), a free noise gauge. Commit 5990cd7 (this hash added in a second commit).
