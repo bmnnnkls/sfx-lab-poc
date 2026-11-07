@@ -78,6 +78,9 @@ The mechanics are ADR-0005's.
    (ADR-0005).
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
    decisions 152 and 159 say (once per block, unsmoothed); a parameter it reaches no longer steps, because of the ramp.
+6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such
+   nodes is rendered once per block by the executor (`blockMode`, ADR-0005). The value it delivers is the one the
+   parameter would have read at the block's last frame, so the sound is the same; only the cost changes.
 
 ### Voices and visibility
 

@@ -39,8 +39,9 @@ transport, except that a parameter socket takes any `audio` wire (ADR-0004).
 | `audio` | A buffer per frame, with N channels (ADR-0006). Replaces today's `signal`, `stereo` and `control`. A control node writes its value, ramped (ADR-0004), into its buffer, so a knob and an oscillator travel the same wire. |
 | `notes` | Streams of note events (the note graph). |
 
-There is no block-rate transport. A control chain costs a few hundred operations per block, in the global stage, once
-per instrument; a second buffer type in every node would cost more than that in complexity. A message transport (see
+There is no block-rate transport. A second buffer type in every node would cost more in complexity than it saves, and
+the saving is had anyway: where a chain only feeds knobs, the executor renders it once per block (block mode,
+ADR-0005), decided from the consumers, never by the user. A message transport (see
 [the idea](../../active/IDEA-message-runtime.md)) can be added later without changing this.
 
 **Meaning** (`PortSpec.carries`) says what the numbers mean. It is a hint: the patcher colours wires by it and warns on
@@ -122,8 +123,9 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 * **Pitch in octaves (V/oct, Bitwig's 0.1/oct).** Equivalent, but users and MIDI think in notes.
 * **A unit choice on every pitch input, or Hz and pitch oscillator twins.** The same wire would mean different things
   depending on a hidden setting, and every pitch node would carry two paths.
-* **A block-rate `control` transport beside `audio`.** Cheaper control chains, but two buffer types in every node and
-  conversions at every wire; the saving is a few hundred operations per block.
+* **A block-rate `control` transport beside `audio`** (SuperCollider's `ar`/`kr`). Two buffer types in every node, a
+  conversion rule at every mixed wire, and a rate the user can choose wrongly; the executor's block mode gets the same
+  saving without any of it.
 * **Typed value wires (int, bool, string, arrays).** A second buffer type for values the receiver can round itself;
   strings and arrays need a message runtime (deferred, see the idea).
 * **Pitch as a MIDI note number, two transports, meanings as hints (chosen).**

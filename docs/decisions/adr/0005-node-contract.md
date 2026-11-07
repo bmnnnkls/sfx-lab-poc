@@ -68,7 +68,8 @@ interface NodeSetup {
 ```
 
 * `ProcessContext` keeps `frames`, `sampleRate`, `tempo`, `samples`, `expression`, `input`, `sends` and `taps` as
-  today, and replaces `note` with `voice?: Readonly<VoiceState>` (ADR-0007). One context object per stage, reused.
+  today, and replaces `note` with `voice?: Readonly<VoiceState>` (ADR-0007). It gains `hop`: how many frames of time
+  each rendered frame stands for, 1 except in block mode (below). One context object per stage, reused.
 * Parameters are addressed **by index** (the order of `params` in the definition), not by string id. Saved files and
   commands keep ids; the compiler maps them.
 * **There is no `setParam`.** A `structural` parameter (one whose change reallocates: a delay's maximum time, a table
@@ -94,6 +95,7 @@ interface NodeSetup {
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
 | `fadeMs` | The crossfade when `active` changes, 0 to 20 ms (5 by default; ADR-0008) |
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
+| `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames (an LFO adds `hop` increments; a one-pole raises its coefficient to the `hop`th power; a stateless math node needs nothing). Modulators, controls, math and logic declare it; the executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 
 `active` and `whenInactive` are not declared: the engine generates `active` for every node and module use, as it
@@ -125,6 +127,13 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 * Buffers are planar with N channels (N fixed when the graph is compiled, at most 16; ADR-0006). Lifted nodes get one
   state per channel; `layout` nodes get all N channels at once.
 * `processAutomatedRun` is removed. Automation writes into parameter buffers.
+* **Rates are decided by the executor, not by the wire.** A node with `blockMode` renders in block mode (one frame,
+  `ctx.hop = 128`) when every consumer of every output reads block rate: a `block` parameter or a route (both read the
+  last rendered frame, ADR-0004), or another node in block mode. One audio-rate consumer anywhere and it renders the
+  full block. The plan computes this per node from its consumers and records each buffer's rendered length; the user
+  never chooses a rate, and no conversion at a wire is needed, since block-mode output only ever reaches readers of one
+  value per block. Controls, the math on them and the modulators that only feed knobs then cost one frame per block.
+  Built in I2, measured by the harness; a block-mode render equals the last frame of the full render within 1e-6.
 * **Blocks and events.** The mix renders whole 128-frame blocks. A note event carries its frame offset inside the
   block, and only the instrument whose event it is splits its **voice stage** at that frame; its shared stage, the
   insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
@@ -154,6 +163,8 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 * The bounce's delay special case becomes `tailSeconds`. Latency reporting makes delay compensation possible later
   (the project has none).
 * The allocation test turns "no garbage on the audio thread" from a habit into a check.
+* Tests: every `blockMode` node's block-mode render equals the last frame of its full render within 1e-6; the per-preset
+  harness shows what block mode saves.
 
 ## Related
 
