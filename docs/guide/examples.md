@@ -92,10 +92,17 @@ Six scenes, from fog to storm and back. Nobody typed the melodies here: the clip
 The Library's **🔒 Factory** folder (after *My library*) holds the sounds of both examples, taken apart: the drums, the
 basses, the organ stab with its chord, the pad, the self-playing bells, drops and ticks, the textures, the returns'
 reverbs and echo, both masters, the stab's chord and the arp as note effects, a dozen clips of Low Light's groove and
-drop and Glass Rain's pad, and five starters (*Basic synth*, *FM bell*, *Noise sweep*, *Sine sub*, *Synced delay*) to build
-from. Press **▶** on any of them to hear it, drag it onto a track (or use **Add as new track**) to use it, and choose
+drop and Glass Rain's pad, and six starters (*Basic synth*, *FM bell*, *Noise sweep*, *Sine sub*, *Expressive lead*,
+*Synced delay*) to build from. Press **▶** on any of them to hear it, drag it onto a track (or use **Add as new track**) to use it, and choose
 **Copy to My library** (or drag it onto a folder of yours) for a copy you can rename, move and change. The Factory itself
 never changes. The sidechained sounds come without their duck, since that listens to the Kick track.
+
+**Expressive lead** is the one to try a MIDI keyboard with: **Add as new track**, enable MIDI (*MIDI settings*), and
+play. Velocity sets how loud and how bright a note starts, the mod wheel adds vibrato, pressure (aftertouch) opens the
+filter while a key is held, and the pitch wheel bends by the track's *Bend ±* (2 semitones unless changed in *Track
+inputs*). Arm the track (●) and record into a slot or the Arrangement: the wheel, the bend and the pressure come back as
+lanes in the clip. Its panel sets how much each one does (*Velocity level*, *Velocity bright*, *Wheel vibrato*,
+*Vibrato rate*, *Pressure bright*).
 
 ---
 

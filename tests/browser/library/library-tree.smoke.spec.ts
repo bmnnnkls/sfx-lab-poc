@@ -80,7 +80,7 @@ test('the library is one tree: saved from a track, organised by dragging, search
   // A search shows the matches under their folders; clearing it brings the tree back.
   await panel.getByLabel('Search library', { exact: true }).fill('warm')
   const labels = () => panel.getByRole('treeitem').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
-  await expect.poll(labels).toEqual(['Demo project', 'My library, 2 items', 'Pads, 1 item', 'Kicks, 1 item', 'Lead', 'Warm', 'Lead', 'Warm', 'Factory, 49 items', 'Trash'])
+  await expect.poll(labels).toEqual(['Demo project', 'My library, 2 items', 'Pads, 1 item', 'Kicks, 1 item', 'Lead', 'Warm', 'Lead', 'Warm', 'Factory, 50 items', 'Trash'])
   await panel.getByLabel('Search library', { exact: true }).fill('')
   await expect(treeRow(panel, 'Drums')).toBeVisible()
 
@@ -188,8 +188,8 @@ test('records production Chromium timings for a near-limit library: the collapse
   const timings = await measure()
   // Again with This project and the Factory open too: four roots, searched together.
   const panel = libraryPanel(page)
-  await expect(panel.getByRole('treeitem', { name: 'Factory, 49 items' })).toBeVisible()
-  for (const root of ['Demo project', 'Factory, 49 items']) {
+  await expect(panel.getByRole('treeitem', { name: 'Factory, 50 items' })).toBeVisible()
+  for (const root of ['Demo project', 'Factory, 50 items']) {
     await panel.getByRole('treeitem', { name: root, exact: true }).click()
     await page.keyboard.press('ArrowRight')
   }
@@ -208,7 +208,7 @@ test('the first-run hint shows in the empty Library and under a selected item un
   await expect(hint).toHaveText(/Drag onto a track, a slot or a graph to use it\./)
   // A Factory sound selected: the hint is under its details too.
   const factory = treeRow(panel, 'Factory')
-  await expect(factory).toHaveAttribute('aria-label', 'Factory, 49 items')
+  await expect(factory).toHaveAttribute('aria-label', 'Factory, 50 items')
   await factory.click()
   await factory.press('ArrowRight')
   await treeRow(panel, 'Drums').click()

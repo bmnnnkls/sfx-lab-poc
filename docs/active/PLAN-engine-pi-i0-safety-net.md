@@ -41,9 +41,9 @@ stereo WAV through `encodeWavChannels` (`src/core/sample/wav.ts`). Deterministic
 
 **Content.** `exampleProjects` (`src/core/examples/index.ts`): Low Light (8 scenes, 125 BPM, `sceneNames` from *Intro*
 to *Outro*) and Glass Rain (6 scenes, 92 BPM, *Fog* to *Clearing*). `createStarters()` (`examples/factory/starters.ts`):
-7 tracks, one empty scene, four instruments and three effects over a sine. `createDemoProject()`
+8 tracks, one empty scene, five instruments and three effects over a sine. `createDemoProject()`
 (`src/core/project/demo-project.ts`): the project a new user gets, 110 BPM. `createFactoryCatalog()`
-(`examples/factory/index.ts`): the 49 items, inserted into a project with `insertLibraryAsset`, as `factory.test.ts`
+(`examples/factory/index.ts`): the 50 items, inserted into a project with `insertLibraryAsset`, as `factory.test.ts`
 does to play each instrument alone on a held note.
 
 **The examples' tests.** `examples/test-helpers.ts` (`renderScene`, `peak`, `rmsDb`, `allFinite`, `busiestScene`,
