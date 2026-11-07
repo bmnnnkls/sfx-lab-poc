@@ -38,6 +38,9 @@ export abstract class StereoBus implements PlayableTrack {
     return this.fx.readouts()
   }
 
+  /** A bus has no clips to launch, so the bar length means nothing to it. */
+  setBeatsPerBar(): void {}
+
   setTempo(bpm: number): void {
     this.tempo = bpm
     this.fx.setTempo(bpm)

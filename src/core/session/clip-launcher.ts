@@ -1,4 +1,5 @@
 import type { Clip } from '../project'
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { LaunchQueue } from './launch-queue'
 import type { LauncherStatus, NoteEvent, NoteIdentity } from './types'
 
@@ -28,8 +29,13 @@ export class ClipLauncher {
   /** End of the last range handed out: the current play position. */
   private cursorBeat = 0
 
-  constructor(quantizeBeats = 4, private readonly source?: string) {
+  constructor(quantizeBeats = DEFAULT_BEATS_PER_BAR, private readonly source?: string) {
     this.queue = new LaunchQueue<Clip>(quantizeBeats)
+  }
+
+  /** The beats between the boundaries a launch or a stop waits for: a bar. */
+  setQuantize(beats: number): void {
+    this.queue.setQuantize(beats)
   }
 
   private get playback() {

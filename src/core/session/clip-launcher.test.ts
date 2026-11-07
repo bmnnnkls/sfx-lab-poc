@@ -29,6 +29,27 @@ describe('ClipLauncher', () => {
     expect(launcher.status().playingClipId).toBe('a')
   })
 
+  it('waits for the next bar line of the bar length it was given', () => {
+    const launcher = new ClipLauncher()
+    launcher.setQuantize(3)
+    launcher.launch(clip('a'))
+
+    expect(launcher.collectEvents(0.5, 2.5)).toEqual([])
+    expect(launcher.collectEvents(2.5, 3.5).map((e) => [e.beat, e.kind])).toEqual([
+      [3, 'allOff'],
+      [3, 'noteOn'],
+    ])
+    expect(launcher.status()).toMatchObject({ playingClipId: 'a', startBeat: 3 })
+  })
+
+  it('ignores a bar length that is not a positive number', () => {
+    const launcher = new ClipLauncher()
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) launcher.setQuantize(bad)
+    launcher.launch(clip('a'))
+    expect(launcher.collectEvents(0.5, 3.5)).toEqual([])
+    expect(launcher.collectEvents(3.5, 4.5).map((e) => e.beat)).toEqual([4, 4])
+  })
+
   it('loops and clamps notes to the clip length', () => {
     const launcher = new ClipLauncher()
     launcher.launch(clip('a'))

@@ -79,6 +79,10 @@ export class AudioTrackRuntime implements PlayableTrack {
     return this.fx.readouts()
   }
 
+  setBeatsPerBar(beats: number): void {
+    this.launcher.setQuantize(beats)
+  }
+
   setTempo(bpm: number): void {
     this.tempo = bpm
     this.fx.setTempo(bpm)

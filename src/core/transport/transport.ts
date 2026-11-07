@@ -1,4 +1,4 @@
-import { clamp } from '../shared'
+import { DEFAULT_BEATS_PER_BAR, clamp } from '../shared'
 
 /** A range of beats the arrangement repeats. */
 export interface TransportLoop {
@@ -11,6 +11,8 @@ export class Transport {
   playing = false
   positionBeats = 0
   tempo = 120
+  /** Beats in a bar: where a launch takes effect, how long a count-in bar is, which click is accented. */
+  beatsPerBar = DEFAULT_BEATS_PER_BAR
   /** The range the arrangement repeats, or null; the engine applies it only while the arrangement plays. */
   loop: TransportLoop | null = null
   /**

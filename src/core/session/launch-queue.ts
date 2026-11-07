@@ -1,3 +1,4 @@
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { LauncherStatus } from './types'
 
 interface Playback<C> {
@@ -17,7 +18,13 @@ export class LaunchQueue<C extends { readonly id: string }> {
   playback: Playback<C> | null = null
   queued: Queued<C> | null = null
 
-  constructor(private readonly quantizeBeats = 4) {}
+  constructor(private quantizeBeats = DEFAULT_BEATS_PER_BAR) {}
+
+  /** Changes where the boundaries fall, from the next one asked for on. A value that is not a positive number is ignored. */
+  setQuantize(beats: number): void {
+    if (!Number.isFinite(beats) || beats <= 0) return
+    this.quantizeBeats = beats
+  }
 
   launch(clip: C): void {
     this.queued = { clip }

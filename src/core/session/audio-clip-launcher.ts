@@ -10,6 +10,11 @@ import type { AudioEvent, LauncherStatus } from './types'
 export class AudioClipLauncher {
   private readonly queue = new LaunchQueue<AudioClip>()
 
+  /** The beats between the boundaries a launch or a stop waits for: a bar. */
+  setQuantize(beats: number): void {
+    this.queue.setQuantize(beats)
+  }
+
   launch(clip: AudioClip): void {
     this.queue.launch(clip)
   }

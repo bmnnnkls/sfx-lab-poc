@@ -95,6 +95,30 @@ describe('renderProject', () => {
     expect(peakOf(left.subarray(2 * RATE - 2000, 2 * RATE - 400))).toBeLessThan(0.05)
   })
 
+  it('counts its bars in the bar length it is given: 3 beats at 120 BPM are 1.5 s', () => {
+    const { project, trackId, clipId } = withTone([createNote(69, 0, 1, 1)], 6)
+    const scope = { kind: 'clip', trackId, clipId } as const
+    expect(defaultBounceBars(project, scope)).toBe(1.5)
+    expect(defaultBounceBars(project, scope, 3)).toBe(2)
+    expect(resolveBounceOptions(project, { scope, beatsPerBar: 3 }).bars).toBe(2)
+    expect(resolveBounceOptions(project, { scope, bars: 0, beatsPerBar: 3 }).bars).toBeCloseTo(1 / 3, 9)
+    // Two bars of three beats are the clip once through: 3 s, where four-beat bars would have made it 4.5.
+    const three = new Bounce(project, [], { scope, maxTail: 0, beatsPerBar: 3 })
+    while (!three.done) three.step()
+    expect(three.result().left).toHaveLength(3 * RATE)
+    const bars = renderProject(project, [], { scope, bars: 1, maxTail: 0, beatsPerBar: 3 })
+    expect(bars.left).toHaveLength(Math.round(1.5 * RATE))
+    expect(bars.bodyFrames).toBe(Math.round(1.5 * RATE))
+    // The ends of the range are accepted: a 1-beat bar is a quarter of the default's, a 32-beat bar eight times.
+    expect(resolveBounceOptions(project, { scope, bars: 0, beatsPerBar: 1 }).bars).toBe(1)
+    expect(new Bounce(project, [], { scope, bars: 2, maxTail: 0, beatsPerBar: 32 }).options.bars).toBe(2)
+    // Nothing given, or nonsense or a value outside 1 to 32, is the usual four beats: a bad option cannot ask for a day of audio.
+    for (const beatsPerBar of [undefined, 0, Number.NaN, 1e-3, 0.5, 33, 1e6, Number.POSITIVE_INFINITY]) {
+      expect(renderProject(project, [], { scope, bars: 1, maxTail: 0, beatsPerBar }).left).toHaveLength(2 * RATE)
+      expect(resolveBounceOptions(project, { scope, bars: 0, beatsPerBar }).bars).toBe(0.25)
+    }
+  })
+
   it('applies the project tempo: a 2-beat clip is 1 second at 120 BPM and 2 at 60', () => {
     const { project, trackId, clipId } = withTone([createNote(69, 0, 1, 1)], 2)
     const scope = { kind: 'clip', trackId, clipId } as const

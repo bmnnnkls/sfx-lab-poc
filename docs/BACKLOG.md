@@ -237,8 +237,11 @@ Things that shipped without the check their plan asked for.
 - **G7 Time signatures** (3/4, 6/8 and others), after the engine PI and with round 13b: a project `timeSignature`
   (numerator and denominator, absent means 4/4) read by the timeline, piano roll, rulers, the transport's bar.beat
   readout, the metronome's accents and grouping, launches, count-in and the bounce. Tempo stays in quarter notes.
-  Four beats to a bar is hard-coded in six places today (`BEATS_PER_BAR`, `COUNT_IN_BAR_BEATS`, the launch queue's
-  default); the PI's I1 puts the engine's into one, and I5 decides what *bar* means for synced rates
+  The engine's bar length lives in one place after the PI's I1 (`Transport.beatsPerBar`, default `DEFAULT_BEATS_PER_BAR`
+  in `core/shared`, set by `Engine.setBeatsPerBar`; the launches, count-in, metronome and bounce read it), and G7 gives
+  it a command. Four beats to a bar is still hard-coded in the UI (`BEATS_PER_BAR` in the timeline, the piano roll's
+  ruler and the position readout), in `state/touch-store.ts` (two `Math.ceil(beat / 4) * 4`) and in the preview of
+  `heard-notes.ts`. I5 decides what *bar* means for synced rates
   ([engine gaps](active/REPORT-engine-gaps.md#iterations)). No format bump is needed.
 - **V15 MIDI expression checks left at unit level** (pitch bend, aftertouch and CC, part 3): that a recorded bend plays
   back at the beat it was played, within a render quantum, in the real worklet (the audio test reads levels from the

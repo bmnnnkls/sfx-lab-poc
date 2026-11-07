@@ -17,7 +17,7 @@ export interface EngineStatus {
   readonly playing: boolean
   /**
    * While a count-in runs (the transport is stopped until it ends): the bars left to click, counting down (2, 1), and
-   * where it is, from −4 × bars up to 0, which the recording clock runs on.
+   * where it is, from −(beats in a bar) × bars up to 0, which the recording clock runs on.
    */
   readonly countIn?: CountInStatus
   /** What the tracks follow: the session's launchers, or the arrangement's timeline. */

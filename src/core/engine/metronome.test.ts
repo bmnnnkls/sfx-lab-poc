@@ -54,6 +54,18 @@ describe('Metronome', () => {
     expect(hz(data, 24000, 48000)).toBeLessThan(1050)
   })
 
+  it('accents the first beat of the engine\'s bar length', () => {
+    const engine = engineWith(48000, on)
+    engine.setBeatsPerBar(3)
+    engine.apply({ type: 'transport/play' })
+    const data = render(engine, 24000 * 7)
+    // Beats 0 and 3 and 6 are the high ones; the others sound a fifth lower.
+    const high = [0, 3, 6].map((beat) => hz(data, beat * 24000, 48000))
+    const low = [1, 2, 4, 5].map((beat) => hz(data, beat * 24000, 48000))
+    for (const value of high) { expect(value).toBeGreaterThan(1400); expect(value).toBeLessThan(1550) }
+    for (const value of low) { expect(value).toBeGreaterThan(900); expect(value).toBeLessThan(1050) }
+  })
+
   it('is the same across block boundaries as in one block', () => {
     const one = render(engineWith(44100, { type: 'transport/setTempo', bpm: 97 }, on, { type: 'transport/play' }), 60000, 60000)
     const odd = render(engineWith(44100, { type: 'transport/setTempo', bpm: 97 }, on, { type: 'transport/play' }), 60000, 77)

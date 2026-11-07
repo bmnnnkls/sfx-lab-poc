@@ -3,6 +3,7 @@ import { DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
 import { FxGraph, Instrument } from '../instrument'
 import { NoteGraph, type TapBoard } from '../notefx'
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam } from '../patch'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
@@ -58,7 +59,7 @@ export class TrackRuntime implements PlayableTrack {
     private readonly samples: SampleLookup,
     bendRange: number = BEND_RANGE.default,
   ) {
-    this.launcher = new ClipLauncher(4, clipSource(trackId))
+    this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
     this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression)
@@ -122,6 +123,10 @@ export class TrackRuntime implements PlayableTrack {
     this.cancellations.push(scope)
     this.instrument.allNotesOff(scope)
     if (!scope) this.audition = null
+  }
+
+  setBeatsPerBar(beats: number): void {
+    this.launcher.setQuantize(beats)
   }
 
   setTempo(bpm: number): void {

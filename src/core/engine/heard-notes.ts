@@ -1,6 +1,7 @@
 import { NoteGraph } from '../notefx'
 import { type ModuleLibrary, type Patch, engineNoteGraph } from '../patch'
 import type { Clip } from '../project'
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { ClipLauncher, noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../session'
 
 /** A note as the instrument receives it: after the clip player and every MIDI effect. */
@@ -22,7 +23,8 @@ export const heardNotes = (clip: Clip, graph: Patch, modules: ModuleLibrary = []
   const length = clip.lengthBeats
   const end = length * 2
 
-  const launcher = new ClipLauncher(4, 'preview')
+  // Launched at beat 0, which is on every bar line, so the bar length does not matter here.
+  const launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, 'preview')
   launcher.launch(clip)
   const noteGraph = new NoteGraph()
   noteGraph.sync(engineNoteGraph(graph, modules))

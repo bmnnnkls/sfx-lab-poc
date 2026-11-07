@@ -1,4 +1,4 @@
-import { clamp } from '../shared'
+import { DEFAULT_BEATS_PER_BAR, clamp } from '../shared'
 
 /** The metronome's level range and default, in dB. */
 export const METRONOME_MIN_DB = -40
@@ -7,10 +7,9 @@ export const METRONOME_DEFAULT_DB = -12
 /** How long one click sounds, and how fast it starts. */
 const CLICK_SECONDS = 0.025
 const ATTACK_SECONDS = 0.001
-/** The first beat of a bar (4/4) clicks higher than the others. */
+/** The first beat of a bar clicks higher than the others. */
 const BAR_HZ = 1500
 const BEAT_HZ = 1000
-const BEATS_PER_BAR = 4
 
 interface Click { age: number; readonly step: number }
 
@@ -22,6 +21,7 @@ interface Click { age: number; readonly step: number }
 export class Metronome {
   private on = false
   private gain = dbToGain(METRONOME_DEFAULT_DB)
+  private beatsPerBar = DEFAULT_BEATS_PER_BAR
   private readonly clicks: Click[] = []
   private readonly length: number
   private readonly attack: number
@@ -34,6 +34,12 @@ export class Metronome {
     this.attack = Math.max(1, Math.round(ATTACK_SECONDS * sampleRate))
     // Down by about 60 dB at the end of the click.
     this.decay = 6.9 / (this.length - this.attack)
+  }
+
+  /** The bar the accents follow; the engine hands it on from the transport. A value that is not a positive number is ignored. */
+  setBeatsPerBar(beats: number): void {
+    if (!Number.isFinite(beats) || beats <= 0) return
+    this.beatsPerBar = beats
   }
 
   set(on: boolean, levelDb: number): void {
@@ -56,7 +62,7 @@ export class Metronome {
         const frame = Math.ceil((beat - fromBeat) / beatsPerSample - 1e-6)
         if (frame < 0) continue
         if (frame >= frames) break
-        const hz = ((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR === 0 ? BAR_HZ : BEAT_HZ
+        const hz = ((beat % this.beatsPerBar) + this.beatsPerBar) % this.beatsPerBar === 0 ? BAR_HZ : BEAT_HZ
         this.clicks.push({ age: -frame, step: (2 * Math.PI * hz) / this.sampleRate })
         this.lastBeat = beat
       }

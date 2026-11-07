@@ -66,6 +66,8 @@ export interface PlayableTrack {
   audioSources(): string[]
   /** The project's tempo in BPM, handed on to the nodes of the track's patch and insert graph (the engine sets it when a track is added and whenever the tempo changes). */
   setTempo(bpm: number): void
+  /** The beats in a bar, where a launch or a stop waits for (the engine sets it when a track is added and whenever the bar length changes). */
+  setBeatsPerBar(beats: number): void
   /** Replaces the insert graph. Structural changes restart it (its tails are lost); knob changes go through `setParam`. */
   setFx(fx: Patch): void
   /** Changes a parameter in the named graph. Legacy commands without a graph visit both. */

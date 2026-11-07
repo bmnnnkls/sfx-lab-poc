@@ -22,9 +22,6 @@ import type { EngineStatus } from './status'
 import { clipSource, liveSource } from './live-notes'
 import { TrackRuntime } from './track-runtime'
 
-/** Beats in a bar a count-in counts (4/4, as the metronome accents). */
-const COUNT_IN_BAR_BEATS = 4
-
 interface ScheduledEvent {
   readonly frame: number
   readonly order: number
@@ -107,6 +104,22 @@ export class Engine {
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
     this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples)
+  }
+
+  /** The beats in a bar, which the launches, the count-in, the metronome's accents and the bounce all follow. */
+  get beatsPerBar(): number {
+    return this.transport.beatsPerBar
+  }
+
+  /**
+   * Sets the bar length. No command carries it yet (the project has no time signature, BACKLOG G7), so it stays 4 in the
+   * app; a bounce and the tests set it here. A value that is not a positive number is ignored.
+   */
+  setBeatsPerBar(beats: number): void {
+    if (!Number.isFinite(beats) || beats <= 0) return
+    this.transport.beatsPerBar = beats
+    this.metronome.setBeatsPerBar(beats)
+    for (const track of this.tracks.values()) track.setBeatsPerBar(beats)
   }
 
   /** Compile topology and empty routing boards without rendering, scheduling or advancing a clock.
@@ -343,7 +356,7 @@ export class Engine {
     if (then.type === 'clip/launch' || then.type === 'scene/launch') this.queueLaunch(then)
     if (this.counting) { this.counting.then = then; return }
     this.newRun()
-    this.counting = { left: whole * COUNT_IN_BAR_BEATS, bars: whole, then }
+    this.counting = { left: whole * this.transport.beatsPerBar, bars: whole, then }
   }
 
   /** Ends the count-in on this frame: the transport starts as `then` says. */
@@ -424,7 +437,7 @@ export class Engine {
 
   private countInStatus(): EngineStatus['countIn'] {
     if (!this.counting) return undefined
-    return { barsLeft: Math.max(1, Math.ceil(this.counting.left / COUNT_IN_BAR_BEATS - 1e-9)), beat: -this.counting.left }
+    return { barsLeft: Math.max(1, Math.ceil(this.counting.left / this.transport.beatsPerBar - 1e-9)), beat: -this.counting.left }
   }
 
   /** Snapshot for display. Reading it also resets the output-level peak. */
@@ -828,6 +841,7 @@ export class Engine {
     track.strip.soloed = command.soloed ?? false
     // A track added after the tempo was set starts with it, not with 120.
     track.setTempo(this.transport.tempo)
+    track.setBeatsPerBar(this.transport.beatsPerBar)
     return track
   }
 
