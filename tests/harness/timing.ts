@@ -11,6 +11,11 @@ export interface MeasuredRow {
   /** `spread` of the trials: the range as a fraction of the median. */
   readonly spread: number
   readonly trials: readonly number[]
+  /**
+   * Two medians of this row within this many `unit`s of each other are the same figure, whatever their relative difference
+   * (`differsBy`): for a row that sits at zero, where 0 against 0.1 is an infinite ratio. Absent: the relative limit alone.
+   */
+  readonly absoluteTolerance?: number
 }
 
 /** The most two medians may differ by before a comparison flags the row. */
@@ -40,8 +45,8 @@ export const relativeDifference = (a: number, b: number): number => {
   return smaller === 0 ? (a === b ? 0 : Infinity) : Math.abs(a - b) / smaller
 }
 
-/** True when two medians differ by more than `limit` (default 10%). */
-export const differsBy = (a: number, b: number, limit = DIFFERENCE_LIMIT): boolean => relativeDifference(a, b) > limit
+/** True when two medians differ by more than `limit` (default 10%), unless they are within `absoluteTolerance` of each other (default 0). */
+export const differsBy = (a: number, b: number, limit = DIFFERENCE_LIMIT, absoluteTolerance = 0): boolean => Math.abs(a - b) > absoluteTolerance && relativeDifference(a, b) > limit
 
 export interface TrialOptions {
   /** Runs once, untimed, before the first trial: JIT, caches, a voice pool that has settled. */

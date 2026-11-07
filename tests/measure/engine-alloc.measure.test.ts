@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest'
+import { NOISE_BYTES, type SiteReport, forkDifference, formatSites, measureAllocations, probeScenes, sitesMode } from '../harness/alloc'
+import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
+import { takeReportAsync } from '../harness/report'
+
+/*
+ * The engine PI's allocation probe: the bytes each node type and some scenes allocate per 128-frame block in steady state,
+ * and the collections that follow (ADR-0013 rule 4). Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ *
+ * Run: npm run measure -- tests/measure/engine-alloc.measure.test.ts
+ * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone.
+ * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
+ * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
+ * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.
+ * Prints one JSON object { sites?, caseOrder, noiseBytes, inlining, note, environment, loadBefore, loadAfter, baseline, alloc }; with
+ * MEASURE_OUT_DIR=<folder> it also writes the same JSON to <folder>/cpu-alloc.json (the helper's name for the section).
+ * Allocation does not depend on the load of the machine, so two runs agree on a busy one; the runner matters all the same (the
+ * module runner of the default config allocates for itself), so it runs under vitest.measure.config.ts like the others.
+ * Rows are measured before any site is sampled, so ALLOC_SITES does not change them. The fork tests at the end check that a scene
+ * rendered again on a second engine is sample for sample the same, which the chunked pass of a collecting window relies on.
+ * The scene rows are the arbiter; the clean node list is conditional on the harness inputs and the order of the cases.
+ * Skipped in the normal suite.
+ */
+
+const NOTE =
+  'The scene rows are the arbiter. A node row is that node alone on the harness inputs, in the order of caseOrder; a node that reads clean there can still allocate in the engine (oscillator is clean alone and allocates in Drop), and the math nodes share one process, so a row depends on which cases ran before it. A byte count below noiseBytes a window reads as 0.'
+
+describe.runIf(process.env.MEASURE)('engine allocation measure', () => {
+  /** The blocks each row ran before its first trial, from the run above: the fork check starts its windows there. */
+  const warmUps = new Map<string, number>()
+
+  it('prints the bytes every node type and the scenes allocate per block', async () => {
+    const mode = sitesMode(process.env.ALLOC_SITES)
+    let sites: SiteReport[] = []
+    let caseOrder: string[] = []
+    let inlining = true
+    const rows = await takeReportAsync(
+      'alloc',
+      SAMPLE_RATE,
+      BLOCK_SIZE,
+      async () => {
+        const report = await measureAllocations(mode)
+        sites = report.sites
+        caseOrder = report.caseOrder
+        inlining = report.inlining
+        return report.rows
+      },
+      () => ({ ...(sites.length > 0 ? { sites } : {}), caseOrder, noiseBytes: NOISE_BYTES, inlining, note: NOTE }),
+    )
+    // stdout, as the JSON: console.log did not reach the terminal under the native runner.
+    for (const report of sites) process.stdout.write(`\n${formatSites(report)}\n`)
+    for (const row of rows) warmUps.set(row.id, row.warmUpBlocks ?? 0)
+    expect(rows.length).toBeGreaterThan(0)
+  }, 3_600_000)
+
+  // The chunked pass of a window that collects renders it again on a second engine advanced to the same block. That is the same
+  // audio only if the engine is deterministic: every sample of both channels of the three trial windows of each scene, at the
+  // blocks the measured trials started at (the row's `warmUpBlocks`) and as long as they were (`trialBlocks`).
+  it('renders every scene the same on a fork advanced to each trial window', () => {
+    for (const scene of probeScenes()) {
+      const from = warmUps.get(`alloc/${scene.id}`)
+      expect(from).toBeGreaterThan(0)
+      expect({ scene: scene.id, difference: forkDifference(scene, from as number) }).toEqual({ scene: scene.id, difference: 0 })
+    }
+  }, 3_600_000)
+})

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isBaseline, readEnvironment, readLoad } from './environment'
+import { type Environment, type LoadAverage, isBaseline, readEnvironment, readLoad } from './environment'
 import type { MeasuredRow } from './timing'
 
 /*
@@ -20,6 +20,24 @@ export const writeReport = (dir: string, section: string, json: string): string 
   return path
 }
 
+/** The report around `rows`: `extra` first, so a key of it that is also one of the fixed ones cannot replace it. */
+const reportOf = <Row extends MeasuredRow>(section: string, environment: Environment, loadBefore: LoadAverage, loadAfter: LoadAverage, rows: Row[], extra: Record<string, unknown>) => ({
+  ...extra,
+  environment,
+  loadBefore,
+  loadAfter,
+  baseline: isBaseline(loadBefore, loadAfter, environment.cores, environment.runner),
+  [section]: rows,
+})
+
+/** Prints the JSON and, with `MEASURE_OUT_DIR`, writes it. */
+const publish = (section: string, report: object): void => {
+  const json = `${JSON.stringify(report, null, 2)}\n`
+  process.stdout.write(json)
+  const dir = process.env.MEASURE_OUT_DIR
+  if (dir) writeReport(dir, section, json)
+}
+
 /**
  * Runs `measure` between two readings of the load average and reports `{ environment, loadBefore, loadAfter, baseline, [section]: rows, ...extra }`.
  * `extra` is for facts about the run that are not rows (a list of what was left out and why); a function is called after
@@ -30,12 +48,16 @@ export const takeReport = <Row extends MeasuredRow>(section: string, sampleRate:
   const loadBefore = readLoad()
   const rows = measure()
   const loadAfter = readLoad()
-  const more = typeof extra === 'function' ? extra() : extra
-  // `extra` goes first, so a key of it that is also one of the fixed ones cannot replace it.
-  const report = { ...more, environment, loadBefore, loadAfter, baseline: isBaseline(loadBefore, loadAfter, environment.cores, environment.runner), [section]: rows }
-  const json = `${JSON.stringify(report, null, 2)}\n`
-  process.stdout.write(json)
-  const dir = process.env.MEASURE_OUT_DIR
-  if (dir) writeReport(dir, section, json)
+  publish(section, reportOf(section, environment, loadBefore, loadAfter, rows, typeof extra === 'function' ? extra() : extra))
+  return rows
+}
+
+/** `takeReport` for a measurement that awaits (the allocation probe waits for the collector's notices). */
+export const takeReportAsync = async <Row extends MeasuredRow>(section: string, sampleRate: number, blockSize: number, measure: () => Promise<Row[]>, extra: Record<string, unknown> | (() => Record<string, unknown>) = {}): Promise<Row[]> => {
+  const environment = readEnvironment(sampleRate, blockSize)
+  const loadBefore = readLoad()
+  const rows = await measure()
+  const loadAfter = readLoad()
+  publish(section, reportOf(section, environment, loadBefore, loadAfter, rows, typeof extra === 'function' ? extra() : extra))
   return rows
 }

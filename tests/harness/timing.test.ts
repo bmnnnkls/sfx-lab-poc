@@ -30,6 +30,17 @@ describe('harness timing', () => {
     expect(differsBy(0, 1)).toBe(true)
   })
 
+  it('never flags two medians within an absolute tolerance, and still flags the relative difference beyond it', () => {
+    expect(differsBy(0, 0.1)).toBe(true)
+    expect(differsBy(0, 0.1, 0.1, 1)).toBe(false)
+    expect(differsBy(0.1, 0, 0.1, 1)).toBe(false)
+    expect(differsBy(0, 1, 0.1, 1)).toBe(false)
+    expect(differsBy(0, 1.01, 0.1, 1)).toBe(true)
+    expect(differsBy(10, 12, 0.1, 1)).toBe(true)
+    expect(differsBy(10, 10.9, 0.1, 1)).toBe(false)
+    expect(differsBy(100, 115, 0.1, 0)).toBe(true)
+  })
+
   it('warms up once, then times every trial', () => {
     let calls = 0
     let warm = 0

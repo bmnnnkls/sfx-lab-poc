@@ -20,6 +20,8 @@ export interface Environment {
   /** `git status --short` lines; empty when the tree is clean, `null` when git could not say. */
   readonly dirtyFiles: readonly string[] | null
   readonly node: string
+  /** V8's version (`process.versions.v8`): what an object, an array or a closure costs, and what the optimiser inlines, depend on it. */
+  readonly v8: string
   readonly cpu: string
   readonly cores: number
   readonly platform: string
@@ -49,6 +51,7 @@ export const readEnvironment = (sampleRate: number, blockSize: number): Environm
   commit: git('rev-parse', 'HEAD')?.trim() || 'unknown',
   dirtyFiles: dirtyFiles(),
   node: process.version,
+  v8: process.versions.v8,
   cpu: os.cpus()[0]?.model ?? 'unknown',
   cores: os.cpus().length,
   platform: os.platform(),

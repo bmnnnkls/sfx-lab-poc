@@ -1,0 +1,746 @@
+import inspector from 'node:inspector'
+import { SourceMap } from 'node:module'
+import { PerformanceObserver } from 'node:perf_hooks'
+import v8 from 'node:v8'
+import vm from 'node:vm'
+import { type AutomationLane, type Project, Engine, createClip, createNote, diffProject, exampleProjects } from '../../src/core'
+import { createStarters } from '../../src/core/examples/factory/starters'
+import { patchOf } from '../../src/core/examples/builder'
+import { instrumentTrack } from '../../src/core/examples/tracks'
+import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
+import { type NodeCase, RING_BLOCKS, nodeCases } from './cpu-nodes'
+import { flagshipPatch } from './patches'
+import { type MeasuredRow, median, spread } from './timing'
+
+/*
+ * The allocation probe of ADR-0013 rule 4: a steady-state render that must allocate nothing. After a warm-up and a forced
+ * collection it reads the new-space and large-object-space used sizes, renders, and reads them again, and counts the
+ * collections that ran meanwhile. Clean means 0 bytes of growth and 0 collections. Today (before I1) almost nothing is
+ * clean, so the figure that matters is the bytes per block, node by node and for the engine as a whole: I1's worklist.
+ * With `ALLOC_SITES=1` the same runs are sampled once more by V8's heap profiler, to name the functions that allocate.
+ * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ *
+ * It counts the allocation, not the time, so it does not depend on the load of the machine. It does depend on the JIT: an
+ * optimised function can skip an allocation the interpreter makes (a node read 88 bytes a block after 2 000 blocks of warm-up
+ * and 0 after 14 000), so every case is warmed up past its tier-up (see `settle`). It depends on the V8 version too (the
+ * size of an array, what the optimiser inlines): the JSON records it.
+ *
+ * **The scene rows are the arbiter.** The node rows are each node alone on the harness's inputs, in an order the JSON records;
+ * a node that reads clean there can still allocate in the engine (`oscillator` is clean alone and about 30 KB a block in Drop,
+ * where its automation and wiring differ), and the node rows depend a little on which cases ran before them in the process (the
+ * math nodes share one `process`, which turns polymorphic). The clean list is conditional on those inputs and that order.
+ *
+ * What it does not see: old space (promotion and the sweeper move it) and bytes outside the heap. A typed array is a heap
+ * object of about 200 bytes (V8 keeps the data of one of 64 bytes or less on the heap too, and the backing store of a larger one
+ * off it), so every window also records the change in `process.memoryUsage().arrayBuffers` (`arrayBufferBytesPerBlock`).
+ */
+
+/** A scene trial is at least this long (3 s of audio), and a whole number of the scene's loop (`SceneRun.trialBlocks`). */
+export const SCENE_MIN_TRIAL_BLOCKS = 3 * RING_BLOCKS
+/** A node trial is ten rings (10 s): the noise floor below is 256 bytes a window, so it hides about 0.07 bytes a block. */
+export const NODE_TRIAL_BLOCKS = 10 * RING_BLOCKS
+export const ALLOC_TRIALS = 3
+/**
+ * The blocks rendered between two readings when a collection has run in the window and the one reading is no longer
+ * exact (see `measureWindow`). A reading is exact to the byte (the allocation top of new space) as long as no scavenge
+ * runs between the two, and a node that allocates 100 KB a block fills the young generation in a few blocks. A chunk that
+ * sees a collection is thrown away; a short chunk loses little by it.
+ */
+export const CHUNK_BLOCKS = 9
+/**
+ * Bytes a window may grow by and still read as zero. Something outside `process` puts a few hundred bytes into new space
+ * now and then (the optimiser finishing a job, a feedback vector): in 112 windows of eight nodes that allocate nothing, one
+ * showed 112 bytes. A node that allocates once per block allocates at least 8 bytes a block, 30 000 bytes in a node window,
+ * and a gate event every 1.5 s of audio (6 or 7 in a node window) would have to allocate under 40 bytes to hide.
+ */
+export const NOISE_BYTES = 256
+/**
+ * Bytes a block under which two runs' medians are the same figure to `compare-runs.ts`. A row at the floor reads 0 in one run and
+ * 0.1 (a stray window of 375 bytes in a node window) in the next; a relative difference of that would be infinite. One byte a block is
+ * under half a boxed double a block (16 bytes a block is the smallest real allocator) and over the floor of any window.
+ */
+export const TOLERANCE_BYTES_PER_BLOCK = 1
+/** A case runs this many blocks before its first window: the tier-up of a small allocator (88 bytes a block to 0) came at 13 000 blocks, `lfo`'s at 49 000. */
+export const MIN_WARM_UP_BLOCKS = 50_000
+/** A case that still moves after this many blocks is reported as not settled (`warmUpStable: false`). */
+export const MAX_WARM_UP_BLOCKS = 100_000
+/** Two windows agree when they differ by under this fraction. */
+const AGREE = 0.01
+/** The heap profiler's sampling interval for `ALLOC_SITES`: one sample per this many bytes allocated. */
+export const SAMPLING_INTERVAL = 256
+/** The sites a report names for each target, by stack and by function. */
+export const TOP_SITES = 20
+/** The worst nodes that get their sites named next to the scenes. */
+export const WORST_NODES = 5
+/** The frames of a stack a site keeps, leaf first. */
+const STACK_FRAMES = 6
+
+/** The spaces whose growth is allocation by the measured code: young objects and the large ones. Old space moves with the sweeper and the promotion of survivors. */
+const COUNTED_SPACES: ReadonlySet<string> = new Set(['new_space', 'new_large_object_space', 'large_object_space'])
+
+/** `gc()` without `NODE_OPTIONS=--expose-gc`: the flag set at run time shows up in a fresh context. */
+let collect: (() => void) | undefined
+const forceGc = (): void => {
+  if (!collect) {
+    v8.setFlagsFromString('--expose_gc')
+    collect = vm.runInNewContext('gc') as () => void
+  }
+  collect()
+}
+
+/** The bytes in use in the counted spaces. */
+export const usedBytes = (): number => {
+  let bytes = 0
+  for (const space of v8.getHeapSpaceStatistics()) if (COUNTED_SPACES.has(space.space_name)) bytes += space.space_used_size
+  return bytes
+}
+
+/** The backing stores of typed arrays and buffers, off the heap: what `usedBytes` cannot see. */
+const arrayBufferBytes = (): number => process.memoryUsage().arrayBuffers
+
+/**
+ * Collections, counted from the `gc` entries of a `PerformanceObserver`. Node queues an entry when the collection has run
+ * and delivers it a turn of the event loop later, so `count` first waits two turns (one is enough in practice, two is the
+ * margin) and then pulls what the observer holds with `takeRecords()`, which hands over the entries not yet delivered to the callback.
+ * Entries of every kind count: scavenges, mark-compacts, incremental steps, weak callbacks.
+ */
+class Collections {
+  private seen = 0
+  private readonly observer = new PerformanceObserver((list) => {
+    this.seen += list.getEntries().length
+  })
+
+  constructor() {
+    this.observer.observe({ entryTypes: ['gc'] })
+  }
+
+  async count(): Promise<number> {
+    await turn()
+    await turn()
+    this.seen += this.observer.takeRecords().length
+    return this.seen
+  }
+
+  close(): void {
+    this.observer.disconnect()
+  }
+}
+
+const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/** What one window of blocks cost. */
+export interface Window {
+  /** Blocks rendered. */
+  readonly blocks: number
+  /** Blocks the byte counts are over: all of them, or the chunks that no collection touched. */
+  readonly measuredBlocks: number
+  /** Growth of the counted spaces over the measured blocks, the reading's own bytes taken off; 0 when it is within `NOISE_BYTES` (a window read in one piece). */
+  readonly bytes: number
+  /** Growth of `process.memoryUsage().arrayBuffers` over the measured blocks. */
+  readonly arrayBufferBytes: number
+  /** Collections that ran while the window rendered. */
+  readonly collections: number
+  /** Blocks the runner rendered for it: `blocks`, and `blocks` more when the chunked pass had to run on the same runner (no replay). */
+  readonly rendered: number
+}
+
+/** Where a window starts again: a runner positioned at the first block of the window just rendered, for the pass in chunks. */
+export type Replay = () => (blocks: number) => void
+
+/**
+ * Renders `blocks` through `run` and reads what it allocated.
+ *
+ * The heap is collected first, so new space starts empty, and the used size is read once before the blocks and once after.
+ * Growth is exact (the allocation top, to the byte) when no collection ran in between, and then reading twice is all there
+ * is: the probe adds nothing of its own to the window. Reading allocates, and the objects it makes are counted by the next
+ * reading (1.8 to 3.6 KB on Node 24, less once the reading code is optimised), so a handful of empty reading pairs just
+ * before the window measure that constant and the smallest is taken off. The collections are counted from the observer after the window.
+ *
+ * When one did run (the whole engine allocates far more than a young generation holds in 3 s of audio), the second reading
+ * is lower than it should be, and the window is rendered again in chunks of `CHUNK_BLOCKS`: a reading around each, a wait for the
+ * observer after it, and a chunk that saw a collection is dropped from the count. A dropped chunk halves the chunks after it,
+ * down to one block. The bytes per block are then over the chunks that were kept; the collections stay those of the first
+ * pass, which rendered the same blocks with nothing of the probe's in between. The chunked pass renders the same blocks again
+ * when `replay` says how (an engine is deterministic, so a second one advanced to the same block does; a render that goes on
+ * would bias the figure by whatever the music does next), and otherwise the blocks that follow (a node's inputs come round
+ * every ring and a window is whole rings). That choice over the others (estimating from the observer's entries, which say nothing
+ * of bytes; reading around every block of every window, which puts the reading's own variation, a few hundred bytes now and
+ * then, into each of the chunks, enough to hide a node that allocates nothing) keeps a clean node at exactly 0 and a node that
+ * fills new space exact where it is read.
+ */
+export const measureWindow = async (run: (blocks: number) => void, blocks: number, replay?: Replay): Promise<Window> => {
+  const observer = new Collections()
+  try {
+    forceGc()
+    await observer.count()
+    warmReading()
+    const overhead = readingOverhead()
+    forceGc()
+    const start = await observer.count()
+    const buffersBefore = arrayBufferBytes()
+    const before = usedBytes()
+    run(blocks)
+    const after = usedBytes()
+    const buffersAfter = arrayBufferBytes()
+    const collections = (await observer.count()) - start
+    if (collections === 0) return { blocks, measuredBlocks: blocks, bytes: floored(after - before - overhead), arrayBufferBytes: buffersAfter - buffersBefore, collections, rendered: blocks }
+    return { ...(await measureChunks(observer, replay ? replay() : run, blocks, overhead)), collections, rendered: replay ? blocks : 2 * blocks }
+  } finally {
+    observer.close()
+  }
+}
+
+/**
+ * The first readings run the reading code cold, and it allocates more cold than optimised (a window whose calibration was
+ * taken cold and whose reading ran optimised came out 1 120 bytes below zero). Enough calls to have it optimised, once.
+ */
+let readingWarm = false
+const warmReading = (): void => {
+  if (readingWarm) return
+  for (let i = 0; i < 5000; i++) usedBytes()
+  readingWarm = true
+}
+
+/** The bytes one reading adds to the next: the smallest of nine pairs of readings with nothing between them. */
+const readingOverhead = (): number => {
+  let smallest = Infinity
+  for (let i = 0; i < 9; i++) {
+    const before = usedBytes()
+    smallest = Math.min(smallest, usedBytes() - before)
+  }
+  return smallest
+}
+
+const floored = (bytes: number): number => (Math.abs(bytes) <= NOISE_BYTES ? 0 : bytes)
+
+/** The second pass of `measureWindow`, for a window a collection ran in: growth over the chunks no collection touched. */
+const measureChunks = async (observer: Collections, run: (blocks: number) => void, blocks: number, overhead: number): Promise<Omit<Window, 'collections' | 'rendered'>> => {
+  forceGc()
+  let seen = await observer.count()
+  let chunk = CHUNK_BLOCKS
+  let rendered = 0
+  let measured = 0
+  let bytes = 0
+  let buffers = 0
+  while (rendered < blocks) {
+    const size = Math.min(chunk, blocks - rendered)
+    const buffersBefore = arrayBufferBytes()
+    const before = usedBytes()
+    run(size)
+    const after = usedBytes()
+    const buffersAfter = arrayBufferBytes()
+    const now = await observer.count()
+    rendered += size
+    if (now === seen) {
+      measured += size
+      bytes += after - before - overhead
+      buffers += buffersAfter - buffersBefore
+    } else if (chunk > 1) {
+      chunk >>= 1
+    }
+    seen = now
+  }
+  if (measured === 0) throw new Error('every chunk saw a collection, down to one block: nothing to measure')
+  return { blocks, measuredBlocks: measured, bytes, arrayBufferBytes: buffers }
+}
+
+/** How a case was warmed up. */
+export interface WarmUp {
+  /** Blocks run before the trials, the settling windows included. */
+  readonly warmUpBlocks: number
+  /** Two windows in a row agreed (to 1%, or both read zero) before `MAX_WARM_UP_BLOCKS`; `null` when it was not measured (a scene warms up for a fixed time). */
+  readonly warmUpStable: boolean | null
+}
+
+const perBlock = (window: Window): number => window.bytes / window.measuredBlocks
+const agree = (a: number, b: number): boolean => Math.abs(a - b) <= AGREE * Math.max(a, b)
+
+/**
+ * Runs windows until two in a row agree (their bytes per block within 1%, or both zero), after `MIN_WARM_UP_BLOCKS` of plain
+ * rendering, up to `MAX_WARM_UP_BLOCKS` (counting every block the windows rendered, a collecting window's second pass included).
+ * The windows are throwaways; a case that is still moving at the cap is marked so.
+ * Agreement alone is not enough: a small allocator reads the same in two windows for thousands of blocks and then loses it
+ * when the optimiser gets to it, hence the minimum.
+ */
+const settle = async (run: (blocks: number) => void, blocks: number, replay?: Replay, ran = MIN_WARM_UP_BLOCKS): Promise<WarmUp> => {
+  let warmed = ran
+  const first = await measureWindow(run, blocks, replay)
+  warmed += first.rendered
+  let previous = perBlock(first)
+  for (;;) {
+    // A window may render twice its length (the chunked pass), so none starts that could end past the cap. The cap counts the blocks
+    // the case's own runner renders: a replay rebuilds its fork from block 0 each time (a scene's fork renders the whole warm-up again),
+    // so it does not bound the total rendering.
+    if (warmed + 2 * blocks > MAX_WARM_UP_BLOCKS) return { warmUpBlocks: warmed, warmUpStable: false }
+    const window = await measureWindow(run, blocks, replay)
+    warmed += window.rendered
+    const now = perBlock(window)
+    if (agree(previous, now)) return { warmUpBlocks: warmed, warmUpStable: true }
+    previous = now
+  }
+}
+
+/** A row of the report: `median` is the bytes per block; the trials are the same figure, one per trial. */
+export interface AllocRow extends MeasuredRow, Partial<WarmUp> {
+  readonly bytesPerBlock: number
+  /** Collections in a trial (the median of the trials), and per second of audio. */
+  readonly collections: number
+  readonly collectionsPerSecond: number
+  /** The medians of the trials are 0 bytes and 0 collections. The trials stay beside it: a stray window does not make a node dirty, and does not hide in the median either. */
+  readonly clean: boolean
+  readonly blocksPerTrial: number
+  /** The blocks the byte count is over, per trial (the median): less than `blocksPerTrial` when collections threw chunks away. */
+  readonly measuredBlocksPerTrial: number
+  /** Off-heap bytes a block (the median of the trials): the backing stores of typed arrays, which `bytesPerBlock` cannot see. */
+  readonly arrayBufferBytesPerBlock: number
+  /** The bytes under which a window reads as zero. */
+  readonly noiseBytes: number
+  readonly note?: string
+}
+
+/**
+ * A row from the trials' windows. Each trial's bytes per block is an exact mean over the kept chunks (the allocation of a
+ * code path is the same block after block, apart from the first blocks of a tier-up), so the median of three is the mean
+ * with a stray trial (a recompile in the window, a chunk size that happened to drop the busy ones) cast out. `clean` is on the
+ * medians, the same figures the row reports.
+ */
+export const allocRow = (id: string, windows: readonly Window[], warmUp?: WarmUp, note?: string): AllocRow => {
+  const perTrial = windows.map(perBlock)
+  const seconds = (windows[0] as Window).blocks * (BLOCK_SIZE / SAMPLE_RATE)
+  const collections = median(windows.map((window) => window.collections))
+  const bytesPerBlock = median(perTrial)
+  return {
+    id,
+    unit: 'bytes/block',
+    median: bytesPerBlock,
+    spread: spread(perTrial),
+    trials: perTrial,
+    bytesPerBlock,
+    collections,
+    collectionsPerSecond: collections / seconds,
+    clean: bytesPerBlock === 0 && collections === 0,
+    blocksPerTrial: (windows[0] as Window).blocks,
+    measuredBlocksPerTrial: median(windows.map((window) => window.measuredBlocks)),
+    arrayBufferBytesPerBlock: median(windows.map((window) => window.arrayBufferBytes / window.measuredBlocks)),
+    noiseBytes: NOISE_BYTES,
+    absoluteTolerance: TOLERANCE_BYTES_PER_BLOCK,
+    ...warmUp,
+    ...(note === undefined ? {} : { note }),
+  }
+}
+
+// ---- The scenes
+
+/**
+ * A project's scene on a fresh engine, rendered `blocks` at a time, as `measureScene` of cpu.ts sets it up (the whole project
+ * applied, the scene launched). It counts the blocks it has rendered, so a second one can be advanced to the same place.
+ */
+export class SceneRun {
+  private readonly engine = new Engine(SAMPLE_RATE)
+  private readonly left = new Float32Array(BLOCK_SIZE)
+  private readonly right = new Float32Array(BLOCK_SIZE)
+  private rendered = 0
+
+  constructor(
+    readonly id: string,
+    private readonly project: Project,
+    private readonly scene: number,
+  ) {
+    for (const command of diffProject(null, project)) this.engine.apply(command)
+    this.engine.apply({ type: 'scene/launch', scene })
+  }
+
+  run(blocks: number): void {
+    for (let i = 0; i < blocks; i++) this.engine.render(this.left, this.right)
+    this.rendered += blocks
+  }
+
+  /** The blocks the scene runs before its first window and the settling windows (`SCENE_WARM_UP_BLOCKS`). */
+  get warmUpBlocks(): number {
+    return SCENE_WARM_UP_BLOCKS
+  }
+
+  /**
+   * The blocks after which the scene repeats: its longest launched clip (the clips of the other tracks are shorter and divide
+   * it), at the project's tempo, rounded up to a whole block. Drop's 16 beats at 125 BPM are 2 880 blocks; the other two scenes' 4 beats at 120 BPM, 750.
+   * A scene with no clip has no loop, and the minimum trial stands.
+   */
+  get loopBlocks(): number {
+    const beats = Math.max(0, ...this.project.tracks.map((track) => (track.kind === 'instrument' ? (track.clips[this.scene]?.lengthBeats ?? 0) : 0)))
+    // The small subtraction keeps a loop that is a whole number of blocks in floating point from rounding up to the next.
+    return Math.ceil((beats * 60 * SAMPLE_RATE) / (this.project.tempo * BLOCK_SIZE) - 1e-9)
+  }
+
+  /** A trial: a whole number of loops, at least `SCENE_MIN_TRIAL_BLOCKS`, so every window sees the whole scene and not a part of it. */
+  get trialBlocks(): number {
+    const loop = this.loopBlocks
+    return loop === 0 ? SCENE_MIN_TRIAL_BLOCKS : loop * Math.ceil(SCENE_MIN_TRIAL_BLOCKS / loop)
+  }
+
+  /** Blocks rendered so far. */
+  get position(): number {
+    return this.rendered
+  }
+
+  /** The left channel of the last block, to compare two runs. */
+  get lastBlock(): Float32Array {
+    return this.left
+  }
+
+  /** Renders `blocks` and returns every sample of both channels (left, then right, block by block). Allocates; for checking, not for the measured runs. */
+  record(blocks: number): Float32Array {
+    const out = new Float32Array(blocks * 2 * BLOCK_SIZE)
+    for (let i = 0; i < blocks; i++) {
+      this.run(1)
+      out.set(this.left, i * 2 * BLOCK_SIZE)
+      out.set(this.right, i * 2 * BLOCK_SIZE + BLOCK_SIZE)
+    }
+    return out
+  }
+
+  /** A second run of the same scene, advanced to `position`: the engine is deterministic (ADR-0012), so it renders the same blocks from there. */
+  forkAt(position: number): SceneRun {
+    const fork = new SceneRun(this.id, this.project, this.scene)
+    fork.run(position)
+    return fork
+  }
+}
+
+/** The scene of an example project. */
+export const exampleScene = (projectId: string, scene: number): SceneRun => {
+  const example = exampleProjects.find(({ id }) => id === projectId)
+  if (!example) throw new Error(`no example project ${projectId}`)
+  const project = example.create()
+  return new SceneRun(sceneId(projectId, scene, project.sceneNames?.[scene] ?? ''), project, scene)
+}
+
+/** The scene the engine as a whole is probed on: Low Light's *Drop*, the densest scene (scene 7). */
+export const DROP = { project: 'low-light', scene: 6 } as const
+
+/** The Starters' project with no tracks (empty master, tempo 120, one scene): what the reference patches sit in. */
+const emptyBase = (): Project => ({ ...createStarters(), tracks: [], tempo: 120 })
+
+/** Voices in the stealing scene's pool, and the notes that overlap against it. */
+export const STEAL_VOICES = 4
+export const STEAL_NOTES = 16
+const STEAL_CLIP_BEATS = 4
+
+/**
+ * Drop never steals a voice (130 note-ons, 0 steals), so `VoicePool.allocate`'s sorted copy never runs there. This scene does
+ * it on purpose: the flagship reference patch on a pool of 4, and a 4-beat clip of 16 sixteenths, each held for 1.5 beats, so 6
+ * overlap and every note-on takes a voice from another. The clip loops, so it keeps stealing in steady state.
+ */
+export const stealScene = (): SceneRun => {
+  const base = emptyBase()
+  const notes = Array.from({ length: STEAL_NOTES }, (_, i) => ({ ...createNote(48 + (i % 12), i * 0.25, 1.5, 0.8), id: `steal-${i}` }))
+  const clip = { ...createClip('Steal', STEAL_CLIP_BEATS, notes), id: 'steal-clip' }
+  const track = instrumentTrack({ id: 'steal', name: 'Steal', patch: flagshipPatch(), voices: STEAL_VOICES, clips: { 0: clip } }, base.sceneCount)
+  return new SceneRun('scene/steal', { ...base, tracks: [track] }, 0)
+}
+
+/** A 4-beat clip is 2 s at 120 BPM, 750 blocks: the lane and the note go round every 750 blocks. */
+const AUTOMATION_CLIP_BEATS = 4
+const AUTOMATION_POINTS = 8
+/**
+ * A scene's warm-up: 40 s of audio, then settling windows. Every probed scene loops (Drop's session clips of 16 and 8 beats, the
+ * others' 4), so once the code is optimised its allocation per block is the same loop after loop. The first window after 3 750
+ * blocks of warm-up read 454 700 bytes a block for the automation scene and every later one 429 900 (a different optimisation of
+ * the same code), and in one run the first three all read 454 000; a node's tier-up has the same shape, so a scene is settled too.
+ */
+export const SCENE_WARM_UP_BLOCKS = 15_000
+
+/**
+ * Nothing in Drop automates a node parameter, so `processAutomatedRun` (a `Float32Array`, a `Map` and a spread context per
+ * block, and a one-sample `process` per frame) never runs there. This scene is a small patch (oscillator, filter, gain) held
+ * for the whole of a 4-beat session clip that carries a lane on the filter's cutoff, a ramp up and down every half beat.
+ */
+export const automationScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'filt', type: 'filter', params: { mode: 0, slope: 0, cutoff: 900, resonance: 1 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.1 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in'],
+    { prefix: 'n_' },
+  )
+  const lane: AutomationLane = {
+    id: 'cutoff-lane',
+    enabled: true,
+    target: { kind: 'graph', owner: { kind: 'track', trackId: 'auto' }, domain: 'patch', path: [], nodeId: 'n_filt', nodeType: 'filter', paramId: 'cutoff' },
+    points: Array.from({ length: AUTOMATION_POINTS }, (_, i) => ({ id: `cutoff-${i}`, beat: i / 2, value: (i % 2) * 0.5 + 0.25, interpolation: 'linear' as const })),
+  }
+  const clip = { ...createClip('Automation', AUTOMATION_CLIP_BEATS, [{ ...createNote(48, 0, AUTOMATION_CLIP_BEATS, 0.8), id: 'auto-note' }]), id: 'auto-clip', automation: [lane] }
+  const track = instrumentTrack({ id: 'auto', name: 'Automation', patch, clips: { 0: clip } }, base.sceneCount)
+  return new SceneRun('scene/automation', { ...base, tracks: [track] }, 0)
+}
+
+/** Every scene the engine is probed on, in a fixed order. */
+export const probeScenes = (): SceneRun[] => [exampleScene(DROP.project, DROP.scene), stealScene(), automationScene()]
+
+const SCENE_NOTE =
+  "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
+
+/**
+ * Three trials of a scene in steady state: a trial is a whole number of the scene's loop (`SceneRun.trialBlocks`), after
+ * `SCENE_WARM_UP_BLOCKS` and the settling windows (two windows in a row agree, as for a node).
+ */
+export const measureSceneAllocation = async (target: SceneRun): Promise<AllocRow> => {
+  const blocks = target.trialBlocks
+  target.run(target.warmUpBlocks)
+  const replay: Replay = () => {
+    const fork = target.forkAt(target.position - blocks)
+    return (replayed) => fork.run(replayed)
+  }
+  const run = (count: number): void => target.run(count)
+  const warmUp = await settle(run, blocks, replay, target.warmUpBlocks)
+  const windows: Window[] = []
+  for (let trial = 0; trial < ALLOC_TRIALS; trial++) windows.push(await measureWindow(run, blocks, replay))
+  return allocRow(`alloc/${target.id}`, windows, warmUp, SCENE_NOTE)
+}
+
+/**
+ * The largest difference, over every sample of both channels, between a scene's trial windows and the same windows rendered by
+ * a fork advanced to each window's first block. The chunked pass of `measureWindow` relies on it being exactly 0.
+ * The windows are the row's: `from` is the row's `warmUpBlocks` (the blocks before its first trial, settling windows included,
+ * each of which advances the scene by exactly its length because it is replayed on a fork), and the trials follow, each `trialBlocks` long.
+ */
+export const forkDifference = (scene: SceneRun, from: number): number => {
+  scene.run(from)
+  let largest = 0
+  for (let trial = 0; trial < ALLOC_TRIALS; trial++) {
+    const start = scene.position
+    const original = scene.record(scene.trialBlocks)
+    const copy = scene.forkAt(start).record(scene.trialBlocks)
+    for (let i = 0; i < original.length; i++) largest = Math.max(largest, Math.abs((original[i] as number) - (copy[i] as number)))
+  }
+  return largest
+}
+
+// ---- The nodes
+
+/** A node row carries what the CPU row of the same node does about its inputs. */
+export interface AllocNodeRow extends AllocRow {
+  readonly type: string
+  readonly stereo: boolean
+  readonly inputs: Readonly<Record<string, string>>
+  readonly needsEngine: boolean
+  readonly indicator: boolean
+}
+
+/**
+ * Every case of the node harness alone, on the same non-zero inputs as the CPU rows (a node that allocates only when a
+ * signal reaches it must see one). Every case first runs `MIN_WARM_UP_BLOCKS` in the order of the harness, so the call to
+ * `process` has seen every type; then, in that order again, each is settled and measured: three windows of ten rings.
+ * The order is fixed and the JSON lists it: the math nodes share one `process`, whose inline caches depend on which types ran
+ * before (`clamp` read 3 138 bytes a block after `constant` and 3 074 without it), so a row is a figure for this order.
+ */
+export const measureNodeAllocations = async (cases: readonly NodeCase[] = nodeCases()): Promise<AllocNodeRow[]> => {
+  for (const nodeCase of cases) nodeCase.run(MIN_WARM_UP_BLOCKS)
+  const rows: AllocNodeRow[] = []
+  for (const nodeCase of cases) {
+    const run = (blocks: number): void => nodeCase.run(blocks)
+    const warmUp = await settle(run, NODE_TRIAL_BLOCKS)
+    const windows: Window[] = []
+    for (let trial = 0; trial < ALLOC_TRIALS; trial++) windows.push(await measureWindow(run, NODE_TRIAL_BLOCKS))
+    rows.push({ ...allocRow(`alloc/${nodeCase.id}`, windows, warmUp), ...nodeCase.row })
+  }
+  return rows
+}
+
+// ---- The sites
+
+/** One place that allocates: where the heap profiler saw the bytes go. */
+export interface Site {
+  readonly bytes: number
+  readonly bytesPerBlock: number
+  /** `function file:line`, the allocating function first, then its callers (stack sites); only the function (function sites). */
+  readonly stack: readonly string[]
+}
+
+export interface SiteReport {
+  readonly target: string
+  readonly blocks: number
+  readonly samplingInterval: number
+  /** All the bytes the profiler attributed, per block (the sum over every site, not only the top). */
+  readonly bytesPerBlock: number
+  /** The call stacks with the most bytes. A function called from several places is split across them. */
+  readonly top: readonly Site[]
+  /** The same bytes added up by the allocating function alone, whoever called it. */
+  readonly topByFunction: readonly Site[]
+}
+
+interface ProfileNode {
+  readonly callFrame: { readonly functionName: string; readonly url: string; readonly lineNumber: number; readonly columnNumber: number }
+  readonly selfSize: number
+  readonly children: readonly ProfileNode[]
+}
+
+const post = (session: inspector.Session, method: string, params?: object): Promise<unknown> =>
+  new Promise((resolve, reject) => session.post(method, params, (error, result) => (error ? reject(error) : resolve(result))))
+
+/** `file:///…/src/core/x.ts` as `src/core/x.ts`. */
+const shortUrl = (url: string): string => {
+  const at = Math.max(url.lastIndexOf('/src/'), url.lastIndexOf('/tests/'))
+  return at >= 0 ? url.slice(at + 1) : url
+}
+
+/**
+ * A profile frame names its function by the line of the code Node ran, which is not the line in the file: the native
+ * runner strips the types by transforming them away (`--experimental-transform-types`), and the declarations that go
+ * (interfaces, type aliases) take their lines with them (`processStage` is on line 213 of compile.ts and the profile says
+ * 160). Node puts the source map into each script, and the debugger lists every script it holds with its map when it is
+ * enabled, so the frames are mapped back through those.
+ */
+class Lines {
+  private readonly urls = new Map<string, string>()
+  private readonly maps = new Map<string, SourceMap | null>()
+
+  /** Takes in a `Debugger.scriptParsed` notice. */
+  script(url: string, sourceMapURL: string | undefined): void {
+    if (url && sourceMapURL) this.urls.set(url, sourceMapURL)
+  }
+
+  private map(url: string): SourceMap | null {
+    let map = this.maps.get(url)
+    if (map === undefined) {
+      const data = this.urls.get(url)
+      try {
+        map = data?.startsWith('data:application/json;base64,') ? new SourceMap(JSON.parse(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64').toString())) : null
+      } catch {
+        map = null
+      }
+      this.maps.set(url, map)
+    }
+    return map
+  }
+
+  /** The 1-based line in the source file of a 0-based position of the transformed code; the transformed line when there is no map. */
+  of(frame: ProfileNode['callFrame']): number {
+    const entry = this.map(frame.url)?.findEntry(frame.lineNumber, frame.columnNumber)
+    return entry && 'originalLine' in entry && typeof entry.originalLine === 'number' ? entry.originalLine + 1 : frame.lineNumber + 1
+  }
+}
+
+/**
+ * Samples the allocations of `run(blocks)` with V8's sampling heap profiler and returns the `top` (`TOP_SITES`) call stacks with the
+ * most bytes, and the `top` functions with the most bytes over all their stacks. The profiler is asked for the objects the
+ * collector has already freed (both kinds): the default reports only what is still alive at the end, which for a render that
+ * allocates garbage is nearly nothing. A site's bytes are an estimate from one sample in `SAMPLING_INTERVAL` bytes, so small
+ * sites are noisy and the large ones are close.
+ * The probe's own frames (the session's `post`, `sampleSites`, the promise machinery: whatever runs under no `run` frame) are left out
+ * of the lists, though `bytesPerBlock` counts them (under 1 byte a block).
+ * A frame's line is where its function starts, not the statement that allocated: the profile has no finer position. A native
+ * frame (a builtin) has no file and is written `(native)`.
+ * What is attributed to a function depends on what the optimiser inlined into it: a callee that is inlined allocates in its
+ * caller's frame. The ranking is under the inlining the run had (the default, unless `ALLOC_SITES=noinline`).
+ * Sampling changes the cost of allocating, not what the code allocates; run it after the measured runs, not instead of them.
+ */
+export const sampleSites = async (target: string, run: (blocks: number) => void, blocks: number, top = TOP_SITES): Promise<SiteReport> => {
+  const session = new inspector.Session()
+  session.connect()
+  const lines = new Lines()
+  session.on('Debugger.scriptParsed', (notice) => lines.script(notice.params.url, notice.params.sourceMapURL))
+  try {
+    // Enabled only to be told of the scripts and their maps; an active debugger can keep code from being optimised.
+    await post(session, 'Debugger.enable')
+    await post(session, 'Debugger.disable')
+    await post(session, 'HeapProfiler.startSampling', { samplingInterval: SAMPLING_INTERVAL, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true })
+    run(blocks)
+    const { profile } = (await post(session, 'HeapProfiler.stopSampling')) as { profile: { head: ProfileNode } }
+    const frameName = (node: ProfileNode): string => {
+      const name = node.callFrame.functionName || '(anonymous)'
+      return node.callFrame.url ? `${name} ${shortUrl(node.callFrame.url)}:${lines.of(node.callFrame)}` : `${name} (native)`
+    }
+    const sites: Site[] = []
+    const functions = new Map<string, number>()
+    let total = 0
+    const walk = (node: ProfileNode, path: readonly ProfileNode[]): void => {
+      const here = [node, ...path]
+      total += node.selfSize
+      if (node.selfSize > 0) {
+        const stack = here.filter((frame) => frame.callFrame.functionName !== '(root)').map(frameName)
+        // The measured code always runs under a frame called `run` (`SceneRun.run`, `NodeCase.run`); what has none is the probe's own session plumbing.
+        if (stack.some((frame) => frame.startsWith('run '))) {
+          sites.push({ bytes: node.selfSize, bytesPerBlock: node.selfSize / blocks, stack: stack.slice(0, STACK_FRAMES) })
+          functions.set(stack[0] as string, (functions.get(stack[0] as string) ?? 0) + node.selfSize)
+        }
+      }
+      for (const child of node.children) walk(child, here)
+    }
+    walk(profile.head, [])
+    sites.sort((a, b) => b.bytes - a.bytes)
+    const byFunction = [...functions].map(([name, bytes]): Site => ({ bytes, bytesPerBlock: bytes / blocks, stack: [name] })).sort((a, b) => b.bytes - a.bytes)
+    return { target, blocks, samplingInterval: SAMPLING_INTERVAL, bytesPerBlock: total / blocks, top: sites.slice(0, top), topByFunction: byFunction.slice(0, top) }
+  } finally {
+    session.disconnect()
+  }
+}
+
+/** A site report as lines of text: the bytes per block, then the stack, one frame to a line; then the functions. */
+export const formatSites = (report: SiteReport): string =>
+  [
+    `${report.target}: ${report.bytesPerBlock.toFixed(0)} bytes/block sampled over ${report.blocks} blocks`,
+    `top ${report.top.length} stacks`,
+    ...report.top.map((site, i) => `${String(i + 1).padStart(3)}. ${site.bytesPerBlock.toFixed(1).padStart(9)} B/block  ${site.stack.join('\n                          <- ')}`),
+    `top ${report.topByFunction.length} functions (all their stacks added up)`,
+    ...report.topByFunction.map((site, i) => `${String(i + 1).padStart(3)}. ${site.bytesPerBlock.toFixed(1).padStart(9)} B/block  ${site.stack[0]}`),
+  ].join('\n')
+
+/** The ids of the rows to name sites for: the worst nodes by bytes per block (those that allocate at all). */
+export const worstNodes = (rows: readonly AllocNodeRow[], count = WORST_NODES): string[] =>
+  rows
+    .filter((row) => row.bytesPerBlock > 0)
+    .sort((a, b) => b.bytesPerBlock - a.bytesPerBlock)
+    .slice(0, count)
+    .map((row) => row.id)
+
+/** What `ALLOC_SITES` asked for: nothing, the sites, or the sites with the optimiser's inlining off for the whole run. */
+export type SitesMode = 'off' | 'on' | 'noinline'
+
+export const sitesMode = (value: string | undefined): SitesMode => (value === 'noinline' ? 'noinline' : value === '1' ? 'on' : 'off')
+
+export interface AllocReport {
+  readonly rows: (AllocRow | AllocNodeRow)[]
+  /** Only with sites on. */
+  readonly sites: SiteReport[]
+  /** The cases of the node run, in the order they ran. */
+  readonly caseOrder: string[]
+  readonly inlining: boolean
+}
+
+/**
+ * The scenes first (a fresh process, as the scene file has it), then the nodes: the scenes are the whole engine and must not see
+ * 78 node types warmed in the same process. Every row is measured before any site is sampled, so that the rows come out the same
+ * with sites on and off (the sampler renders extra blocks, which moves a scene's position, its collections and its heap). The
+ * scenes' sites are then sampled after the nodes have been warmed, which the Drop figures do not seem to mind (the sampled total is
+ * within 1 to 5% of the measured bytes per block); the `WORST_NODES` worst nodes are sampled last.
+ *
+ * `noinline` sets V8's `--no-turbo-inlining` and `--no-maglev-inlining` before anything runs, so the whole run (rows too) is under
+ * it: code that was optimised with inlining stays that way, so setting the flags only before the sampling would change nothing.
+ */
+export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> => {
+  const inlining = mode !== 'noinline'
+  if (!inlining) {
+    v8.setFlagsFromString('--no-turbo-inlining')
+    v8.setFlagsFromString('--no-maglev-inlining')
+  }
+  const rows: (AllocRow | AllocNodeRow)[] = []
+  const reports: SiteReport[] = []
+  const scenes = probeScenes()
+  for (const scene of scenes) rows.push(await measureSceneAllocation(scene))
+  const cases = nodeCases()
+  const nodeRows = await measureNodeAllocations(cases)
+  rows.push(...nodeRows)
+  if (mode !== 'off') {
+    for (const scene of scenes) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const id of worstNodes(nodeRows)) {
+      const nodeCase = cases.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase
+      reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
+    }
+  }
+  return { rows, sites: reports, caseOrder: cases.map((nodeCase) => nodeCase.id), inlining }
+}
