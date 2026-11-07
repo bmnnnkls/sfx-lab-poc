@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { type BounceOptions, type BounceResult, type Project, encodeBounce, findNodeDefinition, renderProject } from '../../src/core'
 import { type PresetCase, presetCases } from './cpu-presets'
@@ -245,8 +244,8 @@ const REPO_ROOT = resolve(import.meta.dirname, '../..')
 export const MEASUREMENTS_DIR = join(REPO_ROOT, 'docs', 'measurements', 'engine-pi-i0')
 export const MANIFEST_FILE = join(MEASUREMENTS_DIR, 'references.json')
 
-/** `$SFX_RENDERS_DIR`, or `~/sfx-lab-renders`: where the WAVs live, outside git. */
-export const rendersDir = (env: Readonly<Record<string, string | undefined>> = process.env): string => env.SFX_RENDERS_DIR || join(homedir(), 'sfx-lab-renders')
+/** `$SFX_RENDERS_DIR`, or `renders/` in the repository (gitignored; a worktree has its own): where the WAVs live, outside git. */
+export const rendersDir = (env: Readonly<Record<string, string | undefined>> = process.env): string => env.SFX_RENDERS_DIR || join(REPO_ROOT, 'renders')
 
 /** Where a render's WAV is for a commit, in the renders folder. */
 export const wavPath = (commit: string, id: string, root = rendersDir()): string => join(root, commit, `${id}.wav`)
@@ -345,6 +344,8 @@ export interface Manifest {
   readonly version: 1
   /** The commit the set was rendered at; the WAVs are in `<renders folder>/<commit>/`. */
   readonly commit: string
+  /** Set by `render-references.ts --allow-dirty`: the set was rendered from a tree with uncommitted changes (`commit` then ends in `-dirty`), so it is a try-out, not a reference. */
+  readonly dirty?: true
   readonly renders: readonly ManifestEntry[]
   /** What the set leaves out, and why (`skippedReferences`). */
   readonly skipped: readonly SkippedReference[]

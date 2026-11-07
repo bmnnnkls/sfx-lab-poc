@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { type Project, createDemoProject, encodeWavChannels, exampleProjects } from '../../src/core'
 import { createFactoryCatalog } from '../../src/core/examples/factory'
@@ -212,10 +212,11 @@ describe('a reference render', () => {
 })
 
 describe('the files around the set', () => {
-  it('finds the renders folder in $SFX_RENDERS_DIR, else in the home folder', () => {
+  it('finds the renders folder in $SFX_RENDERS_DIR, else in renders/ at the repository root, wherever the run starts', () => {
+    const inRepository = resolve(import.meta.dirname, '../..', 'renders')
     expect(rendersDir({ SFX_RENDERS_DIR: '/somewhere/renders' })).toBe('/somewhere/renders')
-    expect(rendersDir({})).toBe(join(homedir(), 'sfx-lab-renders'))
-    expect(rendersDir({ SFX_RENDERS_DIR: '' })).toBe(join(homedir(), 'sfx-lab-renders'))
+    expect(rendersDir({})).toBe(inRepository)
+    expect(rendersDir({ SFX_RENDERS_DIR: '' })).toBe(inRepository)
     expect(wavPath('abc1234', 'low-light/scene-1-intro', '/r')).toBe('/r/abc1234/low-light/scene-1-intro.wav')
   })
 

@@ -9,7 +9,7 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  *     apart after averaging and flooring. A render marked `stochastic` in the manifest (its patches hold seeded random sources) gets
  *     a coarse guard instead: its whole-render average spectrum within 6 dB, finite and audible, and its length within a block.
  *     A reseed is met by retaking those goldens after listening (ADR-0012 rule 8).
- *   * Exact mode, when the reference WAV is in the renders folder (`$SFX_RENDERS_DIR/<commit>/`, default `~/sfx-lab-renders/`): the
+ *   * Exact mode, when the reference WAV is in the renders folder (`$SFX_RENDERS_DIR/<commit>/`, default `renders/` in the repository, gitignored): the
  *     fresh samples against the WAV, no frame more than 1e-6 apart, and the WAV's sha256 against the manifest. With the WAV the
  *     settled check first lines the fresh render up with it (the global lag within one block, reported); without it (CI) the
  *     renders are compared as they come, so their timing must be identical.
@@ -42,7 +42,8 @@ describe.runIf(armed)('golden renders', () => {
   const notes: string[] = []
 
   afterAll(() => {
-    console.log(`Golden: ${manifest.renders.length} renders at ${manifest.commit}; exact mode against the WAVs in ${root}/${manifest.commit} for ${exactChecked.length}, settled mode for all.`)
+    if (manifest.dirty) console.log(`WARNING: the manifest was rendered from a dirty tree (${manifest.commit}): a try-out, not the reference set.`)
+    console.log(`Golden: ${manifest.renders.length} renders at ${manifest.commit}; exact mode against the WAVs in ${root}/${manifest.commit} for ${exactChecked.length}, settled or stochastic mode for all.`)
     for (const note of notes) console.log(note)
   })
 

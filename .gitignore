@@ -8,3 +8,6 @@ test-results/
 .vscode/settings.json
 
 *.tmp.md
+
+# reference WAVs (engine PI golden renders), outside git
+/renders/
