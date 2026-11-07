@@ -312,3 +312,18 @@ and each of these steps' entries says "baseline pending" until then.
   notes, not investigated); one-shots are silent through held and chord (`audibleInTrials: false`), so those rows
   price decaying voices; the voice count is read at each trial's end inside the timed call (once per 375 blocks); the
   Starters appear twice (the Factory's folder and the project), a free noise gauge. Commit 5990cd7 (this hash added in a second commit).
+* Baselines for steps 1–3, taken in one quiet window (2026-11-07). This closes the "baseline pending" of steps 1, 2
+  and 3. `docs/measurements/engine-pi-i0/run-1` and `run-2`, back to back with nothing between them. **Where:** commit
+  3c6d304, Apple M3 Pro (12 cores), Node v24.22.1, darwin arm64, runner `vitest-native`. **Load** (1-minute, before →
+  after; the six JSON files all say `baseline: true`): run 1 scenes 2.38 → 2.25, nodes 2.25 → 2.23, presets 2.42 → 2.38;
+  run 2 scenes 2.02 → 2.08, nodes 2.08 → 1.99, presets 2.23 → 2.02. **Compare:** 0 flagged rows in all three sections
+  (19, 78 and 255 rows); the largest difference per section is scenes 8.0% (`scene/starters/1-start`, 0.0325 against
+  0.0351 ms), nodes 9.0% (`node/midiCC`, 0.031 against 0.033 µs, an `atFloor` row) and presets 6.9%
+  (`preset/starters/basic-synth/pattern`, 20.4 against 21.8 µs). **Scenes** (ms per block, run 1 / run 2): Low Light
+  *Drop* 0.297 / 0.313; Glass Rain *Storm* 0.305 / 0.305. **Top ten mono node rows** (µs per block, run 1 / run 2), for
+  the README that steps 6 and 8 write: `pitch` 11.19 / 11.16, `stereoReverb` 9.32 / 9.07, `compressor` 5.89 / 5.85,
+  `reverb` 4.37 / 4.45, `gainToDb` 3.22 / 3.24, `perlin` 3.02 / 2.96, `dbToGain` 2.88 / 2.86, `pingPong` 2.74 / 2.73,
+  `hzToMidi` 2.70 / 2.66, `sampler` 2.63 / 2.74. **Stereo rows, apart:** `compressor` 11.73 / 11.72, `delay` 3.30 /
+  3.38, `comb` 2.62 / 2.69, `eq` 2.21 / 2.19, `filter` 2.14 / 2.13, `gain` 0.75 / 0.74, `trackIn` 0.22 / 0.22. **O7's
+  starting point** (µs per voice per block, chord ÷ 4): the flagship reference voice 27.6 / 27.8 (the 40 µs target
+  holds with room), the 7-saw stack 10.7 / 10.7.

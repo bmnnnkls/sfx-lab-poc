@@ -1,0 +1,447 @@
+{
+  "environment": {
+    "commit": "3c6d304920ec2c6d946a1048862946d369d99d72",
+    "dirtyFiles": [
+      "?? docs/measurements/engine-pi-i0/"
+    ],
+    "node": "v24.22.1",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    2.015625,
+    2.65771484375,
+    5.08837890625
+  ],
+  "loadAfter": [
+    2.080078125,
+    2.6513671875,
+    5.0576171875
+  ],
+  "baseline": true,
+  "scenes": [
+    {
+      "id": "scene/low-light/1-intro",
+      "unit": "ms/block",
+      "median": 0.228698,
+      "spread": 0.02117882389293583,
+      "trials": [
+        0.23066155466666655,
+        0.22793522400000013,
+        0.228698,
+        0.2258179999999999,
+        0.22904466666666667
+      ],
+      "project": "low-light",
+      "scene": 1,
+      "name": "Intro",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 7
+    },
+    {
+      "id": "scene/low-light/2-groove",
+      "unit": "ms/block",
+      "median": 0.22188200000000022,
+      "spread": 0.04691382506617499,
+      "trials": [
+        0.22807177866666642,
+        0.22918577866666662,
+        0.21877644533333357,
+        0.2191994426666667,
+        0.22188200000000022
+      ],
+      "project": "low-light",
+      "scene": 2,
+      "name": "Groove",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 7
+    },
+    {
+      "id": "scene/low-light/3-stab",
+      "unit": "ms/block",
+      "median": 0.24816044266666723,
+      "spread": 0.11735822607494331,
+      "trials": [
+        0.2520142213333329,
+        0.24609410933333373,
+        0.27429444533333297,
+        0.24517077600000023,
+        0.24816044266666723
+      ],
+      "project": "low-light",
+      "scene": 3,
+      "name": "Stab",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 7
+    },
+    {
+      "id": "scene/low-light/4-hook",
+      "unit": "ms/block",
+      "median": 0.27752299999999985,
+      "spread": 0.18760527475800437,
+      "trials": [
+        0.27633166666666753,
+        0.27752299999999985,
+        0.3011927786666662,
+        0.2491280000000006,
+        0.27860688799999966
+      ],
+      "project": "low-light",
+      "scene": 4,
+      "name": "Hook",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 10
+    },
+    {
+      "id": "scene/low-light/5-break",
+      "unit": "ms/block",
+      "median": 0.2257675546666675,
+      "spread": 0.2628376964423019,
+      "trials": [
+        0.21476377866666735,
+        0.1933924426666672,
+        0.2494911119999997,
+        0.2257675546666675,
+        0.25273266666666555
+      ],
+      "project": "low-light",
+      "scene": 5,
+      "name": "Break",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 8
+    },
+    {
+      "id": "scene/low-light/6-build",
+      "unit": "ms/block",
+      "median": 0.33124977866666694,
+      "spread": 0.23532661157923887,
+      "trials": [
+        0.29177788800000054,
+        0.3028325573333326,
+        0.3697297760000001,
+        0.33848955466666664,
+        0.33124977866666694
+      ],
+      "project": "low-light",
+      "scene": 6,
+      "name": "Build",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 14
+    },
+    {
+      "id": "scene/low-light/7-drop",
+      "unit": "ms/block",
+      "median": 0.3131358879999995,
+      "spread": 0.11828695491673241,
+      "trials": [
+        0.30649322133333284,
+        0.3131358879999995,
+        0.34353311199999975,
+        0.31096066666666594,
+        0.33739877866666695
+      ],
+      "project": "low-light",
+      "scene": 7,
+      "name": "Drop",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 10
+    },
+    {
+      "id": "scene/low-light/8-outro",
+      "unit": "ms/block",
+      "median": 0.22070433333333253,
+      "spread": 0.024195773229032286,
+      "trials": [
+        0.21672455466666724,
+        0.22099622133333227,
+        0.22070433333333253,
+        0.21999244266666695,
+        0.2220646666666653
+      ],
+      "project": "low-light",
+      "scene": 8,
+      "name": "Outro",
+      "tracks": 16,
+      "instruments": 13,
+      "returns": 3,
+      "voiceSlots": 50,
+      "nodeInstances": 1063,
+      "soundingVoices": 8
+    },
+    {
+      "id": "scene/glass-rain/1-fog",
+      "unit": "ms/block",
+      "median": 0.20015744266666782,
+      "spread": 0.029737150518623492,
+      "trials": [
+        0.19616300000000048,
+        0.1996434426666674,
+        0.20211511200000193,
+        0.20015744266666782,
+        0.20126066666666884
+      ],
+      "project": "glass-rain",
+      "scene": 1,
+      "name": "Fog",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 7
+    },
+    {
+      "id": "scene/glass-rain/2-rain",
+      "unit": "ms/block",
+      "median": 0.24979399999999927,
+      "spread": 0.024592712395005364,
+      "trials": [
+        0.25082333333333373,
+        0.2526133333333322,
+        0.24979399999999927,
+        0.24647022133333424,
+        0.2485629999999995
+      ],
+      "project": "glass-rain",
+      "scene": 2,
+      "name": "Rain",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 9
+    },
+    {
+      "id": "scene/glass-rain/3-glass",
+      "unit": "ms/block",
+      "median": 0.24580211200000002,
+      "spread": 0.008028138233949527,
+      "trials": [
+        0.24580211200000002,
+        0.24505166666666628,
+        0.24507844533333265,
+        0.24604622133333517,
+        0.24702499999999902
+      ],
+      "project": "glass-rain",
+      "scene": 3,
+      "name": "Glass",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 10
+    },
+    {
+      "id": "scene/glass-rain/4-garden",
+      "unit": "ms/block",
+      "median": 0.2983729999999996,
+      "spread": 0.032538323954686074,
+      "trials": [
+        0.29615433333333446,
+        0.29621589066666637,
+        0.2983729999999996,
+        0.302015333333334,
+        0.305862890666666
+      ],
+      "project": "glass-rain",
+      "scene": 4,
+      "name": "Garden",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 12
+    },
+    {
+      "id": "scene/glass-rain/5-storm",
+      "unit": "ms/block",
+      "median": 0.3049948906666686,
+      "spread": 0.019512895184316068,
+      "trials": [
+        0.303599000000002,
+        0.30955033333333265,
+        0.3049948906666686,
+        0.3037896666666687,
+        0.3051502213333345
+      ],
+      "project": "glass-rain",
+      "scene": 5,
+      "name": "Storm",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 13
+    },
+    {
+      "id": "scene/glass-rain/6-clearing",
+      "unit": "ms/block",
+      "median": 0.24107711199999904,
+      "spread": 0.0048804080026775614,
+      "trials": [
+        0.24081222399999871,
+        0.24100288799999786,
+        0.24196544533333508,
+        0.24107711199999904,
+        0.2419887786666659
+      ],
+      "project": "glass-rain",
+      "scene": 6,
+      "name": "Clearing",
+      "tracks": 11,
+      "instruments": 9,
+      "returns": 2,
+      "voiceSlots": 31,
+      "nodeInstances": 721,
+      "soundingVoices": 9
+    },
+    {
+      "id": "scene/demo/1",
+      "unit": "ms/block",
+      "median": 0.0331273333333326,
+      "spread": 0.19197649473748787,
+      "trials": [
+        0.031944775999999064,
+        0.03216800000000027,
+        0.0383044453333326,
+        0.03326177866666694,
+        0.0331273333333326
+      ],
+      "project": "demo",
+      "scene": 1,
+      "name": "",
+      "tracks": 3,
+      "instruments": 3,
+      "returns": 0,
+      "voiceSlots": 24,
+      "nodeInstances": 134,
+      "soundingVoices": 4
+    },
+    {
+      "id": "scene/demo/2",
+      "unit": "ms/block",
+      "median": 0.029665112000002408,
+      "spread": 0.20008158629801226,
+      "trials": [
+        0.029665112000002408,
+        0.028640890666666866,
+        0.03457633333333555,
+        0.029953333333333526,
+        0.029471221333330806
+      ],
+      "project": "demo",
+      "scene": 2,
+      "name": "",
+      "tracks": 3,
+      "instruments": 3,
+      "returns": 0,
+      "voiceSlots": 24,
+      "nodeInstances": 134,
+      "soundingVoices": 4
+    },
+    {
+      "id": "scene/demo/3",
+      "unit": "ms/block",
+      "median": 0.017836109333336934,
+      "spread": 0.07185797321147712,
+      "trials": [
+        0.016974445333330854,
+        0.018196888000001004,
+        0.0169152213333291,
+        0.017836109333336934,
+        0.018029776000000615
+      ],
+      "project": "demo",
+      "scene": 3,
+      "name": "",
+      "tracks": 3,
+      "instruments": 3,
+      "returns": 0,
+      "voiceSlots": 24,
+      "nodeInstances": 134,
+      "soundingVoices": 0
+    },
+    {
+      "id": "scene/demo/4",
+      "unit": "ms/block",
+      "median": 0.013773333333330811,
+      "spread": 0.022144433688201178,
+      "trials": [
+        0.013742666666667598,
+        0.013740442666666543,
+        0.013773333333330811,
+        0.013815333333332092,
+        0.014045445333331978
+      ],
+      "project": "demo",
+      "scene": 4,
+      "name": "",
+      "tracks": 3,
+      "instruments": 3,
+      "returns": 0,
+      "voiceSlots": 24,
+      "nodeInstances": 134,
+      "soundingVoices": 0
+    },
+    {
+      "id": "scene/starters/1-start",
+      "unit": "ms/block",
+      "median": 0.03512911199999993,
+      "spread": 0.09606148503472381,
+      "trials": [
+        0.03515510933333523,
+        0.03512533333333461,
+        0.03734066666667059,
+        0.03512911199999993,
+        0.03396611199999946
+      ],
+      "project": "starters",
+      "scene": 1,
+      "name": "Start",
+      "tracks": 8,
+      "instruments": 8,
+      "returns": 0,
+      "voiceSlots": 64,
+      "nodeInstances": 757,
+      "soundingVoices": 0
+    }
+  ]
+}
