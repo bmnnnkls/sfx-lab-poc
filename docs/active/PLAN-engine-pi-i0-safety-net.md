@@ -151,11 +151,17 @@ until I4.
   trimming both to the shorter length and checking the lengths agree within one block.
 * `fingerprint(audio, sampleRate)`: per channel, an STFT with a 4096 Hann window and a 2048 hop (`createStft`), the
   energy in the 28 third-octave bands from 40 Hz to 20 kHz (standard centres) per frame, in dB; stored as Int16 in
-  tenths of a dB, base64 in a small JSON envelope (`fingerprints/<id>.json`). `compareFingerprints(a, b)`: the maximum and
-  mean band difference, ignoring bands below −80 dBFS in both.
-* Two modes: **exact** (max abs ≤ 1e-6; for I1's port, and the harness self-check against the fresh references at 0)
-  and **settled** (max band difference ≤ 1 dB; for everything after I2). A failure prints which render, channel, time
-  and band moved most.
+  tenths of a dB, base64 in a small JSON envelope (`fingerprints/<id>.json`). The bands' edges come from the exact
+  centres (1000 · 10^(k/10)), so they tile the spectrum without gaps; the standard centres are labels.
+  `compareFingerprints(a, b)`: the band power averaged over groups of 8 frames (0.34 s), each cell floored at
+  max(−80 dBFS, the group's loudest band − 50 dB) and clamped there, then the maximum and mean difference.
+* Three modes: **exact** (max abs ≤ 1e-6, the shorter render padded with zeros; for I1's port, and the harness
+  self-check against the fresh references at 0); **settled** (max band difference ≤ 1 dB; for everything after I2);
+  and **stochastic**, for renders whose patches hold seeded random sources (the manifest marks them): the whole
+  render's average spectrum per band within 1 dB, since a reseed (ADR-0012 rule 1, I3b) changes every frame and no
+  sound. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
+  (cross-correlation) and reports it; on fingerprints alone (CI) timing must be identical. A failure prints which
+  render, channel, time and band moved most.
 * The test iterates the manifest: with the WAVs present (the folder from `SFX_RENDERS_DIR`) it checks both; without
   them, the fingerprints only, so CI needs nothing outside git.
 
@@ -231,7 +237,7 @@ Signed off on 2026-11-07, every row as recommended.
 | 3 | Render settings | 4 bars, 4 s of tail, 48 kHz, 32-bit float, not normalized; the reference phrase for items without clips (amended: the whole 6-bar phrase) | 2 bars, or 16-bit (halves the size, loses the exact mode) |
 | 4 | The allocation probe's technique | New-space and large-object growth plus GC events after warm-up and a forced collection, with the sampling heap profiler as the diagnostic mode | Constructor counting (misses literals, closures and spreads); `--trace-gc` parsing (coarse) |
 | 5 | The harness's home and runner | `tests/harness/` with vitest runners under `MEASURE=1` and `GOLDEN=1`, scripts only for the renders and the worklet | Plain Node scripts through the loader (needs Node 24 locally, flags in CI) |
-| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, third-octave bands from 40 Hz to 20 kHz (amended: 28, not 24), 4096/2048 Hann, bands below −80 dBFS ignored | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
+| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, third-octave bands from 40 Hz to 20 kHz (amended: 28, not 24), 4096/2048 Hann, bands below −80 dBFS ignored (amended: averaged over 8 frames, a relative floor, a stochastic mode, lag alignment; see the ledger) | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
 | 7 | When the golden test arms by default | `GOLDEN=1` only in I0 and I1 (the hash test guards I1); on by default from I2, references retaken at the end of I2, I3 and I5 after a listening check (ADR-0012 rule 8) | On from I0, retaken every iteration |
 | 8 | The worklet trace's scope | Two 30 s steady runs (Low Light *Drop*, Glass Rain *Storm*) in production Chromium; the first callback as a baseline against 3.265 ms | The full capacity campaign (120 s and 310 s runs) |
 | 9 | The flagship reference voice for O7 | 3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains with today's nodes, in `patches.ts`; O7's ≤ 40 µs is measured on the same patch with routes after I2 | Define it only in I2, when routes exist |
@@ -355,3 +361,14 @@ failing *settled*; the 1 dB limit stays. True third-octaves from 40 Hz to 20 kHz
 uses the 28 standard centres. The Factory and Starters render the whole 6-bar phrase (4 bars missed the sixteenth
 pattern); the scenes stay at 4 bars. Fingerprints were 360 KB per minute of stereo as plain JSON, not 20 KB: they are
 stored as base64 Int16. With `GOLDEN=1` a missing manifest fails rather than skips.
+
+**The owner's calls on step 5's review** (2026-11-07, decision 6 amended, ADR-0012 rule 6 extended). The DSP review
+measured *settled* as first specified failing inaudible changes: +1e-4 cent on every oscillator failed by 22–25 dB on
+the flagship and the Factory bass (single cells compared alone; the narrow low bands holding 0–4 bins of aliasing
+products; a cell crossing −80 dBFS counting its whole distance to −120), timing shifts of 8–128 samples failed
+percussive renders by 1–42 dB, and a reseed failed noise content by 26–35 dB. Adopted: power averaged over 8 frames, a
+floor of max(−80, the group's loudest − 50 dB) with clamping (measured: +1e-4 cent 0.73 dB, +1.5 dB gain 1.50, cutoff ×
+1.06 8.3, attack × 2 11.8–17.7, release × 0.8 5.2–20.3); a *stochastic* mode on the long-term spectrum for renders with
+seeded random sources; lag alignment within one block when the WAVs are there. The correctness review found the band
+edges, taken from the rounded labels, left 30 bins in no band (14.03–14.25 kHz the widest): a tone there passed against
+silence. Edges now come from the exact centres.
