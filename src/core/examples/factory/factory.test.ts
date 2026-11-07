@@ -35,11 +35,11 @@ describe('the Factory catalog', () => {
     expect(() => validateLibraryCatalog(JSON.parse(JSON.stringify(catalog)))).not.toThrow()
   })
 
-  it('holds the table: 49 items, 12 clips, 5 starters, no presets or samples, and a description for each item', () => {
+  it('holds the table: 50 items, 12 clips, 6 starters, no presets or samples, and a description for each item', () => {
     expect(catalog.items).toHaveLength(FACTORY_CONTENT.length)
     expect(catalog.items.map((item) => item.id)).toEqual(FACTORY_CONTENT.map(factoryIdOf))
     expect(catalog.items.filter((item) => item.content.kind === 'midi-clip')).toHaveLength(12)
-    expect(catalog.items.filter((item) => folderPath(item) === 'Starters').map((item) => item.name)).toEqual(['Basic synth', 'FM bell', 'Noise sweep', 'Sine sub', 'Synced delay'])
+    expect(catalog.items.filter((item) => folderPath(item) === 'Starters').map((item) => item.name)).toEqual(['Basic synth', 'FM bell', 'Noise sweep', 'Sine sub', 'Expressive lead', 'Synced delay'])
     expect(catalog.items.some((item) => item.content.kind === 'preset' || item.content.kind === 'sample')).toBe(false)
     expect(catalog.samples).toEqual([])
     expect(Object.keys(factoryNotes).sort()).toEqual(catalog.items.map((item) => item.id).sort())

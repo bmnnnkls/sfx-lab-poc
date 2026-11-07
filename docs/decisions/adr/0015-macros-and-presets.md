@@ -7,7 +7,7 @@ deciders: project owner
 
 ## Context
 
-* The Factory has 49 items (`FACTORY_CONTENT`) and no presets (BACKLOG L7).
+* The Factory has 50 items (`FACTORY_CONTENT`) and no presets (BACKLOG L7).
 * The flagship's library is the goal of this work. A library is only as good as its consistency: every preset's
   macros do something audible, the mod wheel always does something, levels match, names are findable.
 * Evidence from the research ([flagship report §6](../../active/REPORT-flagship-synth.md#6-the-factory-library)):

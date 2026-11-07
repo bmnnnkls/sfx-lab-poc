@@ -167,6 +167,92 @@ const sineSub = (): Patch =>
     { prefix: 'n_' },
   )
 
+/**
+ * A lead that answers everything a keyboard sends: two detuned saws through a 24 dB low-pass. Velocity sets how loud and how
+ * bright a note starts, the mod wheel (CC 1) adds vibrato, pressure opens the filter while a key is held, and the pitch wheel
+ * bends every voice by the track's bend range. The wheel and pressure are smoothed, so a 7-bit controller doesn't step.
+ */
+const expressiveLead = (): Patch =>
+  patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'wheelIn', type: 'midiCC', name: 'Mod wheel', params: { cc: 1 } },
+      { id: 'wheel', type: 'smooth', name: 'Wheel, smoothed', params: { mode: 0, time: 0.03 } },
+      { id: 'vibLfo', type: 'lfo', name: 'Vibrato', params: { shape: 0, rate: 5.5 } },
+      { id: 'vibrato', type: 'multiply', name: 'Vibrato by the wheel' },
+      { id: 'osc1', type: 'oscillator', name: 'Saw', params: { waveform: 1, pitchAmount: 0.5 } },
+      { id: 'osc2', type: 'oscillator', name: 'Saw, detuned', params: { waveform: 1, detune: 9, pitchAmount: 0.5 } },
+      { id: 'oscs', type: 'gain', name: 'Oscillators', params: { gain: 0.5 } },
+      { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.3, release: 0.4 } },
+      { id: 'envOct', type: 'multiply', name: 'Envelope in octaves' },
+      { id: 'velOct', type: 'multiply', name: 'Velocity in octaves' },
+      { id: 'pressure', type: 'smooth', name: 'Pressure, smoothed', params: { mode: 0, time: 0.05 } },
+      { id: 'pressOct', type: 'multiply', name: 'Pressure in octaves' },
+      { id: 'filt', type: 'filter', name: 'Low-pass', params: { mode: 0, cutoff: 900, resonance: 1.5, cvAmount: 1, keyTrack: 0.5, slope: 1 } },
+      { id: 'softest', type: 'mix', name: 'Softest note', params: { a: 1, b: 0 } },
+      { id: 'velLevel', type: 'mix', name: 'Velocity to level', params: { b: 1 } },
+      { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.35 } },
+      { id: 'ampVel', type: 'multiply', name: 'Envelope by velocity' },
+      { id: 'amp', type: 'gain', name: 'Note shape' },
+      { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.4 } },
+      { id: 'out', type: 'output' },
+      knob('cutoff', 'Cutoff', { value: 900, min: 80, max: 8000, unit: 'Hz', curve: 'log' }),
+      knob('reso', 'Resonance', { value: 1.5, min: 0.5, max: 10, curve: 'log' }),
+      knob('envAmt', 'Envelope', { value: 2, min: 0, max: 5, unit: 'oct', step: 0.05 }),
+      knob('velAmt', 'Velocity level', { value: 0.7, min: 0, max: 1 }),
+      knob('velBright', 'Velocity bright', { value: 2, min: 0, max: 4, unit: 'oct', step: 0.05 }),
+      knob('vibDepth', 'Wheel vibrato', { value: 0.5, min: 0, max: 2, unit: 'st', step: 0.05 }),
+      knob('vibRate', 'Vibrato rate', { value: 5.5, min: 1, max: 12, unit: 'Hz', curve: 'log' }),
+      knob('pressBright', 'Pressure bright', { value: 2, min: 0, max: 4, unit: 'oct', step: 0.05 }),
+      knob('release', 'Release', { value: 0.35, min: 0.02, max: 3, unit: 's', curve: 'log' }),
+    ],
+    [
+      // Pitch, and the wheel's vibrato on both saws.
+      'note.frequency>osc1.freq',
+      'note.frequency>osc2.freq',
+      'wheelIn.value>wheel.in',
+      'note.gate>vibLfo.gate',
+      'vibRate.out>vibLfo.param:rate',
+      'vibLfo.out>vibrato.a',
+      'wheel.out>vibrato.b',
+      'vibrato.out>osc1.pitch',
+      'vibrato.out>osc2.pitch',
+      'vibDepth.out>osc1.param:pitchAmount',
+      'vibDepth.out>osc2.param:pitchAmount',
+      'osc1.out>oscs.in',
+      'osc2.out>oscs.in',
+      // The filter: its cutoff CV is in octaves, the envelope's, the velocity's and the pressure's added up.
+      'oscs.out>filt.in',
+      'note.gate>filtEnv.gate',
+      'filtEnv.out>envOct.a',
+      'envAmt.out>envOct.b',
+      'note.velocity>velOct.a',
+      'velBright.out>velOct.b',
+      'note.pressure>pressure.in',
+      'pressure.out>pressOct.a',
+      'pressBright.out>pressOct.b',
+      'envOct.out>filt.cutoff',
+      'velOct.out>filt.cutoff',
+      'pressOct.out>filt.cutoff',
+      'cutoff.out>filt.param:cutoff',
+      'reso.out>filt.param:resonance',
+      // Loudness: the envelope times a level between the softest note (1 - Velocity level) and 1.
+      'velAmt.out>softest.t',
+      'softest.out>velLevel.a',
+      'note.velocity>velLevel.t',
+      'note.gate>ampEnv.gate',
+      'release.out>ampEnv.param:release',
+      'release.out>filtEnv.param:release',
+      'ampEnv.out>ampVel.a',
+      'velLevel.out>ampVel.b',
+      'filt.out>amp.in',
+      'ampVel.out>amp.cv',
+      'amp.out>level.in',
+      'level.out>out.in',
+    ],
+    { prefix: 'n_' },
+  )
+
 /** Track in -> a delay locked to the tempo (a quarter note), mixed in -> Track out. */
 const syncedDelay = (): Patch =>
   patchOf(
@@ -213,7 +299,7 @@ const widener = (): Patch =>
 const masterThrough = (): Patch => patchOf([{ id: 'in', type: 'masterIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'], { prefix: 'master_' })
 
 /** The track ids the starters live on, which the Factory's table names as their owners. */
-export const STARTER_TRACKS = ['basic-synth', 'fm-bell', 'noise-sweep', 'sine-sub', 'synced-delay', 'low-cut', 'widener'] as const
+export const STARTER_TRACKS = ['basic-synth', 'fm-bell', 'noise-sweep', 'sine-sub', 'expressive-lead', 'synced-delay', 'low-cut', 'widener'] as const
 
 /** A project holding the starters: each instrument on its own track, and each effect in a track's effects (over a sine). */
 export const createStarters = (): Project => {
@@ -231,6 +317,7 @@ export const createStarters = (): Project => {
       instrument('fm-bell', 'FM bell', fmBell()),
       instrument('noise-sweep', 'Noise sweep', noiseSweep()),
       instrument('sine-sub', 'Sine sub', sineSub()),
+      instrument('expressive-lead', 'Expressive lead', expressiveLead()),
       effect('synced-delay', 'Synced delay', syncedDelay()),
       effect('low-cut', 'Low cut', lowCut()),
       effect('widener', 'Widener', widener()),
