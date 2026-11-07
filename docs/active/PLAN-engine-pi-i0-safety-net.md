@@ -160,8 +160,8 @@ until I4.
   and **stochastic**, for renders whose patches hold seeded random sources (the manifest marks them): a coarse guard
   (the whole render's average spectrum per band within 6 dB, finite and audible), since a reseed (ADR-0012 rule 1,
   I3b) changes the slow random modulation and the long-term spectrum by up to 6 dB without being a fault; I3b retakes
-  their goldens after listening (rule 8). *Settled* and *stochastic* sum the low bands holding fewer than two FFT bins
-  (40–80 Hz at 48 kHz) into one before comparing; the file keeps all 28. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
+  their goldens after listening (rule 8). *Settled* and *stochastic* sum the contiguous low bands holding fewer than three
+  FFT bins (40–100 Hz at 48 kHz) into one before comparing; the file keeps all 28. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
   (cross-correlation) and reports it; on fingerprints alone (CI) timing must be identical. A failure prints which
   render, channel, time and band moved most.
 * The test iterates the manifest: with the WAVs present (the folder from `SFX_RENDERS_DIR`) it checks both; without
@@ -385,3 +385,8 @@ Calibrated on the build: the bands under two bins are 40–80 Hz at 48 kHz (40�
 cent does not (1.3–1.9) and isn't the criterion; the merge lets basic-synth's release × 0.8 through (0.74 dB). The
 stochastic guard at 6 dB passes 8 of 9 reseeds (wind +1 at 6.17; reseeds are met by retaking goldens) and fails
 silence, +6.5 dB, +12 dB and a muted kick in *Drop* (9.8 dB), not a muted bass or hat (3.2, 3.0).
+Recalibrated after review: merging every band up to the highest one under two bins pulled the capped top band (and
+so all 28) into one below 44.1 kHz; the merge is now the contiguous run from the bottom. Under two bins that run is
+40–50 Hz at 48 kHz and expressive-lead failed +1e-4 cent (1.38 dB); under three it is 40–100 Hz and all four pass
+(0.30–0.62 dB), with every must-fail case still failing. The limit is three. `demo/scene-4` is empty (no clip on any
+track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
