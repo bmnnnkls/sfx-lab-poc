@@ -75,7 +75,11 @@ toggles). The receiving parameter clamps and rounds what arrives (ADR-0004). Aud
     Scala table (`.scl`, with a `.kbm` keyboard mapping). Each track follows it, or overrides it (12-TET for a drum kit,
     where a key picks a sound, or another tuning). It is applied where a key becomes a sounding pitch, at the voice's
     note-on (`instrument/voice.ts`, where the bend is added today), so every instrument is retuned without changing a
-    patch. One lookup per note-on.
+    patch. One lookup per note-on. Tunings beyond 12-TET that it should handle, as examples:
+    * **just intonation** (5-limit): pure fifths (3:2) and thirds (5:4) from a root key, so chords beat less, at the
+      cost of keys far from the root;
+    * **24-TET** (quarter tones): 24 equal steps per octave, the basis of Arabic maqam and much contemporary music;
+    * **quarter-comma meantone**: the Renaissance and early Baroque keyboard tuning, with pure major thirds.
   * **The *Tuning* node**, inside a patch, for what a track's tuning can't say: one oscillator in another tuning, a
     sequenced or modulated pitch snapped to a scale. Fed a key (`Note.note`), it maps it through its own table,
     replacing the track's tuning on that path. Fed a pitch, it snaps it to the nearest step of its table.
