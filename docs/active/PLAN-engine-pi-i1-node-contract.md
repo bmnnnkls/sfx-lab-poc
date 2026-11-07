@@ -228,4 +228,46 @@ Signed off on 2026-11-07, every row as recommended.
 
 ## Changes made while implementing
 
-(none yet)
+Steps 1 and 8 ran in parallel, step 8 in a worktree; step 8 was cherry-picked onto the branch after step 1.
+
+**Step 1** (types v2 and the adapter). The v2 types sit beside v1 in `src/core/dsp/types.ts`, suffixed `V2` where a
+name collides (`DspNodeV2`, `NodeDefinitionV2`, `ProcessContextV2`, `PortSpecV2`, `ParamSpecV2`, `PortKindV2`; step 9
+renames them); `Layout` in `layout.ts`; `paramSocketsV2` (a `midiNote` parameter's socket carries `pitch`, a structural
+parameter has none). v1's `PortSpec` gained an optional `carries`, declared on every port that isn't `audio`.
+`src/core/instrument/v1-adapter.ts` wraps a v1 definition as v2 (`LegacyNodeSetup` adds `legacyChannel` for `trackIn`'s
+`setChannel` and `legacyParams`, the stored doubles); its test compares every registry node against today's
+`compileStage`/`processStage` bit for bit (alone, all inputs wired and none, lifted, a change of every parameter, a
+per-frame curve on every parameter, mono into stereo ports, seeds, sends, reset). `registry.test.ts` lives in
+`instrument/` because it reads the adapted registry; its exceptions table is two-way. No order violations; six name
+exceptions: `note.frequency` and `oscillator.pitch` (I3), and `midiCC.value`, `geiger.click`, `xyPad.x`, the pitch
+analyser's `frequency`, renamed in I2 at the v16 bump (owner's call, added to the I2 outline). No `Math.random` in the
+three folders; the architecture test was checked to fail on one.
+*Owner's call*: ADR-0005 amended, `ParamFrame.values` and `NodeSetup.structural` are `Float64Array` (v1 parameters
+are doubles; float32 values would have broken the hashes and bit-exact equivalence); `buffers` stay `Float32Array`.
+*Contracts for step 2* (in the adapter's header): after a curve ends the executor puts the curve's last value in
+`values`, not the stored one; it never calls `reset` on an adapted node (the adapter rebuilds, which allocates).
+*Known divergence, live only*: `setStageParam` re-sets an equal value, which reseeds noise, random and geiger in v1;
+the adapter and ported nodes don't (no bounce or hash reaches it). `PortSpecV2.channels` is `1 | 2`, `2` being the
+temporary form for v1's fixed stereo ports until I3a's layouts. Control-style outputs declare `value` statically; the
+instance's meaning from its range is derived where meanings are used (I2).
+*Kept for later*: the adapter's automated path runs frames of 1 like `processAutomatedRun` (3–22× an unautomated
+block, about 2 KB per block of boxed doubles in `setParam`; v1 pays the same), so the 1.2× ratio and the 0-allocation
+probe hold only for ported nodes until step 5; nits recorded: the architecture test's comment stripper misses `//`
+inside a string and `Math['random']`; a NaN in a curve is skipped where v1 would pass it (the engine forward-fills
+NaN); per-instance frame scratch (about 5 KB a node) could be shared; the per-frame loop could list only varying
+indices. Gate: typecheck clean; 3667 tests; build; 265 smoke; audio 35/36, the V7 ping-pong spec passing alone (2/2).
+Commit `bdd5fa6`.
+
+**Step 8** (the bar length; EG16 not done). `DEFAULT_BEATS_PER_BAR = 4` in `core/shared`; `Transport.beatsPerBar`;
+`Engine.setBeatsPerBar` (ignores non-finite or non-positive values) pushes it to the metronome and every track
+(`PlayableTrack.setBeatsPerBar`, a no-op on buses), and `createTrack` gives it to later tracks; `LaunchQueue`,
+`ClipLauncher` and `AudioClipLauncher` take `setQuantize`. `COUNT_IN_BAR_BEATS` and the metronome's own constant are
+gone; the bounce reads `engine.beatsPerBar`, and `BounceOptions.beatsPerBar` (1 to 32, else 4) exists until G7 so a
+non-4 bounce can be tested. `BEATS_PER_BAR` stays exported for the UI. Not in the inventory and left for G7:
+`state/touch-store.ts`'s two `Math.ceil(beat / 4) * 4`, `heard-notes.ts`'s preview launcher (beat 0, where the bar
+can't matter); BACKLOG G7 now says where the bar length lives. No command, status or format change. The DSP review
+rendered both examples before and after at block sizes 128, 100 and 7, with count-ins and mid-bar launches: identical.
+EG16 stays in BACKLOG (decision 4): `sanitize-patch.ts` rebuilds nodes from a whitelist, so a `PatchNode.stage` needs
+persistence, the structural signatures (`library/clips.ts`, `preset/assets.ts`) and `diff-project.ts`, about half a
+day before any UI. Gate: typecheck clean; 3651 tests; 265 smoke; audio 35/36, the V7 spec passing alone (2/2).
+Commit `264db11` (`671967e` on `imp/i1-step8`).
