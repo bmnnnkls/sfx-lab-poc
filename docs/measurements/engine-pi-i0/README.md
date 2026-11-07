@@ -233,12 +233,12 @@ A render that hasn't been listened to is only a record of what the engine did; I
 
 | | |
 |---|---|
-| Commit of the manifest | `<filled after the render>` |
-| Renders, skipped | `<filled after the render>` |
-| WAV bytes, fingerprint bytes, manifest bytes | `<filled after the render>` |
-| Time to render, and to verify | `<filled after the render>` |
-| `--verify` | `<filled after the render>` |
-| `npm run golden` | `<filled after the render>` |
+| Commit of the manifest | 9521e6f (clean tree), Apple M3 Pro, Node v24.22.1 |
+| Renders, skipped | 61 rendered, all finite and audible; 1 skipped (`demo/scene-4`, an empty scene) |
+| WAV bytes, fingerprint bytes, manifest bytes | 297.2 MB (in `renders/9521e6f…/`), 2.7 MB, 29.7 KB |
+| Time to render, and to verify | 47.9 s, 34.0 s (the machine in use) |
+| `--verify` | 61 of 61 hashes match, and the 61 WAVs; 0 mismatches |
+| `npm run golden` | 62 of 62 tests pass (the set's list and 61 renders, exact against the WAVs), 80 s |
 
 ## The worklet trace
 

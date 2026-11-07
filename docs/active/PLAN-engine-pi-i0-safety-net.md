@@ -449,3 +449,16 @@ track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
 **The owner's call on step 6** (2026-11-07). The reference WAVs live in `renders/<commit>/` inside the repository,
 gitignored, not in `~/sfx-lab-renders/`; `SFX_RENDERS_DIR` still points elsewhere. Each checkout and worktree has its
 own folder.
+* Step 6: the reference set. `scripts/engine-harness/render-references.ts` renders the 61 references (Low Light 8
+  scenes, Glass Rain 6, the demo project 3, 8 Starters tracks, 36 Factory items; `demo/scene-4` skipped as empty) to
+  `renders/<commit>/` (gitignored), writes `fingerprints/` and `references.json` (with `stochastic` per entry, 33 of
+  61), refuses a dirty tree (only its own outputs and the README exempt) and a non-finite or silent render before
+  writing anything, removes stale fingerprints, and `--verify` re-hashes against the manifest. The campaign README
+  covers the CPU baselines, the allocation runs and the set. **Check:** rendered at 9521e6f on a clean tree, every
+  render finite and audible; a second render (`--verify`) matched 61 of 61 hashes and the 61 WAVs; `npm run golden`
+  passed 62 of 62 (exact against the WAVs for all 61); the review's own trial had already reproduced every hash and
+  failed a tampered WAV in *exact*. 297.2 MB of WAVs, 2.7 MB of fingerprints, a 29.7 KB manifest; the render takes
+  about 30 s quiet (47.9 s here, the machine in use), `npm run golden` about 80 s. **Kept findings:** `scripts/` is
+  outside `tsconfig`'s include, so `npm run typecheck` never checks the scripts (they were typechecked by hand);
+  zsh doesn't split a `$LOADER` variable, so the commands spell the flags out. Commits 9521e6f (the script and the
+  README) and the commit of this entry (the manifest and the fingerprints).
