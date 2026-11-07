@@ -48,7 +48,7 @@ interface EngineInternals {
   readonly tracks: ReadonlyMap<string, { readonly fx: { readonly stage: StageLike }; readonly instrument?: InstrumentLike }>
 }
 
-const inventory = (project: Project, engine: Engine): SceneInventory => {
+export const inventory = (project: Project, engine: Engine): SceneInventory => {
   const { master, tracks: all } = engine as unknown as EngineInternals
   const tracks = [...all.values()]
   const instruments = tracks.flatMap((track) => (track.instrument ? [track.instrument] : []))

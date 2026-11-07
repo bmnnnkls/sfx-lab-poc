@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { createEmptyProject } from '../../src/core'
+import type { InstrumentTrack, Project } from '../../src/core'
+import { renderProject } from '../../src/core/engine'
+import { type PhraseSelection, withPhrase } from './phrase'
+import { flagshipPatch, unison7Patch } from './patches'
+
+const render = (patch: ReturnType<typeof flagshipPatch>, selection: PhraseSelection, bars: number) => {
+  const base = createEmptyProject()
+  const track = withPhrase({ ...(base.tracks[0] as InstrumentTrack), patch }, selection)
+  const project: Project = { ...base, tempo: 120, tracks: [track] }
+  return renderProject(project, [], { scope: { kind: 'scene', scene: 0 }, bars, maxTail: 0 })
+}
+
+const peak = (left: Float32Array, right: Float32Array): number => {
+  let value = 0
+  for (let i = 0; i < left.length; i++) value = Math.max(value, Math.abs(left[i] as number), Math.abs(right[i] as number))
+  return value
+}
+
+describe('the reference patches', () => {
+  it.each([
+    ['flagship reference voice', flagshipPatch],
+    ['7-saw unison', unison7Patch],
+  ])('%s plays each part of the phrase finite and audible, and under full scale', (_name, make) => {
+    for (const part of ['held', 'chord', 'pattern'] as const) {
+      const { left, right } = render(make(), part, 1)
+      expect(left.every(Number.isFinite) && right.every(Number.isFinite), part).toBe(true)
+      expect(peak(left, right), `${part} is audible`).toBeGreaterThan(0.01)
+      expect(peak(left, right), `${part} is not blown up`).toBeLessThan(0.97)
+    }
+  })
+
+  it('the flagship voice has the parts the plan names', () => {
+    const types = flagshipPatch().nodes.map((node) => node.type)
+    const count = (type: string) => types.filter((t) => t === type).length
+    expect(count('oscillator')).toBe(3)
+    expect(count('envelope')).toBe(2)
+    expect(count('lfo')).toBe(2)
+    expect(count('mapRange')).toBe(6)
+    expect(count('add')).toBe(6)
+    expect(flagshipPatch().nodes.find((node) => node.type === 'filter')?.params.slope).toBe(1)
+  })
+
+  it('the unison stack has seven saws and two 24 dB filters', () => {
+    const nodes = unison7Patch().nodes
+    expect(nodes.filter((node) => node.type === 'oscillator')).toHaveLength(7)
+    const filters = nodes.filter((node) => node.type === 'filter')
+    expect(filters).toHaveLength(2)
+    expect(filters.map((node) => node.params.slope)).toEqual([1, 1])
+  })
+})
+

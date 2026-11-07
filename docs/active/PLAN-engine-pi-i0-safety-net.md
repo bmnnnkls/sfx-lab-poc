@@ -286,3 +286,29 @@ and each of these steps' entries says "baseline pending" until then.
   later:** `node/follower` moves ±10% between processes, not within one (cause not found); a single slow trial now
   and then under load (the median absorbs it); `edge` never fires on noise at −12 dBFS; 2 000 consecutive calls to one
   node let the branch predictor learn the call, so small rows are a lower bound against the engine. Commit 0bbf1e0 (this hash added in a second commit).
+* Step 3: the phrase, the reference patches, per preset. `tests/harness/phrase.ts`, `patches.ts`, `cpu-presets.ts`
+  (each with its test), `tests/measure/engine-presets.measure.test.ts`. **The phrase:** C3 is MIDI 48 (the project
+  names 60 C4); the held C3 and the C3–G3–C4–E4 chord as written; the pattern is the C-major scale from C3 to C4 and
+  back, 32 sixteenths of 0.2 beat, velocity 0.8. `phrase.ts` keeps the 2-bar parts for ADR-0015's gate; the runner
+  measures each part on a 4-bar clip (held and chord held throughout, the pattern twice), because a 4 s loop restarted
+  inside the 1 s warm-up and five 1 s trials and put a retrigger and a release tail in trials 4 and 5 (pads 52% apart
+  between runs). **The patches:** the flagship reference voice is 3 saws (−9, 0, +9 cents) into the filter at its
+  24 dB slope, 2 envelopes, 2 LFOs and six LFO → *Map range* → *Add* chains onto cutoff (two), level, pitch (two) and,
+  **in place of pulse width, which today's oscillator lacks, saw 2's detune** (the same cost shape; the owner to
+  confirm); 24 nodes. The 7-saw stack is seven saws into a 24 dB low-pass and a 24 dB high-pass, as the report's 12%
+  figure measured. **The cases:** 67, 255 rows: 26 Factory instruments and 10 Factory effects (note effects and clips
+  left out, the counts pinned), each example instrument track *alone* (only that track, its patch and its own effects,
+  sends cleared, on a pass-through master; `only()` left the other tracks, returns and master costing about 70 µs),
+  the Starters tracks, the two patches. Effects play over the Starters' *sine-sub*. `glass-rain/arp` is skipped (its
+  notes come from the pad's note graph; the scene rows measure it), listed under `skipped`. Trials are interleaved
+  across the cases within each part. **Per voice** is the chord's µs per block ÷ 4 as the plan says, a row of its own
+  with `chordVoices` and `perVoiceExact`: 33 of 57 instrument cases don't sound four chord voices (one-shots and
+  2-voice pools sound 2 or 3, the Organ stab 8), and ÷ 4 includes the track's fixed cost (about 4 µs). The performance
+  review measured the flagship's marginal cost per voice at 29.1 against 30.4 by ÷ 4. The definition for ADR-0015's
+  budget is the owner's call. **O7's starting point:** the flagship at 30.2 and 30.6 µs per voice per block (two runs
+  at load 6, not baselines; the quiet-window figure replaces it), under the 40 µs target already; the 7-saw stack at
+  11.4 and 11.8. **Check:** 255 rows, 4 flagged at load 6; baseline pending. **Kept findings, left for later:**
+  `low-light/arp`'s pattern falls silent after about 4 s inside the window (no loop there; its arpeggiator on 0.2-beat
+  notes, not investigated); one-shots are silent through held and chord (`audibleInTrials: false`), so those rows
+  price decaying voices; the voice count is read at each trial's end inside the timed call (once per 375 blocks); the
+  Starters appear twice (the Factory's folder and the project), a free noise gauge.
