@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-07
-note: "Iteration 0 of the engine PI (BACKLOG X1): the safety net. Ready for sign-off; nothing is built yet."
+note: "Iteration 0 of the engine PI (BACKLOG X1): the safety net. Decisions signed off 2026-11-07 as recommended; nothing is built yet."
 ---
 # Plan: engine PI, I0, the safety net
 
@@ -217,6 +217,8 @@ change, no engine change; `old-projects.test.ts` and every existing test stay as
   pass itself (that is I6's).
 
 ## Decisions to sign off
+
+Signed off on 2026-11-07, every row as recommended.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
