@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-06
+status: guideline
+date: 2026-11-07
 deciders: project owner
 ---
 # ADR-0015: Macro and Factory preset conventions
@@ -23,15 +23,20 @@ deciders: project owner
 
 ## Decision
 
+**Scope.** The convention and the full gate apply to presets made for the flagship library (BACKLOG L7, after the
+PI). In the PI, the rebuilt Factory items (O6) pass the structural checks only: finite and audible, peak level, CPU
+and stable.
+
 ### Macros
 
-1. Every Factory **instrument** has **8 macros**: control nodes named `M1`…`M8`, ranged 0..1, shown first on its
-   panel.
+1. Every Factory **instrument** has up to **8 macros**: 0..1 control nodes in the first eight places of its panel.
+   The slot (M1…M8) is the place; the control's name is the macro's name ("Tone", or the preset's own).
    * **M1 Tone** (brightness: cutoff, wavetable position, FM index, as fits).
    * **M2 Movement** (modulation depth or rate).
    * **M3 Character** (drive, fold, noise, detune).
    * **M4 Space** (effect sends and mixes, stereo width).
-   * **M5–M8** are free per preset, with names of the preset's choice.
+   * M1–M4 are always used. **M5–M8** are optional and free per preset, with names of the preset's choice; an unused
+     one is unnamed and hidden.
    * Effects in the Factory get 4 (M1–M4 with names of their own).
 2. A macro drives its targets through **modulation routes** (ADR-0004), each with its own depth (negative to
    close), so one macro can open a filter while closing a resonance.
@@ -73,12 +78,13 @@ deciders: project owner
      Texture;
    * **tuning**: the pitch detector (YIN) says the held note is within ±5 cents, for pitched categories;
    * **CPU**: at most 40 µs per voice per block, as the PI's harness measures it in Node;
-   * **every macro and the mod wheel audible**: the render at macro 0 differs from the render at 1 by a spectral or
-     level distance above a threshold;
-   * **no dormant waste**: no active branch that reaches nothing audible (ADR-0008);
+   * **every used macro and the mod wheel audible**: the render at macro 0 differs from the render at 1 by a
+     spectral or level distance above a threshold;
+   * **no dormant waste**, as a lint: no active branch that reaches nothing audible. Since ADR-0008 such a branch
+     costs nothing; the check keeps presets tidy;
    * **stable**: identical after a save and reload, and identical across two renders (ADR-0012).
 7. **Init presets.** Each voice-core family has an *Init* preset: one oscillator, an open filter, a plain envelope,
-   the macros bound but neutral.
+   the macros routed, at 0.
 
 ## Options considered
 
@@ -89,9 +95,18 @@ deciders: project owner
 
 ## Consequences
 
-* The gate is a vitest suite over `FACTORY_CONTENT`, extending `factory.test.ts`. A preset that fails doesn't ship.
+* The gate is a vitest suite over `FACTORY_CONTENT` of its own, as the smoke tests are: run before Factory changes
+  and in CI, not in the default unit run, whose time is tracked
+  ([baselines](../../reference/baselines.md#test-suites)). A preset that fails doesn't ship.
 * The CPU budget ties presets to ADR-0013's harness.
 * The thresholds above are starting values, tuned on the first 24 presets.
+
+## Changes
+
+* 2026-11-07, with ADR-0004's review: macros are 0..1 controls; a route's depth may be negative (no curves).
+* 2026-11-07, review: the convention and full gate apply to the flagship library, structural checks only in the PI;
+  M5–M8 optional and hidden when unused; the slot is the place, the name is the macro's; Init macros routed at 0;
+  the gate is a suite of its own; "no dormant waste" is a lint.
 
 ## Related
 

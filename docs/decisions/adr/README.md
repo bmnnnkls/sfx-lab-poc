@@ -30,7 +30,7 @@ version each one is reviewed: accepted (and given a row in the decisions table),
 | [0012](0012-determinism.md) | Determinism: seeded sources, reproducible renders | guideline |
 | [0013](0013-runtime-language.md) | Runtime: TypeScript first, WASM for measured hot kernels | guideline |
 | [0014](0014-node-evolution.md) | Node evolution: upgrade in place, migrate, no legacy twins | guideline |
-| [0015](0015-macros-and-presets.md) | Macro and Factory preset conventions | proposed |
+| [0015](0015-macros-and-presets.md) | Macro and Factory preset conventions | guideline |
 
 ## Statuses
 
