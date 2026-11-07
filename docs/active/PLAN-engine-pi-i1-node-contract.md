@@ -214,6 +214,8 @@ node.
 
 ## Decisions to sign off
 
+Signed off on 2026-11-07, every row as recommended.
+
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | How the port lands | A temporary adapter so batches land one by one under green hashes; deleted in step 9 | A single big-bang port on a side branch |
