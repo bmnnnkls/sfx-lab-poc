@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-06. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-07. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -10,8 +10,12 @@ Where the project stands, in one page. Updated 2026-11-06. Update it whenever a 
   human listening pass and the tag are still open ([BACKLOG](BACKLOG.md) V9).
 * Everything below is on `main`: the workbench redesign up to round 12c, the library UX round (`397460c`, PR #8), MIDI
   recording, and pitch bend, aftertouch and CC (`84a25b3`, PR #9). `main` writes project format **v15**.
-* **`feat/round-12d-touch-arrangement`** adds round 12d, touch recording into the arrangement, on top of `main`; not
-  merged yet. No format change.
+* **`feat/ui-themes-1`** adds round 12d (touch recording into the arrangement, from
+  `feat/round-12d-touch-arrangement`) and round 13a (the UI foundations: tokens, themes, icons, control states) on top
+  of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
+* **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
+  ADR reviews and the PI's settled decisions. It merges to `main` once, at the PI's end, with format **v16**; there are
+  no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
 
@@ -48,9 +52,13 @@ checked by architecture tests; *View ▸ Theme* switches between Dark (unchanged
 browser; one icon set replaces the text glyphs, with words as the buttons' names; controls share their states' looks,
 and `data-power` is ready for the PI's switched-off parts; `?gallery` shows it all. Its hand pass is BACKLOG V16.
 
-1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1). It starts by accepting the
-   [ADR drafts](decisions/adr/README.md), written 2026-11-06 and all *proposed*. It prepares the flagship synth and
-   its Factory library ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
+1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
+   decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are reviewed guidelines, amended
+   under their `## Changes`; compatibility and migration are nice to have (ADR-0002); one merge at v16; the feedback
+   pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
+   node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
+   `main`. **Next: I0**, the safety net. It prepares the flagship synth and its Factory library
+   ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
    ([roadmap](active/ui-redesign-roadmap.md#round-13b-the-design-pass-after-the-engine-pi)).
 
