@@ -236,4 +236,28 @@ Signed off on 2026-11-07, every row as recommended.
 
 ## Changes made while implementing
 
-(none yet)
+**Baselines in one quiet window** (the owner, 2026-11-07). The machine's load ran at 8 to 40 on 12 cores while step 1
+was built, far over the baseline limit of 6. Steps 1–3 land their code with the checks that don't depend on load
+(typecheck, `npm test`, the reviews, the harness agreeing with `examples.mjs` interleaved); their "two runs within 10%"
+checks, the committed `cpu-*.json` and step 7's worklet runs are taken together later, in one window the owner frees,
+and each of these steps' entries says "baseline pending" until then.
+
+* Step 1: the skeleton and the per-scene runner. `tests/harness/environment.ts`, `timing.ts` (with `timing.test.ts`
+  in `npm test`), `cpu.ts` (per scene only), `tests/measure/engine-cpu.measure.test.ts`,
+  `scripts/engine-harness/compare-runs.ts`, the `measure` script. **Found:** Vitest's module runner costs the engine
+  about 2× (Low Light *Intro* 0.52 against 0.23 ms per block), so Decision 5's runner could not reproduce
+  `examples.mjs`. **Changed from the design:** `measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`, a
+  config of its own that loads native Node modules (`experimental.viteModuleRunner: false`, the review benchmark's
+  `loader.mjs` in `execArgv`), one file at a time; `npm test` keeps `vite.config.ts`. It needs Node 22.15 or later
+  (`module.registerHooks`); CI's `node-version: 22` qualifies. Each measure file runs in its own child process, so
+  per node and per preset go in files of their own. With it the harness matches `examples.mjs` interleaved (Drop 0.310
+  against 0.304, Storm 0.328 against 0.316 ms per block; node instances and voices identical). Every JSON records its
+  `runner`; a run under the default config is never a baseline, and `compare-runs.ts` refuses runs from different
+  runners. "Differs by more than 10%" is |a − b| / min(a, b); `compare-runs.ts` exits non-zero on a flagged row, a
+  duplicate id or no rows. The demo project has 4 scenes, the Starters one (*Start*, the idle cost of 8 tracks). Rows
+  depend a little on what ran before them in the process (the demo rows 5–15% lower after the examples), so the order
+  is fixed. **Check:** two runs at load 11–15 (not baselines), 19 rows, 0 flagged; baseline pending. **Kept findings,
+  left for later:** `timeline-automation.measure.test.ts` now runs natively and reads 2–4× below
+  [baselines](../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
+  scale in `MeasuredRow` (step 2); a rate where a second isn't whole blocks over-counts by 0.1%; trials aren't
+  interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty.

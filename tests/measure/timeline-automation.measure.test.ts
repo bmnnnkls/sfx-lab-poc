@@ -18,7 +18,8 @@ import {
 /*
  * Round 12c's measure: what timeline automation costs the engine, and what compiling it costs an edit.
  *
- * Run: MEASURE=1 npx vitest run tests/measure/timeline-automation.measure.test.ts
+ * Run: npm run measure -- tests/measure/timeline-automation.measure.test.ts
+ * It now runs natively (vitest.measure.config.ts): numbers about 2 to 4x lower than the module-runner figures in docs/reference/baselines.md.
  * Prints one JSON object. Skipped in the normal suite: timings are not assertions.
  *
  * 1. Render time per 128-frame block at 48 kHz, 16 instrument tracks each holding a note for the whole time:
