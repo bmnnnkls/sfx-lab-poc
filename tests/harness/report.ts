@@ -22,15 +22,17 @@ export const writeReport = (dir: string, section: string, json: string): string 
 
 /**
  * Runs `measure` between two readings of the load average and reports `{ environment, loadBefore, loadAfter, baseline, [section]: rows, ...extra }`.
- * `extra` is for facts about the run that are not rows (a list of what was left out and why).
+ * `extra` is for facts about the run that are not rows (a list of what was left out and why); a function is called after
+ * `measure`, for facts it finds out.
  */
-export const takeReport = <Row extends MeasuredRow>(section: string, sampleRate: number, blockSize: number, measure: () => Row[], extra: Record<string, unknown> = {}): Row[] => {
+export const takeReport = <Row extends MeasuredRow>(section: string, sampleRate: number, blockSize: number, measure: () => Row[], extra: Record<string, unknown> | (() => Record<string, unknown>) = {}): Row[] => {
   const environment = readEnvironment(sampleRate, blockSize)
   const loadBefore = readLoad()
   const rows = measure()
   const loadAfter = readLoad()
+  const more = typeof extra === 'function' ? extra() : extra
   // `extra` goes first, so a key of it that is also one of the fixed ones cannot replace it.
-  const report = { ...extra, environment, loadBefore, loadAfter, baseline: isBaseline(loadBefore, loadAfter, environment.cores, environment.runner), [section]: rows }
+  const report = { ...more, environment, loadBefore, loadAfter, baseline: isBaseline(loadBefore, loadAfter, environment.cores, environment.runner), [section]: rows }
   const json = `${JSON.stringify(report, null, 2)}\n`
   process.stdout.write(json)
   const dir = process.env.MEASURE_OUT_DIR

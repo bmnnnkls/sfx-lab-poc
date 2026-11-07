@@ -9,13 +9,18 @@ import {
   WINDOW_SECONDS,
   measuredNotes,
   measurePart,
+  type PresetRow,
+  type SkippedCase,
+  assemblyProblems,
   perVoiceRow,
   presetCases,
   projectFor,
   silentCases,
   skippedCases,
+  soundingIdle,
 } from './cpu-presets'
 import { CHORD_VOICES } from './phrase'
+import { median } from './timing'
 
 describe('preset cpu harness', () => {
   const cases = presetCases()
@@ -88,6 +93,15 @@ describe('preset cpu harness', () => {
     expect(track?.kind === 'instrument' && track.clips[0]?.lengthBeats).toBe(MEASURED_BEATS)
   })
 
+  it('has an idle part: the same track and clip length with no notes', () => {
+    expect(measuredNotes('idle')).toEqual([])
+    const preset = byId('preset/reference/flagship')
+    const idle = projectFor(preset, 'idle').tracks.find((candidate) => candidate.id === preset.trackId)
+    expect(idle?.kind === 'instrument' && idle.clips.map((clip) => clip?.notes.length ?? -1)).toEqual([0])
+    expect(idle?.kind === 'instrument' && idle.clips[0]?.lengthBeats).toBe(MEASURED_BEATS)
+    expect(JSON.stringify({ ...idle, clips: [] })).toBe(JSON.stringify({ ...projectFor(preset, 'chord').tracks.find((candidate) => candidate.id === preset.trackId), clips: [] }))
+  })
+
   it('finds the cases that sound nothing in any part (the measure file asserts there are none)', () => {
     const row = { part: 'chord', finite: true, voicesSeen: 4, peak: 0.2, peakWarmUp: 0.2 }
     const rows = [
@@ -101,12 +115,15 @@ describe('preset cpu harness', () => {
       { ...row, id: 'preset/f/held', voicesSeen: 0 },
       { ...row, id: 'preset/f/chord', voicesSeen: 0, peak: 0.2 },
       { ...row, id: 'preset/f/pattern', peak: 0, peakWarmUp: 0 },
+      { ...row, id: 'preset/g/idle', part: 'idle' },
+      { ...row, id: 'preset/g/held', voicesSeen: 0, peak: 0, peakWarmUp: 0 },
     ] as unknown as Parameters<typeof silentCases>[0]
-    // e: a voice with a peak of 1e-30; f: a voice in one row and a peak in another, never both in the same row.
-    expect(silentCases(rows)).toEqual(['preset/b', 'preset/d', 'preset/e', 'preset/f'])
+    // e: a voice with a peak of 1e-30; f: a voice in one row and a peak in another, never both in the same row;
+    // g: only its idle row sounds, which does not count.
+    expect(silentCases(rows)).toEqual(['preset/b', 'preset/d', 'preset/e', 'preset/f', 'preset/g'])
   })
 
-  it('measures a part: rows with the case, voices seen and a finite, audible peak, and a per-voice row of the chord', () => {
+  it('measures a part: rows with the case, voices seen and a finite, audible peak', () => {
     const subset = [byId('preset/reference/flagship'), byId('preset/starters/widener')]
     const rows = measurePart(subset, 'chord')
     expect(rows.map((row) => row.id)).toEqual(['preset/reference/flagship/chord', 'preset/starters/widener/chord'])
@@ -114,17 +131,81 @@ describe('preset cpu harness', () => {
     expect(flagship.unit).toBe('us/block')
     expect(flagship.trials).toHaveLength(5)
     expect(flagship.voicesSeen).toBe(CHORD_VOICES)
+    expect(flagship.voicesAtTrialEnds).toEqual([4, 4, 4, 4, 4])
     expect(flagship.finite).toBe(true)
     expect(flagship.peak).toBeGreaterThan(0.01)
     expect(flagship.peakWarmUp).toBeGreaterThan(0.01)
     expect(flagship.audibleInTrials).toBe(true)
-    const perVoice = perVoiceRow(flagship)
-    expect(perVoice.id).toBe('preset/reference/flagship/per-voice')
-    expect(perVoice.unit).toBe('us/voice/block')
-    expect(perVoice.median).toBeCloseTo(flagship.median / 4, 12)
-    expect(perVoice.trials.every((trial, i) => Math.abs(trial * 4 - (flagship.trials[i] as number)) < 1e-9)).toBe(true)
-    expect([perVoice.chordVoices, perVoice.perVoiceExact, perVoice.divisor]).toEqual([4, true, 4])
-    expect(perVoiceRow({ ...flagship, voicesSeen: 2 }).perVoiceExact).toBe(false)
     expect(AUDIBLE_PEAK).toBe(0.001)
   }, 30_000)
+
+  describe('µs per voice', () => {
+    const chord = { id: 'preset/x/chord', part: 'chord', unit: 'us/block', median: 50, trials: [48, 49, 50, 52, 56], spread: 0.16, voicesSeen: 3, voicesAtTrialEnds: [2, 3, 2, 2, 3], finite: true, peak: 0.2, peakWarmUp: 0.2 }
+    const idle = { ...chord, id: 'preset/x/idle', part: 'idle', median: 10, trials: [10, 10, 10, 10, 10], voicesSeen: 0, voicesAtTrialEnds: [0, 0, 0, 0, 0], peak: 0, peakWarmUp: 0 }
+    const perVoice = (c: Partial<typeof chord> = {}, i: Partial<typeof idle> = {}) => perVoiceRow({ ...chord, ...c } as unknown as PresetRow, { ...idle, ...i } as unknown as PresetRow)
+
+    it('is the chord less the idle track, divided by the voices sounding at the trials, with chord / 4 beside it', () => {
+      const result = perVoice()
+      if (!('row' in result)) throw new Error(result.reason)
+      const row = result.row
+      expect(row.id).toBe('preset/x/per-voice')
+      expect(row.unit).toBe('us/voice/block')
+      expect(row.part).toBe('per-voice')
+      expect(row.median).toBeCloseTo((50 - 10) / 2, 12)
+      expect(row.trials).toEqual([19, 19.5, 20, 21, 23])
+      expect(row.median).toBeCloseTo(median(row.trials), 12)
+      expect(row.spread).toBeCloseTo((23 - 19) / 20, 12)
+      // The median of the counts at the trials' ends (2), not the most seen at any moment (3).
+      expect([row.chordVoices, row.chordVoicesMax, row.chordDiv4, row.idleMedian]).toEqual([2, 3, 50 / CHORD_VOICES, 10])
+      expect('divisor' in row || 'perVoiceExact' in row).toBe(false)
+    })
+
+    it('has no row, and says why, when no voice sounded at the trials or the chord costs no more than the idle track', () => {
+      expect(perVoice({ voicesSeen: 1, voicesAtTrialEnds: [0, 0, 0, 1, 0] })).toEqual({ reason: 'no per-voice row: no voice sounded at the end of most chord trials' })
+      const noisy = perVoice({}, { median: 50 })
+      expect('reason' in noisy && noisy.reason).toBe('no per-voice row: the chord (50.00 us per block) costs no more than the idle track (50.00)')
+      expect('reason' in perVoice({}, { median: 60 })).toBe(true)
+    })
+
+    it('finds the idle rows that made a sound or are not finite', () => {
+      const rows = [
+        idle,
+        { ...idle, id: 'preset/y/idle', voicesSeen: 1 },
+        { ...idle, id: 'preset/z/idle', peak: 1e-3 },
+        { ...idle, id: 'preset/v/idle', finite: false },
+        { ...chord, id: 'preset/w/chord' },
+      ] as unknown as PresetRow[]
+      expect(soundingIdle(rows)).toEqual(['preset/y/idle', 'preset/z/idle', 'preset/v/idle'])
+    })
+  })
+
+  describe('the assembly check the measure file makes', () => {
+    const instrument = byIdOrThrow('preset/reference/flagship')
+    const effect = byIdOrThrow('preset/starters/widener')
+    function byIdOrThrow(id: string): PresetCase {
+      const found = presetCases().find((preset) => preset.id === id)
+      if (!found) throw new Error(id)
+      return found
+    }
+    const row = (id: string) => ({ id, part: id.slice(id.lastIndexOf('/') + 1) }) as unknown as PresetRow
+    const rowsOf = (...ids: string[]) => ids.map(row)
+    const complete = [...['held', 'chord', 'pattern', 'idle', 'per-voice'].map((part) => `${instrument.id}/${part}`), ...['held', 'chord', 'pattern'].map((part) => `${effect.id}/${part}`)]
+    const skipped = (id: string): SkippedCase => ({ id, source: 'reference', name: 'x', reason: 'no per-voice row: test' })
+
+    it('accepts rows in order: an effect has no idle and no per-voice row, a skipped instrument case no per-voice row', () => {
+      expect(assemblyProblems([instrument, effect], rowsOf(...complete), [])).toEqual([])
+      expect(assemblyProblems([instrument, effect], rowsOf(...complete.filter((id) => !id.endsWith('/per-voice'))), [skipped(instrument.id)])).toEqual([])
+    })
+
+    it('reports rows out of order, an idle row of an effect, a missing row and a bad skipped entry', () => {
+      const swapped = [...complete]
+      swapped.splice(0, 2, complete[1] as string, complete[0] as string)
+      expect(assemblyProblems([instrument, effect], rowsOf(...swapped), [])).toHaveLength(1)
+      const withIdle = assemblyProblems([instrument, effect], rowsOf(...complete, `${effect.id}/idle`), [])
+      expect(withIdle.some((problem) => problem.includes('idle row of an effect'))).toBe(true)
+      expect(assemblyProblems([instrument, effect], rowsOf(...complete.slice(1)), [])).toHaveLength(1)
+      expect(assemblyProblems([instrument, effect], rowsOf(...complete), [skipped(effect.id)]).length).toBeGreaterThan(0)
+      expect(assemblyProblems([instrument, effect], rowsOf(...complete), [skipped(instrument.id)])).toHaveLength(1)
+    })
+  })
 })

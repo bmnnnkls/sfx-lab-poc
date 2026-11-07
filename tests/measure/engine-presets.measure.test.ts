@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
-import { measurePresets, silentCases, skippedCases } from '../harness/cpu-presets'
+import { type SkippedCase, assemblyProblems, measurePresets, presetCases, silentCases, skippedCases, soundingIdle } from '../harness/cpu-presets'
 import { takeReport } from '../harness/report'
 
 /*
  * The engine PI's CPU harness: µs per 128-frame block for every preset playing the reference phrase (ADR-0015 rule 6) in
- * three parts, and µs per voice per block (the chord's cost divided by four). The presets are the Factory's instruments and
+ * three parts, the same track idle (no notes), and µs per voice per block (the chord's cost less the idle cost, divided by the
+ * voices sounding in the chord; the chord divided by four stays beside it as `chordDiv4`). The presets are the Factory's instruments and
  * effects, the examples' instrument tracks, the Starters and the reference patches (`tests/harness/patches.ts`).
- * `skipped` lists the example tracks left out, with the reason.
+ * `skipped` lists the example tracks left out, and the cases that have no per-voice row, each with its reason. The test also
+ * asserts what the run must have assembled (row order, no idle row for an effect, `skipped` filled), so `npm test` does not render for it.
  * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-presets.measure.test.ts
@@ -18,9 +20,28 @@ import { takeReport } from '../harness/report'
 
 describe.runIf(process.env.MEASURE)('preset cpu measure', () => {
   it('prints the cost of every preset playing the reference phrase', () => {
-    const presets = takeReport('presets', SAMPLE_RATE, BLOCK_SIZE, measurePresets, { skipped: skippedCases() })
+    const cases = presetCases()
+    let skipped: SkippedCase[] = []
+    let perVoiceSkipped: SkippedCase[] = []
+    const presets = takeReport(
+      'presets',
+      SAMPLE_RATE,
+      BLOCK_SIZE,
+      () => {
+        const result = measurePresets(cases)
+        perVoiceSkipped = result.skipped
+        skipped = [...skippedCases(), ...result.skipped]
+        return result.rows
+      },
+      () => ({ skipped }),
+    )
     expect(presets.length).toBeGreaterThan(0)
-    // A case that plays nothing in any part would have timed an idle engine.
+    // A case that plays nothing in any part would have timed an idle engine; an idle track that plays something is not idle.
     expect(silentCases(presets)).toEqual([])
+    expect(soundingIdle(presets)).toEqual([])
+    // The assembly: row order, no idle row for an effect, `skipped` holding the left-out tracks and the cases without a per-voice row.
+    expect(assemblyProblems(cases, presets, perVoiceSkipped)).toEqual([])
+    expect(skipped.map((entry) => entry.id)).toEqual([...skippedCases(), ...perVoiceSkipped].map((entry) => entry.id))
+    expect(skipped.length).toBeGreaterThanOrEqual(skippedCases().length)
   }, 1_800_000)
 })
