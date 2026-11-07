@@ -260,4 +260,4 @@ and each of these steps' entries says "baseline pending" until then.
   left for later:** `timeline-automation.measure.test.ts` now runs natively and reads 2–4× below
   [baselines](../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
   scale in `MeasuredRow` (step 2); a rate where a second isn't whole blocks over-counts by 0.1%; trials aren't
-  interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty.
+  interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty. Commit 46ac5e0 (this hash added in a second commit).
