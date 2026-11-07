@@ -1,0 +1,229 @@
+---
+status: active
+date: 2026-11-07
+note: "Iteration 1 of the engine PI (BACKLOG X1): Node API v2 and the plan executor, sound-neutral. A full plan; starts when I0 lands."
+---
+# Plan: engine PI, I1, the node contract and the plan executor
+
+The second iteration of the [engine PI](REPORT-engine-gaps.md#5-the-engine-improvements-pi). It ports every node to
+[ADR-0005](../decisions/adr/0005-node-contract.md)'s contract and replaces the stage loop with a flat plan executor,
+without changing the sound, so that today's hashes check the port ([ADR-0002](../decisions/adr/0002-breaking-engine-changes.md)
+rule 5). It also lays the buffer model of [ADR-0006](../decisions/adr/0006-channels-and-layouts.md) (mono and stereo
+in use), the declarations later iterations switch on, and the engine's bar length in one place (BACKLOG G7).
+
+## Goal
+
+When I1 is done:
+
+* Every node implements `DspNode` v2: `process(ctx, io, params)`, `reset()`, parameters by index from a `ParamFrame`,
+  structural parameters from `NodeSetup`, planar channel views in `NodeIO`. `setParam`, `setChannel`, the `Params`
+  class and the single-buffer stereo convention are gone.
+* A compiled **plan** (pure data from `compilePlan`) is instantiated into node runs over a per-track buffer pool (one
+  `ArrayBuffer`), and a flat executor runs it with no closures and no allocation. Automation writes parameter buffers;
+  `processAutomatedRun` is deleted.
+* Nodes declare `channels`, `latencySamples`, `tailSeconds`, `generator`, `sideEffects`, `bypass`, `fadeMs`, `wake`,
+  `blockMode`, and ports declare `carries`; the bounce sizes its tail from `tailSeconds`. The declarations that need
+  engine behaviour (ramps, block mode, dormancy) are honoured from I2 and I4.
+* Stage boundaries replace non-finite frames with 0 and count them in the status.
+* The engine's bar length lives in one place (`beatsPerBar` on the transport, still 4).
+* The registry test enforces port order, names and meanings ([ADR-0003](../decisions/adr/0003-signal-conventions.md));
+  an architecture test bans `Math.random` in `core/dsp`, `core/instrument` and `core/engine`
+  ([ADR-0012](../decisions/adr/0012-determinism.md)).
+
+Exit criteria (the report's I1 row): `old-projects.test.ts` hashes unchanged; automated renders within 1e-6 of I0's
+references; the allocation probe reports 0 in steady state; an automated parameter costs at most 1.2× an unautomated
+one.
+
+Not I1's work: ramps, routes and smoothing (I2); N > 2, layouts and the channel override (I3a); `active`, dormancy,
+swaps and per-track event offsets (I4).
+
+## Inventory
+
+**The contract today** (`src/core/dsp/types.ts`). `DspNode`: `setParam(id, value)`, optional `setSample`, `setTrack`,
+`readout`, `setChannel`, and `process(context, inputs, outputs)` over `Float32Array` buffers. `NodeDefinition`:
+`inputs`, `outputs`, `params`, `shared`, `sink`, `insertOnly`, `stereoCapable`, `usesTrack`, `usesSample`, `global`,
+`panelKind`, `indicator`, `inNotes`, `paramSockets`, `create(sampleRate, voiceSalt)`. `PortSpec.kind` is `signal |
+stereo | notes | control`, with `control: true` marking a modulation input that stays mono in stereo and `param` on
+generated sockets. `ParamSpec`: `min`, `max`, `default`, `step`, `options`, `format`, `range`, `unitFrom`, `curve`,
+`socket`. `NoteState` and `TrackExpression` ride in `ProcessContext` with `samples`, `input`, `sends`, `taps`, `tempo`.
+`src/core/dsp/params.ts` (`Params.set/get` by id), `param-sockets.ts` (one `control` socket per numeric parameter),
+`stereo.ts` (a stereo buffer is one array of 2 × 128 frames, right channel at `RIGHT`; `stereoPorts` lifts a
+definition), `block.ts` (`MAX_BLOCK_FRAMES = 128`), `registry.ts` (71 definitions, each `documented` with
+`node-docs.ts`; `node-docs.test.ts` checks every port and parameter has words).
+
+**The nodes** (`src/core/dsp/nodes/`). Sources: note, midiCC, oscillator, noise, geiger, sampler. Modulators: envelope,
+lfo, perlin, random. Filters and effects: filter (coefficients every 16 frames, `MODULATION_BLOCK`), comb, delay,
+reverb, stereoReverb, pingPong, compressor, eq, gain, pan, width, monoSum. Ends and routing: output, trackIn,
+trackOut, returnIn (with masterIn and groupIn), send, trackAudio. Controls: control, xyPad, switch, selector.
+Indicators: led, display, bar. Analysis: follower, level, pitch. Math and logic (`math/`): arithmetic (11),
+conversions (6), midi (2), shaping (3), logic (7), sampleHold, smooth. Fifteen of them hold DSP state that matters:
+the six sources, four modulators, filter, comb, delay, the reverbs, pingPong, compressor, eq.
+
+**The compiler and the stage loop** (`src/core/instrument/`). `compile.ts`: `compileStage` allocates one buffer per
+output (stereo ones double length), calls `definition.create(sampleRate, voiceSalt)`, builds `CompiledRun`s (one per
+channel copy), `ParamFeed`s (a wired socket: the sum of its sources' first frame applied with `setParam` once per
+block) and `sums` (several wires into one input); `setStageParam`, `setStageSample`, `setStageAutomation` (dropped
+for a wired parameter); `processStage` runs the nodes in order with the `varying` `WeakSet` and sends any node under
+an automation curve or a varying feed to `processAutomatedRun` (`automation-run.ts`: `frames = 1` re-runs, allocating
+per call). `stages.ts`: `planStages` splits voice, shared and global and lists the voice→shared boundary buffers that
+are summed. `instrument.ts`: `Instrument` holds the global and shared stages and a `VoicePool` of `Voice`s
+(`voice.ts`), `render(frames)` returns one mono buffer, `setParam` reaches every voice copy, `setAutomationCurve`
+feeds the stages. `fx-graph.ts`: `FxGraph.process(input, frames, boards)` returns stereo. `note-control-graph.ts`
+runs controls for the note graph.
+
+**The engine around it** (`src/core/engine/`). `engine.ts`: `renderBlock` splits every block at every scheduled event
+of any track and `mixSegment` renders all tracks per segment with a `MixContext` object each; `track-runtime.ts`:
+`setPatch`, `setVoices` and `setFx` build new instances, `schedule` builds arrays and closures per block, `mixInto`;
+`automation.ts`: `EngineAutomation.tick` evaluates lanes per block; `bounce.ts`: `hasDelay` scans for delay and
+pingPong nodes to decide whether to render the whole tail budget; `BEATS_PER_BAR = 4` there, `metronome.ts` has its
+own, `engine.ts` has `COUNT_IN_BAR_BEATS`, and the launchers default to 4 beats (`src/core/session/launch-queue.ts`,
+`clip-launcher.ts`, `audio-clip-launcher.ts`). The worklet (`src/audio/worklet/engine-processor.ts`) applies commands
+in `port.onmessage` and reports status every 1/30 s. `src/core/engine/commands.ts` is the command protocol;
+`src/core/sync/diff-project.ts` turns a project into commands and flattens modules.
+
+**Tests that must stay green.** `engine/old-projects.test.ts` (the hashes), `automation*.test.ts` (ten files),
+`automation-perf.test.ts` (no `Map` per quantum), `dsp/nodes/*.test.ts` (`sampler.node.test.ts` holds a hash of the
+sampler's output), `instrument/*.test.ts` (`param-feed`, `stages`, `fx-stereo`, `modules`, `expression`), the
+examples' tests, `tests/architecture.test.ts`, and the audio specs (`arrangement-loop`, `midi-recording`,
+`touch-arrangement`). The sampler's hash test is the model for per-node equivalence.
+
+**From I0.** The per-node and per-preset harness, the allocation probe with its site report (the sites EG18 predicts:
+`processStage`'s closures and `WeakSet`, the context objects, `schedule`'s arrays and closures, `MixContext` per
+segment, `VoicePool.allocate`'s sorted copy), the golden harness in exact mode, and the reference renders.
+
+## Design
+
+### Types v2 (`src/core/dsp/types.ts`)
+
+As ADR-0005 states them: `DspNode` (`process`, `reset`, `silent?`, `setSample?`, `setTrack?`, `readout?`),
+`ParamFrame`, `NodeIO`, `NodeSetup` (`sampleRate`, `structural`, `channels`, `layout`, `quality`, `voiceSalt`),
+`ProcessContext` (`frames`, `hop`, `sampleRate`, `tempo`, `voice?`, `expression?`, `samples`, `input?`, `sends?`,
+`taps?`). `PortKind` is `'audio' | 'notes'`; `PortSpec.carries` is declared on every port; `PortSpec.control` goes
+(a mono modulation input is an input the node declares with `channels` handling, see below). `ParamSpec` gains `rate`,
+`structural`, `smoothMs`, `bindingsOnly` (declared now, honoured in I2). `NodeDefinition` gains `channels`,
+`latencySamples`, `tailSeconds`, `generator`, `sideEffects`, `bypass`, `fadeMs`, `wake`, `blockMode`; `stereoCapable`
+goes (`channels: 'lift'` is its meaning). `create(setup)` replaces `create(sampleRate, voiceSalt)`. `Layout` lives in
+a new `src/core/dsp/layout.ts` with `mono` and `stereo` only until I3a. `VoiceState` (ADR-0007) replaces `NoteState`
+with today's fields (`frequency`, `gate`, `trigger`, `velocity`, `pressure`, `bend`); I3b adds the rest.
+
+### Buffers and the pool (`src/core/instrument/pool.ts`)
+
+One `ArrayBuffer` per track, carved into `Float32Array` views of 128 frames; a buffer slot is `(offset, channels)`.
+Channel counts are compiled per wire from the sources forward, as ADR-0006 rule 6 says, but in I1 a wire is 1 or 2
+channels and the count comes from `PatchNode.stereo` exactly as `stereoPorts` decides it today, so every node sees
+what it sees now. A lifted node gets one instance per channel, each handed its channel's views; mono into stereo is
+written to both views at the sum. The pool is sized at compile for one generation; I4 adds the second.
+
+### The plan and its executor (`src/core/instrument/plan.ts`, `executor.ts`)
+
+`compilePlan(patch, modules, settings)` is pure: it flattens, orders (`planStages` unchanged), assigns buffer slots and
+parameter slots, lists feeds (a wired socket's sources), sums, automation slots, the voice→shared boundary sums and
+the sanitizing points, and records each node's `NodeSetup`. `instantiate(plan, pool)` calls `create` per run.
+`runStage(stage, ctx)` is a flat loop over runs: fill the `ParamFrame` (I1 semantics: the stored value, or the sum of
+a feed's sources' first frame, as a constant; an automation curve as the buffer), run, mark varying outputs by index
+(a bit set, not a `WeakSet`). In I1 the plan is still computed where the `Instrument` is built; I4 moves it into the
+command (ADR-0010). Nothing in the loop allocates or closes over anything.
+
+### The port
+
+Each node reads `params.values[i]` outside the loop when `params.buffers[i]` is null and per frame otherwise, and
+recomputes derived state when a value changes (rule 3 of ADR-0005). The filter keeps its 16-frame coefficient cadence
+over the buffer. Structural parameters: the delay's and pingPong's maximum time, the reverb's and comb's buffer
+lengths, the sampler's none; everything else is a value. `tailSeconds`: delay and pingPong from their maximum time and
+feedback (decay to −80 dB, capped at 30 s), reverb and comb likewise, `Infinity` nowhere yet. `latencySamples`: 0
+everywhere until I5's oversampling. `generator`: the six sources and the comb. `sideEffects`: send, trackAudio, the
+indicators, output, trackOut. `blockMode`: the modulators, controls, math, logic, conversions, analysis (declared;
+used in I2).
+
+To land in batches, step 1 adds a temporary adapter in the compiler that wraps a v1 definition as v2 (its `setParam`
+called from the `ParamFrame`); each batch removes nodes from under it; step 9 deletes it. It is a build strategy, not
+a twin (ADR-0014).
+
+### Equivalence
+
+`tests/harness/equivalence.ts` renders a node under a fixture (seeded inputs on every port, every parameter at three
+values across its range, 200 blocks, then a parameter change mid-run) with the v1 code from `git show <I0 commit>` and
+the v2 code, and compares bit for bit; under an automation curve, within 1e-6. The I0 commit's node files are read by
+the test through git, as `sampler.node.test.ts` reads its hash, so no copies live in the tree.
+
+### Engine clean-up
+
+`TrackRuntime.schedule` writes into a preallocated ring of event records; `Engine.mixSegment` reuses one `MixContext`;
+`VoicePool.allocate` scans instead of sorting a copy; the instrument and voice reuse their context objects. The
+allocation probe over Low Light's *Drop* must read 0 after this.
+
+### Sanitizing and the status
+
+At the voice sum, the shared stage's input and each track's output, a tight loop replaces non-finite frames with 0
+and increments a counter; the engine's status gains `nonFinite` (a number), shown nowhere yet.
+
+### The bar length
+
+`beatsPerBar` on the transport (`engine.ts`), 4, read by the launch queue, the count-in, the metronome and the bounce
+through the engine; `BEATS_PER_BAR` stays exported for the UI until G7. No new hard-coded 4 after this.
+
+## Steps
+
+Each step is a commit; hashes, the unit suite and the link check run before each.
+
+1. **Types v2 and the adapter.** The new types beside the old, the adapter, `layout.ts`; `registry.test.ts` (order,
+   names, `carries`) and the `Math.random` architecture test, both passing on the adapted registry.
+   *Check:* build green, every test green, nothing changed at runtime.
+2. **Pool, plan, executor.** `pool.ts`, `plan.ts`, `executor.ts`; `Instrument` and `FxGraph` built on them;
+   automation into buffers; `processAutomatedRun` and `compile.ts`'s stage loop deleted.
+   *Check:* hashes unchanged; automated renders within 1e-6 of I0's references (the golden test in exact mode);
+   `automation-perf.test.ts` green; the automated-parameter ratio from the harness recorded.
+3. **Batch 1: math, logic, conversions, sampleHold, smooth** (30 nodes).
+   *Check:* equivalence per node; hashes.
+4. **Batch 2: controls, indicators, analysis, ends and routing** (20 nodes).
+   *Check:* equivalence; hashes; the readouts path and the sends and taps boards unchanged (`track-audio`, `sends`
+   tests).
+5. **Sound nodes, one by one**: oscillator, noise, geiger, sampler, envelope, lfo, perlin, random, filter, comb,
+   delay, reverb, stereoReverb, pingPong, compressor, eq, gain, pan, width, monoSum, with their `tailSeconds`,
+   `latencySamples`, `generator` and structural declarations.
+   *Check:* equivalence per node (the sampler's existing hash too); hashes; `bounce.ts` uses `tailSeconds` and
+   `bounce.test.ts`'s tail cases pass unchanged.
+6. **Sanitizing and the status counter.**
+   *Check:* a patch that divides by zero renders silence at the boundary and counts it; hashes.
+7. **Engine clean-up.** Event records, `MixContext`, the pool's scan, context reuse.
+   *Check:* the allocation probe reads 0 over *Drop* and over every node; hashes; the audio specs.
+8. **The bar length, and EG16 if cheap.** `beatsPerBar`; the optional `PatchNode.stage` hint in `planStages`.
+   *Check:* count-in, metronome, launch and bounce tests; a test that a shared-capable node honours the hint.
+9. **Delete the old.** The adapter, `Params`, `stereo.ts`'s single-buffer convention, `setParam`, `setChannel`,
+   `PortSpec.control`; `dev/common-changes.md`'s "add a node" rewritten for v2; the harness rerun and
+   `reference/baselines.md` updated (per node, per preset, scenes, allocation 0).
+   *Check:* every suite, every smoke group, the audio specs; the link check.
+
+## Behavior changes
+
+None audible: the hashes and the examples' thresholds are unchanged. The status gains `nonFinite`. The file format is
+unchanged (v15 until I2); `PatchNode.stereo` keeps its meaning until I3a. The bounce's tail decision uses declared
+tails instead of a node-type scan, which changes no test. `docs/dev/common-changes.md` describes the new way to add a
+node.
+
+## Verification
+
+* The exit criteria: hashes (step 2 on); automated renders within 1e-6 (the golden test, exact mode, against I0's
+  references); the allocation probe at 0 (step 7); the automated-parameter ratio ≤ 1.2× (the harness, step 9).
+* Equivalence per node (steps 3–5), with the I0 commit's code read through git.
+* The harness's per-node and per-preset numbers after step 9 against I0's: no node more than 10% slower without a
+  note in "Changes made while implementing".
+* Every smoke group and the audio specs before the last commit (`core/engine`, `core/dsp` and `core/instrument` all
+  change).
+* Not verified: anything the declarations promise but I2 and I4 implement (ramps, block mode, dormancy, bypass).
+
+## Decisions to sign off
+
+| # | Decision | Recommendation | Alternative |
+|---|---|---|---|
+| 1 | How the port lands | A temporary adapter so batches land one by one under green hashes; deleted in step 9 | A single big-bang port on a side branch |
+| 2 | Equivalence tolerance | Bit for bit without automation; 1e-6 with it (the per-frame re-run and the buffer path round differently) | Bit for bit everywhere, which would force the buffer path to mimic the re-run's order of operations |
+| 3 | `tailSeconds` for delays and reverbs | Computed from the node's settings (decay to −80 dB, capped at 30 s) | `Infinity` (the bounce then always renders `maxTail`) |
+| 4 | EG16's stage hint | Do it in step 8 if it costs under half a day; otherwise it stays BACKLOG | Drop it from the PI |
+| 5 | Where the I0 code for equivalence comes from | Read through `git show` at the I0 commit, like the sampler's hash | A frozen copy under `tests/fixtures/` |
+| 6 | `PortSpec.control` | Goes; a modulation input that must stay mono in a lifted node is declared `channels: 1` on the port | Keep the flag until I3a |
+| 7 | The `nonFinite` counter | A number in the status, no UI until the engine PI's UI review | A toast on the first non-finite frame |
+
+## Changes made while implementing
+
+(none yet)

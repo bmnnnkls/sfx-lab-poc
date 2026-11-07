@@ -59,7 +59,9 @@ and `data-power` is ready for the PI's switched-off parts; `?gallery` shows it a
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
    `main`. **Now: I0**, the safety net ([plan](active/PLAN-engine-pi-i0-safety-net.md), its decisions signed off
-   2026-11-07). The PI prepares the flagship synth and its Factory library
+   2026-11-07). I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in full,
+   the rest as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and a
+   review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
    ([roadmap](active/ui-redesign-roadmap.md#round-13b-the-design-pass-after-the-engine-pi)).

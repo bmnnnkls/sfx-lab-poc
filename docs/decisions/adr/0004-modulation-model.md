@@ -60,7 +60,7 @@ value = snap( denorm( clamp01( norm(base) + Σ route.depth × shape(route.source
    `polarity?: 'unipolar' | 'bipolar'`. A wire into a parameter socket without `role` is a binding, so the DSL and
    panels keep their meaning. When the patcher draws a wire into a socket, it is a **binding** when the source is a
    control node (`panelKind`) or a module knob, and a **route** otherwise; the route's depth starts at 0.5. The
-   modulation UI spec may refine the gesture, not the rule.
+   UI review after the engine work may refine the gesture, not the rule.
 
 ### Rates and smoothing
 
@@ -93,7 +93,7 @@ The mechanics are ADR-0005's.
 ### In the patcher
 
 * Bindings and routes are both wires into a parameter's socket. A route shows a depth handle on the wire, and the
-  property editor lists the parameter's routes. The details are the modulation UI spec's (I2); the first slice (the
+  property editor lists the parameter's routes. The details are the coarse proposal in I2's plan, refined in the UI review after the engine work; the first slice (the
   route list and rings) lands in I6, depth handles after the PI.
 * The oscillator's pitch-CV input, its `freq` input and the filter's cutoff-CV input go (ADR-0003, I3): their work is
   a route on the oscillator's `pitch` (bound to `Note.pitch`) and on the filter's `cutoff`. The gain's `cv` stays as a
@@ -119,8 +119,8 @@ The mechanics are ADR-0005's.
 * Cost: parameter evaluation moves into the engine. At block rate about 2 multiply-adds per route per block, plus a
   ramp over the block for each parameter that changed. At audio rate that per frame, plus a `pow` per frame on a
   logarithmic scale. Both are cheaper than today's per-frame re-run.
-* Work: the engine half is I2; a spec for the UI (handles, rings, the route list) is signed off in I2 before the UI
-  slice.
+* Work: the engine half is I2, with a coarse UI proposal in its plan; the first UI slice (the route list and rings)
+  is I6, followed by the UI review.
 
 ## Related
 
