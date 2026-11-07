@@ -27,12 +27,12 @@ export const noteNode: NodeDefinition = {
   label: 'Note',
   inputs: [],
   outputs: [
-    { id: 'frequency', label: 'Freq' },
-    { id: 'gate', label: 'Gate' },
-    { id: 'velocity', label: 'Vel' },
+    { id: 'frequency', label: 'Freq', carries: 'value' },
+    { id: 'gate', label: 'Gate', carries: 'gate' },
+    { id: 'velocity', label: 'Vel', carries: 'unipolar' },
     // After the first three, so the outputs' order (which the node reads by index) stays the same for those.
-    { id: 'pressure', label: 'Press' },
-    { id: 'bend', label: 'Bend' },
+    { id: 'pressure', label: 'Press', carries: 'unipolar' },
+    { id: 'bend', label: 'Bend', carries: 'bipolar' },
   ],
   params: [],
   create: () => new NoteSource(),

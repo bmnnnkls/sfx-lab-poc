@@ -1,5 +1,5 @@
 import { Params } from '../../params'
-import { type DspNode, type NodeDefinition, type ParamSpec, type ProcessContext, DEFAULT_TEMPO, tempoOf } from '../../types'
+import { type DspNode, type NodeDefinition, type ParamSpec, type PortMeaning, type ProcessContext, DEFAULT_TEMPO, tempoOf } from '../../types'
 
 /** Wide bounds for an operand: math nodes work on frequencies, notes, gains and times alike. */
 const BOUND = 100000
@@ -9,6 +9,8 @@ export interface Operand {
   readonly label: string
   /** What the operand is while nothing is wired into it. */
   readonly default: number
+  /** What the operand's port means (ADR-0003); `value` unless it says otherwise. */
+  readonly carries?: PortMeaning
 }
 
 /** What a rule may look at besides its operands: facts about the block being processed, updated before every block. */
@@ -34,6 +36,8 @@ export interface MathSpec {
   readonly label: string
   /** Up to three. Each is an input port and also a parameter of the same id (its value while the port is unwired). */
   readonly operands: readonly Operand[]
+  /** What the output means (ADR-0003); `value` unless it says otherwise. */
+  readonly carries?: PortMeaning
   /** Parameters that are not operands (a range, a step, a curve). */
   readonly extra?: readonly ParamSpec[]
   /** `false`: the node has state over time (a clock, a counter), so it makes no sense as a constant in a note graph. */
@@ -121,8 +125,8 @@ export const mathNode = (spec: MathSpec): NodeDefinition => {
   return {
     type: spec.type,
     label: spec.label,
-    inputs: spec.operands.map(({ id, label }) => ({ id, label })),
-    outputs: [{ id: 'out', label: 'Out' }],
+    inputs: spec.operands.map(({ id, label, carries }) => ({ id, label, carries: carries ?? 'value' })),
+    outputs: [{ id: 'out', label: 'Out', carries: spec.carries ?? 'value' }],
     params,
     global: true,
     ...(spec.inNotes === false ? {} : { inNotes: true as const }),

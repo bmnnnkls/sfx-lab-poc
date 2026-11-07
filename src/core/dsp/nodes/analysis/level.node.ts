@@ -34,7 +34,7 @@ export const levelNode: NodeDefinition = {
   type: 'level',
   label: 'Level (dB)',
   inputs: [{ id: 'in', label: 'In' }],
-  outputs: [{ id: 'out', label: 'dB', kind: 'control' }],
+  outputs: [{ id: 'out', label: 'dB', kind: 'control', carries: 'value' }],
   params: PARAMS,
   create: () => new LevelMeter(),
 }

@@ -23,9 +23,10 @@ export const xyPadNode: NodeDefinition = {
   type: 'xyPad',
   label: 'XY pad',
   inputs: [],
+  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) is derived from it where used.
   outputs: [
-    { id: 'x', label: 'X', kind: 'control' },
-    { id: 'y', label: 'Y', kind: 'control' },
+    { id: 'x', label: 'X', kind: 'control', carries: 'value' },
+    { id: 'y', label: 'Y', kind: 'control', carries: 'value' },
   ],
   params: PARAMS,
   global: true,

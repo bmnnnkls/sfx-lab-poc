@@ -1,4 +1,4 @@
-import type { NodeDefinition, ParamSpec, PortSpec } from './types'
+import type { NodeDefinition, NodeDefinitionV2, ParamSpec, PortSpec, PortSpecV2 } from './types'
 
 /** A parameter `p` appears as the input socket `param:p`. */
 export const PARAM_PORT_PREFIX = 'param:'
@@ -25,6 +25,25 @@ export const paramSockets = (definition: Pick<NodeDefinition, 'params' | 'paramS
           id: paramPortId(spec.id),
           label: spec.label,
           kind: 'control' as const,
+          param: spec.id,
+          ...(spec.description === undefined ? {} : { description: spec.description }),
+          range: { min: spec.min, max: spec.max, default: spec.default, ...(spec.unit === undefined ? {} : { unit: spec.unit }) },
+        }))
+
+/**
+ * The sockets of a v2 node: as `paramSockets`, but a structural parameter has none, and each socket carries the
+ * parameter's meaning (ADR-0003): `pitch` for a parameter shown as a MIDI note, `value` for the rest.
+ */
+export const paramSocketsV2 = (definition: Pick<NodeDefinitionV2, 'params' | 'paramSockets'>): readonly PortSpecV2[] =>
+  definition.paramSockets === false
+    ? []
+    : definition.params
+        .filter((spec) => hasSocket(spec) && spec.structural !== true)
+        .map((spec) => ({
+          id: paramPortId(spec.id),
+          label: spec.label,
+          kind: 'audio' as const,
+          carries: spec.format === 'midiNote' ? ('pitch' as const) : ('value' as const),
           param: spec.id,
           ...(spec.description === undefined ? {} : { description: spec.description }),
           range: { min: spec.min, max: spec.max, default: spec.default, ...(spec.unit === undefined ? {} : { unit: spec.unit }) },

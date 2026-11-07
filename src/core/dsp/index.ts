@@ -15,13 +15,29 @@ export type {
   TrackExpression,
   ParamSpec,
   PortKind,
+  PortMeaning,
   PortSpec,
   ProcessContext,
   SendSink,
   SignalTaps,
 } from './types'
+// Node API v2 (ADR-0005), beside the v1 types while the nodes are ported; step 9 of the engine PI's I1 drops the suffixes.
+export type {
+  ChannelPolicy,
+  DspNodeV2,
+  NodeDefinitionV2,
+  NodeIO,
+  NodeSetup,
+  ParamFrame,
+  ParamSpecV2,
+  PortKindV2,
+  PortSpecV2,
+  ProcessContextV2,
+  VoiceState,
+} from './types'
+export type { Layout } from './layout'
 export { Params } from './params'
-export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets } from './param-sockets'
+export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets, paramSocketsV2 } from './param-sockets'
 export { fromSlider, isLogarithmic, snapToStep, toSlider } from './param-scale'
 export { createRng, type Rng } from './random'
 export { MAX_BLOCK_FRAMES } from './block'

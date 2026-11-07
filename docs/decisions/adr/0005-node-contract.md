@@ -42,8 +42,8 @@ interface DspNode {
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {
-  /** Each parameter's value at the block's start. */
-  readonly values: Float32Array
+  /** Each parameter's value at the block's start, as a double: a stored value reaches the node exactly as saved. */
+  readonly values: Float64Array
   /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant. */
   readonly buffers: ReadonlyArray<Float32Array | null>
 }
@@ -55,8 +55,8 @@ interface NodeIO {
 /** What `create` gets: everything that would reallocate if it changed (ADR-0010). */
 interface NodeSetup {
   readonly sampleRate: number
-  /** The structural parameters' values, by their index in `params`. */
-  readonly structural: Float32Array
+  /** The structural parameters' values, by their index in `params`, as doubles. */
+  readonly structural: Float64Array
   /** Channels and layout for a `layout` node; 1 and `mono` for the others (a lifted node sees one channel) (ADR-0006). */
   readonly channels: number
   readonly layout: Layout

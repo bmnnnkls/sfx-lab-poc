@@ -11,7 +11,7 @@ export const midiToHzNode = mathNode({
   type: 'midiToHz',
   label: 'MIDI to Hz',
   pure: true,
-  operands: [{ id: 'note', label: 'Note', default: A4 }],
+  operands: [{ id: 'note', label: 'Note', default: A4, carries: 'pitch' }],
   extra: [TUNING],
   // Fractional notes work: 60.5 is a quarter tone above middle C.
   make: (params) => {
@@ -26,6 +26,7 @@ export const midiToHzNode = mathNode({
 export const hzToMidiNode = mathNode({
   type: 'hzToMidi',
   label: 'Hz to MIDI',
+  carries: 'pitch',
   pure: true,
   operands: [{ id: 'hz', label: 'Hz', default: 440 }],
   extra: [TUNING],

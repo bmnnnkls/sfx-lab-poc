@@ -70,8 +70,8 @@ export const pitchNode: NodeDefinition = {
   label: 'Pitch detector',
   inputs: [{ id: 'in', label: 'In' }],
   outputs: [
-    { id: 'frequency', label: 'Freq', kind: 'control' },
-    { id: 'confidence', label: 'Sure', kind: 'control' },
+    { id: 'frequency', label: 'Freq', kind: 'control', carries: 'value' },
+    { id: 'confidence', label: 'Sure', kind: 'control', carries: 'unipolar' },
   ],
   params: PARAMS,
   create: () => new PitchDetector(),

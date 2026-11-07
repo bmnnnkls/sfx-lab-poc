@@ -89,10 +89,10 @@ class Perlin implements DspNode {
 export const perlinNode: NodeDefinition = {
   type: 'perlin',
   label: 'Perlin noise',
-  inputs: [{ id: 'gate', label: 'Retrig' }],
+  inputs: [{ id: 'gate', label: 'Retrig', carries: 'gate' }],
   outputs: [
-    { id: 'out', label: 'Out ±' },
-    { id: 'uni', label: 'Out 0–1' },
+    { id: 'out', label: 'Out ±', carries: 'bipolar' },
+    { id: 'uni', label: 'Out 0–1', carries: 'unipolar' },
   ],
   params: PARAMS,
   create: (_sampleRate, salt = 0) => new Perlin(salt),

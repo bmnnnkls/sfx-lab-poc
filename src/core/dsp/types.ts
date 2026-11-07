@@ -9,6 +9,11 @@ export interface PortSpec {
   /** What travels through the port. Absent means an audio-rate `signal`. Only ports of the same kind connect. */
   readonly kind?: PortKind
   /**
+   * What the numbers mean (ADR-0003). Absent means `audio`, so a port that carries anything else declares it. A hint for
+   * the patcher and the registry test; the engine does not look at it. The v2 contract (`PortSpecV2`) requires it.
+   */
+  readonly carries?: PortMeaning
+  /**
    * A modulation input (a `cv`). When the node runs in stereo it stays one mono signal that both channels follow,
    * instead of becoming a left/right pair.
    */
@@ -30,6 +35,14 @@ export interface PortSpec {
 export type PortKind = 'signal' | 'stereo' | 'notes' | 'control'
 
 import type { SampleLookup } from '../sample'
+import type { Layout } from './layout'
+
+/**
+ * What a port's numbers mean (ADR-0003), apart from how they travel (`PortKind`): `audio` nominal ±1; `pitch` a MIDI note
+ * number; `bipolar` −1..+1; `unipolar` 0..1; `gate` 0 or 1; `trigger` a rise through 0.5; `phase` 0..1, wrapping; `value`
+ * anything, in the port's unit.
+ */
+export type PortMeaning = 'audio' | 'pitch' | 'bipolar' | 'unipolar' | 'gate' | 'trigger' | 'phase' | 'value'
 
 /** Static description of a user-editable node parameter. */
 export interface ParamSpec {
@@ -223,4 +236,148 @@ export interface NodeDefinition {
    * copies of one noise); the others ignore it.
    */
   create(sampleRate: number, voiceSalt?: number): DspNode
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Node API v2 (ADR-0005), beside the types above while the nodes are ported. A name that collides with a v1 one carries
+// a `V2` suffix; step 9 of the engine PI's I1 deletes the v1 types and drops the suffix.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** How data moves through a port (ADR-0003): `audio` replaces `signal`, `stereo` and `control`; `notes` stays. */
+export type PortKindV2 = 'audio' | 'notes'
+
+/** A connection point of a v2 node. Both `kind` and `carries` are declared on every port. */
+export interface PortSpecV2 {
+  readonly id: string
+  readonly label: string
+  /** One plain sentence: what the port is for. Shown in the tooltip. */
+  readonly description?: string
+  /** On a parameter socket: the parameter's range, default and unit, so a knob can be made from the socket. */
+  readonly range?: { readonly min: number; readonly max: number; readonly default: number; readonly unit?: string }
+  readonly kind: PortKindV2
+  readonly carries: PortMeaning
+  /**
+   * The port always has this many channels, whatever reaches the node. A modulation input of a lifted node declares 1
+   * (it stays one signal that every copy follows: this is what `PortSpec.control` meant). 2 is the temporary form for
+   * v1's fixed stereo ports; I3a replaces it by layouts (ADR-0006). Absent: the channels that reach the node.
+   */
+  readonly channels?: 1 | 2
+  /** Set on the sockets generated for a numeric parameter (`paramSocketsV2`): the id of the parameter the port drives. */
+  readonly param?: string
+}
+
+/** A parameter of a v2 node: everything v1 says, plus how the engine treats its value (ADR-0004, ADR-0005). */
+export interface ParamSpecV2 extends ParamSpec {
+  /** `'block'` (the default): one value per block, ramped by the engine. `'audio'`: a per-frame buffer whenever anything feeds it. */
+  readonly rate?: 'block' | 'audio'
+  /** Read in `create`, no socket, never ramped; a change rebuilds the node (ADR-0010). */
+  readonly structural?: boolean
+  /** Ramp time for values set from outside the graph, in ms (10 by default, 0 for enums and switches). */
+  readonly smoothMs?: number
+  /** No real knob range (math operands, a control's own range, `active`): takes bindings, no routes. */
+  readonly bindingsOnly?: boolean
+}
+
+/** The facts a voice holds that the Note node outputs (ADR-0007). I1 has today's; I3b adds `note`, `slide`, `random`, `lane`, `age`. */
+export interface VoiceState {
+  frequency: number
+  velocity: number
+  gate: boolean
+  /** Increments on every note start, so a note that steals a still-held voice can be seen as new. */
+  trigger: number
+  /** The track's pressure (aftertouch), 0 to 1, while the note sounds; absent is 0. */
+  pressure?: number
+  /** The track's pitch wheel, −1 to 1, while the note sounds; absent is 0. `frequency` is already bent by it. */
+  bend?: number
+}
+
+/** What a v2 node gets with every block. One object per stage, reused. */
+export interface ProcessContextV2 {
+  /** Number of frames to render in this call (<= the buffer length). */
+  readonly frames: number
+  /** How many frames of time each rendered frame stands for: 1, except in block mode (ADR-0005). */
+  readonly hop: number
+  readonly sampleRate: number
+  /** The project's tempo in beats per minute. */
+  readonly tempo: number
+  readonly voice?: Readonly<VoiceState>
+  readonly samples: SampleLookup
+  readonly expression?: Readonly<TrackExpression>
+  /** The signal a track's insert graph is processing (see `ProcessContext.input`). */
+  readonly input?: Float32Array
+  readonly sends?: SendSink
+  readonly taps?: SignalTaps
+}
+
+/** Filled in place by the engine every block, indexed by the order of `params` in the definition. */
+export interface ParamFrame {
+  /** Each parameter's value at the block's start. Doubles, so a stored value reaches the node unrounded. */
+  readonly values: Float64Array
+  /** A parameter's per-frame values when it changes inside this block; null when constant. */
+  readonly buffers: ReadonlyArray<Float32Array | null>
+}
+
+/** Per port, one planar view per channel; an unconnected input is null. */
+export interface NodeIO {
+  readonly inputs: ReadonlyArray<readonly Float32Array[] | null>
+  readonly outputs: ReadonlyArray<readonly Float32Array[]>
+}
+
+/** What `create` gets: everything that would reallocate if it changed (ADR-0010). */
+export interface NodeSetup {
+  readonly sampleRate: number
+  /** The structural parameters' values, by their index in `params`. */
+  readonly structural: Float64Array
+  /** Channels and layout for a `layout` node; 1 and `mono` for the others (a lifted node sees one channel). */
+  readonly channels: number
+  readonly layout: Layout
+  /** The project's quality setting (ADR-0011). */
+  readonly quality: 'draft' | 'normal' | 'high'
+  /** The voice's slot, 0 outside a voice: only seeded sources read it (ADR-0012). */
+  readonly voiceSalt: number
+}
+
+/** A processor of the v2 contract (ADR-0005). */
+export interface DspNodeV2 {
+  /** Renders `ctx.frames` frames. Never allocates. */
+  process(ctx: ProcessContextV2, io: NodeIO, params: ParamFrame): void
+  /** Back to the just-created state, without reallocating: voice steal and reuse, transport reset, wake (ADR-0008). */
+  reset(): void
+  /** This block's outputs are known silent, so downstream may skip (ADR-0008). */
+  readonly silent?: boolean
+  /** Only for nodes with `usesSample`: choose which library sample to play. */
+  setSample?(sampleId: string | null): void
+  /** Only for nodes with `usesTrack`: choose which track the node refers to. */
+  setTrack?(trackId: string | null): void
+  /** Only for indicators: the latest value the node saw, which the engine reports to the screen. */
+  readout?(): number
+}
+
+/** How a node handles N channels (ADR-0006): one channel (the engine downmixes), one state per channel (the default), or the layout itself. */
+export type ChannelPolicy = 'mono' | 'lift' | 'layout'
+
+/** Everything the app needs to know about a v2 node type: its shape and how to build it. */
+export interface NodeDefinitionV2 extends Omit<NodeDefinition, 'inputs' | 'outputs' | 'params' | 'stereoCapable' | 'create'> {
+  readonly inputs: readonly PortSpecV2[]
+  readonly outputs: readonly PortSpecV2[]
+  readonly params: readonly ParamSpecV2[]
+  /** Default `'lift'`. */
+  readonly channels?: ChannelPolicy
+  /** What the node delays its signal by, in samples (0 by default). */
+  readonly latencySamples?: (setup: NodeSetup) => number
+  /** How long it keeps sounding after its input stops, in seconds (0 by default; `Infinity` for feedback loops). */
+  readonly tailSeconds?: (setup: NodeSetup) => number
+  /** Makes sound without input (oscillators, noise, samplers, resonators that ring forever): never sleeps. */
+  readonly generator?: true
+  /** Its work matters beyond its outputs (indicators, sends, taps): never made dormant. */
+  readonly sideEffects?: true
+  /** Pairs of an input port and an output port of the same transport, used when the node is bypassed. */
+  readonly bypass?: ReadonlyArray<{ readonly input: string; readonly output: string }>
+  /** The crossfade when `active` changes, 0 to 20 ms (5 by default). */
+  readonly fadeMs?: number
+  /** `'reset'`: call `reset()` on every wake, not only after an absence longer than the tail. */
+  readonly wake?: 'reset'
+  /** Can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames. */
+  readonly blockMode?: true
+  create(setup: NodeSetup): DspNodeV2
 }

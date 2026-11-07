@@ -68,8 +68,8 @@ class RandomValue implements DspNode {
 export const randomNode: NodeDefinition = {
   type: 'random',
   label: 'Random',
-  inputs: [{ id: 'roll', label: 'Roll' }],
-  outputs: [{ id: 'out', label: 'Out', kind: 'control' }],
+  inputs: [{ id: 'roll', label: 'Roll', carries: 'trigger' }],
+  outputs: [{ id: 'out', label: 'Out', kind: 'control', carries: 'value' }],
   params: PARAMS,
   global: true,
   create: (_sampleRate, salt = 0) => new RandomValue(salt),

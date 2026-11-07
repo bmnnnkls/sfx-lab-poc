@@ -69,7 +69,8 @@ value path (`control-value.ts`, `track/setParam`), `control/expression.ts` and d
 
 ## Steps (sketch)
 
-1. Wire fields, sanitizing, DSL syntax, v16 written, older files refused.
+1. Wire fields, sanitizing, DSL syntax, v16 written, older files refused. The main outputs not yet named `out` are renamed with it (`midiCC.value`, `geiger.click`, `xyPad.x`, the pitch
+   analyser's `frequency`; ADR-0003 rule 3), and their exceptions leave I1's registry test.
 2. Route tables and block-rate evaluation with ramps; the clamp, polarity and rounding tests.
 3. Audio-rate parameters with buffers; the oscillator, filter and gain read them; the zipper test.
 4. Smoothing for `track/setParam` and control nodes.

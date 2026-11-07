@@ -99,7 +99,7 @@ export const filterNode: NodeDefinition = {
   label: 'Filter',
   inputs: [
     { id: 'in', label: 'In' },
-    { id: 'cutoff', label: 'Cutoff', control: true },
+    { id: 'cutoff', label: 'Cutoff', control: true, carries: 'value' },
   ],
   outputs: [{ id: 'out', label: 'Out' }],
   params: PARAMS,

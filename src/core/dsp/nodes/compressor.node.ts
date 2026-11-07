@@ -86,7 +86,7 @@ export const compressorNode: NodeDefinition = {
   ],
   outputs: [
     { id: 'out', label: 'Out' },
-    { id: 'gr', label: 'GR', kind: 'control' },
+    { id: 'gr', label: 'GR', kind: 'control', carries: 'value' },
   ],
   params: PARAMS,
   shared: true,

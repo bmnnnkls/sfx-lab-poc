@@ -61,7 +61,7 @@ export const geigerNode: NodeDefinition = {
   inputs: [],
   outputs: [
     { id: 'click', label: 'Click' },
-    { id: 'trigger', label: 'Trigger' },
+    { id: 'trigger', label: 'Trigger', carries: 'trigger' },
   ],
   params: PARAMS,
   create: (_sampleRate, salt = 0) => new Geiger(salt),

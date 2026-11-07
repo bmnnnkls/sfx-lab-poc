@@ -33,7 +33,7 @@ export const selectorNode: NodeDefinition = {
   type: 'selector',
   label: 'Selector',
   inputs: [],
-  outputs: [{ id: 'out', label: 'Out', kind: 'control' }],
+  outputs: [{ id: 'out', label: 'Out', kind: 'control', carries: 'value' }],
   params: PARAMS,
   global: true,
   inNotes: true,

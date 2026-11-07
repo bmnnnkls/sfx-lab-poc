@@ -53,7 +53,8 @@ export const switchNode: NodeDefinition = {
   type: 'switch',
   label: 'Switch',
   inputs: [],
-  outputs: [{ id: 'out', label: 'Out', kind: 'control' }],
+  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) is derived from it where used.
+  outputs: [{ id: 'out', label: 'Out', kind: 'control', carries: 'value' }],
   params: PARAMS,
   global: true,
   inNotes: true,

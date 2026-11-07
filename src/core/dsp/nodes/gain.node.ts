@@ -29,7 +29,7 @@ export const gainNode: NodeDefinition = {
   label: 'Gain',
   inputs: [
     { id: 'in', label: 'In' },
-    { id: 'cv', label: 'CV', control: true },
+    { id: 'cv', label: 'CV', control: true, carries: 'value' },
   ],
   outputs: [{ id: 'out', label: 'Out' }],
   params: PARAMS,

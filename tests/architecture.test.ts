@@ -408,4 +408,19 @@ describe('architecture', () => {
     expect(usedInCode("const a = getComputedStyle(e).getPropertyValue('--h'); const b = 'var(--i)'; const c = `var(--j-${k})`")).toEqual(['--h', '--i'])
     expect(definedInCode("e.style.setProperty('--l', 'x'); const s = { '--m': 1, ['--n' as string]: 2 }; getPropertyValue('--o')")).toEqual(['--l', '--m', '--n'])
   })
+
+  it('draws no randomness from Math.random in the engine, so a render is the same every time (ADR-0012)', () => {
+    // `core/dsp/random.ts` (seeded) is the only source. Comments may name it; tests are not the engine.
+    const withoutComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')
+    const banned = ['core/dsp/', 'core/instrument/', 'core/engine/']
+    const violations = sourceFiles
+      .filter((file) => banned.some((folder) => posix(file).startsWith(folder)) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /\bMath\.random\b/.test(withoutComments(sourceOf(file))))
+      .map(posix)
+    expect(violations, 'use createRng from core/dsp/random.ts with a seed').toEqual([])
+    // The check finds what it looks for.
+    expect(/\bMath\.random\b/.test(withoutComments('const x = Math.random() // seeded instead'))).toBe(true)
+    expect(/\bMath\.random\b/.test(withoutComments('const r = Math.random'))).toBe(true)
+    expect(/\bMath\.random\b/.test(withoutComments('// nothing here looks at Math.random\n/* nor `Math.random` */ const y = 1'))).toBe(false)
+  })
 })

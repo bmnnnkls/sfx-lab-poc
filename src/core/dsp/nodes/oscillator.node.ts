@@ -61,8 +61,8 @@ export const oscillatorNode: NodeDefinition = {
   type: 'oscillator',
   label: 'Oscillator',
   inputs: [
-    { id: 'freq', label: 'Freq' },
-    { id: 'pitch', label: 'Pitch' },
+    { id: 'freq', label: 'Freq', carries: 'value' },
+    { id: 'pitch', label: 'Pitch', carries: 'value' },
   ],
   outputs: [{ id: 'out', label: 'Out' }],
   params: PARAMS,

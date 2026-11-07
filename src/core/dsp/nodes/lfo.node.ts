@@ -95,10 +95,10 @@ class Lfo implements DspNode {
 export const lfoNode: NodeDefinition = {
   type: 'lfo',
   label: 'LFO',
-  inputs: [{ id: 'gate', label: 'Retrig' }],
+  inputs: [{ id: 'gate', label: 'Retrig', carries: 'gate' }],
   outputs: [
-    { id: 'out', label: 'Out ±' },
-    { id: 'uni', label: 'Out 0–1' },
+    { id: 'out', label: 'Out ±', carries: 'bipolar' },
+    { id: 'uni', label: 'Out 0–1', carries: 'unipolar' },
   ],
   params: PARAMS,
   create: () => new Lfo(),

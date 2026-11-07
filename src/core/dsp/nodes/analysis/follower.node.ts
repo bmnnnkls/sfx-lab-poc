@@ -30,7 +30,7 @@ export const followerNode: NodeDefinition = {
   type: 'follower',
   label: 'Envelope follower',
   inputs: [{ id: 'in', label: 'In' }],
-  outputs: [{ id: 'out', label: 'Level', kind: 'control' }],
+  outputs: [{ id: 'out', label: 'Level', kind: 'control', carries: 'value' }],
   params: PARAMS,
   create: () => new EnvelopeFollower(),
 }

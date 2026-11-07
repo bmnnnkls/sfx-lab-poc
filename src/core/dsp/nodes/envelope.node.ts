@@ -72,8 +72,8 @@ class Envelope implements DspNode {
 export const envelopeNode: NodeDefinition = {
   type: 'envelope',
   label: 'Envelope',
-  inputs: [{ id: 'gate', label: 'Gate' }],
-  outputs: [{ id: 'out', label: 'Out' }],
+  inputs: [{ id: 'gate', label: 'Gate', carries: 'gate' }],
+  outputs: [{ id: 'out', label: 'Out', carries: 'unipolar' }],
   params: PARAMS,
   create: () => new Envelope(),
 }

@@ -31,7 +31,7 @@ class Indicator implements DspNode {
   }
 }
 
-const IN: readonly PortSpec[] = [{ id: 'in', label: 'In', kind: 'control' }]
+const IN: readonly PortSpec[] = [{ id: 'in', label: 'In', kind: 'control', carries: 'value' }]
 
 export const LED_MODES = ['on/off', 'brightness'] as const
 export const LED_COLOURS = ['green', 'red', 'amber', 'blue'] as const

@@ -69,6 +69,7 @@ export const clampNode = mathNode({
 export const compareNode = mathNode({
   type: 'compare',
   label: 'Compare',
+  carries: 'gate',
   pure: true,
   operands: [{ ...A, default: 0 }, { id: 'b', label: 'Threshold', default: 0.5 }],
   make: () => (a, b) => (a > b ? 1 : 0),

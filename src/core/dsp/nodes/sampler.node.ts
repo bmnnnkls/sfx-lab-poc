@@ -107,8 +107,8 @@ export const samplerNode: NodeDefinition = {
   type: 'sampler',
   label: 'Sampler',
   inputs: [
-    { id: 'freq', label: 'Freq' },
-    { id: 'gate', label: 'Gate' },
+    { id: 'freq', label: 'Freq', carries: 'value' },
+    { id: 'gate', label: 'Gate', carries: 'gate' },
   ],
   outputs: [{ id: 'out', label: 'Out' }],
   params: PARAMS,

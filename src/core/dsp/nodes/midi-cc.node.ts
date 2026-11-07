@@ -29,7 +29,7 @@ export const midiCCNode: NodeDefinition = {
   type: MIDI_CC_TYPE,
   label: 'MIDI CC',
   inputs: [],
-  outputs: [{ id: 'value', label: 'Value', kind: 'control' }],
+  outputs: [{ id: 'value', label: 'Value', kind: 'control', carries: 'unipolar' }],
   params: PARAMS,
   global: true,
   paramSockets: false,

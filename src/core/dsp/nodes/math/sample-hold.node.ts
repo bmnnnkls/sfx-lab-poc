@@ -9,7 +9,7 @@ export const sampleHoldNode = mathNode({
   label: 'Sample and hold',
   operands: [
     { id: 'in', label: 'In', default: 0 },
-    { id: 'trigger', label: 'Trigger', default: 0 },
+    { id: 'trigger', label: 'Trigger', default: 0, carries: 'trigger' },
   ],
   make: () => {
     let held = 0

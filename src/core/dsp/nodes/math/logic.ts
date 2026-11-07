@@ -13,6 +13,7 @@ export const MAX_CONTROL_DELAY = 2
 export const schmittNode = mathNode({
   type: 'schmitt',
   label: 'Schmitt trigger',
+  carries: 'gate',
   inNotes: false,
   operands: [
     { id: 'in', label: 'In', default: 0 },
@@ -38,6 +39,7 @@ const EDGE_MODES = ['rising', 'falling', 'both'] as const
 export const edgeNode = mathNode({
   type: 'edge',
   label: 'Edge detect',
+  carries: 'trigger',
   inNotes: false,
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [
@@ -74,10 +76,11 @@ export const edgeNode = mathNode({
 export const flipFlopNode = mathNode({
   type: 'flipFlop',
   label: 'Flip-flop',
+  carries: 'gate',
   inNotes: false,
   operands: [
-    { id: 'trigger', label: 'Trigger', default: 0 },
-    { id: 'reset', label: 'Reset', default: 0 },
+    { id: 'trigger', label: 'Trigger', default: 0, carries: 'trigger' },
+    { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
   make: () => {
     let on = false
@@ -100,8 +103,8 @@ export const counterNode = mathNode({
   label: 'Counter',
   inNotes: false,
   operands: [
-    { id: 'trigger', label: 'Trigger', default: 0 },
-    { id: 'reset', label: 'Reset', default: 0 },
+    { id: 'trigger', label: 'Trigger', default: 0, carries: 'trigger' },
+    { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
   extra: [{ id: 'limit', label: 'Limit', min: 0, max: 1000, default: 0, step: 1 }],
   make: (params) => {
@@ -137,8 +140,9 @@ const CLOCK_PER_SECOND: ReadonlyArray<(rate: number, tempo: number) => number> =
 export const clockNode = mathNode({
   type: 'clock',
   label: 'Clock',
+  carries: 'gate',
   inNotes: false,
-  operands: [{ id: 'reset', label: 'Reset', default: 0 }],
+  operands: [{ id: 'reset', label: 'Reset', default: 0, carries: 'trigger' }],
   extra: [
     { id: 'rate', label: 'Rate', min: 0.01, max: 2000, default: 2 },
     { id: 'unit', label: 'Per', min: 0, max: CLOCK_UNITS.length - 1, default: 0, step: 1, options: CLOCK_UNITS },
@@ -172,10 +176,11 @@ export const clockNode = mathNode({
 export const dividerNode = mathNode({
   type: 'divider',
   label: 'Clock divider',
+  carries: 'gate',
   inNotes: false,
   operands: [
-    { id: 'in', label: 'In', default: 0 },
-    { id: 'reset', label: 'Reset', default: 0 },
+    { id: 'in', label: 'In', default: 0, carries: 'gate' },
+    { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
   extra: [{ id: 'by', label: 'Divide by', min: 1, max: 64, default: 2, step: 1 }],
   make: (params) => {
