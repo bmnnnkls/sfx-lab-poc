@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { differsBy, measuredRow, median, relativeDifference, spread, timeTrials } from './timing'
+import { differsBy, measuredRow, median, relativeDifference, spread, timeInterleaved, timeTrials } from './timing'
 
 describe('harness timing', () => {
   it('takes the median of an odd and an even count', () => {
@@ -43,5 +43,19 @@ describe('harness timing', () => {
     const row = measuredRow('x', 'ms/block', [375, 750, 375], 375)
     expect(row.trials).toEqual([1, 2, 1])
     expect(row.median).toBe(1)
+    expect(row.spread).toBe(1)
+  })
+
+  it('scales a row to another unit', () => {
+    const row = measuredRow('x', 'us/block', [1, 2, 3], 1000, 1000)
+    expect(row.trials).toEqual([1, 2, 3])
+    expect(row.median).toBe(2)
+  })
+
+  it('interleaves the trials and reverses the order on every odd one', () => {
+    const order: string[] = []
+    const times = timeInterleaved(['a', 'b', 'c'].map((name) => () => order.push(name)), 3)
+    expect(order).toEqual(['a', 'b', 'c', 'c', 'b', 'a', 'a', 'b', 'c'])
+    expect(times.map((trials) => trials.length)).toEqual([3, 3, 3])
   })
 })

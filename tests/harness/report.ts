@@ -1,0 +1,35 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { isBaseline, readEnvironment, readLoad } from './environment'
+import type { MeasuredRow } from './timing'
+
+/*
+ * What a measure file does with its rows: put the environment and the load around them, print the JSON, and write it to
+ * `cpu-<section>.json` in `MEASURE_OUT_DIR` when that is set (vitest's own output shares the console, so the file is the
+ * clean copy). One file per section, because each measure file runs in its own process.
+ */
+
+/** `<dir>/cpu-<section>.json`. */
+export const reportPath = (dir: string, section: string): string => join(dir, `cpu-${section}.json`)
+
+/** Writes the JSON text to `reportPath(dir, section)`, creating the folder; returns the path. */
+export const writeReport = (dir: string, section: string, json: string): string => {
+  mkdirSync(dir, { recursive: true })
+  const path = reportPath(dir, section)
+  writeFileSync(path, json)
+  return path
+}
+
+/** Runs `measure` between two readings of the load average and reports `{ environment, loadBefore, loadAfter, baseline, [section]: rows }`. */
+export const takeReport = <Row extends MeasuredRow>(section: string, sampleRate: number, blockSize: number, measure: () => Row[]): Row[] => {
+  const environment = readEnvironment(sampleRate, blockSize)
+  const loadBefore = readLoad()
+  const rows = measure()
+  const loadAfter = readLoad()
+  const report = { environment, loadBefore, loadAfter, baseline: isBaseline(loadBefore, loadAfter, environment.cores, environment.runner), [section]: rows }
+  const json = `${JSON.stringify(report, null, 2)}\n`
+  process.stdout.write(json)
+  const dir = process.env.MEASURE_OUT_DIR
+  if (dir) writeReport(dir, section, json)
+  return rows
+}

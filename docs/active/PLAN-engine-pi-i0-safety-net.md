@@ -261,3 +261,28 @@ and each of these steps' entries says "baseline pending" until then.
   [baselines](../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
   scale in `MeasuredRow` (step 2); a rate where a second isn't whole blocks over-counts by 0.1%; trials aren't
   interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty. Commit 46ac5e0 (this hash added in a second commit).
+* Step 2: the per-node loop. `tests/harness/cpu-nodes.ts` (with `cpu-nodes.test.ts`), `report.ts`,
+  `tests/measure/engine-nodes.measure.test.ts`; `timing.ts` gains `spread` and a unit scale in every row and
+  `timeInterleaved`. 71 registered types give 71 mono rows and 7 stereo rows (two copies on their channels, as the
+  compiler lifts `stereoCapable` nodes), µs per block; every type runs alone, the engine-fed ones (`send`, `trackAudio`,
+  the track ends, `returnIn`, `masterIn`, `groupIn`) marked `needsEngine`, the indicators `indicator`. Each node is set
+  up as `compileStage` does (`create(48000, 0)`, every parameter at its default, then `setSample`, `setTrack`).
+  **Changed from the design:** per node runs in its own measure file (its own process); `MEASURE_OUT` became
+  `MEASURE_OUT_DIR`, each file writing `cpu-<section>.json`. Trials are interleaved across the cases (reversed on odd
+  trials, as `bench.mjs` does) after all are warm, so load drift lands on every row alike. A trial is 2 000 blocks or
+  as many as last 5 ms, fixed per case (`blocksPerTrial`); rows within 3× of `node/trackOut` (an empty `process`, the
+  harness floor, about 0.012 µs) are `atFloor`. **Inputs, as interpreted:** `freq` ports get a constant 220 Hz, the
+  note's frequency as the engine wires it (the plan's "220 Hz sine" would have played the oscillator at 0 Hz);
+  `pitch` ports, a bend CV, get the sine; noise is a 1 s ring of distinct blocks, seeded per input; `reset` gets a
+  1 Hz gate a quarter period after the trigger's, so `flipFlop`, `counter` and `divider` count; `divider.in` gets the
+  gate; `control: true` modulation inputs get 0.5 like `control` sockets; `taps.read` returns noise, so `trackAudio`
+  measures its copy; the context carries a zero `TrackExpression`. **Found:** the per-node figures add up to what the
+  engine pays (oscillator, filter, envelope and gain in one voice: 2.2, 1.1, 0.8 µs here against +3.6, +1.2, +1.6 in an
+  engine, which adds about 0.3 µs per node); stereo costs 1.95–2.1× mono; the pure math nodes cost 1–3 µs, as much as a
+  filter. Most nodes allocate on non-zero inputs (the performance review saw collections in 62 of 78 rows, probably
+  doubles boxed by `?? 0`): step 4's "expected: none, or few" will not hold, and the fills stay non-zero so the probe
+  sees it. **Check:** two runs at load 11–17, 78 rows, 3 flagged (`send`, `trackAudio`, `control`, all under 0.1 µs);
+  baseline pending, and the README's top ten with it (mono rows; stereo listed apart). **Kept findings, left for
+  later:** `node/follower` moves ±10% between processes, not within one (cause not found); a single slow trial now
+  and then under load (the median absorbs it); `edge` never fires on noise at −12 dBFS; 2 000 consecutive calls to one
+  node let the branch predictor learn the call, so small rows are a lower bound against the engine.

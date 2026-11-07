@@ -8,6 +8,8 @@ export interface MeasuredRow {
   readonly id: string
   readonly unit: string
   readonly median: number
+  /** `spread` of the trials: the range as a fraction of the median. */
+  readonly spread: number
   readonly trials: readonly number[]
 }
 
@@ -59,8 +61,30 @@ export const timeTrials = (work: () => void, options: TrialOptions): number[] =>
   return times
 }
 
-/** A measured row from trial times, each divided by `perTrial` (the blocks, frames or calls one trial did). */
-export const measuredRow = (id: string, unit: string, times: readonly number[], perTrial: number): MeasuredRow => {
-  const trials = times.map((time) => time / perTrial)
-  return { id, unit, median: median(trials), trials }
+/**
+ * Several measurements timed trial by trial: trial 0 times every one of them, then trial 1, and so on, the order
+ * reversed on every odd trial (the way `scripts/review-benchmark/bench.mjs` does). Load that drifts during the run then
+ * lands on all rows alike, instead of on whichever row happened to run in the busy minute. Warm each one up first.
+ * Returns the wall time of each trial of each measurement, in milliseconds, in the order of `works`.
+ */
+export const timeInterleaved = (works: ReadonlyArray<() => void>, trials: number): number[][] => {
+  const times = works.map((): number[] => [])
+  for (let trial = 0; trial < trials; trial++) {
+    for (let step = 0; step < works.length; step++) {
+      const index = trial % 2 === 0 ? step : works.length - 1 - step
+      const start = performance.now()
+      works[index]?.()
+      times[index]?.push(performance.now() - start)
+    }
+  }
+  return times
+}
+
+/**
+ * A measured row from trial times in milliseconds, each divided by `perTrial` (the blocks, frames or calls one trial did)
+ * and multiplied by `scale` (1000 for a figure in microseconds).
+ */
+export const measuredRow = (id: string, unit: string, times: readonly number[], perTrial: number, scale = 1): MeasuredRow => {
+  const trials = times.map((time) => (time * scale) / perTrial)
+  return { id, unit, median: median(trials), spread: spread(trials), trials }
 }
