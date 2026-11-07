@@ -12,7 +12,7 @@ The rules that keep [the docs](../README.md) in order. Each question has one hom
 | What is version N, and what's the limit on Y? | [`reference/`](../reference/) |
 | How do I build, test or change things? | [`dev/`](./) |
 | What is being planned right now? | [`active/`](../active/) |
-| What was planned, reviewed or measured before? | [`archive/`](../archive/) and [`measurements/`](../measurements/README.md) |
+| What was planned, reviewed or measured before? | [`archive/`](../archive/) and [`measurements/`](../measurements/INDEX.md) |
 
 No other document has a "next steps", "open tasks" or "status" section.
 
@@ -70,9 +70,9 @@ STATUS, and the document goes to `archive/`.
 
 ## Measurements
 
-Raw logs, traces and JSON go under [`measurements/<campaign>/`](../measurements/README.md) with a README that states the
-question, the method, the commit and the result. Summaries worth keeping go to `reference/baselines.md`. Commit the
-script that produced the numbers.
+Raw logs, traces and JSON go under [`measurements/<campaign>/`](../measurements/INDEX.md) with a README that states the
+question, the method, the commit and the result, and a row in that index. Summaries worth keeping go to
+`reference/baselines.md`. Commit the script that produced the numbers.
 
 ## Checking links
 

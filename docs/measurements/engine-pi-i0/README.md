@@ -2,7 +2,7 @@
 
 What the engine costs and allocates today, and what it sounds like today, so that every later iteration of the engine PI
 is judged against numbers and renders instead of memory. The plan is
-[PLAN-engine-pi-i0-safety-net](../../active/PLAN-engine-pi-i0-safety-net.md); the rules are
+[PLAN-engine-pi-i0-safety-net](../../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md); the rules are
 [ADR-0012](../../decisions/adr/0012-determinism.md) (golden renders) and
 [ADR-0013](../../decisions/adr/0013-runtime-language.md) (the harness). The code is `tests/harness/`, `tests/measure/`,
 `tests/golden/` and `scripts/engine-harness/`. Nothing here changes the app or the engine.

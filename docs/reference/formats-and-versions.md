@@ -64,6 +64,16 @@ These are per-browser preferences, not versioned. Each read must tolerate a miss
 crossfade, edit-settings, edit-copies, snap, second-pane, lanes, spectrum), `sfxlab:corrupt` (a project that failed to load, kept for recovery),
 `sfxlab:probe` (storage availability check).
 
+## Harness files
+
+Written by the engine harness, not by the app, and read only by it ([verification](../dev/verification.md#golden-renders)).
+Neither is migrated: a change of shape bumps the version and the references are rendered again.
+
+| What | Version | Where it's checked | Where it's kept |
+|---|---:|---|---|
+| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i0/` |
+| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i0/fingerprints/` |
+
 ## Size limits
 
 | Limit | Value | Where |

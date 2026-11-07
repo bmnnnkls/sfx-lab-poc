@@ -17,7 +17,7 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  *
  * Armed by hand with GOLDEN=1 (`npm run golden`) until I2 arms it by default. Without the manifest `docs/measurements/engine-pi-i0/
  * references.json` (step 6 makes it) there is nothing to check, and the run fails saying so.
- * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run golden
  */
@@ -31,7 +31,7 @@ describe.runIf(armed)('golden renders', () => {
   if (manifest === null) {
     // An explicit golden run that checks nothing must not look like a pass.
     it('has a manifest to check', () => {
-      throw new Error(`No reference manifest at ${MANIFEST_FILE}: render the set first (step 6 of docs/active/PLAN-engine-pi-i0-safety-net.md). Nothing was checked.`)
+      throw new Error(`No reference manifest at ${MANIFEST_FILE}: render the set first (step 6 of docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md). Nothing was checked.`)
     })
     return
   }

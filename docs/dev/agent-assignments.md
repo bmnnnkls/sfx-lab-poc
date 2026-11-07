@@ -34,7 +34,7 @@ Step numbers follow each plan's Steps section. Outline plans are assigned when t
 
 | Plan | Junior | Senior |
 |---|---|---|
-| [I0, the safety net](../active/PLAN-engine-pi-i0-safety-net.md) | 1–8 | — |
+| [I0, the safety net](../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md) | 1–8 | — |
 | [I1, the node contract](../active/PLAN-engine-pi-i1-node-contract.md) | 1, 3, 4, 6, 7, 8, 9 | 2 (pool, plan, executor), 5 (the sound nodes) |
 | [I2, modulation](../active/PLAN-engine-pi-i2-modulation.md) (outline) | 1, 4, 7, 8, 9 | 2, 3, 5, 6 |
 | [I3a, channels](../active/PLAN-engine-pi-i3a-channels.md) (outline) | 1, 5, 6 | 2, 3, 4 |

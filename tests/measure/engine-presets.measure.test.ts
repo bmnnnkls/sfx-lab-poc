@@ -10,7 +10,7 @@ import { takeReport } from '../harness/report'
  * effects, the examples' instrument tracks, the Starters and the reference patches (`tests/harness/patches.ts`).
  * `skipped` lists the example tracks left out, and the cases that have no per-voice row, each with its reason. The test also
  * asserts what the run must have assembled (row order, no idle row for an effect, `skipped` filled), so `npm test` does not render for it.
- * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-presets.measure.test.ts
  * Prints one JSON object { environment, loadBefore, loadAfter, baseline, presets, skipped }; with MEASURE_OUT_DIR=<folder> it also writes

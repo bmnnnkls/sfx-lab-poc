@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-07
-note: "Iteration 1 of the engine PI (BACKLOG X1): Node API v2 and the plan executor, sound-neutral. A full plan; starts when I0 lands."
+note: "Iteration 1 of the engine PI (BACKLOG X1): Node API v2 and the plan executor, sound-neutral. A full plan; I0 has landed."
 ---
 # Plan: engine PI, I1, the node contract and the plan executor
 

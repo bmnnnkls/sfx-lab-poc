@@ -213,7 +213,8 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **`scripts/` is outside `tsconfig`'s include**, so `npm run typecheck` never checks the scripts under it. Check a new
   script by hand. *(engine PI I0, step 6)*
 * **A node's allocation figure depends on what else ran in the process.** A row depends on which cases ran before it
-  and on what V8 inlined into the code it runs (measured: with inlining off *Drop* reads about 60% higher); `oscillator`
+  (the demo project's scenes read 5 to 15% lower after the examples, so the scene order is fixed) and on what V8
+  inlined into the code it runs (measured: with inlining off *Drop* reads about 60% higher); `oscillator`
   is clean alone and allocates about 25 000 bytes per block in *Drop*. Compare runs of the same set in the same order,
   and trust the scene rows. *(engine PI I0, step 4)*
 * **A fresh checkout or worktree has no `renders/`**, so `npm run golden` checks the fingerprints only and skips the

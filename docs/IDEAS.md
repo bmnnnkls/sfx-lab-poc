@@ -33,7 +33,7 @@ weighs the Rust engine against fixing the current one.
 **How to read it.** Each item has an ID (reply with "A1, C1–C4, G2"), a value (★ to ★★★) and a rough cost (S: a node and its
 tests; M: a node plus new plumbing, or several nodes; L: a new subsystem). `?` marks something not verified against the code.
 
-**Built (marked ✓ in the tables)**: A1 to A4, B0 to B3, C1 to C4 and C10 to C13, D1 with G1, G2 and G4, E1, F1 and F2; since then also D3 (filter modes) and D8 (parametric EQ), from [SPEC-effects-round-2](active/SPEC-effects-round-2.md). What differs from the lists, and what it
+**Built (marked ✓ in the tables)**: A1 to A4, B0 to B3, C1 to C4 and C10 to C13, D1 with G1, G2 and G4, E1, F1, F2 and F8; since then also D3 (filter modes) and D8 (parametric EQ), from [SPEC-effects-round-2](active/SPEC-effects-round-2.md). What differs from the lists, and what it
 left behind:
 
 * **A3 (push button)** is the Switch's `trigger` mode; "latch" is not a separate mode, since a toggle plus the *Flip-flop* (C11) is a latch.
@@ -166,7 +166,7 @@ entry in the quick-add picker would surface them (E8).
 | F5 | Automation: record a control's movements. | ★★ | M |
 | F6 | Wire colours by kind; a probe that shows a wire's current value. | ★★ | S |
 | F7 | Comment and frame nodes; align; duplicate. | ★ | S |
-| F8 | Golden-render tests: render patches offline and compare, to catch silent DSP regressions. | ★★ | M |
+| F8 ✓ | Golden-render tests: render patches offline and compare, to catch silent DSP regressions. Built for the engine PI as 61 reference renders (`npm run golden`, [verification](dev/verification.md#golden-renders)); the hand-checked part, accepting an intended change by listening, stays ([ADR-0012](decisions/adr/0012-determinism.md) rule 8). | ★★ | M |
 
 Later, from the [pitch bend, aftertouch and CC spec](archive/midi-expression/SPEC-midi-expression.md#wishes-later)
 (per-note expression and MPE are [BACKLOG](BACKLOG.md) D2, MIDI output D1):

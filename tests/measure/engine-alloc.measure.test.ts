@@ -5,7 +5,7 @@ import { takeReportAsync } from '../harness/report'
 
 /*
  * The engine PI's allocation probe: the bytes each node type and some scenes allocate per 128-frame block in steady state,
- * and the collections that follow (ADR-0013 rule 4). Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ * and the collections that follow (ADR-0013 rule 4). Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-alloc.measure.test.ts
  * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone.

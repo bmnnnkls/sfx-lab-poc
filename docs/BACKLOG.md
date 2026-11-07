@@ -126,6 +126,10 @@ Things that shipped without the check their plan asked for.
 - **P5 The in-place edit of a long sample blocks the main thread**: on 120 s of stereo, one task of 100 to 130 ms
   (applying the edit, encoding the WAV and hashing it), with the spectrogram on or off (round 11d-1's measure). Move
   the encode and the hash to a worker, or split them into tasks.
+- **P7 The worklet's tails are a baseline, not a gate, until I4.** *Drop*'s callback p99 and first callback moved 23%
+  between two 30 s runs ([baselines](reference/baselines.md#engine-pi-i0)); the p50 repeats within 4%. I4, the first
+  iteration to gate the first callback, takes at least five runs per scene before it sets a limit (the owner,
+  2026-11-07).
 
 ## Storage
 
@@ -142,16 +146,34 @@ Things that shipped without the check their plan asked for.
 - **T2 CI audio coverage and deployment concurrency**: assess review findings F23–F25 before changing the workflow.
 - **T3 Review leftovers**: F19 concurrent lane ownership, and R5 harness and deployment policy, from the
   [remediation plan](archive/2026-10-perf-library/PLAN-review-remediation.md).
+- **T4 Typecheck `scripts/`.** It is outside `tsconfig`'s include, so `npm run typecheck` never checks the engine
+  harness's scripts (`render-references.ts`, `compare-runs.ts`) or the review benchmark's; they are checked by hand.
+- **T5 The golden stochastic guard is coarse.** It misses a muted bass or hat in a scene (2.4 and 3.0 dB against its
+  6 dB), and it reads stored parameters only, so a shape or pattern that a wire switches to random is missed. Look at both
+  before I3b retakes goldens ([verification](dev/verification.md#golden-renders)).
+- **T6 The *settled* golden at its edges.** Basic-synth's release × 0.8 passes (0.69 dB against 1 dB) while a
+  +1e-3 cent detune fails (1.3 to 1.9 dB). Decide before I2 arms the test by default whether either matters.
+- **T7 Low Light's `arp` falls silent after about 4 s** in the CPU harness's window (no loop there; its arpeggiator on
+  0.2-beat notes). Not investigated: the harness's clip or the content. Its preset rows price a silent track from
+  then on.
+- **T8 Noise the harness leaves unexplained.** `node/follower` moves ±10% between processes and not within one; one
+  automation window now and then reads about 5.6% high (the median absorbs it); on Node 22 `returnIn`, `masterIn` and
+  `groupIn` catch a stray collection that Node 24 does not.
+- **T9 The harness's rows hold under its inputs only.** The allocation probe's list of 13 clean nodes is for non-zero
+  noise and default parameters (`oscillator` is clean alone and allocates about 25 000 bytes per block in *Drop*), and
+  `edge` never fires on noise at −12 dBFS. Add inputs and modes that reach the other paths when I1 ports a node.
+- **T10 A measure run is long.** The allocation run takes about 160 s, because *Drop*'s settling replays its forks
+  from block 0. A cheaper settling would shorten it.
 
 ## Engine
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
-  (2026-11-07); I0's steps are built and its plan awaits landing
-  ([plan](active/PLAN-engine-pi-i0-safety-net.md)); I1 is next; I1 to I6 have plans ahead (I1 in full, the rest as
-  outlines). Open: what I5 drops if time runs short, decided before I5. It covers P2 in part (sleep
-  for idle effects); muted-track suspension (P2) and the feedback pair (G5) are not in it.
+  (2026-11-07); I0, the safety net, is done ([plan](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md)); I1 is
+  next; I1 to I6 have plans ahead (I1 in full, the rest as outlines). Open: what I5 drops if time runs short, decided
+  before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
+  not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
 

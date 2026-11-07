@@ -4,7 +4,7 @@ import { takeReport } from '../harness/report'
 
 /*
  * The engine PI's CPU harness: ms per 128-frame block for every scene of the examples, the demo project and the Starters.
- * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-cpu.measure.test.ts
  * It must run under vitest.measure.config.ts (the script does): the default config's module runner makes the engine about 2x slower.

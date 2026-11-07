@@ -1,11 +1,12 @@
 ---
-status: active
+status: done
 date: 2026-11-07
-note: "Iteration 0 of the engine PI (BACKLOG X1): the safety net. Decisions signed off 2026-11-07 as recommended; steps 1–8 built; the plan awaits landing; amendments in the ledger."
+shipped_in: dev/verification.md
+note: "Done 2026-11-07 on feat/engine-pi (last commit b484a85; not merged to main, which happens once at the PI's end). Iteration 0 of the engine PI (BACKLOG X1): the CPU harness, the worklet trace, the allocation probe, the golden-render harness and 61 reference renders of today's content. No app or engine change. Numbers in reference/baselines.md and measurements/engine-pi-i0/."
 ---
 # Plan: engine PI, I0, the safety net
 
-The first iteration of the [engine-improvements PI](REPORT-engine-gaps.md#5-the-engine-improvements-pi), on
+The first iteration of the [engine-improvements PI](../../active/REPORT-engine-gaps.md#5-the-engine-improvements-pi), on
 `feat/engine-pi`. It builds the measurements every later iteration is judged by, and records today's sound before
 anything changes. It follows ADR-0012 (golden renders) and ADR-0013 (the harness); ADR-0002 says why the hashes of old
 projects are not the safety net.
@@ -37,7 +38,7 @@ What exists, and what the harness reuses.
 arrangement through the same `Engine` the worklet runs, at 44.1 or 48 kHz, for `bars` bars plus a tail that ends at
 silence or `maxTail`, with `normalize` and `bitDepth` 16 or 32; `Bounce` is the step-wise form; `encodeBounce` writes a
 stereo WAV through `encodeWavChannels` (`src/core/sample/wav.ts`). Deterministic by design
-([audio-export](../architecture/audio-export.md)).
+([audio-export](../../architecture/audio-export.md)).
 
 **Content.** `exampleProjects` (`src/core/examples/index.ts`): Low Light (8 scenes, 125 BPM, `sceneNames` from *Intro*
 to *Outro*) and Glass Rain (6 scenes, 92 BPM, *Fog* to *Clearing*). `createStarters()` (`examples/factory/starters.ts`):
@@ -62,13 +63,13 @@ p50, p95, p99, max, the first callback and overruns, plus the raw trace gzipped;
 scripts (`--experimental-transform-types`, Node 24 here; CI runs Node 22). `docs/measurements/browser-capacity/examples.mjs`
 renders every scene of both examples with 2 s warm-up and five 1 s trials and inventories the compiled node instances.
 `tests/measure/timeline-automation.measure.test.ts` is the vitest pattern for a measurement: runs only with
-`MEASURE=1`, prints one JSON object ([verification](../dev/verification.md)). `engine/automation-perf.test.ts`
+`MEASURE=1`, prints one JSON object ([verification](../../dev/verification.md)). `engine/automation-perf.test.ts`
 counts `Map` constructions in a quantum by stubbing the global. `scripts/profile-status.cjs` measures the UI, not the
 engine.
 
-**Baselines and limits.** [baselines](../reference/baselines.md): the F1 campaign (first callback 3.265 ms against
-2.667 ms, [measurements/f1-fix](../measurements/f1-fix/README.md)) and round 12c's ms per block (0.25 to 0.71,
-varying by up to 70% under load). [STATUS](../STATUS.md#accepted-limits) accepts the first-callback overrun.
+**Baselines and limits.** [baselines](../../reference/baselines.md): the F1 campaign (first callback 3.265 ms against
+2.667 ms, [measurements/f1-fix](../../measurements/f1-fix/README.md)) and round 12c's ms per block (0.25 to 0.71,
+varying by up to 70% under load). [STATUS](../../STATUS.md#accepted-limits) accepts the first-callback overrun.
 `docs/measurements/` holds 150 MB of logs in git (BACKLOG W2).
 
 **Reusable DSP.** `src/core/spectrum/fft.ts` (`createFft`) and `stft.ts` (`createStft`, Hann and other windows) are
@@ -277,7 +278,7 @@ None in the app. New: `tests/harness/` (the library, with its tests in `npm test
 `compare-runs.ts`), two npm scripts (`measure`, `golden`), `CAPACITY_SCENE` and `CAPACITY_CAMPAIGN=pi-i0` in
 `worklet-capacity.ts`, `/renders/` and the worklet traces in `.gitignore`, and the campaign folder. The existing
 `timeline-automation.measure.test.ts` now runs under the native config, so its figures read 2 to 4× below the Vitest
-ones in [baselines](../reference/baselines.md). No format change, no engine change; `old-projects.test.ts` and every
+ones in [baselines](../../reference/baselines.md). No format change, no engine change; `old-projects.test.ts` and every
 existing test stay as they are.
 
 ## Verification
@@ -332,7 +333,7 @@ and each of these steps' entries says "baseline pending" until then.
   depend a little on what ran before them in the process (the demo rows 5–15% lower after the examples), so the order
   is fixed. **Check:** two runs at load 11–15 (not baselines), 19 rows, 0 flagged; baseline pending. **Kept findings,
   left for later:** `timeline-automation.measure.test.ts` now runs natively and reads 2–4× below
-  [baselines](../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
+  [baselines](../../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
   scale in `MeasuredRow` (step 2); a rate where a second isn't whole blocks over-counts by 0.1%; trials aren't
   interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty. Commit 46ac5e0.
 * Step 2: the per-node loop. `tests/harness/cpu-nodes.ts` (with `cpu-nodes.test.ts`), `report.ts`,

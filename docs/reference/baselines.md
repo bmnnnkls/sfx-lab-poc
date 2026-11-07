@@ -297,3 +297,6 @@ The main development machine (12 logical cores), on `feat/library-improvements`:
   were `arrangement` (33 s), `views-at-min-size` (28 s), `wave-editor` (25 s), `wave-marks` (22 s) and `automation`
   (20 s). A probe on six workers (2026-11-04) took 101 s wall.
 * `tsc --noEmit` and `vite build` take about 3 s together.
+* **`npm test` with the engine harness's tests** (2026-11-07, `a62635c`, Node 24): 3548 tests took 26 to 28 s before the
+  engine PI's I0 and 3640 take 19 to 22 s after it (21.4 s on Node 22); the machine's load moved the figure more than
+  the harness's tests, which take about 3 s of test time in parallel. `npm run golden` takes about 80 s.

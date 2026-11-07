@@ -18,7 +18,7 @@ import { type MeasuredRow, median, spread } from './timing'
  * collections that ran meanwhile. Clean means 0 bytes of growth and 0 collections. Today (before I1) almost nothing is
  * clean, so the figure that matters is the bytes per block, node by node and for the engine as a whole: I1's worklist.
  * With `ALLOC_SITES=1` the same runs are sampled once more by V8's heap profiler, to name the functions that allocate.
- * Docs: docs/active/PLAN-engine-pi-i0-safety-net.md.
+ * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * It counts the allocation, not the time, so it does not depend on the load of the machine. It does depend on the JIT: an
  * optimised function can skip an allocation the interpreter makes (a node read 88 bytes a block after 2 000 blocks of warm-up

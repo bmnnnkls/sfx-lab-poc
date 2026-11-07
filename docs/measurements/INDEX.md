@@ -1,0 +1,14 @@
+# Measurement campaigns
+
+Raw logs, traces and JSON from the measurement campaigns, one folder each with a README that states the question, the
+method, the commit and the result ([how they are kept](../dev/doc-workflow.md#measurements)). Summaries worth comparing
+against later are in [reference/baselines.md](../reference/baselines.md).
+
+| Campaign | When | What it holds |
+|---|---|---|
+| [engine-pi-i0](engine-pi-i0/README.md) | 2026-11-07 | The engine PI's safety net: CPU per scene, node and preset, allocation per block and the worklet trace, taken in a quiet window on the native runner, and the manifest and fingerprints of the 61 reference renders |
+| [demo-release](demo-release/README.md) | 2026-10-24 | The demo release candidate's verification: unit, smoke and startup logs, the arrangements' screenshots and the accepted performance disposition |
+| [f1-fix](f1-fix/README.md) | 2026-10-19 | The F1/F3 implementation: baseline and candidate builds, the capacity campaigns in the worklet, and the 3.265 ms first callback that STATUS accepts |
+| [f1-second-opinion](f1-second-opinion/README.md) | 2026-10-18 | A second look at F1 on clean production source: the structural counts, a timing run and a scheduling diagnostic |
+| [browser-capacity](browser-capacity/README.md) | 2026-10-18 | Offline engine timings of every scene of both examples, despite the folder's name; they tell the project's own cost from the notes-lane regression |
+| [README.md](README.md) | 2026-10-18 | The bounded remediation report ([review remediation](../archive/2026-10-perf-library/PLAN-review-remediation.md)), whose logs, JSON Lines and library-tree files sit loose in this folder: `unit-final.log`, `smoke-final.log`, `audio-final.log`, `baseline-*`, `current-*`, `library-tree-near-limit.json`, `source-manifest.json` |
