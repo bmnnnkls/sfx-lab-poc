@@ -339,3 +339,12 @@ the voices sounding during the chord, with chord ÷ 4 kept beside it (Design, "T
 ÷ 4 put the track's fixed cost into the voices and was off up to 2× for the 33 instrument cases that don't sound four
 voices. The presets baseline is retaken with it. (3) Step 4's check no longer expects "none, or few" allocating nodes:
 it lists every one with its bytes per block, as I1's worklist.
+* Step 3 follow-up (the owner's call 2): an `idle` part per instrument case (the same track, no notes) and per voice
+  as (chord − idle) ÷ the median voices sounding at the chord trials' ends (`chordVoices`, the maximum beside it),
+  chord ÷ 4 kept as `chordDiv4`; the measure file asserts the rows' assembly and silent, finite idle parts. 309 rows
+  (54 instrument cases, 13 effect cases). Commit aae7f2f. **The presets baseline, retaken** at aae7f2f in one quiet
+  window: load 4.49 → 3.88 and 3.88 → 3.54, both `baseline: true`, 0 of 309 rows flagged (largest 7.4%, the 7-saw
+  stack's per voice); it replaces `run-1/` and `run-2/cpu-presets.json`. **O7's starting point:** the flagship
+  reference voice 27.2 / 28.2 µs per voice per block (chord ÷ 4: 28.2), the 7-saw stack 10.0 / 10.7 (10.9). Two-voice
+  pools roughly double against chord ÷ 4 (the Factory bass 14.8 against 8.5), the Organ stab halves (30.3 against
+  62.0); idle tracks cost 4–14 µs per block.
