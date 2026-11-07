@@ -6,14 +6,18 @@ synth's Phase 0 ([report](../../active/REPORT-flagship-synth.md#7-phased-plan)) 
 ([engine gaps](../../active/REPORT-engine-gaps.md)), per [ADR-0001](0001-record-architecture-decisions.md).
 
 The [decisions table](../README.md) keeps one row per smaller decision. An ADR is for a decision that needs more than a
-row, or that later work must follow as a rule. When an ADR is accepted, add a row to the table that links to it.
+row, or that later work must follow as a rule.
+
+**Until the next polished major version, ADRs are guidelines** ([ADR-0001](0001-record-architecture-decisions.md)).
+Work follows them and amends them in place when it learns better, with a dated line under `## Changes`. At that
+version each one is reviewed: accepted (and given a row in the decisions table), reworked or dropped.
 
 ## Index
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | proposed |
-| [0002](0002-breaking-engine-changes.md) | Breaking engine changes, migrations and sound compatibility | proposed |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | guideline |
+| [0002](0002-breaking-engine-changes.md) | Breaking engine changes; migrate only what is straightforward | guideline |
 | [0003](0003-signal-conventions.md) | Signal conventions: pitch, ranges, gates, port order | proposed |
 | [0004](0004-modulation-model.md) | Modulation model: bindings and additive modulation routes | proposed |
 | [0005](0005-node-contract.md) | The node contract (Node API v2) | proposed |
@@ -30,9 +34,11 @@ row, or that later work must follow as a rule. When an ADR is accepted, add a ro
 
 ## Statuses
 
-`proposed` (a draft for review), `accepted`, `rejected`, `superseded` (with `superseded_by`), and `deprecated`. A
-decision that changes is a new ADR that supersedes the old one. Accepted ADRs are not rewritten, except to fix typos
-and links.
+* `proposed`: a draft, not yet followed.
+* `guideline`: followed, and amended in place under `## Changes` as work learns better. Reviewed at the next polished
+  major version.
+* `accepted`, `rejected`, `superseded` (with `superseded_by`) and `deprecated`: after the review. An accepted ADR is not
+  rewritten, except to fix typos and links; a decision that changes is a new ADR that supersedes it.
 
 ## Template
 
@@ -57,6 +63,9 @@ Each option, in a line or two, with why it was or wasn't chosen.
 
 ## Consequences
 What becomes easier, what becomes harder, what must be migrated, what to verify.
+
+## Changes
+(Guidelines only: dated amendments, and anything given up.)
 
 ## Related
 Other ADRs, specs, backlog items.

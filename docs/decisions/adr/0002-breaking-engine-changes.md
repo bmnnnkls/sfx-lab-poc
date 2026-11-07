@@ -1,71 +1,69 @@
 ---
-status: proposed
-date: 2026-11-06
+status: guideline
+date: 2026-11-07
 deciders: project owner
-supersedes: "decision 5 (old projects stay bit for bit), for the engine PI only"
+supersedes: "decisions 5 and 43 (old projects stay bit for bit)"
 ---
-# ADR-0002: Breaking engine changes, migrations and sound compatibility
+# ADR-0002: Breaking engine changes; migrate only what is straightforward
 
 ## Context
 
 * Until now, old projects were promised to **sound bit for bit the same**:
-  * [decision 5](../README.md) states it;
-  * `core/engine/old-projects.test.ts` holds sha256 hashes of old projects' bounces;
+  * [decisions 5 and 43](../README.md) state it;
+  * `src/core/engine/old-projects.test.ts` holds sha256 hashes of the examples' bounces;
   * new behaviour had to hide behind defaults that reproduce the old math.
 * That promise blocks most of the engine PI. A band-limited oscillator, an SVF in place of the biquad, curved
-  envelopes, parameter smoothing and stereo voices all change the samples, even where nobody could hear the
-  difference.
-* The project owner has accepted breaking changes for this work, "carrying over the example projects if possible
-  with reasonable effort".
-* The examples and the Factory are built from code (`core/examples`, the patch DSL, `FACTORY_CONTENT`), so they can
-  be rebuilt rather than migrated.
+  envelopes, parameter ramps and stereo voices all change the samples, even where nobody could hear the difference.
+* The project has **no users yet**. The content that matters is built from code: the examples (Low Light, Glass
+  Rain), the starters and the Factory (`core/examples`, the patch DSL, `FACTORY_CONTENT`). Saved files and library
+  entries in a browser are little more than test data.
+* The PI is judged by its result (quality, performance, a base that later work can build on), not by the cost of
+  carrying old files along. Strict compatibility comes back with the next polished major version (ADR-0001).
 
 ## Decision
 
-1. **Structure is preserved; samples may change.** A project from before the PI loads with every track, clip,
-   automation lane, preset and module intact, and plays its musical intent. It does not have to produce the same
-   samples. The bounce hashes in `old-projects.test.ts` are retired at the PI's format bump. They are replaced by
-   *migration tests* (loads without loss, renders finite and audible, structural assertions) and new golden renders
-   taken after the PI.
-2. **One format bump for the PI** (v16). Rounds 12b and 12c did the same with v13. It has one migration, `MIGRATIONS[15]`,
-   and a fixture per kind of rewrite:
-   * pitch wires (ADR-0003);
-   * bindings and modulation routes (ADR-0004);
-   * node parameters remapped (ADR-0014);
-   * stereo flags (ADR-0006).
-3. **Migrations rewrite to the nearest equivalent sound.** If an exact rewrite exists (a socket wire to a binding),
-   use it. If only an approximation exists (a linear envelope to a curved one with curve 0, a biquad mode to the SVF
-   mode), approximate and record it in the migration's notes. Never drop a node or a wire silently. If something can't
-   be mapped, keep the node, flag it and report it with the loader's existing warnings.
-4. **Examples and Factory are rebuilt, not migrated.**
-   * Low Light, Glass Rain, the Starter and the Factory starters are rewritten in the DSL against the new conventions.
-   * A listening pass compares old and new renders. Both are bounced, and differences beyond "the same sound,
-     cleaner" are fixed or noted.
-   * The examples' structural tests stay. Their audio assertions are re-baselined.
-5. **Presets and the library.**
-   * Snapshot and preset values are parameter values; they migrate with the same parameter remaps as graphs.
-   * Library catalog items in IndexedDB are graphs, so they go through the same migration on read. The catalog
-     version bumps if the stored shape changes.
-   * `.sfxlib` bundles from before the PI import through the migration.
-6. **No legacy engine path.** The old math is not kept behind flags (see ADR-0014).
+1. **Compatibility is not a constraint during the PI.** Node parameters, port names, graph shapes and the sound change
+   wherever the result is better. The checks are I0's reference renders (for listening) and the CPU harness, not
+   hashes.
+2. **The bit-exact hashes guard the refactor only.** `old-projects.test.ts` stays green through I1, which is meant to be
+   sound-neutral. The first iteration that changes the sound on purpose (I2's ramps) deletes the test. Golden renders
+   of the rebuilt examples replace it once the sound has settled (EG26).
+3. **The examples, the starters and the Factory are rebuilt in code** against the new conventions, and compared by ear
+   with I0's reference renders. Their structural tests stay; their audio thresholds are re-tuned.
+4. **Saved files and library entries are migrated when it is straightforward, and broken when it isn't.**
+   * Straightforward: a renamed parameter or port, a wire moved to another port, a value rescaled, a field with a
+     default. Such a rewrite goes into the format bump's migration step.
+   * Not straightforward: anything needing a judgment about the sound or the graph's structure. The loader then drops
+     or refuses that part with a warning, or refuses the file.
+   * The PI bumps the format once (v16). The library catalog and bundle versions bump with it if their graphs
+     change shape. If the catalog can't be carried, a v2 catalog is kept under a backup key (as the v1 upgrade already
+     does) and the Library starts empty.
+   * **Every break is listed** in this ADR's `## Changes`, so the review at the next major version knows what was
+     given up.
+5. **No legacy engine path.** The old math is not kept behind flags (ADR-0014).
 
 ## Options considered
 
-* **Keep bit-exactness (status quo).** Every improvement then needs a legacy twin, so the engine grows two of
-  everything. Rejected by the project owner.
-* **No migration, old projects refused.** Cheap, but loses users' work and the library. Rejected.
-* **Structure-preserving migration with re-baselined sound (chosen).**
+* **Keep bit-exactness (status quo).** Every improvement needs a legacy twin, so the engine grows two of everything.
+* **Full structure-preserving migration** (the first draft of this ADR). A migration, a fixture per rewrite and
+  remaps for every changed node, for files nobody depends on yet.
+* **Never migrate.** Throws away the easy wins, such as a renamed parameter.
+* **Rebuild code-built content, migrate the easy parts, break the rest (chosen).**
 
 ## Consequences
 
-* The PI can change DSP freely. Any sound regression is caught by listening passes and new golden renders, not hashes.
-* Older builds cannot open v16 files (as with every bump). `main` should ship the PI as one release.
-* Work: the migration, its fixtures, the rebuilt examples, a listening pass (BACKLOG V-style item), and new
-  golden-render tests (IDEAS F8).
-* Decision 5's row is marked *superseded by ADR-0002* when this is accepted. Decisions 6 and 43 also assume bit-exact
-  playback and need the same marking.
+* The PI can change DSP and formats freely; regressions are caught by listening and, after the PI, golden renders.
+* Other ADRs state what they change, not how to migrate it; the plan of each iteration decides which rewrites are
+  straightforward.
+* Older builds can't read v16 files (as with every bump).
+* Decisions 5 and 43 are marked *superseded by ADR-0002*. Decision 6's "instruments stay mono" is superseded by
+  ADR-0006.
+
+## Changes
+
+(None yet. Breaks made during the PI are listed here.)
 
 ## Related
 
-ADR-0003, ADR-0004, ADR-0006, ADR-0014; [persistence](../../architecture/persistence.md);
+ADR-0001, ADR-0006, ADR-0014; [persistence](../../architecture/persistence.md);
 [formats and versions](../../reference/formats-and-versions.md).

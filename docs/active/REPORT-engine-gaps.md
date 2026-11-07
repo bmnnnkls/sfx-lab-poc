@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-06
-note: "Analysis and a proposed PI for review; nothing scheduled. The rules it relies on are the ADR drafts in decisions/adr/."
+note: "Analysis and the engine PI (BACKLOG X1). Its rules are the ADR guidelines in decisions/adr/; the decisions in §6 are being settled."
 ---
 # Engine gaps: analysis, fixes, and an engine-improvements PI
 
@@ -13,8 +13,8 @@ in the node set. This document:
 * rates the possible fixes;
 * proposes a **program increment (PI)** that closes them before flagship nodes are built on top.
 
-The ground rules are the ADR drafts in [decisions/adr/](../decisions/adr/README.md): breaking changes are accepted
-(ADR-0002), with one format bump and the examples rebuilt.
+The ground rules are the ADR guidelines in [decisions/adr/](../decisions/adr/README.md): breaking changes are accepted
+(ADR-0002), with one format bump, the examples rebuilt, and saved files migrated only where that is straightforward.
 
 **Summary.**
 * **The engine is fast where it is simple, and that is enough for a flagship.** A rendered voice costs about 11 µs per
@@ -128,7 +128,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG26 | Tooling | No DSP quality tests or golden renders | ●● | Aliasing, tuning and level tests; golden renders of reference patches | C2 | M | 0011 |
 | EG27 | Tooling | No per-node or per-preset CPU harness; no allocation probe | ●● | Node bench harness + worklet trace + allocation probe | C2 | M | 0013, 0015 |
 | EG28 | Tooling and UI | No telemetry of effective (modulated) values | ●● | Effective values of the selected graph at status rate | C2 | M | 0004 |
-| EG29 | Policy | Bit-exact promise blocks every DSP change | ●●● | ADR-0002: structure preserved, sound re-baselined | C1 | S | 0002 |
+| EG29 | Policy | Bit-exact promise blocks every DSP change | ●●● | ADR-0002: compatibility best effort during the PI; examples rebuilt | C1 | S | 0002 |
 
 ### Details
 
@@ -385,7 +385,8 @@ shared filter). C1, S. **Optional.**
   only while a view shows them. C2, M. The UI rings are part of the modulation UI work (EG1).
 
 **EG29 — The bit-exact policy.** Decisions 5, 6 and 43 and `old-projects.test.ts` freeze the sound. ADR-0002 replaces
-them with structure-preserving migration and re-baselined golden renders. C1, S.
+them: the hashes guard I1 only, the examples are rebuilt, saved files are migrated where that is straightforward, and
+golden renders come once the sound has settled. C1, S.
 
 ---
 
@@ -435,20 +436,20 @@ Each objective is measurable at the PI's end.
 | O3 | Editing never interrupts | A held note survives a rewire; a reverb tail survives an unrelated insert edit; no quantum above budget while building a 32-voice, 80-node patch (worklet trace) |
 | O4 | Unused engines cost nothing | A disabled or dormant branch measures 0 µs; switching on, off and bypass is click-free; an idle effect sleeps after its tail and wakes without a click |
 | O5 | Clean core DSP | Saw at C7 and a 2 kHz PWM sweep: aliasing ≥ 50 dB below the fundamental (threshold tuned in I5); SVF self-oscillation within ±5 cents; ADAA shaper tests |
-| O6 | Everything still opens | Every fixture v1–v15 loads into v16 with no loss (structural assertions); Low Light, Glass Rain, the Starter and the Factory are rebuilt and pass a listening pass |
+| O6 | The examples carry over | Low Light, Glass Rain, the starters and the Factory are rebuilt and pass a listening pass; an older file either migrates or is refused with a clear message, and every break is listed in ADR-0002 |
 | O7 | Measured budget | The CPU harness in CI-runnable form; the flagship reference voice (3 band-limited oscillators, SVF, 2 envelopes, 2 LFOs, 6 routes) ≤ 40 µs/voice/block in Node; worklet first-callback not worse than today's 3.265 ms |
 
 ### Iterations
 
 | It. | Theme | Gaps | Deliverables | Exit criteria | Effort |
 |---|---|---|---|---|---|
-| **I0** | Safety net and decisions | EG29, EG26 (harness part), EG27 | ADRs accepted; rounds 12d and 13a (below) landed on `main`; CPU harness and allocation probe; golden-render harness; **reference renders of today's examples** (WAV, kept for listening comparisons); v16 migration scaffold and a fixture pipeline; `feat/engine-pi` | Harness numbers reproduce within 10% on rerun; reference renders archived | M–L |
+| **I0** | Safety net and decisions | EG29, EG26 (harness part), EG27 | ADRs reviewed as guidelines; rounds 12d and 13a (below) landed on `main`; CPU harness and allocation probe; golden-render harness; **reference renders of today's examples** (WAV, kept for listening comparisons); `feat/engine-pi` | Harness numbers reproduce within 10% on rerun; reference renders archived | M–L |
 | **I1** | Node contract and the plan executor | EG17, EG18, EG3, EG21, EG23, EG24, (EG16) | Node API v2 with the N-channel buffer model and channel policies (ADR-0006: still only mono and stereo in use); every node ported; flat plan executor; automation writes parameter buffers; `processAutomatedRun` removed; `reset`, `tailSeconds`, `latencySamples`; bounce uses `tailSeconds`; boundary sanitizing | **Sound-neutral**: `old-projects.test.ts` hashes unchanged; automated renders within 1e-6; the allocation probe reports 0 in steady state; automated parameter ≤ 1.2× | XL |
-| **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, `via`, curve) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; route tests (order-independence, clamp, polarity by kind, `via`) | L |
-| **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, *Downmix*) with the documented pan law and downmix table; project `outputLayout`, track, return and group `layout` fields (mono and stereo only), the device-output channel request with a stereo fallback, the strip-converter slot; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, a spare voice, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking | O2 measures pass; determinism with 8 against 32 voices; first **breaking** iteration: hashes retired (ADR-0002) | XL |
+| **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, `via`, curve) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; `old-projects.test.ts` deleted (ADR-0002); route tests (order-independence, clamp, polarity by kind, `via`) | L |
+| **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, *Downmix*) with the documented pan law and downmix table; project `outputLayout`, track, return and group `layout` fields (mono and stereo only), the device-output channel request with a stereo fallback, the strip-converter slot; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, a spare voice, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking | O2 measures pass; determinism with 8 against 32 voices | XL |
 | **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation and lazy voices; swaps by node identity with state carried and a 10 ms crossfade; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
 | **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting; quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
-| **I6** | Hardening and release (IP) | migration, examples, docs, EG20 (stretch), EG15 (stretch) | **Format v16** with one migration (pitch wires, bindings and routes, parameter remaps, enum remaps, stereo, `bypassed` → `active = 0` with `whenInactive = bypass`, project and track `layout` defaults) and a fixture per rewrite; Low Light, Glass Rain, the Starter and the Factory rebuilt in the DSL; listening pass against I0's reference renders; library catalog and `.sfxlib` import through the migration; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice (route list, depth handles, rings) if the spec allows | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
+| **I6** | Hardening and release (IP) | format bump, examples, docs, EG20 (stretch), EG15 (stretch) | **Format v16**, with a migration step for the rewrites that are straightforward (ADR-0002) and the rest refused and listed; Low Light, Glass Rain, the starters and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice (route list, depth handles, rings) if the spec allows | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
 
 ### Carrying the examples over
 
@@ -461,7 +462,7 @@ Each objective is measurable at the PI's end.
   About **M**, mostly mechanical. The examples' structural tests stay; their audio thresholds are re-tuned.
 * **Listening pass.** I0 archives renders of every scene of both examples. I6 renders them again; one person listens
   in pairs and notes anything that is more than "the same, cleaner". This is a human check, like BACKLOG V4 and V12.
-* **Users' projects** go through the v16 migration. The fixtures v1–v15 already exist, and each gets a v16 assertion.
+* **Saved files** are migrated where that is straightforward and refused otherwise (ADR-0002). There are no users yet.
 
 ### Risks (ROAM)
 
@@ -470,7 +471,7 @@ Each objective is measurable at the PI's end.
 | Porting about 70 nodes (I1) takes longer than planned | Medium | **Mitigate**: equivalence test per node (old against new output), mechanical nodes in batches, sound nodes one by one |
 | The modulation UI is a design problem, not just plumbing | High | **Mitigate**: the spec in I2; engine first; UI slice in I6 or its own round after the PI |
 | Swaps with state carry-over (I4) have subtle bugs (stuck notes, clicks) | Medium | **Mitigate**: identity rules kept simple (same id and type ⇒ keep); tests for held notes across every edit kind; fall back to a crossfade with retrigger when in doubt |
-| Migration loses something in users' files | Low–Medium | **Mitigate**: a fixture per rewrite; never drop silently (ADR-0002); keep the v15 file untouched in storage until the user saves |
+| Old saved files or library entries don't carry over | High | **Accept** (ADR-0002): no users yet; the content that matters is rebuilt from code; each break is listed |
 | The long-lived branch conflicts with the redesign | Low | **Resolved by the order below**: 12d and 13a land on `main` before the PI starts; 13b comes after it |
 | Performance regresses (parameter buffers, stereo) | Low | **Mitigate**: the harness in I0 and an O7 gate every iteration |
 | No human time for listening passes | Medium | **Accept**, with a reduced pass (the busiest scene of each example, plus the Factory starters) |
