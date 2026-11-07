@@ -161,7 +161,7 @@ until I4.
   (the whole render's average spectrum per band within 6 dB, finite and audible), since a reseed (ADR-0012 rule 1,
   I3b) changes the slow random modulation and the long-term spectrum by up to 6 dB without being a fault; I3b retakes
   their goldens after listening (rule 8). *Settled* and *stochastic* sum the low bands holding fewer than two FFT bins
-  (40–125 Hz at 48 kHz) into one before comparing; the file keeps all 28. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
+  (40–80 Hz at 48 kHz) into one before comparing; the file keeps all 28. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
   (cross-correlation) and reports it; on fingerprints alone (CI) timing must be identical. A failure prints which
   render, channel, time and band moved most.
 * The test iterates the manifest: with the WAVs present (the folder from `SFX_RENDERS_DIR`) it checks both; without
@@ -380,3 +380,8 @@ band averages of wind, noise-sweep and pluck by 1.4–6.2 dB (8 of 9 cases over 
 would miss a 1.5 dB gain change, so *stochastic* is a coarse guard at 6 dB and the reseed is met by retaking goldens
 after listening (rule 8). Single-bin low bands moved 1–2 dB under +1e-4 cent (basic-synth 1.04, expressive-lead 1.4):
 the bands under two bins are summed before comparing.
+Calibrated on the build: the bands under two bins are 40–80 Hz at 48 kHz (40–63 at 44.1); +1e-4 cent (a ratio of
+5.8e-8, float32's resolution) passes on the flagship, the bass, basic-synth and expressive-lead (0.30–0.79 dB), +1e-3
+cent does not (1.3–1.9) and isn't the criterion; the merge lets basic-synth's release × 0.8 through (0.74 dB). The
+stochastic guard at 6 dB passes 8 of 9 reseeds (wind +1 at 6.17; reseeds are met by retaking goldens) and fails
+silence, +6.5 dB, +12 dB and a muted kick in *Drop* (9.8 dB), not a muted bass or hat (3.2, 3.0).
