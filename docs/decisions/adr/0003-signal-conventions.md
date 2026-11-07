@@ -69,9 +69,19 @@ toggles). The receiving parameter clamps and rounds what arrives (ADR-0004). Aud
   math recipes.
 * Oscillators, the sampler, the comb or string, and key tracking read **`pitch` only**. Linear FM goes through the
   `fm` and `pm` inputs.
-* **Conversions are nodes**: *Hz → Pitch* and *Pitch → Hz*. Alternative tunings are a *Tuning* node between the Note
-  and the voice (key number in, retuned pitch out, from a Scala-style table), so every pitch node is microtonal for
-  free.
+* **Conversions are nodes**: *Hz → Pitch* and *Pitch → Hz*.
+* **Tuning works at two levels, together:**
+  * **Project and track tuning.** The project has a tuning: 12-TET at A4 = 440 Hz by default, a reference pitch, or a
+    Scala table (`.scl`, with a `.kbm` keyboard mapping). Each track follows it, or overrides it (12-TET for a drum kit,
+    where a key picks a sound, or another tuning). It is applied where a key becomes a sounding pitch, at the voice's
+    note-on (`instrument/voice.ts`, where the bend is added today), so every instrument is retuned without changing a
+    patch. One lookup per note-on.
+  * **The *Tuning* node**, inside a patch, for what a track's tuning can't say: one oscillator in another tuning, a
+    sequenced or modulated pitch snapped to a scale. Fed a key (`Note.note`), it maps it through its own table,
+    replacing the track's tuning on that path. Fed a pitch, it snaps it to the nearest step of its table.
+  * **Key and pitch stay apart.** The Note node outputs `note` (the key: for splits, kits, velocity layers) and `pitch`
+    (tuned by the track, then bent). Clips, the piano roll, recording and scale lock work in keys; tuning changes only
+    what a key sounds like. Scale lock stays 12 keys per octave for now.
 * **Wires carry one unit; the UI shows others.** The property editor and knobs offer display units (Hz, note name,
   cents for pitch; degrees or radians for phase). Choosing one changes nothing in the signal.
 * If a direct Hz input ever proves necessary, it is a structural unit option **on the port, implemented once by the
@@ -122,6 +132,8 @@ toggles). The receiving parameter clamps and rounds what arrives (ADR-0004). Aud
 * 2026-11-07, review: transport and meaning split (`stereo` removed); value types stay on parameters; `trigger` added;
   oscillators read `pitch` only, with conversion and *Tuning* nodes and display units; the gate threshold matches the
   code (> 0.5); SuperCollider dropped as the source of the names (its convention is `freq` in Hz).
+* 2026-11-07: project and track tuning added beside the *Tuning* node (applied at note-on; the node for in-patch
+  cases); the Note node's `note` and `pitch` kept apart.
 
 ## Related
 
