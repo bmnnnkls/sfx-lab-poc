@@ -21,7 +21,7 @@ version each one is reviewed: accepted (and given a row in the decisions table),
 | [0003](0003-signal-conventions.md) | Signal conventions: transports, meanings, pitch, port order | guideline |
 | [0004](0004-modulation-model.md) | Modulation model: bindings and additive modulation routes | guideline |
 | [0005](0005-node-contract.md) | The node contract (Node API v2) | guideline |
-| [0006](0006-channels-and-layouts.md) | Channels: N channels with a layout, everywhere | proposed |
+| [0006](0006-channels-and-layouts.md) | Channels: N channels with a layout, everywhere | guideline |
 | [0007](0007-voice-architecture.md) | Voice architecture: modes, unison, glide, stealing, per-voice facts | proposed |
 | [0008](0008-switching-parts-off.md) | Switching parts off: off, bypass, dormancy, selectors, sleep | proposed |
 | [0009](0009-feedback-policy.md) | Feedback: inside primitives, or through an explicit block delay | proposed |
