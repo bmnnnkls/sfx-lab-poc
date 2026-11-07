@@ -60,7 +60,7 @@ interface ParamFrame {
 |---|---|
 | `params[i].rate` | `'structural'`, `'block'` (ramped by the engine, the default) or `'audio'` (a true per-sample buffer, ADR-0004) |
 | `params[i].smoothMs` | Ramp time for base changes (default 10 ms; 0 for enums) |
-| `ports[i].signal` | Signal kind (ADR-0003) |
+| `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `control`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles a signal of N channels (ADR-0006): `'mono'` (sums N to one, or refuses), `'lift'` (one state per channel, run N times: today's stereo lifting, generalized) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces: panners, encoders, decoders, a stereo chorus, a compressor with a linked detector) |
 | `latencySamples(params)` | What the node delays its signal by (0 by default) |
 | `tailSeconds(params)` | How long it keeps sounding after its input stops (0 by default; `Infinity` for feedback loops). Used by the bounce, by runtime sleep and by wake-up resets (ADR-0008) |

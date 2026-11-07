@@ -24,6 +24,8 @@ weighs the Rust engine against fixing the current one.
 | Touch surfaces on tablets | [§6](archive/EXPLORATIONS-2026-10-14.md#6-a-more-modern-layout-docking-on-the-desktop-surfaces-on-tablets) (the docking half shipped as the workbench) |
 | Visuals, light and installation hosts | [§7](archive/EXPLORATIONS-2026-10-14.md#7-visuals-light-and-installations) |
 | Pure Data patches as nodes | [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
+| A message runtime in the worklet (Max/Pd-style events, typed values) | [idea](active/IDEA-message-runtime.md) (2026-11-07) |
+| WebPd: compiled Pd patches in the worklet | [idea](active/IDEA-webpd.md) (2026-11-07), route A of [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
 | Band-limited oscillators, oversampling | [reference/limits.md](reference/limits.md) |
 
 ## Nodes, controls and modules: the pick list

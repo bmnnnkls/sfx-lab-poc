@@ -4,7 +4,7 @@ date: 2026-11-06
 deciders: project owner
 supersedes: "decision 6, the clause 'instruments stay mono'"
 ---
-# ADR-0006: Channels: N channels with a layout; instruments mono or stereo
+# ADR-0006: Channels: N channels with a layout, everywhere
 
 ## Context
 
@@ -23,8 +23,9 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
     it.
   * **Each node declares how it handles N channels.** It is lifted per channel (Max's MC wrapper, SuperCollider's
     multichannel expansion), or it understands the layout (panners, decoders, downmixers).
-  * **Instruments stay mono or stereo in spatial work.** IEM, Envelop for Live, Spat and Atmos objects place sources
-    with a panner or encoder on the track; a per-voice position is enough for per-voice placement.
+  * **Most spatial work places mono or stereo sources** with a panner or encoder on the track (IEM, Envelop for Live,
+    Spat, Atmos objects). But a per-voice position can only be heard if each voice is panned or encoded before the
+    voices are summed, so per-voice placement needs instruments that output N channels.
   * **Browsers are the weak link for multichannel output.** It depends on browser, OS and device: Firefox fixed macOS
     channel selection only in 128; Chrome on Windows and Safari are unverified. Offline rendering of any N works.
     Web Audio's built-in panner is mono or stereo in, stereo out, so a worklet panner is needed anyway. Resonance Audio
@@ -45,7 +46,7 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
      * `discrete(N)`
    * Buffers are planar. N and the layout are fixed when the graph is compiled; a change rebuilds the graph
      (ADR-0010).
-   * The port kind `stereo` becomes "a multichannel port"; its layout comes from what is wired.
+   * There is no `stereo` port kind: an `audio` port carries the channels that reach it (ADR-0003).
 2. **Nodes declare a channel policy** (`channels`, ADR-0005):
    * `mono` sums or refuses;
    * `lift` runs one state per channel, as stereo works today;
@@ -60,11 +61,14 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
    * There is **one pan law** (constant power, −3 dB at centre, as now) and **one downmix table** (Web Audio's
      "speakers" rules for mono, stereo, quad and 5.1, extended in the spec for 7.1 and 7.1.4). Both are documented.
      Changing them later would change existing mixes.
-4. **Instruments output mono or stereo.**
-   * `Output` takes mono or stereo, and the voice→shared boundaries carry what reaches them.
-   * *Pan*, *Width*, *Stereo reverb* and *Ping-pong* lose `insertOnly`.
-   * A voice's position for later per-voice spatialization is a per-voice value (ADR-0007), not more instrument
-     channels.
+4. **Instruments output the track's layout**, like any other graph.
+   * The instrument's `Output` has the track's layout. Mono reaching it is heard in every channel; any other
+     mismatch needs a converter node, and until one is placed the documented downmix applies and the patcher marks
+     it.
+   * The voice→shared boundaries carry what reaches them. A part can be sent to its own channel of the track (a kick
+     left, a snare right) with *Pan* or a channel router.
+   * *Pan*, *Width*, *Stereo reverb* and *Ping-pong* lose `insertOnly`, so instruments can have stereo effects built in.
+   * Per-voice spatial placement (later) is a per-voice position (ADR-0007) feeding a per-voice panner or encoder.
 5. **Layouts at three levels**, all modelled in this PI, but only `mono` and `stereo` selectable until spatial nodes
    exist:
    * **Project `outputLayout`** (default `stereo`) is the master bus's layout and **the device output's channel
@@ -83,7 +87,10 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
      * wider into narrower: the documented downmix.
 
      It is chosen from the two layouts, shown on the strip, and its position is automatable like today's pan.
-6. **Mono stays cheap.** A node runs with N channels only when an N-channel signal reaches it, or the user sets it.
+6. **Mono stays cheap.** Channel counts are worked out per wire when the graph is compiled, from the sources forward.
+   A node runs with N channels only when an N-channel signal reaches it, or the user sets it; a mono chain inside a
+   stereo or 7.1.4 track stays mono. Buffers are allocated at the compiled N, not at 16. The default track layout is
+   `stereo`, so inserts can widen a mono instrument.
 7. **Channel order is defined in one place.** The internal order per layout lives in one module; export and the
    device edge map from it.
 
@@ -93,7 +100,9 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
   would be needed for any spatial work.
 * **Fully spatial now** (bus formats, encoders, decoders, binaural). There is no current need, and the browsers'
   device support is uncertain.
-* **N channels with a layout in the contract, instruments mono or stereo, and the spatial nodes deferred (chosen).**
+* **Instruments capped at mono or stereo** (an earlier version of this ADR). It contradicts per-voice placement and
+  makes instruments the one graph with a different rule.
+* **N channels with a layout in the contract, everywhere, and the spatial nodes deferred (chosen).**
   The cost now is roughly that of the stereo-only version: the generalization is in types and lifting, not in new
   DSP.
 
@@ -101,7 +110,7 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
 
 * Breaking (ADR-0002):
   * Old instruments are mono patches and play the same in both channels, as they effectively did through the strip.
-  * `PatchNode.stereo` migrates to "run with the channels that reach it".
+  * `PatchNode.stereo` becomes "run with the channels that reach it"; a straightforward rewrite.
 * The bounce, audio taps, *Track audio* sidechains and the meters already handle stereo after the insert graph. The
   instrument→insert hand-off changes type. The meters will need a per-channel form for N > 2 later.
 * Tests:
@@ -113,6 +122,11 @@ supersedes: "decision 6, the clause 'instruments stay mono'"
   multichannel WAV export. The fields, their persistence and validation, and the strip-converter slot exist after the PI.
   A 30-minute browser test page (read `maxChannelCount`, open 6- and 8-channel destinations, an 8-output worklet node,
   an offline render) should come before any of them.
+
+## Changes
+
+* 2026-11-07, review of ADR-0003: instruments output the track's layout (not capped at stereo); no `stereo` port kind;
+  channel counts per wire; default track layout `stereo`. The rest of this ADR is still to be reviewed.
 
 ## Related
 

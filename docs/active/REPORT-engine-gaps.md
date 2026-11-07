@@ -106,7 +106,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG4 | Parameters | No smoothing of base changes (knobs, presets, morphs, CCs) | ●● | Engine-side smoothing per parameter, 10 ms default | C2 | S | 0004 |
 | EG5 | Parameters | Pitch in Hz; ad-hoc CV inputs in three units | ●● | Pitch as a MIDI note number; routes replace CV inputs | C3 | M | 0003 |
 | EG6 | Parameters | Expression updated per block, unsmoothed, per track | ●● | Ramp and smooth; per-voice slots (MPE-ready) | C2 | S | 0007 |
-| EG7 | Voices | Instruments and stage boundaries are mono; signals are mono or stereo only | ●●● | N-channel buffers with a layout; instruments output mono or stereo; four nodes allowed in instruments | C3 | M | 0006 |
+| EG7 | Voices | Instruments and stage boundaries are mono; signals are mono or stereo only | ●●● | N-channel buffers with a layout; instruments output the track's layout; the four stereo nodes allowed in instruments | C3 | M | 0006 |
 | EG8 | Voices | No mono, legato, priority or glide | ●●● | Voice modes + glide in the pool and voice | C3 | M | 0007 |
 | EG9 | Voices | No unison | ●●● | Lanes inside a voice; fast path in oscillators | C4 | L | 0007 |
 | EG10 | Voices | Hard steal, state inherited, 16 max, allocation on steal | ●● | Steal with a 3 ms fade in a spare voice; `reset()`; 32 max | C2 | M | 0007 |
@@ -204,7 +204,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
     ambisonics, discrete), and nodes declare `mono`, `lift` or `layout`: C3, M. About the same work as (a), since the
     lifting is generalized rather than added.
 * **Recommended: c** (ADR-0006). It keeps spatial sound possible without a second contract change.
-  * Instruments still output mono or stereo.
+  * Instruments output the track's layout like any other graph (a mono chain stays mono until something widens it).
   * The project's `outputLayout` sets the master and the device's output channels; each track, return and group bus
     has a `layout`; the channel strip's panner converts where layouts meet.
   * All of these are modelled in the PI, with only mono and stereo selectable. Spatial panners, encoders and binaural

@@ -38,7 +38,9 @@ value = denorm( clamp01( norm(base) + Σ route.depth × curve(route.source) ) )
    * an optional `via`, a second source that scales the depth: the mod wheel scaling vibrato depth, an envelope
      scaling an LFO. This is "modulation of modulation" without extra nodes.
 
-   The source's polarity comes from its port kind (ADR-0003): a unipolar source pushes one way, a bipolar one both.
+   * a **polarity**, `unipolar` or `bipolar`. It defaults to the source's meaning (ADR-0003): a unipolar source
+     (an envelope) pushes one way from the base, a bipolar one (an LFO) swings around it. The route can override it,
+     as Serum and Vital allow: an LFO that only opens, an envelope centred on the knob.
 3. **`norm` and `denorm`** are the parameter's knob mapping (`param-scale.ts`: linear, log, exp). So "+0.25 on cutoff"
    means a quarter of the knob's travel, a fixed interval in octaves, and "+0.25 on pitch fine" means a quarter of its
    range.
@@ -78,11 +80,9 @@ value = denorm( clamp01( norm(base) + Σ route.depth × curve(route.source) ) )
 
 * Node implementations read parameters from per-block values or buffers, not from `setParam` calls inside the block
   (ADR-0005).
-* **Migration (ADR-0002):**
-  * One wire into a socket becomes its binding. The sound is identical except for the ramp.
-  * Several wires become one binding through an inserted *Add* node, as before.
-  * Oscillator `pitch` CV wires become pitch routes, depth = *Pitch CV* / range.
-  * Filter `cutoff` CV wires become cutoff routes, depth = *CV amt* octaves / the knob's octave span.
+* **Saved files (ADR-0002):** one wire into a socket becomes its binding, which is straightforward. Several wires
+  into a socket, and the old CV inputs, are rebuilt by hand in the examples; in saved files they are broken and
+  listed unless their rewrite turns out to be simple.
 * Macros (ADR-0015) are control nodes bound to many parameters through routes, with depth per route.
 * Cost: parameter evaluation moves into the engine, about 2 multiply-adds per route per block, plus a 128-sample ramp
   per parameter that changed. That is cheaper than today's per-sample re-run.
