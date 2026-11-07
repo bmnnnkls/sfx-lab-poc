@@ -104,6 +104,8 @@ The fields that follow ADR-0006 (`channels`) and ADR-0008 (`active`, `whenInacti
 
 * The compiler builds a flat **plan**: an array of node runs with buffer indices, parameter slots and route tables,
   plus buffer pools and one context object per stage, reused. It runs it without per-block closures or allocation.
+* The buffer pool is views into one `ArrayBuffer`, so a WASM kernel (ADR-0013) can later work on the buffers in a WASM
+  memory by changing that one allocation, without copies.
 * `processAutomatedRun` is removed. Automation writes into parameter buffers.
 * Buffers are planar with N channels (N fixed when the graph is compiled, at most 16; ADR-0006). Lifted nodes get one
   state per channel. `'layout'` nodes get all N channels at once.
@@ -137,6 +139,7 @@ The fields that follow ADR-0006 (`channels`) and ADR-0008 (`active`, `whenInacti
   enums are block parameters, and `structural` means a reallocating parameter with no socket; a rule for derived
   state; `bindingsOnly` added; `cost` dropped; `stage` described as it works; the allocation probe is I0's; I1
   delivers constant values so it stays sound-neutral.
+* 2026-11-07, with ADR-0013's review: the buffer pool is views into one `ArrayBuffer`.
 
 ## Related
 
