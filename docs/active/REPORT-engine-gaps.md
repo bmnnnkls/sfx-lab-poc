@@ -105,7 +105,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG3 | Parameters | Per-sample path re-runs a node per sample and allocates (3.6× measured) | ●●● | Parameter buffers fed by automation | C3 | M | 0005 |
 | EG4 | Parameters | No smoothing of base changes (knobs, presets, morphs, CCs) | ●● | Engine-side smoothing per parameter, 10 ms default | C2 | S | 0004 |
 | EG5 | Parameters | Pitch in Hz; ad-hoc CV inputs in three units | ●● | Pitch as a MIDI note number; routes replace CV inputs | C3 | M | 0003 |
-| EG6 | Parameters | Expression updated per block, unsmoothed, per track | ●● | Ramp and smooth; per-voice slots (MPE-ready) | C2 | S | 0007 |
+| EG6 | Parameters | Expression updated per block, unsmoothed, per track | ●● | Ramped where it reaches a parameter; per-voice slots (MPE-ready) | C2 | S | 0004, 0007 |
 | EG7 | Voices | Instruments and stage boundaries are mono; signals are mono or stereo only | ●●● | N-channel buffers with a layout; instruments output the track's layout; the four stereo nodes allowed in instruments | C3 | M | 0006 |
 | EG8 | Voices | No mono, legato, priority or glide | ●●● | Voice modes + glide in the pool and voice | C3 | M | 0007 |
 | EG9 | Voices | No unison | ●●● | Lanes inside a voice; fast path in oscillators | C4 | L | 0007 |
@@ -144,7 +144,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | Option | C | Effort | Notes |
 |---|---|---|---|
 | a. A *Mod* node (attenuverter + add), ramped sockets | C2 | M | Keeps "replace"; a node per modulated parameter; nothing on knobs |
-| b. Engine-level bindings + additive routes in normalized knob space, with `via` | C4 | L | One model for panels, macros, automation; drawable |
+| b. Engine-level bindings + additive routes in normalized knob space | C4 | L | One model for panels, macros, automation; drawable |
 | c. A separate mod-matrix slot table | C3 | L | Familiar; duplicates the graph |
 
 **Recommended: b** (ADR-0004). The UI half (depth handles, the route list, rings) is extra: **M–L**, needing a spec.
@@ -178,7 +178,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
   morphs and MIDI CC jump.
 * *Options:* (a) per-node smoothing (each node does it): C2, M, inconsistent. (b) engine smoothing per parameter, with
   a declared `smoothMs`: C2, S on top of EG2.
-* **Recommended: b.**
+* **Recommended: b**, applied where a value is set from outside the graph (ADR-0004).
 
 **EG5 — Pitch in Hz; three CV dialects.**
 * *Evidence:* the `oscillator.pitch` input is semitones × *Pitch CV*. The filter `cutoff` input is octaves × *CV amt*.
@@ -189,8 +189,9 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 **EG6 — Expression per block, per track.**
 * *Evidence:* "These values change once per block; a patch that steps audibly… puts a *Smooth* node after them"
   ([graphs and nodes](../architecture/graphs-and-nodes.md)). `TrackExpression` is one per track.
-* *Fix:* ramp and smooth bend, pressure and CCs like parameters (EG2, EG4), and keep per-voice slots that are filled
-  from the track until MPE (ADR-0007). C2, S.
+* *Fix:* a parameter that bend, pressure or a CC reaches is ramped across the block like any other (EG2), so it no
+  longer steps. Expression itself stays unsmoothed (decisions 152 and 159; ADR-0004 smooths only values set from
+  outside the graph). Keep per-voice slots that are filled from the track until MPE (ADR-0007). C2, S.
 
 #### Voices
 
@@ -445,7 +446,7 @@ Each objective is measurable at the PI's end.
 |---|---|---|---|---|---|
 | **I0** | Safety net and decisions | EG29, EG26 (harness part), EG27 | ADRs reviewed as guidelines; rounds 12d and 13a (below) landed on `main`; CPU harness and allocation probe; golden-render harness; **reference renders of today's examples** (WAV, kept for listening comparisons); `feat/engine-pi` | Harness numbers reproduce within 10% on rerun; reference renders archived | M–L |
 | **I1** | Node contract and the plan executor | EG17, EG18, EG3, EG21, EG23, EG24, (EG16) | Node API v2 with the N-channel buffer model and channel policies (ADR-0006: still only mono and stereo in use); every node ported; flat plan executor; automation writes parameter buffers; `processAutomatedRun` removed; `reset`, `tailSeconds`, `latencySamples`; bounce uses `tailSeconds`; boundary sanitizing | **Sound-neutral**: `old-projects.test.ts` hashes unchanged; automated renders within 1e-6; the allocation probe reports 0 in steady state; automated parameter ≤ 1.2× | XL |
-| **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, `via`, curve) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; `old-projects.test.ts` deleted (ADR-0002); route tests (order-independence, clamp, polarity by kind, `via`) | L |
+| **I2** | Modulation model, engine half | EG1, EG2, EG4, EG6, EG28 | Bindings and routes (`depth`, polarity) in the compiler; ramps and smoothing; effective-value telemetry; persistence of routes (still behind the v15 reader: routes only in new graphs); **spec for the modulation UI** signed off | Socket-wired projects sound the same except for the ramp; `old-projects.test.ts` deleted (ADR-0002); route tests (order-independence, clamp, polarity by meaning, rounding, newest voice across voice → shared) | L |
 | **I3** | Stereo and voices | EG7, EG8, EG9, EG10, EG11, EG5 | Stereo instruments and boundaries, through the layout model; conversion nodes (*Pan*, *Downmix*) with the documented pan law and downmix table; project `outputLayout`, track, return and group `layout` fields (mono and stereo only), the device-output channel request with a stereo fallback, the strip-converter slot; voice modes, priority and glide; unison lanes with a fast path hook; stealing with a fade, a spare voice, 32 voices; Note node outputs; seeds by note-on counter; `Note.pitch`, and the pitch convention in the oscillator, sampler, comb and key tracking; project and track tuning (reference pitch, Scala tables such as just intonation, 24-TET or meantone, a per-track override) applied at note-on, and the *Tuning* node (ADR-0003) | O2 measures pass; determinism with 8 against 32 voices | XL |
 | **I4** | Graph life cycle | EG12, EG13, EG14, EG19 | Plan on the main thread; sliced instantiation and lazy voices; swaps by node identity with state carried and a 10 ms crossfade; `active` and `whenInactive` on every node and module use, with fades; module-use switching and bypass routes (scopes and boundary points in flattening); dormancy backward, forward and per voice; *Audio selector*, *Audio router*, *Crossfader*, *Audio switch*; declared-tail sleep for effects; header toggles and dormant styling (patcher); per-track event offsets | O3 and O4 measures; an idle reverb return sleeps and wakes without a click; velocity layers switch per voice; no regression in the arrangement-loop audio spec or the MIDI recording timing specs | XL |
 | **I5** | DSP kit and core upgrades | EG22, EG26 (quality tests), EG25 (design) | AA helpers; oscillator → band-limited VA (PWM, sync, `pm`); filter → SVF with drive; envelope → curved DAHDSR; LFO extras; comb → extended Karplus-Strong; sampler stereo; project *Quality* setting; quality tests | O5 measures; reference voice ≤ 40 µs | L–XL |
@@ -503,7 +504,8 @@ Decided 2026-11-06:
 ## 6. Decisions to make
 
 1. **Accept the ADR drafts** 0001–0015, or mark the ones to rework. The ones the PI cannot start without are 0002,
-   0003, 0004, 0005 and 0013.
+   0003, 0004, 0005 and 0013. *In progress: 0001–0004 are guidelines; the [ADR index](../decisions/adr/README.md#index)
+   shows each status.*
 2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
    slice).
 3. ~~Order against the redesign~~: decided (above).

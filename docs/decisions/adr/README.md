@@ -19,7 +19,7 @@ version each one is reviewed: accepted (and given a row in the decisions table),
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | guideline |
 | [0002](0002-breaking-engine-changes.md) | Breaking engine changes; migrate only what is straightforward | guideline |
 | [0003](0003-signal-conventions.md) | Signal conventions: transports, meanings, pitch, port order | guideline |
-| [0004](0004-modulation-model.md) | Modulation model: bindings and additive modulation routes | proposed |
+| [0004](0004-modulation-model.md) | Modulation model: bindings and additive modulation routes | guideline |
 | [0005](0005-node-contract.md) | The node contract (Node API v2) | proposed |
 | [0006](0006-channels-and-layouts.md) | Channels: N channels with a layout, everywhere | proposed |
 | [0007](0007-voice-architecture.md) | Voice architecture: modes, unison, glide, stealing, per-voice facts | proposed |

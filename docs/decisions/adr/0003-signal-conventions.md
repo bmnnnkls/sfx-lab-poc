@@ -32,12 +32,14 @@ for richer values with a second runtime beside the audio one.
 
 ### Two axes: transport and meaning
 
-**Transport** (`PortSpec.kind`) says how data moves. It is enforced: a wire between different transports is refused.
+**Transport** (`PortSpec.kind`) says how data moves. It is enforced between numbers and notes: `notes` connect only to
+`notes`. A parameter socket takes `audio` and `control` wires (ADR-0004), and a `control` output into an audio input
+gives its ramped value.
 
 | Transport | What travels |
 |---|---|
 | `audio` | A buffer per sample, with N channels (ADR-0006). Replaces today's `signal` and `stereo`. |
-| `control` | One value per block, ramped by the engine: parameter sockets, bindings and routes (ADR-0004, ADR-0005). |
+| `control` | One value per block, ramped by the engine: control nodes, the MIDI CC node, parameter sockets (which also take `audio` wires; ADR-0004, ADR-0005). |
 | `notes` | Streams of note events (the note graph). |
 
 Nothing assumes there are only three. A message transport (see [the idea](../../active/IDEA-message-runtime.md)) or a
@@ -90,14 +92,17 @@ toggles). The receiving parameter clamps and rounds what arrives (ADR-0004). Aud
   cents for pitch; degrees or radians for phase). Choosing one changes nothing in the signal.
 * If a direct Hz input ever proves necessary, it is a structural unit option **on the port, implemented once by the
   engine** (a conversion at the input, shown on the port's label). Never a second oscillator node, never per node.
-* Pitch modulation is a modulation route in semitones (ADR-0004), not a scaled CV input.
+* An oscillator's `pitch` is an audio-rate **parameter** (ADR-0004): its stored value is the pitch when nothing is
+  wired (a drone; it replaces the `frequency` parameter in Hz), and `Note.pitch` is its binding.
+* Pitch modulation is a modulation route on `pitch`, its depth shown in semitones (ADR-0004), not a scaled CV input.
 * Key tracking is a *pitch amount* around C4: 1 means the cutoff follows the note one-to-one.
 * Cutoff-like parameters are shown in Hz but modulated on their knob's logarithmic scale (ADR-0004).
 
 ### Port order and names
 
 1. Inputs, in this order: audio (`in`, `in2`…), `pitch`, `gate` and `trigger`, then dedicated audio-rate inputs (`pm`,
-   `fm`, `sync`), then sidechains. Parameter sockets come after, generated as today.
+   `fm`, `sync`), then sidechains. Parameter sockets come after, generated as today, except that a parameter which is
+   a node's main input (the oscillator's `pitch`) shows its socket in that input's place.
 2. Outputs: the main output first (`out`), then the others.
 3. Fixed names: `pitch`, `gate`, `trigger`, `velocity`, `pressure`, `in`, `out`. A voice core's interface is `pitch,
    gate, velocity, pressure, slide, random` in, `out` out (ADR-0006, ADR-0007).
@@ -138,6 +143,8 @@ toggles). The receiving parameter clamps and rounds what arrives (ADR-0004). Aud
   code (> 0.5); SuperCollider dropped as the source of the names (its convention is `freq` in Hz).
 * 2026-11-07: project and track tuning added beside the *Tuning* node (applied at note-on; the node for in-patch
   cases); the Note node's `note` and `pitch` kept apart.
+* 2026-11-07, with ADR-0004's review: parameter sockets take `audio` wires as well as `control` ones (only `notes` is
+  kept apart); the oscillator's `pitch` is a parameter bound to `Note.pitch`, its socket placed as an input.
 
 ## Related
 

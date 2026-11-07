@@ -25,15 +25,16 @@ deciders: project owner
 
 ### Macros
 
-1. Every Factory **instrument** has **8 macros**: control nodes named `M1`…`M8`, shown first on its panel.
+1. Every Factory **instrument** has **8 macros**: control nodes named `M1`…`M8`, ranged 0..1, shown first on its
+   panel.
    * **M1 Tone** (brightness: cutoff, wavetable position, FM index, as fits).
    * **M2 Movement** (modulation depth or rate).
    * **M3 Character** (drive, fold, noise, detune).
    * **M4 Space** (effect sends and mixes, stereo width).
    * **M5–M8** are free per preset, with names of the preset's choice.
    * Effects in the Factory get 4 (M1–M4 with names of their own).
-2. A macro drives its targets through **modulation routes** (ADR-0004), each with its own depth and curve, so one
-   macro can open a filter while closing a resonance.
+2. A macro drives its targets through **modulation routes** (ADR-0004), each with its own depth (negative to
+   close), so one macro can open a filter while closing a resonance.
 3. **Always mapped**, unless the preset's note says why not:
    * the **mod wheel** (CC1) does something meaningful (vibrato, brightness, movement);
    * **velocity** reaches level or tone;
