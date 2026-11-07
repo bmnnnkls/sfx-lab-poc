@@ -1,5 +1,5 @@
 ---
-status: guideline
+status: draft
 date: 2026-11-07
 deciders: project owner
 ---
@@ -10,33 +10,35 @@ deciders: project owner
 * Decisions live as rows in [decisions/README.md](../README.md), each pointing at the spec or plan that holds the
   reasoning. That works for decisions scoped to one round.
 * The engine PI and the flagship synth need **rules** that later nodes, modules and presets follow: signal units, the
-  modulation model, the node contract. A row can't carry them, and a spec gets archived with its round.
-* The engine PI is also where we learn what those rules should be. Fixing them as law before the code exists would
-  bind us to guesses.
+  modulation model, the node contract. A row can't carry them, and a spec is archived with its round.
+* The PI is also where those rules are learned. Fixing them as law before the code exists would bind us to guesses,
+  and a change log on each rule buries the rule under its history.
 
 ## Decision
 
 1. Cross-cutting engine, format and convention decisions are recorded as ADRs in `docs/decisions/adr/`, numbered
-   `NNNN-kebab-title.md`, using the template in [the ADR index](README.md).
-2. **Until the next polished major version, ADRs are guidelines** (status `guideline`). Work follows them, and when it
-   finds a better way it amends the ADR in place, with a dated line under `## Changes`. No superseding ADR is needed.
-3. **At that version, every guideline is reviewed**: accepted, reworked or dropped. From then on an accepted ADR is
-   not rewritten (except for typos and links), a change is a new ADR that supersedes it, and each accepted ADR gets a
-   row in the decisions table.
-4. A spec or plan cites the ADRs it relies on rather than restating them.
-5. `architecture/` describes what the code does. ADRs say why, and what should stay true.
+   `NNNN-kebab-title.md`, using the template in [the index](README.md).
+2. **During the PI every ADR is a draft**: the current rule, edited in place whenever the work learns better. An ADR
+   carries no change log; git holds the history. A contradiction between two ADRs is a bug in one of them, fixed where
+   it is found, not recorded.
+3. **At the next polished major version every draft is reviewed**: accepted (frozen; a change is then a new ADR that
+   supersedes it) or dropped. Each accepted ADR gets a row in the decisions table.
+4. A spec or plan cites the ADRs it relies on rather than restating them. Where a plan needs a rule no ADR gives, the
+   ADR is extended first, so the next plan finds it there.
+5. `architecture/` describes what the code does. ADRs say why, and what must stay true.
 
 ## Options considered
 
-* **Rows only.** These decisions need context and alternatives, and later work needs to cite them.
-* **Strict ADRs from the start.** Every lesson from the PI would cost a superseding ADR, before anything has shipped.
-* **Guidelines now, strict at the next major version (chosen).**
+* **Rows only.** No room for context, alternatives and rules that later work cites.
+* **Strict ADRs with superseding records from the start.** Every lesson of the PI would cost a record before anything
+  shipped.
+* **Drafts with a dated change log each** (the previous form). The rule became hard to read under its history.
+* **Drafts edited in place, frozen at the next major version (chosen).**
 
 ## Consequences
 
-* The decisions table has one row for this policy; rows per ADR come with the review.
+* The decisions table has one row for this policy (190); rows per ADR come with the review.
 * The doc link check covers the folder like any other.
-* [dev/doc-workflow.md](../../dev/doc-workflow.md) gains a line on ADRs at the review.
 
 ## Related
 

@@ -7,7 +7,7 @@ table: most rows list what else was considered.
 A new decision is a new row. A reversed decision keeps its row, marked *reversed by* the later one. A decision that
 needs more than a row (context, options and consequences), or that later work must follow as a rule, is an
 **architecture decision record** in [adr/](adr/README.md). Until the next polished major version the ADRs are
-guidelines (decision 190); each gets a row here once it is accepted at that version's review.
+drafts (decision 190); each gets a row here once it is accepted at that version's review.
 
 ## Engine, audio and formats
 
@@ -34,7 +34,7 @@ guidelines (decision 190); each gets a row here once it is accepted at that vers
 | 70 | The loop's jump falls on the last sample before its end, the overshoot carried into its start; the block's events are cut at the end and the next block's start at the loop's start | The phase stays exact over any number of passes; a region at the end never sounds before the jump, and a note on the first beat is never skipped | [round 12b](../archive/ui-redesign/PLAN-round-12b-markers-and-loop.md#decisions-to-sign-off), [notes](../archive/ui-redesign/PLAN-round-12b-markers-and-loop.md#changes-made-while-implementing) |
 | 71 | One seek (`seekArrangement`) for the loop's jump and a seek while the arrangement plays: it releases the timeline's notes (scoped to the clip sources of the track's tap component, so live keys keep sounding) and restarts audio regions in phase, an unwarped one included | 12a's click-to-seek left notes hanging and unwarped audio playing on; a loop would hit that every pass | [round 12b](../archive/ui-redesign/PLAN-round-12b-markers-and-loop.md#decisions-to-sign-off), [notes](../archive/ui-redesign/PLAN-round-12b-markers-and-loop.md#changes-made-while-implementing) |
 | 72 | The bounce ignores the loop, by sending `arrangement/setLoop { loop: null }` after its diff | An export is the whole song once; the live engine and the bounce keep one diff | [round 12b](../archive/ui-redesign/PLAN-round-12b-markers-and-loop.md#decisions-to-sign-off) |
-| 190 | Until the next polished major version, ADRs are guidelines amended in place, and compatibility is best effort: the examples, starters and Factory are rebuilt in code, saved files and library entries are migrated when that is straightforward and broken (and listed) when not; strict ADRs, migrations and sound baselines return at that version | No users yet, and the engine PI is where the rules are learned; quality, performance and a base to build on come first | [ADR-0001](adr/0001-record-architecture-decisions.md), [ADR-0002](adr/0002-breaking-engine-changes.md) |
+| 190 | Until the next polished major version, ADRs are drafts edited in place without change logs, and there is no compatibility during the engine PI: the examples, Starters, demo project and Factory are rebuilt in code, and files, catalogs and bundles below v16 are refused; strict ADRs, migrations and sound baselines return at that version | No users yet, and the engine PI is where the rules are learned; quality, performance and a base to build on come first | [ADR-0001](adr/0001-record-architecture-decisions.md), [ADR-0002](adr/0002-breaking-engine-changes.md) |
 
 ## Mixing, tracks and groups
 
