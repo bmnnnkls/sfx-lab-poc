@@ -40,9 +40,10 @@ true or they are bugs.
 2. **Plan**: `active/PLAN-<round>-<topic>.md`, with the sections the redesign rounds use: Goal, Inventory, Design,
    Steps, Behavior changes, Verification, Decisions to sign off, and, filled in while building, **Changes made while
    implementing**.
-3. **While building**, record surprises in "Changes made while implementing", step by step, as now. A step can be run
-   by the `plan-step` skill (`.claude/skills/plan-step/`), which briefs an engineer agent chosen from
-   [agent-assignments.md](agent-assignments.md), runs the checks and the reviews, and commits.
+3. **While building**, record surprises in "Changes made while implementing", step by step, as now. The
+   `implement-plans` skill (`.claude/skills/implement-plans/`) runs the steps in order: it briefs an engineer agent
+   chosen from [agent-assignments.md](agent-assignments.md), runs the checks and the reviews, commits per step, keeps
+   a ledger in that section, and stops where the owner is needed.
 4. **When it lands**, before the plan moves:
    1. Describe the shipped behavior in the right `architecture/` file, in the present tense, without dates or
       round numbers. Remove anything the round made untrue.

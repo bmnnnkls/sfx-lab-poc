@@ -1,6 +1,6 @@
 # Which agent takes which plan step
 
-Read by the `plan-step` skill (`.claude/skills/plan-step/SKILL.md`) before it briefs an engineer. The agents are in
+Read by the `implement-plans` skill (`.claude/skills/implement-plans/SKILL.md`) before it briefs an engineer. The agents are in
 `.claude/agents/`: `junior-engineer` (Sonnet), `senior-engineer` (Opus), and the reviewers `review-correctness`
 (Opus), `review-dsp` (Opus), `review-performance` (Sonnet), `review-docs` (Sonnet).
 
