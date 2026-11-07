@@ -227,7 +227,7 @@ const starterCases = (): PresetCase[] => {
 }
 
 /** The reference patches of `patches.ts` on a plain track. */
-const referenceCases = (): PresetCase[] =>
+export const referenceCases = (): PresetCase[] =>
   [
     { key: 'flagship', name: 'Flagship reference voice', patch: flagshipPatch() },
     { key: 'unison-7', name: '7-saw unison', patch: unison7Patch() },

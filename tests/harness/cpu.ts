@@ -63,7 +63,7 @@ export const inventory = (project: Project, engine: Engine): SceneInventory => {
   }
 }
 
-const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
 /** `scene/low-light/7-drop`: the scene's number and name; just the number when the scene has no name. */
 export const sceneId = (projectId: string, scene: number, name: string): string => `scene/${projectId}/${scene + 1}${name ? `-${slug(name)}` : ''}`
