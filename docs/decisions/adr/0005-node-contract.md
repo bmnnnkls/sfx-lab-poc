@@ -77,13 +77,15 @@ interface NodeIO {
 | `latencySamples(params)` | What the node delays its signal by (0 by default) |
 | `tailSeconds(params)` | How long it keeps sounding after its input stops (0 by default; `Infinity` for feedback loops). Used by the bounce, by runtime sleep and by wake-up resets (ADR-0008) |
 | `generator` | `true` for nodes that make sound without input (oscillators, noise, samplers, resonators that ring forever). They never sleep (ADR-0008) |
-| `active`, `whenInactive` | Generated for every node, like parameter sockets: `active` is a boolean parameter with a socket; `whenInactive` is `off` or `bypass` (ADR-0008) |
+| `active`, `whenInactive` | Generated for every node, like parameter sockets: `active` is a `block` boolean parameter with a socket; `whenInactive` is `off` or `bypass`, part of the graph's structure (ADR-0008) |
 | `bypass` | Optional routes from input ports to output ports, used when the node is inactive with `whenInactive = bypass` (ADR-0008). Without them the node can be switched off, but not bypassed |
+| `fadeMs` | Optional: the crossfade when `active` changes, 0 to 20 ms (5 ms by default; ADR-0008) |
+| `wake` | Optional: `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
 | `sideEffects` | `true` for nodes whose work matters beyond their outputs (indicators, sends, taps, *Track audio* sources, feedback sends). They are never made dormant (ADR-0008) |
 | `stage` | As today: a definition can force `shared`, or allow `global` (the node is global when everything wired into it is); otherwise the stage is inferred from the wiring. A per-node override (EG16) is a field of the node in the patch, not of the definition |
 
 The fields that follow ADR-0006 (`channels`) and ADR-0008 (`active`, `whenInactive`, `bypass`, `silent`, `generator`,
-`sideEffects`) are settled with those ADRs and amended here if they change.
+`fadeMs`, `wake`, `sideEffects`) are settled with those ADRs and amended here if they change.
 
 ### Rules for implementations
 
@@ -140,6 +142,7 @@ The fields that follow ADR-0006 (`channels`) and ADR-0008 (`active`, `whenInacti
   state; `bindingsOnly` added; `cost` dropped; `stage` described as it works; the allocation probe is I0's; I1
   delivers constant values so it stays sound-neutral.
 * 2026-11-07, with ADR-0013's review: the buffer pool is views into one `ArrayBuffer`.
+* 2026-11-07, with ADR-0008's review: `fadeMs` and `wake` added; `active` is a `block` boolean, not structural.
 
 ## Related
 

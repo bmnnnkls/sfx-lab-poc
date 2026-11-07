@@ -508,7 +508,7 @@ Decided 2026-11-06:
 ## 6. Decisions to make
 
 1. **Accept the ADR drafts** 0001–0015, or mark the ones to rework. The ones the PI cannot start without are 0002,
-   0003, 0004, 0005 and 0013. *In progress: 0001–0007 and 0013 are guidelines; the [ADR index](../decisions/adr/README.md#index)
+   0003, 0004, 0005 and 0013. *In progress: 0001–0008 and 0013 are guidelines; the [ADR index](../decisions/adr/README.md#index)
    shows each status.*
 2. **PI scope:** with or without the stretch items (EG15 feedback pair, EG20 suspension, the modulation UI's first
    slice).

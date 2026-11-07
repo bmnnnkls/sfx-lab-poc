@@ -127,5 +127,5 @@ The mechanics are in ADR-0005.
 ## Related
 
 ADR-0003 (meanings, polarity, pitch), ADR-0005 (parameter buffers, `smoothMs`), ADR-0007 (per-voice expression),
-ADR-0008 (an inactive part's binding sources hold, its route sources fall to 0), ADR-0015 (macros); BACKLOG C7
+ADR-0008 (an inactive part's outputs hold on bindings and read 0 on routes), ADR-0015 (macros); BACKLOG C7
 (audio-rate sockets), C11 (control ports on module uses).
