@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-07
-note: "Iteration 0 of the engine PI (BACKLOG X1): the safety net. Decisions signed off 2026-11-07 as recommended; nothing is built yet."
+note: "Iteration 0 of the engine PI (BACKLOG X1): the safety net. Decisions signed off 2026-11-07 as recommended; steps 1–5 built; amendments in the ledger."
 ---
 # Plan: engine PI, I0, the safety net
 
@@ -83,16 +83,18 @@ and Chromium outside the sandbox. `npm test` runs on Node 22 in CI.
 
 * `tests/harness/`: the library, TypeScript, imported by vitest files and scripts. Modules: `environment.ts` (commit,
   dirty state, Node, CPU, load average, rate), `timing.ts` (warm-up, trials, medians, the 10% comparison),
-  `phrase.ts` (the reference phrase), `patches.ts` (the reference patches), `cpu.ts` (per node, per preset, per
-  scene), `alloc.ts` (the probe), `golden.ts` (compare, fingerprint), `references.ts` (the render set, WAV read and
+  `phrase.ts` (the reference phrase), `patches.ts` (the reference patches), `cpu.ts` (per scene), `cpu-nodes.ts`,
+  `cpu-presets.ts`, `report.ts` (the JSON a runner writes), `alloc.ts` (the probe), `golden.ts` (compare, fingerprint), `references.ts` (the render set, WAV read and
   write, the manifest).
-* `tests/measure/engine-cpu.measure.test.ts`, `engine-alloc.measure.test.ts`: the runners, `MEASURE=1` only, one JSON
-  object each (the existing pattern, so they run in CI on Node 22 with no flags).
+* `tests/measure/engine-cpu.measure.test.ts` (scenes), `engine-nodes`, `engine-presets` and `engine-alloc`: the
+  runners, `MEASURE=1` only, one file and one JSON section each, under `vitest.measure.config.ts` (native imports;
+  Node 22.15 or later).
 * `tests/golden/content.golden.test.ts`: the golden check over the manifest, `GOLDEN=1` only until I2 arms it.
 * `scripts/engine-harness/render-references.ts` (writes the reference set), `compare-runs.ts` (two harness JSON files,
   rows over 10% flagged); both through the existing loader. The worklet trace stays `worklet-capacity.ts`, extended.
 * `docs/measurements/engine-pi-i0/`: `README.md` (question, method, commit, result), `references.json` (the manifest),
-  `fingerprints/*.json`, `cpu-*.json`, `alloc-*.json`, `worklet-*/report.json`. Raw WAVs and traces stay outside git.
+  `fingerprints/*.json`, `run-1/` and `run-2/` with `cpu-<scenes|nodes|presets|alloc>.json`, `worklet-*/report.json`.
+  Raw WAVs (`renders/`, gitignored) and traces stay out of git.
 * `package.json`: `measure` (`MEASURE=1 vitest run tests/measure`) and `golden` (`GOLDEN=1 vitest run tests/golden`).
 
 ### The CPU harness (ADR-0013 rule 4)
@@ -113,7 +115,8 @@ and Chromium outside the sandbox. `npm test` runs on Node 22 in CI.
 * **Per preset.** The phrase on: each Factory instrument item (inserted into an empty project as `factory.test.ts`
   does; effects over a sine), each instrument track of both examples alone, the Starters, and the reference patches in
   `patches.ts`: the **flagship reference voice** (3 saws through a 24 dB filter, 2 envelopes, 2 LFOs, six modulation
-  chains built with today's *Add* and *Map range* nodes onto cutoff, level, pitch and pulse width; O7's ≤ 40 µs
+  chains built with today's *Add* and *Map range* nodes onto cutoff, level, pitch and pulse width (amended: saw 2's
+  detune, since today's oscillator has none); O7's ≤ 40 µs
   target measures this patch after I2 replaces the chains with routes) and a **7-saw unison** stack through two
   filters (the report's 12% figure).
 * **Per scene.** Every scene of both examples, the demo project and the Starters, as `examples.mjs` does: 2 s warm-up,
@@ -164,7 +167,7 @@ until I4.
   FFT bins (40–100 Hz at 48 kHz) into one before comparing; the file keeps all 28. When the reference WAV is present, *settled* first aligns the renders on their global lag within one block
   (cross-correlation) and reports it; on fingerprints alone (CI) timing must be identical. A failure prints which
   render, channel, time and band moved most.
-* The test iterates the manifest: with the WAVs present (the folder from `SFX_RENDERS_DIR`) it checks both; without
+* The test iterates the manifest: with the WAVs present (`renders/<commit>/`, or `SFX_RENDERS_DIR`) it checks both; without
   them, the fingerprints only, so CI needs nothing outside git.
 
 ### The reference set
@@ -209,8 +212,11 @@ Each step is a commit; the link check runs before each.
    *Check:* the first callback and the p99 recorded beside the accepted 3.265 ms.
 8. **Docs.** `reference/baselines.md` gains an "Engine PI, I0" section (the per-node top ten, the reference voice, the
    scenes, the worklet figures, with commit, machine and method); `dev/verification.md` gains the harness and the
-   golden technique; `measurements/README.md` links the campaign; STATUS's "Now and next" and BACKLOG X1 say I0 is
-   done and I1 is next.
+   golden technique, `npm run measure` and its native config (Node 22.15 or later) and `npm run golden`;
+   `reference/baselines.md` notes that `timeline-automation.measure.test.ts` now runs natively (2–4× below its Vitest
+   figures); `dev/setup.md` and `dev/gotchas.md` gain `renders/` and the module runner's 2× cost; the Design's
+   "as built" differences in the ledger are folded into the Design; `measurements/README.md` links the campaign;
+   STATUS's "Now and next" and BACKLOG X1 say I0 is done and I1 is next.
 
 ## Behavior changes
 
@@ -234,15 +240,15 @@ Signed off on 2026-11-07, every row as recommended.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 1 | Where the reference WAVs live | Outside git, under `$SFX_RENDERS_DIR/<commit>/`; hashes, fingerprints and the script committed (ADR-0012 rule 7; the repository already carries 150 MB of logs, W2) | Committed under `docs/measurements/`: about 250 MB at 32-bit float, 120 MB at 16-bit |
+| 1 | Where the reference WAVs live | Outside git, under `$SFX_RENDERS_DIR/<commit>/` (amended: `renders/<commit>/` in the repository, gitignored, by default); hashes, fingerprints and the script committed (ADR-0012 rule 7; the repository already carries 150 MB of logs, W2) | Committed under `docs/measurements/`: about 250 MB at 32-bit float, 120 MB at 16-bit |
 | 2 | The size of the reference set | The table above: both examples' scenes, the demo project, the Starters, and every Factory item alone (I6's listening pass can then go item by item) | Only the examples' scenes and the Starters |
 | 3 | Render settings | 4 bars, 4 s of tail, 48 kHz, 32-bit float, not normalized; the reference phrase for items without clips (amended: the whole 6-bar phrase) | 2 bars, or 16-bit (halves the size, loses the exact mode) |
 | 4 | The allocation probe's technique | New-space and large-object growth plus GC events after warm-up and a forced collection, with the sampling heap profiler as the diagnostic mode | Constructor counting (misses literals, closures and spreads); `--trace-gc` parsing (coarse) |
 | 5 | The harness's home and runner | `tests/harness/` with vitest runners under `MEASURE=1` and `GOLDEN=1`, scripts only for the renders and the worklet | Plain Node scripts through the loader (needs Node 24 locally, flags in CI) |
-| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, third-octave bands from 40 Hz to 20 kHz (amended: 28, not 24), 4096/2048 Hann, bands below −80 dBFS ignored (amended: averaged over 8 frames, a relative floor, a stochastic mode, lag alignment; see the ledger) | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
+| 6 | The golden tolerance | Exact: 1e-6; settled: 1 dB maximum band difference, third-octave bands from 40 Hz to 20 kHz (amended: 28, not 24), 4096/2048 Hann, bands below −80 dBFS ignored (amended: averaged over 8 frames, a relative floor, the low bands under three bins merged, a 6 dB stochastic guard, lag alignment; see the ledger) | 0.5 dB (tighter; float noise in long reverb tails may trip it) |
 | 7 | When the golden test arms by default | `GOLDEN=1` only in I0 and I1 (the hash test guards I1); on by default from I2, references retaken at the end of I2, I3 and I5 after a listening check (ADR-0012 rule 8) | On from I0, retaken every iteration |
 | 8 | The worklet trace's scope | Two 30 s steady runs (Low Light *Drop*, Glass Rain *Storm*) in production Chromium; the first callback as a baseline against 3.265 ms | The full capacity campaign (120 s and 310 s runs) |
-| 9 | The flagship reference voice for O7 | 3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains with today's nodes, in `patches.ts`; O7's ≤ 40 µs is measured on the same patch with routes after I2 | Define it only in I2, when routes exist |
+| 9 | The flagship reference voice for O7 | 3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains with today's nodes, in `patches.ts`; O7's ≤ 40 µs is measured on the same patch with routes after I2 (amended: saw 2's detune in place of pulse width) | Define it only in I2, when routes exist |
 | 10 | npm scripts | `measure` and `golden` in `package.json` | Document the vitest commands only |
 | 11 | 12d and 13a on `main` | Stays open; not I0's work | Rebase `feat/engine-pi` onto `main` after that PR |
 
@@ -272,7 +278,7 @@ and each of these steps' entries says "baseline pending" until then.
   left for later:** `timeline-automation.measure.test.ts` now runs natively and reads 2–4× below
   [baselines](../reference/baselines.md)' Vitest figures (step 8 notes the method change there); `spread` and a unit
   scale in `MeasuredRow` (step 2); a rate where a second isn't whole blocks over-counts by 0.1%; trials aren't
-  interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty. Commit 46ac5e0 (this hash added in a second commit).
+  interleaved between rows; a `MEASURE_OUT` inside the repository lists itself as dirty. Commit 46ac5e0.
 * Step 2: the per-node loop. `tests/harness/cpu-nodes.ts` (with `cpu-nodes.test.ts`), `report.ts`,
   `tests/measure/engine-nodes.measure.test.ts`; `timing.ts` gains `spread` and a unit scale in every row and
   `timeInterleaved`. 71 registered types give 71 mono rows and 7 stereo rows (two copies on their channels, as the
@@ -297,7 +303,7 @@ and each of these steps' entries says "baseline pending" until then.
   baseline pending, and the README's top ten with it (mono rows; stereo listed apart). **Kept findings, left for
   later:** `node/follower` moves ±10% between processes, not within one (cause not found); a single slow trial now
   and then under load (the median absorbs it); `edge` never fires on noise at −12 dBFS; 2 000 consecutive calls to one
-  node let the branch predictor learn the call, so small rows are a lower bound against the engine. Commit 0bbf1e0 (this hash added in a second commit).
+  node let the branch predictor learn the call, so small rows are a lower bound against the engine. Commit 0bbf1e0.
 * Step 3: the phrase, the reference patches, per preset. `tests/harness/phrase.ts`, `patches.ts`, `cpu-presets.ts`
   (each with its test), `tests/measure/engine-presets.measure.test.ts`. **The phrase:** C3 is MIDI 48 (the project
   names 60 C4); the held C3 and the C3–G3–C4–E4 chord as written; the pattern is the C-major scale from C3 to C4 and
@@ -323,7 +329,7 @@ and each of these steps' entries says "baseline pending" until then.
   `low-light/arp`'s pattern falls silent after about 4 s inside the window (no loop there; its arpeggiator on 0.2-beat
   notes, not investigated); one-shots are silent through held and chord (`audibleInTrials: false`), so those rows
   price decaying voices; the voice count is read at each trial's end inside the timed call (once per 375 blocks); the
-  Starters appear twice (the Factory's folder and the project), a free noise gauge. Commit 5990cd7 (this hash added in a second commit).
+  Starters appear twice (the Factory's folder and the project), a free noise gauge. Commit 5990cd7.
 * Baselines for steps 1–3, taken in one quiet window (2026-11-07). This closes the "baseline pending" of steps 1, 2
   and 3. `docs/measurements/engine-pi-i0/run-1` and `run-2`, back to back with nothing between them. **Where:** commit
   3c6d304, Apple M3 Pro (12 cores), Node v24.22.1, darwin arm64, runner `vitest-native`. **Load** (1-minute, before →
@@ -338,7 +344,7 @@ and each of these steps' entries says "baseline pending" until then.
   `hzToMidi` 2.70 / 2.66, `sampler` 2.63 / 2.74. **Stereo rows, apart:** `compressor` 11.73 / 11.72, `delay` 3.30 /
   3.38, `comb` 2.62 / 2.69, `eq` 2.21 / 2.19, `filter` 2.14 / 2.13, `gain` 0.75 / 0.74, `trackIn` 0.22 / 0.22. **O7's
   starting point** (µs per voice per block, chord ÷ 4): the flagship reference voice 27.6 / 27.8 (the 40 µs target
-  holds with room), the 7-saw stack 10.7 / 10.7.
+  holds with room), the 7-saw stack 10.7 / 10.7. (The presets rows here are replaced by the retake below.)
 
 **The owner's calls after step 3** (2026-11-07). (1) The flagship's sixth chain keeps saw 2's detune in place of pulse
 width: the cost shape is the same, I2 measures the same patch, and I5's band-limited oscillator brings a real pulse
@@ -350,12 +356,12 @@ it lists every one with its bytes per block, as I1's worklist.
 * Step 3 follow-up (the owner's call 2): an `idle` part per instrument case (the same track, no notes) and per voice
   as (chord − idle) ÷ the median voices sounding at the chord trials' ends (`chordVoices`, the maximum beside it),
   chord ÷ 4 kept as `chordDiv4`; the measure file asserts the rows' assembly and silent, finite idle parts. 309 rows
-  (54 instrument cases, 13 effect cases). Commit aae7f2f. **The presets baseline, retaken** at aae7f2f in one quiet
+  (54 instrument cases, 13 effect cases). **The presets baseline, retaken** at aae7f2f in one quiet
   window: load 4.49 → 3.88 and 3.88 → 3.54, both `baseline: true`, 0 of 309 rows flagged (largest 7.4%, the 7-saw
   stack's per voice); it replaces `run-1/` and `run-2/cpu-presets.json`. **O7's starting point:** the flagship
   reference voice 27.2 / 28.2 µs per voice per block (chord ÷ 4: 28.2), the 7-saw stack 10.0 / 10.7 (10.9). Two-voice
   pools roughly double against chord ÷ 4 (the Factory bass 14.8 against 8.5), the Organ stab halves (30.3 against
-  62.0); idle tracks cost 4–14 µs per block.
+  62.0); idle tracks cost 4–14 µs per block. Commits aae7f2f (the code) and de992f2 (the retaken runs).
 
 **The owner's calls on step 5** (2026-11-07, decisions 3 and 6 amended). A uniform 0.5 dB gain change moves every band
 by 0.5 dB, so it can't fail a 1 dB *settled* limit: the check is now a 0.5 dB change failing *exact* and a 1.5 dB one
@@ -384,7 +390,7 @@ Calibrated on the build: the bands under two bins are 40–80 Hz at 48 kHz (40�
 5.8e-8, float32's resolution) passes on the flagship, the bass, basic-synth and expressive-lead (0.30–0.79 dB), +1e-3
 cent does not (1.3–1.9) and isn't the criterion; the merge lets basic-synth's release × 0.8 through (0.74 dB). The
 stochastic guard at 6 dB passes 8 of 9 reseeds (wind +1 at 6.17; reseeds are met by retaking goldens) and fails
-silence, +6.5 dB, +12 dB and a muted kick in *Drop* (9.8 dB), not a muted bass or hat (3.2, 3.0).
+silence, +6.5 dB, +12 dB and a muted kick in *Drop* (9.8 dB), not a muted bass or hat (2.4, 3.0).
 Recalibrated after review: merging every band up to the highest one under two bins pulled the capped top band (and
 so all 28) into one below 44.1 kHz; the merge is now the contiguous run from the bottom. Under two bins that run is
 40–50 Hz at 48 kHz and expressive-lead failed +1e-4 cent (1.38 dB); under three it is 40–100 Hz and all four pass
@@ -409,10 +415,10 @@ track) and is skipped, as the Starters' empty scene is: the set is 61 renders.
   measured by the performance review:** the optional chain `input?.[i]` in a sample loop boxes one number per sample
   (`gain`: 2 048 bytes per block with it, 0 with the null check hoisted; `?? 0` is innocent); the math nodes box through
   their per-sample `fn(a, b, c)` call (`add` 6 144 against 0 with a typed loop). **EG18's sites:** `processStage` is
-  the largest (234 000 bytes per block, 29% of *Drop*, closures inlined into it); `TrackRuntime.schedule`'s
+  the largest (265 000 bytes per block, 33% of *Drop*'s sampled 798 000, by function, closures inlined into it); `TrackRuntime.schedule`'s
   `clearAutomation`, `clipEvents` and the note-effects graph, and `mixSegment`'s `MixContext` appear; `VoicePool.allocate`'s
-  sorted copy is real but negligible (about 2.6 KB per steal); the automation scene's top site is `tick`
-  (`automation.ts`, 106 000) and `processAutomatedRun` (29 000). **Kept findings, left for later:** the clean list is
+  sorted copy is real but negligible (about 2.6 KB per steal); the automation scene's top sites are `designBiquad`
+  (110 500) and `tick` (`automation.ts`), with `processAutomatedRun` among them. **Kept findings, left for later:** the clean list is
   conditional on the harness's inputs (`oscillator` is clean alone and allocates about 25 000 bytes per block in
   *Drop*); rows depend on the run order and the JIT's inlining (without inlining *Drop* reads about 60% more); on Node
   22 `returnIn`, `masterIn` and `groupIn` catch a stray collection; a run takes about 160 s (Drop's settling replays its

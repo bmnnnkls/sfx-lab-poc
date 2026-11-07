@@ -46,7 +46,8 @@ deciders: project owner
    second and floored relative to the loudest band) within a dB tolerance, so float noise never fails a test and a real
    change always does. Renders with seeded random sources can't match after a reseed (rule 1), even in their long-term
    spectrum; they get a coarse guard, and a reseed retakes their goldens after listening (rule 8).
-7. **Reference audio stays out of git.** The WAVs live outside the repository; the harness commits their sha256, the
+7. **Reference audio stays out of git.** The WAVs live in a gitignored folder (`renders/`, or wherever
+   `SFX_RENDERS_DIR` points); the harness commits their sha256, the
    fingerprints, the commit they were rendered at and the script that renders them, so anyone can regenerate and
    verify them (BACKLOG W2 wants the existing logs out for the same reason).
 8. **Goldens follow the sound.** I0 takes references of today's content for listening. An iteration that changes the
