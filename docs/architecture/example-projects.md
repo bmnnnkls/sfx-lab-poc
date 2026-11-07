@@ -52,7 +52,7 @@ scenes) and *Glass Rain* (a self-composing ambient piece, 92 BPM, six scenes). A
   Basic synth, FM bell, Noise sweep, Sine sub, Synced delay, Low cut, Widener) are written in the same DSL under the same
   rules. `examples/factory/factory.test.ts` holds the Factory to the same bar: the same JSON every build, the library's
   strict checks, every item inserting into the starter project with no warnings, every instrument sounding before and
-  after a Randomize roll, and every effect starting from the input its folder says.
+  after a Randomize roll, and every effect starting from the input its folder says. Adding or removing a scene, an example or a Factory item changes the counts pinned in `tests/harness/*.test.ts` and the reference set, which is rendered again with `scripts/engine-harness/render-references.ts` and its manifest committed ([verification](../dev/verification.md#golden-renders)).
 * **Tests.** `examples.test.ts` (both examples: deterministic, loads back identical with no warnings, well formed, every graph acyclic, every
   reference resolves, a panel everywhere), `builder.test.ts` (the DSL), `low-light.test.ts` and `glass-rain.test.ts` (what each claims:
   the kick is the same on every hit, the bass really ducks, the Cut and Throw buttons work, every note is in the key, the scale module only

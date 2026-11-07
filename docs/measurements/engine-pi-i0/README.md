@@ -109,7 +109,7 @@ would be, because today's oscillator has none (the owner's call; I5 brings a rea
 
 Across the Factory and the examples, the most expensive per voice: Factory bells 43.3, Glass Rain bells 43.1, Factory drops
 35.0, Glass Rain drops 34.9, Low Light stab 30.4, Factory Organ stab 30.3 (eight voices at the chord); the cheapest, Starters basic-synth at 4.5 to
-4.6. An idle track costs 3.9 to 14.0 µs per block. Largest difference between the runs: 7.4% (the 7-saw stack's per voice).
+4.6. An idle track costs 3.9 to 14.1 µs per block. Largest difference between the runs: 7.4% (the 7-saw stack's per voice).
 `preset/glass-rain/arp` is not a row (its notes come from another track; the scene rows measure it). One-shot instruments
 are silent through held and chord, so their rows price decaying voices (`audibleInTrials: false`).
 
@@ -139,7 +139,7 @@ run read 17 a second for *Drop*); the bytes are the figure to compare.
 
 13 of 78 cases are clean under the harness's inputs: `midiCC`, `oscillator`, `envelope`, `output`, `trackIn` (mono and
 stereo), `trackOut`, `returnIn`, `masterIn`, `groupIn`, `flipFlop`, `counter`, `divider`. The other 65 allocate, from under
-1 byte per block (`lfo`, 0.09 to 0.10, not clean) and 16 (`note`, `send`, `led`, `display`) to 12 288. The largest:
+1 byte per block (`lfo`, 0.09 to 0.10, not clean) and 16 (`note`, `send`, `led`, `display`, `bar`, `constant`) to 12 288. The largest:
 `sampler` and `stereoReverb` 12 288, `random` 9 305, `compressor` (stereo) 8 640, `mix` 8 192, `filter` (stereo) 6 593, and
 `add`, `subtract`, `multiply`, `divide`, `min`, `max` and `schmitt` 6 144 each. Most are a multiple of 2 048 bytes, one boxed
 number per sample. A node that reads clean alone can still allocate in an engine
@@ -203,8 +203,10 @@ or a random arpeggiator pattern).
 README, do not count). `--verify` does not; it reports whether HEAD is the manifest's commit.
 
 ```sh
-node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts            # writes the WAVs, fingerprints and manifest
-node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts --verify   # renders again, compares every sha256, writes nothing
+# writes the WAVs, fingerprints and manifest
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts
+# renders again, compares every sha256, writes nothing
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts --verify
 ```
 
 The render refuses a dirty tree so the commit in the manifest is true; `--allow-dirty` is for trying it out (WAVs go to
@@ -228,8 +230,6 @@ manifest fails. Armed by hand until I2 turns it on by default (the hash test of 
 | stochastic | the whole render's average spectrum per band within 6 dB, finite and audible, length within a block | the 33 renders with seeded random sources | coarse: fails silence and a muted kick, misses a muted bass or hat in a scene (2.4 to 3.0 dB); a reseed moves these up to 6.2 dB, so reseeds retake the goldens after listening (rule 8) |
 
 A render that hasn't been listened to is only a record of what the engine did; I2, I3 and I5 retake the set on purpose.
-
-**Result.** Filled in after the render.
 
 | | |
 |---|---|
@@ -271,12 +271,17 @@ Each measure file is its own process, one at a time. Use Node 22.15 or later; ke
 running, 1-minute load below half the cores, and check `uptime` before and after) or the run is not a baseline.
 
 ```sh
-npm run measure -- tests/measure/engine-cpu.measure.test.ts      # scenes
-npm run measure -- tests/measure/engine-nodes.measure.test.ts    # nodes
-npm run measure -- tests/measure/engine-presets.measure.test.ts  # presets
-ALLOC_SITES=1 npm run measure -- tests/measure/engine-alloc.measure.test.ts   # allocation, with sites; about 160 s
+# scenes
+npm run measure -- tests/measure/engine-cpu.measure.test.ts
+# nodes
+npm run measure -- tests/measure/engine-nodes.measure.test.ts
+# presets
+npm run measure -- tests/measure/engine-presets.measure.test.ts
+# allocation, with sites; about 160 s
+ALLOC_SITES=1 npm run measure -- tests/measure/engine-alloc.measure.test.ts
 # each prints one JSON object; MEASURE_OUT_DIR=<folder> also writes it to <folder>/cpu-<section>.json
-node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/compare-runs.ts docs/measurements/engine-pi-i0/run-1/cpu-scenes.json docs/measurements/engine-pi-i0/run-2/cpu-scenes.json   # rows over 10% flagged
+# compare two runs: rows over 10% are flagged
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/compare-runs.ts docs/measurements/engine-pi-i0/run-1/cpu-scenes.json docs/measurements/engine-pi-i0/run-2/cpu-scenes.json
 ```
 
 Take two runs back to back; a baseline needs no flagged row between them.

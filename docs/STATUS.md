@@ -14,8 +14,8 @@ Where the project stands, in one page. Updated 2026-11-07. Update it whenever a 
   `feat/round-12d-touch-arrangement`) and round 13a (the UI foundations: tokens, themes, icons, control states) on top
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
-  ADR reviews and the PI's settled decisions. It merges to `main` once, at the PI's end, with format **v16**; there are
-  no intermediate releases.
+  ADR reviews, the PI's settled decisions and I0's measurement and golden-render harness. It merges to `main` once,
+  at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
 
@@ -58,10 +58,14 @@ and `data-power` is ready for the PI's switched-off parts; `?gallery` shows it a
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I0**, the safety net ([plan](active/PLAN-engine-pi-i0-safety-net.md), its decisions signed off
-   2026-11-07). I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in full,
-   the rest as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and a
-   review after the engine work. The PI prepares the flagship synth and its Factory library
+   `main`. **I0, the safety net, is built** ([plan](active/PLAN-engine-pi-i0-safety-net.md); the plan awaits
+   landing): a CPU harness and an allocation probe (`npm run measure`), a golden-render harness and 61 reference
+   renders of the examples, the demo project, the Starters and the Factory (`npm run golden`), with their numbers in
+   [baselines](reference/baselines.md#engine-pi-i0) and the [campaign](measurements/engine-pi-i0/README.md).
+   **Next: I1**, the node contract and the plan executor ([plan](active/PLAN-engine-pi-i1-node-contract.md)), which
+   starts when I0 lands. I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in
+   full, the rest as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
+   a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
    ([roadmap](active/ui-redesign-roadmap.md#round-13b-the-design-pass-after-the-engine-pi)).

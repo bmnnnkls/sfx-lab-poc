@@ -60,8 +60,9 @@ slice as from the whole audio (`applyBandEdit`) is compared bit for bit (`Buffer
 several offsets, the sample's start and end among them.
 
 A measurement that runs in Node (the engine's cost per block, the cost of a compile) is a test that runs only with
-`MEASURE=1` (`tests/measure/timeline-automation.measure.test.ts`) and prints JSON through `process.stdout`, since the
-suite's console output is not shown.
+`MEASURE=1`, through `npm run measure` (`tests/measure/timeline-automation.measure.test.ts`; [the CPU
+harness](#the-cpu-harness) below), and prints JSON through `process.stdout`, since the suite's console output is not
+shown.
 
 Sample-accurate timing is tested at a tempo where the edge under test falls between samples (97 BPM at 48 kHz: a
 beat is 29690.72 frames), and at several render sizes (1, 97, 128, 4096), so a rounding that happens to be exact at
@@ -72,6 +73,10 @@ a bar is a second, so the passes start on whole samples at any context rate. A t
 checked after a reload against the bounce of the saved project, so the gesture's timing doesn't matter
 (`touch-arrangement.audio.spec.ts`); that it spanned loop passes is read from the saved lane (its first point on the
 brace's start, no guard before it).
+
+The harness's own code is tested in `npm test` (`tests/harness/*.test.ts`), including the golden harness's self-checks:
+a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails *exact*, a 1.5 dB one fails *settled*, a
+1e-7 perturbation passes *exact*. The measurements and the golden check over the reference set run only when asked.
 
 Unit tests sit beside the code. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
@@ -91,3 +96,98 @@ both path separators.
 These eagerly loaded dependencies have independent content hashes and Vite emits module-preload links; the audio
 worklet and the spectrum worker are separate chunks (sizes in [baselines](../reference/baselines.md#bundle)). Total JavaScript transfer is essentially unchanged: the benefit is independent
 dependency caching and smaller individual chunks, not lazy loading. The default chunk-size warning limit is unchanged.
+
+## The CPU harness
+
+`npm run measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`: every file under `tests/measure/` runs,
+one at a time and each in its own process, so the cost of one measurement does not leak into the next. Pass a file to run
+one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the four
+engine runners prints one JSON object (the environment, the load average before and after, whether the run is a
+baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
+`timeline-automation` prints a JSON object of its own, without those fields, and ignores `MEASURE_OUT_DIR`.
+
+| File | Measures |
+|---|---|
+| `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
+| `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each `stereoCapable` type) |
+| `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord |
+| `engine-alloc` | bytes allocated per block by three scenes and by each node type alone ([the allocation probe](#the-allocation-probe)) |
+| `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
+
+**Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
+loops pay about 2× for it. `vitest.measure.config.ts` turns the module runner off and loads native Node modules through
+`scripts/review-benchmark/loader.mjs`, as the review benchmark's scripts do, so the figures match plain Node. It needs
+Node 22.15 or later (the loader uses `module.registerHooks`); CI's Node 22 qualifies. `npm test` keeps `vite.config.ts`.
+Every engine runner's JSON records its `runner`, and a run under the default config is never a baseline.
+
+**A baseline** is a run taken on a quiet machine: the 1-minute load average below half the cores, before and after
+(`uptime` shows it), on the native runner. Take two runs back to back and compare them:
+
+```bash
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/compare-runs.ts a.json b.json
+```
+
+`compare-runs.ts` lists every row's medians and flags those that differ by more than 10% (|a − b| / min(a, b)), a row
+only one file has, or a duplicate id; it exits 1 on any of these, on runs from different runners or with different
+inlining, and on no rows. A baseline is two runs with no flagged row. The figures are in
+[baselines](../reference/baselines.md#engine-pi-i0) and the campaign's
+[README](../measurements/engine-pi-i0/README.md).
+
+**The worklet.** `scripts/review-benchmark/worklet-capacity.ts` traces the production bundle in Chromium, not Node:
+`CAPACITY_CAMPAIGN=pi-i0` writes the report to `docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/` with the
+gzipped trace beside it (gitignored), and `CAPACITY_SCENE` picks the scene by number or name
+([its README](../../scripts/review-benchmark/README.md)).
+
+## The allocation probe
+
+`engine-alloc` says whether a steady-state render allocates, how much, and where. Each case first warms up until two
+windows agree (a scene at least 15 000 blocks, a node at least 50 000), after a forced collection; then it reads the
+growth of new space, new-large-object space and large-object space (and array buffers) over a window, and counts `gc`
+entries through a `PerformanceObserver`. A node's window is 3 750 blocks; a scene's is a whole number of its loop (2 880
+blocks for *Drop*, 1 500 for the others). Clean means no growth and no collection. A window that collects is rendered
+again in chunks, and the chunks that collect are dropped: a scene on a fork of the engine advanced to the window's first
+block, a node on the same runner, over the blocks that follow. The scene rows are the arbiter: a node alone can read clean and still allocate in
+an engine, and a row depends on what ran before it in the process, so compare runs of the same set in the same order.
+Allocation does not depend on load.
+
+`ALLOC_SITES=1` samples the scenes and the five worst nodes once more with V8's heap profiler (256-byte interval) and
+writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
+what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
+*Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 160 s.
+
+## Golden renders
+
+A render of the shipped content, stored as audio, answers "did the sound change?" when no one can listen. The reference set
+is 61 renders (both examples' scenes, the demo project's, the Starters' tracks and the Factory's items), described in the
+[campaign README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). `npm run golden` is
+`GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it with the reference
+in the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8). Without `GOLDEN`
+the test reads nothing; with it, a missing manifest fails. The check takes about 80 s.
+
+| Mode | Passes when | For | Limit |
+|---|---|---|---|
+| exact | no frame differs by more than 1e-6 (the shorter render padded with zeros) | a change that must leave the sound as it was | needs the WAV; any change of sound fails it |
+| settled | no band of the fingerprint differs by more than 1 dB | a sound that is allowed to change a little | passes a +1e-4 cent detune and a 1-sample shift; a small release change can pass |
+| stochastic | the whole render's average spectrum per band within 6 dB | the renders with seeded random sources (33 of 61) | coarse: misses a muted bass or hat in a scene; a reseed moves it up to 6 dB |
+
+The fingerprint is the energy in 28 third-octave bands from 40 Hz to 20 kHz per STFT frame (4096 Hann, hop 2048), kept
+in git (`fingerprints/<id>.json`). *Settled* averages power over 8 frames, floors each cell at max(−80 dBFS, the
+group's loudest band less 50 dB), sums the contiguous low bands holding under three FFT bins, and, when the WAV is
+there, first aligns the renders on their global lag within one block. A failure names the render, channel, time and
+band that moved most.
+
+The WAVs are not in git. They live in `renders/<commit>/<id>.wav` at the repository root (gitignored, so each checkout
+and worktree has its own; `SFX_RENDERS_DIR` points elsewhere). With them the check runs *exact* as well as the
+fingerprint modes; without them (CI) only the fingerprints, which need nothing outside git.
+`scripts/engine-harness/render-references.ts` writes the set, and refuses a dirty tree and a render that is not finite
+or not audible; `--verify` renders again and compares every sha256 with the manifest (it writes nothing):
+
+```bash
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts --verify
+```
+
+At the manifest's commit a second render reproduces every hash; at a later one a mismatch means the engine's output
+changed. The check runs only with `GOLDEN=1`, never in `npm test`. The references are retaken on purpose, after a
+listening check, when a change is meant to alter the sound ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8); a
+reseed moves the *stochastic* renders the same way. `core/engine/old-projects.test.ts` keeps its own hashes in `npm test`.

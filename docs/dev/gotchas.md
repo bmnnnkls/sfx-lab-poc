@@ -54,7 +54,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   tests the last build: run `vite build` first (`npm run test:smoke` does). *(round 11c-2)*
 * **Two browser-test runs at once collide**: they share port 4173 and `test-results/`, so one can't start its server
   or loses its trace files ("ENOENT … .trace"), which reads like a failed test. Run them one after the other. Two
-  checkouts (worktrees) have their own `test-results/`; give one of them another port with `PW_PORT`. *(round 11c-2)*
+  checkouts (worktrees) have their own `test-results/`; give one of them another port with `PW_PORT`. The same goes for
+  another session's preview server holding 4173. Inside Claude Code's Bash sandbox Chromium also fails to launch
+  (`MachPortRendezvousServer: Permission denied`), so Playwright runs and `worklet-capacity.ts` need the sandbox off.
+  *(rounds 11c-2, engine PI I0)*
 * **A spec outside the group folders doesn't run.** Each Playwright project reads only its own folder, so a spec at
   `tests/browser/` itself or in a new folder runs in no project; `tests/architecture.test.ts` catches it. A new group
   goes in `tests/browser/groups.ts`.
@@ -200,3 +203,19 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   profile both in the same session, interleaved, rather than comparing with an old record. *(round 11b)*
 * **Commit the measuring script with the numbers.** Several rounds recorded timings from scripts that were never
   committed (V8).
+* **Vitest's module runner makes engine code about 2× slower.** It rewrites every import into a property lookup, and the
+  hot loops pay for it: Low Light's *Intro* read 0.52 ms per block under `npm test`'s config against 0.23 native. Measure
+  through `npm run measure` (`vitest.measure.config.ts`, native modules, Node 22.15 or later), and never compare a figure
+  from one runner with the other's: `timeline-automation.measure.test.ts` reads 2 to 4× below its round-12c record, about
+  2× of it the runner and the rest likely the load that record was taken at (13 to 25). *(engine PI I0, step 1)*
+* **zsh doesn't split a variable that holds flags.** `$LOADER` with `--experimental-transform-types --import …` reaches
+  `node` as one argument. Write the flags out in the command, as the commands in these docs do. *(engine PI I0, step 6)*
+* **`scripts/` is outside `tsconfig`'s include**, so `npm run typecheck` never checks the scripts under it. Check a new
+  script by hand. *(engine PI I0, step 6)*
+* **A node's allocation figure depends on what else ran in the process.** A row depends on which cases ran before it
+  and on what V8 inlined into the code it runs (measured: with inlining off *Drop* reads about 60% higher); `oscillator`
+  is clean alone and allocates about 25 000 bytes per block in *Drop*. Compare runs of the same set in the same order,
+  and trust the scene rows. *(engine PI I0, step 4)*
+* **A fresh checkout or worktree has no `renders/`**, so `npm run golden` checks the fingerprints only and skips the
+  *exact* mode (its summary line says how many renders it checked exactly). Render the set (`render-references.ts`,
+  [setup](setup.md)) or point `SFX_RENDERS_DIR` at a folder that has it. *(engine PI I0, step 6)*

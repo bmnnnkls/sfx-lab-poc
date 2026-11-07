@@ -157,10 +157,10 @@ threshold for building it in an idle callback is 150 ms.
 
 ## Audio engine
 
-The F1 capacity campaign (2026-10-19) is the most recent engine measurement. Its accepted results (first callback
-3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead) are in [STATUS](../STATUS.md#accepted-limits); the
-method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md) and
-[`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
+The newest engine figures are [Engine PI, I0](#engine-pi-i0), below. The F1 capacity campaign (2026-10-19) set the
+accepted worklet results (first callback 3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead), which are in
+[STATUS](../STATUS.md#accepted-limits); the method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md)
+and [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
 
 **Timeline automation** (round 12c, 2026-11-06, `9f37962`, the development Mac, load average 13 to 25 from other work,
 Node through Vitest; `MEASURE=1 npx vitest run tests/measure/timeline-automation.measure.test.ts`). Engine time per
@@ -177,6 +177,80 @@ Runs varied by up to 70% at that load; the no-lane figures agree on their best r
 without lanes in the playing mode takes the same block path as before. An edit's automation signature
 (`project-sync` compiles and stringifies on every edit) for 16 owners × 4 lanes × 512 points: 0.09 ms to compile,
 2.65 ms to stringify 1.2 MB.
+
+`timeline-automation.measure.test.ts` now runs natively, as `npm run measure -- tests/measure/timeline-automation.measure.test.ts`
+([verification](../dev/verification.md#the-cpu-harness)), and reads 2 to 4× below the Vitest figures above. Vitest's module runner accounts for about 2× of that
+([gotchas](../dev/gotchas.md#measuring)); the rest is likely the load the round-12c figures were taken at (13 to 25). Compare a
+new run with these figures only after running the old commit natively too, on a quiet machine.
+
+## Engine PI, I0
+
+What a block costs and allocates today, the starting point of every later iteration of the engine PI
+([BACKLOG](../BACKLOG.md#engine) X1). Taken on 2026-11-07 on an Apple M3 Pro (12 cores), Node v24.22.1, darwin arm64,
+48 kHz, 128-frame blocks, through `npm run measure` (the native runner: the default Vitest config makes the engine about
+2× slower and is never a baseline). A run is a baseline only when the 1-minute load average is below half the cores (6)
+before and after; every run here is, except the first allocation run (load 7.56 to 3.72; allocation does not depend on
+load). Each CPU figure is the median of five trials, taken as two runs back to back; `compare-runs.ts` flags no row (over 10%)
+between them. Commits: scenes and nodes `3c6d304` (load 1.99 to 2.38), presets `aae7f2f` (3.54 to 4.49), allocation
+`da02c12`. Full tables, the method and the commands are in [measurements/engine-pi-i0](../measurements/engine-pi-i0/README.md).
+
+**Scenes** (ms per block, run 1 / run 2; 2 s warm-up, five 1 s trials; a block is 2.667 ms of audio):
+
+| Scene | Run 1 / run 2 | Sounding voices |
+|---|---|---|
+| Low Light 6 Build | 0.337 / 0.331 | 14 |
+| Low Light 7 Drop | 0.297 / 0.313 | 10 |
+| Glass Rain 5 Storm | 0.305 / 0.305 | 13 |
+| Glass Rain 4 Garden | 0.296 / 0.298 | 12 |
+| Low Light 4 Hook | 0.278 / 0.278 | 10 |
+
+The busiest scene uses about 13% of one core. The other 14 scenes (both examples, the demo project, the Starters) are in
+the README, 0.014 to 0.250.
+
+**Nodes** (µs per block, run 1 / run 2; each registered type alone on the harness's non-zero inputs, 71 mono rows and 7
+stereo rows). A node alone is a lower bound for an engine, which adds about 0.3 µs per node. The ten most expensive mono
+nodes, and the stereo rows apart (two copies on their channels, about 2× mono):
+
+| Mono | µs per block | | Stereo | µs per block |
+|---|---|---|---|---|
+| `pitch` | 11.19 / 11.16 | | `compressor` | 11.73 / 11.72 |
+| `stereoReverb` | 9.32 / 9.07 | | `delay` | 3.30 / 3.38 |
+| `compressor` | 5.89 / 5.85 | | `comb` | 2.62 / 2.69 |
+| `reverb` | 4.37 / 4.45 | | `eq` | 2.21 / 2.19 |
+| `gainToDb` | 3.22 / 3.24 | | `filter` | 2.14 / 2.13 |
+| `perlin` | 3.02 / 2.96 | | `gain` | 0.75 / 0.74 |
+| `dbToGain` | 2.88 / 2.86 | | `trackIn` | 0.22 / 0.22 |
+| `pingPong` | 2.74 / 2.73 | | | |
+| `hzToMidi` | 2.70 / 2.66 | | | |
+| `sampler` | 2.63 / 2.74 | | | |
+
+The math nodes cost 1 to 3 µs, as much as a filter.
+
+**The reference voice, O7's starting point** (µs per voice per block, run 1 / run 2). The reference phrase (held C3, a
+C3–G3–C4–E4 chord, sixteenths over C3 to C4) plays on the patch; the cost per voice is the chord's cost less the same
+track idle, divided by the voices sounding at the chord, so a track costs its idle part plus voices × this figure.
+
+| Patch | Idle | Chord | **Per voice** |
+|---|---|---|---|
+| Flagship reference voice (3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains; 24 nodes) | 3.95 / 3.95 | 112.6 / 116.8 | **27.2 / 28.2** |
+| 7-saw unison through two filters | 3.95 / 3.96 | 43.8 / 46.7 | **10.0 / 10.7** |
+
+ADR-0015 budgets 40 µs per voice for the flagship, which I2 measures on the same patch with routes in place of the chains.
+Its sixth chain modulates saw 2's detune where a pulse width would be, since today's oscillator has none. Across the 54
+instrument cases (the Factory's 26, the examples' 21, the Starters' 5 and the two reference patches), the most expensive per voice are the Factory bells at 43.3
+(the Glass Rain bells 43.1 to 43.4) and the cheapest the Starters' basic-synth at 4.5 to 4.6; an idle track costs 3.9 to 14.1 µs per block.
+
+**Allocation** (bytes per block after each case has warmed up until two windows agree, at least 15 000 blocks for a scene and 50 000 for a node, and a forced collection, run 1 / run 2): Low Light *Drop* allocates
+774 723 / 774 610, about 290 MB a second and 4.4 collections a second; the voice-steal pool scene 316 973 and a lane on a
+node parameter 429 912 / 429 907. Of 78 node cases, **13 are clean** under the harness's inputs and 65 allocate, from
+under 1 to 12 288 bytes per block (most in multiples of 2 048, one boxed number per sample). I1's exit criterion is 0 bytes and
+0 collections. The sampled sites (`ALLOC_SITES=1`) are in the README.
+
+**Worklet** (Low Light *Drop* and Glass Rain *Storm*, 30 s steady, production build, Chromium; the accepted first
+callback is 3.265 ms), at 42b2704, Chromium 156, load 2.4–4.7, two runs each: callback p50 0.47 / 0.48 ms and
+p99 1.23 / 1.00 ms on *Drop*, p50 0.54 / 0.56 and p99 1.17 / 1.25 on *Storm*; the first callback 1.19 / 1.47 and 1.14
+/ 1.16 ms; no callback over the quantum. The p50 repeats within 4%; the p99 and the first callback (a single event)
+move by up to 23% between runs. Reports in the campaign folder (`worklet-*`).
 
 ## Bit-for-bit references
 

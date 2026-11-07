@@ -23,6 +23,27 @@ Which group to run when is in [verification](verification.md).
 On Linux, install the browser's system dependencies with `npx playwright install --with-deps chromium`. Failures keep
 screenshots and traces in `test-results/` and an HTML report in `playwright-report/`.
 
+The engine's harness runs in Node and only when asked (Node 22.15 or later; keep the machine quiet, see
+[verification](verification.md#the-cpu-harness)):
+
+```bash
+# every file in tests/measure, one process each, on native modules
+npm run measure
+# one of them; MEASURE_OUT_DIR=<folder> also writes its JSON
+npm run measure -- tests/measure/engine-nodes.measure.test.ts
+# the golden check over the reference set (about 80 s)
+npm run golden
+# render the reference set
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts
+# render it again and check every hash
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts --verify
+```
+
+The reference WAVs go to `renders/<commit>/` at the repository root, which git ignores: each checkout and worktree
+renders its own set (`SFX_RENDERS_DIR` points elsewhere). Without them `npm run golden` checks the fingerprints in
+`docs/measurements/engine-pi-i0/` only. What each measurement and each golden mode covers is in
+[verification](verification.md#the-cpu-harness).
+
 Profiling the UI's per-frame work: `scripts/profile-status.cjs` (setups and usage in its header). The F1 capacity
 and review benchmarks are in [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
 

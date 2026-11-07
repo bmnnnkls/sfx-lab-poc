@@ -38,4 +38,4 @@ get the new view in its default region on their next load. Code that should show
 **Add an example project** — a folder under `core/examples/` with an `index.ts` that builds the project with `patchOf`, `moduleOf`, `drumNotes` /
 `lineNotes` and `projectOf` (see "Example projects"), then an entry in `examples/index.ts` (`exampleProjects`; the title, a tagline with the BPM
 and a few lines of `howTo`). `examples.test.ts` runs the same checks on every registered example, so a new one is held to them at once; add a
-test file for what it claims, and render it (`renderProject`) to hear whether it is balanced before you trust a level.
+test file for what it claims, and render it (`renderProject`) to hear whether it is balanced before you trust a level. Adding or removing a scene, an example or a Factory item changes the counts pinned in `tests/harness/*.test.ts` and the reference set, which is rendered again with `scripts/engine-harness/render-references.ts` and its manifest committed ([verification](verification.md#golden-renders)).
