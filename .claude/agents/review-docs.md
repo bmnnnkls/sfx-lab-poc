@@ -1,6 +1,6 @@
 ---
 name: review-docs
-description: Reviews an engine PI step for documentation consistency - the plan's notes, ADR citations, architecture and dev docs kept true, STATUS and BACKLOG, the doc workflow's rules, the link check - and returns findings. Read-only plus the link checker.
+description: Reviews a plan step for documentation consistency - the plan's notes, ADR citations, architecture and dev docs kept true, STATUS and BACKLOG, the doc workflow's rules, the link check - and returns findings. Read-only plus the link checker.
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---

@@ -1,6 +1,6 @@
 ---
 name: review-dsp
-description: Reviews an engine PI step for audio quality and DSP correctness - sound neutrality, aliasing, clicks, zipper, denormals, tails, ramps, determinism, tuning - by reading the DSP and running renders and measurements. Returns verified findings with severities.
+description: Reviews a plan step that touches the engine for audio quality and DSP correctness - sound neutrality, aliasing, clicks, zipper, denormals, tails, ramps, determinism, tuning - by reading the DSP and running renders and measurements. Returns verified findings with severities.
 model: opus
 tools: Read, Grep, Glob, Bash
 ---

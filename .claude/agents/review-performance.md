@@ -1,6 +1,6 @@
 ---
 name: review-performance
-description: Reviews an engine PI step for cost and garbage on the audio thread - allocations in hot paths, per-block closures, regressions in the CPU harness, pool and buffer misuse - by running the harness and the allocation probe. Returns verified findings with numbers.
+description: Reviews a plan step that touches the engine for cost and garbage on the audio thread - allocations in hot paths, per-block closures, regressions in the CPU harness, pool and buffer misuse - by running the harness and the allocation probe. Returns verified findings with numbers.
 model: sonnet
 tools: Read, Grep, Glob, Bash
 ---

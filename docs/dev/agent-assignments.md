@@ -1,0 +1,47 @@
+# Which agent takes which plan step
+
+Read by the `plan-step` skill (`.claude/skills/plan-step/SKILL.md`) before it briefs an engineer. The agents are in
+`.claude/agents/`: `junior-engineer` (Sonnet), `senior-engineer` (Opus), and the reviewers `review-correctness`
+(Opus), `review-dsp` (Opus), `review-performance` (Sonnet), `review-docs` (Sonnet).
+
+## The rule
+
+* **Junior**: a step whose text says exactly what to build and whose check is mechanical (tests green, a number
+  recorded, a file exists): harnesses, probes, scripts, plumbing, mechanical node batches, format fields and
+  sanitizing, docs, UI rows that follow an existing pattern.
+* **Senior**: a step that leaves design judgment to the implementer, or whose check is "within 1e-6", "bit for bit",
+  "0 allocations", "no click", "matches by listening": executors and compilers, the sound nodes, parameter
+  evaluation, swaps with state carry-over, dormancy, DSP (anti-aliasing, filters, oversampling), anything the plan's
+  risk table names.
+* A junior step that fails its check twice after rework goes to the senior with the full history. A senior step that
+  fails three times stops the run: the plan or an ADR is wrong.
+
+## Reviewers by what the step touched
+
+| Paths changed | Reviewers |
+|---|---|
+| Anything | `review-correctness` |
+| `src/core/dsp`, `src/core/instrument`, `src/core/engine`, `src/audio`, or a step the plan says changes the sound or must not | `review-dsp` |
+| `src/core/dsp`, `src/core/instrument`, `src/core/engine`, `src/audio`, `tests/harness`, `tests/measure` | `review-performance` |
+| `docs/`, or the last step of a plan | `review-docs` |
+
+A UI step (`src/ui`, `src/state`, `src/app`) gets `review-correctness` and `review-docs`; the smoke groups in the gate
+are its behavioural check.
+
+## Assignments per plan
+
+Step numbers follow each plan's Steps section. Outline plans are assigned when they are completed.
+
+| Plan | Junior | Senior |
+|---|---|---|
+| [I0, the safety net](../active/PLAN-engine-pi-i0-safety-net.md) | 1–8 | — |
+| [I1, the node contract](../active/PLAN-engine-pi-i1-node-contract.md) | 1, 3, 4, 6, 7, 8, 9 | 2 (pool, plan, executor), 5 (the sound nodes) |
+| [I2, modulation](../active/PLAN-engine-pi-i2-modulation.md) (outline) | 1, 4, 7, 8, 9 | 2, 3, 5, 6 |
+| [I3a, channels](../active/PLAN-engine-pi-i3a-channels.md) (outline) | 1, 5, 6 | 2, 3, 4 |
+| [I3b, voices, pitch, tuning](../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md) (outline) | 1, 3, 7 | 2, 4, 5, 6 |
+| [I4, the life cycle](../active/PLAN-engine-pi-i4-life-cycle.md) (draft) | docs and UI rows | everything else |
+| [I5, the DSP kit](../active/PLAN-engine-pi-i5-dsp-kit.md) (draft) | docs and UI rows | everything else |
+| [I6, release](../active/PLAN-engine-pi-i6-release.md) (draft) | the format, the docs, the content rebuild | the listening-pass fixes, the UI slice |
+
+For UI redesign rounds and other plans not listed, apply the rule above and add a row here when the plan is signed
+off.
