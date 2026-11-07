@@ -461,4 +461,4 @@ own folder.
   about 30 s quiet (47.9 s here, the machine in use), `npm run golden` about 80 s. **Kept findings:** `scripts/` is
   outside `tsconfig`'s include, so `npm run typecheck` never checks the scripts (they were typechecked by hand);
   zsh doesn't split a `$LOADER` variable, so the commands spell the flags out. Commits 9521e6f (the script and the
-  README) and the commit of this entry (the manifest and the fingerprints).
+  README) and 65306de (the manifest and the fingerprints).
