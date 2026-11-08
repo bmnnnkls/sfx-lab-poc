@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { DROP, type Window, allocRow, automationScene, exampleScene, measureWindow, stealScene } from './alloc'
+import { describe, expect, it, vi } from 'vitest'
+import { TrackRuntime } from '../../src/core/engine/track-runtime'
+import { DROP, type Window, allocRow, automationScene, exampleScene, measureWindow, noNotesScene, stealScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -109,5 +110,20 @@ describe('allocation probe', () => {
       expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
       expect(Math.max(...scene.lastBlock.map(Math.abs))).toBeGreaterThan(0)
     }
+  })
+
+  it('schedules no note event in the no-notes scene after its first blocks, and sounds all the same', () => {
+    const scene = noNotesScene()
+    expect([scene.loopBlocks, scene.trialBlocks]).toEqual([2880, 2880])
+    scene.run(10)
+    const applied = vi.spyOn(TrackRuntime.prototype as unknown as { apply(event: unknown): void }, 'apply')
+    let loudest = 0
+    for (let block = 0; block < scene.trialBlocks; block++) {
+      scene.run(1)
+      for (const sample of scene.lastBlock) loudest = Math.max(loudest, Math.abs(sample))
+    }
+    expect(applied).not.toHaveBeenCalled()
+    expect(loudest).toBeGreaterThan(0.01)
+    applied.mockRestore()
   })
 })

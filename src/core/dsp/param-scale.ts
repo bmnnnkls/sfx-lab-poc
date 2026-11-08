@@ -30,6 +30,24 @@ export const fromSlider = (spec: ParamSpec, position: number): number => {
   return spec.min + t * (spec.max - spec.min)
 }
 
+/**
+ * A number handed in and out of the evaluation functions that run per frame (`fromSliderAt`, `controlFromNormalizedAt`,
+ * `automationValueAt`), in its first element: an array the caller reuses, since a double passed to or returned from a
+ * call the optimiser doesn't inline is boxed, an allocation per call (and a typed array's element is never boxed).
+ */
+export type ScaleValue = Float64Array
+
+/** `fromSlider` in place: `io[0]` is the position, and becomes the value. The same arithmetic, bit for bit. */
+export const fromSliderAt = (spec: ParamSpec, io: ScaleValue): void => {
+  const position = io[0]!
+  if (isLogarithmic(spec)) {
+    io[0] = spec.min * (spec.max / spec.min) ** position
+    return
+  }
+  const t = isExponential(spec) ? (Math.exp(BEND * position) - 1) / (Math.exp(BEND) - 1) : position
+  io[0] = spec.min + t * (spec.max - spec.min)
+}
+
 /** Rounds to the parameter's step (e.g. whole MIDI notes), when it declares one. */
 export const snapToStep = (spec: ParamSpec, value: number): number =>
   spec.step ? Math.round(value / spec.step) * spec.step : value

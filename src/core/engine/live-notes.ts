@@ -73,6 +73,11 @@ export class LiveNotes {
     }
   }
 
+  /** Nothing is waiting for the next `take`. */
+  get idle(): boolean {
+    return this.pending.length === 0
+  }
+
   take(beat: number): NoteEvent[] {
     if (!this.pending.length) return EMPTY_EVENTS
     const events = this.pending.map((event) => ({ ...event, beat }))

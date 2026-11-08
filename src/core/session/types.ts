@@ -24,6 +24,15 @@ export type AudioEvent =
   | { readonly beat: number; readonly kind: 'start'; readonly clip: AudioClip; readonly origin?: number }
   | { readonly beat: number; readonly kind: 'stop' }
 
+/**
+ * A half-open beat range [from, to) in a record its owner reuses: the audio thread hands ranges on this way, since a
+ * double passed to a call that isn't inlined is boxed (an allocation per call).
+ */
+export interface BeatSpan {
+  from: number
+  to: number
+}
+
 /** What the UI needs to draw a track's launch state. */
 export interface LauncherStatus {
   /** Exact owner stop boundary, retained until the next launch. */

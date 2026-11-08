@@ -1,7 +1,10 @@
 import { Params, type ParamSpec } from '../dsp'
 import { noteKey, inNoteScope, childIdentity, type NoteIdentity, type NoteEvent } from '../session'
 import { EventQueue, NOTE_BEAT_EPSILON, compareEvents } from './events'
-import { NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
+import { type GraphSpan, NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
+
+/** No events. Shared, so nothing may add to it. */
+const NO_EVENTS: NoteEvent[] = []
 
 const RATES = ['1/4', '1/8', '1/16', '1/32'] as const
 /** Step length in beats for each rate. */
@@ -20,6 +23,12 @@ interface HeldNote {
   readonly pitch: number
   readonly velocity: number
 }
+
+/** Where each parameter's value is in `Params.values`. */
+const RATE = PARAMS.findIndex((param) => param.id === 'rate')
+const PATTERN = PARAMS.findIndex((param) => param.id === 'pattern')
+const OCTAVES = PARAMS.findIndex((param) => param.id === 'octaves')
+const GATE = PARAMS.findIndex((param) => param.id === 'gate')
 
 /** Tiny seeded generator so the "random" pattern is reproducible. */
 const nextRandom = (state: number): number => (Math.imul(state, 1664525) + 1013904223) >>> 0
@@ -48,23 +57,50 @@ class Arpeggiator implements NoteProcessor {
   private held: HeldNote[] = []
   private pending = new EventQueue()
   private stepIndex = 0
-  private nextStep: number | null = null
+  /** The next grid point, when there is one (`hasNextStep`); a field that held a number or null would box every store. */
+  private hasNextStep = false
+  private nextStep = 0
+  /** `process`'s range, for `processIn`. */
+  private readonly span: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
   private seed = 0x2545f491
 
   setParam(id: string, value: number): void {
     this.params.set(id, value)
   }
 
+  setParamAt(id: string, io: Float64Array): void {
+    this.params.setAt(id, io)
+  }
+
   process(input: readonly NoteEvent[], from: number, to: number, beatOrigin = 0): NoteEvent[] {
-    const step = RATE_BEATS[Math.round(this.params.get('rate'))] ?? 0.5
-    const pattern = PATTERNS[Math.round(this.params.get('pattern'))] ?? 'up'
-    const octaves = Math.round(this.params.get('octaves'))
-    const gate = this.params.get('gate')
+    const span = this.span
+    span.from = from
+    span.to = to
+    span.origin = beatOrigin
+    return this.processIn(input, span)
+  }
+
+  processIn(input: readonly NoteEvent[], span: GraphSpan): NoteEvent[] {
+    const from = span.from, to = span.to, beatOrigin = span.origin
+    // Read from the values themselves: this runs every range, and `get` returns a double, boxed where it isn't inlined.
+    const values = this.params.values
+    const step = RATE_BEATS[Math.round(values[RATE]!)] ?? 0.5
+    const pattern = PATTERNS[Math.round(values[PATTERN]!)] ?? 'up'
+    const octaves = Math.round(values[OCTAVES]!)
+    const gate = values[GATE]!
 
     // The grid point at or after `from` (after a pause or a rate change the old one may be stale).
     let stepBeat = this.nextStep
-    if (stepBeat === null || stepBeat < from - 1e-9 || Math.abs((stepBeat - beatOrigin) / step - Math.round((stepBeat - beatOrigin) / step)) > 1e-9) {
+    if (!this.hasNextStep || stepBeat < from - 1e-9 || Math.abs((stepBeat - beatOrigin) / step - Math.round((stepBeat - beatOrigin) / step)) > 1e-9) {
       stepBeat = beatOrigin + Math.ceil((from - beatOrigin) / step - 1e-9) * step
+    }
+    // Nothing comes in, nothing is due, and no step falls in the range or nothing is held (a step then plays nothing): the
+    // steps in the range pass, and there is no list to make.
+    if (input.length === 0 && (this.held.length === 0 || stepBeat >= to - NOTE_BEAT_EPSILON) && !(this.pending.size > 0 && this.pending.hasBefore(to))) {
+      while (stepBeat < to - NOTE_BEAT_EPSILON) stepBeat += step
+      this.nextStep = stepBeat
+      this.hasNextStep = true
+      return NO_EVENTS
     }
 
     const out: NoteEvent[] = []
@@ -78,11 +114,13 @@ class Arpeggiator implements NoteProcessor {
         const event = input[index++] as NoteEvent
         this.handle(event, out)
       } else {
-        this.fire(stepBeat, step, gate, pattern, octaves, out)
+        // `fire` plays nothing with nothing held; skipping the call skips its boxed arguments.
+        if (this.held.length > 0) this.fire(stepBeat, step, gate, pattern, octaves, out)
         stepBeat += step
       }
     }
     this.nextStep = stepBeat
+    this.hasNextStep = true
 
     out.push(...this.pending.takeBefore(to))
     return out.sort(compareEvents)
@@ -122,7 +160,7 @@ class Arpeggiator implements NoteProcessor {
     this.held = []
     this.pending = new EventQueue()
     this.stepIndex = 0
-    this.nextStep = null
+    this.hasNextStep = false
   }
 }
 

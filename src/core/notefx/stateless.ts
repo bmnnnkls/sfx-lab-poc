@@ -16,6 +16,7 @@ export interface MappedNote {
  * parameter was turned while the note was held.
  */
 export abstract class MappingProcessor implements NoteProcessor {
+  readonly quietWhenEmpty = true
   protected readonly params: Params
   private readonly sounding = new Map<string, { pitches: number[]; identity?: NoteIdentity }>()
 
@@ -25,6 +26,10 @@ export abstract class MappingProcessor implements NoteProcessor {
 
   setParam(id: string, value: number): void {
     this.params.set(id, value)
+  }
+
+  setParamAt(id: string, io: Float64Array): void {
+    this.params.setAt(id, io)
   }
 
   /** The notes that replace one incoming note-on. */

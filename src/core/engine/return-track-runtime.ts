@@ -6,6 +6,10 @@ export class ReturnTrackRuntime extends StereoBus {
   /** A return has no send knobs, only Send nodes. */
   setSends(): void {}
 
+  setSendLevel(): boolean {
+    return false
+  }
+
   protected input(mix: MixContext): Float32Array | undefined {
     return mix.sends.read(this.trackId)
   }

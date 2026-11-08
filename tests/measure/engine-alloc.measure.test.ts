@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOISE_BYTES, type SiteReport, forkDifference, formatSites, measureAllocations, probeScenes, sitesMode } from '../harness/alloc'
+import { NOISE_BYTES, type SiteReport, forkDifference, formatSites, lateProbeScenes, measureAllocations, probeScenes, sitesMode } from '../harness/alloc'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReportAsync } from '../harness/report'
 
@@ -8,7 +8,8 @@ import { takeReportAsync } from '../harness/report'
  * and the collections that follow (ADR-0013 rule 4). Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-alloc.measure.test.ts
- * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone.
+ * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone, then Drop
+ * with no note event in its windows (`noNotesScene`), which must read 0.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.
@@ -57,7 +58,7 @@ describe.runIf(process.env.MEASURE)('engine allocation measure', () => {
   // audio only if the engine is deterministic: every sample of both channels of the three trial windows of each scene, at the
   // blocks the measured trials started at (the row's `warmUpBlocks`) and as long as they were (`trialBlocks`).
   it('renders every scene the same on a fork advanced to each trial window', () => {
-    for (const scene of probeScenes()) {
+    for (const scene of [...probeScenes(), ...lateProbeScenes()]) {
       const from = warmUps.get(`alloc/${scene.id}`)
       expect(from).toBeGreaterThan(0)
       expect({ scene: scene.id, difference: forkDifference(scene, from as number) }).toEqual({ scene: scene.id, difference: 0 })

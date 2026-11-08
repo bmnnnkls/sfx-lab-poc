@@ -32,11 +32,12 @@ When I1 is done:
 
 Exit criteria (the report's I1 row): `old-projects.test.ts` hashes unchanged; automated renders within 1e-6 of I0's
 references (measured with float32-exact curve values: rounding a curve to the `Float32Array` parameter buffer is the
-intended change); the allocation probe reports 0 in steady state; an automated parameter costs at most 1.2× an
-unautomated one.
+intended change); the allocation probe reports 0 in steady state, except the note events themselves (`NoteEvent`
+objects, their identities and the arrays that carry them, pooled in I4; amended in step 7, the owner's call); an
+automated parameter costs at most 1.2× an unautomated one.
 
 Not I1's work: ramps, routes and smoothing (I2); N > 2, layouts and the channel override (I3a); `active`, dormancy,
-swaps and per-track event offsets (I4).
+swaps, per-track event offsets and pooled note events with numeric identities (I4).
 
 ## Inventory
 
@@ -153,8 +154,12 @@ the test through git, as `sampler.node.test.ts` reads its hash, so no copies liv
 ### Engine clean-up
 
 `TrackRuntime.schedule` writes into a preallocated ring of event records; `Engine.mixSegment` reuses one `MixContext`;
-`VoicePool.allocate` scans instead of sorting a copy; the instrument and voice reuse their context objects. The
-allocation probe over Low Light's *Drop* must read 0 after this.
+`VoicePool.allocate` scans instead of sorting a copy; the instrument and voice reuse their context objects; the nodes
+and the automation lanes' evaluation stop boxing doubles (steps 3 and 5 left them here). The allocation probe over Low
+Light's *Drop* must then read 0 but for the note events themselves: each event is a new `NoteEvent` with an identity
+built as a string, through the clip launchers, the note effects and the voice pool, and pooling them is a design change
+of `session`, `notefx` and `instrument`, left to I4 (the owner's call in step 7). A probe case with no note events
+reads 0.
 
 ### Sanitizing and the status
 
@@ -191,13 +196,15 @@ Each step is a commit; hashes, the unit suite and the link check run before each
    `bounce.test.ts`'s tail cases pass unchanged.
 6. **Sanitizing and the status counter.**
    *Check:* a patch that divides by zero renders silence at the boundary and counts it; hashes.
-7. **Engine clean-up.** Event records, `MixContext`, the pool's scan, context reuse.
-   *Check:* the allocation probe reads 0 over *Drop* and over every node; hashes; the audio specs.
+7. **Engine clean-up.** Event records, `MixContext`, the pool's scan, context reuse; the nodes' and the automation
+   evaluator's boxed doubles.
+   *Check:* the allocation probe reads 0 over every node and over a scene with no note events, and over *Drop* allocates
+   only where a note event is made (the remaining sites listed); hashes; the audio specs.
 8. **The bar length, and EG16 if cheap.** `beatsPerBar`; the optional `PatchNode.stage` hint in `planStages`.
    *Check:* count-in, metronome, launch and bounce tests; a test that a shared-capable node honours the hint.
 9. **Delete the old.** The adapter, `Params`, `stereo.ts`'s single-buffer convention, `setParam`, `setChannel`,
    `PortSpec.control`; `dev/common-changes.md`'s "add a node" rewritten for v2; the harness rerun and
-   `reference/baselines.md` updated (per node, per preset, scenes, allocation 0).
+   `reference/baselines.md` updated (per node, per preset, scenes, allocation 0 but for the note events).
    *Check:* every suite, every smoke group, the audio specs; the link check.
 
 ## Behavior changes
@@ -216,7 +223,7 @@ node.
 ## Verification
 
 * The exit criteria: hashes (step 2 on); automated renders within 1e-6 (the golden test, exact mode, against I0's
-  references); the allocation probe at 0 (step 7); the automated-parameter ratio ≤ 1.2× (the harness, step 9).
+  references); the allocation probe at 0 but for the note events (step 7); the automated-parameter ratio ≤ 1.2× (the harness, step 9).
 * Equivalence per node (steps 3–5), with the I0 commit's code read through git.
 * The harness's per-node and per-preset numbers after step 9 against I0's: no node more than 10% slower without a
   note in "Changes made while implementing".
@@ -238,6 +245,7 @@ Signed off on 2026-11-07, every row as recommended.
 | 6 | `PortSpec.control` | Goes; a modulation input that must stay mono in a lifted node is declared `channels: 1` on the port | Keep the flag until I3a |
 | 7 | The `nonFinite` counter | A number in the status, no UI until the engine PI's UI review | A toast on the first non-finite frame |
 | 8 | Per-set actions (a switch's press, a reseed) once nodes leave the adapter (added in step 2, the owner's call on 2026-11-08) | A declared parameter latch counted by the executor between blocks (ADR-0005 `latch`), acting at the block's start as v1 did | A press as an event with a frame offset (BACKLOG X3: wanted later for MIDI, recording and sample accuracy, analysed then); or losing presses shorter than a block |
+| 9 | The allocation check against note events (added in step 7, the owner's call on 2026-11-08) | I1's 0 excludes the note events themselves (`NoteEvent` objects, identities, the arrays carrying them); pooled events and numeric identities in I4 with the event offsets (ADR-0005) | Pool them in I1 (a design change of `session`, `notefx` and `instrument`) |
 
 ## Changes made while implementing
 
@@ -535,3 +543,64 @@ sanitizes both channels even when the graph is mono; `cpu-automation.ts` imports
 Gate: typecheck clean; 4192 tests; hashes; golden 62 of 62; 265 smoke; audio 34/36 in round 1, only `tempo.audio`
 (passing alone 2 of 4 under the reviewers' load: BACKLOG V7), 36/36 after the rework.
 Commit `6d80e28`.
+
+**Step 7** (engine clean-up; the nodes' and the automation evaluator's boxed doubles). *Ran in parallel* (two seniors,
+not the junior the assignment table names, since the check is "0 allocations, bit for bit"): part A in the main
+checkout (engine, `notefx`, `session`, `automation`, `control`, `transport`), part B in a worktree (`src/core/dsp`,
+`sample/channels.ts`, the shim); merged before the gate; each rework by the part's owner.
+*Owner's calls* (2026-11-08): the check's 0 excludes the note events themselves (decision 9; the exit criterion, the
+Design paragraph and the step's check amended; pooled `NoteEvent`s with numeric identities added to I4's outline and
+the report's I4 row; ADR-0005's pooled-records line says what I1 pools); the lane evaluator's boxing fixed here; ADR-0005
+rule 1 says the probe checks the steady state (a rarely run path can run unoptimised and box). The step's text first
+named only the engine; the nodes came from steps 3 and 5's ledger.
+Part A: `ScheduledEvents` (`engine/scheduled-events.ts`), 256 preallocated records `{beat, frame, order, target,
+event}`, doubled on overflow, sorted by a stable insertion sort (frame, or frame then rank) that falls back to
+`Array.prototype.sort` with the same comparators above 512 records (allocating only there); `PlayableTrack.schedule(range,
+board, into)` writes into it and the engine calls `runEvent`, so `ScheduledAction` and its closures are gone; ranges and
+beats passed as reused records (`ScheduleRange`, `BeatSpan`, `GraphSpan`), `Transport.eventsInto`; one `MixContext` and
+timing; `NoteTaps` (pass stamps; `TapBoard` is an interface); `NoteGraph` slots resolved on rewiring, `quietWhenEmpty` on
+the stateless mappers and `RangeSplit`, arpeggiator and echo `processIn`; `VoicePool` scans (`sameNote` for `noteKey`'s
+JSON comparison); `EngineAutomation` slot lists, lane tables (`automation/evaluate.ts` `laneTable`, `tableValueAt`,
+`tablePositionAt`; `fromSliderAt`, `controlFromNormalizedAt` over a `Float64Array`), `AutomationWrite` a `Float64Array`;
+`Params` with typed storage and `setAt` (the v1 note processors, until step 9); `SendKnobs`, `AudioBoard.addAmount`,
+`setSendLevel`, `automationSends` flushed before each read (`flushSends`); `AudioTaps.clear` and `AudioBoard.clear` over a
+flat list; `ChannelStrip.volume` initialised (it held a boxed number). Part B: the math rules' `run(from, to)` over
+`Float64Array` lanes in place of a per-sample `fn(a, b, c)`, their kept state and settings in typed arrays; `level` with
+the follower's arithmetic and a module-local floor; `monoAt`/`channelAt` read inside a bounds and whole-number check;
+`SeededRng.nextInto` (geiger, random), lfo's draw written out; filter, comb, oscillator, `HeldParams`, returnIn written
+out where the scenes showed boxing; the shim's `cut()` cached per buffer (`WeakMap`), so the stereo-port node rows read
+clean. New probe case `alloc/scene/no-notes` (Low Light's *Drop*, clips emptied but launched, lanes on volume, pan, a
+send, an insert parameter and a note-graph parameter at sample cadence, a live note held on every track without a
+clocked effect; measured after the node cases so earlier rows stay comparable); `sampleSites` renders a settling window
+before sampling (the first window after the debugger toggle is tier-up work: it had shown 1266 B a block in *no-notes*).
+New tests: `scheduled-events.test.ts` (against a stable `Array.sort`, 300 seeds up to 2512 records), `voice-pool.test.ts`
+(against the old sorting pool, 200 seeds), `lane-table.test.ts` (`Object.is` against the old evaluators), `random.test.ts`,
+`channels.test.ts`' oracle over 21 kinds of index, a sampler hash with fractional loops taken at `e523abf`.
+`docs/dev/gotchas.md` gained two Measuring entries (what boxes doubles; other per-block garbage).
+*Found in review and fixed*: `valueAt` read `undefined` at a fractional index, so a sampler looping from a fractional
+`SampleLoop.from` (`sample/setLoop` stores it as given) wrote NaN where `e523abf` wrote a value (the DSP review's fuzz);
+the site report sampled a tier-up window; the insertion sort's quadratic worst case (5000 events 8.9 ms).
+*Measured*: allocation (bytes a block, `e523abf` → now, no collection in any window): *Drop* 257 823 → 1161 (trials 1007
+to 1416, by the note events in each window), *steal* 214 748 → 79, *automation* 86 356 → 36, *no-notes* 0, every one of
+the 78 node rows 0 (30 allocated). Every remaining site runs only at a note event: the clip launcher's events and
+identities (*Drop* about 430), `qualify` and `childIdentity` (210), the mappers (200), the arpeggiator's steps (120),
+`onRenderClock` (70), one record fill per scheduled event, and node work at a voice start (`gain`, `filter`, a few B).
+Sound: hashes; golden 61 of 61 exact; equivalence 408; the engineer's event log over 131 configurations (every scene at
+blocks 128, 100, 7 and 97 BPM, lanes of every kind, arrangement with a loop brace, live notes) identical to `e523abf`; the
+DSP review's 240 project renders (plain, float32-exact lanes on every target, arrangement, tempo changes), 27 live command
+streams (steals, panic, mute) and 454 400 node blocks over the 71 ported types, all bit for bit. CPU (two interleaved
+pairs, load 7 to 10): scenes 0.81× (*Drop* 0.229 → 0.194 ms), nodes 0.66× in geometric mean, none over 10% slower
+(`constant` 1.08×).
+*Left for later*: pooled note events and numeric identities (I4); a no-notes case for arrangement mode (timeline lanes,
+`ArrangementAudio`'s set iterator, `prepare`'s array), audio tracks and clips, group buses with an automated send, master
+lanes, a clocked arpeggiator holding notes, the live-note merge (`[...clipEvents, ...live].sort`), expression lanes,
+metronome and count-in, a note helper graph with nodes (`setStageParam` with a double per frame), `trackAudio` taps and the
+sample preview (step 9); `arrangement-player.ts`' `regionNoteEvents` walks every pass to the span's end per block (as
+before); `Automation.set` copies 128 values per segment where `frames` would do. *Known divergences, not reached by shipped
+content*: a NaN event frame sorts differently above and below 512 records (the old engine's comparator had the same
+trouble); a lane without metadata now throws before its value is evaluated (every lane gets metadata in `configure`);
+`NoteGraph` resolves inputs by node and port. Nits recorded: the equivalence fixtures play no sample (`SAMPLES` empty), so
+the sampler's reader is covered only by its own tests; `TapBoard`'s name in `architecture/graphs-and-nodes.md` (I6).
+Gate: typecheck clean; 4207 tests; hashes; golden 61 of 61 exact; link check; 265 smoke; audio 34/36 twice, only
+`tempo.audio` (a missing 128-frame capture chunk), which failed 3 of 8 runs alone here and 3 of 8 at `e523abf` under the
+same load: BACKLOG V7.

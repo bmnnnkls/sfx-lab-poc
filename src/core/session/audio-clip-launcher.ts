@@ -2,6 +2,9 @@ import type { AudioClip } from '../project'
 import { LaunchQueue } from './launch-queue'
 import type { AudioEvent, LauncherStatus } from './types'
 
+/** No events. Shared, so nothing may add to it. */
+const NO_EVENTS: AudioEvent[] = []
+
 /**
  * Launches audio clips on a track: the same queued, bar-quantized launching as MIDI clips, but the
  * result is just "start this clip at beat B" or "stop at beat B". What is actually sounding (and for how
@@ -39,8 +42,8 @@ export class AudioClipLauncher {
 
   /** The start/stop that falls in the beat range [from, to), if any. Ranges must be contiguous. */
   collectEvents(from: number, to: number): AudioEvent[] {
-    const boundary = this.queue.pendingBoundary(from, to)
-    if (boundary === null) return []
+    const boundary = this.queue.queued ? this.queue.pendingBoundary(from, to) : null
+    if (boundary === null) return NO_EVENTS
     const clip = this.queue.queued?.clip ?? null
     this.queue.commit(boundary)
     return clip ? [{ beat: boundary, kind: 'start', clip }] : [{ beat: boundary, kind: 'stop' }]

@@ -69,7 +69,8 @@ class Comb implements DspNodeV2 {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
-    const noteFrequency = voice?.frequency ?? 0
+    // Not `voice?.frequency ?? 0`: in the engine that read boxed the frequency every block (rule 1). `frequency` is always a number.
+    const noteFrequency = voice !== undefined ? voice.frequency : 0
     const { held, line } = this
     const current = held.current
     const size = line.length

@@ -72,18 +72,23 @@ export class ArrangementAutomation {
    * or a region starts or ends inside it, which changes the source on that track.
    */
   lanesIn(from: number, to: number, visit: (lane: PlaybackLane, range: readonly [number, number] | null) => void): void {
+    this.lanesInRange(from, to, (lane, ranged, a, b) => visit(lane, ranged ? [a, b] : null))
+  }
+
+  /** `lanesIn` without a tuple per lane: `ranged` says whether there is a range, `[a, b]`, to check. */
+  lanesInRange(from: number, to: number, visit: (lane: PlaybackLane, ranged: boolean, a: number, b: number) => void): void {
     this.prepare(from)
     const edge = to > this.to + EPSILON
-    for (const lane of this.owners) visit(lane, [from, to])
+    for (const lane of this.owners) visit(lane, true, from, to)
     for (const region of this.playing) {
       const local = from - region.start
       const pass = Math.floor((local + EPSILON) / region.length)
       const a = local - pass * region.length, b = to - region.start - pass * region.length
-      const range = edge || b >= region.length ? null : ([Math.max(0, a), b] as const)
-      for (const lane of region.lanes) if (!this.taken.has(this.keys.get(lane)!)) visit(lane, range)
+      const ranged = !(edge || b >= region.length)
+      for (const lane of region.lanes) if (!this.taken.has(this.keys.get(lane)!)) visit(lane, ranged, Math.max(0, a), b)
     }
     if (edge) for (const list of this.byTrack.values()) for (const region of list) {
-      if (region.end > from && region.start < to && !this.playing.includes(region)) for (const lane of region.lanes) visit(lane, null)
+      if (region.end > from && region.start < to && !this.playing.includes(region)) for (const lane of region.lanes) visit(lane, false, 0, 0)
     }
   }
 

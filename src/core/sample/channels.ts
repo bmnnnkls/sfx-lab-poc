@@ -15,16 +15,27 @@ export const frameCount = (audio: SampleAudio): number => audio.channels[0]?.len
 export const decodedBytes = (audio: SampleAudio): number => frameCount(audio) * audio.channels.length * 4
 
 /**
- * The sample's mono value at `index`, 0 outside it: the one channel, or the average of two. The same arithmetic as
- * `toMono` (the sum rounded to 32 bits, then halved and rounded), so a stereo file reads what the old mix gave, bit for bit.
+ * `channel`'s value at `index`, and 0 wherever `channel[index] ?? 0` gave 0: a missing channel, and an index that isn't
+ * an element (a fraction, a negative, NaN, ±Infinity, or past the end). Most callers pass a floored position, but not all:
+ * a sampler looping from a fractional loop start (`SampleLoop.from`, stored as given) wraps to that fraction. Read inside
+ * a check rather than as `channel[index] ?? 0`: a read that may miss gives a number or `undefined`, which boxes the double
+ * in the audio loops that call this (ADR-0005 rule 1). `-0` reads element 0, as the property key "0" did.
+ */
+const valueAt = (channel: Float32Array | undefined, index: number): number =>
+  channel !== undefined && index >= 0 && index < channel.length && Math.floor(index) === index ? (channel[index] as number) : 0
+
+/**
+ * The sample's mono value at `index`, 0 where it has none (see `valueAt`): the one channel, or the average of two. The same
+ * arithmetic as `toMono` (the sum rounded to 32 bits, then halved and rounded), so a stereo file reads what the old mix
+ * gave, bit for bit.
  */
 export const monoAt = (audio: SampleAudio, index: number): number => {
   const { channels } = audio
-  const left = channels[0]?.[index] ?? 0
+  const left = valueAt(channels[0], index)
   if (channels.length < 2) return left
-  return Math.fround(Math.fround(left + (channels[1]?.[index] ?? 0)) / 2)
+  return Math.fround(Math.fround(left + valueAt(channels[1], index)) / 2)
 }
 
-/** One channel's value at `index`, 0 outside it. A mono sample is the same in both. */
+/** One channel's value at `index`, 0 where it has none (see `valueAt`). A mono sample is the same in both. */
 export const channelAt = (audio: SampleAudio, channel: SampleChannel, index: number): number =>
-  (audio.channels[channel] ?? audio.channels[0])?.[index] ?? 0
+  valueAt(audio.channels[channel] ?? audio.channels[0], index)

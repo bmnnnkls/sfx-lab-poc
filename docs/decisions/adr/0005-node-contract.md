@@ -109,7 +109,9 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 
 1. **Never allocate in `process` or `reset`.** Buffers, tables and state are allocated in `create`; factory tables
    (wavetables, modal tables) are generated there procedurally, never transferred (EG25). A test runs every node under
-   I0's allocation probe (ADR-0013) and fails on garbage.
+   I0's allocation probe (ADR-0013) and fails on garbage. The probe checks the steady state: a path that runs rarely (a
+   `reset`, a derive after a set) can run unoptimised, and unoptimised JavaScript boxes doubles, so it is written to
+   allocate nothing but can't be proven to.
 2. Inner loops are over `frames` and use locals. Read a parameter's value outside the loop when its buffer is null.
 3. **Derived state** (filter coefficients, increments) is recomputed when a parameter's value differs from the last one
    the node saw. A node that can't afford per-frame updates samples the buffer every few frames (the filter does every
@@ -147,7 +149,10 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   block, and only the instrument whose event it is splits its **voice stage** at that frame; its shared stage, the
   insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
   their own per-track horizons. A dense arpeggio on one track no longer fragments every other track.
-* Note scheduling and mixing reuse pooled event records; no closures per event.
+* Note scheduling and mixing reuse pooled event records; no closures per event. In I1 these are the engine's own
+  records (what is scheduled, where, for which track); the note events themselves (`NoteEvent`, its `NoteIdentity`
+  built as a string, the lists the clip launchers and note effects return) are still made per event, and I4 pools them
+  with numeric identities when events gain their frame offsets.
 * **I1 is sound-neutral**: the plan delivers each parameter as a constant for the block, at the moment `setParam`
   delivers it today, and automation as buffers, so `old-projects.test.ts` checks the port (ADR-0002). Ramps and
   smoothing come in I2.

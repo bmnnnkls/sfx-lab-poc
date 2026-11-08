@@ -3,7 +3,7 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type AutomationLane, type Project, Engine, createClip, createNote, diffProject, exampleProjects } from '../../src/core'
+import { type AutomationLane, type EngineCommand, type InstrumentTrack, type Project, Engine, createClip, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack } from '../../src/core/examples/tracks'
@@ -345,9 +345,12 @@ export class SceneRun {
     readonly id: string,
     private readonly project: Project,
     private readonly scene: number,
+    /** Applied after the launch, before the first block (the no-notes scene's held notes). */
+    private readonly commands: readonly EngineCommand[] = [],
   ) {
     for (const command of diffProject(null, project)) this.engine.apply(command)
     this.engine.apply({ type: 'scene/launch', scene })
+    for (const command of commands) this.engine.apply(command)
   }
 
   run(blocks: number): void {
@@ -400,7 +403,7 @@ export class SceneRun {
 
   /** A second run of the same scene, advanced to `position`: the engine is deterministic (ADR-0012), so it renders the same blocks from there. */
   forkAt(position: number): SceneRun {
-    const fork = new SceneRun(this.id, this.project, this.scene)
+    const fork = new SceneRun(this.id, this.project, this.scene, this.commands)
     fork.run(position)
     return fork
   }
@@ -479,8 +482,64 @@ export const automationScene = (): SceneRun => {
   return new SceneRun('scene/automation', { ...base, tracks: [track] }, 0)
 }
 
-/** Every scene the engine is probed on, in a fixed order. */
+/** Every scene the engine is probed on before the nodes, in a fixed order. */
 export const probeScenes = (): SceneRun[] => [exampleScene(DROP.project, DROP.scene), stealScene(), automationScene()]
+
+/** A lane of `points` ramps (every third a hold) over a clip of `beats`, normalized values between 0.2 and 0.8. */
+const rampLane = (id: string, target: AutomationLane['target'], beats: number, points: number): AutomationLane => ({
+  id,
+  enabled: true,
+  target,
+  points: Array.from({ length: points + 1 }, (_, i) => ({ id: `${id}-${i}`, beat: (i * beats) / points, value: (i % 2) * 0.6 + 0.2, interpolation: i % 3 === 2 ? ('hold' as const) : ('linear' as const) })),
+})
+
+/** The first parameter of a node that a lane can sweep: a range, not a list of options. */
+const sweepable = (type: string): string | undefined => findNodeDefinition(type)?.params.find((param) => !param.options && param.max > param.min)?.id
+
+/**
+ * Step 7's amended check (engine PI I1): every path but the note events themselves, which may allocate (their objects,
+ * identities and the arrays carrying them). Drop's tracks, graphs, sends and returns, with the transport playing the
+ * scene's clips emptied of notes (the launchers, the note graphs and the scheduling run every block and find nothing),
+ * lanes added to those clips (volume, pan, a send, a parameter of the insert graph, and the arpeggiated track's note
+ * graph `velocity`, which puts that track at sample cadence), and one live note held on every instrument track whose note
+ * graph doesn't play notes by the clock (no arpeggiator or echo): its voice (or the chord's) sounds through the window,
+ * taken in the first block, never released. So no note event is scheduled in any window, and the row must read 0.
+ */
+export const noNotesScene = (): SceneRun => {
+  const example = exampleProjects.find(({ id }) => id === DROP.project)
+  if (!example) throw new Error(`no example project ${DROP.project}`)
+  const project = example.create()
+  const scene = DROP.scene
+  const returnId = project.tracks.find((track) => track.kind === 'return')?.id
+  const commands: EngineCommand[] = []
+  const tracks = project.tracks.map((track, index) => {
+    if (track.kind !== 'instrument') return track
+    const clocked = track.noteGraph.nodes.some((node) => node.type === 'arpeggiator' || node.type === 'echo')
+    if (!clocked) commands.push({ type: 'track/noteOn', trackId: track.id, note: { sourceId: 'probe', channel: 0, noteId: `held-${track.id}` }, pitch: 48 + (index % 12), velocity: 0.7 })
+    const clip = track.clips[scene]
+    if (!clip) return track
+    const owner = { kind: 'track' as const, trackId: track.id }
+    const beats = clip.lengthBeats
+    const lanes: AutomationLane[] = []
+    if (index % 3 === 0) lanes.push(rampLane(`${track.id}-volume`, { kind: 'mixer', owner, control: 'volume' }, beats, 8))
+    if (index % 3 === 1) lanes.push(rampLane(`${track.id}-pan`, { kind: 'mixer', owner, control: 'pan' }, beats, 5))
+    if (index % 4 === 2 && returnId) lanes.push(rampLane(`${track.id}-send`, { kind: 'mixer', owner, control: 'send', returnId }, beats, 3))
+    const fx = track.fx.nodes.find((node) => sweepable(node.type))
+    if (index % 2 === 0 && fx) lanes.push(rampLane(`${track.id}-fx`, { kind: 'graph', owner, domain: 'fx', path: [], nodeId: fx.id, nodeType: fx.type, paramId: sweepable(fx.type)! }, beats, 7))
+    const velocity = track.noteGraph.nodes.find((node) => node.type === 'velocity')
+    if (velocity) lanes.push(rampLane(`${track.id}-velocity`, { kind: 'graph', owner, domain: 'notes', path: [], nodeId: velocity.id, nodeType: 'velocity', paramId: 'scale' }, beats, 6))
+    const clips = [...track.clips]
+    clips[scene] = { ...clip, notes: [], automation: lanes }
+    return { ...track, clips } satisfies InstrumentTrack
+  })
+  return new SceneRun('scene/no-notes', { ...project, tracks }, scene, commands)
+}
+
+/**
+ * The scenes probed after the nodes, so that adding one leaves every earlier row as it was (a row depends on what ran
+ * before it in the process).
+ */
+export const lateProbeScenes = (): SceneRun[] => [noNotesScene()]
 
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
@@ -639,6 +698,7 @@ class Lines {
  * What is attributed to a function depends on what the optimiser inlined into it: a callee that is inlined allocates in its
  * caller's frame. The ranking is under the inlining the run had (the default, unless `ALLOC_SITES=noinline`).
  * Sampling changes the cost of allocating, not what the code allocates; run it after the measured runs, not instead of them.
+ * It renders `blocks` twice: a settling window after the debugger is toggled, then the sampled one.
  */
 export const sampleSites = async (target: string, run: (blocks: number) => void, blocks: number, top = TOP_SITES): Promise<SiteReport> => {
   const session = new inspector.Session()
@@ -649,6 +709,9 @@ export const sampleSites = async (target: string, run: (blocks: number) => void,
     // Enabled only to be told of the scripts and their maps; an active debugger can keep code from being optimised.
     await post(session, 'Debugger.enable')
     await post(session, 'Debugger.disable')
+    // One window unsampled first: toggling the debugger deoptimises code, and the window after it is a tier-up (the no-notes
+    // scene's sampled first window read 1 266 bytes a block where its row reads 0). After it, the sites add up to about the row.
+    run(blocks)
     await post(session, 'HeapProfiler.startSampling', { samplingInterval: SAMPLING_INTERVAL, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true })
     run(blocks)
     const { profile } = (await post(session, 'HeapProfiler.stopSampling')) as { profile: { head: ProfileNode } }
@@ -736,8 +799,10 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const cases = nodeCases()
   const nodeRows = await measureNodeAllocations(cases)
   rows.push(...nodeRows)
+  const late = lateProbeScenes()
+  for (const scene of late) rows.push(await measureSceneAllocation(scene))
   if (mode !== 'off') {
-    for (const scene of scenes) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     for (const id of worstNodes(nodeRows)) {
       const nodeCase = cases.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))

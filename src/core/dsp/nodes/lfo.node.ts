@@ -26,11 +26,6 @@ const RANDOM = 4
 /** Where the sample-and-hold sequence starts, after creation and after `reset`. */
 const FIRST_STATE = 0x9e3779b9
 
-/** Small deterministic generator, so sample-and-hold sequences are reproducible. */
-const nextRandom = (state: number): number => (Math.imul(state, 1664525) + 1013904223) >>> 0
-
-const toBipolar = (state: number): number => (state / 0x100000000) * 2 - 1
-
 /**
  * Low-frequency oscillator for modulating other nodes. `out` swings both ways around zero (for pitch,
  * vibrato), `uni` stays between 0 and `depth` (for gain or cutoff). A rising edge on the optional
@@ -64,11 +59,15 @@ class Lfo implements DspNodeV2 {
     this.previousGate = 0
   }
 
-  /** The next value of the sample-and-hold sequence. */
+  /**
+   * The next value of the sample-and-hold sequence, from a small deterministic generator (a 32-bit LCG), so the sequence
+   * is reproducible, mapped to -1..1. `process` has it written out where it draws: this is called now and then, so it
+   * may run unoptimised, where its 32-bit state is a boxed number (rule 1).
+   */
   private draw(): void {
-    const seed = nextRandom(this.seed[0] as number)
+    const seed = (Math.imul(this.seed[0] as number, 1664525) + 1013904223) >>> 0
     this.seed[0] = seed
-    this.heldValue[0] = toBipolar(seed)
+    this.heldValue[0] = (seed / 0x100000000) * 2 - 1
   }
 
   process(context: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
@@ -83,7 +82,7 @@ class Lfo implements DspNodeV2 {
     let shape = Math.round(current[SHAPE] as number)
     let increment = ((current[RATE] as number) * (Math.round(current[SYNC] as number) === 1 ? tempo / 60 : 1)) / sampleRate
     let depth = current[DEPTH] as number
-    const heldValue = this.heldValue
+    const { heldValue, seed } = this
     let { phase, previousGate } = this
 
     for (let i = 0; i < frames; i++) {
@@ -97,7 +96,10 @@ class Lfo implements DspNodeV2 {
         const level = gate[i] as number
         if (level > 0.5 && previousGate <= 0.5) {
           phase = 0
-          this.draw()
+          // `draw()`, written out (see there).
+          const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
+          seed[0] = next
+          heldValue[0] = (next / 0x100000000) * 2 - 1
         }
         previousGate = level
       }
@@ -116,7 +118,9 @@ class Lfo implements DspNodeV2 {
       phase += increment
       if (phase >= 1) {
         phase -= Math.floor(phase)
-        this.draw()
+        const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
+        seed[0] = next
+        heldValue[0] = (next / 0x100000000) * 2 - 1
       }
     }
     this.phase = phase

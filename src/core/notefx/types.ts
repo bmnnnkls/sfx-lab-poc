@@ -8,13 +8,29 @@ import type { NoteEvent } from '../session'
  * `beatOrigin` anchors grid-based generators to transport beat zero on the continuous render clock.
  * Input and output are sorted by time, note-offs before note-ons at the same beat.
  */
+/** The range a graph runs over, in a record its owner reuses (see `BeatSpan`): [from, to), and the transport's beat 0 on the render clock. */
+export interface GraphSpan {
+  from: number
+  to: number
+  origin: number
+}
+
 export interface NoteProcessor {
   setParam(id: string, value: number): void
+  /** `setParam` with the value in `io[0]`, for automation's sets every frame (a double passed to a call is boxed). */
+  setParamAt?(id: string, io: Float64Array): void
   process(input: readonly NoteEvent[], from: number, to: number, beatOrigin?: number): NoteEvent[]
+  /** `process` over `span` (`origin` is `beatOrigin`): a processor the clock drives runs every range, events or not, and a double passed to a call is boxed. */
+  processIn?(input: readonly NoteEvent[], span: GraphSpan): NoteEvent[]
   /** For nodes with several outputs: one event list per output, in the order of the definition's `outputs`. */
   processAll?(input: readonly NoteEvent[], from: number, to: number, beatOrigin?: number): NoteEvent[][]
   /** Forget everything (transport stopped, graph rebuilt). The caller silences the instrument itself. */
   reset(): void
+  /**
+   * Given no events, it returns none on every output and changes nothing, whatever the range: the graph then skips the
+   * call (a stateless effect; not one that plays or releases notes by the clock).
+   */
+  readonly quietWhenEmpty?: boolean
 }
 
 /** What a node of the note graph does at its place in the graph. */

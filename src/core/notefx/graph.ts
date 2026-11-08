@@ -1,9 +1,9 @@
 import { childIdentity, type NoteScope, type NoteEvent } from '../session'
 import { compareEvents } from './events'
 import { Merger } from './merge'
-import { CLIP_NOTES_TYPE, TAP_AFTER_GRAPH, TRACK_NOTES_TYPE } from './nodes'
+import { CLIP_NOTES_TYPE, Passthrough, TAP_AFTER_GRAPH, TRACK_NOTES_TYPE } from './nodes'
 import { findNoteNode } from './registry'
-import type { NoteNodeDefinition, NoteProcessor } from './types'
+import type { GraphSpan, NoteNodeDefinition, NoteProcessor } from './types'
 
 /** The part of a patch the note graph needs; a `Patch` of note nodes satisfies it. */
 export interface NoteGraphSpec {
@@ -20,8 +20,19 @@ export interface NoteGraphSpec {
   }[]
 }
 
-/** What each track's graph produced in the current block, for other tracks to read. Cleared by the engine every block. */
-export type TapBoard = Map<string, { clip: NoteEvent[]; out: NoteEvent[] }>
+/** What one track's graph produced in the current range: the notes it was fed, and what left it. */
+export interface NoteTap {
+  clip: NoteEvent[]
+  out: NoteEvent[]
+}
+
+export type { GraphSpan } from './types'
+
+/** What each track's graph produced in the current block, for other tracks to read. Cleared by the engine every block (a `Map` will do). */
+export interface TapBoard {
+  get(trackId: string): NoteTap | undefined
+  set(trackId: string, tap: NoteTap): unknown
+}
 
 interface RunningNode {
   readonly id: string
@@ -29,17 +40,58 @@ interface RunningNode {
   readonly processor: NoteProcessor
   /** One merger per input port that has several sources. */
   readonly mergers: Map<string, Merger>
-  readonly params: Map<string, number>
+  /** The parameter values set so far, by a place per id (in an array of numbers, so a set per frame allocates nothing). */
+  readonly paramIndex: Map<string, number>
+  readonly paramValues: number[]
   inputKeys: string[]
   outputKeys: string[]
+  /** The outputs `inputKeys` name, found when the wiring is set: the node and its output's index, or null for none. */
+  inputs: ({ readonly node: RunningNode; readonly index: number } | null)[]
+  /** What each output produced in the current range (`EMPTY` until the node runs in it). */
+  readonly results: NoteEvent[][]
   trackId: string | undefined
   tap: number
   bypassed: boolean
 }
 
+/** No events. Shared, so nothing may add to it. */
 const EMPTY: NoteEvent[] = []
 
 const key = (node: string, port: string): string => `${node}:${port}`
+
+/** What an input reads in the current range: the output it is wired to, or nothing. */
+const outputOf = (source: { readonly node: RunningNode; readonly index: number } | null): NoteEvent[] => (source ? (source.node.results[source.index] ?? EMPTY) : EMPTY)
+
+/*
+ * The per-event helpers of `processSpan` live out of it: a closure there that reads one of its locals would make it
+ * allocate a context for them on every call, events or not.
+ */
+
+/** An everything-off at `beat` for each pending cancellation, ahead of `events`. */
+const withCancellations = (cancellations: readonly (NoteScope | undefined)[], beat: number, events: readonly NoteEvent[]): NoteEvent[] => {
+  const all: NoteEvent[] = []
+  for (const scope of cancellations) all.push({ beat, kind: 'allOff', ...(scope ? { scope } : {}) })
+  for (const event of events) all.push(event)
+  return all
+}
+
+/** An effect's output `index` with each identity qualified by the route (node `id`, output `index`). */
+const qualify = (list: readonly NoteEvent[], id: string, index: number): NoteEvent[] => {
+  const out: NoteEvent[] = []
+  for (const event of list) out.push(event.kind === 'allOff' || !event.identity ? event : { ...event, ...childIdentity(event.identity, JSON.stringify([id, index])) })
+  return out
+}
+
+const qualifyAll = (lists: readonly NoteEvent[][], id: string): NoteEvent[][] => {
+  const out: NoteEvent[][] = []
+  for (let index = 0; index < lists.length; index++) out.push(qualify(lists[index] as NoteEvent[], id, index))
+  return out
+}
+
+const anyEvents = (lists: readonly NoteEvent[][]): boolean => {
+  for (let i = 0; i < lists.length; i++) if ((lists[i] as NoteEvent[]).length > 0) return true
+  return false
+}
 
 /** Identity of the wiring, ignoring parameters and canvas positions. */
 const structureOf = (spec: NoteGraphSpec): string =>
@@ -84,19 +136,41 @@ const dependencyOrder = (spec: NoteGraphSpec, known: ReadonlySet<string>): strin
  */
 export class NoteGraph {
   private nodes = new Map<string, RunningNode>()
-  private readonly outputs = new Map<string, NoteEvent[]>()
+  /** `setParam`'s value, for `setParamAt`. */
+  private readonly scratch = new Float64Array(1)
+  /** `process`'s range, for `processSpan`. */
+  private readonly span: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
+  /** What reached each sink in the current range: the first `sinkCount`, reused. */
   private readonly sinks: NoteEvent[][] = []
+  private sinkCount = 0
   private order: string[] = []
+  /** The running nodes of `order`, in that order. */
+  private ordered: RunningNode[] = []
   private signature: string | null = null
   private restarted = false
   private cancellations: (NoteScope | undefined)[] = []
   private readonly final = new Merger()
 
   setParam(nodeId: string, paramId: string, value: number): void {
+    const io = this.scratch
+    io[0] = value
+    this.setParamAt(nodeId, paramId, io)
+  }
+
+  /** `setParam` with the value in `io[0]`: automation sets a note parameter every frame (see `ScaleValue`). */
+  setParamAt(nodeId: string, paramId: string, io: Float64Array): void {
     const node = this.nodes.get(nodeId)
-    if (!node || node.params.get(paramId) === value) return
-    node.params.set(paramId, value)
-    node.processor.setParam(paramId, value)
+    if (!node) return
+    const value = io[0]!
+    let place = node.paramIndex.get(paramId)
+    if (place !== undefined && node.paramValues[place] === value) return
+    if (place === undefined) {
+      place = node.paramValues.length
+      node.paramIndex.set(paramId, place)
+    }
+    node.paramValues[place] = value
+    if (node.processor.setParamAt) node.processor.setParamAt(paramId, io)
+    else node.processor.setParam(paramId, value)
   }
 
   sync(spec: NoteGraphSpec): boolean {
@@ -114,16 +188,22 @@ export class NoteGraph {
           definition,
           processor: definition.create(),
           mergers: new Map(),
-          params: new Map(),
+          paramIndex: new Map(),
+          paramValues: [],
           inputKeys: spec.connections.filter(c => c.to.node === node.id && c.to.port === definition.inputs[0]?.id).map(c => key(c.from.node, c.from.port)),
           outputKeys: definition.outputs.map(p => key(node.id, p.id)),
+          inputs: [],
+          results: definition.outputs.map(() => EMPTY),
           trackId: undefined,
           tap: 0,
           bypassed: false,
         })
       }
-      this.outputs.clear()
+      const outputs = new Map<string, { node: RunningNode; index: number }>()
+      for (const node of this.nodes.values()) node.outputKeys.forEach((output, index) => outputs.set(output, { node, index }))
+      for (const node of this.nodes.values()) node.inputs = node.inputKeys.map((input) => outputs.get(input) ?? null)
       this.order = dependencyOrder(spec, new Set(this.nodes.keys()))
+      this.ordered = this.order.map((id) => this.nodes.get(id) as RunningNode)
       this.final.reset()
     }
     for (const node of spec.nodes) {
@@ -144,59 +224,94 @@ export class NoteGraph {
     return [...this.nodes.values()].flatMap((node) => (node.definition.role === 'source' && node.trackId ? [node.trackId] : []))
   }
 
-  /** The events leaving the graph for the beat range [from, to). */
+  /**
+   * The events leaving the graph for the beat range [from, to). Allocates only for events: a range without any returns
+   * shared empty lists, which nothing may add to.
+   */
   process(clipEvents: NoteEvent[], from: number, to: number, board: TapBoard, beatOrigin = 0): NoteEvent[] {
-    const outputs = this.outputs
-    outputs.clear()
-    const sinks = this.sinks
-    sinks.length = 0
+    const span = this.span
+    span.from = from
+    span.to = to
+    span.origin = beatOrigin
+    return this.processSpan(clipEvents, span, board)
+  }
 
-    for (const id of this.order) {
-      const node = this.nodes.get(id) as RunningNode
-      const { definition, processor } = node
+  /** `process` over `span`'s range. */
+  processSpan(clipEvents: NoteEvent[], span: GraphSpan, board: TapBoard): NoteEvent[] {
+    const from = span.from, to = span.to, beatOrigin = span.origin
+    // A node that hasn't run in this range has produced nothing yet (one after its reader); one on a cycle never runs.
+    const ordered = this.ordered
+    for (let n = 0; n < ordered.length; n++) (ordered[n] as RunningNode).results.fill(EMPTY)
+    this.sinkCount = 0
+
+    for (let n = 0; n < ordered.length; n++) {
+      const node = ordered[n] as RunningNode
+      const { definition, processor, results } = node
 
       let feed: NoteEvent[]
       if (definition.type === CLIP_NOTES_TYPE) feed = clipEvents
       else if (definition.role === 'source') {
         const tapped = node.trackId ? board.get(node.trackId) : undefined
         feed = (node.tap === TAP_AFTER_GRAPH ? tapped?.out : tapped?.clip) ?? EMPTY
-      } else feed = this.gather(node, outputs)
+      } else feed = this.gather(node)
 
-      if (this.cancellations.length) feed = [...this.cancellations.map((scope): NoteEvent => ({ beat: from, kind: 'allOff', ...(scope ? { scope } : {}) })), ...feed]
+      if (this.cancellations.length) feed = withCancellations(this.cancellations, from, feed)
 
-      let results: NoteEvent[][]
+      let lists: NoteEvent[][] | null = null
+      let single: NoteEvent[]
       if (node.bypassed && definition.role === 'effect' && definition.inputs.length === 1 && definition.outputs.length === 1) {
         processor.reset()
-        results = [feed]
-      } else {
-        results = processor.processAll ? processor.processAll(feed, from, to, beatOrigin) : [processor.process(feed, from, to, beatOrigin)]
-      }
+        single = feed
+      } else if (processor instanceof Passthrough) single = feed // what its `process` returns, without the call
+      else if (processor.quietWhenEmpty && feed.length === 0) single = EMPTY
+      else if (processor.processAll) {
+        lists = processor.processAll(feed, from, to, beatOrigin)
+        single = lists[0] ?? EMPTY
+      } else if (processor.processIn) single = processor.processIn(feed, span)
+      else single = processor.process(feed, from, to, beatOrigin)
       // Qualify effect output identities by graph route; identical passthrough routes still merge.
-      if (definition.role === 'effect' && !node.bypassed && results.some(list => list.length)) results = results.map((list, index) => list.map((event) =>
-        event.kind === 'allOff' || !event.identity ? event : { ...event, ...childIdentity(event.identity, JSON.stringify([id, index])) }))
-      definition.outputs.forEach((_port, index) => outputs.set(node.outputKeys[index]!, results[index] ?? EMPTY))
-      if (definition.role === 'sink') sinks.push(results[0] ?? feed)
+      if (definition.role === 'effect' && !node.bypassed && (lists ? anyEvents(lists) : single.length > 0)) {
+        if (lists) lists = qualifyAll(lists, node.id)
+        else single = qualify(single, node.id, 0)
+      }
+      for (let index = 0; index < results.length; index++) results[index] = (lists ? lists[index] : index === 0 ? single : undefined) ?? EMPTY
+      if (definition.role === 'sink') this.sinks[this.sinkCount++] = (lists ? lists[0] : single) ?? feed
     }
 
-    let events: NoteEvent[] = sinks.length === 1 ? (sinks[0] as NoteEvent[]) : sinks.some(list => list.length) ? this.final.process(sinks.flat().sort(compareEvents)) : EMPTY
+    let events: NoteEvent[] = EMPTY
+    if (this.sinkCount === 1) events = this.sinks[0] as NoteEvent[]
+    else if (this.anySinkEvents()) {
+      const all: NoteEvent[] = []
+      for (let k = 0; k < this.sinkCount; k++) for (const event of this.sinks[k] as NoteEvent[]) all.push(event)
+      events = this.final.process(all.sort(compareEvents))
+    }
     if (this.restarted) {
       this.restarted = false
       events = [{ beat: from, kind: 'allOff' }, ...events]
     }
-    this.cancellations.length = 0
+    if (this.cancellations.length) this.cancellations.length = 0
     return events
   }
 
+  private anySinkEvents(): boolean {
+    for (let k = 0; k < this.sinkCount; k++) if ((this.sinks[k] as NoteEvent[]).length > 0) return true
+    return false
+  }
+
   /** What arrives at a node's input: its one source as is, or several merged. */
-  private gather(node: RunningNode, outputs: Map<string, NoteEvent[]>): NoteEvent[] {
+  private gather(node: RunningNode): NoteEvent[] {
     const port = node.definition.inputs[0]
-    if (!port || node.inputKeys.length === 0) return EMPTY
-    if (node.inputKeys.length === 1) return outputs.get(node.inputKeys[0]!) ?? EMPTY
-    const sources = node.inputKeys.map(k => outputs.get(k) ?? EMPTY)
-    if (!sources.some(list => list.length)) return EMPTY
+    const inputs = node.inputs
+    if (!port || inputs.length === 0) return EMPTY
+    if (inputs.length === 1) return outputOf(inputs[0] ?? null)
+    let any = false
+    for (let k = 0; k < inputs.length && !any; k++) any = outputOf(inputs[k] ?? null).length > 0
+    if (!any) return EMPTY
+    const all: NoteEvent[] = []
+    for (let k = 0; k < inputs.length; k++) for (const event of outputOf(inputs[k] ?? null)) all.push(event)
     let merger = node.mergers.get(port.id)
     if (!merger) node.mergers.set(port.id, (merger = new Merger()))
-    return merger.process(sources.flat())
+    return merger.process(all)
   }
 
   /** Back to the start (transport stopped). */

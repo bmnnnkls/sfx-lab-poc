@@ -217,6 +217,22 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   inlined into the code it runs (measured: with inlining off *Drop* reads about 60% higher); `oscillator`
   is clean alone and allocates about 25 000 bytes per block in *Drop*. Compare runs of the same set in the same order,
   and trust the scene rows. *(engine PI I0, step 4)*
+* **Doubles box in code that runs every block** (native ESM, as the probe runs it). A double passed to or returned from
+  a call V8 doesn't inline is boxed: a shared per-sample `fn(a, b, c)`, a `clamp` or `ratioOf` that inlines in one caller
+  and not in another, a draw in a rarely taken branch (`rng.next()`, the lfo's `draw`), beats passed to a scheduler; in
+  Maglev, `Math.min` and `Math.max` are called out of line and box their result. A variable or field boxes on every
+  store when it holds a number or null, or either a computed number or an object's field (`??`, a ternary: the
+  arpeggiator's `nextStep`, the clip launcher's cursor); a class field declared without an initializer starts
+  undefined and keeps its number boxed (`ChannelStrip.volume`); a double field read from objects of many shapes is
+  copied (`ParamSpec.step`). So is `x?.field ?? 0` on a double field and `buffer[i] ?? 0` on a typed array (read inside
+  a bounds check instead), an imported constant read in a loop or a ternary arm (copy it to a module-local one), a
+  double kept in a closure variable, and `fill` with a non-Smi double. The fix that held is `Float64Array` elements
+  (`SeededRng.nextInto`, lane tables, `AutomationWrite`); object records did not reliably avoid boxing. *(engine PI
+  I1, steps 3 to 7)*
+* **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
+  a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
+  a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a
+  scene, so the scene rows decide. *(engine PI I1, step 7)*
 * **A fresh checkout or worktree has no `renders/`**, so `npm run golden` checks the fingerprints only and skips the
   *exact* mode (its summary line says how many renders it checked exactly). Render the set (`render-references.ts`,
   [setup](setup.md)) or point `SFX_RENDERS_DIR` at a folder that has it. *(engine PI I0, step 6)*

@@ -3,7 +3,7 @@ import { noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../sess
 import { NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
 
 /** Hands its input on unchanged. Sources and sinks do their real work in the graph, which feeds them. */
-class Passthrough implements NoteProcessor {
+export class Passthrough implements NoteProcessor {
   setParam(): void {}
   process(input: readonly NoteEvent[]): NoteEvent[] {
     return input as NoteEvent[]
@@ -69,7 +69,12 @@ const SPLIT_PARAMS: readonly ParamSpec[] = [
  * Sends each note to `inside` when its pitch and velocity are in range, otherwise to `outside`. A note-off goes
  * where its note-on went, so a note is never started on one branch and ended on the other.
  */
+/** Both branches empty. Shared, so nothing may add to them. */
+const NO_EVENTS: NoteEvent[] = []
+const NOTHING_SPLIT: NoteEvent[][] = [NO_EVENTS, NO_EVENTS]
+
 class RangeSplit implements NoteProcessor {
+  readonly quietWhenEmpty = true
   private readonly params = new Params(SPLIT_PARAMS)
   private readonly routed = new Map<string, { branch: number; identity?: NoteIdentity }>()
 
@@ -77,11 +82,16 @@ class RangeSplit implements NoteProcessor {
     this.params.set(id, value)
   }
 
+  setParamAt(id: string, io: Float64Array): void {
+    this.params.setAt(id, io)
+  }
+
   process(input: readonly NoteEvent[]): NoteEvent[] {
     return this.processAll(input)[0] ?? []
   }
 
   processAll(input: readonly NoteEvent[]): NoteEvent[][] {
+    if (input.length === 0) return NOTHING_SPLIT
     const inside: NoteEvent[] = []
     const outside: NoteEvent[] = []
     const low = this.params.get('lowPitch')

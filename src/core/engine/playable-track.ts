@@ -5,11 +5,21 @@ import type { LauncherStatus } from '../session'
 import type { AudioBoard } from './audio-board'
 import type { AudioTaps } from './audio-taps'
 import type { ChannelStrip } from './channel-strip'
+import type { ScheduledEvents } from './scheduled-events'
 
-/** Something to do at an exact transport beat, produced by a track and run by the engine at the right sample. */
-export interface ScheduledAction {
-  readonly beat: number
-  run(): void
+/**
+ * The beats a `schedule` call covers, in one record the engine reuses: a double passed to a call that isn't inlined is
+ * boxed, an allocation per call (see `BeatSpan`).
+ */
+export interface ScheduleRange {
+  /** [from, to) on the clock the track follows: the render clock for an instrument track, the transport's for an audio track. */
+  from: number
+  to: number
+  /** For an instrument track's clips, which follow the transport: whether it plays, and where the range falls on it. */
+  playing: boolean
+  /** Read only while `playing`. */
+  transportFrom: number
+  transportTo: number
 }
 
 /** Where in musical time a stretch of audio being rendered sits. */
@@ -53,11 +63,11 @@ export interface PlayableTrack {
   /** Which event source `schedule` follows: the session launchers or the arrangement timeline. */
   setMode(mode: PlaybackMode): void
   /**
-   * Events falling in the beat range [from, to), each to be run at its beat's sample. `board` is where tracks
-   * share the notes they produced in this range: a track writes its own and reads those of the tracks it takes
-   * notes from (the engine runs those first).
+   * Adds the events falling in `range` to `into`, each to be run at its beat's sample (the engine calls the track's
+   * `runEvent` with it there). `board` is where tracks share the notes they produced in this range: a track writes its
+   * own and reads those of the tracks it takes notes from (the engine runs those first).
    */
-  schedule(from: number, to: number, board: TapBoard): ScheduledAction[]
+  schedule(range: ScheduleRange, board: TapBoard, into: ScheduledEvents): void
   /** Ids of the tracks this one takes notes from. */
   tapSources(): string[]
   /** Ids of the return tracks this one sends to, from its insert graph or its send knobs (the engine mixes it before them). */
@@ -80,6 +90,11 @@ export interface PlayableTrack {
   readouts(): Readonly<Record<string, number>>
   /** The send knobs: how much of the track, after its fader, goes to each return track. */
   setSends(sends: SendLevels): void
+  /**
+   * Changes the level of one send knob the track already has to `values[index]`, in place (an automated send, every
+   * stretch), and says whether it had it; when it hasn't, nothing changes and the caller goes through `setSends`.
+   */
+  setSendLevel(returnId: string, values: Float64Array, index: number): boolean
   /**
    * Adds `frames` samples of this track, through its insert graph and through its channel strip, into the stereo buses, and
    * leaves its sound on the boards of `mix` for the tracks that send to or take audio from it.

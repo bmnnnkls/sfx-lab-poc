@@ -1,4 +1,5 @@
 import type { SendLevels } from '../project'
+import { SendKnobs } from './channel-strip'
 import type { MixContext } from './playable-track'
 import { StereoBus } from './stereo-bus'
 
@@ -7,14 +8,19 @@ import { StereoBus } from './stereo-bus'
  * engine's `outputs` board, through its effects and its strip, with post-fader send knobs as a track has.
  */
 export class GroupBusRuntime extends StereoBus {
-  private sendList: (readonly [string, number])[] = []
+  /** The send knobs, post-fader. */
+  private readonly sendKnobs = new SendKnobs()
 
   setSends(sends: SendLevels): void {
-    this.sendList = Object.entries(sends)
+    this.sendKnobs.set(sends)
+  }
+
+  setSendLevel(returnId: string, values: Float64Array, index: number): boolean {
+    return this.sendKnobs.setLevel(returnId, values, index)
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendList.map(([id]) => id)])]
+    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
   }
 
   protected input(mix: MixContext): Float32Array | undefined {
@@ -25,6 +31,6 @@ export class GroupBusRuntime extends StereoBus {
     const signal = this.process(frames, mix)
     this.strip.mixInto(left, right, offset, frames, signal)
     const sends = this.strip.sendsTo(mix.sends)
-    for (const [returnId, level] of this.sendList) this.strip.send(sends, returnId, signal, level, frames)
+    this.strip.sendAll(sends, this.sendKnobs, signal, frames)
   }
 }

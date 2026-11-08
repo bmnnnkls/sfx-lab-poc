@@ -1,4 +1,5 @@
-import { controlFromNormalized, projectWithControlValues, resolveControlTarget } from '../control'
+import { controlFromNormalized, controlFromNormalizedAt, projectWithControlValues, resolveControlTarget } from '../control'
+import type { ParamSpec, ScaleValue } from '../dsp'
 import { flattenPatch } from '../patch'
 import { arrangementLoopEnd, type Project } from '../project'
 import { automationOwnerKey } from './edit'
@@ -17,6 +18,56 @@ export const automationPosition = (lane: AutomationLane, beat: number, discrete 
 export const automationValue = (lane: Parameters<typeof automationPosition>[0] & { spec: Parameters<typeof controlFromNormalized>[0]; discrete: boolean }, beat: number): number | undefined => {
   const position = automationPosition(lane, beat, lane.discrete)
   return position === undefined ? undefined : controlFromNormalized(lane.spec, position)
+}
+/**
+ * A lane as the evaluation that runs per frame reads it: its points in typed arrays and its spec's numbers in one object
+ * of one shape, made once (`laneTable`). Reading a number from points or specs of many shapes can box it, an allocation
+ * per read; so can a double passed to or returned from a call (see `ScaleValue`).
+ */
+export interface LaneTable {
+  readonly enabled: boolean
+  readonly discrete: boolean
+  readonly beats: Float64Array
+  readonly values: Float64Array
+  /** 1 where the point holds until the next (`interpolation: 'hold'`). */
+  readonly holds: Uint8Array
+  /** The fields of the lane's spec that `controlFromNormalized` reads, every one present. */
+  readonly spec: ParamSpec
+}
+
+export const laneTable = (lane: AutomationLane & { readonly spec: ParamSpec; readonly discrete: boolean }): LaneTable => {
+  const { spec, points } = lane
+  return {
+    enabled: lane.enabled,
+    discrete: lane.discrete,
+    beats: Float64Array.from(points, (point) => point.beat),
+    values: Float64Array.from(points, (point) => point.value),
+    holds: Uint8Array.from(points, (point) => (point.interpolation === 'hold' ? 1 : 0)),
+    spec: { id: spec.id, label: spec.label, min: spec.min, max: spec.max, default: spec.default, step: spec.step, options: spec.options, curve: spec.curve },
+  }
+}
+
+/**
+ * `automationPosition` over a table, in place: `io[0]` is the beat, and becomes the position; returns false (`io`
+ * untouched) where `automationPosition` gives undefined. The same arithmetic.
+ */
+export const tablePositionAt = (table: LaneTable, io: ScaleValue, discrete: boolean): boolean => {
+  const beat = io[0]!
+  const beats = table.beats, values = table.values
+  if (!table.enabled || !beats.length || !Number.isFinite(beat)) return false
+  let lo = 0, hi = beats.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (beats[mid]! <= beat + 1e-10) lo = mid + 1; else hi = mid }
+  const a = Math.max(0, lo - 1)
+  if (lo >= beats.length || beat <= beats[a]! || discrete || table.holds[a] === 1) io[0] = values[a]!
+  else io[0] = values[a]! + (values[lo]! - values[a]!) * Math.max(0, Math.min(1, (beat - beats[a]!) / (beats[lo]! - beats[a]!)))
+  return true
+}
+
+/** `automationValue` over a table, in place (see `tablePositionAt`): `io[0]` is the beat, and becomes the value. */
+export const tableValueAt = (table: LaneTable, io: ScaleValue): boolean => {
+  if (!tablePositionAt(table, io, table.discrete)) return false
+  controlFromNormalizedAt(table.spec, io)
+  return true
 }
 const compileLanes = (project: Project, lanes: readonly AutomationLane[], owner: import('../control').ControlOwner) => lanes.flatMap((lane) => {
   const resolved = resolveControlTarget(project, lane.target)

@@ -1,12 +1,11 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
-import { EngineAutomation } from './automation'
+import { type AutomationWrite, EngineAutomation } from './automation'
 import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES } from '../dsp'
 import { FxGraph, MAX_BLOCK_FRAMES, createNonFiniteCount } from '../instrument'
-import type { TapBoard } from '../notefx'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
-import type { LauncherStatus, NoteScope } from '../session'
+import type { BeatSpan, LauncherStatus, NoteScope } from '../session'
 import { Transport } from '../transport'
 import { AudioBoard } from './audio-board'
 import { AudioTaps } from './audio-taps'
@@ -14,18 +13,50 @@ import { AudioTrackRuntime } from './audio-track-runtime'
 import type { CountInStart, EngineCommand } from './commands'
 import { GroupBusRuntime } from './group-bus-runtime'
 import { type MixChannel, mixState } from './mix-state'
-import type { MixContext, PlayableTrack, ScheduledAction, PlaybackMode } from './playable-track'
+import type { MixContext, PlayableTrack, PlaybackMode, ScheduleRange } from './playable-track'
 import { ReturnTrackRuntime } from './return-track-runtime'
-import { Metronome } from './metronome'
+import { Metronome, type MetronomeClock } from './metronome'
+import { NoteTaps } from './note-taps'
 import { SamplePreview } from './sample-preview'
+import { ScheduledEvents } from './scheduled-events'
 import type { EngineStatus } from './status'
 import { clipSource, liveSource } from './live-notes'
 import { TrackRuntime } from './track-runtime'
 
-interface ScheduledEvent {
-  readonly frame: number
-  readonly order: number
-  readonly action: ScheduledAction
+/** A lane's values for one planning horizon, and what the mix needs to hand them on (worked out once, when the curve is made). */
+interface Curve {
+  readonly target: ControlTarget
+  /** One value per frame of the horizon; NaN where nothing was written, filled forward before the mix reads it. */
+  readonly values: Float64Array
+  /** The stretch of `values` a mix segment reads, copied to its start (a view would be an allocation per segment). */
+  readonly segment: Float64Array
+  /** The graph node the target addresses, flattened through its modules (`flatControlNodeId`); empty for other targets. */
+  readonly nodeId: string
+  baseValue: number
+  used: boolean
+  /** A send's latest level, not yet written to its owner's `automationSends` (`sendDirty`; see `flushSends`). */
+  sendLevel: number
+  sendDirty: boolean
+}
+
+/** A set of owner ids reused from one horizon to the next (a `Set`'s `clear` allocates a new table). */
+class OwnerIds {
+  private readonly ids: string[] = []
+  private count = 0
+
+  add(id: string): void {
+    for (let i = 0; i < this.count; i++) if (this.ids[i] === id) return
+    this.ids[this.count++] = id
+  }
+
+  has(id: string): boolean {
+    for (let i = 0; i < this.count; i++) if (this.ids[i] === id) return true
+    return false
+  }
+
+  clear(): void {
+    this.count = 0
+  }
 }
 
 /**
@@ -34,11 +65,18 @@ interface ScheduledEvent {
  * same in an AudioWorklet, in Node tests, or in an offline bounce.
  */
 export class Engine {
-  private readonly automation = new EngineAutomation((target, value, baseValue) => this.writeAutomation(target, value, baseValue))
+  private readonly automation = new EngineAutomation((target, write) => this.writeAutomation(target, write))
   private collecting: { frame: number; frames: number } | null = null
+  /** The one `collecting` object, reused by every horizon. */
+  private readonly collectingState = { frame: 0, frames: 0 }
   /** Curves live until every audio subrun of their planning horizon has consumed them. */
   private targetMetadata = new WeakMap<ControlTarget, { key: string; nodeId: string; expression?: ExpressionControl }>()
-  private readonly curves = new Map<string, { target: ControlTarget; values: Float64Array; baseValue: number; used: boolean }>()
+  private readonly curves = new Map<string, Curve>()
+  /** `curves` in the order they were made, walked without an iterator. */
+  private curveList: Curve[] = []
+  /** Send curves whose latest level `automationSends` hasn't taken yet: the first `dirtySendCount`. */
+  private readonly dirtySends: Curve[] = []
+  private dirtySendCount = 0
   /** Reused per horizon; a queued launch may clear overrides before its earlier samples are mixed. */
   private readonly horizonEntryOverrides = new Map<string, number>()
   private readonly automationSends = new Map<string, Record<string, number>>()
@@ -64,12 +102,36 @@ export class Engine {
   private mixOrder: (readonly [string, PlayableTrack])[] | null = null
   private instrumentOrder: readonly TrackRuntime[] | null = null
   private noteComponents: readonly { tracks: readonly TrackRuntime[]; ids: readonly string[] }[] | null = null
-  private readonly noteOwners = new Set<string>()
+  private readonly noteOwners = new OwnerIds()
+  /** This horizon's instrument tracks at sample cadence and at interval cadence: the first `count` of each, reused. */
   private readonly sampleTracks: TrackRuntime[] = []
+  private sampleCount = 0
   private readonly intervalTracks: TrackRuntime[] = []
+  private intervalCount = 0
   private readonly scheduleRanks = new Map<PlayableTrack, number>()
+  /** The tracks, and the audio tracks with their ids, in the map's order: rebuilt when the tracks change, walked without an iterator. */
+  private trackList: PlayableTrack[] | null = null
+  private audioTrackList: { readonly id: string; readonly track: AudioTrackRuntime }[] | null = null
   /** What each track's note graph produced in the current block, for other tracks to read. */
-  private readonly noteTaps: TapBoard = new Map()
+  private readonly noteTaps = new NoteTaps()
+  /** The block's audio-clip starts and stops, and a horizon's note events: records reused from block to block. */
+  private readonly audioEvents = new ScheduledEvents()
+  private readonly noteEvents = new ScheduledEvents()
+  /** Where the stretch being mixed sits, handed to the tracks in the one `MixContext` (both reused by every segment). */
+  private readonly mixTiming = { beat: Number.NaN, beatsPerSample: Number.NaN }
+  private readonly mixContext: MixContext
+  /** The range every `schedule` call covers, filled in before it (see `ScheduleRange`). */
+  private readonly scheduleRange: ScheduleRange = { from: Number.NaN, to: Number.NaN, playing: false, transportFrom: Number.NaN, transportTo: Number.NaN }
+  /** The beats an automation tick, or a horizon's note-owner check, covers (see `BeatSpan`). */
+  private readonly tickSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  /** The transport's beats per sample for the block being rendered, read once by `render` (the tempo can't change in a block). */
+  private beatsPerSample = Number.NaN
+  /** Where the transport's events of a stretch fall (`Transport.eventsInto`). */
+  private readonly eventsSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  /** Where a block starts, for the metronome. */
+  private readonly clickClock: MetronomeClock = { running: false, beat: Number.NaN, beatsPerSample: Number.NaN }
+  /** Where a horizon starts, for the audio tracks' one-shot ends. */
+  private readonly horizonTiming = { beat: Number.NaN, beatsPerSample: Number.NaN }
   /** What the tracks sent to each return track in the stretch being mixed. */
   private readonly sends = new AudioBoard()
   /** Where members of a group bus leave their output, one slot per bus. */
@@ -107,6 +169,7 @@ export class Engine {
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
     this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite)
+    this.mixContext = { timing: this.mixTiming, sends: this.sends, outputs: this.outputs, taps: this.audioTaps }
   }
 
   /** The beats in a bar, which the launches, the count-in, the metronome's accents and the bounce all follow. */
@@ -143,7 +206,9 @@ export class Engine {
         this.transport.play()
         break
       case 'automation/configure':
+        this.flushSends()
         this.curves.clear()
+        this.curveList = []
         this.targetMetadata = new WeakMap()
         this.automation.configure(command.tracks, new Map([...this.tracks].map(([id, track]) => [id, track.status()])), command.timeline)
         for (const [id, track] of this.tracks) if (track instanceof TrackRuntime) track.setAutomationNoteGraph(command.tracks.find((t) => t.trackId === id)?.noteGraph ?? command.timeline?.noteGraphs?.[id])
@@ -227,6 +292,7 @@ export class Engine {
         this.invalidateOrder()
         this.tracks.delete(command.trackId)
         this.routes.delete(command.trackId)
+        this.noteTaps.delete(command.trackId)
         break
       case 'track/setOutput':
         this.setRoute(command.trackId, command.output)
@@ -294,6 +360,7 @@ export class Engine {
         this.masterVolume = command.volume
         break
       case 'track/setSends':
+        this.flushSends()
         this.automationSends.set(command.trackId, { ...command.sends })
         this.setSendLevels(command.trackId, command.sends)
         break
@@ -394,14 +461,18 @@ export class Engine {
       const toLoopEnd = this.playbackMode === 'arrangement' && this.transport.playing ? this.transport.framesToLoopEnd() : null
       if (toLoopEnd !== null) frames = Math.min(frames, toLoopEnd)
       const beatsPerSample = this.transport.beatsPerSample
+      this.beatsPerSample = beatsPerSample
       // A count-in ends on a block's edge too: the transport starts on its first sample.
       const counting = this.counting
       if (counting) frames = Math.min(frames, Math.max(1, Math.ceil(counting.left / beatsPerSample - 1e-6)))
-      const fromBeat = this.transport.playing ? this.transport.positionBeats : counting ? -counting.left : null
+      const clock = this.clickClock
+      clock.running = this.transport.playing || counting !== null
+      if (clock.running) clock.beat = this.transport.playing ? this.transport.positionBeats : -counting!.left
+      clock.beatsPerSample = beatsPerSample
       this.renderBlock(left, right, offset, frames)
       // The click is not part of the mix: it comes after the master graph and fader, as the preview does. A count-in
       // clicks whether the metronome is on or not.
-      this.metronome.mixInto(left, right, offset, frames, fromBeat, beatsPerSample, counting !== null)
+      this.metronome.mixInto(left, right, offset, frames, clock, counting !== null)
       offset += frames
       if (counting && this.counting === counting) {
         counting.left -= frames * beatsPerSample
@@ -538,98 +609,153 @@ export class Engine {
   }
 
   private renderBlock(left: Float32Array, right: Float32Array, offset: number, frames: number): void {
-    const audioEvents: ScheduledEvent[] = []
-    if (this.transport.playing) for (const track of this.scheduleTracks()) if (!(track instanceof TrackRuntime)) {
-      for (const action of track.schedule(this.transport.eventsFrom(0), this.transport.eventsTo(frames), this.noteTaps)) {
-        audioEvents.push({ frame: this.eventFrame(action.beat, this.transport.positionBeats, frames), order: this.scheduleRanks.get(track)!, action })
+    const audioEvents = this.audioEvents
+    audioEvents.clear()
+    if (this.transport.playing) {
+      const order = this.scheduleTracks()
+      for (let t = 0; t < order.length; t++) {
+        const track = order[t] as PlayableTrack
+        if (track instanceof TrackRuntime) continue
+        const start = audioEvents.count
+        const range = this.scheduleRange
+        this.transport.eventsInto(0, frames, range)
+        range.playing = false
+        track.schedule(range, this.noteTaps, audioEvents)
+        const rank = this.scheduleRanks.get(track)!
+        for (let i = start; i < audioEvents.count; i++) {
+          const event = audioEvents.at(i)
+          event.frame = this.eventFrame(event.beat, this.transport.positionBeats, frames)
+          event.order = rank
+        }
       }
     }
-    audioEvents.sort((a, b) => a.frame - b.frame)
+    audioEvents.sort(false)
     const instruments = this.noteTracks()
-    if (!this.automation.configured && !instruments.some(track => track.hasNoteControls)) {
+    if (!this.automation.configured && !hasNoteControls(instruments)) {
       // No ownership/curves/helper clock needs a planning horizon. Retain the established interval path,
       // including audio clip actions and generators, without paying automation's bookkeeping per block.
       const events = audioEvents
-      this.collectEvents(0, frames, events, instruments)
-      events.sort((a, b) => a.frame - b.frame || a.order - b.order)
+      this.collectEvents(0, frames, events, instruments, instruments.length)
+      events.sort(true)
       let cursor = 0
-      for (const { frame, action } of events) {
-        this.mixSegment(left, right, offset, cursor, frame - cursor)
-        cursor = frame
-        action.run()
+      for (let i = 0; i < events.count; i++) {
+        const event = events.at(i)
+        this.mixSegment(left, right, offset, cursor, event.frame - cursor)
+        cursor = event.frame
+        ScheduledEvents.run(event)
       }
       this.mixSegment(left, right, offset, cursor, frames - cursor)
       this.transport.advance(frames)
-      this.noteBeat += frames * this.transport.beatsPerSample
+      this.noteBeat += frames * this.beatsPerSample
       return
     }
+    const curves = this.curveList
+    const audioTracks = this.audioTracks()
+    const timing = this.horizonTiming
     let cursor = 0, audioIndex = 0
     while (cursor < frames) {
       // Apply starts/stops before discovering the new state's one-shot horizon.
-      while (audioIndex < audioEvents.length && audioEvents[audioIndex]!.frame === cursor) audioEvents[audioIndex++]!.action.run()
-      let end = audioEvents[audioIndex]?.frame ?? frames
-      for (const [id, track] of this.tracks) if (track instanceof AudioTrackRuntime) {
-        const remaining = track.framesUntilEnd({ beat: this.transport.beatAfter(cursor), beatsPerSample: this.transport.beatsPerSample })
-        if (remaining === 0) { track.finishClip(this.transport.beatAfter(cursor)); this.automation.finish(id) }
+      while (audioIndex < audioEvents.count && audioEvents.at(audioIndex).frame === cursor) ScheduledEvents.run(audioEvents.at(audioIndex++))
+      let end = audioIndex < audioEvents.count ? audioEvents.at(audioIndex).frame : frames
+      for (let t = 0; t < audioTracks.length; t++) {
+        const { id, track } = audioTracks[t]!
+        timing.beat = this.transport.positionBeats + cursor * this.beatsPerSample
+        timing.beatsPerSample = this.beatsPerSample
+        const remaining = track.framesUntilEnd(timing)
+        if (remaining === 0) { track.finishClip(this.transport.positionBeats + cursor * this.beatsPerSample); this.automation.finish(id) }
         else end = Math.min(end, cursor + remaining)
       }
       // A zero-length lifecycle was committed above; every planned horizon must now advance.
       if (end <= cursor) throw new Error('Non-progressing audio planning horizon')
-      for (const curve of this.curves.values()) curve.used = false
+      for (let c = 0; c < curves.length; c++) curves[c]!.used = false
       this.automation.copyOverrides(this.horizonEntryOverrides)
-      const collecting = { frame: 0, frames: end - cursor }
+      const collecting = this.collectingState
+      collecting.frame = 0
+      collecting.frames = end - cursor
       this.collecting = collecting
-      const events: ScheduledEvent[] = []
+      const events = this.noteEvents
+      events.clear()
       // Commit first-sample ownership and note values before any interval scheduling. A constant-range
       // proof may then retain the established processor without observing a later sample's parameters.
-      if (this.transport.playing && this.automation.configured) this.automation.tick(this.transport.beatAfter(cursor), this.transport.beatAfter(cursor + 1))
-      this.planNoteComponents(this.transport.beatAfter(cursor), this.transport.beatAfter(end))
+      const span = this.tickSpan
+      if (this.transport.playing && this.automation.configured) {
+        span.from = this.transport.positionBeats + cursor * this.beatsPerSample
+        span.to = this.transport.positionBeats + (cursor + 1) * this.beatsPerSample
+        this.automation.tick(span)
+      }
+      span.from = this.transport.positionBeats + cursor * this.beatsPerSample
+      span.to = this.transport.positionBeats + end * this.beatsPerSample
+      this.planNoteComponents(span)
       // Disconnected components cannot read each other's taps. Fixed-parameter components retain their
       // established interval processors (including autonomous generators); affected components keep sample cadence.
-      this.collectEvents(cursor, end - cursor, events, this.intervalTracks)
-      if (this.sampleTracks.length) {
+      this.collectEvents(cursor, end - cursor, events, this.intervalTracks, this.intervalCount)
+      if (this.sampleCount) {
         for (let frame = cursor; frame < end; frame++) {
           collecting.frame = frame - cursor
-          if (frame > cursor && this.transport.playing && this.automation.configured) this.automation.tick(this.transport.beatAfter(frame), this.transport.beatAfter(frame + 1))
-          this.collectEvents(frame, 1, events, this.sampleTracks)
+          if (frame > cursor && this.transport.playing && this.automation.configured) {
+            span.from = this.transport.positionBeats + frame * this.beatsPerSample
+            span.to = this.transport.positionBeats + (frame + 1) * this.beatsPerSample
+            this.automation.tick(span)
+          }
+          this.collectEvents(frame, 1, events, this.sampleTracks, this.sampleCount)
         }
       } else if (this.transport.playing && this.automation.configured) {
         for (let frame = cursor + 1; frame < end; frame++) {
           collecting.frame = frame - cursor
-          this.automation.tick(this.transport.beatAfter(frame), this.transport.beatAfter(frame + 1))
+          span.from = this.transport.positionBeats + frame * this.beatsPerSample
+          span.to = this.transport.positionBeats + (frame + 1) * this.beatsPerSample
+          this.automation.tick(span)
         }
       }
       this.collecting = null
-      this.horizonEntryOverrides.clear()
-      for (const curve of this.curves.values()) if (curve.used) {
+      for (let c = 0; c < curves.length; c++) {
+        const curve = curves[c]!
+        if (!curve.used) continue
         let last = curve.baseValue
         for (let i = 0; i < collecting.frames; i++) { if (Number.isNaN(curve.values[i]!)) curve.values[i] = last; else last = curve.values[i]! }
       }
-      events.sort((a, b) => a.frame - b.frame || a.order - b.order)
+      events.sort(true)
       let mixed = cursor
-      for (const { frame, action } of events) {
-        this.mixSegment(left, right, offset, mixed, frame - mixed, mixed - cursor)
-        mixed = frame
-        action.run()
+      for (let i = 0; i < events.count; i++) {
+        const event = events.at(i)
+        this.mixSegment(left, right, offset, mixed, event.frame - mixed, mixed - cursor)
+        mixed = event.frame
+        ScheduledEvents.run(event)
       }
       this.mixSegment(left, right, offset, mixed, end - mixed, mixed - cursor)
       cursor = end
     }
     this.transport.advance(frames)
-    this.noteBeat += frames * this.transport.beatsPerSample
+    this.noteBeat += frames * this.beatsPerSample
   }
 
   private eventFrame(beat: number, from: number, frames: number): number {
-    return Math.max(0, Math.min(frames - 1, Math.round((beat - from) / this.transport.beatsPerSample)))
+    return Math.max(0, Math.min(frames - 1, Math.round((beat - from) / this.beatsPerSample)))
   }
 
-  private collectEvents(cursor: number, frames: number, scheduled: ScheduledEvent[], tracks: readonly TrackRuntime[]): void {
-    const from = this.noteBeat + cursor * this.transport.beatsPerSample
-    const to = from + frames * this.transport.beatsPerSample
+  /** Schedules the first `count` of `tracks` over `frames` samples from `cursor`, into `scheduled`, each event at its frame and with its track's rank. */
+  private collectEvents(cursor: number, frames: number, scheduled: ScheduledEvents, tracks: readonly TrackRuntime[], count: number): void {
+    const from = this.noteBeat + cursor * this.beatsPerSample
+    const to = from + frames * this.beatsPerSample
     this.noteTaps.clear()
-    for (const track of tracks) {
-      const actions = track.schedule(from, to, this.noteTaps, this.transport.playing ? this.transport.eventsFrom(cursor) : undefined, this.transport.eventsTo(cursor + frames))
-      for (const action of actions) scheduled.push({ frame: cursor + this.eventFrame(action.beat, from, frames), order: this.scheduleRanks.get(track)!, action })
+    const range = this.scheduleRange
+    for (let t = 0; t < count; t++) {
+      const track = tracks[t] as TrackRuntime
+      const start = scheduled.count
+      range.from = from
+      range.to = to
+      range.playing = this.transport.playing
+      const events = this.eventsSpan
+      this.transport.eventsInto(cursor, cursor + frames, events)
+      if (range.playing) range.transportFrom = events.from
+      range.transportTo = events.to
+      track.schedule(range, this.noteTaps, scheduled)
+      const rank = this.scheduleRanks.get(track)!
+      for (let i = start; i < scheduled.count; i++) {
+        const event = scheduled.at(i)
+        event.frame = cursor + this.eventFrame(event.beat, from, frames)
+        event.order = rank
+      }
     }
   }
 
@@ -648,12 +774,22 @@ export class Engine {
     if (frames <= 0) return
     this.master.clearAutomation()
     this.masterVolumeCurve = null
-    for (const track of this.tracks.values()) { track.clearAutomation(); track.strip.clearAutomation() }
-    for (const curve of this.curves.values()) if (curve.used) {
+    const tracks = this.allTracks()
+    for (let t = 0; t < tracks.length; t++) {
+      const track = tracks[t] as PlayableTrack
+      track.clearAutomation()
+      track.strip.clearAutomation()
+    }
+    const curves = this.curveList
+    for (let c = 0; c < curves.length; c++) {
+      const curve = curves[c]!
+      if (!curve.used) continue
       const { target } = curve
-      const values = curve.values.subarray(curveOffset, curveOffset + frames)
+      const values = curve.segment
+      const source = curve.values
+      for (let i = 0; i < frames; i++) values[i] = source[curveOffset + i]!
       if (target.owner.kind === 'master') {
-        if (target.kind === 'graph') this.master.setAutomationCurve(flatControlNodeId(target), target.paramId, values)
+        if (target.kind === 'graph') this.master.setAutomationCurve(curve.nodeId, target.paramId, values)
         else { this.masterVolumeCurve = values; this.masterVolume = values[frames - 1]! }
         continue
       }
@@ -661,37 +797,71 @@ export class Engine {
       const ownerId = controlOwnerId(target.owner)!
       const track = this.tracks.get(ownerId)
       if (!track) continue
-      if (target.kind === 'graph') track.setAutomationCurve(flatControlNodeId(target), target.paramId, values, target.domain)
+      if (target.kind === 'graph') track.setAutomationCurve(curve.nodeId, target.paramId, values, target.domain)
       else if (target.kind === 'expression') continue
       else if (target.control === 'volume') { track.strip.volumeCurve = values; track.strip.volume = values[frames - 1]! }
       else if (target.control === 'pan') { track.strip.panCurve = values; track.strip.pan = values[frames - 1]! }
       else {
-        track.strip.sendCurves.set(target.returnId, values)
-        const sends = this.automationSends.get(ownerId) ?? {}
-        sends[target.returnId] = values[frames - 1]!
-        this.automationSends.set(ownerId, sends)
-        this.setSendLevels(ownerId, sends)
+        track.strip.setSendCurve(target.returnId, values)
+        let sends = this.automationSends.get(ownerId)
+        // A send the track already has changes its level in place; a new one goes through `setSends` (and may reorder the mix).
+        const known = sends !== undefined && Object.prototype.hasOwnProperty.call(sends, target.returnId)
+        if (known && track.setSendLevel(target.returnId, values, frames - 1)) {
+          // The owner's levels object takes the level before anything reads it (`flushSends`): stored there by key every
+          // stretch, it would be boxed.
+          curve.sendLevel = values[frames - 1]!
+          if (!curve.sendDirty) {
+            curve.sendDirty = true
+            this.dirtySends[this.dirtySendCount++] = curve
+          }
+        } else {
+          this.flushSends()
+          if (!sends) this.automationSends.set(ownerId, (sends = {}))
+          sends[target.returnId] = values[frames - 1]!
+          this.setSendLevels(ownerId, sends)
+        }
       }
     }
-    const mix: MixContext = {
-      timing: { beat: this.transport.beatAfter(cursor), beatsPerSample: this.transport.beatsPerSample },
-      sends: this.sends,
-      outputs: this.outputs,
-      taps: this.audioTaps,
-    }
+    const timing = this.mixTiming
+    timing.beat = this.transport.positionBeats + cursor * this.beatsPerSample
+    timing.beatsPerSample = this.beatsPerSample
+    const mix = this.mixContext
     // Tracks come after the ones they take sound from, so what they read from the boards is complete.
     if (this.mixStateStale) this.updateMixState()
     this.sends.clear(frames)
     this.outputs.clear(frames)
     this.audioTaps.clear(frames)
-    for (const [id, track] of this.mixTracks()) {
+    const order = this.mixTracks()
+    for (let t = 0; t < order.length; t++) {
+      const entry = order[t]!
+      const id = entry[0], track = entry[1]
       // A member of a bus adds to the bus's slot, at its start; everything else to the master, at the stretch.
       const bus = this.outputs.channels(this.routes.get(id) ?? '')
       if (bus) track.mixInto(bus.left, bus.right, 0, frames, mix)
       else track.mixInto(left, right, blockOffset + cursor, frames, mix)
     }
     this.processMaster(left, right, blockOffset + cursor, frames)
-    for (const [id, track] of this.tracks) if (track instanceof AudioTrackRuntime && !track.status().playingClipId) this.automation.finish(id)
+    const audioTracks = this.audioTracks()
+    for (let t = 0; t < audioTracks.length; t++) {
+      const { id, track } = audioTracks[t]!
+      if (!track.playingClipId()) this.automation.finish(id)
+    }
+  }
+
+  /**
+   * Writes the send levels the mix changed in place into their owners' `automationSends`, as it once did every stretch;
+   * called before that map is read or replaced.
+   */
+  private flushSends(): void {
+    for (let i = 0; i < this.dirtySendCount; i++) {
+      const curve = this.dirtySends[i]!
+      curve.sendDirty = false
+      const target = curve.target
+      if (target.kind !== 'mixer' || target.control !== 'send') continue
+      const sends = this.automationSends.get(controlOwnerId(target.owner)!)
+      if (sends) sends[target.returnId] = curve.sendLevel
+    }
+    this.dirtySendCount = 0
   }
 
   /** Zero-valued destinations remain members: a curve may cross zero inside the next block. */
@@ -705,6 +875,8 @@ export class Engine {
   }
 
   private invalidateOrder(): void {
+    this.trackList = null
+    this.audioTrackList = null
     this.scheduleOrder = null
     this.noteComponents = null
     this.instrumentOrder = null
@@ -746,7 +918,10 @@ export class Engine {
 
   /** Topology-only compilation: an undirected closure includes every upstream source and transitive reader. */
   private components(): readonly { tracks: readonly TrackRuntime[]; ids: readonly string[] }[] {
-    if (this.noteComponents) return this.noteComponents
+    return this.noteComponents ?? this.buildComponents()
+  }
+
+  private buildComponents(): readonly { tracks: readonly TrackRuntime[]; ids: readonly string[] }[] {
     const ordered = this.noteTracks()
     const ids = new Map([...this.tracks].map(([id, track]) => [track, id]))
     const neighbors = new Map(ordered.map(track => [track, new Set<TrackRuntime>()]))
@@ -773,26 +948,56 @@ export class Engine {
     return this.noteComponents = components
   }
 
-  private planNoteComponents(from: number, to: number): void {
+  /** Sorts the instrument tracks into sample and interval cadence for the horizon `span` covers. */
+  private planNoteComponents(span: BeatSpan): void {
     this.noteOwners.clear()
-    if (this.transport.playing) this.automation.noteOwners(this.noteOwners, from, to)
-    this.sampleTracks.length = 0
-    this.intervalTracks.length = 0
-    for (const component of this.components()) {
-      const sample = component.ids.some(id => this.noteOwners.has(id)) || component.tracks.some(track => track.hasNoteControls)
-      const into = sample ? this.sampleTracks : this.intervalTracks
-      into.push(...component.tracks)
+    if (this.transport.playing) this.automation.noteOwners(this.noteOwners, span)
+    this.sampleCount = 0
+    this.intervalCount = 0
+    const components = this.components()
+    for (let c = 0; c < components.length; c++) {
+      const component = components[c]!
+      let sample = false
+      for (let i = 0; i < component.ids.length && !sample; i++) sample = this.noteOwners.has(component.ids[i]!)
+      if (!sample) sample = hasNoteControls(component.tracks)
+      for (let i = 0; i < component.tracks.length; i++) {
+        if (sample) this.sampleTracks[this.sampleCount++] = component.tracks[i]!
+        else this.intervalTracks[this.intervalCount++] = component.tracks[i]!
+      }
     }
   }
 
+  /** Every track, in the map's order. */
+  private allTracks(): readonly PlayableTrack[] {
+    return this.trackList ??= [...this.tracks.values()]
+  }
+
+  /** The audio tracks with their ids, in the map's order. */
+  private audioTracks(): readonly { readonly id: string; readonly track: AudioTrackRuntime }[] {
+    if (!this.audioTrackList) {
+      this.audioTrackList = []
+      for (const [id, track] of this.tracks) if (track instanceof AudioTrackRuntime) this.audioTrackList.push({ id, track })
+    }
+    return this.audioTrackList
+  }
+
+  /*
+   * The orders below are read every block and worked out again only after a change, in a method of their own: a
+   * closure that reads a method's locals (or `this`) makes it allocate a context on every call, even when the closure
+   * is on a path not taken.
+   */
+
   /** The tracks in the order their events are scheduled in: each after the tracks it takes notes from. */
   private scheduleTracks(): readonly PlayableTrack[] {
-    if (!this.scheduleOrder) {
-      this.scheduleOrder = this.sorted(new Map([...this.tracks].map(([id, track]) => [id, track.tapSources()])))
-      this.scheduleRanks.clear()
-      this.scheduleOrder.forEach((track, index) => this.scheduleRanks.set(track, index))
-    }
-    return this.scheduleOrder
+    return this.scheduleOrder ?? this.buildScheduleOrder()
+  }
+
+  private buildScheduleOrder(): readonly PlayableTrack[] {
+    const order = this.sorted(new Map([...this.tracks].map(([id, track]) => [id, track.tapSources()])))
+    this.scheduleOrder = order
+    this.scheduleRanks.clear()
+    order.forEach((track, index) => this.scheduleRanks.set(track, index))
+    return order
   }
 
   /**
@@ -801,7 +1006,10 @@ export class Engine {
    * carry that sound.
    */
   private mixTracks(): readonly (readonly [string, PlayableTrack])[] {
-    if (this.mixOrder) return this.mixOrder
+    return this.mixOrder ?? this.buildMixOrder()
+  }
+
+  private buildMixOrder(): readonly (readonly [string, PlayableTrack])[] {
     const needs = new Map<string, string[]>([...this.tracks].map(([id, track]) => [id, [...track.audioSources()]]))
     for (const [id, track] of this.tracks) {
       for (const target of track.sendTargets()) if (target !== id) needs.get(target)?.push(id)
@@ -838,6 +1046,7 @@ export class Engine {
 
   private createTrack(command: Extract<EngineCommand, { type: 'track/add' }>): PlayableTrack {
     const track = this.buildTrack(command)
+    this.flushSends()
     if (command.kind !== 'return') this.automationSends.set(command.trackId, { ...command.sends })
     track.strip.pan = command.pan ?? 0
     track.strip.muted = command.muted ?? false
@@ -882,7 +1091,8 @@ export class Engine {
     }
   }
 
-  private writeAutomation(target: ControlTarget, value: number, baseValue = value): void {
+  private writeAutomation(target: ControlTarget, write: AutomationWrite): void {
+    const value = write[0]!, baseValue = write[1]!
     let metadata = this.targetMetadata.get(target)
     if (!metadata) {
       metadata = {
@@ -901,12 +1111,16 @@ export class Engine {
       const key = metadata.key
       let curve = this.curves.get(key)
       if (!curve) {
-        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), baseValue, used: false }
+        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), segment: new Float64Array(MAX_BLOCK_FRAMES), nodeId: metadata.nodeId, baseValue, used: false, sendLevel: Number.NaN, sendDirty: false }
         this.curves.set(key, curve)
+        this.curveList.push(curve)
       }
       if (!curve.used) {
         curve.values.fill(NaN)
-        curve.baseValue = this.horizonEntryOverrides.get(key) ?? baseValue
+        // Stored apart in each branch: one value from either would be boxed.
+        const entry = this.horizonEntryOverrides.get(key)
+        if (entry !== undefined) curve.baseValue = entry
+        else curve.baseValue = baseValue
         curve.used = true
       }
       curve.values[this.collecting.frame] = value
@@ -922,11 +1136,14 @@ export class Engine {
     if (!track) return
     if (target.kind === 'graph') {
       const nodeId = metadata.nodeId
-      if (track.setAutomationParam) track.setAutomationParam(nodeId, target.paramId, value, target.domain)
+      // A note-graph lane is set every frame at sample cadence: its value goes on in place (the same sets as `setAutomationParam`).
+      if (target.domain === 'notes' && track instanceof TrackRuntime) track.setNoteParamAt(nodeId, target.paramId, write)
+      else if (track.setAutomationParam) track.setAutomationParam(nodeId, target.paramId, value, target.domain)
       else track.setParam(nodeId, target.paramId, value, target.domain)
     } else if (target.control === 'volume') track.strip.volume = value
     else if (target.control === 'pan') track.strip.pan = value
     else {
+      this.flushSends()
       const sends = this.automationSends.get(ownerId) ?? {}
       sends[target.returnId] = value
       this.automationSends.set(ownerId, sends)
@@ -943,6 +1160,12 @@ export class Engine {
     const track = this.tracks.get(trackId)
     return track instanceof AudioTrackRuntime ? track : undefined
   }
+}
+
+/** Whether any of the tracks has a clocked helper graph for its note controls. */
+const hasNoteControls = (tracks: readonly TrackRuntime[]): boolean => {
+  for (let i = 0; i < tracks.length; i++) if ((tracks[i] as TrackRuntime).hasNoteControls) return true
+  return false
 }
 
 const softClip = (buffer: Float32Array): void => {

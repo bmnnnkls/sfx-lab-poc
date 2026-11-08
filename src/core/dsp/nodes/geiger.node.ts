@@ -39,6 +39,8 @@ const SILENT_STRENGTH = 1e-46
 class Geiger implements DspNodeV2 {
   private readonly held = new HeldParams(PARAMS)
   private readonly rng = new SeededRng(1)
+  /** Where a click's draw of its strength lands (`SeededRng.nextInto`): drawn now and then, so not returned (rule 1). */
+  private readonly draw = new Float64Array(1)
   private reseedPending = true
   private strength = 0
   private gateLeft = 0
@@ -67,7 +69,7 @@ class Geiger implements DspNodeV2 {
   }
 
   process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
-    const { held, rng } = this
+    const { held, rng, draw } = this
     const current = held.current
     const varying = held.begin(params)
     const { latched } = params
@@ -93,7 +95,8 @@ class Geiger implements DspNodeV2 {
       }
       if (rng.next() < chance) {
         // 1 at no spread; at full spread anywhere from nothing to 1.
-        strength = 1 - spread * rng.next()
+        rng.nextInto(draw, 0)
+        strength = 1 - spread * (draw[0] as number)
         gateLeft = gateSamples
       }
       if (click) click[i] = strength * (rng.next() * 2 - 1)

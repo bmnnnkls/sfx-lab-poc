@@ -1,10 +1,10 @@
-import { DEFAULT_TEMPO, STEREO_FRAMES } from '../dsp'
+import { DEFAULT_TEMPO, STEREO_FRAMES, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
 import { ChannelStrip } from './channel-strip'
-import type { MixContext, PlayableTrack, PlaybackMode, ScheduledAction } from './playable-track'
+import type { MixContext, PlayableTrack, PlaybackMode } from './playable-track'
 
 const IDLE: LauncherStatus = { playingClipId: null, startBeat: null, queued: null }
 
@@ -20,6 +20,8 @@ export abstract class StereoBus implements PlayableTrack {
   /** Used when nothing was summed (no board slot): the graph then runs on silence and its tail rings out. */
   private readonly silence = new Float32Array(STEREO_FRAMES)
   private tempo = DEFAULT_TEMPO
+  /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
+  private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
 
   constructor(
     protected readonly trackId: string,
@@ -65,6 +67,7 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   abstract setSends(sends: Readonly<Record<string, number>>): void
+  abstract setSendLevel(returnId: string, values: Float64Array, index: number): boolean
 
   launchClip(): void {}
   launchScene(): void {}
@@ -79,9 +82,8 @@ export abstract class StereoBus implements PlayableTrack {
     return IDLE
   }
 
-  schedule(): ScheduledAction[] {
-    return []
-  }
+  /** A bus schedules nothing. */
+  schedule(): void {}
 
   tapSources(): string[] {
     return []
@@ -102,7 +104,10 @@ export abstract class StereoBus implements PlayableTrack {
   protected process(frames: number, mix: MixContext): Float32Array {
     const input = this.input(mix) ?? this.silence
     mix.taps.write(this.trackId, 0, input, frames)
-    const signal = this.fx.process(input, frames, { sends: this.strip.sendsTo(mix.sends), taps: mix.taps })
+    const boards = this.boards
+    boards.sends = this.strip.sendsTo(mix.sends)
+    boards.taps = mix.taps
+    const signal = this.fx.process(input, frames, boards)
     mix.taps.write(this.trackId, 1, signal, frames)
     return signal
   }

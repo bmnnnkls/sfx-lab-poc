@@ -1,4 +1,3 @@
-import { centsToRatio } from '../../shared'
 import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
 import { HeldParams } from './held-params'
 
@@ -48,13 +47,16 @@ class Oscillator implements DspNodeV2 {
     this.seenDetune = NaN
   }
 
-  /** The detune as a frequency ratio, worked out when Detune changes. */
-  private ratioOf(detune: number): number {
+  /**
+   * The detune as a frequency ratio (`ratio`), worked out when Detune changes: `centsToRatio` written out, with no double
+   * passed or returned, since a call V8 doesn't inline boxes them (rule 1; after a reset, as on a stolen voice).
+   */
+  private derive(): void {
+    const detune = this.held.current[DETUNE] as number
     if (detune !== this.seenDetune) {
       this.seenDetune = detune
-      this.ratio = centsToRatio(detune)
+      this.ratio = 2 ** (detune / 1200)
     }
-    return this.ratio
   }
 
   process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
@@ -66,7 +68,8 @@ class Oscillator implements DspNodeV2 {
     const current = held.current
     const varying = held.begin(params)
     let shape = Math.round(current[WAVEFORM] as number)
-    let ratio = this.ratioOf(current[DETUNE] as number)
+    this.derive()
+    let ratio = this.ratio
     let baseFrequency = current[FREQUENCY] as number
     let semitones = current[PITCH_AMOUNT] as number
     let phase = this.phase
@@ -75,7 +78,8 @@ class Oscillator implements DspNodeV2 {
       if (varying !== 0) {
         held.frame(i)
         shape = Math.round(current[WAVEFORM] as number)
-        ratio = this.ratioOf(current[DETUNE] as number)
+        this.derive()
+        ratio = this.ratio
         baseFrequency = current[FREQUENCY] as number
         semitones = current[PITCH_AMOUNT] as number
       }

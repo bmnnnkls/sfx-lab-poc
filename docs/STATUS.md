@@ -67,8 +67,8 @@ Not verified: the worklet on another machine, and the listening pass over the re
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
    `main`. **Now: I1**, the node contract and the plan executor
-   ([plan](active/PLAN-engine-pi-i1-node-contract.md)), sound-neutral, with the allocation probe at 0 as its exit
-   criterion. I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in
+   ([plan](active/PLAN-engine-pi-i1-node-contract.md)), sound-neutral, with the allocation probe at 0 (the note events
+   excepted, pooled in I4) as its exit criterion. I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in
    full, the rest as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).

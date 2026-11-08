@@ -23,12 +23,16 @@ and events"). The UI gets a coarse proposal, refined in the review.
   stages with silence flags on buffers; *Audio selector*, *Audio router*, *Crossfader* and *Audio switch*.
 * Note events carry a frame offset; only the instrument whose event it is splits its voice stage; the mix renders whole
   blocks.
+* Note events are pooled records with numeric identities, from the clip launchers and the arrangement through the note
+  effects (`notefx`: arpeggiator, echo, the stateless effects, `childIdentity`) to the voice pool, so a block that
+  schedules notes allocates nothing (I1 step 7 left them: `NoteEvent` objects, identities built with `JSON.stringify`,
+  per-call lists; 1368 B a block in *Drop* by the probe at the end of step 7). The allocation probe's scene rows then read 0.
 
 Exit criteria (the report's I4 row): O3 (a held note survives a rewire; a reverb tail survives an unrelated insert
 edit; no quantum above budget while building a 32-voice, 80-node patch, by the worklet trace) and O4 (a disabled or
 dormant branch measures 0 µs; switching is click-free; an idle effect sleeps after its tail and wakes without a
-click); an idle reverb return sleeps and wakes; velocity layers switch per voice; no regression in the
-arrangement-loop audio spec or the MIDI recording timing specs.
+click); an idle reverb return sleeps and wakes; velocity layers switch per voice; the allocation probe reads 0 over
+every scene, note events included; no regression in the arrangement-loop audio spec or the MIDI recording timing specs.
 
 ## Design (bullets)
 
@@ -54,8 +58,8 @@ arrangement-loop audio spec or the MIDI recording timing specs.
 
 Plans in commands and the pending state; sliced instantiation; identity install and the duck; background voices;
 `active`, `whenInactive` and fades; module scopes, boundary points, bypass pairs, note modules; dormancy masks
-(static, then per voice); sleep; the routing nodes; event offsets; the patcher's power control and styling; docs,
-baselines, references retaken.
+(static, then per voice); sleep; the routing nodes; event offsets with pooled note events and numeric identities; the
+patcher's power control and styling; docs, baselines, references retaken.
 
 ## Decisions to sign off (to be filled in)
 

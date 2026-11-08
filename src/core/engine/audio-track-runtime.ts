@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES } from '../dsp'
+import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets, trackInIsStereo } from '../patch'
 import type { ArrangementClip, AudioClip, SendLevels } from '../project'
@@ -6,8 +6,9 @@ import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
 import { ArrangementAudio } from './arrangement-player'
 import { fadeGain, joinedPosition, readRegion, regionOf, repitchPosition } from './audio-clip-playback'
-import { ChannelStrip } from './channel-strip'
-import type { MixContext, MixTiming, PlayableTrack, ScheduledAction, PlaybackMode } from './playable-track'
+import { ChannelStrip, SendKnobs } from './channel-strip'
+import type { MixContext, MixTiming, PlayableTrack, PlaybackMode, ScheduleRange } from './playable-track'
+import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './scheduled-events'
 
 /** A clip that stops (or is replaced) keeps sounding for this long, fading to silence, instead of cutting dead. */
 const TAIL_SECONDS = 0.005
@@ -33,7 +34,7 @@ interface Tail {
 }
 
 /** Live, audio-thread counterpart of an audio Track: launcher plus the player that reads library samples. */
-export class AudioTrackRuntime implements PlayableTrack {
+export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   readonly strip: ChannelStrip
   clips: readonly (AudioClip | null)[]
   private readonly launcher = new AudioClipLauncher()
@@ -45,8 +46,8 @@ export class AudioTrackRuntime implements PlayableTrack {
   private fx: FxGraph
   private targets: string[]
   private sources: string[]
-  /** The send knobs as pairs of (return track id, level), post-fader. */
-  private sendList: ReadonlyArray<readonly [string, number]> = []
+  /** The send knobs, post-fader. */
+  private readonly sendKnobs = new SendKnobs()
   /**
    * The clip audio of the current stretch, before the insert graph. Mono (today's math, bit for bit) while the graph's
    * `Track in` is mono; planar stereo (`STEREO_FRAMES`, left then right) once it runs in stereo.
@@ -55,6 +56,8 @@ export class AudioTrackRuntime implements PlayableTrack {
   private stereo: boolean
   /** The stereo path's audio as one signal for the track's tap (the average of its channels). */
   private readonly tapScratch = new Float32Array(MAX_BLOCK_FRAMES)
+  /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
+  private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
   private tempo = DEFAULT_TEMPO
 
   constructor(
@@ -101,7 +104,11 @@ export class AudioTrackRuntime implements PlayableTrack {
   }
 
   setSends(sends: SendLevels): void {
-    this.sendList = Object.entries(sends)
+    this.sendKnobs.set(sends)
+  }
+
+  setSendLevel(returnId: string, values: Float64Array, index: number): boolean {
+    return this.sendKnobs.setLevel(returnId, values, index)
   }
 
   audioSources(): string[] {
@@ -109,7 +116,7 @@ export class AudioTrackRuntime implements PlayableTrack {
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendList.map(([id]) => id)])]
+    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
   }
 
   clearAutomation(): void { this.fx.clearAutomation() }
@@ -192,6 +199,11 @@ export class AudioTrackRuntime implements PlayableTrack {
   private stoppedAt: number | undefined
   finishClip(beat: number): void { this.playing = null; this.stoppedAt = beat }
 
+  /** The clip sounding (`status().playingClipId`), without building the status. */
+  playingClipId(): string | null {
+    return this.playing?.clip.id ?? null
+  }
+
   /** What is sounding (not just queued, and not a fading tail), so a finished one-shot stops showing as playing. */
   status(): LauncherStatus {
     return {
@@ -206,9 +218,18 @@ export class AudioTrackRuntime implements PlayableTrack {
     return []
   }
 
-  schedule(from: number, to: number): ScheduledAction[] {
+  schedule(range: ScheduleRange, _board: unknown, into: ScheduledEvents): void {
+    const from = range.from, to = range.to
     const events = this.mode === 'arrangement' ? this.arrangement.collectEvents(from, to) : this.launcher.collectEvents(from, to)
-    return events.map((event) => ({ beat: event.beat, run: () => this.apply(event) }))
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i] as AudioEvent
+      into.add(this, event)
+    }
+  }
+
+  /** Starts or stops a clip this track scheduled, at its sample. */
+  runEvent(event: ScheduledPayload): void {
+    this.apply(event as AudioEvent)
   }
 
   private apply(event: AudioEvent): void {
@@ -238,10 +259,13 @@ export class AudioTrackRuntime implements PlayableTrack {
 
     taps.write(this.trackId, 0, this.stereo ? this.monoOfScratch(frames) : this.scratch, frames)
     const gate = this.strip.sendsTo(sends)
-    const signal = this.fx.process(this.scratch, frames, { sends: gate, taps })
+    const boards = this.boards
+    boards.sends = gate
+    boards.taps = taps
+    const signal = this.fx.process(this.scratch, frames, boards)
     taps.write(this.trackId, 1, signal, frames)
     this.strip.mixInto(left, right, offset, frames, signal)
-    for (const [returnId, level] of this.sendList) this.strip.send(gate, returnId, signal, level, frames)
+    this.strip.sendAll(gate, this.sendKnobs, signal, frames)
   }
 
   /** The stereo scratch as one signal, for what listens to the track's sound before its effects. */

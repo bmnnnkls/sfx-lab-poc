@@ -169,6 +169,25 @@ describe('sampler node, with the sample\'s loop', () => {
     expect(framesOf(out).slice(1000, 1200)).toEqual(Array.from({ length: 200 }, (_, k) => 900 + (k % 100)))
   })
 
+  it('loops from a fractional loop start as it did before step 7 of I1 (`e523abf`), bit for bit', () => {
+    // `setLoop` stores the loop as given, so the wrap lands on the fraction: that frame reads as 0 (`channel[100.5] ?? 0`
+    // was 0) and the read interpolates from it, never NaN. One hash of every frame, taken with the sampler at `e523abf`.
+    const stereo = new SampleBank()
+    stereo.set({ id: 'ramp', sampleRate: 44100, channels: [Float32Array.from({ length: 777 }, (_, i) => Math.sin(i / 9)), Float32Array.from({ length: 777 }, (_, i) => Math.cos(i / 13) * 0.3)] })
+    const hash = createHash('sha256')
+    for (const bank of [bankWithRamp(), stereo]) {
+      for (const loop of [{ from: 200.5, to: 300 }, { from: 100.25, to: 640.75 }]) {
+        bank.setLoop('ramp', loop)
+        for (const frequency of [ROOT, 300.1, 523.2511]) {
+          const out = setup({ mode: 2, root: 69, tune: 7 }, bank).run(3000, (i) => i < 2500, frequency)
+          expect(out.every(Number.isFinite)).toBe(true)
+          hash.update(new Uint8Array(out.buffer))
+        }
+      }
+    }
+    expect(hash.digest('hex')).toBe('1629defa8afcba2bcef1aa89a0146fb5b130c96c59a0bf37cf6f4db198bdb387')
+  })
+
   it('without a loop, plays bit for bit as before loops existed', () => {
     // Every mode, speeds off the grid, Start, release and retrigger, three kinds of sample; one hash of all the output,
     // taken with the sampler before loops (`6b6c66b`).

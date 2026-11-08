@@ -39,10 +39,14 @@ class StereoIn implements DspNodeV2 {
         return
       }
     }
-    const from = input.length === STEREO_FRAMES ? RIGHT : 0
+    // A part of a block (the engine splits blocks at events) frame by frame, 0 past the input's end, read inside a bounds
+    // check: `input[i] ?? 0` boxes a double a frame (rule 1).
+    const length = input.length
+    const from = length === STEREO_FRAMES ? RIGHT : 0
     for (let i = 0; i < frames; i++) {
-      left[i] = input[i] ?? 0
-      right[i] = input[from + i] ?? 0
+      const j = from + i
+      left[i] = i < length ? (input[i] as number) : 0
+      right[i] = j < length ? (input[j] as number) : 0
     }
   }
 }

@@ -48,8 +48,12 @@ export const rollBetween = (unit: number, min: number, max: number, step: number
 class RandomValue implements DspNodeV2 {
   private readonly held = new HeldParams(PARAMS)
   private readonly rng = new SeededRng(1)
-  /** The roll as a position between Min and Max (0 to 1), so turning Min, Max or Step moves the value without a new roll. */
-  private unit = 0
+  /**
+   * The roll as a position between Min and Max (0 to 1), so turning Min, Max or Step moves the value without a new roll. In
+   * a typed array, drawn into with `SeededRng.nextInto`: a roll comes now and then, and a draw returned from a call V8
+   * leaves un-inlined boxes, and makes the loop carry the position boxed (rule 1).
+   */
+  private readonly unit = new Float64Array(1)
   private started = false
   private high = false
 
@@ -71,12 +75,14 @@ class RandomValue implements DspNodeV2 {
     if (!out) return
     if (!this.started) {
       rng.reseed(voiceSeed(current[SEED] as number, this.salt, voicesDiffer(current[VOICES] as number)))
-      this.unit = rng.next()
+      rng.nextInto(this.unit, 0)
       this.started = true
     }
     // An unconnected Roll is silence, read through a block of it (a value past its end compares as 0 does).
     const roll = io.inputs[0]?.[0] ?? SILENT_BLOCK
-    let { unit, high } = this
+    const unitState = this.unit
+    let unit = unitState[0] as number
+    let high = this.high
     // Worked out again only on a roll or under a buffer: one call site, so the call is inlined and its double never boxed.
     let value = 0
     let stale = true
@@ -87,7 +93,8 @@ class RandomValue implements DspNodeV2 {
       }
       const now = (roll[i] as number) > 0.5
       if (now && !high) {
-        unit = rng.next()
+        rng.nextInto(unitState, 0)
+        unit = unitState[0] as number
         stale = true
       }
       high = now
@@ -97,7 +104,6 @@ class RandomValue implements DspNodeV2 {
       }
       out[i] = value
     }
-    this.unit = unit
     this.high = high
   }
 }

@@ -276,14 +276,30 @@ class V2AsV1Node implements DspNode {
 }
 
 /**
- * The two channel views of a v1 stereo buffer (planar, the right channel at `RIGHT`), made when the caller hands a new
- * buffer, not per call. A mono buffer on a stereo port is heard in both channels, or only in the left one with `monoRight`
- * standing for the right (`monoBufferIsLeft`).
+ * The two channel views of every stereo buffer a v1 caller has handed in, made once per buffer and shared by every node:
+ * a caller that hands a new buffer each call (the CPU harness's input rings) then cuts no new views in steady state
+ * (ADR-0005 rule 1). Held weakly, so a buffer nobody else holds goes with its views.
+ */
+const halves = new WeakMap<Float32Array, readonly [Float32Array, Float32Array]>()
+
+/**
+ * The two channel views of a v1 stereo buffer (planar, the right channel at `RIGHT`), looked up when the caller hands a
+ * new buffer, not per call. A mono buffer on a stereo port is heard in both channels, or only in the left one with
+ * `monoRight` standing for the right (`monoBufferIsLeft`).
  */
 const cut = (view: Float32Array[], buffer: Float32Array, monoRight: Float32Array | null = null): void => {
-  const stereo = buffer.length === STEREO_FRAMES
-  view[0] = stereo ? buffer.subarray(0, RIGHT) : buffer
-  view[1] = stereo ? buffer.subarray(RIGHT, STEREO_FRAMES) : (monoRight ?? buffer)
+  if (buffer.length !== STEREO_FRAMES) {
+    view[0] = buffer
+    view[1] = monoRight ?? buffer
+    return
+  }
+  let pair = halves.get(buffer)
+  if (!pair) {
+    pair = [buffer.subarray(0, RIGHT), buffer.subarray(RIGHT, STEREO_FRAMES)]
+    halves.set(buffer, pair)
+  }
+  view[0] = pair[0]
+  view[1] = pair[1]
 }
 
 /** A port of a `layout` node that declares no channels: it has the node's (`PatchNode.stereo`), as a lifted node's port does. */

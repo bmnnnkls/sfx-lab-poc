@@ -9,6 +9,9 @@ const KIND_PRIORITY: Record<NoteEvent['kind'], number> = { allOff: 0, noteOff: 1
 export const compareEvents = (a: NoteEvent, b: NoteEvent): number =>
   a.beat - b.beat || KIND_PRIORITY[a.kind] - KIND_PRIORITY[b.kind]
 
+/** No events. Shared, so nothing may add to it. */
+const NONE_DUE: NoteEvent[] = []
+
 /** Events scheduled for later, released as the clock reaches them. */
 export class EventQueue {
   private events: NoteEvent[] = []
@@ -17,8 +20,16 @@ export class EventQueue {
     this.events.push(event)
   }
 
-  /** Removes and returns the events due before `to` (in order). */
+  /** Whether an event is due before `to`. */
+  hasBefore(to: number): boolean {
+    const events = this.events
+    for (let i = 0; i < events.length; i++) if ((events[i] as NoteEvent).beat < to - NOTE_BEAT_EPSILON) return true
+    return false
+  }
+
+  /** Removes and returns the events due before `to` (in order); with none due, a shared empty list (nothing may add to it). */
   takeBefore(to: number): NoteEvent[] {
+    if (!this.hasBefore(to)) return NONE_DUE
     const due = this.events.filter((event) => event.beat < to - NOTE_BEAT_EPSILON)
     if (due.length > 0) this.events = this.events.filter((event) => event.beat >= to - NOTE_BEAT_EPSILON)
     return due.sort(compareEvents)

@@ -55,6 +55,20 @@ export class SeededRng implements Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 0x100000000
   }
 
+  /**
+   * `next()` written into `target[index]` instead of returned: for a draw in a branch taken now and then (a click, a roll),
+   * whose call V8 may leave un-inlined, and an un-inlined call boxes the double it returns (ADR-0005 rule 1). The same
+   * arithmetic as `next()`, written out for the same reason.
+   */
+  nextInto(target: Float64Array, index: number): void {
+    const state = ((this.state[0] as number) + 0x6d2b79f5) >>> 0
+    this.state[0] = state
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    target[index] = ((t ^ (t >>> 14)) >>> 0) / 0x100000000
+  }
+
   reseed(seed: number): void {
     this.state[0] = mix(seed)
   }

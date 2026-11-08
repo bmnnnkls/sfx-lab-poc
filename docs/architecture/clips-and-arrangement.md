@@ -118,9 +118,10 @@ through a patch, as before) or an **audio track**.
   clip edits swapped in by id) is shared by `ClipLauncher` (adds note events and held-note tracking) and
   `AudioClipLauncher` (just `start` / `stop` at a beat). The 12 original MIDI-launcher tests passed unchanged through
   the extraction.
-* **Engine.** Both runtimes implement `PlayableTrack` (launch, status, `schedule(from, to)`, `mixInto`). `schedule`
-  returns actions pinned to a beat; the engine runs each at its exact sample, so an audio clip starts on the bar
-  line to the sample (tested). `mixInto` receives a `MixTiming` (beat at the segment start, beats per sample), which
+* **Engine.** Both runtimes implement `PlayableTrack` (launch, status, `schedule(range, board, into)`, `mixInto`).
+  `schedule` adds its events, pinned to a beat, to the engine's list of reused event records (`ScheduledEvents`); the
+  engine runs each at its exact sample (on the track's `runEvent`), so an audio clip starts on the bar line to the
+  sample (tested). `mixInto` receives a `MixTiming` (beat at the segment start, beats per sample), which
   is how audio stays on the grid. What *sounds* is reported by the player, not the queue, so a finished one-shot stops
   showing as playing. Commands: `track/add` has a `kind`; audio clips travel as `track/setAudioClips`.
 * **UI.** The session `+` is a menu (instrument or audio track); an empty audio slot's `+` lists the library samples,

@@ -1,4 +1,3 @@
-import { clamp } from '../../shared'
 import type { ParamFrame, ParamSpecV2 } from '../types'
 
 /** Stands in for a buffer in the list of those a block runs under, so the list never holds anything else. */
@@ -11,7 +10,8 @@ const EMPTY = new Float32Array(0)
  *
  * A block starts with `begin`, which takes the values and says how many parameters are under a buffer; with none the
  * node reads `current` once, outside its loop (ADR-0005 rule 2), otherwise it calls `frame(i)` first in every iteration.
- * Everything is allocated in the constructor.
+ * Everything is allocated in the constructor. `clamp` is written out (the same expression): a call with doubles that
+ * V8 doesn't inline boxes them, and what it inlines depends on the engine around the node (ADR-0005 rule 1).
  */
 export class HeldParams {
   readonly current: Float64Array
@@ -49,7 +49,7 @@ export class HeldParams {
         activeBuffers[varying++] = buffer
       }
       const value = values[i] as number
-      if (Number.isFinite(value)) current[i] = clamp(value, low[i] as number, high[i] as number)
+      if (Number.isFinite(value)) current[i] = Math.min(high[i] as number, Math.max(low[i] as number, value))
     }
     this.varying = varying
     return varying
@@ -62,7 +62,7 @@ export class HeldParams {
       const value = (activeBuffers[k] as Float32Array)[i] as number
       if (!Number.isFinite(value)) continue
       const p = active[k] as number
-      current[p] = clamp(value, low[p] as number, high[p] as number)
+      current[p] = Math.min(high[p] as number, Math.max(low[p] as number, value))
     }
   }
 }

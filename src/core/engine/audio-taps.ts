@@ -13,6 +13,8 @@ interface Slot {
  */
 export class AudioTaps implements SignalTaps {
   private readonly slots = new Map<string, Slot>()
+  /** Every buffer of every slot, for `clear` to walk without an iterator or a pair per slot. */
+  private buffers: Float32Array[] = []
 
   /** Keeps a pair of buffers for each track in `wanted` (allocating here, not while rendering) and forgets the rest. */
   sync(wanted: Iterable<string>): void {
@@ -21,15 +23,16 @@ export class AudioTaps implements SignalTaps {
     for (const id of ids) {
       if (!this.slots.has(id)) this.slots.set(id, { before: new Float32Array(STEREO_FRAMES), after: new Float32Array(STEREO_FRAMES) })
     }
+    this.buffers = [...this.slots.values()].flatMap(({ before, after }) => [before, after])
   }
 
   /** Empties the first `frames` samples of every buffer. */
   clear(frames: number): void {
-    for (const { before, after } of this.slots.values()) {
-      for (const buffer of [before, after]) {
-        buffer.fill(0, 0, frames)
-        buffer.fill(0, RIGHT, RIGHT + frames)
-      }
+    const buffers = this.buffers
+    for (let i = 0; i < buffers.length; i++) {
+      const buffer = buffers[i] as Float32Array
+      buffer.fill(0, 0, frames)
+      buffer.fill(0, RIGHT, RIGHT + frames)
     }
   }
 

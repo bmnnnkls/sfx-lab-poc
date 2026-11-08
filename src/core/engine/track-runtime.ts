@@ -1,25 +1,26 @@
 import { NoteControlGraph } from '../instrument'
-import { DEFAULT_TEMPO, type TrackExpression } from '../dsp'
+import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
 import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
-import { NoteGraph, type TapBoard } from '../notefx'
+import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam } from '../patch'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
-import { ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
+import { type BeatSpan, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
 import { ArrangementNotes } from './arrangement-player'
 import type { PlaybackMode } from './playable-track'
 import { LiveNotes, clipSource, type LiveNoteAddress } from './live-notes'
-import { ChannelStrip } from './channel-strip'
-import type { MixContext, PlayableTrack, ScheduledAction } from './playable-track'
+import { ChannelStrip, SendKnobs } from './channel-strip'
+import type { MixContext, PlayableTrack, ScheduleRange } from './playable-track'
+import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './scheduled-events'
 
 /** How long an audition note sounds before it is released. */
 const AUDITION_SECONDS = 0.3
 const EMPTY_EVENTS: NoteEvent[] = []
 
 /** Live, audio-thread counterpart of a project Track: voice + clip player + level. */
-export class TrackRuntime implements PlayableTrack {
+export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly launcher: ClipLauncher
   private readonly arrangement: ArrangementNotes
   private mode: PlaybackMode = 'session'
@@ -33,8 +34,8 @@ export class TrackRuntime implements PlayableTrack {
   private fx: FxGraph
   private targets: string[]
   private sources: string[]
-  /** The send knobs as pairs of (return track id, level), post-fader. */
-  private sendList: ReadonlyArray<readonly [string, number]> = []
+  /** The send knobs, post-fader. */
+  private readonly sendKnobs = new SendKnobs()
   private audition: { pitch: number; framesLeft: number } | null = null
   /** Kept here as well, since the instrument and the insert graph are rebuilt by edits and must start with it. */
   private tempo = DEFAULT_TEMPO
@@ -45,7 +46,14 @@ export class TrackRuntime implements PlayableTrack {
   private readonly expression: TrackExpression
   private readonly expressionWriters = new Map<string, { readonly sourceId: string; readonly channel: number }>()
   private beatOrigin = 0
-  private readonly tap = { clip: EMPTY_EVENTS, out: EMPTY_EVENTS }
+  private readonly tap: NoteTap = { clip: EMPTY_EVENTS, out: EMPTY_EVENTS }
+  /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
+  private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
+  /** The transport's range handed to the clips, and the render clock's to the note graph, reused (see `BeatSpan`). */
+  private readonly clipSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly graphSpan: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
+  /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
+  private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
   constructor(
     private readonly trackId: string,
@@ -144,7 +152,11 @@ export class TrackRuntime implements PlayableTrack {
   }
 
   setSends(sends: SendLevels): void {
-    this.sendList = Object.entries(sends)
+    this.sendKnobs.set(sends)
+  }
+
+  setSendLevel(returnId: string, values: Float64Array, index: number): boolean {
+    return this.sendKnobs.setLevel(returnId, values, index)
   }
 
   audioSources(): string[] {
@@ -152,7 +164,7 @@ export class TrackRuntime implements PlayableTrack {
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendList.map(([id]) => id)])]
+    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
   }
 
   tapSources(): string[] {
@@ -187,6 +199,16 @@ export class TrackRuntime implements PlayableTrack {
     if (graph === 'notes') { this.graph.setParam(nodeId, paramId, value); this.noteControls?.setParam(nodeId, paramId, value) }
     else if (graph === 'patch') this.instrument.setParam(nodeId, paramId, value)
     else this.fx.setParam(nodeId, paramId, value)
+  }
+
+  /**
+   * A lane's value for a note-graph parameter, in `io[0]`, as `setAutomationParam(…, 'notes')` sets it: written every
+   * frame at sample cadence, so it is handed on in place (a double passed to a call is boxed).
+   */
+  setNoteParamAt(nodeId: string, paramId: string, io: Float64Array): void {
+    this.graph.setParamAt(nodeId, paramId, io)
+    // A helper graph without nodes has nothing to set (and the call would box the value).
+    if (this.noteControls?.clocked) this.noteControls.setParam(nodeId, paramId, io[0]!)
   }
 
   clearAutomation(): void { this.fx.clearAutomation(); this.instrument.clearAutomation() }
@@ -241,26 +263,48 @@ export class TrackRuntime implements PlayableTrack {
     else this.arrangement.reset()
   }
 
-  schedule(from: number, to: number, board: TapBoard, transportFrom?: number, transportTo?: number): ScheduledAction[] {
-    this.noteControls?.process((nodeId, paramId, value) => this.graph.setParam(nodeId, paramId, value))
+  /**
+   * Adds this range's notes to `into`. Allocates only for events: a range without any reads and passes on shared empty
+   * lists.
+   */
+  schedule(range: ScheduleRange, board: TapBoard, into: ScheduledEvents): void {
+    this.noteControls?.process(this.setNoteParam)
+    const from = range.from, to = range.to
     // Clips follow transport; the graph follows a continuous render clock even while stopped.
-    if (transportFrom !== undefined) this.beatOrigin = from - transportFrom
-    const rangeTo = transportTo ?? (transportFrom ?? from) + (to - from)
-    const sourceEvents = transportFrom === undefined
-      ? EMPTY_EVENTS
-      : this.mode === 'arrangement'
-        ? this.arrangement.collectEvents(transportFrom, rangeTo)
-        : this.launcher.collectEvents(transportFrom, rangeTo)
-    const clipEvents = sourceEvents.map((event) => ({ ...event, beat: from + event.beat - transportFrom! }))
-    const live = this.live.take(from)
+    let sourceEvents = EMPTY_EVENTS
+    if (range.playing) {
+      const transportFrom = range.transportFrom
+      this.beatOrigin = from - transportFrom
+      const span = this.clipSpan
+      span.from = transportFrom
+      span.to = range.transportTo
+      sourceEvents = this.mode === 'arrangement' ? this.arrangement.collect(span) : this.launcher.collect(span)
+      if (sourceEvents.length) sourceEvents = onRenderClock(sourceEvents, from, transportFrom)
+    }
+    const clipEvents = sourceEvents
+    const live = this.live.idle ? EMPTY_EVENTS : this.live.take(from)
     const input = live.length ? [...clipEvents, ...live].sort((a, b) => a.beat - b.beat) : clipEvents
-    let events = this.graph.process(input, from, to, board, this.beatOrigin)
-    if (this.cancellations.length) events = [...this.cancellations.map((scope): NoteEvent => ({ beat: from, kind: 'allOff', ...(scope ? { scope } : {}) })), ...events]
-    this.cancellations.length = 0
+    const graphSpan = this.graphSpan
+    graphSpan.from = from
+    graphSpan.to = to
+    graphSpan.origin = this.beatOrigin
+    let events = this.graph.processSpan(input, graphSpan, board)
+    if (this.cancellations.length) {
+      events = withCancellations(this.cancellations, from, events)
+      this.cancellations.length = 0
+    }
     this.tap.clip = input
     this.tap.out = events
     board.set(this.trackId, this.tap)
-    return events.map((event) => ({ beat: event.beat, run: () => this.apply(event) }))
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i] as NoteEvent
+      into.add(this, event)
+    }
+  }
+
+  /** Runs a note this track scheduled, at its sample. */
+  runEvent(event: ScheduledPayload): void {
+    this.apply(event as NoteEvent)
   }
 
   launchScene(scene: number): void {
@@ -311,13 +355,36 @@ export class TrackRuntime implements PlayableTrack {
     const dry = this.instrument.render(frames)
     mix.taps.write(this.trackId, 0, dry, frames)
     const sends = this.strip.sendsTo(mix.sends)
-    const signal = this.fx.process(dry, frames, { sends, taps: mix.taps })
+    const boards = this.boards
+    boards.sends = sends
+    boards.taps = mix.taps
+    const signal = this.fx.process(dry, frames, boards)
     mix.taps.write(this.trackId, 1, signal, frames)
     this.strip.mixInto(left, right, offset, frames, signal)
-    for (const [returnId, level] of this.sendList) this.strip.send(sends, returnId, signal, level, frames)
+    this.strip.sendAll(sends, this.sendKnobs, signal, frames)
     if (this.audition) {
       this.audition.framesLeft -= frames
       if (this.audition.framesLeft <= 0) this.endAudition()
     }
   }
+}
+
+/*
+ * The helpers below hold the per-event work of `schedule` out of it: a closure there that reads one of its locals would
+ * make it allocate a context for them on every call, events or not.
+ */
+
+/** The clips' events moved from the transport's beats to the render clock's (`from` is `transportFrom` there). */
+const onRenderClock = (events: readonly NoteEvent[], from: number, transportFrom: number): NoteEvent[] => {
+  const moved: NoteEvent[] = []
+  for (const event of events) moved.push({ ...event, beat: from + event.beat - transportFrom })
+  return moved
+}
+
+/** An everything-off at `beat` for each pending cancellation, ahead of `events`. */
+const withCancellations = (cancellations: readonly (NoteScope | undefined)[], beat: number, events: readonly NoteEvent[]): NoteEvent[] => {
+  const all: NoteEvent[] = []
+  for (const scope of cancellations) all.push({ beat, kind: 'allOff', ...(scope ? { scope } : {}) })
+  for (const event of events) all.push(event)
+  return all
 }

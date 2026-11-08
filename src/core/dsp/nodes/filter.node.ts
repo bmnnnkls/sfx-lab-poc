@@ -127,7 +127,8 @@ class Filter implements DspNodeV2 {
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
     const cv = io.inputs[1]?.[0] ?? SILENT_BLOCK
     this.modulatable = io.inputs[1]?.[0] !== undefined
-    this.noteFrequency = voice?.frequency ?? 0
+    // Not `voice?.frequency ?? 0`: in the engine that read boxed the frequency every block (rule 1). `frequency` is always a number.
+    this.noteFrequency = voice !== undefined ? voice.frequency : 0
     this.sampleRate = sampleRate
     const { held, coefficients: c, args } = this
     const varying = held.begin(params)

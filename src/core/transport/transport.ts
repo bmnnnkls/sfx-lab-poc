@@ -1,5 +1,11 @@
 import { DEFAULT_BEATS_PER_BAR, clamp } from '../shared'
 
+/** Where to write a range of beats: a record the caller reuses (a double returned from a call that isn't inlined is boxed). */
+interface BeatRange {
+  from: number
+  to: number
+}
+
 /** A range of beats the arrangement repeats. */
 export interface TransportLoop {
   readonly from: number
@@ -68,6 +74,14 @@ export class Transport {
     return Math.min(this.beatAfter(frames), this.eventsEnd)
   }
 
+  /** `eventsFrom(fromFrames)` and `eventsTo(toFrames)`, written into `into`. */
+  eventsInto(fromFrames: number, toFrames: number, into: BeatRange): void {
+    // `beatsPerSample` written out: a getter that isn't inlined returns a boxed double.
+    const beatsPerSample = this.tempo / 60 / this.sampleRate
+    into.from = fromFrames === 0 && this.eventsStart !== null ? this.eventsStart : this.positionBeats + fromFrames * beatsPerSample
+    into.to = Math.min(this.positionBeats + toFrames * beatsPerSample, this.eventsEnd)
+  }
+
   /**
    * How many frames the next block may have before it reaches the loop's end (at least 1), or null when it can't:
    * no loop, or the position already at or past its end. Sets where that block's events end.
@@ -100,7 +114,8 @@ export class Transport {
   }
 
   advance(frames: number): void {
-    if (this.playing) this.positionBeats = this.beatAfter(frames)
+    // `beatAfter` written out (see `eventsInto`).
+    if (this.playing) this.positionBeats = this.positionBeats + frames * (this.tempo / 60 / this.sampleRate)
     this.eventsStart = null
   }
 }
