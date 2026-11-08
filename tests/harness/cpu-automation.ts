@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from '../../src/core/instrument'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { FxGraph } from '../../src/core/instrument'
 import { type Patch, noteGraphFrom } from '../../src/core/patch'
@@ -66,7 +67,7 @@ export class AutomationCase {
     readonly param: string | null,
     automated: { from: number; to: number } | null,
   ) {
-    this.graph = new FxGraph(graphOf(type), SAMPLE_RATE, new SampleBank())
+    this.graph = new FxGraph(graphOf(type), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
     this.curve = automated && curveRing(automated.from, automated.to)
   }
 

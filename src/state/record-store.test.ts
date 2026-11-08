@@ -25,7 +25,7 @@ const setup = () => {
 const tick = (beat: number, tracks: Record<string, Partial<LauncherStatus>> = {}, playing = true, extra: Partial<EngineStatus> = {}) => {
   clock = { beat, playing }
   const status: EngineStatus = {
-    playing, mode: 'session', beat, peak: 0, peaks: {}, readouts: {}, ...extra,
+    playing, mode: 'session', beat, peak: 0, peaks: {}, nonFinite: 0, readouts: {}, ...extra,
     tracks: Object.fromEntries(Object.entries(tracks).map(([id, l]) => [id, { playingClipId: null, startBeat: null, queued: null, ...l }])),
   }
   reconcileRecords(status)

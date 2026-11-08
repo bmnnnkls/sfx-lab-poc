@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES, RIGHT, STEREO_FRAMES, createRng, nodeDefinitions, stereoPorts } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
@@ -96,7 +97,7 @@ describe('the parameter frame', () => {
 })
 
 describe('as the stage loop did it', () => {
-  const fx = (patch: Patch) => new FxGraph(patch, RATE, new SampleBank())
+  const fx = (patch: Patch) => new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
 
   it('a lifted node keeps v1’s channels on every port: two on a lifted channel port, one on a modulation input or a control port', () => {
     for (const definition of nodeDefinitions.filter((candidate) => candidate.stereoCapable === true)) {
@@ -176,7 +177,7 @@ describe('as the stage loop did it', () => {
     const voiceNodes = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'g', type: 'gain' }]
     const shared = noteGraphFrom([...voiceNodes, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>g.in', 'g.out>d.in', 'd.out>out.in'])
     const direct = noteGraphFrom([...voiceNodes, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>g.in', 'g.out>out.in'])
-    const instruments = [shared, direct].map((patch) => new Instrument(patch, RATE, 4, new SampleBank()))
+    const instruments = [shared, direct].map((patch) => new Instrument(patch, RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount()))
     for (const instrument of instruments) for (const pitch of [48, 55, 64]) instrument.noteOn(pitch, 0.8)
     let heard = 0
     for (let block = 0; block < 60; block++) {

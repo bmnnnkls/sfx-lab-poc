@@ -4,6 +4,7 @@ import type { SampleLookup } from '../sample'
 import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
+import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
 /**
  * A track's insert graph, running: the track's sound goes in at `Track in` (mono; a return track's stereo sum at
@@ -21,6 +22,9 @@ export class FxGraph {
   private readonly right: Float32Array
   /** Each sink's input, one view per channel. */
   private readonly sinks: ReadonlyArray<readonly Float32Array[]>
+  /** The plan's sanitizing points, one view per channel (the track's output). */
+  private readonly sanitizeAt: readonly Float32Array[]
+  private readonly nonFinite: NonFiniteCount
   private tempo: number
 
   constructor(
@@ -28,8 +32,11 @@ export class FxGraph {
     sampleRate: number,
     samples: SampleLookup,
     tempo = DEFAULT_TEMPO,
+    /** Where the frames replaced at the output are counted; the engine passes its own, so a rebuilt graph keeps counting into the same total. */
+    nonFinite: NonFiniteCount,
   ) {
     this.tempo = tempo
+    this.nonFinite = nonFinite
     const plan = compileGraphPlan(patch, { sampleRate })
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
@@ -38,6 +45,7 @@ export class FxGraph {
     this.out = buffers.planar(at(plan.out))
     this.left = buffers.channel(at(plan.out), 0)
     this.right = buffers.channel(at(plan.out), 1)
+    this.sanitizeAt = plan.sanitize.flatMap(({ buffer }) => buffers.channels(at(buffer)))
     this.sinks = plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => buffers.channels(at(node.sink)))
   }
 
@@ -89,6 +97,11 @@ export class FxGraph {
         right[i] = (right[i] as number) + (r[i] as number)
       }
     }
+    // The track's output: what reaches the channel strip (or the next stage) is finite.
+    const points = this.sanitizeAt
+    let replaced = 0
+    for (let p = 0; p < points.length; p++) replaced += sanitizeFrames(points[p] as Float32Array, frames)
+    this.nonFinite.frames += replaced
     return this.out
   }
 }

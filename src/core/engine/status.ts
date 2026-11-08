@@ -37,6 +37,13 @@ export interface EngineStatus {
    */
   readonly peaks: Readonly<Record<string, number>>
   /**
+   * Samples replaced with 0 because they were NaN or infinite, at the voice sums, the shared stages' inputs and the tracks'
+   * outputs (the master's included), added up since the engine was made. It counts per channel and per boundary: a
+   * stereo frame counts 2, and a signal caught at two boundaries counts at both. A debug readout: reading does not
+   * reset it, and rebuilding a patch or removing a track does not lose it.
+   */
+  readonly nonFinite: number
+  /**
    * What the indicator nodes show, by track id (the master bus is `master`) and node id. A track with no indicator, and an indicator
    * in a voice while no voice sounds, are absent. Unlike peaks, reading does not reset anything: it is the latest value.
    */

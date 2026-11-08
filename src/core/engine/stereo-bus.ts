@@ -1,5 +1,5 @@
 import { DEFAULT_TEMPO, STEREO_FRAMES } from '../dsp'
-import { FxGraph } from '../instrument'
+import { FxGraph, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
@@ -27,9 +27,10 @@ export abstract class StereoBus implements PlayableTrack {
     volume: number,
     private readonly sampleRate: number,
     private readonly samples: SampleLookup,
+    private readonly nonFinite: NonFiniteCount,
   ) {
     this.strip = new ChannelStrip(volume)
-    this.fx = new FxGraph(fx, sampleRate, samples)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }
@@ -47,7 +48,7 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }

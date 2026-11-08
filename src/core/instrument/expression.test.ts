@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { createTrackExpression } from '../midi'
 import { type Patch, type PatchNode, addNode, connect, createNode, setNodeParam } from '../patch'
@@ -55,7 +56,7 @@ const energyAt = (signal: Float32Array, frequency: number): number => {
 describe('an instrument with track expression', () => {
   it('bends a held note by the wheel and the bend range, and back', () => {
     const expression = createTrackExpression(2)
-    const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression)
+    const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression, createNonFiniteCount())
     instrument.noteOn(69)
     render(instrument, 0.01)
     expression.bend = 1
@@ -70,7 +71,7 @@ describe('an instrument with track expression', () => {
     for (const [range, expected] of [[12, 880], [0, 440]] as const) {
       const expression = createTrackExpression(range)
       expression.bend = 1
-      const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression)
+      const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression, createNonFiniteCount())
       instrument.noteOn(69)
       const signal = render(instrument, 0.2)
       expect(energyAt(signal, expected)).toBeGreaterThan(energyAt(signal, expected === 880 ? 440 : 880) * 50)
@@ -80,7 +81,7 @@ describe('an instrument with track expression', () => {
   it('starts a note bent when the wheel is already moved', () => {
     const expression = createTrackExpression(2)
     expression.bend = -1
-    const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression)
+    const instrument = new Instrument(buildPatch().patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression, createNonFiniteCount())
     instrument.noteOn(69)
     const signal = render(instrument, 0.2)
     expect(energyAt(signal, midiToFrequency(67))).toBeGreaterThan(energyAt(signal, 440) * 50)
@@ -89,7 +90,7 @@ describe('an instrument with track expression', () => {
   it('gives the Note node Pressure and Bend, and the MIDI CC node its CC', () => {
     const { patch, ids } = buildPatch(74)
     const expression = createTrackExpression(2)
-    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression)
+    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, expression, createNonFiniteCount())
     instrument.noteOn(60)
     expression.pressure = 0.5
     expression.bend = -0.25
@@ -104,7 +105,7 @@ describe('an instrument with track expression', () => {
 
   it('reads 0 from a MIDI CC node in an instrument with no expression of its own, until it moves', () => {
     const { patch, ids } = buildPatch(1)
-    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank())
+    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     render(instrument, 0.01)
     expect(instrument.readouts()[ids.cc]).toBe(0)
     instrument.expression.cc[1] = 1

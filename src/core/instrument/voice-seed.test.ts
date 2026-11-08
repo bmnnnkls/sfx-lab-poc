@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { type Patch, addNode, connect, createNode, setNodeParam } from '../patch'
 import { SampleBank } from '../sample'
@@ -16,7 +17,7 @@ const noisePatch = (voices: 'differ' | 'same'): Patch => {
 }
 
 const play = (patch: Patch, pitches: readonly number[]): Float32Array => {
-  const instrument = new Instrument(patch, RATE, 4, new SampleBank())
+  const instrument = new Instrument(patch, RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
   for (const pitch of pitches) instrument.noteOn(pitch)
   const out = new Float32Array(128 * 20)
   for (let block = 0; block < 20; block++) out.set(instrument.render(128).subarray(0, 128), block * 128)

@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { RIGHT } from '../dsp'
 import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeStereo } from '../patch'
@@ -13,7 +14,7 @@ const sine = (frequency: number) =>
   Float32Array.from({ length: BLOCKS * FRAMES }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / SAMPLE_RATE))
 
 const run = (patch: Patch, input: Float32Array) => {
-  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank())
+  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
   const left = new Float32Array(input.length)
   const right = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {

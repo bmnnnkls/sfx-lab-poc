@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { createDefaultPatch, exposeKnob, flattenPatch, groupIntoModule, setNodeParam } from '../patch'
 import { SampleBank } from '../sample'
@@ -6,7 +7,7 @@ import { Instrument } from './instrument'
 const SAMPLE_RATE = 48000
 
 const render = (patch: ReturnType<typeof createDefaultPatch>, seconds = 0.5): Float32Array => {
-  const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank())
+  const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
   for (const pitch of [48, 55]) instrument.noteOn(pitch)
   const out = new Float32Array(Math.round(seconds * SAMPLE_RATE))
   for (let offset = 0; offset < out.length; offset += 128) {

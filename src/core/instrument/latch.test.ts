@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it, vi } from 'vitest'
 import { MAX_BLOCK_FRAMES, MAX_LATCHED, type NodeDefinitionV2, type ParamFrame } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
@@ -63,7 +64,7 @@ const running = (patch: Patch) => {
 
 const nodeOf = (stage: RunningStage, id: string) => stage.byId.get(id)!
 
-const switchGraph = (params: Record<string, number>) => new FxGraph(noteGraphFrom([{ id: 'sw', type: 'switch', params }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']), RATE, new SampleBank())
+const switchGraph = (params: Record<string, number>) => new FxGraph(noteGraphFrom([{ id: 'sw', type: 'switch', params }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']), RATE, new SampleBank(), undefined, createNonFiniteCount())
 
 /** The left channel of one block of a graph, as an array. */
 const block = (graph: FxGraph) => Array.from(graph.process(silence, FRAMES).subarray(0, FRAMES))

@@ -6,6 +6,7 @@ import type { SampleLookup } from '../sample'
 import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
+import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { Voice } from './voice'
 import { VoicePool } from './voice-pool'
 
@@ -28,6 +29,9 @@ export class Instrument {
   private readonly sharedSinks: readonly Float32Array[]
   private readonly voiceSum: Float32Array
   private readonly mix: Float32Array
+  /** The plan's sanitizing points: the voice sum, then each shared stage input. All mono. */
+  private readonly sanitizeAt: readonly Float32Array[]
+  private readonly nonFinite: NonFiniteCount
   private tempo: number
 
   constructor(
@@ -41,8 +45,11 @@ export class Instrument {
      * the track, so a patch edit doesn't drop what the keyboard is doing.
      */
     readonly expression: TrackExpression = createTrackExpression(),
+    /** Where the frames replaced at the voice sum and the shared stage's inputs are counted; the engine passes its own, so a rebuilt instrument keeps counting into the same total. */
+    nonFinite: NonFiniteCount,
   ) {
     this.tempo = tempo
+    this.nonFinite = nonFinite
     const plan = compileInstrumentPlan(patch, { sampleRate })
     const voices = Math.max(1, Math.floor(voiceCount))
     const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
@@ -82,6 +89,7 @@ export class Instrument {
     this.sharedSinks = sinks(plan.shared).map((index) => buffers.channel(at(index), 0))
     this.voiceSum = buffers.channel(at(plan.voiceSum), 0)
     this.mix = buffers.channel(at(plan.mix), 0)
+    this.sanitizeAt = plan.sanitize.map(({ buffer }) => buffers.channel(at(buffer), 0))
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
@@ -157,6 +165,12 @@ export class Instrument {
         if (signal) accumulate(boundaries[b] as Float32Array, signal, frames)
       }
     }
+
+    // The shared stage reads the voice sum's sources, so a non-finite frame is zeroed before it can run through its state.
+    const points = this.sanitizeAt
+    let replaced = 0
+    for (let p = 0; p < points.length; p++) replaced += sanitizeFrames(points[p] as Float32Array, frames)
+    this.nonFinite.frames += replaced
 
     const shared = this.shared.context
     shared.frames = frames

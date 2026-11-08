@@ -494,3 +494,44 @@ Gate: typecheck clean; 4174 tests; hashes; golden 61 of 61 exact; link check; 26
 `tempo.audio` (delay and pingPong, a dropped 128-frame capture chunk), which failed 4 of 8 runs here and 6 of 8 at
 `75af8c8` under the same load: BACKLOG V7.
 Commit `7389096`.
+
+**Step 6** (sanitizing and the status counter). `src/core/instrument/sanitize.ts`: `sanitizeFrames(buffer, frames)`, a
+plain loop that writes 0 over a frame where `x - x !== 0` (NaN, ±Infinity) and returns the count, so no finite bit,
+−0 or denormal is touched; `NonFiniteCount { frames }`, one object the engine owns and passes, as a required last
+constructor argument, to `Instrument`, `FxGraph`, `TrackRuntime`, `StereoBus` (returns and groups) and
+`AudioTrackRuntime`, and again at every rebuild (`setPatch`, `setVoices`, `setFx`, `master/setFx`), so the total
+survives rebuilds and a removed track. `Instrument.render` sanitizes the plan's `voice-sum` and `shared-input` points
+after the voices are summed and before the shared stage runs; `FxGraph.process` sanitizes its `track-output` point
+(each channel) after the sinks are summed. Every track kind and the master end in an `FxGraph` (an instrument track
+without FX has the pass-through graph), so that one point covers each track's output. `EngineStatus.nonFinite`: the
+running total since the engine was created, not reset by reading, in samples (one per channel, at every boundary
+that catches it); no UI (decision 7).
+*The check's wording*: no shipped node divides to a non-finite value (`divide` returns 0 for b = 0, and the math nodes
+zero a non-finite result), so `non-finite.test.ts` makes one by overflow: 1e5 through three `multiply`s to 1e30, into
+a Gain's CV, 1e60, which a float32 buffer holds as Infinity. Its 14 tests count exactly: in a voice (511 in the first
+block, the gate rising one frame in, then 512 a block), at a shared stage's input (behind a delay at mix 0), at the
+output of an instrument track without FX, of an FX graph, of a return, a group, an audio track and the master
+(2 × 512 a block), through `track/setPatch`, `track/setVoices`, `track/setFx`, a bus's and the master's `setFx`, and
+`track/remove`; a finite patch counts 0. They were checked to fail with `sanitizeFrames` disabled.
+`param-feed.test.ts`'s "ignores a value that is not a number" asserted a NaN reaching the `FxGraph`'s output; it now
+asserts 0 there (this step's change), its gain check unchanged. Eight `EngineStatus` fixtures gained `nonFinite: 0`.
+*Found in review and fixed*: the counter parameters defaulted to a private count, so a site that forgot it would have
+counted into nothing (now required; every test creates its own); the rebuild paths and bus and audio tracks had no
+test; `FxGraph` hard-coded its two channels instead of reading `plan.sanitize`; the status doc said frames.
+*Measured*: the DSP review rendered the 18 scenes of the demo, Low Light and Glass Rain at blocks 128, 100 and 7
+against `68be5c0`: 54 of 54 bit for bit, `nonFinite` 0 in all. Allocation: no row of the engine probe moved by more
+than 300 B a block (step 5's noise; *Drop* 257 821 B a block). Scene CPU under load 8 to 17: the large scenes +2 to 3%
+on average, within the runs' spread; the small demo and Starters scenes +10 to 25% (+1 to 3 µs on 11 to 30 µs blocks),
+unconfirmed under that load: step 9's harness rerun checks it.
+*Left for the owner* (ADR-0003 names three boundaries, and the plan's points are those): a non-finite value made in the
+shared stage's sinks reaches the track's own FX graph and another track's pre-effects tap (`trackAudio`, tap 0)
+unsanitized, and a Send in an FX graph passes one into the return's input board; each is zeroed and counted only at
+the receiving graph's output, after it may have poisoned state there until the nodes' own guards clear it (ADR-0005
+rule 4). Closing it means a fourth point (the instrument's mix) and the send boards, an ADR-0003 addition. A finite
+value that overflows after the last boundary (a fader gain over 1 on a sample near 3.4e38) isn't caught live.
+*Nits recorded*: "frames" still names the counter (`NonFiniteCount.frames`) and a few constructor docs; no test of one
+voice signal counted at two boundaries, nor of `setFx` on an audio track (the code passes the count); `FxGraph`
+sanitizes both channels even when the graph is mono; `cpu-automation.ts` imports from `instrument` on two lines.
+Gate: typecheck clean; 4192 tests; hashes; golden 62 of 62; 265 smoke; audio 34/36 in round 1, only `tempo.audio`
+(passing alone 2 of 4 under the reviewers' load: BACKLOG V7), 36/36 after the rework.
+Commit `HASH`.

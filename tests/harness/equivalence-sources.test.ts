@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from '../../src/core/instrument'
 import { describe, expect, it } from 'vitest'
 import { nodeDefinitions, paramSocketsV2, portedDefinitions } from '../../src/core/dsp'
 import type { NodeDefinition } from '../../src/core/dsp'
@@ -75,7 +76,7 @@ describe('the seeds, natively through the plan and the executor (the latch, ADR-
     if (type === 'noise') patch = setNodeParam(patch, node.id, 'level', 1)
     else patch = setNodeParam(patch, node.id, 'max', 1000)
     patch = connect(patch, { node: node.id, port: 'out' }, { node: out.id, port: 'in' })
-    const instrument = new Instrument(patch, 48000, 1, new SampleBank())
+    const instrument = new Instrument(patch, 48000, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60)
     return { instrument, id: node.id, block: () => Array.from(instrument.render(128).subarray(0, 128)) }
   }

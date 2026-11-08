@@ -1,7 +1,7 @@
 import { NoteControlGraph } from '../instrument'
 import { DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { FxGraph, Instrument } from '../instrument'
+import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
 import { NoteGraph, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam } from '../patch'
@@ -58,12 +58,14 @@ export class TrackRuntime implements PlayableTrack {
     private readonly sampleRate: number,
     private readonly samples: SampleLookup,
     bendRange: number = BEND_RANGE.default,
+    /** The engine's running total of frames replaced at the stage boundaries; every instrument and graph built here adds to it. */
+    private readonly nonFinite: NonFiniteCount,
   ) {
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
-    this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression)
-    this.fx = new FxGraph(fx, sampleRate, samples)
+    this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression, nonFinite)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     this.clips = clips
@@ -136,7 +138,7 @@ export class TrackRuntime implements PlayableTrack {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }
@@ -160,13 +162,13 @@ export class TrackRuntime implements PlayableTrack {
   setPatch(patch: Patch): void {
     this.audition = null
     this.patch = patch
-    this.instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, this.tempo, this.expression)
+    this.instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite)
   }
 
   setVoices(voices: number): void {
     this.audition = null
     this.voices = voices
-    this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression)
+    this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression, this.nonFinite)
   }
 
   setClips(clips: readonly (Clip | null)[]): void {

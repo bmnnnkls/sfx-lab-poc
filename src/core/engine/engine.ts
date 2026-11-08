@@ -1,7 +1,7 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { EngineAutomation } from './automation'
-import { RIGHT, STEREO_FRAMES } from '../dsp'
-import { FxGraph, MAX_BLOCK_FRAMES } from '../instrument'
+import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES } from '../dsp'
+import { FxGraph, MAX_BLOCK_FRAMES, createNonFiniteCount } from '../instrument'
 import type { TapBoard } from '../notefx'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
@@ -99,11 +99,14 @@ export class Engine {
   /** A count-in running: the beats left to click, and what starts when it ends. */
   private counting: { left: number; readonly bars: number; then: CountInStart } | null = null
 
+  /** Frames replaced with 0 at the voice sums, the shared stages' inputs and the tracks' outputs since this engine was made. */
+  private readonly nonFinite = createNonFiniteCount()
+
   constructor(private readonly sampleRate: number) {
     this.transport = new Transport(sampleRate)
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
-    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples)
+    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite)
   }
 
   /** The beats in a bar, which the launches, the count-in, the metronome's accents and the bounce all follow. */
@@ -234,7 +237,7 @@ export class Engine {
         this.instrument(command.trackId)?.setPatch(command.patch)
         break
       case 'master/setFx':
-        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo)
+        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite)
         break
       case 'master/setParam':
         this.master.setParam(command.nodeId, command.paramId, command.value)
@@ -457,7 +460,7 @@ export class Engine {
     if (Object.keys(masterReadouts).length > 0) readouts.master = masterReadouts
     const preview = this.preview.position()
     const countIn = this.countInStatus()
-    return { ...(countIn && { countIn }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, readouts, tracks, ...(preview && { preview }) }
+    return { ...(countIn && { countIn }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, nonFinite: this.nonFinite.frames, readouts, tracks, ...(preview && { preview }) }
   }
 
   /** Structural edits cancel the affected track and every transitive note reader, without touching unrelated tracks. */
@@ -848,14 +851,14 @@ export class Engine {
   private buildTrack(command: Extract<EngineCommand, { type: 'track/add' }>): PlayableTrack {
     switch (command.kind) {
       case 'return':
-        return new ReturnTrackRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples)
+        return new ReturnTrackRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite)
       case 'group': {
-        const bus = new GroupBusRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples)
+        const bus = new GroupBusRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite)
         bus.setSends(command.sends ?? {})
         return bus
       }
       case 'audio': {
-        const track = new AudioTrackRuntime(command.trackId, command.fx, command.clips, command.volume, this.samples, this.sampleRate)
+        const track = new AudioTrackRuntime(command.trackId, command.fx, command.clips, command.volume, this.samples, this.sampleRate, this.nonFinite)
         track.setSends(command.sends ?? {})
         return track
       }
@@ -871,6 +874,7 @@ export class Engine {
           this.sampleRate,
           this.samples,
           command.bendRange,
+          this.nonFinite,
         )
         track.setSends(command.sends ?? {})
         return track

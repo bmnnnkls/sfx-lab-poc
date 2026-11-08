@@ -1,3 +1,4 @@
+import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, flattenPatch, noteGraphFrom } from '../patch'
 import { createDemoProject, groupNodesAsModule } from '../project'
@@ -29,7 +30,7 @@ const through = (...middle: Array<{ id: string; type: string; params?: Record<st
   )
 }
 
-const fx = (patch: ReturnType<typeof through>) => new FxGraph(patch, SAMPLE_RATE, new SampleBank())
+const fx = (patch: ReturnType<typeof through>) => new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
 
 describe('FxGraph', () => {
   it('passes sound through the default graph bit for bit', () => {

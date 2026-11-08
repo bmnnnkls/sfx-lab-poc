@@ -134,7 +134,7 @@ it('uses compact clock anchors for recording before publishing the end-of-quantu
   f.node.port.onmessage({ data: { kind: 'clock', clock: { beat: 4, tempo: 240, playing: true }, audioTime: 0 } })
   expect(host.recordingBeat()).toBe(4)
   expect(listener).not.toHaveBeenCalled()
-  const status = { beat: 4 + 128 / 48000 * 4, tempo: 240, playing: true, mode: 'session' as const, peak: .5, peaks: {}, tracks: {}, readouts: {} }
+  const status = { beat: 4 + 128 / 48000 * 4, tempo: 240, playing: true, mode: 'session' as const, peak: .5, peaks: {}, nonFinite: 0, tracks: {}, readouts: {} }
   f.node.port.onmessage({ data: { kind: 'status', status, audioTime: 128 / 48000 } })
   expect(listener).toHaveBeenCalledExactlyOnceWith(status)
   expect(host.recordingBeat()).toBeCloseTo(4)
@@ -151,7 +151,7 @@ it('reports the output latency, and reads the render clock between the steps of 
   f.node.port.onmessage({ data: { kind: 'ready' } }); await starting
   expect(host.outputLatency()).toBeCloseTo(0.037)
   // A reading that flips for a moment doesn't move it; a lasting change does.
-  const status = { beat: 0, tempo: 120, playing: false, mode: 'session' as const, peak: 0, peaks: {}, tracks: {}, readouts: {} }
+  const status = { beat: 0, tempo: 120, playing: false, mode: 'session' as const, peak: 0, peaks: {}, nonFinite: 0, tracks: {}, readouts: {} }
   for (let i = 0; i < 5; i++) f.node.port.onmessage({ data: { kind: 'status', status, audioTime: 0 } })
   f.context.outputLatency = 0.024
   f.node.port.onmessage({ data: { kind: 'status', status, audioTime: 0 } })

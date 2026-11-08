@@ -1,5 +1,5 @@
 import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES } from '../dsp'
-import { FxGraph, MAX_BLOCK_FRAMES } from '../instrument'
+import { FxGraph, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets, trackInIsStereo } from '../patch'
 import type { ArrangementClip, AudioClip, SendLevels } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
@@ -64,11 +64,12 @@ export class AudioTrackRuntime implements PlayableTrack {
     volume: number,
     private readonly samples: SampleLookup,
     private readonly sampleRate: number,
+    private readonly nonFinite: NonFiniteCount,
   ) {
     this.clips = clips
     this.strip = new ChannelStrip(volume)
     this.tailFrames = Math.max(1, Math.round(TAIL_SECONDS * sampleRate))
-    this.fx = new FxGraph(fx, sampleRate, samples)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     this.stereo = trackInIsStereo(fx)
@@ -89,7 +90,7 @@ export class AudioTrackRuntime implements PlayableTrack {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     const stereo = trackInIsStereo(fx)
