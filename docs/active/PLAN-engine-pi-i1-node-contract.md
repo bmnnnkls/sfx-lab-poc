@@ -176,9 +176,11 @@ Each step is a commit; hashes, the unit suite and the link check run before each
    `automation-perf.test.ts` green; the automated-parameter ratio from the harness recorded.
 3. **Batch 1: math, logic, conversions, sampleHold, smooth** (30 nodes).
    *Check:* equivalence per node; hashes.
-4. **Batch 2: controls, indicators, analysis, ends and routing** (20 nodes).
+4. **Batch 2: controls, indicators, analysis, ends and routing** (20 nodes). First the parameter latch (ADR-0005
+   `latch`, `ParamFrame.latched`, counted by the executor between blocks), which the Switch's `on` uses (`'rise'`);
+   noise, geiger and random use it in step 5 (`'set'` on `seed` and `voices`), so they port after it lands.
    *Check:* equivalence; hashes; the readouts path and the sends and taps boards unchanged (`track-audio`, `sends`
-   tests).
+   tests); a press and its release between two blocks pulse, and a seed set and set back reseeds, natively.
 5. **Sound nodes, one by one**: oscillator, noise, geiger, sampler, envelope, lfo, perlin, random, filter, comb,
    delay, reverb, stereoReverb, pingPong, compressor, eq, gain, pan, width, monoSum, with their `tailSeconds`,
    `latencySamples`, `generator` and structural declarations.
@@ -226,6 +228,7 @@ Signed off on 2026-11-07, every row as recommended.
 | 5 | Where the I0 code for equivalence comes from | Read through `git show` at the I0 commit, like the sampler's hash | A frozen copy under `tests/fixtures/` |
 | 6 | `PortSpec.control` | Goes; a modulation input that must stay mono in a lifted node is declared `channels: 1` on the port | Keep the flag until I3a |
 | 7 | The `nonFinite` counter | A number in the status, no UI until the engine PI's UI review | A toast on the first non-finite frame |
+| 8 | Per-set actions (a switch's press, a reseed) once nodes leave the adapter (added in step 2, the owner's call on 2026-11-08) | A declared parameter latch counted by the executor between blocks (ADR-0005 `latch`), acting at the block's start as v1 did | A press as an event with a frame offset (BACKLOG X3: wanted later for MIDI, recording and sample accuracy, analysed then); or losing presses shorter than a block |
 
 ## Changes made while implementing
 

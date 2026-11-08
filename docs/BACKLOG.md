@@ -176,6 +176,12 @@ Things that shipped without the check their plan asked for.
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
+- **X3 Presses and per-set actions as sample-accurate events.** I1 keeps a switch's press and a source's reseed
+  working through a declared parameter latch (ADR-0005 `latch`): the engine counts the sets between two blocks and the
+  node acts at the next block's start, as v1's `setParam` did. A press is still two parameter sets, so it can't carry
+  its frame, be recorded, or come from MIDI with its timing. Analyse a press as an event (a command or typed setter with
+  a frame offset, or the message transport of [the message-runtime idea](active/IDEA-message-runtime.md)), together
+  with MIDI, recording panel gestures and sample accuracy; it changes the command protocol and the node interface.
 
 ## Effects and audio editing
 

@@ -46,6 +46,8 @@ interface ParamFrame {
   readonly values: Float64Array
   /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant. */
   readonly buffers: ReadonlyArray<Float32Array | null>
+  /** Per parameter, how many latch events (`latch` below) were set from outside since the last block; 0 otherwise. */
+  readonly latched: Uint16Array
 }
 /** Per port, one planar view per channel (ADR-0006); an unconnected input is null. */
 interface NodeIO {
@@ -86,6 +88,7 @@ interface NodeSetup {
 | `params[i].structural` | `true`: read in `create`, no socket, a change rebuilds the node (ADR-0010) |
 | `params[i].smoothMs` | Ramp time for values set from outside the graph (ADR-0004): 10 ms by default, 0 for enums and switches |
 | `params[i].bindingsOnly` | No real knob range (math operands, a control's own range, `active`), so it takes bindings but no routes (ADR-0004) |
+| `params[i].latch` | `'rise'` or `'set'`: the node acts on each set from outside, not only on the value at the block's start. The engine counts, between two blocks, the sets that cross 0.5 upwards from the previously set value (`'rise'`: a switch's press) or every set, equal values included (`'set'`: a reseed), and shows the count in `ParamFrame.latched` for exactly one block, so a press and its release between two blocks still pulse. A latched parameter is `block` rate, never ramped and has no socket; a curve on it is a value and latches nothing. The count starts the action at the block's start, as `setParam` did, not at the frame of the press (BACKLOG X3) |
 | `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles N channels (ADR-0006): `'mono'` (one channel: the engine downmixes what arrives), `'lift'` (one state per channel, run N times; the default) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces) |
 | `latencySamples(setup)` | What the node delays its signal by (0 by default) |
