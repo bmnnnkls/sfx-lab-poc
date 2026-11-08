@@ -663,3 +663,4 @@ code).
 Gate: typecheck clean; 4211 tests; hashes; golden 61 of 61 exact; link check; 265 smoke (and pulse after the last
 rework); audio 34/36 in round 1, only `tempo.audio` (2 of 8 failing alone; 3 of 8 at `e523abf`: BACKLOG V7), 36/36 at
 the end.
+Commit `fbb08da`.

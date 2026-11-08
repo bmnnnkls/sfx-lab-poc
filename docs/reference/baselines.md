@@ -257,7 +257,7 @@ move by up to 23% between runs. Reports in the campaign folder (`worklet-*`).
 What a block costs and allocates after the node contract and the plan executor (the engine PI's I1,
 [BACKLOG](../BACKLOG.md#engine) X1), against [I0](#engine-pi-i0). Taken on 2026-11-08 on the same Apple M3 Pro (12 cores),
 Node v24.22.1, darwin arm64, 48 kHz, 128-frame blocks, through `npm run measure` (the native runner), at HEAD `86f7909` with
-the uncommitted tree of the step 9 commit of I1. All eleven runs are baselines: the 1-minute load was 1.84 to 3.48 before
+the uncommitted tree of `fbb08da` (the step 9 commit of I1). All eleven runs are baselines: the 1-minute load was 1.84 to 3.48 before
 and after (below 6). Each CPU figure is the median of five trials, two runs back to back; `compare-runs.ts` flags no row
 between them in scenes (largest difference 3.4%), presets (8.1%), automation (3.5%) or allocation (0.0%), and **one row in
 nodes**: `node/schmitt` (0.83 against 1.11 µs, 34%). The rerun of the nodes flagged `smooth`, `schmitt` and `quantize`

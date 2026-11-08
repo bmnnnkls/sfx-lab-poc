@@ -8,7 +8,7 @@ What the engine costs and allocates after I1 (Node API v2 and the flat plan exec
 
 Machine for every figure: Apple M3 Pro (12 cores), Node v24.22.1, V8 13.6.233.17-node.58, darwin arm64, 48 kHz, 128-frame
 blocks, runner `vitest-native` (`vitest.measure.config.ts`). Taken on 2026-11-08 at HEAD `86f7909` plus the uncommitted step 9
-(the files record `commit: 86f7909` and its dirty files); the step 9 commit of I1 holds exactly this tree. Each CPU figure is
+(the files record `commit: 86f7909` and its dirty files); `fbb08da` (the step 9 commit of I1) holds exactly this tree. Each CPU figure is
 the median of five trials, as two runs back to back (run 1, then run 2 of every section), nothing else running.
 
 | File | Load (1 min, before to after) | Baseline |
