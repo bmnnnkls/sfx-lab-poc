@@ -493,3 +493,4 @@ a cutoff signal past ±1; about 10 to 15 B per parameter change in the probe, un
 Gate: typecheck clean; 4174 tests; hashes; golden 61 of 61 exact; link check; 265 smoke; audio 34/36, only
 `tempo.audio` (delay and pingPong, a dropped 128-frame capture chunk), which failed 4 of 8 runs here and 6 of 8 at
 `75af8c8` under the same load: BACKLOG V7.
+Commit `7389096`.
