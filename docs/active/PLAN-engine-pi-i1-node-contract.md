@@ -604,3 +604,4 @@ the sampler's reader is covered only by its own tests; `TapBoard`'s name in `arc
 Gate: typecheck clean; 4207 tests; hashes; golden 61 of 61 exact; link check; 265 smoke; audio 34/36 twice, only
 `tempo.audio` (a missing 128-frame capture chunk), which failed 3 of 8 runs alone here and 3 of 8 at `e523abf` under the
 same load: BACKLOG V7.
+Commit `0c5e957`.
