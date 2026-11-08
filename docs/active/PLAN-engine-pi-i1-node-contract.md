@@ -362,4 +362,4 @@ history; the per-node CPU rows of ported types measure the shim until step 9; th
 outside the skipped block.
 Gate: typecheck clean; 3827 tests; hashes; golden 61 of 61 exact; 265 smoke; audio 34/36 twice, only `tempo.audio`
 (delay and pingPong behind the adapter, no math node; an edit one block late, 119040 against 118912): BACKLOG V7.
-Commit `<step 3>`.
+Commit `1683baa`.
