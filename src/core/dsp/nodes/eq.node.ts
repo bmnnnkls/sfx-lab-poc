@@ -1,12 +1,13 @@
-import { Params } from '../params'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
-import type { DspNode, NodeDefinition, ParamSpec, ProcessContext } from '../types'
-import { designBiquad, FILTER_MODES, type Coefficients } from './biquad'
+import { SILENT_BLOCK } from '../block'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
+import { HeldParams } from './held-params'
+import { cappedTail, heldValue } from './tail'
 
 /** All gains at 0 leave the sound untouched; the shelves sit at RBJ's S = 1 (Q 0.707). */
 const SHELF_Q = 0.707
 
-const PARAMS: readonly ParamSpec[] = [
+const PARAMS: readonly ParamSpecV2[] = [
   { id: 'lowFreq', label: 'Low Hz', min: 20, max: 500, default: 120, unit: 'Hz' },
   { id: 'lowGain', label: 'Low', min: -18, max: 18, default: 0, unit: 'dB' },
   { id: 'midFreq', label: 'Mid Hz', min: 200, max: 8000, default: 1000, unit: 'Hz' },
@@ -16,74 +17,173 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'highGain', label: 'High', min: -18, max: 18, default: 0, unit: 'dB' },
 ]
 
-/** One biquad's two state samples (transposed direct form II). */
-interface Stage {
-  z1: number
-  z2: number
-}
+const LOW_FREQ = 0
+const LOW_GAIN = 1
+const MID_FREQ = 2
+const MID_GAIN = 3
+const MID_Q = 4
+const HIGH_FREQ = 5
+const HIGH_GAIN = 6
 
-const newStage = (): Stage => ({ z1: 0, z2: 0 })
+const LOW_SHELF = FILTER_MODES.indexOf('low shelf')
+const PEAK = FILTER_MODES.indexOf('peak')
+const HIGH_SHELF = FILTER_MODES.indexOf('high shelf')
+
+/** The two state samples (transposed direct form II) of each band, for one channel. */
+const STATE_PER_CHANNEL = 6
 
 /**
  * Three RBJ biquads in series — a low shelf, a peak, a high shelf — redesigned only when a
  * parameter changes. Every gain default is 0, so untouched settings are an exact passthrough.
  * Both channels of a stereo buffer share the coefficients and keep their own filter state.
+ *
+ * Node API v2 (ADR-0005): the three designs are worked out again when any setting differs from what they were made for
+ * (rule 3; v1 dropped all three on any `setParam`), into objects made in `create`; under a parameter buffer per frame, as the
+ * frame-at-a-time re-run did. Lifted, one instance per channel, as the adapter ran it; handed two channels in one instance
+ * (only the v1 view does that, `v2-as-v1.ts`'s `stereoBuffers`) it filters both with their own state, as v1 did with a
+ * stereo buffer. No denormal flush on the state: it could change output bits against I0.
  */
-class Eq implements DspNode {
-  private readonly params = new Params(PARAMS)
-  private low: Coefficients | null = null
-  private mid: Coefficients | null = null
-  private high: Coefficients | null = null
-  /** One stage per band per channel: the left channel's stages in [0], the right's in [1]. */
-  private readonly stages = [
-    [newStage(), newStage(), newStage()],
-    [newStage(), newStage(), newStage()],
-  ]
+class Eq implements DspNodeV2 {
+  private readonly held = new HeldParams(PARAMS)
+  private readonly seen = new Float64Array(PARAMS.length)
+  /** The three bands' coefficients, five each (`biquad.ts`'s order), and a design's settings: typed arrays, nothing boxed. */
+  private readonly low = new Float64Array(5)
+  private readonly mid = new Float64Array(5)
+  private readonly high = new Float64Array(5)
+  private readonly args = new Float64Array(5)
+  private designedRate = Number.NaN
+  /** Per channel (left, then right) per band, z1 and z2. */
+  private readonly state = new Float64Array(2 * STATE_PER_CHANNEL)
+  /** The block's rate, for `design`, which takes no arguments (a double passed to a call that isn't inlined is boxed). */
+  private sampleRate = 0
 
-  setParam(id: string, value: number): void {
-    if (this.params.set(id, value)) this.low = this.mid = this.high = null
+  constructor() {
+    this.seen.fill(Number.NaN)
   }
 
-  process(
-    { frames, sampleRate }: ProcessContext,
-    [input]: ReadonlyArray<Float32Array | null>,
-    [out]: readonly Float32Array[],
-  ): void {
-    if (!out) return
-    const low = this.low ??= designBiquad(FILTER_MODES.indexOf('low shelf'), this.params.get('lowFreq'), SHELF_Q, sampleRate, this.params.get('lowGain'))
-    const mid = this.mid ??= designBiquad(FILTER_MODES.indexOf('peak'), this.params.get('midFreq'), this.params.get('midQ'), sampleRate, this.params.get('midGain'))
-    const high = this.high ??= designBiquad(FILTER_MODES.indexOf('high shelf'), this.params.get('highFreq'), SHELF_Q, sampleRate, this.params.get('highGain'))
-    const coefficients = [low, mid, high]
-    const stereo = out.length === STEREO_FRAMES
+  reset(): void {
+    this.held.reset()
+    for (let p = 0; p < this.seen.length; p++) this.seen[p] = Number.NaN
+    this.designedRate = Number.NaN
+    this.state.fill(0)
+  }
 
+  /** The three designs again when a setting or the rate differs from what they were made for. */
+  private design(): void {
+    const current = this.held.current
+    const seen = this.seen
+    const sampleRate = this.sampleRate
+    let stale = sampleRate !== this.designedRate
+    for (let p = 0; p < seen.length; p++) {
+      if (current[p] !== seen[p]) {
+        seen[p] = current[p] as number
+        stale = true
+      }
+    }
+    if (!stale) return
+    this.designedRate = sampleRate
+    const args = this.args
+    args[DESIGN_RATE] = sampleRate
+    args[DESIGN_MODE] = LOW_SHELF
+    args[DESIGN_CUTOFF] = current[LOW_FREQ] as number
+    args[DESIGN_Q] = SHELF_Q
+    args[DESIGN_GAIN] = current[LOW_GAIN] as number
+    designBiquadInto(this.low, args)
+    args[DESIGN_MODE] = PEAK
+    args[DESIGN_CUTOFF] = current[MID_FREQ] as number
+    args[DESIGN_Q] = current[MID_Q] as number
+    args[DESIGN_GAIN] = current[MID_GAIN] as number
+    designBiquadInto(this.mid, args)
+    args[DESIGN_MODE] = HIGH_SHELF
+    args[DESIGN_CUTOFF] = current[HIGH_FREQ] as number
+    args[DESIGN_Q] = SHELF_Q
+    args[DESIGN_GAIN] = current[HIGH_GAIN] as number
+    designBiquadInto(this.high, args)
+  }
+
+  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+    const outputs = io.outputs[0]
+    const outLeft = outputs?.[0]
+    if (!outLeft) return
+    const outRight = outputs?.[1]
+    const inputs = io.inputs[0]
+    const inLeft = inputs?.[0] ?? SILENT_BLOCK
+    // A right channel with no right input is silence, as v1 read past the end of a mono buffer.
+    const inRight = inputs?.[1] ?? SILENT_BLOCK
+    this.sampleRate = sampleRate
+    const { held } = this
+    const varying = held.begin(params)
+    this.design()
+    if (varying === 0) {
+      this.run(inLeft, outLeft, 0, 0, frames)
+      if (outRight) this.run(inRight, outRight, STATE_PER_CHANNEL, 0, frames)
+      return
+    }
     for (let i = 0; i < frames; i++) {
-      out[i] = this.chain(coefficients, this.stages[0]!, input?.[i] ?? 0)
-      if (stereo) out[RIGHT + i] = this.chain(coefficients, this.stages[1]!, input?.[RIGHT + i] ?? 0)
+      held.frame(i)
+      this.design()
+      this.run(inLeft, outLeft, 0, i, i + 1)
+      if (outRight) this.run(inRight, outRight, STATE_PER_CHANNEL, i, i + 1)
     }
   }
 
-  /** One sample through the three bands, with the filter state of one channel. */
-  private chain(coefficients: readonly Coefficients[], stages: readonly Stage[], x: number): number {
-    let y = x
-    for (let band = 0; band < coefficients.length; band++) {
-      const c = coefficients[band]!
-      const stage = stages[band]!
-      const filtered = c.b0 * y + stage.z1
-      stage.z1 = c.b1 * y - c.a1 * filtered + stage.z2
-      stage.z2 = c.b2 * y - c.a2 * filtered
-      y = filtered
+  /**
+   * Frames `from` to `to` of one channel (its state at `at`) through the three bands, in the order and arithmetic v1 used,
+   * with the coefficients and the state in locals.
+   */
+  private run(input: Float32Array, out: Float32Array, at: number, from: number, to: number): void {
+    const { low, mid, high, state } = this
+    const l0 = low[B0] as number, l1 = low[B1] as number, l2 = low[B2] as number, la1 = low[A1] as number, la2 = low[A2] as number
+    const m0 = mid[B0] as number, m1 = mid[B1] as number, m2 = mid[B2] as number, ma1 = mid[A1] as number, ma2 = mid[A2] as number
+    const h0 = high[B0] as number, h1 = high[B1] as number, h2 = high[B2] as number, ha1 = high[A1] as number, ha2 = high[A2] as number
+    let lz1 = state[at] as number
+    let lz2 = state[at + 1] as number
+    let mz1 = state[at + 2] as number
+    let mz2 = state[at + 3] as number
+    let hz1 = state[at + 4] as number
+    let hz2 = state[at + 5] as number
+    for (let i = from; i < to; i++) {
+      const x = input[i] as number
+      const y0 = l0 * x + lz1
+      lz1 = l1 * x - la1 * y0 + lz2
+      lz2 = l2 * x - la2 * y0
+      const y1 = m0 * y0 + mz1
+      mz1 = m1 * y0 - ma1 * y1 + mz2
+      mz2 = m2 * y0 - ma2 * y1
+      const y2 = h0 * y1 + hz1
+      hz1 = h1 * y1 - ha1 * y2 + hz2
+      hz2 = h2 * y1 - ha2 * y2
+      out[i] = y2
     }
-    return y
+    // Rule 4: a state that is not finite goes back to 0 (x − x is 0 only for a finite x); finite ones are untouched.
+    state[at] = lz1 - lz1 === 0 ? lz1 : 0
+    state[at + 1] = lz2 - lz2 === 0 ? lz2 : 0
+    state[at + 2] = mz1 - mz1 === 0 ? mz1 : 0
+    state[at + 3] = mz2 - mz2 === 0 ? mz2 : 0
+    state[at + 4] = hz1 - hz1 === 0 ? hz1 : 0
+    state[at + 5] = hz2 - hz2 === 0 ? hz2 : 0
   }
 }
 
-export const eqNode: NodeDefinition = {
+/**
+ * How long the EQ rings after its input stops (ADR-0005 `tailSeconds`), at the settings in `values`: the three bands in
+ * series, each until 80 dB down, added up. Gains of 0 make a band an exact passthrough, but its poles still ring; the sum
+ * stays well under a second, the mid band's peak at Q 10 and 200 Hz the longest.
+ */
+const eqTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number => {
+  const v = (index: number) => heldValue(values, PARAMS, index)
+  const ring = (mode: number, freq: number, q: number, gain: number) => ringSeconds(designBiquad(mode, freq, q, sampleRate, gain), sampleRate)
+  return cappedTail(ring(LOW_SHELF, v(LOW_FREQ), SHELF_Q, v(LOW_GAIN)) + ring(PEAK, v(MID_FREQ), v(MID_Q), v(MID_GAIN)) + ring(HIGH_SHELF, v(HIGH_FREQ), SHELF_Q, v(HIGH_GAIN)))
+}
+
+export const eqNode: NodeDefinitionV2 = {
   type: 'eq',
   label: 'EQ',
-  inputs: [{ id: 'in', label: 'In' }],
-  outputs: [{ id: 'out', label: 'Out' }],
+  inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   shared: true,
-  stereoCapable: true,
+  channels: 'lift',
+  tailSeconds: eqTailSeconds,
   create: () => new Eq(),
 }

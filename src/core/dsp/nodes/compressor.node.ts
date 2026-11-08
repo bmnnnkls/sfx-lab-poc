@@ -1,10 +1,10 @@
-import { Params } from '../params'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
-import type { DspNode, NodeDefinition, ParamSpec, ProcessContext } from '../types'
-import { FOLLOW_MODES, Follower, smoothingCoefficient } from './analysis/follower'
-import { toDecibels } from './analysis/level.node'
+import { SILENT_BLOCK } from '../block'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import { FOLLOW_MODES } from './analysis/follower'
+import { FLOOR_DB } from './analysis/level.node'
+import { HeldParams } from './held-params'
 
-const PARAMS: readonly ParamSpec[] = [
+const PARAMS: readonly ParamSpecV2[] = [
   { id: 'threshold', label: 'Threshold', min: -60, max: 0, default: -18, unit: 'dB' },
   { id: 'ratio', label: 'Ratio', min: 1, max: 20, default: 4 },
   { id: 'attack', label: 'Attack', min: 0.1, max: 100, default: 10, unit: 'ms' },
@@ -12,8 +12,24 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'knee', label: 'Knee', min: 0, max: 24, default: 6, unit: 'dB' },
   { id: 'makeup', label: 'Make-up', min: 0, max: 24, default: 0, unit: 'dB' },
   { id: 'mix', label: 'Mix', min: 0, max: 1, default: 1, step: 0.01 },
-  { id: 'detector', label: 'Detector', min: 0, max: FOLLOW_MODES.length - 1, default: 0, step: 1, options: FOLLOW_MODES },
+  { id: 'detector', label: 'Detector', min: 0, max: FOLLOW_MODES.length - 1, default: 0, step: 1, options: FOLLOW_MODES, smoothMs: 0 },
 ]
+
+const THRESHOLD = 0
+const RATIO = 1
+const ATTACK = 2
+const RELEASE = 3
+const KNEE = 4
+const MAKEUP = 5
+const MIX = 6
+const DETECTOR = 7
+
+/** The follower's state below this is 0: `Follower`'s guard (ADR-0005 rule 4), which reaches no output bit through the decibels. */
+const NEGLIGIBLE = 1e-300
+/** `toDecibels`'s threshold: a level at or under it reads `FLOOR_DB`. */
+const QUIET = 1e-6
+/** `FLOOR_DB` as this module's own constant: the loop reading the imported binding boxed a number a frame. */
+const FLOOR = FLOOR_DB
 
 /**
  * How many dB to turn down at a level that is `over` dB above the threshold: none below the knee, a hard slope above it,
@@ -30,66 +46,130 @@ export const reductionDb = (over: number, slope: number, knee: number): number =
  * Turns the sound down when it gets loud, and back up when it is quiet again. The detector is whatever is wired into
  * `Sidechain` (another track's sound, to duck under it), or the sound itself when it is unwired; it is averaged to mono,
  * so both channels share one gain and the stereo image never wanders. Runs once on the mix of all voices.
+ *
+ * Node API v2 (ADR-0005): lifted (one instance per channel, each with its own detector), as the adapter ran it, so the
+ * plan is unchanged; a linked stereo detector is ADR-0006's `layout` form, for I3a. Handed two channels in one instance (only
+ * the v1 view does that, `v2-as-v1.ts`'s `stereoBuffers`), it compresses both with the gain of their average, as v1 did with
+ * a stereo buffer. The attack and release coefficients are worked out when their time or the rate differs (rule 3), and every
+ * setting is read per frame under a parameter buffer. Silent input gives silent output, so there is no tail; the gain it
+ * holds recovers over the release on its own.
  */
-class Compressor implements DspNode {
-  private readonly params = new Params(PARAMS)
-  private readonly follower = new Follower()
+class Compressor implements DspNodeV2 {
+  private readonly held = new HeldParams(PARAMS)
+  /** `Follower`'s state: the detector's level (its power, in `rms`), followed with the attack and release. */
+  private state = 0
+  private attack = 0
+  private release = 0
+  private seenAttack = Number.NaN
+  private seenRelease = Number.NaN
+  private seenRate = Number.NaN
+  /** The block's rate, for `derive`, which takes no arguments (a double passed to a call that isn't inlined is boxed). */
+  private sampleRate = 0
 
-  setParam(id: string, value: number): void {
-    this.params.set(id, value)
+  reset(): void {
+    this.held.reset()
+    this.state = 0
+    this.seenRate = Number.NaN
   }
 
-  process(
-    { frames, sampleRate }: ProcessContext,
-    [input, sidechain]: ReadonlyArray<Float32Array | null>,
-    [out, gr]: readonly Float32Array[],
-  ): void {
-    if (!out) return
-    const attack = smoothingCoefficient(this.params.get('attack'), sampleRate)
-    const release = smoothingCoefficient(this.params.get('release'), sampleRate)
-    const threshold = this.params.get('threshold')
-    const slope = 1 - 1 / this.params.get('ratio')
-    const knee = this.params.get('knee')
-    const makeup = this.params.get('makeup')
-    const mix = this.params.get('mix')
-    const rms = Math.round(this.params.get('detector')) === 1
-    const detect = sidechain ?? input
-
-    // The detector as one mono number: both channels of a stereo buffer averaged, one channel of a mono one.
-    const detectorAt = (i: number): number => {
-      if (!detect) return 0
-      const left = detect[i] ?? 0
-      return detect.length === STEREO_FRAMES ? (left + (detect[RIGHT + i] ?? 0)) * 0.5 : left
+  private derive(): void {
+    const current = this.held.current
+    const rate = this.sampleRate
+    if (rate !== this.seenRate) {
+      this.seenRate = rate
+      this.seenAttack = Number.NaN
+      this.seenRelease = Number.NaN
     }
+    // `smoothingCoefficient` written out, with its arithmetic: a call with doubles that isn't inlined boxes them.
+    if (current[ATTACK] !== this.seenAttack) {
+      this.seenAttack = current[ATTACK] as number
+      this.attack = 1 - Math.exp(-1 / (Math.max(0.0001, this.seenAttack) * 0.001 * rate))
+    }
+    if (current[RELEASE] !== this.seenRelease) {
+      this.seenRelease = current[RELEASE] as number
+      this.release = 1 - Math.exp(-1 / (Math.max(0.0001, this.seenRelease) * 0.001 * rate))
+    }
+  }
+
+  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+    const outputs = io.outputs[0]
+    const out = outputs?.[0]
+    if (!out) return
+    const outRight = outputs?.[1]
+    const gr = io.outputs[1]?.[0]
+    const inputs = io.inputs[0]
+    const dryLeft = inputs?.[0] ?? SILENT_BLOCK
+    // A right channel with no right input is silence, as v1 read past the end of a mono buffer.
+    const dryRight = inputs?.[1] ?? SILENT_BLOCK
+    // The detector as one mono number: both channels averaged, one channel as it is, silence when nothing is wired.
+    const detect = io.inputs[1] ?? inputs
+    const detectLeft = detect?.[0] ?? SILENT_BLOCK
+    const detectRight = detect?.[1]
+    this.sampleRate = sampleRate
+    const { held } = this
+    const current = held.current
+    const varying = held.begin(params)
+    this.derive()
+    let attack = this.attack
+    let release = this.release
+    let threshold = current[THRESHOLD] as number
+    let slope = 1 - 1 / (current[RATIO] as number)
+    let knee = current[KNEE] as number
+    let makeup = current[MAKEUP] as number
+    let mix = current[MIX] as number
+    let rms = Math.round(current[DETECTOR] as number) === 1
+    let state = this.state
 
     for (let i = 0; i < frames; i++) {
-      const dry = input?.[i] ?? 0
-      const level = toDecibels(this.follower.next(detectorAt(i), attack, release, rms))
-      const reduction = reductionDb(level - threshold, slope, knee)
+      if (varying !== 0) {
+        held.frame(i)
+        this.derive()
+        attack = this.attack
+        release = this.release
+        threshold = current[THRESHOLD] as number
+        slope = 1 - 1 / (current[RATIO] as number)
+        knee = current[KNEE] as number
+        makeup = current[MAKEUP] as number
+        mix = current[MIX] as number
+        rms = Math.round(current[DETECTOR] as number) === 1
+      }
+      const dry = dryLeft[i] as number
+      const detected = detectRight ? ((detectLeft[i] as number) + (detectRight[i] as number)) * 0.5 : (detectLeft[i] as number)
+      // `Follower.next`, `toDecibels` and `reductionDb` written out, with their arithmetic: calls with doubles that aren't
+      // inlined box them.
+      const sample = Number.isFinite(detected) ? (rms ? detected * detected : Math.abs(detected)) : 0
+      state += (sample > state ? attack : release) * (sample - state)
+      if (!(state < Infinity) || state < NEGLIGIBLE) state = 0
+      const followed = rms ? Math.sqrt(state) : state
+      const level = followed > QUIET ? Math.max(FLOOR, 20 * Math.log10(followed)) : FLOOR
+      const over = level - threshold
+      const reduction = over <= -knee / 2 ? 0 : over >= knee / 2 ? slope * over : (slope * (over + knee / 2) ** 2) / (2 * knee)
       const gain = 10 ** ((makeup - reduction) / 20)
       out[i] = (dry * gain) * mix + dry * (1 - mix)
-      if (out.length === STEREO_FRAMES) {
-        const dryRight = input?.[RIGHT + i] ?? 0
-        out[RIGHT + i] = (dryRight * gain) * mix + dryRight * (1 - mix)
+      if (outRight) {
+        const right = dryRight[i] as number
+        outRight[i] = (right * gain) * mix + right * (1 - mix)
       }
       if (gr) gr[i] = reduction
     }
+    this.state = state
   }
 }
 
-export const compressorNode: NodeDefinition = {
+export const compressorNode: NodeDefinitionV2 = {
   type: 'compressor',
   label: 'Compressor',
   inputs: [
-    { id: 'in', label: 'In' },
-    { id: 'sidechain', label: 'Sidechain' },
+    { id: 'in', label: 'In', kind: 'audio', carries: 'audio' },
+    { id: 'sidechain', label: 'Sidechain', kind: 'audio', carries: 'audio' },
   ],
   outputs: [
-    { id: 'out', label: 'Out' },
-    { id: 'gr', label: 'GR', kind: 'control', carries: 'value' },
+    { id: 'out', label: 'Out', kind: 'audio', carries: 'audio' },
+    // One signal in a lifted node (v1's `kind: 'control'`): the registry names it in `controlPorts`.
+    { id: 'gr', label: 'GR', kind: 'audio', carries: 'value', channels: 1 },
   ],
   params: PARAMS,
   shared: true,
-  stereoCapable: true,
+  channels: 'lift',
   create: () => new Compressor(),
 }

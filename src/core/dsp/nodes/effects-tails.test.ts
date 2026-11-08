@@ -1,0 +1,243 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_BLOCK_FRAMES } from '../block'
+import { portedDefinitions } from '../registry'
+import type { NodeDefinitionV2, NodeSetup, ProcessContextV2 } from '../types'
+import { MIN_TEMPO } from '../../project'
+import { SLOWEST_TEMPO } from './delay-timing'
+import { MAX_TAIL_SECONDS, TAIL_LEVEL, feedbackTailSeconds } from './tail'
+
+/*
+ * The tails and gaps the filters and effects declare (ADR-0005 `tailSeconds` and `gapSeconds`), at the settings tried:
+ * rendered natively, a node's output has fallen 80 dB below the input (the filter and the EQ: below the loudest they rang)
+ * by the declared tail after the input stopped. A node that declares none is silent as soon as its input is. And rule 4:
+ * after a frame that is not a finite number, every node with state puts out finite numbers again within two blocks.
+ */
+
+const RATE = 48000
+
+const setupAt = (sampleRate: number, params: number): NodeSetup => ({ sampleRate, structural: new Float64Array(params), channels: 1, layout: 'mono', quality: 'normal', voiceSalt: 0 })
+
+const definitionOf = (type: string): NodeDefinitionV2 => portedDefinitions.find((definition) => definition.type === type) ?? expect.unreachable(type)
+
+const valuesOf = (definition: NodeDefinitionV2, params: Readonly<Record<string, number>>): Float64Array =>
+  Float64Array.from(definition.params, (spec) => params[spec.id] ?? spec.default)
+
+/** The tail `type` declares at `params` (the others at their defaults), at 48 kHz. */
+const tailAt = (type: string, params: Readonly<Record<string, number>> = {}): number => {
+  const definition = definitionOf(type)
+  return definition.tailSeconds?.(setupAt(RATE, definition.params.length), valuesOf(definition, params)) ?? 0
+}
+
+const gapAt = (type: string, params: Readonly<Record<string, number>> = {}): number => {
+  const definition = definitionOf(type)
+  return definition.gapSeconds?.(setupAt(RATE, definition.params.length), valuesOf(definition, params)) ?? 0
+}
+
+const mulberry32 = (seed: number) => {
+  let state = seed >>> 0
+  return (): number => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+type Excitation = (frame: number) => number
+
+/** Full-scale noise, the same every time. */
+const noise = (seed = 7): Excitation => {
+  const random = mulberry32(seed)
+  return () => random() * 2 - 1
+}
+/** A full-scale sine (to ring a resonance at its own frequency). */
+const sine = (frequency: number): Excitation => (frame) => Math.sin((2 * Math.PI * frequency * frame) / RATE)
+
+/** One node driven natively a block at a time: `input(frame)` into every audio input channel, `cv(frame)` into the value ones. */
+const driver = (type: string, params: Readonly<Record<string, number>>) => {
+  const definition = definitionOf(type)
+  const node = definition.create(setupAt(RATE, definition.params.length))
+  const frame = { values: valuesOf(definition, params), buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) }
+  const channelsOf = (port: NodeDefinitionV2['inputs'][number]) => port.channels ?? 1
+  const inputs = definition.inputs.map((port) => Array.from({ length: channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+  const outputs = definition.outputs.map((port) => Array.from({ length: channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+  const audioOut = definition.outputs.flatMap((port, p) => (port.carries === 'audio' ? (outputs[p] as Float32Array[]) : []))
+  const ctx: ProcessContextV2 = { frames: MAX_BLOCK_FRAMES, hop: 1, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } }
+  let at = 0
+  return {
+    audioOut,
+    /** Renders the next block; returns the loudest output frame of it (NaN if one was not finite). */
+    block(input: Excitation, cv: Excitation = () => 0): number {
+      definition.inputs.forEach((port, p) => {
+        for (const channel of inputs[p] as Float32Array[]) for (let i = 0; i < MAX_BLOCK_FRAMES; i++) channel[i] = port.carries === 'audio' ? input(at + i) : cv(at + i)
+      })
+      node.process(ctx, { inputs, outputs }, frame)
+      at += MAX_BLOCK_FRAMES
+      let loudest = 0
+      for (const channel of audioOut) for (let i = 0; i < MAX_BLOCK_FRAMES; i++) {
+        const value = channel[i] as number
+        if (!Number.isFinite(value)) return Number.NaN
+        loudest = Math.max(loudest, Math.abs(value))
+      }
+      return loudest
+    },
+  }
+}
+
+const silence: Excitation = () => 0
+
+/**
+ * Plays `excitation` for `playSeconds`, then silence, until the declared tail and a second more have passed, and returns how
+ * long the output stayed above −80 dB of `reference` ('input': the input's peak, 1; 'loudest': the loudest the node played).
+ */
+const ringsFor = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, playSeconds: number, reference: 'input' | 'loudest'): { ringsFor: number; peak: number } => {
+  const run = driver(type, params)
+  const playBlocks = Math.ceil((playSeconds * RATE) / MAX_BLOCK_FRAMES)
+  const totalBlocks = playBlocks + Math.ceil(((tailAt(type, params) + 1) * RATE) / MAX_BLOCK_FRAMES)
+  const levels: number[] = []
+  for (let b = 0; b < totalBlocks; b++) levels.push(run.block(b < playBlocks ? excitation : silence))
+  const peak = Math.max(...levels)
+  const threshold = (reference === 'input' ? 1 : peak) * TAIL_LEVEL
+  let last = playBlocks - 1
+  for (let b = levels.length - 1; b >= playBlocks; b--) {
+    if ((levels[b] as number) > threshold) {
+      last = b
+      break
+    }
+  }
+  return { ringsFor: ((last + 1 - playBlocks) * MAX_BLOCK_FRAMES) / RATE, peak }
+}
+
+/** That the render rings for at most the declared tail (to the block), and is not silence (so the check measured something). */
+const expectWithinTail = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, reference: 'input' | 'loudest', playSeconds = 0.25): number => {
+  const tail = tailAt(type, params)
+  const { ringsFor: rang, peak } = ringsFor(type, params, excitation, playSeconds, reference)
+  expect(peak).toBeGreaterThan(0.01)
+  expect(rang, `${type} ${JSON.stringify(params)} rings for ${rang} s, declares ${tail} s`).toBeLessThanOrEqual(tail + MAX_BLOCK_FRAMES / RATE)
+  return rang
+}
+
+describe('the declared tails hold at the settings: the output is 80 dB down by then', () => {
+  it('feedbackTailSeconds: the first return and as many rounds as it takes to fall 80 dB from what the loop builds up to, capped', () => {
+    expect(feedbackTailSeconds(0.5, 0)).toBe(0.5)
+    expect(feedbackTailSeconds(0.1, 0.5)).toBeCloseTo(0.1 * (1 + Math.log(1e-4 * 0.5) / Math.log(0.5)), 12)
+    expect(feedbackTailSeconds(0.1, 0.5, 1)).toBeCloseTo(0.1 * (1 + Math.log(1e-4) / Math.log(0.5)), 12)
+    expect(feedbackTailSeconds(1, -0.5)).toBe(feedbackTailSeconds(1, 0.5))
+    expect(feedbackTailSeconds(8, 0.95)).toBe(MAX_TAIL_SECONDS)
+    expect(feedbackTailSeconds(1, 1)).toBe(MAX_TAIL_SECONDS)
+  })
+
+  it('delay: echoes at its time, falling by its feedback; a gap of its time (synced: at the slowest tempo, 40 BPM)', () => {
+    expect(SLOWEST_TEMPO).toBe(MIN_TEMPO)
+    expect(gapAt('delay', { time: 0.3 })).toBeCloseTo(0.3, 12)
+    expect(gapAt('delay', { time: 0.1 })).toBeCloseTo(0.1, 12)
+    // A quarter note synced: 1.5 s at 40 BPM; 4 bars dotted: the line's 8 s.
+    expect(gapAt('delay', { sync: 1, division: 10 })).toBeCloseTo(1.5, 12)
+    expect(gapAt('delay', { sync: 1, division: 23 })).toBe(8)
+    expect(tailAt('delay')).toBeLessThan(5)
+    expectWithinTail('delay', {}, noise(), 'input')
+    expect(expectWithinTail('delay', { time: 0.1, feedback: 0.95, mix: 1 }, noise(), 'input')).toBeGreaterThan(10)
+    // At 120 BPM the quarter is 0.5 s: the tail declared for 40 BPM covers it.
+    expectWithinTail('delay', { sync: 1, division: 10, feedback: 0.8, mix: 1 }, noise(), 'input')
+  })
+
+  it('pingPong: as the delay, its echoes crossing from line to line', () => {
+    expect(gapAt('pingPong', { time: 0.4 })).toBeCloseTo(0.4, 12)
+    expectWithinTail('pingPong', {}, noise(), 'input')
+    expect(expectWithinTail('pingPong', { time: 0.2, feedback: 0.92, mix: 1 }, noise(), 'input')).toBeGreaterThan(10)
+  })
+
+  it('comb: its loop at its feedback, the build-up of a resonance included; no gap (a resonator rings without leaving silence)', () => {
+    expect(gapAt('comb', { follow: 1, frequency: 20 })).toBe(0)
+    expect(definitionOf('comb').gapSeconds).toBeUndefined()
+    expect(tailAt('comb', { follow: 1, frequency: 20, feedback: 0.995 })).toBe(MAX_TAIL_SECONDS)
+    expectWithinTail('comb', { follow: 1 }, noise(), 'input', 0.05)
+    expect(expectWithinTail('comb', { follow: 1, frequency: 220, feedback: -0.995, damping: 0 }, noise(), 'input', 0.05)).toBeGreaterThan(5)
+    expectWithinTail('comb', { follow: 1, frequency: 220, feedback: 0.98, damping: 0 }, sine(220), 'input', 1)
+    expectWithinTail('comb', { follow: 1, frequency: 20, feedback: 0.9, damping: 0.99 }, noise(), 'input', 0.05)
+  })
+
+  it('reverb and stereoReverb: from their Size and predelay, 80 dB below the input although the tank builds up above it; no gap', () => {
+    for (const type of ['reverb', 'stereoReverb']) {
+      expect(gapAt(type, { size: 1 }), type).toBe(0)
+      expect(tailAt(type, { size: 0 })).toBeLessThan(tailAt(type))
+      expect(tailAt(type)).toBeLessThan(tailAt(type, { size: 1 }))
+      expectWithinTail(type, {}, noise(), 'input')
+      expectWithinTail(type, { size: 0, mix: 1 }, noise(), 'input')
+      expect(expectWithinTail(type, { size: 1, damping: 0, predelay: 100, mix: 1 }, noise(), 'input', 1)).toBeGreaterThan(10)
+    }
+  })
+
+  it('filter: its slowest pole at the lowest cutoff its settings reach (the cutoff input at −1, key tracking at the lowest note); no gap', () => {
+    expect(gapAt('filter', { resonance: 20 })).toBe(0)
+    // A lowpass at 2 kHz, Q 0.707, CV amount 2 (down to 500 Hz): a few milliseconds.
+    expect(tailAt('filter')).toBeLessThan(0.01)
+    expect(tailAt('filter', { cvAmount: 0, cutoff: 500 })).toBeCloseTo(tailAt('filter'), 12)
+    expect(tailAt('filter', { keyTrack: 1 })).toBeGreaterThan(tailAt('filter'))
+    expectWithinTail('filter', {}, noise(), 'loudest')
+    expectWithinTail('filter', { mode: 0, cutoff: 20, resonance: 20, slope: 1, cvAmount: 0 }, sine(20), 'loudest', 2)
+    expect(expectWithinTail('filter', { mode: 4, cutoff: 20, resonance: 20, gain: 24, slope: 1, cvAmount: 0 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
+  })
+
+  it('eq: its three bands added up, under a second; no gap', () => {
+    expect(gapAt('eq')).toBe(0)
+    expect(tailAt('eq', { midFreq: 200, midQ: 10, midGain: 18 })).toBeLessThan(1)
+    expectWithinTail('eq', { midFreq: 200, midQ: 10, midGain: 18 }, sine(200), 'loudest')
+    expectWithinTail('eq', { lowFreq: 20, lowGain: 18, midFreq: 200, midQ: 10, midGain: -18, highFreq: 20000, highGain: -18 }, noise(), 'loudest')
+  })
+
+  it('compressor, gain, pan, width and monoSum declare no tail and no gap, and are silent as soon as their input is', () => {
+    for (const type of ['compressor', 'gain', 'pan', 'width', 'monoSum']) {
+      expect(definitionOf(type).tailSeconds, type).toBeUndefined()
+      expect(definitionOf(type).gapSeconds, type).toBeUndefined()
+      const params: Record<string, number> = type === 'compressor' ? { threshold: -60, ratio: 20, release: 500, makeup: 24 } : {}
+      expect(ringsFor(type, params, noise(), 0.25, 'input').ringsFor, type).toBe(0)
+    }
+  })
+})
+
+describe('rule 4: after a frame that is not a finite number, finite output again within two blocks', () => {
+  const STATEFUL: ReadonlyArray<readonly [string, Record<string, number>]> = [
+    ['filter', { resonance: 20, slope: 1 }],
+    ['comb', { follow: 1, frequency: 8000, feedback: 0.995 }],
+    ['comb', { follow: 1, frequency: 20, feedback: -0.995 }],
+    ['delay', { time: 0.001, feedback: 0.95, mix: 1 }],
+    ['delay', { time: 2, feedback: 0.95, mix: 0.5 }],
+    ['pingPong', { time: 0.001, feedback: 0.95, mix: 1 }],
+    ['pingPong', { time: 1, feedback: 0.9 }],
+    ['reverb', { size: 1, predelay: 0, mix: 1 }],
+    ['reverb', { size: 0.5, predelay: 100, mix: 0.5 }],
+    ['stereoReverb', { size: 1, predelay: 0, mix: 1 }],
+    ['eq', { midGain: 18, midQ: 10 }],
+    ['compressor', {}],
+    ['gain', {}],
+    ['pan', {}],
+    ['width', {}],
+    ['monoSum', {}],
+  ]
+
+  it.each(STATEFUL)('%s %o', (type, params) => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const run = driver(type, params)
+      const signal = noise(3)
+      for (let b = 0; b < 20; b++) expect(run.block(signal)).not.toBeNaN()
+      // One frame not finite in the middle of a block, then finite noise again: allowed to be off for this block and the next.
+      run.block((frame) => (frame % MAX_BLOCK_FRAMES === 60 ? bad : signal(frame)))
+      run.block(signal)
+      // Long enough for every line to come round (the delay's 2 s, a ping-pong's 1 s twice).
+      for (let b = 0; b < Math.ceil((3 * RATE) / MAX_BLOCK_FRAMES); b++) expect(run.block(signal), `${type} ${bad} block ${b}`).not.toBeNaN()
+    }
+  })
+
+  it('a filter driven past what it can hold (a noise CV at 6 octaves, Q 20, 20 kHz) overflows, and recovers once the CV is quiet', () => {
+    const run = driver('filter', { cutoff: 20000, resonance: 20, cvAmount: 6, slope: 1 })
+    const wild = noise(11)
+    let overflowed = false
+    for (let b = 0; b < 400 && !overflowed; b++) if (Number.isNaN(run.block(noise(5), wild))) overflowed = true
+    expect(overflowed).toBe(true)
+    run.block(noise(5))
+    run.block(noise(5))
+    for (let b = 0; b < 200; b++) expect(run.block(noise(5))).not.toBeNaN()
+  })
+})

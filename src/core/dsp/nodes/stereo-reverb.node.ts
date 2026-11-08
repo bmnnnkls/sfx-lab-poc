@@ -1,28 +1,34 @@
-import { Params } from '../params'
-import { RIGHT } from '../stereo'
-import type { DspNode, NodeDefinition, ProcessContext } from '../types'
-import {
-  INPUT_GAIN,
-  MAX_PREDELAY_SECONDS,
-  REVERB_PARAMS,
-  ReverbTank,
-  STEREO_SPREAD,
-  WET_GAIN,
-  reverbDamping,
-  reverbFeedback,
-} from './reverb-tank'
+import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ProcessContextV2 } from '../types'
+import { scrubNonFinite } from './guard'
+import { HeldParams } from './held-params'
+import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS, ReverbTank, STEREO_SPREAD, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
+
+const SIZE = 0
+const DAMPING = 1
+const PREDELAY = 2
+const MIX = 3
 
 /**
  * A reverb with a left and a right tank: the same Freeverb as the mono node, with the right tank's delays a little
  * longer, so even a mono source comes out wide (the two channels differ) while their sum is still a clean reverb.
  * Stereo in (a mono signal is heard in both channels), stereo out. Mix 0 passes the input through untouched.
+ *
+ * Node API v2 (ADR-0005): a `layout` node with two fixed channels in and out (the temporary form of v1's stereo ports
+ * until I3a), reading and writing the planar channel views; otherwise as the mono reverb, in three passes.
  */
-class StereoReverb implements DspNode {
-  private readonly params = new Params(REVERB_PARAMS)
+class StereoReverb implements DspNodeV2 {
+  private readonly held = new HeldParams(REVERB_PARAMS)
   private readonly left: ReverbTank
   private readonly right: ReverbTank
   private readonly predelay: Float32Array
   private predelayIndex = 0
+  /** Per frame of a block: the tanks' input and outputs, their feedback and damping, the mix. */
+  private readonly fed = new Float64Array(MAX_BLOCK_FRAMES)
+  private readonly wetLeft = new Float64Array(MAX_BLOCK_FRAMES)
+  private readonly wetRight = new Float64Array(MAX_BLOCK_FRAMES)
+  private readonly loop = new Float64Array(2 * MAX_BLOCK_FRAMES)
+  private readonly mixes = new Float64Array(MAX_BLOCK_FRAMES)
 
   constructor(sampleRate: number) {
     this.left = new ReverbTank(sampleRate)
@@ -30,44 +36,71 @@ class StereoReverb implements DspNode {
     this.predelay = new Float32Array(Math.ceil(MAX_PREDELAY_SECONDS * sampleRate) + 1)
   }
 
-  setParam(id: string, value: number): void {
-    this.params.set(id, value)
+  reset(): void {
+    this.held.reset()
+    this.left.reset()
+    this.right.reset()
+    this.predelay.fill(0)
+    this.predelayIndex = 0
   }
 
-  process(
-    { frames, sampleRate }: ProcessContext,
-    [input]: ReadonlyArray<Float32Array | null>,
-    [out]: readonly Float32Array[],
-  ): void {
-    if (!out) return
-    const feedback = reverbFeedback(this.params.get('size'))
-    const damping = reverbDamping(this.params.get('damping'))
-    const mix = this.params.get('mix')
-    const delaySamples = Math.min(this.predelay.length - 1, Math.round((this.params.get('predelay') / 1000) * sampleRate))
-
+  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+    const outputs = io.outputs[0]
+    const outLeft = outputs?.[0]
+    const outRight = outputs?.[1]
+    if (!outLeft || !outRight) return
+    const inputs = io.inputs[0]
+    const inLeft = inputs?.[0] ?? SILENT_BLOCK
+    const inRight = inputs?.[1] ?? inLeft
+    const { held, predelay, fed, wetLeft, wetRight, loop, mixes } = this
+    const current = held.current
+    const length = predelay.length
+    const varying = held.begin(params)
+    let delaySamples = Math.min(length - 1, Math.round(((current[PREDELAY] as number) / 1000) * sampleRate))
+    if (varying === 0) loopInto(loop, 0, frames, current, SIZE, DAMPING)
+    let predelayIndex = this.predelayIndex
+    /** NaN once an input frame was not finite (x · 0 is 0 only for a finite x). */
+    let poison = 0
     for (let i = 0; i < frames; i++) {
-      const dryLeft = input?.[i] ?? 0
-      const dryRight = input?.[RIGHT + i] ?? 0
-
+      if (varying !== 0) {
+        held.frame(i)
+        loopInto(loop, i, i + 1, current, SIZE, DAMPING)
+        delaySamples = Math.min(length - 1, Math.round(((current[PREDELAY] as number) / 1000) * sampleRate))
+      }
+      mixes[i] = current[MIX] as number
       // Both tanks hear the same mono sum, as in Freeverb; what makes the channels differ is the tanks.
-      this.predelay[this.predelayIndex] = (dryLeft + dryRight) * 0.5
-      const readIndex = (this.predelayIndex - delaySamples + this.predelay.length) % this.predelay.length
-      const fed = (this.predelay[readIndex] ?? 0) * INPUT_GAIN
-      this.predelayIndex = (this.predelayIndex + 1) % this.predelay.length
-
-      out[i] = dryLeft * (1 - mix) + this.left.process(fed, feedback, damping) * WET_GAIN * mix
-      out[RIGHT + i] = dryRight * (1 - mix) + this.right.process(fed, feedback, damping) * WET_GAIN * mix
+      predelay[predelayIndex] = ((inLeft[i] as number) + (inRight[i] as number)) * 0.5
+      poison += (inLeft[i] as number) * 0 + (inRight[i] as number) * 0
+      const readIndex = (predelayIndex - delaySamples + length) % length
+      fed[i] = (predelay[readIndex] as number) * INPUT_GAIN
+      predelayIndex = (predelayIndex + 1) % length
+    }
+    this.predelayIndex = predelayIndex
+    this.left.render(fed, wetLeft, loop, 0, frames)
+    this.right.render(fed, wetRight, loop, 0, frames)
+    // Rule 4: what isn't finite in the predelay and the tanks goes back to 0 at the block's end, before it comes round.
+    const scrub = poison !== poison
+    if (scrub) scrubNonFinite(predelay)
+    this.left.guard(scrub)
+    this.right.guard(scrub)
+    for (let i = 0; i < frames; i++) {
+      const mix = mixes[i] as number
+      outLeft[i] = (inLeft[i] as number) * (1 - mix) + (wetLeft[i] as number) * WET_GAIN * mix
+      outRight[i] = (inRight[i] as number) * (1 - mix) + (wetRight[i] as number) * WET_GAIN * mix
     }
   }
 }
 
-export const stereoReverbNode: NodeDefinition = {
+export const stereoReverbNode: NodeDefinitionV2 = {
   type: 'stereoReverb',
   label: 'Stereo reverb',
-  inputs: [{ id: 'in', label: 'In', kind: 'stereo' }],
-  outputs: [{ id: 'out', label: 'Out', kind: 'stereo' }],
+  inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: REVERB_PARAMS,
   shared: true,
   insertOnly: true,
-  create: (sampleRate) => new StereoReverb(sampleRate),
+  channels: 'layout',
+  // At the settings; the right tank's longer delays ring a little longer.
+  tailSeconds: ({ sampleRate }: NodeSetup, values: Float64Array) => reverbTailSeconds(sampleRate, values, STEREO_SPREAD),
+  create: ({ sampleRate }) => new StereoReverb(sampleRate),
 }

@@ -34,6 +34,32 @@ export const createRng = (seed: number): Rng => {
   }
 }
 
+/**
+ * `createRng`'s generator, the same sequence for the same seed, with its state in a typed array: the closure's state is a
+ * 32-bit unsigned number, which a context slot keeps as a heap number when it does not fit a small integer, so every
+ * `next()` of `createRng` allocates about half the time (16 bytes). A node's `process` uses this one (ADR-0005 rule 1).
+ */
+export class SeededRng implements Rng {
+  private readonly state = new Uint32Array(1)
+
+  constructor(seed: number) {
+    this.state[0] = mix(seed)
+  }
+
+  next(): number {
+    const state = ((this.state[0] as number) + 0x6d2b79f5) >>> 0
+    this.state[0] = state
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 0x100000000
+  }
+
+  reseed(seed: number): void {
+    this.state[0] = mix(seed)
+  }
+}
+
 /** A value in [-1, 1) that depends only on the whole number `index` and the seed: the same lattice point always gives the same gradient. */
 export const hashSigned = (index: number, seed: number): number => {
   let h = Math.imul(index | 0, 0x27d4eb2d) ^ Math.imul(mix(seed), 0x165667b1)

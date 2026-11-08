@@ -252,3 +252,74 @@ describe('a call of no frames is neutral for every ported node with a latched pa
     }
   }
 })
+
+describe('the options of I1 step 5 (`monoPorts`, `stereoBuffers`, `monoBufferIsLeft`)', () => {
+  /** A node that reports how many views each port got and copies its views: `in` to `out` channel by channel. */
+  const copier = (inputs: NodeDefinitionV2['inputs'], outputs: NodeDefinitionV2['outputs'], channels: NodeDefinitionV2['channels']) => {
+    const seen: number[][] = []
+    const definition: NodeDefinitionV2 = {
+      type: 'copier',
+      label: 'Copier',
+      inputs,
+      outputs,
+      params: [],
+      channels,
+      create: () => ({
+        reset: () => {},
+        process: ({ frames }, io) => {
+          seen.push([...io.inputs.map((port) => port?.length ?? 0), ...io.outputs.map((port) => port.length)])
+          const source = io.inputs[0]
+          io.outputs[0]!.forEach((out, c) => {
+            const from = source?.[c] ?? source?.[0]
+            for (let i = 0; i < frames; i++) out[i] = (from?.[i] ?? 0) + 10 * c
+          })
+        },
+      }),
+    }
+    return { seen, definition }
+  }
+  const audio = (id: string, channels?: 1 | 2) => ({ id, label: id, kind: 'audio' as const, carries: 'audio' as const, ...(channels === undefined ? {} : { channels }) })
+
+  it('monoPorts: a port of one channel named there is a plain v1 port; off, it is a modulation input', () => {
+    const { definition } = copier([audio('in', 1)], [audio('out', 2)], 'layout')
+    expect(v2AsV1(definition, { monoPorts: ['in'] }).inputs).toStrictEqual([{ id: 'in', label: 'in' }])
+    expect(v2AsV1(definition).inputs).toStrictEqual([{ id: 'in', label: 'in', control: true }])
+    // Pan's input and Mono sum's output, as the rest of the app reads them: plain ports, no stereo toggle.
+    expect(requireNodeDefinition('pan').inputs[0]?.control).toBeUndefined()
+    expect(requireNodeDefinition('monoSum').outputs[0]?.control).toBeUndefined()
+    expect(requireNodeDefinition('pan').stereoCapable).toBeUndefined()
+  })
+
+  it('stereoBuffers: a buffer of STEREO_FRAMES on a port that follows the node reaches it as two views; off, as one buffer', () => {
+    const on = copier([audio('in')], [audio('out')], 'lift')
+    const input = new Float32Array(STEREO_FRAMES)
+    input[0] = 1
+    input[RIGHT] = 2
+    const out = new Float32Array(STEREO_FRAMES)
+    v2AsV1(on.definition, { stereoBuffers: true }).create(48000).process(context(4), [input], [out])
+    expect(on.seen).toEqual([[2, 2]])
+    expect([out[0], out[RIGHT]]).toEqual([1, 12])
+    // A mono buffer is still one view.
+    v2AsV1(on.definition, { stereoBuffers: true }).create(48000).process(context(4), [new Float32Array(128)], [new Float32Array(128)])
+    expect(on.seen[1]).toEqual([1, 1])
+    const off = copier([audio('in')], [audio('out')], 'lift')
+    const plain = new Float32Array(STEREO_FRAMES)
+    v2AsV1(off.definition).create(48000).process(context(4), [input], [plain])
+    expect(off.seen).toEqual([[1, 1]])
+    expect([plain[0], plain[RIGHT]]).toEqual([1, 0])
+  })
+
+  it('monoBufferIsLeft: a mono buffer on a fixed stereo port is the left channel only (silence right, its writes dropped); off, heard in both', () => {
+    const run = (options: Parameters<typeof v2AsV1>[1]) => {
+      const { definition } = copier([audio('in', 2)], [audio('out', 2)], 'layout')
+      const input = Float32Array.from({ length: 128 }, () => 0.5)
+      const out = new Float32Array(128)
+      v2AsV1(definition, options).create(48000).process(context(4), [input], [out])
+      return out[0]
+    }
+    // The node writes the left channel's input to the left output and the right's + 10 to the right one.
+    expect(run({ monoBufferIsLeft: true })).toBe(0.5)
+    // Off: the mono buffer is both channels' view, in and out, so the right channel's write lands on it last.
+    expect(run({})).toBe(10.5)
+  })
+})

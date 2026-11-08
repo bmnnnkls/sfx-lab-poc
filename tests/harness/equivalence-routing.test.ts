@@ -70,7 +70,11 @@ describe('step 4 is ported', () => {
     }
     const on = candidateOf('switch').params[0]
     expect([on?.id, on?.latch, on?.socket, on?.smoothMs]).toEqual(['on', 'rise', false, 0])
-    expect(portedDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.latch !== undefined).map((spec) => `${definition.type}.${spec.id}`))).toEqual(['switch.on'])
+    expect(portedDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.latch !== undefined).map((spec) => `${definition.type}.${spec.id}`))).toEqual([
+      'switch.on',
+      // Step 5, part A: the seeded sources reseed on every set (`equivalence-sources.test.ts`).
+      'noise.seed', 'noise.voices', 'geiger.seed', 'geiger.voices', 'random.seed', 'random.voices',
+    ])
   })
 })
 

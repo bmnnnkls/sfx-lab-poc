@@ -92,7 +92,8 @@ interface NodeSetup {
 | `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles N channels (ADR-0006): `'mono'` (one channel: the engine downmixes what arrives), `'lift'` (one state per channel, run N times; the default) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces) |
 | `latencySamples(setup)` | What the node delays its signal by (0 by default) |
-| `tailSeconds(setup)` | How long it keeps sounding after its input stops (0 by default; `Infinity` for feedback loops). Used by the bounce, by runtime sleep and by wake-up resets (ADR-0008) |
+| `tailSeconds(setup, values)` | How long it keeps sounding after its input stops, at the parameter values given (`values`: every parameter's value by index, as doubles; the held ones at runtime), so a lowpass at 2 kHz declares its own short ring, not the worst case over its ranges (0 by default; `Infinity` for feedback loops). Used by runtime sleep and by wake-up resets (ADR-0008) |
+| `gapSeconds(setup, values)` | The longest silence the node can leave after its input stops before it sounds again, at the values given (a delay's or ping-pong's time; 0 by default: a filter, a resonator or a reverb only decays). Gaps add up through nodes in series, so the bounce renders its whole tail budget when any node of the project's graphs declares a gap, and otherwise ends a tail after its quiet stretch |
 | `generator` | `true` for nodes that make sound without input (oscillators, noise, samplers, resonators that ring forever). They never sleep (ADR-0008) |
 | `sideEffects` | `true` for nodes whose work matters beyond their outputs (indicators, sends, taps, *Track audio* sources). They are never made dormant (ADR-0008) |
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
@@ -168,7 +169,7 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 * **Every node is ported once**, about 70 node types (`src/core/dsp/registry.ts`). Most are mechanical (math, logic,
   controls); about 15 sound nodes need care. The registry tests, the node-docs test, an equivalence test per node (old
   output against new) and the example renders catch mistakes.
-* The bounce's delay special case becomes `tailSeconds`. Latency reporting makes delay compensation possible later
+* The bounce's delay special case becomes `gapSeconds`. Latency reporting makes delay compensation possible later
   (the project has none).
 * The allocation test turns "no garbage on the audio thread" from a habit into a check.
 * Tests: every `blockMode` node's block-mode render equals the last frame of its full render within 1e-6; the per-preset

@@ -48,7 +48,11 @@ describe('batch 1 is ported', () => {
     // and analysis (`equivalence-controls.test.ts`).
     const later = ['switch', 'note', 'midiCC', 'output', 'trackOut', 'returnIn', 'masterIn', 'groupIn', 'send', 'trackAudio', 'trackIn']
     const controls = ['control', 'xyPad', 'selector', 'led', 'display', 'bar', 'follower', 'level', 'pitch']
-    expect(portedDefinitions.map((definition) => definition.type).sort()).toEqual([...BATCH, ...later, ...controls].sort())
+    // Step 5, part A: the sources and modulators (`equivalence-sources.test.ts`).
+    const sources = ['oscillator', 'noise', 'geiger', 'sampler', 'envelope', 'lfo', 'perlin', 'random']
+    // Step 5, part B: the filters and effects (`equivalence-effects.test.ts`).
+    const effects = ['filter', 'comb', 'delay', 'reverb', 'stereoReverb', 'pingPong', 'compressor', 'eq', 'gain', 'pan', 'width', 'monoSum']
+    expect(portedDefinitions.map((definition) => definition.type).sort()).toEqual([...BATCH, ...later, ...controls, ...sources, ...effects].sort())
   })
 })
 

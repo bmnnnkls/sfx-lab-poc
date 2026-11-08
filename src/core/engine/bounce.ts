@@ -4,6 +4,7 @@ import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type SampleData, type WavBitDepth, encodeWavChannels } from '../sample'
 import { diffProject } from '../sync'
 import { Engine } from './engine'
+import { declaresGap } from './tail'
 
 /**
  * Offline bounce: the project rendered by the very `Engine` the audio worklet runs, faster than real time and with no browser, so
@@ -11,7 +12,9 @@ import { Engine } from './engine'
  *
  * Where it ends. Clips loop forever, so the bounce decides: it plays `bars` bars (the *body*), then stops the transport, as the Stop
  * button does (notes are released, audio clips fade in 5 ms), and keeps rendering the *tail* until the output has stayed under -80 dB
- * for a quarter of a second, but at most `maxTail` seconds, so envelopes, reverbs and delays are not cut. The file ends at the last
+ * for a quarter of a second, but at most `maxTail` seconds, so envelopes, reverbs and delays are not cut. A project with a node that can
+ * fall silent and sound again (ADR-0005 `gapSeconds`: a delay, a ping-pong) renders all of `maxTail`, since gaps add up through nodes in
+ * series and no quiet stretch proves the last echo has come; the file is trimmed all the same. The file ends at the last
  * sample above -80 dB, and is never shorter than the body. A patch that never goes quiet (a clock or noise wired to the output)
  * runs the tail to `maxTail`; set it to 0 to get the body only.
  *
@@ -151,7 +154,8 @@ export class Bounce {
   private readonly bodyFrames: number
   private readonly tailLimit: number
   private readonly silenceFrames: number
-  private readonly hasDelay: boolean
+  /** Whether a node of the project declares a gap (`gapSeconds`), so the tail runs to `maxTail`. */
+  private readonly holdsTail: boolean
   private readonly left: Float32Array[] = []
   private readonly right: Float32Array[] = []
   private frames = 0
@@ -160,11 +164,11 @@ export class Bounce {
   private phase: Phase = 'body'
 
   constructor(project: Project, samples: readonly SampleData[], options: BounceOptions) {
-    // Delay lines can be silent for seconds while an echo is still pending, including in serial graphs.
-    // Render their explicit tail budget, then trim; a short silence window cannot prove they are empty.
-    this.hasDelay = [project.master.fx, ...project.modules.map(m => m.patch), ...project.tracks.flatMap(t => t.kind === 'instrument' ? [t.patch, t.fx] : [t.fx]), ...(project.groups ?? []).flatMap(g => g.bus ? [g.bus.fx] : [])].some(graph => graph.nodes.some(n => n.type === 'delay' || n.type === 'pingPong'))
     this.options = resolveBounceOptions(project, options)
     const { sampleRate, bars, maxTail, scope } = this.options
+    // Delay lines can be silent for seconds while an echo is still pending, including in serial graphs, where their gaps add up.
+    // Render the explicit tail budget, then trim; a short silence window cannot prove they are empty.
+    this.holdsTail = declaresGap([project.master.fx, ...project.modules.map(m => m.patch), ...project.tracks.flatMap(t => t.kind === 'instrument' ? [t.patch, t.fx] : [t.fx]), ...(project.groups ?? []).flatMap(g => g.bus ? [g.bus.fx] : [])], sampleRate)
     this.engine = new Engine(sampleRate)
     this.engine.setBeatsPerBar(barLength(options.beatsPerBar))
     // The same commands that build the live engine from an empty one: tempo, master graph, every track.
@@ -207,7 +211,7 @@ export class Bounce {
       this.engine.apply({ type: 'transport/stop' })
       this.phase = 'tail'
     }
-    if (this.phase === 'tail' && (this.frames >= this.tailLimit || (!this.hasDelay && this.frames - this.audibleEnd >= this.silenceFrames))) {
+    if (this.phase === 'tail' && (this.frames >= this.tailLimit || (!this.holdsTail && this.frames - this.audibleEnd >= this.silenceFrames))) {
       this.phase = 'done'
     }
   }

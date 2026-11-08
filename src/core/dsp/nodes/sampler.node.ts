@@ -1,117 +1,184 @@
-import { frameCount, monoAt } from '../../sample'
+import { type SampleData, type SampleLookup, frameCount, monoAt } from '../../sample'
 import { centsToRatio, midiToFrequency } from '../../shared'
-import { Params } from '../params'
-import type { DspNode, NodeDefinition, ParamSpec, ProcessContext } from '../types'
+import { SILENT_BLOCK } from '../block'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import { HeldParams } from './held-params'
 
 const MODES = ['one-shot', 'hold', 'loop'] as const
+/** Indices of `MODES`. */
+const ONE_SHOT = 0
+const HOLD = 1
+const LOOP = 2
 /** Fade applied when a held/looping sample is released, to avoid a click. */
 const RELEASE_SECONDS = 0.01
 
-const PARAMS: readonly ParamSpec[] = [
-  { id: 'mode', label: 'Mode', min: 0, max: MODES.length - 1, default: 0, step: 1, options: MODES },
+const PARAMS: readonly ParamSpecV2[] = [
+  { id: 'mode', label: 'Mode', min: 0, max: MODES.length - 1, default: 0, step: 1, options: MODES, smoothMs: 0 },
   { id: 'root', label: 'Root note', min: 0, max: 127, default: 60, step: 1, format: 'midiNote' },
   { id: 'start', label: 'Start', min: 0, max: 0.95, default: 0 },
   { id: 'tune', label: 'Tune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct' },
 ]
+
+const MODE = 0
+const ROOT = 1
+const START = 2
+const TUNE = 3
 
 /**
  * Plays a library sample, re-pitched so that the `root` note plays it at its original speed.
  * A rising gate triggers it from `start`. one-shot plays to the end whatever the gate does;
  * hold stops when the gate falls; loop repeats until the gate falls: the sample's loop when it has one
  * (`SampleLookup.loopOf`), else from `start` to the end.
+ *
+ * The sample is a typed setting (`setSample`, ADR-0005), kept by `reset`. Its settings for a block (the mode, where the
+ * loop runs, the speed) are worked out at the block's start, and per frame under a parameter buffer; the root's frequency
+ * and the tune's ratio only when Root or Tune differs from the last value seen (ADR-0005 rule 3). Parameters are held
+ * inside their ranges, and a value that is not a finite number keeps the last one.
  */
-class Sampler implements DspNode {
-  private readonly params = new Params(PARAMS)
+class Sampler implements DspNodeV2 {
+  private readonly held = new HeldParams(PARAMS)
   private sampleId: string | null = null
   private position = 0
   private playing = false
   private releasing = false
   private fade = 1
   private gateWasOn = false
-
-  setParam(id: string, value: number): void {
-    this.params.set(id, value)
-  }
+  private rootFrequency = 0
+  private seenRoot = NaN
+  private tune = 1
+  private seenTune = NaN
+  // What `derive` works out, for the block (or the frame, under a buffer).
+  private mode = ONE_SHOT
+  private loopStart = 0
+  private speed = 0
+  private hasLoop = false
+  private loopFrom = 0
+  private loopTo = 0
 
   setSample(sampleId: string | null): void {
     this.sampleId = sampleId
   }
 
-  process(
-    { frames, sampleRate, samples }: ProcessContext,
-    [frequencyIn, gateIn]: ReadonlyArray<Float32Array | null>,
-    [out]: readonly Float32Array[],
-  ): void {
-    if (!out) return
-    const sample = this.sampleId === null ? undefined : samples.get(this.sampleId)
-    const length = sample ? frameCount(sample) : 0
-    const mode = MODES[Math.round(this.params.get('mode'))] ?? 'one-shot'
-    const rootFrequency = midiToFrequency(this.params.get('root'))
-    const tune = centsToRatio(this.params.get('tune'))
-    const loopStart = Math.floor(this.params.get('start') * length)
-    const fadeStep = 1 / (RELEASE_SECONDS * sampleRate)
-    const speed = sample ? (tune * sample.sampleRate) / sampleRate : 0
+  reset(): void {
+    this.held.reset()
+    this.position = 0
+    this.playing = false
+    this.releasing = false
+    this.fade = 1
+    this.gateWasOn = false
+    this.seenRoot = NaN
+    this.seenTune = NaN
+  }
+
+  /** The block's settings from the parameters held now, as v1 worked them out at the start of each call. */
+  private derive(sample: SampleData | undefined, length: number, samples: SampleLookup, sampleRate: number): void {
+    const current = this.held.current
+    const index = Math.round(current[MODE] as number)
+    const mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
+    this.mode = mode
+    const root = current[ROOT] as number
+    if (root !== this.seenRoot) {
+      this.seenRoot = root
+      this.rootFrequency = midiToFrequency(root)
+    }
+    const tune = current[TUNE] as number
+    if (tune !== this.seenTune) {
+      this.seenTune = tune
+      this.tune = centsToRatio(tune)
+    }
+    this.loopStart = Math.floor((current[START] as number) * length)
+    this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
     // The sample's loop, inside the audio, in *loop* mode only. Without one, everything below is as it always was.
-    const saved = mode === 'loop' && this.sampleId !== null && length > 0 ? samples.loopOf(this.sampleId) : undefined
+    const saved = mode === LOOP && this.sampleId !== null && length > 0 ? samples.loopOf(this.sampleId) : undefined
     const loopTo = saved ? Math.min(saved.to, length) : 0
     const loopFrom = saved ? Math.min(saved.from, loopTo - 1) : 0
-    const hasLoop = saved !== undefined && loopFrom >= 0 && loopTo > loopFrom
+    this.loopTo = loopTo
+    this.loopFrom = loopFrom
+    this.hasLoop = saved !== undefined && loopFrom >= 0 && loopTo > loopFrom
+  }
+
+  process({ frames, sampleRate, samples }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+    const out = io.outputs[0]?.[0]
+    if (!out) return
+    const frequencyIn = io.inputs[0]?.[0] ?? null
+    // An unconnected gate is silence, read through a block of it (a value past its end compares as 0 does).
+    const gateIn = io.inputs[1]?.[0] ?? SILENT_BLOCK
+    const held = this.held
+    const varying = held.begin(params)
+    const sample = this.sampleId === null ? undefined : samples.get(this.sampleId)
+    const length = sample ? frameCount(sample) : 0
+    const fadeStep = 1 / (RELEASE_SECONDS * sampleRate)
+    this.derive(sample, length, samples, sampleRate)
+    let { mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this
+    let { position, playing, releasing, fade, gateWasOn } = this
 
     for (let i = 0; i < frames; i++) {
-      const gateOn = (gateIn?.[i] ?? 0) > 0.5
-      if (gateOn && !this.gateWasOn) {
-        this.position = loopStart
-        this.playing = length > 0
-        this.releasing = false
-        this.fade = 1
+      if (varying !== 0) {
+        held.frame(i)
+        this.derive(sample, length, samples, sampleRate)
+        ;({ mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this)
       }
-      if (!gateOn && this.gateWasOn && mode !== 'one-shot') this.releasing = true
-      this.gateWasOn = gateOn
+      const gateOn = (gateIn[i] as number) > 0.5
+      if (gateOn && !gateWasOn) {
+        position = loopStart
+        playing = length > 0
+        releasing = false
+        fade = 1
+      }
+      if (!gateOn && gateWasOn && mode !== ONE_SHOT) releasing = true
+      gateWasOn = gateOn
 
-      if (!this.playing || !sample) {
+      if (!playing || !sample) {
         out[i] = 0
         continue
       }
 
-      const index = Math.floor(this.position)
-      const fraction = this.position - index
-      const looping = mode === 'loop' && !this.releasing
+      const index = Math.floor(position)
+      const fraction = position - index
+      const looping = mode === LOOP && !releasing
       // With a loop, a held voice wraps at its end to its start; one that started past its end plays to the sample's
       // end first. Without, it wraps at the sample's end to `start`.
-      const end = hasLoop && this.position < loopTo ? loopTo : length
+      const end = hasLoop && position < loopTo ? loopTo : length
       const wrapTo = hasLoop ? loopFrom : loopStart
       const nextIndex = index + 1 < end ? index + 1 : looping ? wrapTo : index + 1 < length ? index + 1 : -1
       const a = monoAt(sample, index)
       const b = nextIndex >= 0 ? monoAt(sample, nextIndex) : 0
-      out[i] = (a + (b - a) * fraction) * this.fade
+      out[i] = (a + (b - a) * fraction) * fade
 
-      const frequency = frequencyIn ? (frequencyIn[i] ?? rootFrequency) : rootFrequency
-      this.position += (frequency / rootFrequency) * speed
+      const frequency = frequencyIn !== null ? (frequencyIn[i] as number) : rootFrequency
+      position += (frequency / rootFrequency) * speed
 
-      if (looping && this.position >= end) {
-        this.position = hasLoop
-          ? loopFrom + ((this.position - end) % (loopTo - loopFrom))
-          : loopStart + ((this.position - length) % Math.max(1, length - loopStart))
-      } else if (this.position >= length) {
-        this.playing = false
+      if (looping && position >= end) {
+        position = hasLoop
+          ? loopFrom + ((position - end) % (loopTo - loopFrom))
+          : loopStart + ((position - length) % Math.max(1, length - loopStart))
+      } else if (position >= length) {
+        playing = false
       }
-      if (this.releasing) {
-        this.fade -= fadeStep
-        if (this.fade <= 0) this.playing = false
+      if (releasing) {
+        fade -= fadeStep
+        if (fade <= 0) playing = false
       }
     }
+    this.position = position
+    this.playing = playing
+    this.releasing = releasing
+    this.fade = fade
+    this.gateWasOn = gateWasOn
   }
 }
 
-export const samplerNode: NodeDefinition = {
+export const samplerNode: NodeDefinitionV2 = {
   type: 'sampler',
   label: 'Sampler',
   inputs: [
-    { id: 'freq', label: 'Freq', carries: 'value' },
-    { id: 'gate', label: 'Gate', carries: 'gate' },
+    { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value' },
+    { id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate' },
   ],
-  outputs: [{ id: 'out', label: 'Out' }],
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   usesSample: true,
+  channels: 'mono',
+  generator: true,
   create: () => new Sampler(),
 }

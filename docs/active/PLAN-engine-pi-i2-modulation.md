@@ -57,6 +57,9 @@ value path (`control-value.ts`, `track/setParam`), `control/expression.ts` and d
 * **Block mode.** `blockMode` nodes get `ctx.hop = 128` and one frame when the plan finds only block-rate readers;
   the LFO, envelope, perlin, random, sampleHold, smooth, clock and the math nodes implement the hop; the test checks
   equality with the last frame of a full render within 1e-6.
+* **Latched parameters aren't automatable.** A curve on a `latch` parameter latches nothing (ADR-0005), so a lane on
+  the Switch's `on` or on noise's, geiger's and random's `seed` and `voices` does nothing since I1 (steps 4 and 5);
+  `src/core/control/resolve.ts` stops offering them for automation (the owner's call, I1 step 5).
 * **Newest voice.** The voice→shared boundary carries, beside the audio sums, the newest sounding voice's buffers for
   the sockets a shared node reads.
 * **Telemetry.** A `track/watchParams` command names the graphs a view shows; the status carries the effective value

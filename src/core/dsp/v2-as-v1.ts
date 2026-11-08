@@ -26,7 +26,7 @@ import { tempoOf } from './types'
  * twice in the registry: itself in `portedDefinitions` (which the plan executor runs natively) and through this file in
  * the plain list (which everything else reads).
  *
- * - The definition is the v2 one minus what v1 cannot say (`channels`, the tail and latency, `blockMode`, a parameter's
+ * - The definition is the v2 one minus what v1 cannot say (`channels`, the tail, gap and latency, `blockMode`, a parameter's
  *   `rate`, `smoothMs`, `structural`, `bindingsOnly` and `latch`, a port's `kind: 'audio'`, `carries: 'audio'` and
  *   `channels`), so its metadata equals what the v1 definition was. A `lift` node is `stereoCapable`, and so is a `layout`
  *   node with a port that declares no channels (`Track in`: that port follows `PatchNode.stereo`). A port's v1 kind
@@ -42,21 +42,33 @@ import { tempoOf } from './types'
  *   block's start instead, ADR-0005). The v2 node does the clamping to a parameter's range that v1's `Params` did.
  * - Such a `layout` node also takes v1's `setChannel`: the v1 caller then runs one copy per channel, as it ran a lifted
  *   node, so the copy hands the v2 node its buffer as that channel of the port and a scratch buffer of its own as the other.
+ * - Two options say what v2 cannot (I1 step 5): `monoPorts` names the ports that declare one channel and were plain v1
+ *   signal ports, not modulation inputs (Pan's input, Mono sum's output); `stereoBuffers` hands a buffer of `STEREO_FRAMES`
+ *   on a port that follows the node to the v2 node as two views, since the v1 node read such a buffer as both channels (the
+ *   EQ and the compressor, which no engine path ever gave one: their unit tests do); `monoBufferIsLeft` treats a mono buffer
+ *   on a fixed stereo port as the v1 node did, as its left channel only (it read silence past the end for the right, and
+ *   its writes there went nowhere), where the default hears it in both.
  */
 
 /** What v1 said about a node's ports that v2 does not: the ids of its `kind: 'control'` ports (see the header). */
 export interface V1Ports {
   readonly controlPorts?: readonly string[]
+  /** The ids of the ports that declare one channel but were plain v1 signal ports, not modulation inputs (see the header). */
+  readonly monoPorts?: readonly string[]
+  /** The v1 node read a buffer of `STEREO_FRAMES` on a port that follows the node as both channels (see the header). */
+  readonly stereoBuffers?: boolean
+  /** A mono buffer on a fixed stereo port is the left channel only, as the v1 node read and wrote it (see the header). */
+  readonly monoBufferIsLeft?: boolean
 }
 
-const portV1 = (port: PortSpecV2, controlPorts: readonly string[]): PortSpec => {
+const portV1 = (port: PortSpecV2, controlPorts: readonly string[], monoPorts: readonly string[] = []): PortSpec => {
   const { kind, channels, carries, ...rest } = port
   // `audio` is what an undeclared meaning means in v1 (`PortSpec.carries`).
   const meaning = carries === 'audio' ? {} : { carries }
   if (kind === 'notes') return { ...rest, kind, ...meaning }
   if (channels === 2) return { ...rest, kind: 'stereo', ...meaning }
   if (controlPorts.includes(port.id)) return { ...rest, kind: 'control', ...meaning }
-  return channels === 1 ? { ...rest, ...meaning, control: true } : { ...rest, ...meaning }
+  return channels === 1 && !monoPorts.includes(port.id) ? { ...rest, ...meaning, control: true } : { ...rest, ...meaning }
 }
 
 const paramV1 = (param: ParamSpecV2): ParamSpec => {
@@ -91,13 +103,25 @@ class V2AsV1Node implements DspNode {
   private channel: 0 | 1 | null = null
   /** The other channel of each following output, once `setChannel` was called; written by the node and never read. */
   private readonly outOther: Array<Float32Array | null>
+  /**
+   * With `stereoBuffers`, per port that follows the node: two views of the last stereo buffer handed to it, and that buffer
+   * (null where the option is off or the port has fixed channels).
+   */
+  private readonly inPairs: ReadonlyArray<Float32Array[] | null>
+  private readonly outPairs: ReadonlyArray<Float32Array[] | null>
+  private readonly inPairCut: Array<Float32Array | null>
+  private readonly outPairCut: Array<Float32Array | null>
   readonly setChannel: ((channel: 0 | 1) => void) | undefined
   readonly setSample: ((sampleId: string | null) => void) | undefined
   readonly setTrack: ((trackId: string | null) => void) | undefined
   readonly readout: (() => number) | undefined
   private readonly node: DspNodeV2
 
-  constructor(definition: NodeDefinitionV2, sampleRate: number, voiceSalt: number) {
+  /** With `monoBufferIsLeft`: the right channel of a fixed stereo port handed a mono buffer, silence in and a sink out. */
+  private readonly silentRight: Float32Array | null
+  private readonly sinkRight: Float32Array | null
+
+  constructor(definition: NodeDefinitionV2, sampleRate: number, voiceSalt: number, stereoBuffers = false, monoBufferIsLeft = false) {
     const { params } = definition
     const setup: NodeSetup = {
       sampleRate,
@@ -129,7 +153,15 @@ class V2AsV1Node implements DspNode {
     this.outCut = definition.outputs.map(() => null)
     this.inViews = this.inStereo.map((stereo) => (stereo ? [EMPTY, EMPTY] : [EMPTY]))
     this.outViews = this.outStereo.map((stereo) => (stereo ? [EMPTY, EMPTY] : [EMPTY]))
-    this.io = { inputs: definition.inputs.map(() => null), outputs: this.outViews }
+    // Its own list of the output views (the same arrays), so a stereo pair can stand in for one port's views.
+    this.io = { inputs: definition.inputs.map(() => null), outputs: [...this.outViews] }
+    const pairs = (ports: readonly PortSpecV2[]) => ports.map((port) => (stereoBuffers && port.kind === 'audio' && port.channels === undefined ? [EMPTY, EMPTY] : null))
+    this.inPairs = pairs(definition.inputs)
+    this.outPairs = pairs(definition.outputs)
+    this.inPairCut = definition.inputs.map(() => null)
+    this.outPairCut = definition.outputs.map(() => null)
+    this.silentRight = monoBufferIsLeft ? new Float32Array(MAX_BLOCK_FRAMES) : null
+    this.sinkRight = monoBufferIsLeft ? new Float32Array(MAX_BLOCK_FRAMES) : null
     this.inFollows = definition.inputs.map((port) => followsNode(definition, port))
     this.outFollows = definition.outputs.map((port) => followsNode(definition, port))
     this.outOther = definition.outputs.map(() => null)
@@ -200,8 +232,15 @@ class V2AsV1Node implements DspNode {
     for (let p = 0; p < inViews.length; p++) {
       const buffer = inputs[p]
       const view = inViews[p] as Float32Array[]
+      const pair = this.inPairs[p]
+      if (buffer && pair && buffer.length === STEREO_FRAMES) {
+        if (buffer !== this.inPairCut[p]) cut(pair, buffer)
+        this.inPairCut[p] = buffer
+        io.inputs[p] = pair
+        continue
+      }
       if (buffer && this.inStereo[p]) {
-        if (buffer !== this.inCut[p]) cut(view, buffer)
+        if (buffer !== this.inCut[p]) cut(view, buffer, this.silentRight)
         this.inCut[p] = buffer
       } else if (buffer && this.channel !== null && this.inFollows[p]) {
         view[0] = buffer
@@ -212,8 +251,16 @@ class V2AsV1Node implements DspNode {
     for (let p = 0; p < outViews.length; p++) {
       const buffer = outputs[p] as Float32Array
       const view = outViews[p] as Float32Array[]
+      const pair = this.outPairs[p]
+      if (pair && buffer.length === STEREO_FRAMES) {
+        if (buffer !== this.outPairCut[p]) cut(pair, buffer)
+        this.outPairCut[p] = buffer
+        io.outputs[p] = pair
+        continue
+      }
+      io.outputs[p] = view
       if (this.outStereo[p]) {
-        if (buffer !== this.outCut[p]) cut(view, buffer)
+        if (buffer !== this.outCut[p]) cut(view, buffer, this.sinkRight)
         this.outCut[p] = buffer
       } else if (this.channel !== null && this.outFollows[p]) {
         view[this.channel] = buffer
@@ -230,12 +277,13 @@ class V2AsV1Node implements DspNode {
 
 /**
  * The two channel views of a v1 stereo buffer (planar, the right channel at `RIGHT`), made when the caller hands a new
- * buffer, not per call. A mono buffer on a stereo port is heard in both channels.
+ * buffer, not per call. A mono buffer on a stereo port is heard in both channels, or only in the left one with `monoRight`
+ * standing for the right (`monoBufferIsLeft`).
  */
-const cut = (view: Float32Array[], buffer: Float32Array): void => {
+const cut = (view: Float32Array[], buffer: Float32Array, monoRight: Float32Array | null = null): void => {
   const stereo = buffer.length === STEREO_FRAMES
   view[0] = stereo ? buffer.subarray(0, RIGHT) : buffer
-  view[1] = stereo ? buffer.subarray(RIGHT, STEREO_FRAMES) : buffer
+  view[1] = stereo ? buffer.subarray(RIGHT, STEREO_FRAMES) : (monoRight ?? buffer)
 }
 
 /** A port of a `layout` node that declares no channels: it has the node's (`PatchNode.stereo`), as a lifted node's port does. */
@@ -243,11 +291,12 @@ const followsNode = (definition: Pick<NodeDefinitionV2, 'channels'>, port: PortS
   definition.channels === 'layout' && port.kind === 'audio' && port.channels === undefined
 
 /** A ported node as the v1 definition it replaces in the plain registry (see the header). */
-export const v2AsV1 = (definition: NodeDefinitionV2, { controlPorts = [] }: V1Ports = {}): NodeDefinition => {
+export const v2AsV1 = (definition: NodeDefinitionV2, { controlPorts = [], monoPorts = [], stereoBuffers = false, monoBufferIsLeft = false }: V1Ports = {}): NodeDefinition => {
   const {
     channels,
     latencySamples: _latencySamples,
     tailSeconds: _tailSeconds,
+    gapSeconds: _gapSeconds,
     generator: _generator,
     sideEffects: _sideEffects,
     bypass: _bypass,
@@ -262,10 +311,10 @@ export const v2AsV1 = (definition: NodeDefinitionV2, { controlPorts = [] }: V1Po
   } = definition
   return {
     ...rest,
-    inputs: inputs.map((port) => portV1(port, controlPorts)),
-    outputs: outputs.map((port) => portV1(port, controlPorts)),
+    inputs: inputs.map((port) => portV1(port, controlPorts, monoPorts)),
+    outputs: outputs.map((port) => portV1(port, controlPorts, monoPorts)),
     params: params.map(paramV1),
     ...(channels === undefined || channels === 'lift' || [...inputs, ...outputs].some((port) => followsNode(definition, port)) ? { stereoCapable: true as const } : {}),
-    create: (sampleRate, voiceSalt = 0) => new V2AsV1Node(definition, sampleRate, voiceSalt),
+    create: (sampleRate, voiceSalt = 0) => new V2AsV1Node(definition, sampleRate, voiceSalt, stereoBuffers, monoBufferIsLeft),
   }
 }

@@ -1,5 +1,6 @@
 import type { ParamSpec } from '../types'
-import { tempoOf } from '../types'
+import { DEFAULT_TEMPO, tempoOf } from '../types'
+import { feedbackTailSeconds } from './tail'
 
 /** Fixed capacity per channel, independent of BPM. 1,536,008 bytes/channel at 48 kHz. */
 export const MAX_DELAY_SECONDS = 8
@@ -23,6 +24,48 @@ const requestedSeconds = (values: Readonly<Record<string, number>>, context: { r
 
 /** Allocation-free render path; line capacity is shared with the UI resolver below. */
 export const delaySeconds = (values: Readonly<Record<string, number>>, context: { readonly tempo?: number }): number => Math.min(MAX_DELAY_SECONDS, requestedSeconds(values, context))
+
+/**
+ * `delaySeconds` with the same arithmetic, for a node that holds its parameters by index (Node API v2): the time, sync and
+ * division read from `values` at the given indices, the tempo from `context`, the seconds written to `out[at]`. No record,
+ * and no double crosses the call (V8 boxes one passed to or returned from a call it doesn't inline).
+ */
+export const delaySecondsInto = (out: Float64Array, at: number, values: Float64Array, time: number, sync: number, division: number, context: { readonly tempo: number }): void => {
+  const value = values[time] as number
+  const seconds = Number.isFinite(value) ? Math.min(2, Math.max(0.001, value)) : 0.3
+  if (Math.round(values[sync] as number) !== 1) {
+    out[at] = Math.min(MAX_DELAY_SECONDS, seconds)
+    return
+  }
+  const beats = (DELAY_DIVISIONS[Math.round(values[division] as number)] ?? DELAY_DIVISIONS[0]).beats
+  const tempo = context.tempo
+  const bpm = Number.isFinite(tempo) && tempo > 0 ? tempo : DEFAULT_TEMPO
+  out[at] = Math.min(MAX_DELAY_SECONDS, ((beats || seconds) * 60) / bpm)
+}
+
+/**
+ * The slowest tempo a project plays at (`MIN_TEMPO` in `project/edit.ts`, which this layer doesn't import; a test checks they
+ * agree). A synced delay's tail and gap are declared without the tempo (`tailSeconds(setup, values)`), so at this one: the
+ * longest its settings can wait.
+ */
+export const SLOWEST_TEMPO = 40
+
+/**
+ * The longest a delay with these settings waits between an input and its echo, in seconds: Time in seconds, or, synced, the
+ * beats at `SLOWEST_TEMPO`, never past the line (`MAX_DELAY_SECONDS`). The settings as `delaySeconds` reads them.
+ */
+export const longestDelaySeconds = (time: number, sync: number, division: number): number => {
+  const seconds = Number.isFinite(time) ? Math.min(2, Math.max(0.001, time)) : 0.3
+  if (Math.round(sync) !== 1) return Math.min(MAX_DELAY_SECONDS, seconds)
+  const beats = (DELAY_DIVISIONS[Math.round(division)] ?? DELAY_DIVISIONS[0]).beats
+  return Math.min(MAX_DELAY_SECONDS, ((beats || seconds) * 60) / SLOWEST_TEMPO)
+}
+
+/**
+ * The tail of a delay (ADR-0005 `tailSeconds`): echoes every `seconds`, each `feedback` times the one before, until they are
+ * 80 dB below the input, capped.
+ */
+export const delayTailSeconds = (seconds: number, feedback: number): number => feedbackTailSeconds(seconds, feedback)
 
 /** Missing division preserves the original numeric-beat mode and every seconds value. */
 export const delayTiming = (values: Readonly<Record<string, number>>, context: { readonly tempo?: number }) => {
@@ -59,4 +102,6 @@ export class DelayTap {
   advance(): void {
     if (this.position && ++this.position > this.length) { this.current = this.next; this.position = 0 }
   }
+  /** As made: no time yet, no fade. */
+  reset(): void { this.current = this.next = this.position = 0 }
 }

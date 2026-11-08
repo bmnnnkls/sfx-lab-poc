@@ -1,16 +1,30 @@
-import { Params } from '../params'
-import { type DspNode, type NodeDefinition, type ParamSpec, type ProcessContext, tempoOf } from '../types'
+import { type DspNodeV2, type NodeDefinitionV2, type NodeIO, type ParamFrame, type ParamSpecV2, type ProcessContextV2, tempoOf } from '../types'
+import { HeldParams } from './held-params'
 
 const SHAPES = ['sine', 'triangle', 'saw', 'square', 'random'] as const
 const SYNCS = ['off', 'beat'] as const
 
-const PARAMS: readonly ParamSpec[] = [
-  { id: 'shape', label: 'Shape', min: 0, max: SHAPES.length - 1, default: 0, step: 1, options: SHAPES },
+const PARAMS: readonly ParamSpecV2[] = [
+  { id: 'shape', label: 'Shape', min: 0, max: SHAPES.length - 1, default: 0, step: 1, options: SHAPES, smoothMs: 0 },
   // In Hz, or cycles per beat when Sync is `beat`; so no fixed unit is shown.
   { id: 'rate', label: 'Rate', min: 0.05, max: 30, default: 2, step: 0.01 },
-  { id: 'sync', label: 'Sync', min: 0, max: SYNCS.length - 1, default: 0, step: 1, options: SYNCS },
+  { id: 'sync', label: 'Sync', min: 0, max: SYNCS.length - 1, default: 0, step: 1, options: SYNCS, smoothMs: 0 },
   { id: 'depth', label: 'Depth', min: 0, max: 1, default: 1, step: 0.01 },
 ]
+
+const SHAPE = 0
+const RATE = 1
+const SYNC = 2
+const DEPTH = 3
+
+/** Indices of `SHAPES`; anything else (0) is the sine. */
+const TRIANGLE = 1
+const SAW = 2
+const SQUARE = 3
+const RANDOM = 4
+
+/** Where the sample-and-hold sequence starts, after creation and after `reset`. */
+const FIRST_STATE = 0x9e3779b9
 
 /** Small deterministic generator, so sample-and-hold sequences are reproducible. */
 const nextRandom = (state: number): number => (Math.imul(state, 1664525) + 1013904223) >>> 0
@@ -22,84 +36,106 @@ const toBipolar = (state: number): number => (state / 0x100000000) * 2 - 1
  * vibrato), `uni` stays between 0 and `depth` (for gain or cutoff). A rising edge on the optional
  * `gate` input restarts the cycle, so every note gets the same modulation; unconnected, it free-runs. With `sync` on `beat` the rate is in cycles per beat of the project's tempo (1 is once a beat, 0.25 once a bar), so the LFO
  * keeps time when the tempo changes.
+ *
+ * The increment is worked out at the block's start from the parameters held and the tempo, and per frame under a
+ * buffer. Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block
+ * mode (`blockMode`, used from I2) would add `ctx.hop` increments per rendered frame; I1 ignores `hop`.
  */
-class Lfo implements DspNode {
-  private readonly params = new Params(PARAMS)
+class Lfo implements DspNodeV2 {
+  private readonly held = new HeldParams(PARAMS)
   private phase = 0
-  private seed = 0x9e3779b9
-  private held = 0
+  /**
+   * The sample-and-hold generator's state and the value it holds, in typed arrays rather than locals or fields: a 32-bit
+   * unsigned state is no small integer, and carried through the loop it made the loop box a number every frame (rule 1).
+   */
+  private readonly seed = new Uint32Array(1)
+  private readonly heldValue = new Float64Array(1)
   private previousGate = 0
 
   constructor() {
+    this.reset()
+  }
+
+  reset(): void {
+    this.held.reset()
+    this.phase = 0
+    this.seed[0] = FIRST_STATE
     this.draw()
+    this.previousGate = 0
   }
 
-  setParam(id: string, value: number): void {
-    this.params.set(id, value)
-  }
-
+  /** The next value of the sample-and-hold sequence. */
   private draw(): void {
-    this.seed = nextRandom(this.seed)
-    this.held = toBipolar(this.seed)
+    const seed = nextRandom(this.seed[0] as number)
+    this.seed[0] = seed
+    this.heldValue[0] = toBipolar(seed)
   }
 
-  private valueAt(shape: number): number {
-    switch (SHAPES[shape]) {
-      case 'triangle':
-        return 4 * Math.abs(this.phase - 0.5) - 1
-      case 'saw':
-        return 2 * this.phase - 1
-      case 'square':
-        return this.phase < 0.5 ? 1 : -1
-      case 'random':
-        return this.held
-      default:
-        return Math.sin(2 * Math.PI * this.phase)
-    }
-  }
-
-  process(
-    context: ProcessContext,
-    [gate]: ReadonlyArray<Float32Array | null>,
-    [out, uni]: readonly Float32Array[],
-  ): void {
-    const shape = Math.round(this.params.get('shape'))
+  process(context: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
     const { frames, sampleRate } = context
-    const perSecond = this.params.get('rate') * (Math.round(this.params.get('sync')) === 1 ? tempoOf(context) / 60 : 1)
-    const increment = perSecond / sampleRate
-    const depth = this.params.get('depth')
+    const tempo = tempoOf(context)
+    const out = io.outputs[0]?.[0]
+    const uni = io.outputs[1]?.[0]
+    const gate = io.inputs[0]?.[0] ?? null
+    const held = this.held
+    const current = held.current
+    const varying = held.begin(params)
+    let shape = Math.round(current[SHAPE] as number)
+    let increment = ((current[RATE] as number) * (Math.round(current[SYNC] as number) === 1 ? tempo / 60 : 1)) / sampleRate
+    let depth = current[DEPTH] as number
+    const heldValue = this.heldValue
+    let { phase, previousGate } = this
 
     for (let i = 0; i < frames; i++) {
-      if (gate) {
-        const level = gate[i] ?? 0
-        if (level > 0.5 && this.previousGate <= 0.5) {
-          this.phase = 0
+      if (varying !== 0) {
+        held.frame(i)
+        shape = Math.round(current[SHAPE] as number)
+        increment = ((current[RATE] as number) * (Math.round(current[SYNC] as number) === 1 ? tempo / 60 : 1)) / sampleRate
+        depth = current[DEPTH] as number
+      }
+      if (gate !== null) {
+        const level = gate[i] as number
+        if (level > 0.5 && previousGate <= 0.5) {
+          phase = 0
           this.draw()
         }
-        this.previousGate = level
+        previousGate = level
       }
 
-      const value = this.valueAt(shape) * depth
+      // The shapes written out here, not in a function: a call that is not inlined boxes the double it returns (rule 1).
+      let wave: number
+      if (shape === TRIANGLE) wave = 4 * Math.abs(phase - 0.5) - 1
+      else if (shape === SAW) wave = 2 * phase - 1
+      else if (shape === SQUARE) wave = phase < 0.5 ? 1 : -1
+      else if (shape === RANDOM) wave = heldValue[0] as number
+      else wave = Math.sin(2 * Math.PI * phase)
+      const value = wave * depth
       if (out) out[i] = value
       if (uni) uni[i] = (value + depth) / 2
 
-      this.phase += increment
-      if (this.phase >= 1) {
-        this.phase -= Math.floor(this.phase)
+      phase += increment
+      if (phase >= 1) {
+        phase -= Math.floor(phase)
         this.draw()
       }
     }
+    this.phase = phase
+    this.previousGate = previousGate
   }
 }
 
-export const lfoNode: NodeDefinition = {
+export const lfoNode: NodeDefinitionV2 = {
   type: 'lfo',
   label: 'LFO',
-  inputs: [{ id: 'gate', label: 'Retrig', carries: 'gate' }],
+  inputs: [{ id: 'gate', label: 'Retrig', kind: 'audio', carries: 'gate' }],
   outputs: [
-    { id: 'out', label: 'Out ±', carries: 'bipolar' },
-    { id: 'uni', label: 'Out 0–1', carries: 'unipolar' },
+    { id: 'out', label: 'Out ±', kind: 'audio', carries: 'bipolar' },
+    { id: 'uni', label: 'Out 0–1', kind: 'audio', carries: 'unipolar' },
   ],
   params: PARAMS,
+  channels: 'mono',
+  blockMode: true,
+  // Makes its signal with nothing wired in (ADR-0005: it free-runs, or holds its value): it never sleeps (ADR-0008).
+  generator: true,
   create: () => new Lfo(),
 }

@@ -1,0 +1,115 @@
+import { describe, expect, it } from 'vitest'
+import { findExampleProject, loadFactoryModule } from '../examples'
+import { type Patch, noteGraphFrom } from '../patch'
+import { type Project, addTrack, createClip, createDemoProject, createEmptyProject, createNote, createTrack, setClipAt } from '../project'
+import { BOUNCE_CHUNK_FRAMES, Bounce } from './bounce'
+import { declaresGap, nodeGapSeconds, nodeTailSeconds } from './tail'
+
+const RATE = 48000
+const { createStarters } = await loadFactoryModule()
+
+/** The graphs the bounce reads the tails of: the master's, the modules', every track's and every group bus's. */
+const graphsOf = (project: Project): Patch[] => [
+  project.master.fx,
+  ...project.modules.map((module) => module.patch),
+  ...project.tracks.flatMap((track) => (track.kind === 'instrument' ? [track.patch, track.fx] : [track.fx])),
+  ...(project.groups ?? []).flatMap((group) => (group.bus ? [group.bus.fx] : [])),
+]
+
+const node = (type: string, params: Record<string, number> = {}, id = 'n') => ({ id, type, params })
+
+describe('the declared tails and gaps the bounce reads', () => {
+  it('reads them at the node\'s stored values, the defaults where it stores none, and treats a type without them as none', () => {
+    const delay = nodeTailSeconds(node('delay'), RATE)
+    expect(delay).toBeGreaterThan(3)
+    expect(nodeTailSeconds(node('delay', { feedback: 0.9 }), RATE)).toBeGreaterThan(delay)
+    expect(nodeGapSeconds(node('delay'), RATE)).toBeCloseTo(0.3, 12)
+    expect(nodeGapSeconds(node('delay', { time: 1.25 }), RATE)).toBeCloseTo(1.25, 12)
+    // Held inside the range, as the node holds it; a value that is not a number is the default.
+    expect(nodeGapSeconds(node('pingPong', { time: 99 }), RATE)).toBe(2)
+    expect(nodeGapSeconds(node('pingPong', { time: Number.NaN }), RATE)).toBeCloseTo(0.3, 12)
+    expect(nodeTailSeconds(node('reverb'), RATE)).toBeGreaterThan(1)
+    expect(nodeTailSeconds(node('envelope', { release: 2 }), RATE)).toBeGreaterThan(nodeTailSeconds(node('envelope', { release: 0.1 }), RATE))
+    // Only a delay line leaves a gap: a filter, an EQ, a reverb or a comb (a resonator) only decays.
+    for (const type of ['filter', 'eq', 'reverb', 'stereoReverb', 'comb', 'envelope', 'gain']) expect(nodeGapSeconds(node(type, { resonance: 20, size: 1, follow: 0 }), RATE), type).toBe(0)
+    // A delay's or a ping-pong's gap is never 0, whatever its settings: no lane or wire can turn it off.
+    for (const type of ['delay', 'pingPong']) for (const time of [0, 0.001, -5, Number.NaN]) expect(nodeGapSeconds(node(type, { time, sync: 0 }), RATE), `${type} ${time}`).toBeGreaterThan(0)
+    // Declares none, or is unknown to the registry (a module use's type is the module's).
+    for (const type of ['gain', 'compressor', 'oscillator', 'note', 'output', 'module:anything', 'nonsense']) {
+      expect(nodeTailSeconds(node(type), RATE), type).toBe(0)
+      expect(nodeGapSeconds(node(type), RATE), type).toBe(0)
+    }
+  })
+
+  it('finds a gap in any graph when a node declares one, and none in graphs that only decay', () => {
+    const graph = (...types: string[]) => noteGraphFrom([{ id: 'in', type: 'trackIn' }, ...types.map((type, index) => ({ id: `n${index}`, type })), { id: 'out', type: 'trackOut' }], [])
+    expect(declaresGap([], RATE)).toBe(false)
+    expect(declaresGap([graph('filter', 'reverb', 'comb', 'eq'), graph('stereoReverb')], RATE)).toBe(false)
+    expect(declaresGap([graph('filter'), graph('reverb', 'delay')], RATE)).toBe(true)
+    expect(declaresGap([graph('pingPong')], RATE)).toBe(true)
+  })
+
+  it('every shipped project declares a gap, as `hasDelay` found a delay or a ping-pong in each', () => {
+    const projects: Record<string, Project> = {
+      'low-light': findExampleProject('low-light')!.create(),
+      'glass-rain': findExampleProject('glass-rain')!.create(),
+      demo: createDemoProject(),
+      starters: createStarters(),
+    }
+    for (const [name, project] of Object.entries(projects)) {
+      const graphs = graphsOf(project)
+      const hadDelay = graphs.some((graph) => graph.nodes.some((n) => n.type === 'delay' || n.type === 'pingPong'))
+      expect([name, hadDelay]).toEqual([name, true])
+      // `tests/harness/bounce-tails.test.ts` renders each against the bounce before and finds the same file.
+      expect([name, declaresGap(graphs, RATE)]).toEqual([name, true])
+    }
+  })
+})
+
+describe('the bounce renders its whole tail budget only for a node that declares a gap', () => {
+  /** A short beep, then nothing, in a clip of one bar; `fx` is the track's insert graph. */
+  const beep = (fx?: Patch) => {
+    const patch = noteGraphFrom(
+      [
+        { id: 'note', type: 'note' },
+        { id: 'osc', type: 'oscillator', params: { waveform: 0 } },
+        { id: 'env', type: 'envelope', params: { attack: 0.001, decay: 0.01, sustain: 1, release: 0.01 } },
+        { id: 'amp', type: 'gain', params: { gain: 0.5 } },
+        { id: 'out', type: 'output' },
+      ],
+      ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+    )
+    const clip = createClip('beep', 4, [createNote(69, 0, 0.5, 1)])
+    const track = createTrack('Beep', 4, patch)
+    const project = setClipAt(addTrack({ ...createEmptyProject(), tracks: [] }, fx ? { ...track, fx } : track), track.id, 0, clip)
+    return { project, scope: { kind: 'clip' as const, trackId: track.id, clipId: clip.id } }
+  }
+  const through = (type: string, params: Record<string, number>): Patch =>
+    noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'fx', type, params }, { id: 'out', type: 'trackOut' }], ['in.out>fx.in', 'fx.out>out.in'])
+  const stepsOf = (bounce: Bounce): number => {
+    let steps = 0
+    while (!bounce.done) {
+      bounce.step()
+      steps++
+    }
+    return steps
+  }
+  const maxTail = 2
+  // The body's chunks, then the tail's (a step never renders across the end of the body).
+  const all = Math.ceil((2 * RATE) / BOUNCE_CHUNK_FRAMES) + Math.ceil((maxTail * RATE) / BOUNCE_CHUNK_FRAMES)
+
+  it('a filter, an EQ, a reverb or a comb stops after a quiet quarter second, as a project of none does; any delay renders the whole budget', () => {
+    const dry = beep()
+    const quick = stepsOf(new Bounce(dry.project, [], { scope: dry.scope, maxTail }))
+    expect(quick).toBeLessThan(all - 10)
+    for (const [type, params] of [['filter', { cutoff: 300, resonance: 20 }], ['eq', { midQ: 10, midGain: 18 }], ['reverb', { size: 0.2, mix: 0.3 }], ['comb', { follow: 1, feedback: 0.5 }]] as const) {
+      const { project, scope } = beep(through(type, params))
+      expect([type, stepsOf(new Bounce(project, [], { scope, maxTail })) < all - 10]).toEqual([type, true])
+    }
+    // A delay, long or short: delays in series add their gaps up, so no quiet stretch is the end.
+    for (const time of [0.5, 0.1]) {
+      const echo = beep(through('delay', { time, feedback: 0.5 }))
+      expect([time, stepsOf(new Bounce(echo.project, [], { scope: echo.scope, maxTail }))]).toEqual([time, all])
+    }
+  })
+})

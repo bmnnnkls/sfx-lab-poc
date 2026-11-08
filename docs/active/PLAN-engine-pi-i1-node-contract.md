@@ -129,10 +129,13 @@ command (ADR-0010). Nothing in the loop allocates or closes over anything.
 
 Each node reads `params.values[i]` outside the loop when `params.buffers[i]` is null and per frame otherwise, and
 recomputes derived state when a value changes (rule 3 of ADR-0005). The filter keeps its 16-frame coefficient cadence
-over the buffer. Structural parameters: the delay's and pingPong's maximum time, the reverb's and comb's buffer
-lengths, the sampler's none; everything else is a value. `tailSeconds`: delay and pingPong from their maximum time and
-feedback (decay to −80 dB, capped at 30 s), reverb and comb likewise, `Infinity` nowhere yet. `latencySamples`: 0
-everywhere until I5's oversampling. `generator`: the six sources and the comb. `sideEffects`: send, trackAudio, the
+for its cutoff input and redesigns per frame under a parameter buffer, as I0's frame-at-a-time re-run did (step 5, the
+owner's call). Structural parameters: none (no node has a maximum-time or buffer-length parameter; the delay's line is
+`MAX_DELAY_SECONDS`, fixed); everything is a value. `tailSeconds(setup, values)`: delay, pingPong, comb, the reverbs,
+filter, eq and envelope at their values (decay to −80 dB below the input, capped at 30 s), `Infinity` nowhere yet;
+`gapSeconds`: delay and pingPong (their time), which the bounce reads. `latencySamples`: 0 everywhere until I5's
+oversampling. `generator`: the six sources, the comb, and lfo, perlin and random (step 5: they make their signal with no
+input). `sideEffects`: send, trackAudio, the
 indicators, output, trackOut. `blockMode`: the modulators, controls, math, logic, conversions (declared;
 used in I2); not the analysis nodes, which need every input sample (ADR-0005; the owner's call in step 4).
 
@@ -202,9 +205,12 @@ Each step is a commit; hashes, the unit suite and the link check run before each
 None audible in shipped content: the hashes and the examples' thresholds are unchanged. Audible only where no shipped
 content goes, from decision 8's latch (step 4): a curve on a Switch's `on` in trigger mode presses nothing, where v1
 pulsed on each rise; and a press timed by the pulse length the Switch held at the end of the previous block takes
-the old length when `pulse` is set before `on` in the same gap between blocks. The status gains `nonFinite`. The file format is
+the old length when `pulse` is set before `on` in the same gap between blocks; and, by the same rule (step 5), a lane on
+noise's, geiger's or random's `seed` or `voices` reseeds nothing, where v1 reseeded on each change (I2 stops offering
+latched parameters for automation). The filter, eq, comb, delay, pingPong and reverbs recover from a non-finite input
+(ADR-0005 rule 4), where v1 stayed non-finite for good; no finite output changes. The status gains `nonFinite`. The file format is
 unchanged (v15 until I2); `PatchNode.stereo` keeps its meaning until I3a. The bounce's tail decision uses declared
-tails instead of a node-type scan, which changes no test. `docs/dev/common-changes.md` describes the new way to add a
+gaps (`gapSeconds`) instead of a node-type scan, which changes no file. `docs/dev/common-changes.md` describes the new way to add a
 node.
 
 ## Verification
@@ -226,7 +232,7 @@ Signed off on 2026-11-07, every row as recommended.
 |---|---|---|---|
 | 1 | How the port lands | A temporary adapter so batches land one by one under green hashes; deleted in step 9 | A single big-bang port on a side branch |
 | 2 | Equivalence tolerance | Bit for bit without automation; 1e-6 with it (the per-frame re-run and the buffer path round differently), with float32-exact curve values (amended in step 2, the owner's call: a curve rounded into the float32 buffer, |Δp| ≤ 2⁻²⁴·|p| per frame, is the intended change; its effect on the output has no fixed bound, since it grows with a delay time × the signal's frequency, measured up to −50 dBFS on a 2 s delay of a 10 kHz sine, a jitter of about 34 ns) | Bit for bit everywhere, which would force the buffer path to mimic the re-run's order of operations |
-| 3 | `tailSeconds` for delays and reverbs | Computed from the node's settings (decay to −80 dB, capped at 30 s) | `Infinity` (the bounce then always renders `maxTail`) |
+| 3 | `tailSeconds` for delays and reverbs | Computed from the node's settings (decay to −80 dB, capped at 30 s) (amended in step 5, the owner's call: ADR-0005's `tailSeconds(setup, values)` sees the parameter values; a new `gapSeconds(setup, values)`, the longest silence before a node sounds again, decides the bounce's hold, which renders the whole budget when any node declares one, as `hasDelay` did) | `Infinity` (the bounce then always renders `maxTail`) |
 | 4 | EG16's stage hint | Do it in step 8 if it costs under half a day; otherwise it stays BACKLOG | Drop it from the PI |
 | 5 | Where the I0 code for equivalence comes from | Read through `git show` at the I0 commit, like the sampler's hash | A frozen copy under `tests/fixtures/` |
 | 6 | `PortSpec.control` | Goes; a modulation input that must stay mono in a lifted node is declared `channels: 1` on the port | Keep the flag until I3a |
@@ -430,3 +436,60 @@ Gate: typecheck clean; 3965 tests; hashes; the equivalence, latch, shim and hash
 link check; 265 smoke; audio 35/36, only `tempo.audio` (pingPong, behind the adapter), which failed alone 3 of 4 runs
 here and 2 of 4 at `0e32d9f` under the same load: BACKLOG V7.
 Commit `db3b149`.
+
+**Step 5** (the sound nodes; tails, gaps and the bounce). The 20 types run natively on Node API v2. *Ran in parallel* (the
+owner's call): two seniors, part A in the main checkout (oscillator, noise, geiger, sampler, envelope, lfo, perlin,
+random; `SeededRng` in `random.ts`, `tests/harness/equivalence-sources*.ts`), part B in a worktree (filter, comb, delay,
+reverb, stereoReverb, pingPong, compressor, eq, gain, pan, width, monoSum; `biquad.ts`, `reverb-tank.ts`,
+`delay-timing.ts`, `nodes/tail.ts`, `nodes/guard.ts`, `engine/tail.ts`, `bounce.ts`, `tests/harness/equivalence-effects*.ts`,
+`bounce-tails.test.ts`), additive-only changes to `registry.ts`, `v2-as-v1.ts` and the inventory lists of
+`equivalence-math.test.ts` and `equivalence-routing.test.ts`; merged before the gate; part B's later rework ran in the
+main checkout.
+Declared: channels as `adaptV1` gave them (part A `mono`; filter, comb, delay, compressor, eq, gain `lift`; reverb
+`mono`; stereoReverb, pingPong, pan, width, monoSum `layout`, every port declared, so a stray `stereo` widens nothing;
+the plans of the 75 graphs of both examples, the demo and the Starters unchanged, the generated ids normalised; step 4's
+119 likely counted the Factory's copies); `generator` on oscillator, noise, geiger, sampler, the comb, and lfo, perlin
+and random (review: ADR-0005's definition; the Design line corrected); `blockMode` on envelope, lfo, perlin, random;
+`latch: 'set'` on `seed` and `voices` of noise, geiger and random (v1 reseeded there in `setParam`; perlin reads its seed
+per block and has none; neither had a socket); `smoothMs: 0` on the enums; `bindingsOnly` on random's min, max and step
+(step 4's precedent); no `structural` parameter anywhere (none exists; no parameter added); `latencySamples` 0.
+The shim gained `monoPorts`, `stereoBuffers`, `monoBufferIsLeft` (inert when off, tested) and drops `gapSeconds` from the
+v1 view.
+*Owner's calls*: ADR-0005 amended, `tailSeconds(setup, values)` sees the parameter values (a node declares its tail at
+them: delay 3.48 s, pingPong 4.59 s, comb 5.51 s, reverb 2.87 s, filter 0.004 s, eq 0.02 s at defaults; envelope from its
+release; −80 dB below the input, the reverb's tank gain counted; capped at 30 s), and a new `gapSeconds(setup, values)`,
+the longest silence before a node sounds again (delay and pingPong: their time, a synced one at `SLOWEST_TEMPO` 40 BPM;
+never 0); the bounce renders its whole tail budget when any node of the project's graphs declares a gap, else it ends
+after its quiet window, which is `hasDelay`'s decision through declarations (decision 3 amended). The filter and eq
+redesign per frame under a parameter buffer, as I0's re-run did (the 16-frame cadence stays for the cutoff input; the
+Design line corrected). A lane on a latched `seed` or `voices` reseeds nothing (ADR-0005; recorded in Behavior changes
+beside the Switch; I2's outline: latched parameters stop being offered for automation).
+*Found in review and fixed*: a bounce hold from worst-case tails (16 to 30 s on any filter or reverb), then from the
+longest single tail, cut a second echo of delays in series (186479 frames against 282479): replaced by the gap rule
+above; ADR-0005 rule 4: the filter, eq, comb, delay, pingPong and reverbs stayed non-finite for good after one NaN (as in
+I0), now cleared when their state isn't finite, which changes no finite bit (the harness compares every frame where I0
+is finite, and skips and counts the rest); the lfo boxed its 32-bit sample-and-hold state each frame (2 KB a block
+unwired, 2867 B in *Drop*), now in typed arrays; the compressor's per-frame `smoothingCoefficient` call (6 KB a block when
+not inlined) written out; imported constants read in a loop and doubles passed to calls V8 doesn't inline box in native
+ESM (the compressor's `FLOOR_DB`, the biquad design, now into `Float64Array`s); 44.1 kHz runs added; the comb declares no
+gap (a resonator, never held before).
+*Measured*: against I0 bit for bit, curve runs included: part A 1621 runs, part B 7336; mutants caught in both suites;
+the bounce of every shipped project and of series, short, long, automated and socket-driven delays identical to
+`75af8c8`. The DSP review: both examples and the demo at blocks 128, 100 and 7 with float32-exact lanes on every
+non-latched parameter of the 20 types, seeds set and set back: 0 difference against `75af8c8`. Allocation: 0 in steady
+state for 19 types, plain and under curves (at most 1.7 B a block); the sampler 12128 B a block (I0 12288), from `monoAt`'s
+`?? 0` in `src/core/sample/channels.ts`; *Drop* 268 498 B a block (step 2: 563 402), the rest mostly step 3's math nodes.
+CPU (two interleaved pairs against `75af8c8`, load 4 to 5 of 12 cores, the lower median): scenes 0.80× in sum, none
+slower; per node 0.33× (noise) to 0.98× (filter), except lfo 1.39× (1.82 → 2.52 µs, the typed-array state); the rows
+of ported types measure through the shim until step 9.
+*Left for later*: the sampler's allocation (a non-boxing reader in `channels.ts`, step 7); the lfo's +39% (step 9's
+10% rule); ADR-0005 rule 7's fast `exp2` (oscillator, comb, filter CV: I5 or step 9); the denormal flush (changes bits);
+the lfo's random shape uses its own LCG without a voice salt (ADR-0012 rule 2; changes the sound, I3); `ctx.hop` for
+envelope, lfo, perlin (I2); the filter's and eq's per-frame redesign under a buffer against step 9's 1.2× (a sampled
+cadence is a sound change); reverbs and delays as `lift` with `spread`, the compressor as a linked `layout` node (I3a);
+a declared tail for a synced delay at the real tempo, and runtime parameters under ramps (I4); the filter's tail with
+a cutoff signal past ±1; about 10 to 15 B per parameter change in the probe, unattributed (step 7); ADR-0005's
+"`Infinity` for feedback loops" while every declaration caps at 30 s (decision 3).
+Gate: typecheck clean; 4174 tests; hashes; golden 61 of 61 exact; link check; 265 smoke; audio 34/36, only
+`tempo.audio` (delay and pingPong, a dropped 128-frame capture chunk), which failed 4 of 8 runs here and 6 of 8 at
+`75af8c8` under the same load: BACKLOG V7.

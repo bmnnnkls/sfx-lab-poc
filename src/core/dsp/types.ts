@@ -377,8 +377,16 @@ export interface NodeDefinitionV2 extends Omit<NodeDefinition, 'inputs' | 'outpu
   readonly channels?: ChannelPolicy
   /** What the node delays its signal by, in samples (0 by default). */
   readonly latencySamples?: (setup: NodeSetup) => number
-  /** How long it keeps sounding after its input stops, in seconds (0 by default; `Infinity` for feedback loops). */
-  readonly tailSeconds?: (setup: NodeSetup) => number
+  /**
+   * How long it keeps sounding after its input stops, in seconds (0 by default; `Infinity` for feedback loops), at the
+   * parameter values given: every parameter's value by its index in `params`, as doubles (structural ones included).
+   */
+  readonly tailSeconds?: (setup: NodeSetup, values: Float64Array) => number
+  /**
+   * The longest silence it can leave after its input stops before it sounds again, in seconds, at the parameter values
+   * given (a delay's time; 0 by default): the bounce keeps rendering through a quiet stretch only where one is possible.
+   */
+  readonly gapSeconds?: (setup: NodeSetup, values: Float64Array) => number
   /** Makes sound without input (oscillators, noise, samplers, resonators that ring forever): never sleeps. */
   readonly generator?: true
   /** Its work matters beyond its outputs (indicators, sends, taps): never made dormant. */
