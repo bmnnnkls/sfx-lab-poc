@@ -1,5 +1,5 @@
 import { MAX_BLOCK_FRAMES } from '../../block'
-import { type DspNodeV2, type NodeDefinitionV2, type NodeIO, type NodeSetup, type ParamFrame, type ParamSpecV2, type PortMeaning, type ProcessContextV2, tempoOf } from '../../types'
+import { type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamSpec, type PortMeaning, type ProcessContext, tempoOf } from '../../types'
 
 /** Wide bounds for an operand: math nodes work on frequencies, notes, gains and times alike. */
 const BOUND = 100000
@@ -69,7 +69,7 @@ export interface MathSpec {
   /** What the output means (ADR-0003); `value` unless it says otherwise. */
   readonly carries?: PortMeaning
   /** Parameters that are not operands (a range, a step, a curve). */
-  readonly extra?: readonly ParamSpecV2[]
+  readonly extra?: readonly ParamSpec[]
   /** `false`: the node has state over time (a clock, a counter), so it makes no sense as a constant in a note graph. */
   readonly inNotes?: false
   /**
@@ -93,12 +93,12 @@ const EMPTY = new Float32Array(0)
  * result is never NaN or infinite.
  *
  * Parameters arrive in the `ParamFrame` by index, operands first and then the extras in the order of the spec. The node
- * holds them inside their ranges, as the v1 node's storage did (`Params.set`), and keeps a parameter's last finite value
+ * holds them inside their ranges and keeps a parameter's last finite value
  * when it is handed one that isn't. A parameter under a buffer takes that frame's value, so the node then runs frame by
  * frame; with none it reads each value once per block. The operands of the block are gathered into the lanes and the
  * rule runs over all of them at once, or frame by frame while a setting has a buffer.
  */
-class MathNode implements DspNodeV2 {
+class MathNode implements DspNode {
   private readonly run: (from: number, to: number) => void
   private readonly derive: (() => void) | undefined
   private readonly forget: (() => void) | undefined
@@ -121,7 +121,7 @@ class MathNode implements DspNodeV2 {
   private readonly active: Int32Array
   private readonly activeBuffers: Float32Array[]
 
-  constructor(spec: MathSpec, params: readonly ParamSpecV2[], setup: NodeSetup) {
+  constructor(spec: MathSpec, params: readonly ParamSpec[], setup: NodeSetup) {
     const at = new Map(params.map((param, index) => [param.id, index]))
     this.initial = Float64Array.from(params, (param) => param.default)
     this.current = Float64Array.from(this.initial)
@@ -191,7 +191,7 @@ class MathNode implements DspNodeV2 {
     }
   }
 
-  process(ctx: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process(ctx: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const { frames } = ctx
@@ -262,8 +262,8 @@ class MathNode implements DspNodeV2 {
   }
 }
 
-export const mathNode = (spec: MathSpec): NodeDefinitionV2 => {
-  const params: ParamSpecV2[] = [
+export const mathNode = (spec: MathSpec): NodeDefinition => {
+  const params: ParamSpec[] = [
     ...spec.operands.map((operand) => ({
       id: operand.id,
       label: operand.label,

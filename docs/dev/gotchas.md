@@ -226,9 +226,14 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   undefined and keeps its number boxed (`ChannelStrip.volume`); a double field read from objects of many shapes is
   copied (`ParamSpec.step`). So is `x?.field ?? 0` on a double field and `buffer[i] ?? 0` on a typed array (read inside
   a bounds check instead), an imported constant read in a loop or a ternary arm (copy it to a module-local one), a
-  double kept in a closure variable, and `fill` with a non-Smi double. The fix that held is `Float64Array` elements
-  (`SeededRng.nextInto`, lane tables, `AutomationWrite`); object records did not reliably avoid boxing. *(engine PI
-  I1, steps 3 to 7)*
+  double kept in a closure variable, and `fill` with a non-Smi double. A bound read from a record (`{ min: -1, max: 1 }`
+  holds small integers) in a ternary with a double boxes on every store too (`expressAt`'s clamp). The fix that held is
+  `Float64Array` elements (`SeededRng.nextInto`, lane tables, `AutomationWrite`, the expression ranges); object records
+  did not reliably avoid boxing. Whether a helper is inlined depends on what ran before: after the probe's 78 node cases,
+  `channelAt` stayed a call inside the sample preview's loop in `Engine.render` (four boxed doubles a frame, *arrangement*
+  at 8 509 bytes a block, where the scene alone read 176); reads moved into a small function of their own with a
+  typed-array input and output (`readBetween`, `readRegionAt`) held. A site report taken after the debugger toggle can
+  miss such a state, since the toggle reoptimises; sample without it to see it. *(engine PI I1, steps 3 to 9)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a

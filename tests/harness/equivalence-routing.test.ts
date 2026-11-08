@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { nodeDefinitions, portedDefinitions } from '../../src/core/dsp'
+import { nodeDefinitions } from '../../src/core/dsp'
 import type { NodeDefinition } from '../../src/core/dsp'
-import { adaptV1 } from '../../src/core/instrument/v1-adapter'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf } from './equivalence'
+import { CONTROL_PORTS } from '../../src/core/patch'
+import { type V1Definition, adaptV1 } from './v1-adapter'
+import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { type RoutingScenario, compareRouting, compareRoutingReset } from './equivalence-routing'
 
 /*
@@ -26,8 +27,8 @@ if (!available) console.warn(`equivalence-routing: skipped, ${reason}`)
 const i0 = available ? await loadI0Definitions() : undefined
 const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : undefined
 
-const ported = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
-const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in portedDefinitions`)
+const ported = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
+const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in nodeDefinitions`)
 
 const TRIGGER = 2
 
@@ -70,16 +71,16 @@ describe('step 4 is ported', () => {
     }
     const on = candidateOf('switch').params[0]
     expect([on?.id, on?.latch, on?.socket, on?.smoothMs]).toEqual(['on', 'rise', false, 0])
-    expect(portedDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.latch !== undefined).map((spec) => `${definition.type}.${spec.id}`))).toEqual([
+    expect(nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.latch !== undefined).map((spec) => `${definition.type}.${spec.id}`)).sort()).toEqual([
       'switch.on',
       // Step 5, part A: the seeded sources reseed on every set (`equivalence-sources.test.ts`).
       'noise.seed', 'noise.voices', 'geiger.seed', 'geiger.voices', 'random.seed', 'random.voices',
-    ])
+    ].sort())
   })
 })
 
 describe.skipIf(!available)(`step 4's ports against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
-  const before = (type: string): NodeDefinition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
+  const before = (type: string): V1Definition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
 
   describe.each(BATCH)('%s', (type) => {
     it.each(STEREO.has(type) ? [false, true] : [false])('renders and sends what the I0 node did: bit for bit, and within 1e-6 under a curve (stereo %s)', (stereo) => {
@@ -102,15 +103,13 @@ describe.skipIf(!available)(`step 4's ports against the nodes of the I0 commit $
       expect(outcome.cases).toBeGreaterThan(0)
     }, SLOW)
 
-    const metadata = (definition: NodeDefinition) => {
-      const { create: _create, ...rest } = definition
-      return rest
-    }
-
-    it('shows the rest of the app the v1 definition it had, ports, meanings, parameters and flags unchanged', () => {
+    it('shows the rest of the app what the v1 definition showed: its metadata, the patcher’s ports plain and in stereo, and its control ports', () => {
       const current = nodeDefinitions.find((definition) => definition.type === type)
       expect(current).toBeDefined()
-      expect(metadata(current as NodeDefinition)).toStrictEqual(metadata(before(type)))
+      expect(v1Metadata(current as NodeDefinition)).toStrictEqual(v1Metadata(adaptV1(before(type))))
+      for (const stereo of [false, true]) expect(patcherShape(type, stereo), `${type} stereo ${stereo}`).toStrictEqual(v1PatcherShape(before(type), stereo))
+      const controls = [...before(type).inputs, ...before(type).outputs].filter((port) => port.kind === 'control').map((port) => port.id)
+      expect([...(CONTROL_PORTS[type] ?? [])].sort()).toEqual(controls.sort())
     })
 
     it('has the ports, meanings and channel policy the adapter gave the v1 node, so the compiled plan is unchanged', () => {

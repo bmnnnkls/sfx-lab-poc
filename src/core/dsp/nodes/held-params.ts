@@ -1,10 +1,10 @@
-import type { ParamFrame, ParamSpecV2 } from '../types'
+import type { ParamFrame, ParamSpec } from '../types'
 
 /** Stands in for a buffer in the list of those a block runs under, so the list never holds anything else. */
 const EMPTY = new Float32Array(0)
 
 /**
- * The values a v2 node holds for its parameters, as the v1 node's `Params` held them: each kept inside its range, and the
+ * The values a node holds for its parameters: each kept inside its range, and the
  * last finite one when it is handed something that isn't (the executor does not clamp, and a feed or a curve that gave no
  * number leaves the value where it was). The node reads `current` by index, in the order of its `params`.
  *
@@ -23,7 +23,7 @@ export class HeldParams {
   private readonly activeBuffers: Float32Array[]
   private varying = 0
 
-  constructor(specs: readonly ParamSpecV2[]) {
+  constructor(specs: readonly ParamSpec[]) {
     this.initial = Float64Array.from(specs, (spec) => spec.default)
     this.current = Float64Array.from(this.initial)
     this.low = Float64Array.from(specs, (spec) => spec.min)

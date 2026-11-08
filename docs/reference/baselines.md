@@ -157,7 +157,7 @@ threshold for building it in an idle callback is 150 ms.
 
 ## Audio engine
 
-The newest engine figures are [Engine PI, I0](#engine-pi-i0), below. The F1 capacity campaign (2026-10-19) set the
+The newest engine figures are [Engine PI, I1](#engine-pi-i1), below, taken against [I0](#engine-pi-i0). The F1 capacity campaign (2026-10-19) set the
 accepted worklet results (first callback 3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead), which are in
 [STATUS](../STATUS.md#accepted-limits); the method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md)
 and [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
@@ -251,6 +251,66 @@ callback is 3.265 ms), at 42b2704, Chromium 156, load 2.4–4.7, two runs each: 
 p99 1.23 / 1.00 ms on *Drop*, p50 0.54 / 0.56 and p99 1.17 / 1.25 on *Storm*; the first callback 1.19 / 1.47 and 1.14
 / 1.16 ms; no callback over the quantum. The p50 repeats within 4%; the p99 and the first callback (a single event)
 move by up to 23% between runs. Reports in the campaign folder (`worklet-*`).
+
+## Engine PI, I1
+
+What a block costs and allocates after the node contract and the plan executor (the engine PI's I1,
+[BACKLOG](../BACKLOG.md#engine) X1), against [I0](#engine-pi-i0). Taken on 2026-11-08 on the same Apple M3 Pro (12 cores),
+Node v24.22.1, darwin arm64, 48 kHz, 128-frame blocks, through `npm run measure` (the native runner), at HEAD `86f7909` with
+the uncommitted tree of the step 9 commit of I1. All eleven runs are baselines: the 1-minute load was 1.84 to 3.48 before
+and after (below 6). Each CPU figure is the median of five trials, two runs back to back; `compare-runs.ts` flags no row
+between them in scenes (largest difference 3.4%), presets (8.1%), automation (3.5%) or allocation (0.0%), and **one row in
+nodes**: `node/schmitt` (0.83 against 1.11 µs, 34%). The rerun of the nodes flagged `smooth`, `schmitt` and `quantize`
+(0.5 to 1.1 µs math rows whose figure jumps between two values from run to run, as they share their call sites); they are
+recorded in the README, not hidden. Full tables, the 78 node rows against I0 and the commands are in
+[measurements/engine-pi-i1](../measurements/engine-pi-i1/README.md).
+
+**Scenes** (ms per block, run 1 / run 2, against I0's mean; a block is 2.667 ms of audio). Every one of the 19 scenes is faster
+than I0's, by 0.58 to 0.85 times (the sum 3.73 ms to 2.34 ms):
+
+| Scene | Run 1 / run 2 | I0 | Sounding voices |
+|---|---|---|---|
+| Low Light 6 Build | 0.213 / 0.217 | 0.334 | 14 |
+| Low Light 7 Drop | 0.188 / 0.194 | 0.305 | 10 |
+| Glass Rain 5 Storm | 0.179 / 0.176 | 0.305 | 13 |
+| Glass Rain 4 Garden | 0.171 / 0.172 | 0.297 | 12 |
+| Low Light 4 Hook | 0.174 / 0.174 | 0.278 | 10 |
+
+The busiest scene uses about 8% of one core (I0: 13%).
+
+**Nodes** (µs per block, run 1 / run 2; 71 mono rows and 7 stereo rows). 62 of the 78 rows are more than 10% faster than I0's
+(geometric mean of the ratios 0.51), 12 are within 10%, and **four are more than 10% slower**: `send` (0.017 to 0.051; the
+fixture changed, I0's did next to nothing with its planar buffer), `xyPad` (0.089 to 0.135) and `control` (0.049 to 0.072) (the
+`HeldParams` loop, +20 ns, step 4), and `lfo` (1.86 to 2.47, +32%; its random shape's state in typed arrays, step 5, for 0
+allocation). The rows whose fixture changed (the stereo-port types, the control and indicator inputs, the `/stereo` rows) do not
+compare with I0's; the README lists them. The ten most expensive mono rows: `pitch` 10.79 / 11.00, `stereoReverb` 7.58 / 7.55,
+`reverb` 4.00 / 4.02, `compressor` 3.69 / 3.75, `lfo` 2.47 / 2.48, `pingPong` 2.19 / 2.24, `perlin` 2.01 / 2.04, `oscillator`
+1.96 / 1.98, `dbToGain` 1.66 / 1.69, `sampler` 1.63 / 1.65. The stereo rows: `compressor` 7.33 / 7.52, `delay` 2.68 / 2.72, `comb`
+2.11 / 2.11, `filter` 1.59 / 1.62, `eq` 0.98 / 1.04, `gain` 0.24 / 0.24, `trackIn` 0.13 / 0.13.
+
+**Presets, and O7's starting point** (µs per voice per block, run 1 / run 2; 309 rows, none more than 10% slower than I0's,
+geometric mean of the ratios 0.61):
+
+| Patch | Idle | Chord | **Per voice** | I0 per voice |
+|---|---|---|---|---|
+| Flagship reference voice (24 nodes) | 3.41 / 3.44 | 58.9 / 58.1 | **13.9 / 13.7** | 27.2 / 28.2 |
+| 7-saw unison through two filters | 3.42 / 3.44 | 27.6 / 27.1 | **6.0 / 5.9** | 10.0 / 10.7 |
+
+Against ADR-0015's 40 µs budget the flagship has 26 µs spare. Across the 54 instrument cases the most expensive per voice are
+the Factory bells at 18.4 (the Glass Rain bells 18.3) and the cheapest Low Light dust at 2.3; an idle track costs 3.4 to 8.8 µs per block.
+
+**An automated parameter** (µs per block, constant / automated; the plan's 1.2× is not a gate, decision 10; run 1 / run 2): gain
+0.85 / 1.62, ratio **1.91 / 1.92**; filter cutoff 1.41 / 5.43, **3.85 / 4.09**;
+oscillator frequency 1.97 / 2.76, **1.40 / 1.42**; lfo rate 3.18 / 3.77, **1.19 / 1.17**
+(step 2: 5.8, 10.3, 5.6, 5.3). The filter, which redesigns per frame under a buffer, is the one far above 1.2.
+
+**Allocation** (bytes per block after warm-up, run 1 / run 2, identical): Low Light *Drop* **1 161** (I0: 774 723), the voice-steal
+pool **79** (316 973), a lane on a node parameter **36** (429 912); no collection in any window. Of the five late scenes,
+*no-notes* (*Drop* with no note event) and *count-in* read **0**; the clocked *arp* 141 (its steps are note events); the
+*arrangement* 95 and *session-audio* 32 carry the Note node's known remainder (about 32 B per held voice per block in probe
+order, while the wheel or pressure holds a fraction; it reads 0 alone; I3b decides on `VoiceState`). *Drop*, *steal*,
+*automation* and *arp* allocate only where a note event is made (`clipEvents`, `qualify`, `childIdentity`, the events' arrays).
+**All 78 node cases read 0 and are clean** (I0: 13 clean, 65 allocating up to 12 288). I1's exit criterion is met.
 
 ## Bit-for-bit references
 

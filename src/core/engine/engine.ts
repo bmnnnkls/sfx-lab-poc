@@ -1,6 +1,6 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { type AutomationWrite, EngineAutomation } from './automation'
-import { DEFAULT_TEMPO, RIGHT, STEREO_FRAMES } from '../dsp'
+import { type Channels, DEFAULT_TEMPO } from '../dsp'
 import { FxGraph, MAX_BLOCK_FRAMES, createNonFiniteCount } from '../instrument'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
@@ -142,7 +142,7 @@ export class Engine {
   private readonly audioTaps = new AudioTaps()
   /** The master bus's insert graph, on the mix of all tracks (a pass-through until the project sets one). */
   private master: FxGraph
-  private readonly masterInput = new Float32Array(STEREO_FRAMES)
+  private readonly masterInput: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
   /** Which event source the tracks follow: the session launchers or the arrangement timeline. */
   private playbackMode: PlaybackMode = 'session'
   /**
@@ -160,6 +160,9 @@ export class Engine {
   private keepRun = false
   /** A count-in running: the beats left to click, and what starts when it ends. */
   private counting: { left: number; readonly bars: number; then: CountInStart } | null = null
+
+  /** A keyboard's expression value, handed to the track in place (see `TrackRuntime.expressAt`). */
+  private readonly expressionValue = new Float64Array(1)
 
   /** Frames replaced with 0 at the voice sums, the shared stages' inputs and the tracks' outputs since this engine was made. */
   private readonly nonFinite = createNonFiniteCount()
@@ -210,6 +213,10 @@ export class Engine {
         this.curves.clear()
         this.curveList = []
         this.targetMetadata = new WeakMap()
+        // Every lane's target is described now, not at its first write: a region's lanes first play when the song reaches it.
+        for (const track of command.tracks) for (const clip of track.clips) for (const lane of clip?.lanes ?? []) this.metadataOf(lane.target)
+        for (const entry of command.timeline?.owners ?? []) for (const lane of entry.lanes) this.metadataOf(lane.target)
+        for (const region of command.timeline?.regions ?? []) for (const lane of region.lanes) this.metadataOf(lane.target)
         this.automation.configure(command.tracks, new Map([...this.tracks].map(([id, track]) => [id, track.status()])), command.timeline)
         for (const [id, track] of this.tracks) if (track instanceof TrackRuntime) track.setAutomationNoteGraph(command.tracks.find((t) => t.trackId === id)?.noteGraph ?? command.timeline?.noteGraphs?.[id])
         break
@@ -221,7 +228,11 @@ export class Engine {
         this.instrument(command.trackId)?.noteOff(command.note)
         break
       case 'track/expression':
-        if (isExpressionControl(command.control)) this.instrument(command.trackId)?.express(command.sourceId, command.channel, command.control, command.value)
+        if (isExpressionControl(command.control)) {
+          const io = this.expressionValue
+          io[0] = command.value
+          this.instrument(command.trackId)?.expressAt(command.sourceId, command.channel, command.control, io)
+        }
         break
       case 'notes/sustain':
         for (const track of this.tracks.values()) if (track instanceof TrackRuntime) track.sustain(command.sourceId, command.channel, command.down)
@@ -597,14 +608,19 @@ export class Engine {
   /** Runs the mix of the block through the master graph and the master fader, in place. */
   private processMaster(left: Float32Array, right: Float32Array, offset: number, frames: number): void {
     const input = this.masterInput
+    const inputLeft = input[0] as Float32Array, inputRight = input[1] as Float32Array
     for (let i = 0; i < frames; i++) {
-      input[i] = left[offset + i] ?? 0
-      input[RIGHT + i] = right[offset + i] ?? 0
+      inputLeft[i] = left[offset + i] ?? 0
+      inputRight[i] = right[offset + i] ?? 0
     }
     const output = this.master.process(input, frames)
+    const outputLeft = output[0] as Float32Array, outputRight = output[1] as Float32Array
+    // The fader picked without `?.`/`??`: a number that is either a curve's element or a field would be boxed every frame.
+    const curve = this.masterVolumeCurve, knob = this.masterVolume
     for (let i = 0; i < frames; i++) {
-      left[offset + i] = (output[i] ?? 0) * (this.masterVolumeCurve?.[i] ?? this.masterVolume)
-      right[offset + i] = (output[RIGHT + i] ?? 0) * (this.masterVolumeCurve?.[i] ?? this.masterVolume)
+      const volume = curve !== null ? (curve[i] as number) : knob
+      left[offset + i] = (outputLeft[i] as number) * volume
+      right[offset + i] = (outputRight[i] as number) * volume
     }
   }
 
@@ -730,7 +746,12 @@ export class Engine {
   }
 
   private eventFrame(beat: number, from: number, frames: number): number {
-    return Math.max(0, Math.min(frames - 1, Math.round((beat - from) / this.beatsPerSample)))
+    // `Math.max(0, Math.min(frames - 1, frame))` written out (a tier that calls the builtins boxes their result, and a frame
+    // rounded to −0 is boxed); every result it gives, its own.
+    const frame = Math.round((beat - from) / this.beatsPerSample)
+    const last = frames - 1
+    const capped = frame < last ? frame : frame !== frame ? frame : last
+    return capped > 0 ? capped : capped !== capped ? capped : 0
   }
 
   /** Schedules the first `count` of `tracks` over `frames` samples from `cursor`, into `scheduled`, each event at its frame and with its track's rank. */
@@ -837,7 +858,7 @@ export class Engine {
       const id = entry[0], track = entry[1]
       // A member of a bus adds to the bus's slot, at its start; everything else to the master, at the stretch.
       const bus = this.outputs.channels(this.routes.get(id) ?? '')
-      if (bus) track.mixInto(bus.left, bus.right, 0, frames, mix)
+      if (bus) track.mixInto(bus[0] as Float32Array, bus[1] as Float32Array, 0, frames, mix)
       else track.mixInto(left, right, blockOffset + cursor, frames, mix)
     }
     this.processMaster(left, right, blockOffset + cursor, frames)
@@ -1091,8 +1112,8 @@ export class Engine {
     }
   }
 
-  private writeAutomation(target: ControlTarget, write: AutomationWrite): void {
-    const value = write[0]!, baseValue = write[1]!
+  /** What the mix needs to know about a target, worked out once per target object (and configuration). */
+  private metadataOf(target: ControlTarget): { key: string; nodeId: string; expression?: ExpressionControl } {
     let metadata = this.targetMetadata.get(target)
     if (!metadata) {
       metadata = {
@@ -1101,10 +1122,16 @@ export class Engine {
       }
       this.targetMetadata.set(target, metadata)
     }
+    return metadata
+  }
+
+  private writeAutomation(target: ControlTarget, write: AutomationWrite): void {
+    const value = write[0]!, baseValue = write[1]!
+    const metadata = this.metadataOf(target)
     // Pitch bend, pressure and CC go to the instrument at once, never into a curve: it reads them each block, as it
     // reads a keyboard's. Within a planning horizon, the last value written is the one its block hears.
     if (target.kind === 'expression') {
-      if (target.owner.kind === 'track') this.instrument(target.owner.trackId)?.express(LANE_SOURCE, 0, metadata.expression!, value)
+      if (target.owner.kind === 'track') this.instrument(target.owner.trackId)?.expressAt(LANE_SOURCE, 0, metadata.expression!, write)
       return
     }
     if (this.collecting && !(target.kind === 'graph' && target.domain === 'notes')) {

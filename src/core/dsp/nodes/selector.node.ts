@@ -1,10 +1,10 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 /** The most positions a selector can have: more than this is a number, not a choice. */
 export const MAX_POSITIONS = 16
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'index', label: 'Position', min: 0, max: MAX_POSITIONS - 1, default: 0, step: 1 },
   { id: 'count', label: 'Positions', min: 2, max: MAX_POSITIONS, default: 4, step: 1 },
 ]
@@ -17,14 +17,14 @@ export const selectedIndex = (index: number, count: number): number => {
 }
 
 /** A row of buttons as a node: it outputs the number of the chosen one (0 for the first), constant over the block. */
-class Selector implements DspNodeV2 {
+class Selector implements DspNode {
   private readonly held = new HeldParams(PARAMS)
 
   reset(): void {
     this.held.reset()
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const held = this.held
@@ -40,7 +40,7 @@ class Selector implements DspNodeV2 {
   }
 }
 
-export const selectorNode: NodeDefinitionV2 = {
+export const selectorNode: NodeDefinition = {
   type: 'selector',
   label: 'Selector',
   inputs: [],

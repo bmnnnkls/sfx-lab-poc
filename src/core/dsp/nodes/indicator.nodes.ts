@@ -1,5 +1,5 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamSpecV2, PortSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamSpec, PortSpec, ProcessContext } from '../types'
 
 /** Wide bounds: an indicator may show a frequency, a decibel level or a note number alike. */
 const BOUND = 100000
@@ -10,7 +10,7 @@ const BOUND = 100000
  * control (constant over a block) shows exactly, and a moving signal shows where it is now. Its parameters are settings the screen
  * reads (how to draw the value), not the node, so `process` looks at none of them.
  */
-class Indicator implements DspNodeV2 {
+class Indicator implements DspNode {
   private latest = 0
 
   reset(): void {
@@ -21,7 +21,7 @@ class Indicator implements DspNodeV2 {
     return this.latest
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO): void {
+  process({ frames }: ProcessContext, io: NodeIO): void {
     if (frames <= 0) return
     // Not `?? 0` on the read: that boxes a double a block (ADR-0005 rule 1). An unconnected input reads as silence.
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
@@ -31,12 +31,12 @@ class Indicator implements DspNodeV2 {
 }
 
 // One signal in a lifted node, as a v1 `control` port was (`channels: 1`), though the node is mono anyway.
-const IN: readonly PortSpecV2[] = [{ id: 'in', label: 'In', kind: 'audio', carries: 'value', channels: 1 }]
+const IN: readonly PortSpec[] = [{ id: 'in', label: 'In', kind: 'audio', carries: 'value', channels: 1 }]
 
 export const LED_MODES = ['on/off', 'brightness'] as const
 export const LED_COLOURS = ['green', 'red', 'amber', 'blue'] as const
 
-const LED_PARAMS: readonly ParamSpecV2[] = [
+const LED_PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: LED_MODES.length - 1, default: 0, step: 1, options: LED_MODES, smoothMs: 0 },
   { id: 'threshold', label: 'Threshold', min: -BOUND, max: BOUND, default: 0.5 },
   { id: 'low', label: 'Dark at', min: -BOUND, max: BOUND, default: 0 },
@@ -44,7 +44,7 @@ const LED_PARAMS: readonly ParamSpecV2[] = [
   { id: 'colour', label: 'Colour', min: 0, max: LED_COLOURS.length - 1, default: 0, step: 1, options: LED_COLOURS, smoothMs: 0 },
 ]
 
-export const ledNode: NodeDefinitionV2 = {
+export const ledNode: NodeDefinition = {
   type: 'led',
   label: 'LED',
   inputs: IN,
@@ -61,12 +61,12 @@ export const ledNode: NodeDefinitionV2 = {
 
 export const DISPLAY_STYLES = ['number', 'note name'] as const
 
-const DISPLAY_PARAMS: readonly ParamSpecV2[] = [
+const DISPLAY_PARAMS: readonly ParamSpec[] = [
   { id: 'decimals', label: 'Decimals', min: 0, max: 6, default: 2, step: 1 },
   { id: 'style', label: 'Style', min: 0, max: DISPLAY_STYLES.length - 1, default: 0, step: 1, options: DISPLAY_STYLES, smoothMs: 0 },
 ]
 
-export const displayNode: NodeDefinitionV2 = {
+export const displayNode: NodeDefinition = {
   type: 'display',
   label: 'Number display',
   inputs: IN,
@@ -81,12 +81,12 @@ export const displayNode: NodeDefinitionV2 = {
   create: () => new Indicator(),
 }
 
-const BAR_PARAMS: readonly ParamSpecV2[] = [
+const BAR_PARAMS: readonly ParamSpec[] = [
   { id: 'min', label: 'Empty at', min: -BOUND, max: BOUND, default: 0 },
   { id: 'max', label: 'Full at', min: -BOUND, max: BOUND, default: 1 },
 ]
 
-export const barNode: NodeDefinitionV2 = {
+export const barNode: NodeDefinition = {
   type: 'bar',
   label: 'Bar meter',
   inputs: IN,

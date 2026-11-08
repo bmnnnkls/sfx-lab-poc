@@ -109,9 +109,9 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | File | Measures |
 |---|---|
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
-| `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each `stereoCapable` type) |
+| `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type with a stereo toggle, `hasStereoToggle`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord |
-| `engine-alloc` | bytes allocated per block by four scenes (*no-notes* last, after the nodes) and by each node type alone ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by eight scenes (five of them after the nodes) and by each node type alone ([the allocation probe](#the-allocation-probe)) |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -151,14 +151,38 @@ an engine, and a row depends on what ran before it in the process, so compare ru
 Allocation does not depend on load.
 
 The cases, in their order: three scenes (Low Light's *Drop*; *steal*, a pool of four voices that steals on every
-note-on; *automation*, a lane on a filter's cutoff), every node type alone, then *no-notes*. *No-notes* is *Drop* with no
-note event in any window, the check that nothing but the note events allocates (the `NoteEvent` objects, their
-identities and the arrays that carry them, until pooled events and numeric identities remove them): the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an insert-graph
-parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on every track
-whose note graph doesn't play by the clock. It must read 0. It runs after the nodes so that every earlier row stays
-comparable with runs made before it existed.
+note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes. The late scenes run
+after the nodes so that every earlier row stays comparable with runs made before they existed, and every one but the last
+has no note event in any window: the check that nothing but the note events allocates (the `NoteEvent` objects, their
+identities and the arrays that carry them, until pooled events and numeric identities remove them). Those four must read 0.
 
-`ALLOC_SITES=1` samples the four scenes and the five worst nodes once more with V8's heap profiler (256-byte interval) and
+* *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
+  insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
+  every track whose note graph doesn't play by the clock.
+* *Arrangement* plays a timeline that changes every 8 beats, with no loop brace (a loop jump releases the timeline's notes,
+  a note event): an instrument with empty looping MIDI regions carrying a lane, timeline lanes on its pan, its wheel,
+  pressure and a CC, and on a note-graph helper (a control through a smoother, so a `NoteControlGraph` with nodes, set every
+  frame), a live note held; an instrument in a group with one-shot MIDI regions carrying an insert-parameter lane, a lane
+  on its send, a held chord and a keyboard's wheel, pressure and CC moving every block; a stereo audio track in the group
+  with looping audio regions (a stop and a start every period) whose insert graph takes the first instrument's sound
+  through a Track audio node; a mono audio track at 44.1 kHz with warp off whose one-shot regions end before their sample
+  does; the group's bus with a lane on its send; a return; lanes on the master's volume and a master-graph gain; the
+  metronome; a sample preview looping. It warms up for 60 000 blocks (40 periods), since the code that starts and stops a
+  region runs four times a period and takes that long to be optimised. Before it is, that path boxes a few doubles, about
+  200 bytes a boundary: ADR-0005 rule 1's steady-state caveat (a rarely run path can run unoptimised).
+* *Session-audio* plays session clips: a stereo audio track looping in re-pitch mode (lanes on its volume and an insert
+  parameter) and a mono one with warp off (a lane on its send), both in a group's bus; the master's automation slot (its
+  volume and a master-graph gain); an instrument holding a note, a lane on its wheel, a keyboard's pressure moving every
+  block; the metronome; a sample preview looping.
+* *Count-in* is a count-in longer than any run: the transport stopped, the clicks, a scene with an audio clip and a lane
+  queued, an instrument holding a note.
+* *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
+  sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
+
+A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
+its session clips don't, the samples it adds, and a command for each block (the keyboard's), always the same objects.
+
+`ALLOC_SITES=1` samples the eight scenes and the five worst nodes once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 160 s.

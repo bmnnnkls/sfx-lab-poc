@@ -1,5 +1,6 @@
 import { createNonFiniteCount } from '../../src/core/instrument'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
+import type { Channels } from '../../src/core/dsp/types'
 import { FxGraph } from '../../src/core/instrument'
 import { type Patch, noteGraphFrom } from '../../src/core/patch'
 import { SampleBank } from '../../src/core/sample'
@@ -57,8 +58,9 @@ const graphOf = (type: string | null): Patch => {
 export class AutomationCase {
   private slot = 0
   private readonly graph: FxGraph
-  private readonly input = ringFor('noise', MAX_BLOCK_FRAMES)
+  private readonly input = ringFor('noise', MAX_BLOCK_FRAMES).map((block): Channels => [block])
   private readonly curve: readonly Float64Array[] | null
+  /** The left channel of the last block. */
   last: Float32Array = new Float32Array(0)
 
   constructor(
@@ -76,7 +78,7 @@ export class AutomationCase {
     for (let block = 0; block < blocks; block++) {
       graph.clearAutomation()
       if (curve && param) graph.setAutomationCurve('n', param, curve[this.slot] as Float64Array)
-      this.last = graph.process(input[this.slot] as Float32Array, BLOCK_SIZE)
+      this.last = graph.process(input[this.slot] as Channels, BLOCK_SIZE)[0] as Float32Array
       this.slot = this.slot === RING_BLOCKS - 1 ? 0 : this.slot + 1
     }
   }

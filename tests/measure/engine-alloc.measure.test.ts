@@ -8,8 +8,11 @@ import { takeReportAsync } from '../harness/report'
  * and the collections that follow (ADR-0013 rule 4). Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run measure -- tests/measure/engine-alloc.measure.test.ts
- * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone, then Drop
- * with no note event in its windows (`noNotesScene`), which must read 0.
+ * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone, then the late
+ * scenes: Drop with no note event in its windows (`noNotesScene`), the arrangement, session audio clips and a count-in, each
+ * with no note event in its windows. The count-in reads 0. The arrangement and the session audio clips carry the Note node's known remainder:
+ * about 32 B per held voice per block in probe order, while the pitch wheel or pressure holds a fraction (they read 0 alone); I3b decides
+ * on `VoiceState`. And a clocked arpeggiator holding a chord, whose steps are note events.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.

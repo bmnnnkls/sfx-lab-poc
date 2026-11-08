@@ -1,18 +1,15 @@
-import { type NodeDefinitionV2, type PortSpecV2, initialLatchEvents, paramOfPort, portedDefinitions } from '../dsp'
+import { type NodeDefinition, type NodeSetup, type PortSpec, initialLatchEvents, paramOfPort, requireNodeDefinition } from '../dsp'
 import { type Patch, topologicalOrder } from '../patch'
-import { runtimeDefinition } from './definitions'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
-import type { LegacyNodeSetup } from './v1-adapter'
 
 /*
  * The compiled plan of a graph (ADR-0005): pure data, worked out once from a patch, which `executor.ts` instantiates over
  * a buffer pool and runs. Every buffer is an index into `buffers` (`pool.ts`); every parameter an index into its
  * definition's `params`.
  *
- * It decides what `compileStage` decided, the same way, so the sound does not change (I1 is sound-neutral, ADR-0002 rule
- * 5): a wire's channels come from `PatchNode.stereo` as `stereoPorts` decides them (one or two, ADR-0006 rule 6 in its I1
- * form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
+ * A wire's channels come from `PatchNode.stereo`, as `hasStereoToggle` and the ports' `channels` decide them (one or two,
+ * ADR-0006 rule 6 in its I1 form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
  * input's own (a mono source heard in every channel); a wired parameter socket replaces the stored value and takes no
  * automation; the voice→shared boundaries are mono sums. In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
@@ -38,7 +35,7 @@ export interface PlanNode {
   /** One instance per channel, each handed its channel's views (`PatchNode.stereo` on a `lift` node); otherwise one. */
   readonly lifted: boolean
   /** What each instance's `create` gets, in channel order. The voice's salt is filled in when a voice is instantiated. */
-  readonly setups: readonly LegacyNodeSetup[]
+  readonly setups: readonly NodeSetup[]
   readonly sampleId?: string
   readonly trackId?: string
   /** Per input port, the buffer the node reads (its single source's, or the sum's); -1 when unconnected. */
@@ -50,15 +47,15 @@ export interface PlanNode {
   readonly values: readonly number[]
   /**
    * Per parameter, the latch events (ADR-0005 `latch`) its first block shows: a latched parameter the patch stores counts
-   * as one set from outside, as the v1 compiler's `setParam` at creation did (a switch stored on pulses once). 0 elsewhere.
+   * as one set from outside (a switch stored on pulses once). 0 elsewhere.
    */
   readonly latched: readonly number[]
   /** Per parameter, the graph-region buffer an automation curve is written to; -1 for a wired or structural one, which takes none. */
   readonly automation: readonly number[]
   /**
    * The input buffers whose varying makes the outputs vary (feeding a wired socket downstream per frame): every input of
-   * a node that is not lifted, and only the one-channel inputs of a lifted one, whose channel inputs v1 handed over as
-   * views it never marked.
+   * a node that is not lifted, and only the one-channel inputs of a lifted one, whose channel inputs are views the
+   * executor never marks.
    */
   readonly varyingFrom: readonly number[]
   /** For a sink (`Output`, `Track out`): the buffer of its first input, which the graph's output adds up; -1 otherwise. */
@@ -124,16 +121,13 @@ export interface PlanSettings {
  * A port's channels: one for notes and for a declared mono port, two for a fixed stereo one, else the node's own: two in a
  * stereo node (`PatchNode.stereo`) that is lifted or handles the layout itself, one otherwise.
  */
-const portChannels = (port: PortSpecV2, wide: boolean): 1 | 2 => {
+const portChannels = (port: PortSpec, wide: boolean): 1 | 2 => {
   if (port.kind === 'notes') return 1
   return port.channels ?? (wide ? 2 : 1)
 }
 
-/** The node types that run natively (`dsp/registry.ts`), not through the v1 adapter, while I1 lands in batches. */
-const NATIVE: ReadonlySet<string> = new Set(portedDefinitions.map((definition) => definition.type))
-
 /** `NodeSetup.structural`: the structural parameters' values at their index, 0 elsewhere. */
-const structuralValues = (definition: NodeDefinitionV2, values: readonly number[]): Float64Array =>
+const structuralValues = (definition: NodeDefinition, values: readonly number[]): Float64Array =>
   Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
 
 /**
@@ -154,14 +148,13 @@ const compileStage = (
   for (const id of order) {
     const node = nodesById.get(id)
     if (!node) continue
-    const definition = runtimeDefinition(node.type)
+    const definition = requireNodeDefinition(node.type)
     const policy = definition.channels ?? 'lift'
     const lifted = node.stereo === true && policy === 'lift'
-    // A stereo node's undeclared ports have two channels: one per instance when lifted, both for a native `layout` node
-    // (`Track in`, whose output follows `PatchNode.stereo`, ADR-0006 rule 4 in its I1 form). An adapted `layout` node (one
-    // with fixed stereo ports in v1: Pan, Mono sum) keeps its other ports at one channel under a stray `stereo`, as v1 did,
-    // and a `mono` node stays one channel.
-    const wide = lifted || (node.stereo === true && policy === 'layout' && NATIVE.has(node.type))
+    // A stereo node's undeclared ports have two channels: one per instance when lifted, both for a `layout` node (`Track in`,
+    // whose output follows `PatchNode.stereo`, ADR-0006 rule 4 in its I1 form). A `layout` node that declares every port
+    // (Pan, Mono sum) widens nothing under a stray `stereo`, and a `mono` node stays one channel.
+    const wide = lifted || (node.stereo === true && policy === 'layout')
 
     const outputSlots = definition.outputs.map((port) => {
       const buffer = table.add(region, portChannels(port, wide))
@@ -206,16 +199,13 @@ const compileStage = (
     const automation = definition.params.map((spec, index) => (wired.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
     const structural = structuralValues(definition, values)
     const stereoNode = !lifted && [...definition.inputs, ...definition.outputs].some((port) => portChannels(port, wide) === 2)
-    const legacyParams = { ...node.params }
-    const setups: LegacyNodeSetup[] = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => ({
+    const setups: NodeSetup[] = Array.from({ length: lifted ? 2 : 1 }, () => ({
       sampleRate: settings.sampleRate,
       structural,
       channels: stereoNode && definition.channels === 'layout' ? 2 : 1,
       layout: stereoNode && definition.channels === 'layout' ? 'stereo' : 'mono',
       quality: 'normal',
       voiceSalt: 0,
-      ...(lifted ? { legacyChannel: channel === 0 ? (0 as const) : (1 as const) } : {}),
-      legacyParams,
     }))
 
     nodes.push({

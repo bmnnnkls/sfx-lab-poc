@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { controlFromNormalized, controlFromNormalizedAt } from '../control'
-import { type ParamSpec, Params, fromSlider, fromSliderAt } from '../dsp'
+import { type ParamSpec, fromSlider, fromSliderAt } from '../dsp'
+import { ParamStore } from '../notefx'
 import { automationPosition, automationValue, laneTable, tablePositionAt, tableValueAt } from './evaluate'
 import type { AutomationPoint } from './types'
 
@@ -72,7 +73,7 @@ describe('the per-frame evaluation', () => {
     const specs: ParamSpec[] = [...SPECS, { id: 'zero', label: 'Zero', min: -0, max: 0, default: 0 }, { id: 'negzero', label: 'Neg', min: -1, max: -0, default: -0.5 }]
     const io = new Float64Array(1)
     for (const value of values) {
-      const plain = new Params(specs), inPlace = new Params(specs)
+      const plain = new ParamStore(specs), inPlace = new ParamStore(specs)
       for (const spec of specs) {
         plain.set(spec.id, value)
         io[0] = value

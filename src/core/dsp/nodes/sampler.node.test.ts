@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { midiToFrequency } from '../../shared'
 import { requireNodeDefinition } from '../registry'
-import type { DspNode } from '../types'
+import { probeOf } from '../probe'
 
 const SAMPLE_RATE = 48000
 const RAMP_LENGTH = 1000
@@ -20,15 +20,15 @@ const bankWithRamp = (sampleRate = SAMPLE_RATE) => {
 }
 
 const setup = (params: Record<string, number> = {}, bank = bankWithRamp()) => {
-  const node: DspNode = requireNodeDefinition('sampler').create(SAMPLE_RATE)
+  const node = probeOf(requireNodeDefinition('sampler'), SAMPLE_RATE)
   node.setSample?.('ramp')
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
 
   /** Renders `frames` with constant frequency and a gate pattern: (index) => boolean. */
   const run = (frames: number, gate: (index: number) => boolean, frequency = 261.6256) => {
     const out = new Float32Array(frames)
     node.process(
-      { frames, sampleRate: SAMPLE_RATE, note: { frequency, velocity: 1, gate: true, trigger: 0 }, samples: bank },
+      { frames, sampleRate: SAMPLE_RATE, voice: { frequency, velocity: 1, gate: true, trigger: 0 }, samples: bank },
       [new Float32Array(frames).fill(frequency), Float32Array.from({ length: frames }, (_, i) => (gate(i) ? 1 : 0))],
       [out],
     )
@@ -94,12 +94,12 @@ describe('sampler node', () => {
   })
 
   it('is silent with no sample, an unknown sample, or no gate connected', () => {
-    const none = requireNodeDefinition('sampler').create(SAMPLE_RATE)
+    const none = probeOf(requireNodeDefinition('sampler'), SAMPLE_RATE)
     const out = new Float32Array(64).fill(1)
     const context = {
       frames: 64,
       sampleRate: SAMPLE_RATE,
-      note: { frequency: 440, velocity: 1, gate: true, trigger: 0 },
+      voice: { frequency: 440, velocity: 1, gate: true, trigger: 0 },
       samples: bankWithRamp(),
     }
     none.process(context, [null, new Float32Array(64).fill(1)], [out])

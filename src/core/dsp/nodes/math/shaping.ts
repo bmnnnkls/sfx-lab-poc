@@ -1,9 +1,9 @@
-import type { ParamSpecV2 } from '../../types'
+import type { ParamSpec } from '../../types'
 import { CURVE_OPTIONS } from '../control-value'
 import { mathNode } from './math-node'
 
 const BOUND = 100000
-const range = (id: string, label: string, initial: number): ParamSpecV2 => ({ id, label, min: -BOUND, max: BOUND, default: initial })
+const range = (id: string, label: string, initial: number): ParamSpec => ({ id, label, min: -BOUND, max: BOUND, default: initial })
 
 /** How far the `exp` curve bends: 0 is straight, larger starts slower and ends faster. */
 const BEND = 3

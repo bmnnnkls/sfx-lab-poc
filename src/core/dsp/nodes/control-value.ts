@@ -1,4 +1,4 @@
-import type { ParamSpecV2 } from '../types'
+import type { ParamSpec } from '../types'
 
 /** How a control maps its position onto its range. The engine does not use it (values are real); the knobs and sliders do. */
 export const CURVE_OPTIONS = ['linear', 'log', 'exp'] as const
@@ -10,7 +10,7 @@ const BOUND = 100000
  * The parameters one axis of a control carries: its value, its range and how it is stepped. `prefix` is empty for a
  * single control and `x` / `y` for the pad, so the pad's params are `x`, `xMin`, `xMax`, ...
  */
-export const axisParams = (prefix: '' | 'x' | 'y', label: string, initial: number): ParamSpecV2[] => {
+export const axisParams = (prefix: '' | 'x' | 'y', label: string, initial: number): ParamSpec[] => {
   const id = (name: string) => (prefix === '' ? name : `${prefix}${name[0]?.toUpperCase()}${name.slice(1)}`)
   const named = (text: string) => (label === '' ? text : `${label} ${text.toLowerCase()}`)
   const range = { min: id('min'), max: id('max'), step: id('step'), curve: id('curve'), reset: id('default') }

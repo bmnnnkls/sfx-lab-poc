@@ -1,10 +1,10 @@
 import { SeededRng, voiceSeed, voicesDiffer, voicesParam } from '../random'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 const COLOURS = ['white', 'pink', 'brown'] as const
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'colour', label: 'Colour', min: 0, max: COLOURS.length - 1, default: 0, step: 1, options: COLOURS, smoothMs: 0 },
   { id: 'level', label: 'Level', min: 0, max: 1, default: 0.5, step: 0.01 },
   // The same seed is the same noise, every time; a setting, not a signal. Every set restarts the noise, the same seed
@@ -37,7 +37,7 @@ const BROWN_GAIN = 1.2
  * on each `setParam`, since nothing draws from the generator between a set and the next block. A curve on either reseeds
  * nothing (ADR-0005). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one.
  */
-class Noise implements DspNodeV2 {
+class Noise implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly rng = new SeededRng(1)
   /** The generator takes the seed held at the next block's start. */
@@ -59,7 +59,7 @@ class Noise implements DspNodeV2 {
     this.brown = 0
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { held, rng } = this
     const current = held.current
     const varying = held.begin(params)
@@ -100,7 +100,7 @@ class Noise implements DspNodeV2 {
   }
 }
 
-export const noiseNode: NodeDefinitionV2 = {
+export const noiseNode: NodeDefinition = {
   type: 'noise',
   label: 'Noise',
   inputs: [],

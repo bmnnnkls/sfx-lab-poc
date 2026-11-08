@@ -9,8 +9,8 @@ deciders: project owner
 
 * Today a wire into a parameter socket **replaces** the parameter. Several wires add up, and "to add on top of a stored
   value use an *Add* node" ([control nodes](../../architecture/control-nodes-and-panels.md)).
-* Sockets are read **once per 128-frame block**: the stage loop sums the first frame of each source and applies it with
-  `setParam`. A modulated cutoff or level steps every 2.67 ms.
+* Sockets are read **once per 128-frame block**: the first frame of each source is summed and delivered as the parameter's
+  value (a `setParam` call before I1, a `ParamFrame` value since). A modulated cutoff or level steps every 2.67 ms.
 * Only automation curves, and wires downstream of one, reach a node per frame. The stage loop did it by re-running the
   whole node once per frame with `frames = 1`, allocating a buffer, a `Map` and closures per call. Automation of a wired
   parameter is dropped.

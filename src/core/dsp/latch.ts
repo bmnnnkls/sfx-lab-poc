@@ -1,10 +1,10 @@
-import type { ParamLatch, ParamSpecV2 } from './types'
+import type { ParamLatch, ParamSpec } from './types'
 
 /*
  * The parameter latch (ADR-0005 `latch`): how a set made from outside the graph (`track/setParam`, a panel press) counts
- * for a parameter that declares one. The executor and the v1 shim (`v2-as-v1.ts`) both count with these, so the rule is
- * written once; the count shows in `ParamFrame.latched` for one block and the node acts on it at the block's start, as
- * v1's `setParam` did (BACKLOG X3 is the sample-accurate form).
+ * for a parameter that declares one. The executor and the node probe (`probe.ts`) both count with these, so the rule is
+ * written once; the count shows in `ParamFrame.latched` for one block and the node acts on it at the block's start
+ * (BACKLOG X3 is the sample-accurate form).
  */
 
 /** The most a count holds: `ParamFrame.latched` is a `Uint16Array`, and a count only says "this many, or more". */
@@ -20,9 +20,9 @@ export const latchEvents = (latch: ParamLatch | undefined, previous: number, val
 }
 
 /**
- * What a node starts with, before its first block: a stored value counts as one set from outside, made on the default, as
- * the v1 compiler set every stored parameter with `setParam` when it built a node. `stored` is undefined when the patch
+ * What a node starts with, before its first block: a stored value counts as one set from outside, made on the default (a
+ * switch stored on pulses once, a seed stored seeds). `stored` is undefined when the patch
  * stores none, which sets nothing.
  */
-export const initialLatchEvents = (spec: Pick<ParamSpecV2, 'latch' | 'default'>, stored: number | undefined): 0 | 1 =>
+export const initialLatchEvents = (spec: Pick<ParamSpec, 'latch' | 'default'>, stored: number | undefined): 0 | 1 =>
   stored === undefined || !Number.isFinite(stored) ? 0 : latchEvents(spec.latch, spec.default, stored)

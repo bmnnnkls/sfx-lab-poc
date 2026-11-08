@@ -34,7 +34,9 @@ Exit criteria (the report's I1 row): `old-projects.test.ts` hashes unchanged; au
 references (measured with float32-exact curve values: rounding a curve to the `Float32Array` parameter buffer is the
 intended change); the allocation probe reports 0 in steady state, except the note events themselves (`NoteEvent`
 objects, their identities and the arrays that carry them, pooled in I4; amended in step 7, the owner's call); an
-automated parameter costs at most 1.2× an unautomated one.
+automated parameter's cost against an unautomated one is recorded, not gated (target 1.2×; amended before step 9, the
+owner's call: the filter's per-frame redesign and the oscillator's per-frame pitch conversion can only reach it by changing
+the sound, so those fixes are I5's and the block-level derives I2's).
 
 Not I1's work: ramps, routes and smoothing (I2); N > 2, layouts and the channel override (I3a); `active`, dormancy,
 swaps, per-track event offsets and pooled note events with numeric identities (I4).
@@ -223,7 +225,8 @@ node.
 ## Verification
 
 * The exit criteria: hashes (step 2 on); automated renders within 1e-6 (the golden test, exact mode, against I0's
-  references); the allocation probe at 0 but for the note events (step 7); the automated-parameter ratio ≤ 1.2× (the harness, step 9).
+  references); the allocation probe at 0 but for the note events (step 7); the automated-parameter ratio recorded in
+  the baselines (the harness, step 9; decision 10).
 * Equivalence per node (steps 3–5), with the I0 commit's code read through git.
 * The harness's per-node and per-preset numbers after step 9 against I0's: no node more than 10% slower without a
   note in "Changes made while implementing".
@@ -246,6 +249,7 @@ Signed off on 2026-11-07, every row as recommended.
 | 7 | The `nonFinite` counter | A number in the status, no UI until the engine PI's UI review | A toast on the first non-finite frame |
 | 8 | Per-set actions (a switch's press, a reseed) once nodes leave the adapter (added in step 2, the owner's call on 2026-11-08) | A declared parameter latch counted by the executor between blocks (ADR-0005 `latch`), acting at the block's start as v1 did | A press as an event with a frame offset (BACKLOG X3: wanted later for MIDI, recording and sample accuracy, analysed then); or losing presses shorter than a block |
 | 9 | The allocation check against note events (added in step 7, the owner's call on 2026-11-08) | I1's 0 excludes the note events themselves (`NoteEvent` objects, identities, the arrays carrying them); pooled events and numeric identities in I4 with the event offsets (ADR-0005) | Pool them in I1 (a design change of `session`, `notefx` and `instrument`) |
+| 10 | The automated-parameter ratio (added before step 9, the owner's call on 2026-11-08; measured at `86f7909`, load 4: gain 1.86×, filter 4.07×, oscillator 1.40×, lfo 1.17×) | Recorded in the baselines, not a gate; sound-neutrality stays the gate. The fixes that change bits move: the oscillator's fast `exp2` (ADR-0005 rule 7) and the filter's sampled redesign under a buffer to I5, block-level derives (`HeldParams`, the math nodes' settings, smooth's `Math.exp`) to I2 | Keep 1.2× for all, with a sound change and the references retaken in I1; or gate only gain and lfo |
 
 ## Changes made while implementing
 
@@ -605,3 +609,57 @@ Gate: typecheck clean; 4207 tests; hashes; golden 61 of 61 exact; link check; 26
 `tempo.audio` (a missing 128-frame capture chunk), which failed 3 of 8 runs alone here and 3 of 8 at `e523abf` under the
 same load: BACKLOG V7.
 Commit `0c5e957`.
+
+**Step 9** (delete the old; the remaining allocation cases; the harness rerun). *Ran in parallel*: part 1, the junior (the
+table's assignment) in the main checkout, deleting and renaming; part 2, a senior in a worktree, the no-notes cases step
+7 left; merged before the gate; the planar boundary and the expression fixes then went to the senior (engine), the test
+rework and the harness rerun to the junior.
+*Owner's calls* (2026-11-08): the automated-parameter ratio is recorded, not gated (decision 10; the exit criterion,
+Verification and the report amended; the oscillator's fast `exp2` and the filter's and EQ's sampled redesign added to I5's
+outline, block-level derives to I2's); no field added to `VoiceState` for the Note node's reads (a copy beside the
+fields is a twin, ADR-0014, and I3b redesigns the type: added to its outline), so a remainder stays.
+Deleted: `instrument/v1-adapter.ts`, `dsp/v2-as-v1.ts`, `instrument/definitions.ts`, `dsp/params.ts`, the v1 types and
+`NoteState`, `stereoPorts`, `PortSpec.control`, and the single-buffer stereo convention (`RIGHT`, `STEREO_FRAMES`,
+`isStereoBuffer`, `BufferPool.planar`); the `V2` names renamed. New: `dsp/probe.ts` (`probeOf`, one v2 node on plain
+arrays with the executor's latch counting and the settle, for `patch/resolve.ts` and the node tests); `Channels` (planar
+`readonly Float32Array[]`) across `ProcessContext.input`, `SignalTaps.read`, `SendSink.add`, `FxGraph.process`, the boards,
+taps, strips, buses, master and audio tracks, and trackIn, returnIn, send and trackAudio, every list made with its buffers;
+`patch/node-shape.ts`'s `WireKind`, `ShapePort` and `CONTROL_PORTS` (the 13 types the patcher draws as control ports,
+checked against step 1's `kind: 'control'` ports; I2 may derive it from `carries`); `notefx/param-store.ts` (`Params` moved
+to the note processors, which are outside ADR-0005); `tests/harness/v1-adapter.ts`, the test-only I0 reference, with its
+own check restored (`v1-adapter.test.ts`, 15 cases against I0's compile and stage loop, mutation-checked);
+`curve-edges.test.ts` (NaN at a curve's end, curves shorter than a block); `dev/common-changes.md`'s "Add a DSP node" for
+v2; the architecture docs and ADR Contexts no longer name deleted APIs. Probe scenes after the nodes: *arrangement*
+(timeline lanes, audio and MIDI regions, a group bus, a return, master lanes, a note helper graph, Track audio, the
+metronome, the preview, expression; 60 000 warm-up blocks so the region-boundary path is optimised), *session-audio*,
+*count-in*, *arp*; engine fixes for each (arrangement player and automation on typed arrays and records, audio-clip
+playback in place, the launcher's and arrangement's event records, metronome records, the preview's reader, expression
+through `Float64Array`s, the master fader's curve read).
+*Found in review and fixed*: two architecture docs and ADR-0007 named `NoteState` and `create(sampleRate, voiceSalt)`;
+the adapter's own check had gone with the shim's tests; `executor.test.ts`'s lifted-ports check compared the plan with
+itself (now fixed widths from I0's rule); the probe's neutrality test modelled the old shim's settle; `CONTROL_PORTS`
+missing from "Add a DSP node".
+*Measured* (the harness, two baseline runs at load 1.8 to 3.5, [engine-pi-i1](../measurements/engine-pi-i1/README.md),
+[baselines](../reference/baselines.md)): scenes 0.58 to 0.85 of I0 (sum 3.73 → 2.34 ms; *Build* 0.215 ms); presets none
+slower, geometric mean 0.61 (the flagship 27.2 → 13.9 µs a voice); nodes 0.51; four node rows more than 10% slower than
+I0, noted: `send` 3.0× (the fixture changed: the v2 node copies its channels for the board, as the adapter did in the
+engine; no scene slower), `xyPad` and `control` 1.5× (the `HeldParams` loop, 20 to 50 ns), `lfo` 1.32× (typed-array state,
+0 bytes); `schmitt`, `smooth` and `quantize` jump between two values from run to run (flagged by `compare-runs.ts`,
+recorded). Automated-parameter ratios (decision 10): gain 1.91, filter 3.85 to 4.09, oscillator 1.40, lfo 1.19 (step 2:
+5.8, 10.3, 5.6, 5.3). Allocation, bytes a block, no collection: every one of the 78 node rows 0; *Drop* 1161, *steal* 79,
+*automation* 36, *arp* 141, all at note events; *no-notes* and *count-in* 0; *arrangement* 95.7 and *session-audio* 32.0,
+the Note node remainder (about 32 B a held voice while the wheel or pressure holds a fraction, read from voice objects of
+several shapes; 0 measured alone; I3b). Sound: hashes; golden 61 of 61 exact; equivalence and harness suites 526; the
+engineer's event log over 185 configurations identical to `86f7909`; the DSP review's 222 project renders with samples,
+audio tracks, group buses, Track audio taps and fractional expression, 36 command streams and 28 unsaturated audio-clip
+renders, all bit for bit, with a planted 0.1% change caught in every focused render; the patcher's shapes and connection
+rules identical for all 71 types.
+*Left for later*: the Note node remainder (I3b); the region-boundary path, about 200 B a boundary while unoptimised
+(ADR-0005 rule 1's steady state); `ScheduledEvents` holds the arrangement's reused records until the next collect (one
+schedule per block today); clip settings cached by object identity (clips are immutable today); the Send copies both
+128-frame channels every block; `FxGraph` clears 128 frames, not `frames`; the record list's first growth shows 0.2 B in
+*arrangement*; 135 of the DSP review's 222 renders peak at the master's soft clip (its unsaturated run covers the same
+code).
+Gate: typecheck clean; 4211 tests; hashes; golden 61 of 61 exact; link check; 265 smoke (and pulse after the last
+rework); audio 34/36 in round 1, only `tempo.audio` (2 of 8 failing alone; 3 of 8 at `e523abf`: BACKLOG V7), 36/36 at
+the end.

@@ -1,11 +1,11 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
 import { HeldParams } from './held-params'
 import { midiToFrequency } from '../../shared'
 import { cappedTail, heldValue } from './tail'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FILTER_MODES.length - 1, default: 0, step: 1, options: FILTER_MODES, smoothMs: 0 },
   { id: 'cutoff', label: 'Cutoff', min: 20, max: 20000, default: 2000, unit: 'Hz' },
   { id: 'resonance', label: 'Res', min: 0.1, max: 20, default: 0.707 },
@@ -45,7 +45,7 @@ const MODULATION_BLOCK = 16
  * modulating, its own coefficients, as the frame-at-a-time re-run of an automated node did; the filter's state lives in
  * locals inside the loop. No denormal flush and no NaN guard on the state: either could change output bits against I0.
  */
-class Filter implements DspNodeV2 {
+class Filter implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   /** The settings the coefficients were last checked against: a difference makes them stale (v1 dropped them on `setParam`). */
   private readonly seen = new Float64Array(PARAMS.length)
@@ -121,7 +121,7 @@ class Filter implements DspNodeV2 {
     }
   }
 
-  process({ frames, sampleRate, voice }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate, voice }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
@@ -199,7 +199,7 @@ const filterTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): num
   return cappedTail(ringSeconds(design, sampleRate, Math.round(heldValue(values, PARAMS, SLOPE)) === 1 ? 2 : 1))
 }
 
-export const filterNode: NodeDefinitionV2 = {
+export const filterNode: NodeDefinition = {
   type: 'filter',
   label: 'Filter',
   inputs: [

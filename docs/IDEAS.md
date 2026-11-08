@@ -257,7 +257,7 @@ extras come before the FM module, and the filter modes before the auto-wah). Run
    level: drive then a make-up gain, and oversampling is out of scope (say so in the words).
 2. **Bitcrusher** (D2/G12): `bits` (1 to 16), sample-rate reduction (a hold of 1 to 64 samples, or a rate in Hz), `mix`.
 3. **Chorus / flanger** (D7): one node, a modulated delay line (`delay` ms, `depth` ms, `rate`, `feedback`, `mix`; a flanger is a short delay with
-   feedback). `stereoCapable` like the Delay; the delay time already has a socket, so the LFO can also be wired in.
+   feedback). It has a stereo toggle like the Delay; the delay time already has a socket, so the LFO can also be wired in.
 4. **Stutter** (G9): captures the last `slice` ms (10 to 1000) when its `gate` input rises and loops that slice while the gate is high, then passes
    the input again; a short crossfade at the seam. Slice in milliseconds, or in beats now that `ProcessContext.tempo` exists (the Clock's `beat`
    unit is the model). A *Switch* in trigger or momentary mode drives it.

@@ -1,10 +1,10 @@
 import { SILENT_BLOCK } from '../block'
 import { clamp } from '../../shared'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 import { cappedTail } from './tail'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'attack', label: 'Attack', min: 0.001, max: 4, default: 0.01, unit: 's' },
   { id: 'decay', label: 'Decay', min: 0.001, max: 4, default: 0.15, unit: 's' },
   { id: 'sustain', label: 'Sustain', min: 0, max: 1, default: 0.6 },
@@ -30,7 +30,7 @@ const RELEASING = 4
  * Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
  * (`blockMode`, used from I2) would advance the level by `ctx.hop` steps per rendered frame; I1 ignores `hop`.
  */
-class Envelope implements DspNodeV2 {
+class Envelope implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private stage = IDLE
   private level = 0
@@ -43,7 +43,7 @@ class Envelope implements DspNodeV2 {
     this.gateWasOn = false
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     // An unconnected gate is silence, read through a block of it (a value past its end compares as 0 does).
@@ -106,12 +106,12 @@ class Envelope implements DspNodeV2 {
  * inside its range as the node holds it; a value that is not a finite number is the default.
  */
 export const envelopeTailSeconds = (_setup: NodeSetup, values: Float64Array): number => {
-  const spec = PARAMS[RELEASE] as ParamSpecV2
+  const spec = PARAMS[RELEASE] as ParamSpec
   const release = values[RELEASE] as number
   return cappedTail(Number.isFinite(release) ? clamp(release, spec.min, spec.max) : spec.default)
 }
 
-export const envelopeNode: NodeDefinitionV2 = {
+export const envelopeNode: NodeDefinition = {
   type: 'envelope',
   label: 'Envelope',
   inputs: [{ id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate' }],

@@ -1,9 +1,9 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 const WAVEFORMS = ['sine', 'saw', 'square', 'triangle'] as const
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'waveform', label: 'Wave', min: 0, max: WAVEFORMS.length - 1, default: 0, step: 1, options: WAVEFORMS, smoothMs: 0 },
   { id: 'frequency', label: 'Freq', min: 20, max: 4000, default: 220, unit: 'Hz' },
   { id: 'detune', label: 'Detune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct' },
@@ -35,7 +35,7 @@ const waveAt = (shape: number, phase: number): number => {
  * last one (`HeldParams`). The detune ratio is worked out again only when Detune differs from the last value seen
  * (ADR-0005 rule 3), per frame under a buffer.
  */
-class Oscillator implements DspNodeV2 {
+class Oscillator implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private phase = 0
   private ratio = 1
@@ -59,7 +59,7 @@ class Oscillator implements DspNodeV2 {
     }
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const frequencyIn = io.inputs[0]?.[0] ?? null
@@ -94,7 +94,7 @@ class Oscillator implements DspNodeV2 {
   }
 }
 
-export const oscillatorNode: NodeDefinitionV2 = {
+export const oscillatorNode: NodeDefinition = {
   type: 'oscillator',
   label: 'Oscillator',
   inputs: [
@@ -103,7 +103,7 @@ export const oscillatorNode: NodeDefinitionV2 = {
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
-  // What the v1 adapter gave it (v1 had no `stereoCapable`), so a compiled plan is unchanged.
+  // One channel: the engine mixes it into a stereo node as it does any mono source.
   channels: 'mono',
   generator: true,
   create: () => new Oscillator(),

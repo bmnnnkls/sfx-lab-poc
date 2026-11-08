@@ -73,7 +73,7 @@ Each is 0 at rest.
   controls an input and channel set on each track that no longer hears it; a track that starts hearing it takes the
   next message. Two sources on one track: the last message wins.
 * **In the engine** (`TrackRuntime`): one `TrackExpression` per instrument track, kept across instrument rebuilds
-  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each block, a sounding voice's `NoteState.frequency` is
+  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each block, a sounding voice's `VoiceState.frequency` is
   `bentFrequency(pitch, bend, bendRange)` and its `pressure` and `bend` are the track's, so a note started while bent
   starts bent. Values change once per block (at most 128 frames), unsmoothed. `ProcessContext.expression` reaches the
   three stages of an instrument's patch and nothing else.

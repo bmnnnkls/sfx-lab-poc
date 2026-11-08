@@ -1,4 +1,5 @@
-import { Params, type ParamSpec } from '../dsp'
+import type { ParamSpec } from '../dsp'
+import { ParamStore } from './param-store'
 import { noteKey, inNoteScope, childIdentity, type NoteIdentity, type NoteEvent } from '../session'
 import type { NoteProcessor } from './types'
 
@@ -17,11 +18,11 @@ export interface MappedNote {
  */
 export abstract class MappingProcessor implements NoteProcessor {
   readonly quietWhenEmpty = true
-  protected readonly params: Params
+  protected readonly params: ParamStore
   private readonly sounding = new Map<string, { pitches: number[]; identity?: NoteIdentity }>()
 
   constructor(specs: readonly ParamSpec[]) {
-    this.params = new Params(specs)
+    this.params = new ParamStore(specs)
   }
 
   setParam(id: string, value: number): void {

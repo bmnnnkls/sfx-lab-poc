@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { AudioTrackRuntime } from '../../src/core/engine/audio-track-runtime'
 import { TrackRuntime } from '../../src/core/engine/track-runtime'
-import { DROP, type Window, allocRow, automationScene, exampleScene, measureWindow, noNotesScene, stealScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, noNotesScene, sessionAudioScene, stealScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -125,5 +126,70 @@ describe('allocation probe', () => {
     expect(applied).not.toHaveBeenCalled()
     expect(loudest).toBeGreaterThan(0.01)
     applied.mockRestore()
+  })
+
+  /** What a trial window of `scene` runs, after its first blocks: the note events and the audio starts and stops, and its loudest sample. */
+  const windowOf = (scene: SceneRun) => {
+    scene.run(10)
+    const notes = vi.spyOn(TrackRuntime.prototype as unknown as { apply(event: unknown): void }, 'apply')
+    const audio = vi.spyOn(AudioTrackRuntime.prototype as unknown as { apply(event: unknown): void }, 'apply')
+    let loudest = 0
+    for (let block = 0; block < scene.trialBlocks; block++) {
+      scene.run(1)
+      for (const sample of scene.lastBlock) loudest = Math.max(loudest, Math.abs(sample))
+    }
+    const result = { notes: notes.mock.calls.length, audio: audio.mock.calls.length, loudest }
+    notes.mockRestore()
+    audio.mockRestore()
+    return result
+  }
+
+  it('takes the late scenes\' trials as whole numbers of the loops they declare', () => {
+    // 8 beats of timeline, 4 of session clips, a bar of count-in clicks and 6 beats of arpeggio, at 120 BPM.
+    expect([arrangementScene(), sessionAudioScene(), countInScene(), arpScene()].map((scene) => [scene.loopBlocks, scene.trialBlocks])).toEqual([
+      [1500, 1500],
+      [750, 1500],
+      [750, 1500],
+      [1125, 1125],
+    ])
+  })
+
+  it('schedules no note event in the arrangement scene\'s window, where regions start and stop', () => {
+    const window = windowOf(arrangementScene())
+    expect(window.notes).toBe(0)
+    // Both audio tracks' regions start and stop once a period: loopA at its start (a stop and a start), loopB a beat in and at its end.
+    expect(window.audio).toBe(4)
+    expect(window.loudest).toBeGreaterThan(0.01)
+  })
+
+  it('schedules no note event and no audio event in the session-audio and count-in scenes\' windows', () => {
+    for (const make of [sessionAudioScene, countInScene]) {
+      const window = windowOf(make())
+      expect(window).toMatchObject({ notes: 0, audio: 0 })
+      expect(window.loudest).toBeGreaterThan(0.01)
+    }
+  })
+
+  it('keeps the count-in counting, the transport stopped, through the probe', () => {
+    const scene = countInScene()
+    scene.run(2000)
+    const status = (scene as unknown as { engine: { status(): { playing: boolean; countIn?: { barsLeft: number } } } }).engine.status()
+    expect(status.playing).toBe(false)
+    expect(status.countIn?.barsLeft).toBeGreaterThan(1000)
+  })
+
+  it('runs the arpeggiator\'s steps as note events', () => {
+    // 24 sixteenths in 6 beats: a note on and its note off each.
+    expect(windowOf(arpScene()).notes).toBe(48)
+  })
+
+  it('advances a second engine of a late scene to the same block, which then renders the same audio', () => {
+    for (const scene of [arrangementScene(), sessionAudioScene(), countInScene(), arpScene()]) {
+      scene.run(300)
+      const fork = scene.forkAt(200)
+      fork.run(100)
+      expect(fork.position).toBe(300)
+      expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+    }
   })
 })

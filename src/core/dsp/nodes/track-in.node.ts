@@ -1,6 +1,8 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
-import { RIGHT, isStereoBuffer } from '../stereo'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ProcessContextV2 } from '../types'
+import type { Channels, DspNode, NodeDefinition, NodeIO, ProcessContext } from '../types'
+
+/** No input: one silent channel. */
+const SILENT_INPUT: Channels = [SILENT_BLOCK]
 
 export const TRACK_IN_TYPE = 'trackIn'
 
@@ -10,36 +12,40 @@ export const TRACK_IN_TYPE = 'trackIn'
  * With one it reads a mono input as it is and a stereo one as the average of its channels; with two each channel reads its
  * own, and a mono input is heard in both.
  */
-class TrackIn implements DspNodeV2 {
+class TrackIn implements DspNode {
   reset(): void {}
 
-  process({ frames, input: given }: ProcessContextV2, io: NodeIO): void {
+  process({ frames, input: given }: ProcessContext, io: NodeIO): void {
     const channels = io.outputs[0]
     const left = channels?.[0]
     if (!channels || !left) return
     const right = channels[1]
-    const input = given ?? SILENT_BLOCK
-    if (!isStereoBuffer(input)) {
+    const input = given ?? SILENT_INPUT
+    const inLeft = input[0] as Float32Array
+    if (input.length < 2) {
       // A whole mono block is copied as it is (`set`, no allocation); a shorter one frame by frame.
-      if (frames === MAX_BLOCK_FRAMES && input.length === MAX_BLOCK_FRAMES) {
-        left.set(input)
-        right?.set(input)
+      if (frames === MAX_BLOCK_FRAMES && inLeft.length === MAX_BLOCK_FRAMES) {
+        left.set(inLeft)
+        right?.set(inLeft)
         return
       }
-      for (let i = 0; i < frames; i++) left[i] = input[i] as number
-      if (right) for (let i = 0; i < frames; i++) right[i] = input[i] as number
-    } else if (!right) {
-      for (let i = 0; i < frames; i++) left[i] = ((input[i] as number) + (input[RIGHT + i] as number)) / 2
+      for (let i = 0; i < frames; i++) left[i] = inLeft[i] as number
+      if (right) for (let i = 0; i < frames; i++) right[i] = inLeft[i] as number
+      return
+    }
+    const inRight = input[1] as Float32Array
+    if (!right) {
+      for (let i = 0; i < frames; i++) left[i] = ((inLeft[i] as number) + (inRight[i] as number)) / 2
     } else {
       for (let i = 0; i < frames; i++) {
-        left[i] = input[i] as number
-        right[i] = input[RIGHT + i] as number
+        left[i] = inLeft[i] as number
+        right[i] = inRight[i] as number
       }
     }
   }
 }
 
-export const trackInNode: NodeDefinitionV2 = {
+export const trackInNode: NodeDefinition = {
   type: TRACK_IN_TYPE,
   label: 'Track in',
   inputs: [],

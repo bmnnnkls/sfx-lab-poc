@@ -1,4 +1,4 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../types'
 import { axisParams, axisValue } from './control-value'
 import { HeldParams } from './held-params'
 
@@ -8,14 +8,14 @@ const PARAMS = axisParams('', '', 0.5)
  * A knob or slider as a node: it outputs its value, constant over the block. The value is real (in its own range). Under a
  * buffer on the value or on its range or step it follows frame by frame.
  */
-class Control implements DspNodeV2 {
+class Control implements DspNode {
   private readonly held = new HeldParams(PARAMS)
 
   reset(): void {
     this.held.reset()
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const held = this.held
@@ -33,7 +33,7 @@ class Control implements DspNodeV2 {
   }
 }
 
-export const controlNode: NodeDefinitionV2 = {
+export const controlNode: NodeDefinition = {
   type: 'control',
   label: 'Control',
   inputs: [],

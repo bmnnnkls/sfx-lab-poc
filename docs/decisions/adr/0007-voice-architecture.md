@@ -16,7 +16,7 @@ What the voice layer does today (`src/core/instrument/voice-pool.ts`, `voice.ts`
 * **Stealing is a hard cut.** The stolen voice's state carries on into the new note: its envelope retriggers from its
   current level, and its filter keeps its state.
 * **There is no mono mode, legato, glide, note priority or unison** ([limits](../../reference/limits.md)).
-* **A voice knows little.** `NoteState` holds frequency, gate, velocity, a trigger counter, and the track's pressure
+* **A voice knows little.** `VoiceState` holds frequency, gate, velocity, a trigger counter, and the track's pressure
   and bend. It doesn't know its key, a random value of its own, or its unison lane. Note-offs carry no velocity, in the
   engine or in clips.
 * **Expression is per track** (`TrackExpression`). The wheel and pressure bend every voice alike, so MPE is impossible

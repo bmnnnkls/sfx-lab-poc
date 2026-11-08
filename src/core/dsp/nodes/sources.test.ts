@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { createRng, hashSigned } from '../random'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
 import { fractalNoise, gradientNoise } from './perlin.node'
 import { rollBetween } from './random.node'
 
@@ -11,7 +12,7 @@ const BLOCK = 128
 const context = (frames: number) => ({
   frames,
   sampleRate: RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
@@ -23,8 +24,8 @@ const render = (
   inputs: (block: number) => ReadonlyArray<Float32Array | null> = () => [],
 ): Float32Array[] => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(blocks * BLOCK))
   for (let block = 0; block < blocks; block++) {
     const views = outputs.map((output) => output.subarray(block * BLOCK, (block + 1) * BLOCK))
@@ -286,11 +287,11 @@ describe('random', () => {
     for (const v of stepped!) expect([0, 2.5, 5, 7.5, 10]).toContain(v)
     expect(rollBetween(0.3, 20, 10, 0)).toBeCloseTo(13, 6)
     const definition = requireNodeDefinition('random')
-    const node = definition.create(RATE)
+    const node = probeOf(definition, RATE)
     const out = new Float32Array(BLOCK)
     node.process(context(BLOCK), [], [out])
-    node.setParam('min', 100)
-    node.setParam('max', 200)
+    node.set('min', 100)
+    node.set('max', 200)
     const again = new Float32Array(BLOCK)
     node.process(context(BLOCK), [], [again])
     expect(again[0]).toBeGreaterThanOrEqual(100)
@@ -308,8 +309,8 @@ describe('random', () => {
 describe('a seed per voice', () => {
   const salted = (type: string, params: Record<string, number>, salt: number, blocks = 8) => {
     const definition = requireNodeDefinition(type)
-    const node = definition.create(RATE, salt)
-    for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+    const node = probeOf(definition, RATE, salt)
+    for (const [id, value] of Object.entries(params)) node.set(id, value)
     const outputs = definition.outputs.map(() => new Float32Array(blocks * BLOCK))
     for (let block = 0; block < blocks; block++) {
       node.process(context(BLOCK), [], outputs.map((output) => output.subarray(block * BLOCK, (block + 1) * BLOCK)))
@@ -357,8 +358,8 @@ describe('a seed per voice', () => {
 
   it('changing Voices or Seed on a running node takes effect', () => {
     const definition = requireNodeDefinition('noise')
-    const node = definition.create(RATE, 2)
-    node.setParam('voices', 1)
+    const node = probeOf(definition, RATE, 2)
+    node.set('voices', 1)
     const out = new Float32Array(4)
     node.process(context(4), [], [out])
     expect([...out]).toEqual([...salted('noise', { voices: 1 }, 0, 1)[0]!.subarray(0, 4)])
@@ -381,7 +382,7 @@ describe('a seed per voice', () => {
     expect(first(0, 0)).toBe(first(0, 1))
     const rolled = (salt: number) => {
       const definition = requireNodeDefinition('random')
-      const node = definition.create(RATE, salt)
+      const node = probeOf(definition, RATE, salt)
       const out = new Float32Array(BLOCK)
       const roll = new Float32Array(BLOCK).fill(1)
       node.process(context(BLOCK), [roll], [out])

@@ -10,7 +10,7 @@ deciders: project owner
 * Today a signal is either mono or stereo:
   * "Instruments are mono; stereo starts in the insert graph" ([mixing-and-routing](../../architecture/mixing-and-routing.md));
   * `Instrument.render` returns one mono buffer, and the voice→shared boundaries are mono;
-  * a stereo node is two mono copies (`stereoCapable`, `PatchNode.stereo`); a *Track in* that is not stereo averages
+  * a stereo node is two mono copies (`channels: 'lift'`, `PatchNode.stereo`); a *Track in* that is not stereo averages
     a stereo input, which is how an audio track's insert chain stays mono;
   * ten nodes are `insertOnly`, among them *Pan*, *Width*, *Stereo reverb*, *Ping-pong* and *Mono sum*;
   * there are two pan normalizations: the *Pan* node is cos/sin (−3 dB per side at centre,

@@ -3,8 +3,7 @@ import { MAX_BLOCK_FRAMES } from '../dsp'
 /*
  * The buffers of a running graph (ADR-0005, ADR-0006): views of `MAX_BLOCK_FRAMES` frames into one `ArrayBuffer`, so a
  * WASM kernel (ADR-0013) can later take the buffers over by changing that one allocation. A buffer has one view per
- * channel, planar and one after the other, so a two-channel buffer read whole is the single-buffer stereo layout of
- * `dsp/stereo.ts` (left first, right at `RIGHT`).
+ * channel, planar and one after the other.
  *
  * A plan (`plan.ts`) places every buffer in one of two regions: the graph's own, used once, and the voice region, used
  * once per voice. The pool is sized for one generation of the plan; I4 adds the second.
@@ -60,11 +59,5 @@ export class BufferPool {
   /** Every channel of a buffer, one view each. */
   channels(buffer: PlanBuffer, voice = 0): Float32Array[] {
     return Array.from({ length: buffer.channels }, (_, channel) => this.channel(buffer, channel, voice))
-  }
-
-  /** The whole buffer as one view, its channels one after the other (the stereo layout of `dsp/stereo.ts` for two). */
-  planar(buffer: PlanBuffer, voice = 0): Float32Array {
-    const at = this.start(buffer, voice)
-    return new Float32Array(this.memory, at * Float32Array.BYTES_PER_ELEMENT, buffer.channels * MAX_BLOCK_FRAMES)
   }
 }

@@ -1,21 +1,15 @@
 import { MAX_BLOCK_FRAMES } from '../block'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ProcessContext } from '../types'
 
 export const RETURN_IN_TYPE = 'returnIn'
 export const MASTER_IN_TYPE = 'masterIn'
 export const GROUP_IN_TYPE = 'groupIn'
 
 /** A stereo source: the signal a graph was given to process (a mono one is heard in both channels; none is silence). */
-class StereoIn implements DspNodeV2 {
-  /** A copy of a stereo input, made each whole block, and its two channels as views: all made here, none in `process`. */
-  private readonly scratch = new Float32Array(STEREO_FRAMES)
-  private readonly scratchLeft = this.scratch.subarray(0, MAX_BLOCK_FRAMES)
-  private readonly scratchRight = this.scratch.subarray(RIGHT, STEREO_FRAMES)
-
+class StereoIn implements DspNode {
   reset(): void {}
 
-  process({ frames, input }: ProcessContextV2, io: NodeIO): void {
+  process({ frames, input }: ProcessContext, io: NodeIO): void {
     const channels = io.outputs[0]
     const left = channels?.[0]
     const right = channels?.[1]
@@ -25,33 +19,26 @@ class StereoIn implements DspNodeV2 {
       right.fill(0, 0, frames)
       return
     }
-    // A whole block is block copies: a mono input into both channels, a stereo one through the scratch, half by half.
-    if (frames === MAX_BLOCK_FRAMES && left.length === MAX_BLOCK_FRAMES && right.length === MAX_BLOCK_FRAMES) {
-      if (input.length === MAX_BLOCK_FRAMES) {
-        left.set(input)
-        right.set(input)
-        return
-      }
-      if (input.length === STEREO_FRAMES) {
-        this.scratch.set(input)
-        left.set(this.scratchLeft)
-        right.set(this.scratchRight)
-        return
-      }
+    // A mono input is heard in both channels.
+    const inLeft = input[0] as Float32Array
+    const inRight = (input.length > 1 ? input[1] : inLeft) as Float32Array
+    // A whole block is block copies.
+    if (frames === MAX_BLOCK_FRAMES && left.length === MAX_BLOCK_FRAMES && right.length === MAX_BLOCK_FRAMES && inLeft.length === MAX_BLOCK_FRAMES && inRight.length === MAX_BLOCK_FRAMES) {
+      left.set(inLeft)
+      right.set(inRight)
+      return
     }
     // A part of a block (the engine splits blocks at events) frame by frame, 0 past the input's end, read inside a bounds
     // check: `input[i] ?? 0` boxes a double a frame (rule 1).
-    const length = input.length
-    const from = length === STEREO_FRAMES ? RIGHT : 0
+    const leftLength = inLeft.length, rightLength = inRight.length
     for (let i = 0; i < frames; i++) {
-      const j = from + i
-      left[i] = i < length ? (input[i] as number) : 0
-      right[i] = j < length ? (input[j] as number) : 0
+      left[i] = i < leftLength ? (inLeft[i] as number) : 0
+      right[i] = i < rightLength ? (inRight[i] as number) : 0
     }
   }
 }
 
-const stereoIn = (type: string, label: string): NodeDefinitionV2 => ({
+const stereoIn = (type: string, label: string): NodeDefinition => ({
   type,
   label,
   inputs: [],

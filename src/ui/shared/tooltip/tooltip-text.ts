@@ -1,4 +1,4 @@
-import type { NodeShape, ParamSpec, PortSpec } from '@core'
+import type { NodeShape, ParamSpec, ShapePort } from '@core'
 import { formatParam, isLogarithmic } from '../param-scale'
 
 /**
@@ -37,7 +37,7 @@ const KIND_WORDS: Record<string, string> = {
  * A port or socket. A socket (`port.param`) shows its parameter's facts, taken from `spec` (the live spec, so a control's
  * own range shows) and says what wiring it does; an ordinary port says what it carries when that is not plain sound.
  */
-export const portTooltip = (port: PortSpec, spec?: ParamSpec, drivenBy?: string): string => {
+export const portTooltip = (port: ShapePort, spec?: ParamSpec, drivenBy?: string): string => {
   if (port.param !== undefined) {
     return rows(
       port.description ?? spec?.description,

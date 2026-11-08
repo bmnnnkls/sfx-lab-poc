@@ -34,26 +34,29 @@ Instruments are mono; stereo starts in the insert graph, so a pan, a wide reverb
 track. Samples keep one or two channels (round 11a, below), and an audio track hands both to its insert graph once its
 `Track in` runs in stereo. It reuses the typed-port machinery the note graph introduced.
 
-* **Port kind `stereo`**, beside `signal` and `notes`. A `signal` output may feed a `stereo` input (it is heard in both
-  channels); a `stereo` output never feeds a `signal` input, the way back is the explicit *Mono sum* node. Modules inherit
+* **Wire kind `stereo`** in the patcher (`WireKind`), beside `signal`, `control` and `notes`, derived from the channels a
+  node declares (ADR-0006). A `signal` output may feed a `stereo` input (it is heard in both channels); a `stereo` output never feeds a `signal` input, the way back is the explicit *Mono sum* node. Modules inherit
   the kind of their ports like for notes, so a module that ends in a stereo node has a stereo port, and if an inner node is
   switched to or from stereo the wires that stop fitting are pruned (`pruneModuleUses`).
-* **Buffers** (`dsp/stereo.ts`). A stereo port is one `Float32Array(256)` laid out planar, left then right (`buffer[i]`,
-  `buffer[RIGHT + i]`), so allocation, seeding and summing work unchanged. The plan gives stereo ports two-channel
-  buffers (two planar views, one after the other, in the stage's buffer pool, `instrument/pool.ts`) and, for a stereo
+* **Buffers**. A node's port is a list of planar channel views (`NodeIO`). The plan gives stereo ports
+  two-channel buffers (two planar views, one after the other, in the stage's buffer pool, `instrument/pool.ts`) and, for a stereo
   input with several sources or a mono source, sums into a buffer of its own (a mono source is added to both channels).
-  Nodes that make or read stereo index with `RIGHT`; `leftOf`/`rightOf` are views for compile time and tests (they
-  allocate, so per-block code does not call them).
-* **Every effect without rewriting it.** `PatchNode.stereo` (like `bypassed`): on a node that opts in with
-  `NodeDefinition.stereoCapable` (filter, gain, delay) the plan and the executor create two processors with the same
+  What the engine's mixing hands across is planar too: a `Channels` list (`dsp/types.ts`), `[mono]` or `[left, right]`, one
+  `Float32Array` per channel, in `ProcessContext.input`, `SignalTaps.read` and `SendSink.add`, `FxGraph.process`'s input and
+  output, and the buses, channel strips, taps, audio boards and master input in `core/engine`. Every list is made once with
+  its buffers (a mono source is added to both channels, as before); none is made per block. The nodes at those boundaries
+  (`trackIn`, `returnIn`, `send`, `trackAudio`) read and write channel by channel. There is no single-array stereo layout
+  left.
+* **Every effect without rewriting it.** `PatchNode.stereo` (like `bypassed`): on a node
+  that has the toggle (`hasStereoToggle`: filter, gain, delay) the plan and the executor create two processors with the same
   parameters, each on one channel of the node's stereo ports, so `describeNode` reports those ports as `stereo`. A port
-  marked `control` (`cv`, filter `cutoff`) stays one mono signal that both channels follow, so one LFO moves both. The property editor has a
+  that declares one channel (`channels: 1`: `cv`, filter `cutoff`) stays one mono signal that both channels follow, so one LFO moves both. The property editor has a
   **Stereo** switch (the card shows an **L R** tag); `setNodeStereo` flips it and removes the wires that no longer fit.
 * **New nodes** (all `insertOnly`, so the instrument picker leaves them out): *Pan* (mono to stereo, constant-power law,
   -3 dB in each channel at the centre), *Width* (mid/side; 0 mono, 1 unchanged, 2 wider), *Stereo reverb* (Freeverb with the
   right tank's delays 23 samples longer, sharing `ReverbTank` with the mono reverb, so a mono source comes out with
   different channels yet a sum that is a clean reverb), *Ping-pong delay* and *Mono sum*.
-* **Engine.** `Track out` is a stereo sink and `FxGraph.process` returns a stereo buffer (a mono signal reaching it is
+* **Engine.** `Track out` is a stereo sink and `FxGraph.process` returns two channels (a mono signal reaching it is
   duplicated, bit for bit, so untouched tracks sound as before); `mixInto` adds the two channels separately. The master
   soft clip and the peak meter were already per channel.
 * **Files.** `stereo` is kept only on nodes that can run in stereo, and the wires are rebuilt through `connect`, so a stereo
@@ -63,12 +66,12 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   `Return in` node rather than reuse the mono `Track in`; then mono effects on a return need the L R switch, as expected.
 * **Stereo samples on audio tracks** (round 11a). `Track in` has the L R switch. It handles the layout itself (a
   `layout` node, ADR-0006 rule 4): its output follows `PatchNode.stereo`, and it reads `ProcessContext.input`, not its
-  inputs. In stereo it writes each channel from its half of a planar stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
+  inputs. In stereo it writes each channel from that channel of a stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
   stereo one as the average. The audio track runtime picks one of **two paths** from `trackInIsStereo(fx)` when its graph
   is built: **mono**, today's math on `monoAt` into a mono scratch, so a track saved before 11a (no `stereo` flag) sounds
-  bit for bit as it did; **stereo**, a planar `STEREO_FRAMES` scratch, the read position, fade and level worked out once
-  per frame and both channels read there (`readRegion(sample, channel, …)`). The track's tap 0 stays one signal, the
-  average of the halves. **New audio tracks start in stereo** (`NEW_AUDIO_TRACK_STEREO` in `core/project`, the one place
+  bit for bit as it did; **stereo**, a two-channel scratch, the read position, fade and level worked out once
+  per frame and both channels read there (`readRegionAt(sample, channel, …)`). The track's tap 0 stays one signal, the
+  average of the two channels. **New audio tracks start in stereo** (`NEW_AUDIO_TRACK_STEREO` in `core/project`, the one place
   that decides); instrument tracks keep a mono `Track in`. `engine/old-projects.test.ts` holds the bounce hashes of
   both examples and a project with a stereo file, taken before 11a changed the engine.
 

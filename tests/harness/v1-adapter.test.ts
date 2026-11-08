@@ -1,28 +1,38 @@
 import { describe, expect, it } from 'vitest'
-import {
-  type DspNode,
-  type DspNodeV2,
-  type NodeDefinition,
-  type NodeIO,
-  type ParamFrame,
-  type PortSpec,
-  type ProcessContext,
-  type ProcessContextV2,
-  type SendSink,
-  type SignalTaps,
-  type VoiceState,
-  MAX_BLOCK_FRAMES,
-  RIGHT,
-  STEREO_FRAMES,
-  createRng,
-  isStereoBuffer,
-  leftOf,
-  nodeDefinitions,
-  requireNodeDefinition,
-  rightOf,
-  stereoPorts,
-} from '../dsp'
-import { type LegacyNodeSetup, adaptV1, isAdapted } from './v1-adapter'
+import { type Channels, type NodeIO, type ParamFrame, type ProcessContext, type SendSink, type SignalTaps, type VoiceState, MAX_BLOCK_FRAMES, createRng } from '../../src/core/dsp'
+import type { NodeDefinition } from '../../src/core/dsp'
+import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions } from './equivalence'
+import { type LegacyNodeSetup, type V1Definition, type V1DspNode, type V1PortSpec, type V1ProcessContext, type V1SendSink, type V1SignalTaps, adaptV1, isAdapted } from './v1-adapter'
+
+/*
+ * The equivalence suites' reference is `adaptV1`: an I0 node (Node API v1) behind `process(ctx, io, params)`. This test proves
+ * the adapter equal to what I0's engine did with a v1 node, bit for bit: `V1Stage` below is I0's `compileStage` and
+ * `processStage` (the deleted `instrument/compile.ts` and `automation-run.ts`, transcribed and checked against them before they
+ * went). It runs every node of I0's registry, read through git as the equivalence suites do, and checks the conversion of
+ * today's boundary (channels for sends, taps and the input) to what an I0 node saw (one I0 stereo buffer). It skips where the
+ * commits are not in the clone (CI checks out one deep).
+ */
+
+const available = commitAvailable(I0_COMMIT) && commitAvailable(STEP1_COMMIT)
+const reason = `needs the commits ${I0_COMMIT} (I0) and ${STEP1_COMMIT} (I1 step 1, the ports' meanings) in the clone (git fetch --unshallow)`
+if (!available) console.warn(`v1-adapter: skipped, ${reason}`)
+const i0 = available ? await loadI0Definitions() : new Map<string, V1Definition>()
+const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : new Map<string, V1Definition>()
+const definitionOf = (type: string): V1Definition => i0.get(type) ?? (() => { throw new Error(`I0 has no ${type}`) })()
+
+/** I0's stereo: one array, the left channel first and the right at `RIGHT`. */
+const RIGHT = MAX_BLOCK_FRAMES
+const STEREO_FRAMES = 2 * MAX_BLOCK_FRAMES
+const isStereoBuffer = (buffer: Float32Array): boolean => buffer.length === STEREO_FRAMES
+const leftOf = (buffer: Float32Array): Float32Array => buffer.subarray(0, RIGHT)
+const rightOf = (buffer: Float32Array): Float32Array => buffer.subarray(RIGHT, STEREO_FRAMES)
+
+/** I0's `stereoPorts`: a node running in stereo has its signal ports stereo and its modulation (`control`) ports mono. */
+const stereoPorts = (definition: Pick<V1Definition, 'inputs' | 'outputs'>) => {
+  const lifted = (ports: readonly V1PortSpec[]): V1PortSpec[] =>
+    ports.map((port) => (port.control === true || (port.kind ?? 'signal') !== 'signal' ? port : { ...port, kind: 'stereo' }))
+  return { inputs: lifted(definition.inputs), outputs: lifted(definition.outputs) }
+}
 
 const SAMPLE_RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
@@ -66,17 +76,37 @@ const changedValue = (spec: { min: number; max: number; step?: number }): number
   return spec.step !== undefined && spec.step > 0 ? Math.round(raw / spec.step) * spec.step : raw
 }
 
-/** Records what a node sends and what it asks of the taps, in order. */
-class Board implements SendSink, SignalTaps {
+/** What a send looked like, in the order a node made them: the same record from I0's board and from today's. */
+const record = (calls: number[][], trackId: string, amount: number, frames: number, offset: number | undefined, left: number, right: number, length: number): void => {
+  calls.push([trackId.length, amount, frames, offset ?? -1, left, right, length])
+}
+
+/** I0's board: one buffer per send and per tap. Records what a node sends and what it asks of the taps, in order. */
+class V1Board implements V1SendSink, V1SignalTaps {
   readonly calls: number[][] = []
   readonly tap = new Float32Array(STEREO_FRAMES)
 
   add(trackId: string, source: Float32Array, amount: number, frames: number, offset?: number): void {
-    this.calls.push([trackId.length, amount, frames, offset ?? -1, source[0] ?? 0, source[RIGHT] ?? 0, source.length])
+    record(this.calls, trackId, amount, frames, offset, source[0] ?? 0, source[RIGHT] ?? 0, source.length)
   }
 
   read(): Float32Array {
     return this.tap
+  }
+}
+
+/** Today's board: channels per send and per tap, over the same samples as I0's `tap`. */
+class Board implements SendSink, SignalTaps {
+  readonly calls: number[][] = []
+  readonly tap = new Float32Array(STEREO_FRAMES)
+  private readonly channels: Channels = [leftOf(this.tap), rightOf(this.tap)]
+
+  add(trackId: string, source: Channels, amount: number, frames: number, offset?: number): void {
+    record(this.calls, trackId, amount, frames, offset, source[0]?.[0] ?? 0, source[1]?.[0] ?? 0, source.length * FRAMES)
+  }
+
+  read(): Channels {
+    return this.channels
   }
 }
 
@@ -97,11 +127,11 @@ const noteAt = (block: number, note: { frequency: number; velocity: number; gate
  */
 class V1Stage {
   readonly outputs: readonly Float32Array[]
-  private readonly copies: readonly DspNode[]
+  private readonly copies: readonly V1DspNode[]
   private readonly inputs: ReadonlyArray<Float32Array | null>
   private readonly sums: ReadonlyArray<{ target: Float32Array; source: Float32Array }>
   private readonly runs: ReadonlyArray<{
-    dsp: DspNode
+    dsp: V1DspNode
     inputs: ReadonlyArray<Float32Array | null>
     outputs: readonly Float32Array[]
     sampleInputs: ReadonlyArray<Float32Array | null>
@@ -109,7 +139,7 @@ class V1Stage {
   }>
   readonly curves = new Map<string, Float64Array>()
 
-  constructor(definition: NodeDefinition, lifted: boolean, ports: { inputs: readonly PortSpec[]; outputs: readonly PortSpec[] }, spec: Case, sources: ReadonlyMap<string, Float32Array>) {
+  constructor(definition: V1Definition, lifted: boolean, ports: { inputs: readonly V1PortSpec[]; outputs: readonly V1PortSpec[] }, spec: Case, sources: ReadonlyMap<string, Float32Array>) {
     this.copies = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => {
       const dsp = definition.create(SAMPLE_RATE, spec.voiceSalt ?? 0)
       if (lifted) dsp.setChannel?.(channel === 0 ? 0 : 1)
@@ -132,7 +162,7 @@ class V1Stage {
     this.sums = sums
     const scratch = (buffers: ReadonlyArray<Float32Array | null>) => buffers.map((b) => b && new Float32Array(b.length))
     this.runs = this.copies.map((dsp, channel) => {
-      const half = (b: Float32Array | null, port: PortSpec) => (b && lifted && port.kind === 'stereo' ? (channel === 0 ? leftOf(b) : rightOf(b)) : b)
+      const half = (b: Float32Array | null, port: V1PortSpec) => (b && lifted && port.kind === 'stereo' ? (channel === 0 ? leftOf(b) : rightOf(b)) : b)
       const inputs = this.inputs.map((b, index) => half(b, ports.inputs[index]!))
       const outputs = this.outputs.map((b, index) => half(b, ports.outputs[index]!)!)
       return { dsp, inputs, outputs, sampleInputs: scratch(inputs), sampleOutputs: scratch(outputs) as Float32Array[] }
@@ -143,7 +173,7 @@ class V1Stage {
     for (const dsp of this.copies) dsp.setParam(id, value)
   }
 
-  process(context: ProcessContext): void {
+  process(context: V1ProcessContext): void {
     const { frames } = context
     for (const { target, source } of this.sums) {
       target.fill(0, 0, frames)
@@ -160,12 +190,12 @@ class V1Stage {
     }
   }
 
-  private processFrames(run: V1Stage['runs'][number], context: ProcessContext): void {
+  private processFrames(run: V1Stage['runs'][number], context: V1ProcessContext): void {
     const { dsp, inputs, outputs, sampleInputs, sampleOutputs } = run
     const input = context.input && new Float32Array(context.input.length)
     const tapScratch = new Map<Float32Array, Float32Array>()
     let frame = 0
-    const sampleContext: ProcessContext = {
+    const sampleContext: V1ProcessContext = {
       ...context,
       frames: 1,
       input,
@@ -216,11 +246,11 @@ class V1Stage {
  * adapted node, with the same inputs, parameters and context. Returns where the first output differs, or undefined.
  */
 const firstDifference = (spec: Case): string | undefined => {
-  const definition: NodeDefinition = requireNodeDefinition(spec.type)
+  const definition = definitionOf(spec.type)
   const lifted = spec.stereo === true && definition.stereoCapable === true
-  const ports: { inputs: readonly PortSpec[]; outputs: readonly PortSpec[] } = lifted ? stereoPorts(definition) : definition
-  const wired = (port: PortSpec): boolean => spec.wired === 'all' || (spec.wired ?? []).includes(port.id)
-  const stereoPort = (port: PortSpec): boolean => port.kind === 'stereo'
+  const ports: { inputs: readonly V1PortSpec[]; outputs: readonly V1PortSpec[] } = lifted ? stereoPorts(definition) : definition
+  const wired = (port: V1PortSpec): boolean => spec.wired === 'all' || (spec.wired ?? []).includes(port.id)
+  const stereoPort = (port: V1PortSpec): boolean => port.kind === 'stereo'
 
   // The reference: a stage of one node whose wired inputs come from buffers we fill.
   const sources = new Map<string, Float32Array>()
@@ -231,7 +261,7 @@ const firstDifference = (spec: Case): string | undefined => {
 
   // The adapted node: one instance, or one per channel when the node is lifted.
   const adapted = adaptV1(definition)
-  const copies: DspNodeV2[] = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => {
+  const copies: ReturnType<NodeDefinition['create']>[] = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => {
     const setup: LegacyNodeSetup = {
       sampleRate: SAMPLE_RATE,
       structural: new Float64Array(0),
@@ -271,7 +301,7 @@ const firstDifference = (spec: Case): string | undefined => {
   const rng = createRng(7)
   const note = { frequency: 220, velocity: 0.8, gate: false, trigger: 0 }
   const board = new Board()
-  const referenceBoard = new Board()
+  const referenceBoard = new V1Board()
   const input = spec.input === undefined ? undefined : new Float32Array(spec.input === 'stereo' ? STEREO_FRAMES : FRAMES)
 
   for (let block = 0; block < BLOCKS; block++) {
@@ -302,7 +332,7 @@ const firstDifference = (spec: Case): string | undefined => {
     })
     if (!(spec.curves ?? []).some((curve) => block >= curve.from && block < curve.to)) reference.curves.clear()
 
-    const context: ProcessContext = {
+    const context: V1ProcessContext = {
       frames: FRAMES,
       sampleRate: SAMPLE_RATE,
       note,
@@ -314,14 +344,14 @@ const firstDifference = (spec: Case): string | undefined => {
     }
     reference.process(context)
 
-    const contextV2: ProcessContextV2 = {
+    const contextV2: ProcessContext = {
       frames: FRAMES,
       hop: 1,
       sampleRate: SAMPLE_RATE,
       tempo: 133,
       voice: note as VoiceState,
       samples: SAMPLES,
-      ...(input ? { input } : {}),
+      ...(input ? { input: input.length === STEREO_FRAMES ? [leftOf(input), rightOf(input)] : [input] } : {}),
       sends: board,
       taps: board,
     }
@@ -345,7 +375,7 @@ const firstDifference = (spec: Case): string | undefined => {
 
 const wires = (...ports: string[]) => ports
 
-describe('an adapted v1 node gives the v1 node’s output bit for bit', () => {
+describe.skipIf(!available)('an adapted v1 node gives the v1 node’s output bit for bit', () => {
   it('a mono effect, with a parameter changed mid-run and its modulation input wired and not', () => {
     for (const wired of [wires('in'), wires('in', 'cutoff'), []]) {
       const changes = [
@@ -359,7 +389,7 @@ describe('an adapted v1 node gives the v1 node’s output bit for bit', () => {
 
   it('a stereoCapable node lifted to two copies, each with its own channel and a shared modulation input', () => {
     for (const type of ['filter', 'gain', 'delay', 'comb', 'eq', 'compressor']) {
-      const param = requireNodeDefinition(type).params[0]!
+      const param = definitionOf(type).params[0]!
       const changes = [{ block: 25, param: param.id, value: changedValue(param) }]
       expect(firstDifference({ type, stereo: true, wired: 'all', changes }), type).toBeUndefined()
     }
@@ -430,7 +460,7 @@ describe('an adapted v1 node gives the v1 node’s output bit for bit', () => {
 
   it('every node of the registry, alone, with its defaults, a change of every parameter and then a curve on each', () => {
     const failures: string[] = []
-    for (const definition of nodeDefinitions) {
+    for (const definition of i0.values()) {
       const changes = definition.params.map((param) => ({ block: 20, param: param.id, value: changedValue(param) }))
       const curves = definition.params.map((param) => ({ param: param.id, from: 40, to: 50 }))
       const track = definition.usesTrack === undefined ? undefined : 'track-1'
@@ -446,31 +476,33 @@ describe('an adapted v1 node gives the v1 node’s output bit for bit', () => {
   })
 })
 
-describe('the adapter’s definition', () => {
+describe.skipIf(!available)('the adapter’s definition', () => {
+  const step1Of = (type: string): V1Definition => step1.get(type) ?? (() => { throw new Error(`${STEP1_COMMIT} has no ${type}`) })()
+
   it('says how the compiler treats each port', () => {
-    const filter = adaptV1(requireNodeDefinition('filter'))
+    const filter = adaptV1(step1Of('filter'))
     expect(filter.channels).toBe('lift')
     expect(filter.inputs.map((port) => [port.id, port.kind, port.channels])).toEqual([
       ['in', 'audio', undefined],
       ['cutoff', 'audio', 1],
     ])
-    const pan = adaptV1(requireNodeDefinition('pan'))
+    const pan = adaptV1(step1Of('pan'))
     expect(pan.channels).toBe('layout')
     expect(pan.outputs[0]).toMatchObject({ id: 'out', kind: 'audio', carries: 'audio', channels: 2 })
-    const envelope = adaptV1(requireNodeDefinition('envelope'))
+    const envelope = adaptV1(step1Of('envelope'))
     expect(envelope.channels).toBe('mono')
     expect(envelope.outputs[0]?.carries).toBe('unipolar')
   })
 
   it('carries over what the definition says besides its ports', () => {
-    const delay = requireNodeDefinition('delay')
+    const delay = step1Of('delay')
     const adapted = adaptV1(delay)
     expect(adapted).toMatchObject({ type: 'delay', label: delay.label, shared: true, params: delay.params })
     expect('stereoCapable' in adapted).toBe(false)
   })
 })
 
-describe('reset and the optional methods', () => {
+describe.skipIf(!available)('reset and the optional methods', () => {
   const setup = (legacyParams: Record<string, number> = {}): LegacyNodeSetup => ({
     sampleRate: SAMPLE_RATE,
     structural: new Float64Array(0),
@@ -481,10 +513,10 @@ describe('reset and the optional methods', () => {
     legacyParams,
   })
   const io = (input: Float32Array, output: Float32Array): NodeIO => ({ inputs: [[input]], outputs: [[output]] })
-  const context: ProcessContextV2 = { frames: FRAMES, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples: SAMPLES }
+  const context: ProcessContext = { frames: FRAMES, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples: SAMPLES }
 
   it('a reset node sounds like a new one with the same settings', () => {
-    const delay = adaptV1(requireNodeDefinition('delay'))
+    const delay = adaptV1(definitionOf('delay'))
     const frame: ParamFrame = {
       values: Float64Array.from(delay.params, (param) => param.default),
       buffers: delay.params.map((): Float32Array | null => null),
@@ -507,7 +539,7 @@ describe('reset and the optional methods', () => {
 
   it('has setSample, setTrack and readout only where the v1 node has them', () => {
     const has = (type: string) => {
-      const node = adaptV1(requireNodeDefinition(type)).create(setup())
+      const node = adaptV1(definitionOf(type)).create(setup())
       return [node.setSample !== undefined, node.setTrack !== undefined, node.readout !== undefined]
     }
     expect(has('sampler')).toEqual([true, false, false])

@@ -1,6 +1,6 @@
 import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_BLOCK_FRAMES, MAX_LATCHED, type NodeDefinitionV2, type ParamFrame } from '../dsp'
+import { MAX_BLOCK_FRAMES, MAX_LATCHED, type NodeDefinition, type ParamFrame } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
@@ -18,7 +18,7 @@ import { BufferPool } from './pool'
 const seen: Array<{ seed: number; latched: number; reseeded: boolean }> = []
 
 /** A v2 node with `latch: 'set'` on `seed`: it reseeds whenever the count is not 0, and outputs its seed then. */
-const probe: NodeDefinitionV2 = {
+const probe: NodeDefinition = {
   type: 'latchProbe',
   label: 'Latch probe',
   inputs: [],
@@ -45,9 +45,9 @@ const probe: NodeDefinitionV2 = {
   },
 }
 
-vi.mock('./definitions', async (importOriginal) => {
-  const original = await importOriginal<typeof import('./definitions')>()
-  return { runtimeDefinition: (type: string) => (type === 'latchProbe' ? probe : original.runtimeDefinition(type)) }
+vi.mock('../dsp', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../dsp')>()
+  return { ...original, requireNodeDefinition: (type: string) => (type === 'latchProbe' ? probe : original.requireNodeDefinition(type)) }
 })
 
 const RATE = 48000
@@ -67,12 +67,11 @@ const nodeOf = (stage: RunningStage, id: string) => stage.byId.get(id)!
 const switchGraph = (params: Record<string, number>) => new FxGraph(noteGraphFrom([{ id: 'sw', type: 'switch', params }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']), RATE, new SampleBank(), undefined, createNonFiniteCount())
 
 /** The left channel of one block of a graph, as an array. */
-const block = (graph: FxGraph) => Array.from(graph.process(silence, FRAMES).subarray(0, FRAMES))
+const block = (graph: FxGraph) => Array.from(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))
 
 describe('the rise latch, on the Switch', () => {
-  it('runs natively: the switch is a v2 node, not an adapted one', () => {
+  it('the switch declares a rise latch on its state and no other', () => {
     const { stage } = running(noteGraphFrom([{ id: 'sw', type: 'switch' }], []))
-    expect(nodeOf(stage, 'sw').adapted).toEqual([])
     expect(nodeOf(stage, 'sw').latches).toEqual(['rise', undefined, undefined, undefined, undefined])
   })
 
@@ -187,10 +186,9 @@ const probePatch = (params: Record<string, number>): Patch => ({ nodes: [{ id: '
 describe('the set latch, on a seeded probe', () => {
   const patch = probePatch({ seed: 7 })
 
-  it('a seed set and set back between two blocks reseeds, natively', () => {
+  it('a seed set and set back between two blocks reseeds', () => {
     seen.length = 0
     const { stage } = running(patch)
-    expect(nodeOf(stage, 'p').adapted).toEqual([])
     runStage(stage) // the stored seed counts as one set: the first block seeds from it
     runStage(stage)
     setStageParam(stage, 'p', 'seed', 8)

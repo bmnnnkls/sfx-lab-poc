@@ -1,7 +1,7 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2, VoiceState } from '../../src/core/dsp'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext, VoiceState } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { initialLatchEvents, latchEvents } from '../../src/core/dsp/latch'
-import { type LegacyNodeSetup, isAdapted } from '../../src/core/instrument/v1-adapter'
+import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
 import { SampleBank } from '../../src/core/sample'
 import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
 
@@ -69,7 +69,7 @@ export interface SourceScenario {
 
 export interface SourceOptions {
   /** A reason to leave a run out of the comparison (a divergence the ADR intends), or undefined to compare it. */
-  readonly skip?: (scenario: SourceScenario, definition: NodeDefinitionV2) => string | undefined
+  readonly skip?: (scenario: SourceScenario, definition: NodeDefinition) => string | undefined
 }
 
 export interface SourceOutcome extends Outcome {
@@ -77,7 +77,7 @@ export interface SourceOutcome extends Outcome {
 }
 
 /** ADR-0005: a curve on a latched parameter latches nothing, where v1 acted on each value of it (a reseed per frame). */
-export const curveOnLatched = (scenario: SourceScenario, definition: NodeDefinitionV2): string | undefined =>
+export const curveOnLatched = (scenario: SourceScenario, definition: NodeDefinition): string | undefined =>
   scenario.curved.some((p) => definition.params[p]?.latch !== undefined) ? 'a curve on a latched parameter latches nothing (ADR-0005), where v1 reseeded on its values' : undefined
 
 const mulberry32 = (seed: number) => {
@@ -91,19 +91,19 @@ const mulberry32 = (seed: number) => {
   }
 }
 
-const beyond = (spec: ParamSpecV2, side: 'above' | 'below'): number => {
+const beyond = (spec: ParamSpec, side: 'above' | 'below'): number => {
   const span = Math.max(1, spec.max - spec.min)
   return side === 'above' ? spec.max + span + 1 : spec.min - span - 1
 }
 
 /** The parameters a seed schedule sets (`scheduleOf`): the latched ones, and any seed or voices choice. */
-const scheduled = (spec: ParamSpecV2): boolean => spec.latch !== undefined || spec.id === 'seed' || spec.id === 'voices'
+const scheduled = (spec: ParamSpec): boolean => spec.latch !== undefined || spec.id === 'seed' || spec.id === 'voices'
 
 /**
  * The sets of a scheduled parameter: at these blocks, these values one after the other between two blocks. `'back'` is
  * the value the parameter had before the block's sets (a set back, or a set of the value it already has).
  */
-const scheduleOf = (spec: ParamSpecV2, p: number): ReadonlyArray<readonly [number, ReadonlyArray<number | 'back'>]> => {
+const scheduleOf = (spec: ParamSpec, p: number): ReadonlyArray<readonly [number, ReadonlyArray<number | 'back'>]> => {
   const span = spec.max - spec.min
   const at = (fraction: number) => (spec.step === 1 ? Math.round(spec.min + span * fraction) : spec.min + span * fraction)
   // Offset per parameter, so the seed and the voices choice are mostly set in different gaps, and in one gap at 120.
@@ -123,7 +123,7 @@ const scheduleOf = (spec: ParamSpecV2, p: number): ReadonlyArray<readonly [numbe
 }
 
 /** Every scenario for a node (see the header). */
-export const sourceScenariosFor = (definition: NodeDefinitionV2): SourceScenario[] => {
+export const sourceScenariosFor = (definition: NodeDefinition): SourceScenario[] => {
   const specs = definition.params
   const defaults = specs.map((spec) => spec.default)
   const lists = specs.map((spec) => valuesOf(spec))
@@ -279,24 +279,24 @@ class Signals {
   }
 }
 
-const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number, swing: number): number =>
+const curveValue = (spec: ParamSpec, block: number, frame: number, frames: number, p: number, swing: number): number =>
   Math.fround(spec.min + (spec.max - spec.min) * (0.5 + swing * Math.sin((block * frames + frame) / (53 + 11 * p))))
 
 const VOICE: VoiceState = { frequency: 440, velocity: 0.8, gate: true, trigger: 1 }
 
 /** One node under test, driven as the executor drives a node. */
 class Instance {
-  readonly node: DspNodeV2
+  readonly node: DspNode
   readonly outputs: Float32Array[]
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
   readonly latched: Uint16Array
   private readonly frame: ParamFrame
   private readonly io: NodeIO
-  private readonly params: readonly ParamSpecV2[]
+  private readonly params: readonly ParamSpec[]
 
   /** `creationLatch`: a stored latched value counts as one set in the first block (the plan's, for a v2 node). */
-  constructor(definition: NodeDefinitionV2, scenario: SourceScenario, signals: Signals, creationLatch: boolean) {
+  constructor(definition: NodeDefinition, scenario: SourceScenario, signals: Signals, creationLatch: boolean) {
     const params = definition.params
     this.params = params
     const setup: LegacyNodeSetup = {
@@ -329,7 +329,7 @@ class Instance {
     if (isAdapted(this.node)) this.node.setLegacyParam(p, value)
   }
 
-  run(context: ProcessContextV2): void {
+  run(context: ProcessContext): void {
     for (const output of this.outputs) output.fill(NaN)
     this.node.process(context, this.io, this.frame)
     this.latched.fill(0)
@@ -365,7 +365,7 @@ const firstDifference = (a: Float32Array, b: Float32Array, frames: number, toler
 }
 
 /** The sets of a scenario between block `block - 1` and `block`, in the order they are made. `values` is what the parameters hold before them. */
-const setsBefore = (definition: NodeDefinitionV2, scenario: SourceScenario, block: number, run: RunLength, values: Float64Array): Array<readonly [number, number]> => {
+const setsBefore = (definition: NodeDefinition, scenario: SourceScenario, block: number, run: RunLength, values: Float64Array): Array<readonly [number, number]> => {
   const sets: Array<readonly [number, number]> = []
   const order = [...definition.params.keys()]
   if (block === run.changeAt) for (const p of order) sets.push([p, scenario.changed[p] as number])
@@ -379,7 +379,7 @@ const setsBefore = (definition: NodeDefinitionV2, scenario: SourceScenario, bloc
   return sets
 }
 
-const contextOf = (frames: number, block: number, scenario: SourceScenario, samples: SampleBank): ProcessContextV2 => ({
+const contextOf = (frames: number, block: number, scenario: SourceScenario, samples: SampleBank): ProcessContext => ({
   frames,
   hop: 1,
   sampleRate: scenario.sampleRate,
@@ -389,7 +389,7 @@ const contextOf = (frames: number, block: number, scenario: SourceScenario, samp
 })
 
 /** Drives a set of instances through one block: the bank's edits, the sample change, the sets, the curves; then runs them. */
-const driveBlock = (definition: NodeDefinitionV2, scenario: SourceScenario, instances: readonly Instance[], signals: Signals, bank: SampleBank, store: readonly Float32Array[], block: number, frames: number, run: RunLength): boolean => {
+const driveBlock = (definition: NodeDefinition, scenario: SourceScenario, instances: readonly Instance[], signals: Signals, bank: SampleBank, store: readonly Float32Array[], block: number, frames: number, run: RunLength): boolean => {
   signals.next(frames)
   editBank(bank, block)
   if (block === run.changeAt && definition.usesSample) for (const instance of instances) instance.node.setSample?.(scenario.sample[1])
@@ -397,7 +397,7 @@ const driveBlock = (definition: NodeDefinitionV2, scenario: SourceScenario, inst
   const onCurve = scenario.curved.length > 0 && block >= run.curveFrom && block < run.curveTo
   for (let p = 0; p < store.length; p++) {
     const buffer = scenario.curved.includes(p) && onCurve ? (store[p] as Float32Array) : null
-    if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(definition.params[p] as ParamSpecV2, block, i, frames, p, scenario.overshoot ? 1.2 : 0.4)
+    if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(definition.params[p] as ParamSpec, block, i, frames, p, scenario.overshoot ? 1.2 : 0.4)
     for (const instance of instances) instance.buffers[p] = buffer
   }
   const context = contextOf(frames, block, scenario, bank)
@@ -409,7 +409,7 @@ const driveBlock = (definition: NodeDefinitionV2, scenario: SourceScenario, inst
 }
 
 /** Renders every scenario with both definitions and compares every output, block by block. */
-export const compareSources = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, options: SourceOptions = {}, run: RunLength = RUN): SourceOutcome => {
+export const compareSources = (reference: NodeDefinition, candidate: NodeDefinition, options: SourceOptions = {}, run: RunLength = RUN): SourceOutcome => {
   const failures: string[] = []
   const skipped: string[] = []
   let cases = 0
@@ -458,7 +458,7 @@ export const compareSources = (reference: NodeDefinitionV2, candidate: NodeDefin
  * plan starts it (a stored latched value counted as one set when `creationLatch`), the reset one with no count: the
  * engine has no stored values to count again at a reset.
  */
-export const compareSourcesReset = (candidate: NodeDefinitionV2, creationLatch: boolean): SourceOutcome => {
+export const compareSourcesReset = (candidate: NodeDefinition, creationLatch: boolean): SourceOutcome => {
   const failures: string[] = []
   let cases = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))

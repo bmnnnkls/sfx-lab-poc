@@ -1,11 +1,13 @@
 import { clamp } from '../shared'
-import type { ParamSpec } from './types'
+import type { ParamSpec } from '../dsp'
 
 /**
- * Clamped parameter storage shared by node implementations. The values are in a typed array (by the spec's place), so a
- * set from automation every frame allocates nothing (a number stored by key in an object would be boxed).
+ * The parameters of a note processor, each kept inside its range. The values are in a typed array (by the spec's place), so
+ * a set from automation every frame allocates nothing (a number stored by key in an object would be boxed). Note processors
+ * set parameters by id from outside (`NoteProcessor.setParam`), unlike the DSP nodes, whose parameters arrive by index in a
+ * `ParamFrame`.
  */
-export class Params {
+export class ParamStore {
   private readonly specs = new Map<string, ParamSpec>()
   private readonly index = new Map<string, number>()
   /** The values, by the place of their spec: read straight from here where a call per read would box (`get` returns a double). */
@@ -62,4 +64,3 @@ export class Params {
     return i === undefined ? 0 : (this.values[i] as number)
   }
 }
-

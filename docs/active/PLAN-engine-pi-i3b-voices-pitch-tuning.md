@@ -20,7 +20,9 @@ settings and tuning UI are not specified: a coarse proposal is below, refined in
   a 3 ms fade in one of two spare voices and `reset()` on a poly steal.
 * `VoiceState` holds `note`, `pitch`, `gate`, `velocity`, `pressure`, `bend`, `slide`, `random`, `lane`, `age`; the
   Note node outputs them (`frequency` too); per-note randomness and lane phases come from the note-on counter, reset
-  at transport start.
+  at transport start. To decide with it: whether `VoiceState`'s numeric fields live in one typed array by design, so
+  every node reads them alike (I1 step 9 left a few bytes a block in the Note node's reads from voice objects of several
+  shapes, which V8 boxes, rather than add an array beside the fields; the owner's call).
 * Pitch is a note number: the oscillator, sampler and comb get a `pitch` parameter (audio-rate, bound to `Note.pitch`),
   the oscillator loses `frequency`, `pitchAmount` and its `freq` and `pitch` inputs, the filter loses `cvAmount` and
   its `cutoff` input and gets key tracking as a pitch amount around C4; display units for pitch and phase; wire colours
@@ -36,7 +38,7 @@ cost visible in the harness (ADR-0005 rule 7).
 
 ## Inventory (to complete when I3a lands)
 
-`voice-pool.ts` (`allocate`, `clock`, `noteOff` by identity), `voice.ts` (`NoteState`, `bentFrequency`, the peak and
+`voice-pool.ts` (`allocate`, `clock`, `noteOff` by identity), `voice.ts` (`VoiceState`, `bentFrequencyAt`, the peak and
 silence detection), `instrument.ts` (the pool and the voice stages), `project/edit.ts` (`MAX_VOICES`, `setTrackVoices`),
 `persistence/sanitize-project.ts` (the clamp), `preset/types.ts` and the library items (`voices: number`),
 `track-duplicate.ts`, `commands.ts` (`track/setVoices`), the Note node (`note.node.ts`), the oscillator, sampler,

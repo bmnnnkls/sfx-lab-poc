@@ -1,12 +1,11 @@
 import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
-import { MAX_BLOCK_FRAMES, RIGHT, STEREO_FRAMES, createRng, nodeDefinitions, stereoPorts } from '../dsp'
+import { MAX_BLOCK_FRAMES, createRng, hasStereoToggle, nodeDefinitions } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
 import { FxGraph } from './fx-graph'
 import { Instrument } from './instrument'
-import { runtimeDefinition } from './definitions'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { bufferKey } from './stages'
@@ -99,16 +98,27 @@ describe('the parameter frame', () => {
 describe('as the stage loop did it', () => {
   const fx = (patch: Patch) => new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
 
-  it('a lifted node keeps v1’s channels on every port: two on a lifted channel port, one on a modulation input or a control port', () => {
-    for (const definition of nodeDefinitions.filter((candidate) => candidate.stereoCapable === true)) {
-      const patch: Patch = { nodes: [{ id: 'n', type: definition.type, x: 0, y: 0, params: {}, stereo: true }], connections: [] }
+  it('a lifted node has two channels on a lifted channel port and one on a modulation input or a control port', () => {
+    // The widths I0's `stereoPorts` gave each port of a node run in stereo, written out (the equivalence suites check the
+    // patcher's shape against I0's definitions), so a change to how channels are declared or counted fails here.
+    const widths: Record<string, { inputs: number[]; outputs: number[] }> = {
+      gain: { inputs: [2, 1], outputs: [2] },
+      filter: { inputs: [2, 1], outputs: [2] },
+      comb: { inputs: [2], outputs: [2] },
+      delay: { inputs: [2], outputs: [2] },
+      compressor: { inputs: [2, 2], outputs: [2, 1] },
+      eq: { inputs: [2], outputs: [2] },
+      trackIn: { inputs: [], outputs: [2] },
+    }
+    expect(nodeDefinitions.filter(hasStereoToggle).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
+    for (const [type, expected] of Object.entries(widths)) {
+      const definition = nodeDefinitions.find((candidate) => candidate.type === type)!
+      const patch: Patch = { nodes: [{ id: 'n', type, x: 0, y: 0, params: {}, stereo: true }], connections: [] }
       const plan = compileGraphPlan(patch, { sampleRate: RATE })
       const node = plan.stage.nodes[0]!
-      const lifted = stereoPorts(definition)
-      const width = (port: { kind?: string }) => (port.kind === 'stereo' ? 2 : 1)
-      expect(node.outputs.map((index) => plan.buffers[index]!.channels), definition.type).toEqual(lifted.outputs.map(width))
+      expect(node.outputs.map((index) => plan.buffers[index]!.channels), type).toEqual(expected.outputs)
       // The inputs as the plan sees them: a declared count, else the two channels of a lifted port.
-      expect(runtimeDefinition(definition.type).inputs.map((port) => port.channels ?? 2), definition.type).toEqual(lifted.inputs.map(width))
+      expect(definition.inputs.map((port) => port.channels ?? 2), type).toEqual(expected.inputs)
     }
   })
 
@@ -116,10 +126,10 @@ describe('as the stage loop did it', () => {
     // Loud on the left, quiet on the right: the two copies reduce by different amounts.
     const rng = createRng(5)
     const blocks = Array.from({ length: 40 }, () => {
-      const block = new Float32Array(STEREO_FRAMES)
+      const block = [new Float32Array(FRAMES), new Float32Array(FRAMES)] as const
       for (let i = 0; i < FRAMES; i++) {
-        block[i] = (rng.next() - 0.5) * 1.6
-        block[RIGHT + i] = (rng.next() - 0.5) * 0.1
+        block[0][i] = (rng.next() - 0.5) * 1.6
+        block[1][i] = (rng.next() - 0.5) * 0.1
       }
       return block
     })
@@ -127,10 +137,10 @@ describe('as the stage loop did it', () => {
     const both = fx({ ...stereoPatch, nodes: stereoPatch.nodes.map((node) => (node.id === 'out' ? node : { ...node, stereo: true })) })
     const right = fx(stereoPatch)
     for (const block of blocks) {
-      const out = both.process(block, FRAMES).slice()
-      const expected = right.process(block.slice(RIGHT), FRAMES).slice()
-      expect(Array.from(out.subarray(0, FRAMES))).toEqual(Array.from(expected.subarray(0, FRAMES)))
-      expect(Array.from(out.subarray(RIGHT))).toEqual(Array.from(out.subarray(0, FRAMES))) // one signal, heard in both channels
+      const out = both.process(block, FRAMES).map((channel) => channel.slice())
+      const expected = right.process([block[1]], FRAMES).map((channel) => channel.slice())
+      expect(Array.from(out[0]!)).toEqual(Array.from(expected[0]!))
+      expect(Array.from(out[1]!)).toEqual(Array.from(out[0]!)) // one signal, heard in both channels
     }
   })
 
@@ -144,7 +154,7 @@ describe('as the stage loop did it', () => {
       const [a, b] = graphs.map(({ graph, value }) => {
         graph.clearAutomation()
         if (block >= 2 && block < 4) graph.setAutomationCurve('n', 'seed', new Float64Array(FRAMES).fill(value))
-        return Array.from(graph.process(silence, FRAMES).subarray(0, FRAMES))
+        return Array.from(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))
       })
       expect(a, `block ${block}`).toEqual(b)
     }
@@ -153,23 +163,23 @@ describe('as the stage loop did it', () => {
   it('a trigger switch pressed and released between two blocks still pulses: every set reaches the node when it is made', () => {
     const graph = fx(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode: 2 } }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']))
     const silence = new Float32Array(FRAMES)
-    expect(Math.max(...graph.process(silence, FRAMES).subarray(0, FRAMES))).toBe(0)
+    expect(Math.max(...graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))).toBe(0)
     graph.setParam('sw', 'on', 1)
     graph.setParam('sw', 'on', 0)
-    expect(Math.max(...graph.process(silence, FRAMES).subarray(0, FRAMES))).toBe(1)
+    expect(Math.max(...graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))).toBe(1)
   })
 
   it('a seed set to another value and back between two blocks reseeds, as it did', () => {
     const patch = noteGraphFrom([{ id: 'n', type: 'noise', params: { seed: 7 } }, { id: 'out', type: 'trackOut' }], ['n.out>out.in'])
     const silence = new Float32Array(FRAMES)
-    const first = fx(patch).process(silence, FRAMES).slice(0, FRAMES)
+    const first = fx(patch).process([silence], FRAMES)[0]!.slice(0, FRAMES)
     const graph = fx(patch)
-    graph.process(silence, FRAMES)
+    graph.process([silence], FRAMES)
     graph.setParam('n', 'seed', 8)
     graph.setParam('n', 'seed', 7)
-    expect(Array.from(graph.process(silence, FRAMES).subarray(0, FRAMES))).toEqual(Array.from(first))
+    expect(Array.from(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))).toEqual(Array.from(first))
     graph.setParam('n', 'seed', 7) // set again to the value it has: reseeds too, as setParam did
-    expect(Array.from(graph.process(silence, FRAMES).subarray(0, FRAMES))).toEqual(Array.from(first))
+    expect(Array.from(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))).toEqual(Array.from(first))
   })
 
   it('a voice→shared boundary adds the voices up under a lane on a voice node, as the voices reaching the output would', () => {

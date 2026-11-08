@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
@@ -9,15 +9,15 @@ import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 /**
  * A track's insert graph, running: the track's sound goes in at `Track in` (mono; a return track's stereo sum at
  * `Return in`), through whatever is wired up, and
- * what reaches `Track out` comes back as a stereo buffer (a mono signal is heard in both channels). Unlike an
+ * what reaches `Track out` comes back as two channels (a mono signal is heard in both). Unlike an
  * instrument it keeps one copy of every node (no voices), so reverb tails and filter state carry on from block to
  * block, and a knob change keeps them.
  */
 export class FxGraph {
   private readonly stage: RunningStage
   private readonly automation: Automation
-  /** The graph's two-channel output buffer, whole: left first, then right (see `dsp/stereo.ts`). */
-  private readonly out: Float32Array
+  /** The graph's two output channels, in the list `process` returns. */
+  private readonly out: Channels
   private readonly left: Float32Array
   private readonly right: Float32Array
   /** Each sink's input, one view per channel. */
@@ -42,7 +42,7 @@ export class FxGraph {
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     this.stage = instantiateStage(plan.stage, plan.buffers, buffers, new Uint8Array(plan.buffers.length), stageContext(sampleRate, samples))
     this.automation = new Automation([[plan.stage, [this.stage]]], plan.buffers, buffers)
-    this.out = buffers.planar(at(plan.out))
+    this.out = buffers.channels(at(plan.out))
     this.left = buffers.channel(at(plan.out), 0)
     this.right = buffers.channel(at(plan.out), 1)
     this.sanitizeAt = plan.sanitize.flatMap(({ buffer }) => buffers.channels(at(buffer)))
@@ -73,10 +73,10 @@ export class FxGraph {
   }
 
   /**
-   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` through the graph and returns the shared stereo output
-   * buffer (left channel first, then right; see `dsp/stereo.ts`). Send nodes add to the return tracks through `boards.sends`, Track audio nodes read other tracks through `boards.taps`.
+   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` (one channel, or two) through the graph and returns its two shared
+   * output channels. Send nodes add to the return tracks through `boards.sends`, Track audio nodes read other tracks through `boards.taps`.
    */
-  process(input: Float32Array, frames: number, boards?: { sends?: SendSink; taps?: SignalTaps }): Float32Array {
+  process(input: Channels, frames: number, boards?: { sends?: SendSink; taps?: SignalTaps }): Channels {
     const context = this.stage.context
     context.frames = frames
     context.input = input
@@ -86,7 +86,8 @@ export class FxGraph {
     runStage(this.stage)
 
     const { left, right, sinks } = this
-    this.out.fill(0)
+    left.fill(0)
+    right.fill(0)
     // A mono sink is heard in both channels.
     for (let s = 0; s < sinks.length; s++) {
       const channels = sinks[s] as readonly Float32Array[]

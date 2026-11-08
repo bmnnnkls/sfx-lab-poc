@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES } from '../block'
-import { portedDefinitions } from '../registry'
-import type { NodeDefinitionV2, NodeSetup, ProcessContextV2 } from '../types'
+import { nodeDefinitions } from '../registry'
+import type { NodeDefinition, NodeSetup, ProcessContext } from '../types'
 import { MIN_TEMPO } from '../../project'
 import { SLOWEST_TEMPO } from './delay-timing'
 import { MAX_TAIL_SECONDS, TAIL_LEVEL, feedbackTailSeconds } from './tail'
@@ -17,9 +17,9 @@ const RATE = 48000
 
 const setupAt = (sampleRate: number, params: number): NodeSetup => ({ sampleRate, structural: new Float64Array(params), channels: 1, layout: 'mono', quality: 'normal', voiceSalt: 0 })
 
-const definitionOf = (type: string): NodeDefinitionV2 => portedDefinitions.find((definition) => definition.type === type) ?? expect.unreachable(type)
+const definitionOf = (type: string): NodeDefinition => nodeDefinitions.find((definition) => definition.type === type) ?? expect.unreachable(type)
 
-const valuesOf = (definition: NodeDefinitionV2, params: Readonly<Record<string, number>>): Float64Array =>
+const valuesOf = (definition: NodeDefinition, params: Readonly<Record<string, number>>): Float64Array =>
   Float64Array.from(definition.params, (spec) => params[spec.id] ?? spec.default)
 
 /** The tail `type` declares at `params` (the others at their defaults), at 48 kHz. */
@@ -59,11 +59,11 @@ const driver = (type: string, params: Readonly<Record<string, number>>) => {
   const definition = definitionOf(type)
   const node = definition.create(setupAt(RATE, definition.params.length))
   const frame = { values: valuesOf(definition, params), buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) }
-  const channelsOf = (port: NodeDefinitionV2['inputs'][number]) => port.channels ?? 1
+  const channelsOf = (port: NodeDefinition['inputs'][number]) => port.channels ?? 1
   const inputs = definition.inputs.map((port) => Array.from({ length: channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES)))
   const outputs = definition.outputs.map((port) => Array.from({ length: channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES)))
   const audioOut = definition.outputs.flatMap((port, p) => (port.carries === 'audio' ? (outputs[p] as Float32Array[]) : []))
-  const ctx: ProcessContextV2 = { frames: MAX_BLOCK_FRAMES, hop: 1, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } }
+  const ctx: ProcessContext = { frames: MAX_BLOCK_FRAMES, hop: 1, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } }
   let at = 0
   return {
     audioOut,

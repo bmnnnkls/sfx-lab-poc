@@ -1,20 +1,19 @@
 import {
   DEFAULT_TEMPO,
-  type DspNodeV2,
+  type DspNode,
   MAX_LATCHED,
-  type NodeDefinitionV2,
+  type NodeDefinition,
   type NodeIO,
   type ParamFrame,
   type ParamLatch,
-  type ProcessContextV2,
+  type ProcessContext,
   type TrackExpression,
   latchEvents,
+  requireNodeDefinition,
 } from '../dsp'
 import type { SampleLookup } from '../sample'
-import { runtimeDefinition } from './definitions'
 import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
-import { type LegacyParamSink, isAdapted } from './v1-adapter'
 
 /*
  * Runs a plan (`plan.ts`) over a buffer pool (ADR-0005): `instantiateStage` creates every node and resolves every buffer
@@ -26,7 +25,7 @@ import { type LegacyParamSink, isAdapted } from './v1-adapter'
  * 2. Parameters (`ParamFrame`): a stored value, or the sum of a wired socket's sources' first frame, as a constant for
  *    the block; a socket whose source varies (an automation curve upstream) as the per-frame sum; an automation curve as
  *    its buffer. After a block with a buffer the parameter's value is the one the node was left holding (the last
- *    finite frame of the buffer it received, float32), as a v1 node holds it until something sets it again.
+ *    finite frame of the buffer it received, float32), until something sets it again.
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
  * 4. Its outputs vary when it ran under a buffer or a varying input did: a flag per buffer, by index.
  *
@@ -38,7 +37,7 @@ import { type LegacyParamSink, isAdapted } from './v1-adapter'
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 /** One context object per stage, filled in place every block. */
-export type StageContext = Mutable<ProcessContextV2>
+export type StageContext = Mutable<ProcessContext>
 
 /** A context with every field present, so all stages' contexts keep one shape. */
 export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
@@ -74,9 +73,7 @@ interface RunningFeed {
 /** A node of a running stage: its instances, their views, and its parameters. */
 export interface RunningNode {
   readonly id: string
-  readonly runs: readonly DspNodeV2[]
-  /** The instances that wrap a v1 node: a parameter set from outside reaches them at once, as `setParam` did (I1 only). */
-  readonly adapted: readonly LegacyParamSink[]
+  readonly runs: readonly DspNode[]
   readonly ios: readonly NodeIO[]
   /** Parameter index by id. */
   readonly params: ReadonlyMap<string, number>
@@ -116,9 +113,9 @@ interface ParamTable {
   readonly latches: ReadonlyArray<ParamLatch | undefined>
 }
 
-const paramTables = new WeakMap<NodeDefinitionV2, ParamTable>()
+const paramTables = new WeakMap<NodeDefinition, ParamTable>()
 
-const paramTable = (definition: NodeDefinitionV2): ParamTable => {
+const paramTable = (definition: NodeDefinition): ParamTable => {
   let table = paramTables.get(definition)
   if (!table) {
     table = {
@@ -180,7 +177,7 @@ export const instantiateStage = (
   const flag = (index: number) => flagIndex(buffers, index, voice)
 
   const nodes = plan.nodes.map((node): RunningNode => {
-    const definition = runtimeDefinition(node.type)
+    const definition = requireNodeDefinition(node.type)
     const runs = node.setups.map((setup) => {
       const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice } : setup)
       if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
@@ -202,7 +199,6 @@ export const instantiateStage = (
     return {
       id: node.id,
       runs,
-      adapted: runs.filter(isAdapted),
       ios,
       params,
       paramIds: ids,
@@ -323,7 +319,7 @@ export const runStage = (stage: RunningStage): void => {
 
     const runs = node.runs
     const ios = node.ios
-    for (let r = 0; r < runs.length; r++) (runs[r] as DspNodeV2).process(context, ios[r] as NodeIO, node.frame)
+    for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {
       node.latched.fill(0)
@@ -345,10 +341,9 @@ export const runStage = (stage: RunningStage): void => {
 }
 
 /**
- * Changes a parameter of a node of the stage, for every instance: the value of its next blocks, and at once, whatever
- * the value, for an instance that wraps a v1 node, as `setParam` delivered it, so two sets between blocks both reach it
- * (a trigger switch pressed and released). A latched parameter of a v2 node counts the set (`dsp/latch.ts`) against the
- * value it had, which is what the node shows in its next block, so the same press reaches it too. A parameter with a wire
+ * Changes a parameter of a node of the stage, for every instance: the value of its next blocks. A latched parameter
+ * counts the set (`dsp/latch.ts`) against the value it had, which is what the node shows in its next block, so two sets
+ * between blocks both reach it (a trigger switch pressed and released). A parameter with a wire
  * into its socket is left alone: the wire wins. A value that is not a finite number is ignored.
  */
 export const setStageParam = (stage: RunningStage, nodeId: string, paramId: string, value: number): void => {
@@ -361,8 +356,6 @@ export const setStageParam = (stage: RunningStage, nodeId: string, paramId: stri
     node.latchPending = true
   }
   node.values[param] = value
-  const adapted = node.adapted
-  for (let r = 0; r < adapted.length; r++) (adapted[r] as LegacyParamSink).setLegacyParam(param, value)
 }
 
 export const setStageSample = (stage: RunningStage, nodeId: string, sampleId: string | null): void => {
@@ -371,7 +364,7 @@ export const setStageSample = (stage: RunningStage, nodeId: string, sampleId: st
 }
 
 /**
- * Adds the latest value of every indicator node of the stage to `into`, by node id (`DspNodeV2.readout`). Nothing is
+ * Adds the latest value of every indicator node of the stage to `into`, by node id (`DspNode.readout`). Nothing is
  * allocated unless the stage has one.
  */
 export const stageReadouts = (stage: RunningStage, into: Record<string, number>): void => {

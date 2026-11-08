@@ -1,13 +1,12 @@
 import { createNonFiniteCount } from '../../src/core/instrument'
 import { describe, expect, it } from 'vitest'
-import { nodeDefinitions, paramSocketsV2, portedDefinitions } from '../../src/core/dsp'
+import { nodeDefinitions, paramSockets } from '../../src/core/dsp'
 import type { NodeDefinition } from '../../src/core/dsp'
-import { paramSockets } from '../../src/core/dsp/param-sockets'
 import { Instrument } from '../../src/core/instrument/instrument'
-import { adaptV1 } from '../../src/core/instrument/v1-adapter'
-import { type Patch, addNode, connect, createNode, setNodeParam } from '../../src/core/patch'
+import { type V1Definition, adaptV1 } from './v1-adapter'
+import { type Patch, addNode, connect, createNode, setNodeParam, CONTROL_PORTS } from '../../src/core/patch'
 import { SampleBank } from '../../src/core/sample'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf } from './equivalence'
+import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { OTHER_SAMPLE_RATE, compareSources, compareSourcesReset, curveOnLatched, sourceScenariosFor } from './equivalence-sources'
 import { TAIL_LEVEL } from '../../src/core/dsp/nodes/tail'
 
@@ -28,8 +27,8 @@ if (!available) console.warn(`equivalence-sources: skipped, ${reason}`)
 const i0 = available ? await loadI0Definitions() : undefined
 const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : undefined
 
-const ported = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
-const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in portedDefinitions`)
+const ported = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
+const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in nodeDefinitions`)
 
 describe('step 5, part A is ported', () => {
   it('lists the eight types as ported', () => {
@@ -57,13 +56,6 @@ describe('step 5, part A is ported', () => {
     expect(PART.flatMap((type) => candidateOf(type).params.filter((spec) => spec.structural === true).map((spec) => spec.id))).toEqual([])
   })
 
-  it('loses no parameter socket to the latch: the latched parameters had none in v1 either', () => {
-    for (const type of PART) {
-      const definition = candidateOf(type)
-      const v1 = nodeDefinitions.find((plain) => plain.type === type) as NodeDefinition
-      expect(paramSocketsV2(definition).map((port) => port.id), type).toEqual(paramSockets(v1).map((port) => port.id))
-    }
-  })
 })
 
 describe('the seeds, natively through the plan and the executor (the latch, ADR-0005)', () => {
@@ -179,7 +171,14 @@ describe('the harness runs at two sample rates', () => {
 })
 
 describe.skipIf(!available)(`step 5's sources and modulators against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
-  const before = (type: string): NodeDefinition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
+  const before = (type: string): V1Definition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
+
+  it('loses no parameter socket to the latch: the latched parameters had none in v1 either', () => {
+    // v1 gave a socket to every parameter with a number that did not opt out (`paramSockets` at I0).
+    const v1Sockets = (definition: V1Definition) =>
+      definition.paramSockets === false ? [] : definition.params.filter((spec) => spec.options === undefined && spec.socket !== false).map((spec) => `param:${spec.id}`)
+    for (const type of PART) expect(paramSockets(candidateOf(type)).map((port) => port.id), type).toEqual(v1Sockets(before(type)))
+  })
 
   describe.each(PART)('%s', (type) => {
     it('renders what the I0 node did: bit for bit, and within 1e-6 under a curve', () => {
@@ -202,15 +201,13 @@ describe.skipIf(!available)(`step 5's sources and modulators against the nodes o
       expect(outcome.cases).toBeGreaterThan(0)
     }, SLOW)
 
-    const metadata = (definition: NodeDefinition) => {
-      const { create: _create, ...rest } = definition
-      return rest
-    }
-
-    it('shows the rest of the app the v1 definition it had, ports, meanings, parameters and flags unchanged', () => {
+    it('shows the rest of the app what the v1 definition showed: its metadata, the patcher’s ports plain and in stereo, and its control ports', () => {
       const current = nodeDefinitions.find((definition) => definition.type === type)
       expect(current).toBeDefined()
-      expect(metadata(current as NodeDefinition)).toStrictEqual(metadata(before(type)))
+      expect(v1Metadata(current as NodeDefinition)).toStrictEqual(v1Metadata(adaptV1(before(type))))
+      for (const stereo of [false, true]) expect(patcherShape(type, stereo), `${type} stereo ${stereo}`).toStrictEqual(v1PatcherShape(before(type), stereo))
+      const controls = [...before(type).inputs, ...before(type).outputs].filter((port) => port.kind === 'control').map((port) => port.id)
+      expect([...(CONTROL_PORTS[type] ?? [])].sort()).toEqual(controls.sort())
     })
 
     it('has the ports, meanings and channel policy the adapter gave the v1 node, so the compiled plan is unchanged', () => {

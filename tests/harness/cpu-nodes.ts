@@ -1,8 +1,8 @@
-import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, nodeDefinitions } from '../../src/core/dsp'
+import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasStereoToggle, nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
-import { STEREO_FRAMES, leftOf, rightOf, stereoPorts } from '../../src/core/dsp/stereo'
-import type { DspNode, NodeDefinition, PortSpec, ProcessContext } from '../../src/core/dsp/types'
+import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
+import { CONTROL_PORTS } from '../../src/core/patch'
 import type { SampleData } from '../../src/core/sample'
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
 import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
@@ -11,11 +11,11 @@ import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
  * The cost of every registered node type: the method of ADR-0013 rule 4, "µs per block per instance in Node, every
  * registered type, default parameters, a signal on its inputs", as a library.
  *
- * A node is created the way the compiler created a v1 one (I0's `compileStage`): `create(sampleRate, 0)`, `setParam` for every
- * parameter at its default, `setSample` / `setTrack` when it uses them. Its inputs are filled by port (see `FILLS`), its
- * outputs are buffers of the right shape, and the context is a minimal one. Then `process` runs on that, alone: no
- * stage, no sums, no parameter feeds, no engine around it. A `stereoCapable` node also gets a second row with the two
- * copies the compiler runs for it, each on its channel's half of the planar buffers.
+ * A node is created the way the plan executor creates one: `create(setup)`, a `ParamFrame` with every parameter at its
+ * default, `setSample` / `setTrack` when it uses them. Its inputs are filled by port (see `fillOf`), its outputs are buffers
+ * of the right shape, and the context is a minimal one. Then `process` runs on that, alone: no stage, no sums, no parameter
+ * feeds, no engine around it. A node that `hasStereoToggle` also gets a second row, as it runs under `PatchNode.stereo`: a
+ * lifted node as the two copies the plan runs for it, each on its channel's view, a `layout` node as one instance with two channels.
  * Everything is built outside the timed region; the timed region is the node's `process` and a few pointer swaps.
  */
 
@@ -61,10 +61,11 @@ const RESET_PORT = 'reset'
 const GATE_INPUTS: ReadonlySet<string> = new Set(['divider:in'])
 
 /** Which fill a port of a node of type `type` gets, from its kind and its id. */
-const fillOf = (type: string, port: PortSpec): Fill => {
-  const kind = port.kind ?? 'signal'
-  if (kind === 'notes') return 'none'
-  if (kind === 'control' || port.control === true) return 'half'
+const fillOf = (definition: NodeDefinition, port: PortSpec): Fill => {
+  const type = definition.type
+  if (port.kind === 'notes') return 'none'
+  // A control port (an indicator's input) and a modulation input (one channel in a node that runs one copy per channel).
+  if (CONTROL_PORTS[type]?.includes(port.id) === true || (port.channels === 1 && (definition.channels ?? 'lift') === 'lift')) return 'half'
   if (port.id === FREQUENCY_PORT) return 'note'
   if (port.id === PITCH_PORT) return 'sine'
   if (GATE_PORTS.has(port.id) || GATE_INPUTS.has(`${type}:${port.id}`)) return 'gate'
@@ -92,6 +93,9 @@ export const RING_BLOCKS = (SAMPLE_RATE * 1) / BLOCK_SIZE
 export type Ring = readonly Float32Array[]
 
 const constantRing = (buffer: Float32Array): Ring => Array.from({ length: RING_BLOCKS }, () => buffer)
+
+/** A buffer of two blocks as two channels (the same noise the harness gave as one buffer before the boundary was planar). */
+const boundaryOf = (buffer: Float32Array): Channels => [buffer.subarray(0, MAX_BLOCK_FRAMES), buffer.subarray(MAX_BLOCK_FRAMES)]
 
 const noiseBuffer = (width: number): Float32Array => {
   const rng = createRng(1)
@@ -163,19 +167,6 @@ const makeRing = (fill: Fill, width: number, seed: number): Ring => {
   }
 }
 
-/** The channel's half of every buffer of a ring (the views the compiler hands one copy of a stereo node). */
-const halfOf = (ring: Ring, channel: number): Ring => {
-  const views = new Map<Float32Array, Float32Array>()
-  return ring.map((buffer) => {
-    let view = views.get(buffer)
-    if (!view) {
-      view = channel === 0 ? leftOf(buffer) : rightOf(buffer)
-      views.set(buffer, view)
-    }
-    return view
-  })
-}
-
 /** One second of audio, stereo, a sine under a little noise, for the sampler to play. */
 const SAMPLE_ID = 'harness-sample'
 const syntheticSample = (): SampleData => {
@@ -192,14 +183,15 @@ const TRACK_ID = 'harness-track'
 /** The engine's pieces nodes reach through the context. They do nothing, or answer with a buffer: the engine's side of the work is not measured. */
 const context = (): ProcessContext => {
   const sample = syntheticSample()
-  const tap = noiseBuffer(STEREO_FRAMES)
+  const tap = boundaryOf(noiseBuffer(2 * MAX_BLOCK_FRAMES))
   return {
     frames: BLOCK_SIZE,
+    hop: 1,
     sampleRate: SAMPLE_RATE,
-    note: { frequency: NOTE_FREQUENCY, velocity: 0.8, gate: true, trigger: 1 },
+    voice: { frequency: NOTE_FREQUENCY, velocity: 0.8, gate: true, trigger: 1 },
     samples: { get: (id) => (id === SAMPLE_ID ? sample : undefined), loopOf: () => undefined },
     expression: { bend: 0, bendRange: 2, pressure: 0, cc: new Float32Array(128) },
-    input: noiseBuffer(STEREO_FRAMES),
+    input: boundaryOf(noiseBuffer(2 * MAX_BLOCK_FRAMES)),
     sends: { add: () => {} },
     taps: { read: () => tap },
     tempo: 120,
@@ -209,17 +201,17 @@ const context = (): ProcessContext => {
 /** The nodes that read the engine's side of the context, or are the ends of a track: their figure leaves out what the engine does with the signal. */
 const NEEDS_ENGINE: ReadonlySet<string> = new Set([SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, RETURN_IN_TYPE, MASTER_IN_TYPE, GROUP_IN_TYPE])
 
-/** An input that changes from block to block: where it goes in the inputs array and the ring that feeds it. */
+/** An input that changes from block to block: where it goes in the inputs list and the ring of channel views that feeds it. */
 interface Moving {
   readonly index: number
-  readonly ring: Ring
+  readonly ring: ReadonlyArray<readonly Float32Array[]>
 }
 
 /** One processor with its buffers: a node, or one channel's copy of a node running in stereo. */
 interface Copy {
   readonly dsp: DspNode
-  readonly inputs: (Float32Array | null)[]
-  readonly outputs: Float32Array[]
+  readonly io: { readonly inputs: Array<readonly Float32Array[] | null>; readonly outputs: ReadonlyArray<readonly Float32Array[]> }
+  readonly frame: ParamFrame
   readonly moving: readonly Moving[]
 }
 
@@ -262,58 +254,70 @@ export class NodeCase {
         const copy = copies[c] as Copy
         for (let m = 0; m < copy.moving.length; m++) {
           const moving = copy.moving[m] as Moving
-          copy.inputs[moving.index] = moving.ring[this.slot] as Float32Array
+          copy.io.inputs[moving.index] = moving.ring[this.slot] as readonly Float32Array[]
         }
-        copy.dsp.process(ctx, copy.inputs, copy.outputs)
+        copy.dsp.process(ctx, copy.io as NodeIO, copy.frame)
       }
       this.slot = this.slot === RING_BLOCKS - 1 ? 0 : this.slot + 1
     }
   }
 
-  /** The first copy's output buffers as the last block left them. */
+  /** The first copy's first channel of each output port, as the last block left them. */
   get outputs(): readonly Float32Array[] {
-    return (this.copies[0] as Copy).outputs
+    return (this.copies[0] as Copy).io.outputs.map((channels) => channels[0] as Float32Array)
   }
 
   get finite(): boolean {
-    return this.copies.every((copy) => copy.outputs.every((buffer) => buffer.every(Number.isFinite)))
+    return this.copies.every((copy) => copy.io.outputs.every((channels) => channels.every((buffer) => buffer.every(Number.isFinite))))
   }
 }
 
-const widthOf = (port: PortSpec): number => (port.kind === 'stereo' ? STEREO_FRAMES : MAX_BLOCK_FRAMES)
+/** The channels a port has when the node runs under `PatchNode.stereo`, as `plan.ts` decides them. */
+const channelsOf = (port: PortSpec, wide: boolean): 1 | 2 => (port.kind === 'notes' ? 1 : (port.channels ?? (wide ? 2 : 1)))
 
-/** The node, as the compiler makes one: created, its parameters at their defaults, its sample and track chosen. */
-const makeDsp = (definition: NodeDefinition, channel: 0 | 1 | null): DspNode => {
-  const dsp = definition.create(SAMPLE_RATE, 0)
-  if (channel !== null) dsp.setChannel?.(channel)
-  for (const spec of definition.params) dsp.setParam(spec.id, spec.default)
+/** The node, as the plan executor makes one: created, its parameters at their defaults, its sample and track chosen. */
+const makeDsp = (definition: NodeDefinition, channels: 1 | 2): DspNode => {
+  const dsp = definition.create({
+    sampleRate: SAMPLE_RATE,
+    structural: Float64Array.from(definition.params, (spec) => (spec.structural === true ? spec.default : 0)),
+    channels,
+    layout: channels === 2 ? 'stereo' : 'mono',
+    quality: 'normal',
+    voiceSalt: 0,
+  })
   if (definition.usesSample === true) dsp.setSample?.(SAMPLE_ID)
   if (definition.usesTrack !== undefined) dsp.setTrack?.(definition.usesTrack === 'return' ? RETURN_ID : TRACK_ID)
   return dsp
 }
 
 const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext): NodeCase => {
-  const ports = stereo ? stereoPorts(definition) : definition
-  const fills = ports.inputs.map((port) => fillOf(definition.type, port))
-  const outputs = ports.outputs.map((port) => new Float32Array(widthOf(port)))
-  const channels = stereo ? ([0, 1] as const) : ([null] as const)
-  const copies: Copy[] = channels.map((channel) => {
-    // One processor per channel works on its half of every stereo port; a modulation port is shared by both.
-    const half = (buffer: Float32Array, port: PortSpec): Float32Array => (channel === null || port.kind !== 'stereo' ? buffer : channel === 0 ? leftOf(buffer) : rightOf(buffer))
-    const inputs: (Float32Array | null)[] = []
+  const policy = definition.channels ?? 'lift'
+  const lifted = stereo && policy === 'lift'
+  const wide = lifted || (stereo && policy === 'layout')
+  const fills = definition.inputs.map((port) => fillOf(definition, port))
+  // One buffer per port, `channels` views of a block each; a lifted copy gets its own channel of every two-channel one.
+  const inChannels = definition.inputs.map((port) => channelsOf(port, wide))
+  const outChannels = definition.outputs.map((port) => channelsOf(port, wide))
+  const outputs = outChannels.map((count) => Array.from({ length: count }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+  const copyCount = lifted ? 2 : 1
+  const copies: Copy[] = Array.from({ length: copyCount }, (_, copy): Copy => {
+    const pick = <T,>(views: readonly T[], count: number): readonly T[] => (lifted && count === 2 ? [views[copy] as T] : views)
+    const inputs: Array<readonly Float32Array[] | null> = []
     const moving: Moving[] = []
-    ports.inputs.forEach((port, index) => {
+    definition.inputs.forEach((_port, index) => {
       const fill = fills[index] as Fill
       if (fill === 'none') return void inputs.push(null)
-      const full = ringFor(fill, widthOf(port), index)
-      const ring = channel === null || port.kind !== 'stereo' ? full : halfOf(full, channel)
-      inputs.push(ring[0] as Float32Array)
-      if (new Set(ring).size > 1) moving.push({ index, ring })
+      // A ring of the views of each block: one ring of noise per channel, told apart by their seed.
+      const channelRings = Array.from({ length: inChannels[index] as number }, (_, channel) => ringFor(fill, MAX_BLOCK_FRAMES, index * 2 + channel))
+      const ring = Array.from({ length: RING_BLOCKS }, (_, slot) => pick(channelRings.map((rings) => rings[slot] as Float32Array), inChannels[index] as number))
+      inputs.push(ring[0] as readonly Float32Array[])
+      if (new Set(channelRings.flat()).size > channelRings.length) moving.push({ index, ring })
     })
+    const values = Float64Array.from(definition.params, (spec) => spec.default)
     return {
-      dsp: makeDsp(definition, channel),
-      inputs,
-      outputs: outputs.map((buffer, index) => half(buffer, ports.outputs[index] as PortSpec)),
+      dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? 2 : 1),
+      io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)) },
+      frame: { values, buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) },
       moving,
     }
   })
@@ -321,7 +325,7 @@ const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext
     {
       type: definition.type,
       stereo,
-      inputs: Object.fromEntries(ports.inputs.map((port, index) => [port.id, FILL_NAMES[fills[index] as Fill]])),
+      inputs: Object.fromEntries(definition.inputs.map((port, index) => [port.id, FILL_NAMES[fills[index] as Fill]])),
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
@@ -334,7 +338,7 @@ const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext
 /** A case for every registered type, and one more for every one that can run in stereo (right after its mono case). */
 export const nodeCases = (): NodeCase[] => {
   const ctx = context()
-  return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(definition.stereoCapable === true ? [caseOf(definition, true, ctx)] : [])])
+  return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasStereoToggle(definition) ? [caseOf(definition, true, ctx)] : [])])
 }
 
 /** The blocks a trial runs for a case that took `ms` for `probe` blocks: enough to last `MIN_TRIAL_MS`, never fewer than `TRIAL_BLOCKS`, in whole hundreds. */

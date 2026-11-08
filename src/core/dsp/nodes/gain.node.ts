@@ -1,8 +1,8 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
-const PARAMS: readonly ParamSpecV2[] = [{ id: 'gain', label: 'Gain', min: 0, max: 2, default: 1 }]
+const PARAMS: readonly ParamSpec[] = [{ id: 'gain', label: 'Gain', min: 0, max: 2, default: 1 }]
 
 /**
  * Multiplies the signal by the Gain parameter and, when connected, the `cv` input.
@@ -10,14 +10,14 @@ const PARAMS: readonly ParamSpecV2[] = [{ id: 'gain', label: 'Gain', min: 0, max
  * Node API v2 (ADR-0005): Gain is read once per block, or per frame under its buffer; the product keeps v1's order
  * (input × gain × cv), so the output is the same to the bit.
  */
-class Gain implements DspNodeV2 {
+class Gain implements DspNode {
   private readonly held = new HeldParams(PARAMS)
 
   reset(): void {
     this.held.reset()
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
@@ -37,7 +37,7 @@ class Gain implements DspNodeV2 {
   }
 }
 
-export const gainNode: NodeDefinitionV2 = {
+export const gainNode: NodeDefinition = {
   type: 'gain',
   label: 'Gain',
   inputs: [

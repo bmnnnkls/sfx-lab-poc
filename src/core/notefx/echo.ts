@@ -1,4 +1,5 @@
-import { Params, type ParamSpec } from '../dsp'
+import type { ParamSpec } from '../dsp'
+import { ParamStore } from './param-store'
 import { childIdentity, type NoteEvent } from '../session'
 import { EventQueue, compareEvents } from './events'
 import { type GraphSpan, NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
@@ -15,14 +16,14 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'decay', label: 'Decay', min: 0, max: 1, default: 0.6, step: 0.01 },
 ]
 
-/** Where each parameter's value is in `Params.values`. */
+/** Where each parameter's value is in `ParamStore.values`. */
 const TIME = PARAMS.findIndex((param) => param.id === 'time')
 const REPEATS = PARAMS.findIndex((param) => param.id === 'repeats')
 const DECAY = PARAMS.findIndex((param) => param.id === 'decay')
 
 /** Each note is followed by quieter repeats of itself, in time with the grid. The original passes through. */
 class Echo implements NoteProcessor {
-  private readonly params = new Params(PARAMS)
+  private readonly params = new ParamStore(PARAMS)
   private pending = new EventQueue()
   /** `process`'s range, for `processIn`. */
   private readonly span: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }

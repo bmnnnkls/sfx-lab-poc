@@ -182,7 +182,7 @@ export class EngineAutomation {
   tick(span: BeatSpan): void {
     const from = span.from, to = span.to
     this.nextCount = 0
-    if (this.arrangement) this.timeline.lanesAt(from, this.visit)
+    if (this.arrangement) this.timeline.visitLanes(span, this.sample, this.visit)
     else {
       const tracks = this.trackList
       for (let t = 0; t < tracks.length; t++) {
@@ -251,10 +251,9 @@ export class EngineAutomation {
     this.next = active
     this.nextCount = 0
   }
-  /** A lane playing on the timeline, evaluated at `beat`; bound once, so a tick allocates nothing. */
-  private readonly visit = (lane: PlaybackLane, beat: number): void => {
+  /** A lane playing on the timeline, evaluated at the beat in `sample[0]` (`ArrangementAutomation.visitLanes`); bound once, so a tick allocates nothing. */
+  private readonly visit = (lane: PlaybackLane): void => {
     const sample = this.sample
-    sample[0] = beat
     const meta = this.metadata.get(lane)!
     if (!tableValueAt(meta.table, sample)) return
     // The lane plays the value, as in `tick`.
@@ -271,7 +270,7 @@ export class EngineAutomation {
     const from = span.from, to = span.to
     if (this.arrangement) {
       this.ownersInto = into
-      this.timeline.lanesInRange(from, to, this.visitNoteLane)
+      this.timeline.visitLanesInRange(span, this.range, this.visitNoteLane)
       this.ownersInto = null
       return
     }
@@ -303,15 +302,15 @@ export class EngineAutomation {
       }
     }
   }
-  /** A timeline lane playing in the range `noteOwners` checks, with the range it is evaluated over when it has one; bound once. */
-  private readonly visitNoteLane = (lane: PlaybackLane, ranged: boolean, from: number, to: number): void => {
+  /**
+   * A timeline lane playing in the range `noteOwners` checks, with the range it is evaluated over in `range` when it has one
+   * (`ArrangementAutomation.visitLanesInRange`); bound once.
+   */
+  private readonly visitNoteLane = (lane: PlaybackLane, ranged: boolean): void => {
     const meta = this.metadata.get(lane)!
     if (ranged && (this.overrides.has(meta.key) || meta.uniform)) return
     if (!ranged) { this.addNoteOwner(this.ownersInto!, lane); return }
-    const range = this.range
-    range.from = from
-    range.to = to
-    if (!constantPosition(meta.table, range, this.sample)) this.addNoteOwner(this.ownersInto!, lane)
+    if (!constantPosition(meta.table, this.range, this.sample)) this.addNoteOwner(this.ownersInto!, lane)
   }
   private addNoteOwner(into: NoteOwners, lane: PlaybackLane): void {
     if (lane.enabled && lane.points.length && lane.target.kind === 'graph' && lane.target.domain === 'notes' && lane.target.owner.kind === 'track') into.add(lane.target.owner.trackId)

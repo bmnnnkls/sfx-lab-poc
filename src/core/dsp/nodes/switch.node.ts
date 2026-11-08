@@ -1,5 +1,5 @@
 import { clamp } from '../../shared'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 
 const MODES = ['toggle', 'momentary', 'trigger'] as const
 const TRIGGER = 2
@@ -7,7 +7,7 @@ const TRIGGER = 2
 /** Wide bounds: the two values a switch outputs can be anything (a frequency, a gain, a note). */
 const BOUND = 100000
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   // The state is the panel's to flip, so it has no socket of its own. A pulse is made from each press: every set that
   // takes it from below 0.5 to 0.5 or more, counted by the engine between blocks (the latch, ADR-0005), so a press and
   // its release between two blocks still pulse.
@@ -38,7 +38,7 @@ const PULSE = 4
  * Parameters are held inside their ranges, as v1's storage held them, and a value that is not a finite number keeps the
  * last one.
  */
-class Switch implements DspNodeV2 {
+class Switch implements DspNode {
   /** The held value of each parameter, by index. */
   private readonly current = Float64Array.from(PARAMS, (spec) => spec.default)
   private pulseLeft = 0
@@ -46,16 +46,16 @@ class Switch implements DspNodeV2 {
   constructor(private readonly sampleRate: number) {}
 
   reset(): void {
-    for (let p = 0; p < PARAMS.length; p++) this.current[p] = (PARAMS[p] as ParamSpecV2).default
+    for (let p = 0; p < PARAMS.length; p++) this.current[p] = (PARAMS[p] as ParamSpec).default
     this.pulseLeft = 0
   }
 
   private hold(p: number, value: number): void {
-    const spec = PARAMS[p] as ParamSpecV2
+    const spec = PARAMS[p] as ParamSpec
     if (Number.isFinite(value)) this.current[p] = clamp(value, spec.min, spec.max)
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, { values, buffers, latched }: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, { values, buffers, latched }: ParamFrame): void {
     const current = this.current
     // A press since the last block: the pulse runs from this block's start, timed by the pulse held until now.
     if ((latched[ON] as number) > 0) this.pulseLeft = Math.max(1, Math.round((current[PULSE] as number) * this.sampleRate))
@@ -98,7 +98,7 @@ class Switch implements DspNodeV2 {
   }
 }
 
-export const switchNode: NodeDefinitionV2 = {
+export const switchNode: NodeDefinition = {
   type: 'switch',
   label: 'Switch',
   inputs: [],

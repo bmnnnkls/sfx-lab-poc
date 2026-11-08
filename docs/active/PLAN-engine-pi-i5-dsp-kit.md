@@ -27,6 +27,10 @@ coarse proposal.
 * What *bar* means for synced rates: fixed note values (1/1 is four beats) or the project's time signature later;
   the enum lists relabelled, their indices kept where possible, changed lists landing at the bump (ADR-0014 rule 2).
 * EG25's design written down: factory tables generated in `create`, user tables through the sample bank later.
+* An automated parameter at most 1.2× an unautomated one where I1 couldn't reach it without changing the sound (I1
+  decision 10): the oscillator's pitch through the fast `exp2` per frame (ADR-0005 rule 7; also the comb and the filter's
+  CV), the filter's and EQ's coefficients sampled or interpolated under a varying buffer instead of redesigned per frame
+  (rule 3). I1 measured gain 1.86×, filter 4.07×, oscillator 1.40×, lfo 1.17× (baselines).
 
 Exit criteria (the report's I5 row): O5's measures; the flagship reference voice at or under 40 µs per voice per
 block in the harness (O7).

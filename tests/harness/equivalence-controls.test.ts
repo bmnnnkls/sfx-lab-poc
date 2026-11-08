@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { nodeDefinitions, portedDefinitions } from '../../src/core/dsp'
-import type { NodeDefinition, NodeDefinitionV2, NodeIO, ParamFrame, ProcessContextV2 } from '../../src/core/dsp'
-import { adaptV1 } from '../../src/core/instrument/v1-adapter'
+import { nodeDefinitions } from '../../src/core/dsp'
+import type { NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../../src/core/dsp'
+import { CONTROL_PORTS } from '../../src/core/patch'
+import { type V1Definition, adaptV1 } from './v1-adapter'
 import {
   type CompareOptions,
   type Scenario,
@@ -13,6 +14,9 @@ import {
   loadDefinitionsAt,
   loadI0Definitions,
   referenceOf,
+  patcherShape,
+  v1Metadata,
+  v1PatcherShape,
 } from './equivalence'
 
 /*
@@ -88,8 +92,8 @@ if (!available) console.warn(`equivalence-controls: skipped, ${reason}`)
 const i0 = available ? await loadI0Definitions() : undefined
 const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : undefined
 
-const ported = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
-const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in portedDefinitions`)
+const ported = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
+const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in nodeDefinitions`)
 const optionsOf = (type: string): CompareOptions => OPTIONS[type] ?? {}
 
 describe('batch 2a is ported', () => {
@@ -126,14 +130,14 @@ describe('batch 2a is ported', () => {
   })
 
   it('lists no other control, indicator or analysis node as ported', () => {
-    const family = portedDefinitions.filter((definition) => ['Controls', 'Indicators', 'Analysis'].includes(definition.category ?? ''))
+    const family = nodeDefinitions.filter((definition) => ['Controls', 'Indicators', 'Analysis'].includes(definition.category ?? ''))
     // `switch` is a control too, ported with the parameter latch.
     expect(family.map((definition) => definition.type).filter((type) => type !== 'switch').sort()).toEqual([...BATCH].sort())
   })
 })
 
 describe.skipIf(!available)(`batch 2a against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
-  const before = (type: string): NodeDefinition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
+  const before = (type: string): V1Definition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
 
   describe.each(BATCH)('%s', (type) => {
     it('renders what the I0 node rendered: bit for bit, and within 1e-6 under a curve', () => {
@@ -158,15 +162,13 @@ describe.skipIf(!available)(`batch 2a against the nodes of the I0 commit ${I0_CO
       expect(outcome.cases).toBeGreaterThan(0)
     }, SLOW)
 
-    const metadata = (definition: NodeDefinition) => {
-      const { create: _create, ...rest } = definition
-      return rest
-    }
-
-    it('shows the rest of the app the v1 definition it had, ports, meanings, parameters and flags unchanged', () => {
+    it('shows the rest of the app what the v1 definition showed: its metadata, the patcher’s ports plain and in stereo, and its control ports', () => {
       const current = nodeDefinitions.find((definition) => definition.type === type)
       expect(current).toBeDefined()
-      expect(metadata(current as NodeDefinition)).toStrictEqual(metadata(before(type)))
+      expect(v1Metadata(current as NodeDefinition)).toStrictEqual(v1Metadata(adaptV1(before(type))))
+      for (const stereo of [false, true]) expect(patcherShape(type, stereo), `${type} stereo ${stereo}`).toStrictEqual(v1PatcherShape(before(type), stereo))
+      const controls = [...before(type).inputs, ...before(type).outputs].filter((port) => port.kind === 'control').map((port) => port.id)
+      expect([...(CONTROL_PORTS[type] ?? [])].sort()).toEqual(controls.sort())
     })
 
     it('has the ports, meanings and channel policy the adapter gave the v1 node, so the compiled plan is unchanged', () => {
@@ -193,7 +195,7 @@ describe.skipIf(!available)(`batch 2a against the nodes of the I0 commit ${I0_CO
 
 const RATE = 48000
 
-const setup = (definition: NodeDefinitionV2) => ({
+const setup = (definition: NodeDefinition) => ({
   sampleRate: RATE,
   structural: new Float64Array(definition.params.length),
   channels: 1,
@@ -219,7 +221,7 @@ const drive = (type: string) => {
   const curve = (id: string, curve: Float32Array | null) => {
     buffers[definition.params.findIndex((spec) => spec.id === id)] = curve
   }
-  const context = (frames: number): ProcessContextV2 => ({ frames, hop: 1, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } })
+  const context = (frames: number): ProcessContext => ({ frames, hop: 1, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } })
   const run = (input: Float32Array | null, frames = 128): Float32Array[] => {
     const io: NodeIO = { inputs: definition.inputs.map(() => (input ? [input] : null)), outputs: outputs.map((buffer) => [buffer]) }
     node.process(context(frames), io, frame)

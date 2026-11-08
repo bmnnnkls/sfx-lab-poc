@@ -136,7 +136,7 @@ export const setNodeBypassed = (patch: Patch, nodeId: string, bypassed: boolean)
  */
 export const setNodeStereo = (patch: Patch, nodeId: string, stereo: boolean, modules: ModuleLibrary = []): Patch => {
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
-  if (!node || (node.stereo === true) === stereo || describeNode(node, modules)?.stereoCapable !== true) return patch
+  if (!node || (node.stereo === true) === stereo || describeNode(node, modules)?.hasStereoToggle !== true) return patch
   const { stereo: _previous, ...rest } = node
   const changed: Patch = {
     ...patch,

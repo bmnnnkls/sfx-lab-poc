@@ -1,16 +1,16 @@
 import { SILENT_BLOCK } from '../../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
 import { HeldParams } from '../held-params'
 import { FOLLOW_MODES, Follower, smoothingCoefficient } from './follower'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FOLLOW_MODES.length - 1, default: 0, step: 1, options: FOLLOW_MODES, smoothMs: 0 },
   { id: 'attack', label: 'Attack', min: 0.1, max: 500, default: 5, unit: 'ms' },
   { id: 'release', label: 'Release', min: 1, max: 5000, default: 120, unit: 'ms' },
 ]
 
 /** Listens to a sound and outputs how loud it is as a control: wire it to a cutoff for an auto-wah, to a gain for ducking, to an LED. */
-class EnvelopeFollower implements DspNodeV2 {
+class EnvelopeFollower implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly follower = new Follower()
   private attack = 0
@@ -43,7 +43,7 @@ class EnvelopeFollower implements DspNodeV2 {
     }
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     // An unconnected input is silence; read through a block of it, not `input?.[i] ?? 0`, which boxes a double a frame (rule 1).
@@ -65,7 +65,7 @@ class EnvelopeFollower implements DspNodeV2 {
   }
 }
 
-export const followerNode: NodeDefinitionV2 = {
+export const followerNode: NodeDefinition = {
   type: 'follower',
   label: 'Envelope follower',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

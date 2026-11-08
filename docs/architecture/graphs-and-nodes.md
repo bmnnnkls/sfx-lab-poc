@@ -21,8 +21,8 @@ note graph and tempo-synced delay timing.
   sums, parameter feeds and automation slots, ADR-0005); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
   graph's region then one per voice; `executor.ts` instantiates a stage of the plan and runs it (a flat loop, no
   closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals;
-  `instrument.ts` ties them together and sums the output. Until every node is ported to Node API v2, `definitions.ts`
-  hands the executor a v1 node wrapped by `v1-adapter.ts`.
+  `instrument.ts` ties them together and sums the output. Every node is a Node API v2 definition (ADR-0005) from
+  `dsp/registry.ts`; `dsp/probe.ts` runs one outside an engine, for `patch/resolve.ts` and the unit tests.
 * `voices` is saved in the project; older files without it load with the default and no warning (a new
   optional field with a safe default needs no format-version bump).
 * Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×
@@ -33,7 +33,7 @@ note graph and tempo-synced delay timing.
 An instrument track's patch hears what the keyboard does besides notes ([midi](midi.md#pitch-bend-pressure-and-cc)).
 
 * **The pitch wheel bends every voice** by the track's bend range (±2 semitones by default): `Voice` sets
-  `NoteState.frequency` from the pitch and the wheel every block, so whatever follows the note's frequency bends with
+  `VoiceState.frequency` from the pitch and the wheel every block, so whatever follows the note's frequency bends with
   it (oscillators, the sampler, key tracking, the comb), with no change to the patch.
 * **The Note node** has *Pressure* (0 to 1) and *Bend* (−1 to 1) after *Freq*, *Gate* and *Vel*; ports are saved by id,
   so old patches are unchanged. To use the wheel for something else than pitch, set the track's bend range to 0 and

@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, STEREO_FRAMES, type SendSink, type SignalTaps } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets } from '../patch'
 import type { SampleLookup } from '../sample'
@@ -18,7 +18,7 @@ export abstract class StereoBus implements PlayableTrack {
   protected targets: string[]
   private sources: string[]
   /** Used when nothing was summed (no board slot): the graph then runs on silence and its tail rings out. */
-  private readonly silence = new Float32Array(STEREO_FRAMES)
+  private readonly silence: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
   private tempo = DEFAULT_TEMPO
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
@@ -98,10 +98,10 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   /** What was summed for this bus in the stretch being mixed, if anything. */
-  protected abstract input(mix: MixContext): Float32Array | undefined
+  protected abstract input(mix: MixContext): Channels | undefined
 
-  /** Runs the input through the graph, writing the taps before and after it, and returns the result (a stereo buffer). */
-  protected process(frames: number, mix: MixContext): Float32Array {
+  /** Runs the input through the graph, writing the taps before and after it, and returns the result (its two channels). */
+  protected process(frames: number, mix: MixContext): Channels {
     const input = this.input(mix) ?? this.silence
     mix.taps.write(this.trackId, 0, input, frames)
     const boards = this.boards

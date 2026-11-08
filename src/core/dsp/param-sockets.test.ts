@@ -9,12 +9,12 @@ describe('parameter sockets', () => {
     expect(paramOfPort('in')).toBeUndefined()
   })
 
-  it('every numeric parameter gets one control input, in parameter order, and enums get none', () => {
+  it('every numeric parameter gets one input, in parameter order, and enums get none', () => {
     const filter = requireNodeDefinition('filter')
     const sockets = paramSockets(filter)
     const numeric = filter.params.filter((spec) => spec.options === undefined)
     expect(sockets.map((port) => port.param)).toEqual(numeric.map((spec) => spec.id))
-    expect(sockets.every((port) => port.kind === 'control' && port.id === `param:${port.param}`)).toBe(true)
+    expect(sockets.every((port) => port.kind === 'audio' && port.id === `param:${port.param}`)).toBe(true)
     expect(filter.params.some((spec) => spec.options !== undefined)).toBe(true)
     expect(sockets.some((port) => filter.params.find((spec) => spec.id === port.param)?.options)).toBe(false)
   })
@@ -37,7 +37,8 @@ describe('parameter sockets', () => {
       {
         id: 'param:gain',
         label: 'Gain',
-        kind: 'control',
+        kind: 'audio',
+        carries: 'value',
         param: 'gain',
         description: requireNodeDefinition('gain').params[0]!.description,
         range: { min: 0, max: 2, default: 1 },

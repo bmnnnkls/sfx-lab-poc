@@ -1,8 +1,8 @@
 import { SeededRng, voiceSeed, voicesDiffer, voicesParam } from '../random'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'rate', label: 'Rate', min: 0, max: 5000, default: 20, step: 0.1, unit: '/s' },
   { id: 'decay', label: 'Decay', min: 0.05, max: 100, default: 2, unit: 'ms' },
   { id: 'spread', label: 'Spread', min: 0, max: 1, default: 0.7, step: 0.01 },
@@ -36,7 +36,7 @@ const SILENT_STRENGTH = 1e-46
  * follows a set of the seed or voices (`ParamFrame.latched`); a curve on either reseeds nothing (ADR-0005). The decay's
  * fall per sample is worked out again only when Decay or the rate differs from the last seen (ADR-0005 rule 3).
  */
-class Geiger implements DspNodeV2 {
+class Geiger implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly rng = new SeededRng(1)
   /** Where a click's draw of its strength lands (`SeededRng.nextInto`): drawn now and then, so not returned (rule 1). */
@@ -68,7 +68,7 @@ class Geiger implements DspNodeV2 {
     return this.fall
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { held, rng, draw } = this
     const current = held.current
     const varying = held.begin(params)
@@ -110,7 +110,7 @@ class Geiger implements DspNodeV2 {
   }
 }
 
-export const geigerNode: NodeDefinitionV2 = {
+export const geigerNode: NodeDefinition = {
   type: 'geiger',
   label: 'Geiger',
   inputs: [],

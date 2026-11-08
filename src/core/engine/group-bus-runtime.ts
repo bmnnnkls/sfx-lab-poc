@@ -1,3 +1,4 @@
+import type { Channels } from '../dsp'
 import type { SendLevels } from '../project'
 import { SendKnobs } from './channel-strip'
 import type { MixContext } from './playable-track'
@@ -23,7 +24,7 @@ export class GroupBusRuntime extends StereoBus {
     return [...new Set([...this.targets, ...this.sendKnobs.ids])]
   }
 
-  protected input(mix: MixContext): Float32Array | undefined {
+  protected input(mix: MixContext): Channels | undefined {
     return mix.outputs.read(this.trackId)
   }
 

@@ -1,12 +1,12 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { timeSyncParam } from './time-sync'
 import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, delayTailSeconds, longestDelaySeconds } from './delay-timing'
 import { scrubNonFinite } from './guard'
 import { HeldParams } from './held-params'
 import { heldValue } from './tail'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   // In seconds, or in beats when Sync is `beat`; so no fixed unit is shown.
   { id: 'time', label: 'Time', min: 0.001, max: 2, default: 0.3 },
   { id: 'feedback', label: 'Feedback', min: 0, max: 0.95, default: 0.4 },
@@ -32,7 +32,7 @@ const timeOf = (values: Float64Array): number =>
  * parameter), allocated in `create`; the time is worked out once per block from the settings and the tempo, or per frame
  * under a parameter buffer, and the two read heads crossfade to a new time as before (`DelayTap`).
  */
-class Delay implements DspNodeV2 {
+class Delay implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly line: Float32Array
   private writeIndex = 0
@@ -52,7 +52,7 @@ class Delay implements DspNodeV2 {
     this.tap.reset()
   }
 
-  process(ctx: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process(ctx: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { frames, sampleRate } = ctx
     const out = io.outputs[0]?.[0]
     if (!out) return
@@ -94,7 +94,7 @@ class Delay implements DspNodeV2 {
   }
 }
 
-export const delayNode: NodeDefinitionV2 = {
+export const delayNode: NodeDefinition = {
   type: 'delay',
   label: 'Delay',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

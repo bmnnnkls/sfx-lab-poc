@@ -1,4 +1,4 @@
-import type { NodeDefinition, NodeDefinitionV2, ParamSpec, PortSpec, PortSpecV2 } from './types'
+import type { NodeDefinition, ParamSpec, PortSpec } from './types'
 
 /** A parameter `p` appears as the input socket `param:p`. */
 export const PARAM_PORT_PREFIX = 'param:'
@@ -13,28 +13,12 @@ export const paramOfPort = (portId: string): string | undefined =>
 const hasSocket = (spec: ParamSpec): boolean => spec.options === undefined && spec.socket !== false
 
 /**
- * The sockets of a node: one `control` input per numeric parameter. Wired, the wire's value replaces the parameter's
- * stored value (read once per block); unwired, the node uses its own value. Generated, not written per node.
+ * The sockets of a node: one input per numeric parameter, generated, not written per node. Wired, the wire's value replaces
+ * the parameter's stored value (a constant for the block, or a buffer: ADR-0005); unwired, the node uses its own value. A
+ * structural or latched parameter has none (ADR-0005), and each socket carries the parameter's meaning (ADR-0003): `pitch`
+ * for a parameter shown as a MIDI note, `value` for the rest.
  */
 export const paramSockets = (definition: Pick<NodeDefinition, 'params' | 'paramSockets'>): readonly PortSpec[] =>
-  definition.paramSockets === false
-    ? []
-    : definition.params
-        .filter(hasSocket)
-        .map((spec) => ({
-          id: paramPortId(spec.id),
-          label: spec.label,
-          kind: 'control' as const,
-          param: spec.id,
-          ...(spec.description === undefined ? {} : { description: spec.description }),
-          range: { min: spec.min, max: spec.max, default: spec.default, ...(spec.unit === undefined ? {} : { unit: spec.unit }) },
-        }))
-
-/**
- * The sockets of a v2 node: as `paramSockets`, but a structural or latched parameter has none (ADR-0005), and each socket
- * carries the parameter's meaning (ADR-0003): `pitch` for a parameter shown as a MIDI note, `value` for the rest.
- */
-export const paramSocketsV2 = (definition: Pick<NodeDefinitionV2, 'params' | 'paramSockets'>): readonly PortSpecV2[] =>
   definition.paramSockets === false
     ? []
     : definition.params

@@ -1,5 +1,5 @@
 import { SILENT_BLOCK } from '../../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
 import { HeldParams } from '../held-params'
 import { FOLLOW_MODES, smoothingCoefficient } from './follower'
 
@@ -8,7 +8,7 @@ export const FLOOR_DB = -120
 /** `FLOOR_DB` as a constant of this module alone: the loop reading the exported binding boxed a number a frame. */
 const FLOOR = -120
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FOLLOW_MODES.length - 1, default: 1, step: 1, options: FOLLOW_MODES, smoothMs: 0 },
   { id: 'time', label: 'Time', min: 1, max: 2000, default: 100, unit: 'ms' },
 ]
@@ -23,7 +23,7 @@ export const toDecibels = (level: number): number => (level > QUIET ? Math.max(F
 const NEGLIGIBLE = 1e-300
 
 /** How loud a sound is in decibels (0 dB is full scale), averaged over Time: a level readout to look at, or to wire into a threshold. */
-class LevelMeter implements DspNodeV2 {
+class LevelMeter implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   /** `Follower`'s state: the level (its power, in `rms`), followed with the coefficient. */
   private state = 0
@@ -46,7 +46,7 @@ class LevelMeter implements DspNodeV2 {
     this.coefficient = smoothingCoefficient(time, rate)
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     // An unconnected input is silence; read through a block of it, not `input?.[i] ?? 0`, which boxes a double a frame (rule 1).
@@ -78,7 +78,7 @@ class LevelMeter implements DspNodeV2 {
   }
 }
 
-export const levelNode: NodeDefinitionV2 = {
+export const levelNode: NodeDefinition = {
   type: 'level',
   label: 'Level (dB)',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

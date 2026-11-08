@@ -42,6 +42,17 @@ export const clampBendRange = (range: number): number =>
 export const bentFrequency = (pitch: number, bend: number, range: number): number =>
   bend === 0 || range === 0 ? midiToFrequency(pitch) : midiToFrequency(pitch + bend * range)
 
+/**
+ * `bentFrequency` in place, for a voice every block: `io` holds the pitch, the wheel and the range, and `io[0]` becomes the
+ * frequency (a double passed to or returned from a call that isn't inlined is boxed). The same arithmetic.
+ */
+export const bentFrequencyAt = (io: Float64Array): void => {
+  const pitch = io[0]!, bend = io[1]!, range = io[2]!
+  // `midiToFrequency`'s arithmetic written out: a call left out of line returns its double boxed.
+  const bent = bend === 0 || range === 0 ? pitch : pitch + bend * range
+  io[0] = 440 * 2 ** ((bent - 69) / 12)
+}
+
 /** A track's expression with everything at rest. */
 export const createTrackExpression = (bendRange: number = BEND_RANGE.default): TrackExpression =>
   ({ bend: EXPRESSION_REST, bendRange: clampBendRange(bendRange), pressure: EXPRESSION_REST, cc: new Float32Array(EXPRESSION_CC_COUNT) })

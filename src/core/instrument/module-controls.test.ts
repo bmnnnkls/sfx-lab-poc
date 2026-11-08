@@ -12,7 +12,7 @@ const sine = (frequency: number, blocks = 12) =>
 const run = (patch: Patch, input: Float32Array): Float32Array => {
   const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
   const out = new Float32Array(input.length)
-  for (let at = 0; at < input.length; at += FRAMES) out.set(graph.process(input.subarray(at, at + FRAMES), FRAMES).subarray(0, FRAMES), at)
+  for (let at = 0; at < input.length; at += FRAMES) out.set(graph.process([input.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
   return out
 }
 const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, v) => sum + v * v, 0) / buffer.length)

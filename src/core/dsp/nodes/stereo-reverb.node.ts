@@ -1,5 +1,5 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
 import { HeldParams } from './held-params'
 import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS, ReverbTank, STEREO_SPREAD, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
@@ -17,7 +17,7 @@ const MIX = 3
  * Node API v2 (ADR-0005): a `layout` node with two fixed channels in and out (the temporary form of v1's stereo ports
  * until I3a), reading and writing the planar channel views; otherwise as the mono reverb, in three passes.
  */
-class StereoReverb implements DspNodeV2 {
+class StereoReverb implements DspNode {
   private readonly held = new HeldParams(REVERB_PARAMS)
   private readonly left: ReverbTank
   private readonly right: ReverbTank
@@ -44,7 +44,7 @@ class StereoReverb implements DspNodeV2 {
     this.predelayIndex = 0
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const outputs = io.outputs[0]
     const outLeft = outputs?.[0]
     const outRight = outputs?.[1]
@@ -91,7 +91,7 @@ class StereoReverb implements DspNodeV2 {
   }
 }
 
-export const stereoReverbNode: NodeDefinitionV2 = {
+export const stereoReverbNode: NodeDefinition = {
   type: 'stereoReverb',
   label: 'Stereo reverb',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],

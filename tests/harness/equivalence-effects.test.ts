@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { nodeDefinitions, portedDefinitions } from '../../src/core/dsp'
-import type { NodeDefinition, NodeDefinitionV2, PortSpecV2 } from '../../src/core/dsp'
+import { nodeDefinitions } from '../../src/core/dsp'
+import type { NodeDefinition, PortSpec } from '../../src/core/dsp'
 import { compileGraphPlan } from '../../src/core/instrument/plan'
-import { adaptV1 } from '../../src/core/instrument/v1-adapter'
-import { noteGraphFrom } from '../../src/core/patch'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf } from './equivalence'
+import { type V1Definition, adaptV1 } from './v1-adapter'
+import { noteGraphFrom, CONTROL_PORTS } from '../../src/core/patch'
+import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { type EffectsScenario, compareEffects, compareEffectsReset } from './equivalence-effects'
 
 /*
@@ -43,15 +43,15 @@ if (!available) console.warn(`equivalence-effects: skipped, ${reason}`)
 const i0 = available ? await loadI0Definitions() : undefined
 const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : undefined
 
-const ported = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
-const candidateOf = (type: string): NodeDefinitionV2 => ported.get(type) ?? expect.unreachable(`${type} is not in portedDefinitions`)
+const ported = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
+const candidateOf = (type: string): NodeDefinition => ported.get(type) ?? expect.unreachable(`${type} is not in nodeDefinitions`)
 
 /** The channels the plan gives each port and the instance's setup, as `plan.ts` decides them, for a native or an adapted definition. */
-const planShape = (definition: NodeDefinitionV2, stereo: boolean, native: boolean) => {
+const planShape = (definition: NodeDefinition, stereo: boolean, native: boolean) => {
   const policy = definition.channels ?? 'lift'
   const lifted = stereo && policy === 'lift'
   const wide = lifted || (stereo && policy === 'layout' && native)
-  const channels = (port: PortSpecV2) => (port.kind === 'notes' ? 1 : (port.channels ?? (wide ? 2 : 1)))
+  const channels = (port: PortSpec) => (port.kind === 'notes' ? 1 : (port.channels ?? (wide ? 2 : 1)))
   const inputs = definition.inputs.map(channels)
   const outputs = definition.outputs.map(channels)
   const two = !lifted && [...inputs, ...outputs].some((count) => count === 2) && policy === 'layout'
@@ -59,12 +59,12 @@ const planShape = (definition: NodeDefinitionV2, stereo: boolean, native: boolea
 }
 
 describe('part B of step 5 is ported', () => {
-  it('lists the twelve types as ported, at the end of the list, and in the registry', () => {
+  it('has the twelve types in the registry', () => {
     for (const type of BATCH) {
       expect(ported.has(type), type).toBe(true)
       expect(nodeDefinitions.some((definition) => definition.type === type), type).toBe(true)
     }
-    expect(portedDefinitions.slice(-BATCH.length).map((definition) => definition.type)).toEqual(BATCH)
+    expect(nodeDefinitions.filter((definition) => BATCH.includes(definition.type)).map((definition) => definition.type).sort()).toEqual([...BATCH].sort())
   })
 
   it('declares what the plan says of them (ADR-0005, ADR-0006, ADR-0008)', () => {
@@ -89,7 +89,7 @@ describe('part B of step 5 is ported', () => {
 
   it('declares a tail where something rings on and a gap where a delay line can hold an echo, at the settings, never Infinity', () => {
     const setup = (sampleRate: number) => ({ sampleRate, structural: new Float64Array(0), channels: 1, layout: 'mono' as const, quality: 'normal' as const, voiceSalt: 0 })
-    const at = (type: string, pick: 'tailSeconds' | 'gapSeconds', rate: number, value: (spec: NodeDefinitionV2['params'][number]) => number) =>
+    const at = (type: string, pick: 'tailSeconds' | 'gapSeconds', rate: number, value: (spec: NodeDefinition['params'][number]) => number) =>
       candidateOf(type)[pick]?.(setup(rate), Float64Array.from(candidateOf(type).params, value))
     const defaults = (pick: 'tailSeconds' | 'gapSeconds') => Object.fromEntries(BATCH.map((type) => [type, at(type, pick, 48000, (spec) => spec.default)]))
     expect(defaults('tailSeconds')).toEqual({
@@ -109,7 +109,7 @@ describe('part B of step 5 is ported', () => {
     const gaps = defaults('gapSeconds')
     expect(gaps).toEqual({ ...Object.fromEntries(BATCH.map((type) => [type, undefined])), delay: 0.3, pingPong: 0.3 })
     for (const type of BATCH) {
-      for (const value of [(spec: NodeDefinitionV2['params'][number]) => spec.max, (spec: NodeDefinitionV2['params'][number]) => spec.min, () => Number.NaN]) {
+      for (const value of [(spec: NodeDefinition['params'][number]) => spec.max, (spec: NodeDefinition['params'][number]) => spec.min, () => Number.NaN]) {
         for (const pick of ['tailSeconds', 'gapSeconds'] as const) {
           const seconds = at(type, pick, 44100, value)
           if (seconds !== undefined) expect([type, pick, Number.isFinite(seconds) && seconds >= 0 && seconds <= 30]).toEqual([type, pick, true])
@@ -117,11 +117,15 @@ describe('part B of step 5 is ported', () => {
       }
     }
   })
+})
+
+describe.skipIf(!available)(`part B's ports against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
+  const before = (type: string): V1Definition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
 
   it.each(BATCH)('%s: the plan gives every port and the instance the channels the adapter gave them, in mono and under a stray PatchNode.stereo', (type) => {
     const native = candidateOf(type)
-    // The adapter's view of the same node: the native definition shown as v1, then adapted, as `runtimeDefinition` did before.
-    const adapted = adaptV1(nodeDefinitions.find((definition) => definition.type === type) as NodeDefinition)
+    // The adapter's view of the same node at step 1: its v1 definition, adapted.
+    const adapted = adaptV1(before(type))
     for (const stereo of [false, true]) {
       expect([type, stereo, planShape(native, stereo, true)]).toEqual([type, stereo, planShape(adapted, stereo, false)])
       // The real plan of a graph of that one node agrees with the shape.
@@ -134,10 +138,6 @@ describe('part B of step 5 is ported', () => {
       expect(node?.setups[0]?.layout).toBe(planShape(native, stereo, true).setup)
     }
   })
-})
-
-describe.skipIf(!available)(`part B's ports against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
-  const before = (type: string): NodeDefinition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
 
   describe.each(BATCH)('%s', (type) => {
     const shapes = [
@@ -164,21 +164,19 @@ describe.skipIf(!available)(`part B's ports against the nodes of the I0 commit $
       expect(outcome.cases).toBeGreaterThan(0)
     }, SLOW)
 
-    const metadata = (definition: NodeDefinition) => {
-      const { create: _create, ...rest } = definition
-      return rest
-    }
-
-    it('shows the rest of the app the v1 definition it had, ports, meanings, parameters and flags unchanged', () => {
+    it('shows the rest of the app what the v1 definition showed: its metadata, the patcher’s ports plain and in stereo, and its control ports', () => {
       const current = nodeDefinitions.find((definition) => definition.type === type)
       expect(current).toBeDefined()
-      expect(metadata(current as NodeDefinition)).toStrictEqual(metadata(before(type)))
+      expect(v1Metadata(current as NodeDefinition)).toStrictEqual(v1Metadata(adaptV1(before(type))))
+      for (const stereo of [false, true]) expect(patcherShape(type, stereo), `${type} stereo ${stereo}`).toStrictEqual(v1PatcherShape(before(type), stereo))
+      const controls = [...before(type).inputs, ...before(type).outputs].filter((port) => port.kind === 'control').map((port) => port.id)
+      expect([...(CONTROL_PORTS[type] ?? [])].sort()).toEqual(controls.sort())
     })
 
     it('has the ports, meanings and channel policy the adapter gave the v1 node, so the compiled plan is unchanged', () => {
       const adapted = adaptV1(before(type))
       const native = candidateOf(type)
-      const declared = (side: 'inputs' | 'outputs') => (port: PortSpecV2) => {
+      const declared = (side: 'inputs' | 'outputs') => (port: PortSpec) => {
         if (!DECLARED_MONO.some(([t, s, id]) => t === type && s === side && id === port.id)) return port
         // Declared mono where the adapter left it to the node, which in a `layout` node it adapted gave one channel anyway.
         expect(port.channels).toBe(1)

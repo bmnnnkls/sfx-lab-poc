@@ -1,11 +1,11 @@
 import { SILENT_BLOCK } from '../block'
 import { SeededRng, voiceSeed, voicesDiffer, voicesParam } from '../random'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 const BOUND = 100000
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   // Wide bounds, no real knob range: bindings only (ADR-0004), as the Switch's off and on values.
   { id: 'min', label: 'Min', min: -BOUND, max: BOUND, default: 0, bindingsOnly: true },
   { id: 'max', label: 'Max', min: -BOUND, max: BOUND, default: 1, bindingsOnly: true },
@@ -45,7 +45,7 @@ export const rollBetween = (unit: number, min: number, max: number, step: number
  * after each `setParam`. A curve on either draws nothing (ADR-0005). Parameters are held inside their ranges, and a value
  * that is not a finite number keeps the last one.
  */
-class RandomValue implements DspNodeV2 {
+class RandomValue implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly rng = new SeededRng(1)
   /**
@@ -65,7 +65,7 @@ class RandomValue implements DspNodeV2 {
     this.high = false
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { held, rng } = this
     const current = held.current
     const varying = held.begin(params)
@@ -108,7 +108,7 @@ class RandomValue implements DspNodeV2 {
   }
 }
 
-export const randomNode: NodeDefinitionV2 = {
+export const randomNode: NodeDefinition = {
   type: 'random',
   label: 'Random',
   inputs: [{ id: 'roll', label: 'Roll', kind: 'audio', carries: 'trigger' }],

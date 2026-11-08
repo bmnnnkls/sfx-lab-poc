@@ -1,7 +1,7 @@
 import { type SampleData, type SampleLookup, frameCount, monoAt } from '../../sample'
 import { centsToRatio, midiToFrequency } from '../../shared'
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 const MODES = ['one-shot', 'hold', 'loop'] as const
@@ -12,7 +12,7 @@ const LOOP = 2
 /** Fade applied when a held/looping sample is released, to avoid a click. */
 const RELEASE_SECONDS = 0.01
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: MODES.length - 1, default: 0, step: 1, options: MODES, smoothMs: 0 },
   { id: 'root', label: 'Root note', min: 0, max: 127, default: 60, step: 1, format: 'midiNote' },
   { id: 'start', label: 'Start', min: 0, max: 0.95, default: 0 },
@@ -35,7 +35,7 @@ const TUNE = 3
  * and the tune's ratio only when Root or Tune differs from the last value seen (ADR-0005 rule 3). Parameters are held
  * inside their ranges, and a value that is not a finite number keeps the last one.
  */
-class Sampler implements DspNodeV2 {
+class Sampler implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private sampleId: string | null = null
   private position = 0
@@ -97,7 +97,7 @@ class Sampler implements DspNodeV2 {
     this.hasLoop = saved !== undefined && loopFrom >= 0 && loopTo > loopFrom
   }
 
-  process({ frames, sampleRate, samples }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate, samples }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const frequencyIn = io.inputs[0]?.[0] ?? null
@@ -168,7 +168,7 @@ class Sampler implements DspNodeV2 {
   }
 }
 
-export const samplerNode: NodeDefinitionV2 = {
+export const samplerNode: NodeDefinition = {
   type: 'sampler',
   label: 'Sampler',
   inputs: [

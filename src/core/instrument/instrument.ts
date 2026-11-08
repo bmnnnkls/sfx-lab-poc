@@ -1,5 +1,5 @@
 import type { NoteIdentity, NoteScope } from '../session'
-import { DEFAULT_TEMPO, type TrackExpression } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
@@ -29,6 +29,8 @@ export class Instrument {
   private readonly sharedSinks: readonly Float32Array[]
   private readonly voiceSum: Float32Array
   private readonly mix: Float32Array
+  /** `mix` as the mixing boundary takes a signal: its one channel, in a list made once (`Channels`). */
+  readonly output: Channels
   /** The plan's sanitizing points: the voice sum, then each shared stage input. All mono. */
   private readonly sanitizeAt: readonly Float32Array[]
   private readonly nonFinite: NonFiniteCount
@@ -89,6 +91,7 @@ export class Instrument {
     this.sharedSinks = sinks(plan.shared).map((index) => buffers.channel(at(index), 0))
     this.voiceSum = buffers.channel(at(plan.voiceSum), 0)
     this.mix = buffers.channel(at(plan.mix), 0)
+    this.output = [this.mix]
     this.sanitizeAt = plan.sanitize.map(({ buffer }) => buffers.channel(at(buffer), 0))
   }
 

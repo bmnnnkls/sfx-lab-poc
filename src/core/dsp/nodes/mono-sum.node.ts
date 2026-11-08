@@ -1,16 +1,16 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ProcessContext } from '../types'
 
 /**
  * The explicit way back from stereo to mono: the average of the two channels.
  *
- * Node API v2 (ADR-0005): a `layout` node, two channels in and one out, both declared, so the plan is the adapter's whatever
+ * Node API v2 (ADR-0005): a `layout` node, two channels in and one out, both declared, so the plan is the same whatever
  * `PatchNode.stereo` says.
  */
-class MonoSum implements DspNodeV2 {
+class MonoSum implements DspNode {
   reset(): void {}
 
-  process({ frames }: ProcessContextV2, io: NodeIO): void {
+  process({ frames }: ProcessContext, io: NodeIO): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const inputs = io.inputs[0]
@@ -20,11 +20,11 @@ class MonoSum implements DspNodeV2 {
   }
 }
 
-export const monoSumNode: NodeDefinitionV2 = {
+export const monoSumNode: NodeDefinition = {
   type: 'monoSum',
   label: 'Mono sum',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],
-  // A plain mono output, not a modulation one: the registry names it in `monoPorts` for the v1 view.
+  // A plain mono output.
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 1 }],
   params: [],
   insertOnly: true,

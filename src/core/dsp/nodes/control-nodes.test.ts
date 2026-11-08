@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
 
 const context = (frames: number) => ({
   frames,
   sampleRate: 48000,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
 /** One block through a node; returns each output. */
 const run = (type: string, params: Record<string, number>, frames = 128) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(48000)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, 48000)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(128).fill(-9))
   node.process(context(frames), [], outputs)
   return outputs
@@ -43,7 +44,7 @@ describe('control', () => {
   it('has no sockets of its own and one control output', () => {
     const definition = requireNodeDefinition('control')
     expect(definition.paramSockets).toBe(false)
-    expect(definition.outputs).toMatchObject([{ id: 'out', label: 'Out', kind: 'control' }])
+    expect(definition.outputs).toMatchObject([{ id: 'out', label: 'Out', kind: 'audio', carries: 'value', channels: 1 }])
   })
 })
 
@@ -64,10 +65,10 @@ describe('xyPad', () => {
 /** Blocks of one node in a row, so a pulse can be followed across them. `sets` happen before the block of the same index. */
 const runBlocks = (type: string, params: Record<string, number>, blocks: readonly (Record<string, number> | undefined)[], frames = 128) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(48000)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, 48000)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   return blocks.map((sets) => {
-    for (const [id, value] of Object.entries(sets ?? {})) node.setParam(id, value)
+    for (const [id, value] of Object.entries(sets ?? {})) node.set(id, value)
     const out = new Float32Array(frames)
     node.process(context(frames), [], [out])
     return out
@@ -107,11 +108,11 @@ describe('switch', () => {
     const [block] = runBlocks('switch', { mode: 2, pulse: 0.005 }, [undefined])
     expect([...block!].every((v) => v === 0)).toBe(true)
     const definition = requireNodeDefinition('switch')
-    const node = definition.create(48000)
-    node.setParam('mode', 2)
-    node.setParam('pulse', 0.005)
-    node.setParam('on', 1)
-    node.setParam('on', 0)
+    const node = probeOf(definition, 48000)
+    node.set('mode', 2)
+    node.set('pulse', 0.005)
+    node.set('on', 1)
+    node.set('on', 0)
     const out = new Float32Array(128)
     node.process(context(128), [], [out])
     expect(out[0]).toBe(1)

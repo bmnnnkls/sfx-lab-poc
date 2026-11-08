@@ -1,27 +1,118 @@
 import {
   type DspNode,
-  type DspNodeV2,
   type NodeDefinition,
-  type NodeDefinitionV2,
   type NodeIO,
   type NodeSetup,
   type ParamFrame,
+  type ParamSpec,
+  type PortMeaning,
   type PortSpec,
-  type PortSpecV2,
   type ProcessContext,
-  type ProcessContextV2,
+  type Channels,
   type SendSink,
   type SignalTaps,
+  type TrackExpression,
   MAX_BLOCK_FRAMES,
-  RIGHT,
-  STEREO_FRAMES,
-  isStereoBuffer,
-} from '../dsp'
+} from '../../src/core/dsp'
+import type { SampleLookup } from '../../src/core/sample'
 
 /*
- * A build strategy for the engine PI's I1, not a second implementation (ADR-0014): it wraps a v1 definition as a v2 one
- * so that the plan executor (step 2) can run every node through `process(ctx, io, params)` while the nodes are ported in
- * batches. Each batch removes definitions from under it; step 9 deletes this file.
+ * The shapes of I0's nodes (Node API v1, before ADR-0005), as the equivalence suites read them from the I0 commit through
+ * git. They live here, in the test-only reference, and nowhere in `src`.
+ */
+
+/**
+ * I0's stereo at the engine's mixing boundary and in its fixed stereo ports: one array, the left channel in the first
+ * `MAX_BLOCK_FRAMES` samples and the right in the next. Today's boundary hands two channels (`Channels`); the adapter turns
+ * them into this for an I0 node and back (`v1Input`, `V1Sends`, `V1Taps`).
+ */
+const RIGHT = MAX_BLOCK_FRAMES
+const STEREO_FRAMES = 2 * MAX_BLOCK_FRAMES
+const isStereoBuffer = (buffer: Float32Array): boolean => buffer.length === STEREO_FRAMES
+
+/** Where an I0 Send node put its signal: one buffer, mono or I0 stereo. */
+export interface V1SendSink {
+  add(trackId: string, source: Float32Array, amount: number, frames: number, offset?: number): void
+}
+
+/** Where an I0 Track audio node read another track: one I0 stereo buffer. */
+export interface V1SignalTaps {
+  read(trackId: string, tap: number): Float32Array | undefined
+}
+
+/** The note an I0 node saw. */
+interface V1Note {
+  frequency: number
+  velocity: number
+  gate: boolean
+  trigger: number
+  pressure?: number
+  bend?: number
+}
+
+export interface V1PortSpec {
+  readonly id: string
+  readonly label: string
+  readonly description?: string
+  readonly range?: { readonly min: number; readonly max: number; readonly default: number; readonly unit?: string }
+  readonly kind?: 'signal' | 'stereo' | 'notes' | 'control'
+  readonly carries?: PortMeaning
+  /** A modulation input: stays one mono signal in a stereo node. */
+  readonly control?: boolean
+  readonly param?: string
+}
+
+export interface V1ProcessContext {
+  readonly frames: number
+  readonly sampleRate: number
+  readonly note: Readonly<V1Note>
+  readonly samples: SampleLookup
+  readonly expression?: Readonly<TrackExpression>
+  readonly input?: Float32Array
+  readonly sends?: V1SendSink
+  readonly taps?: V1SignalTaps
+  readonly tempo?: number
+}
+
+export interface V1DspNode {
+  setParam(id: string, value: number): void
+  setSample?(sampleId: string | null): void
+  setTrack?(trackId: string | null): void
+  readout?(): number
+  setChannel?(channel: 0 | 1): void
+  process(context: V1ProcessContext, inputs: ReadonlyArray<Float32Array | null>, outputs: readonly Float32Array[]): void
+}
+
+/** An I0 node definition. */
+export interface V1Definition {
+  readonly type: string
+  readonly label: string
+  readonly description?: string
+  readonly category?: NodeDefinition['category']
+  readonly keywords?: readonly string[]
+  readonly inputs: readonly V1PortSpec[]
+  readonly outputs: readonly V1PortSpec[]
+  readonly params: readonly ParamSpec[]
+  readonly shared?: boolean
+  readonly sink?: boolean
+  readonly insertOnly?: boolean
+  readonly stereoCapable?: boolean
+  readonly usesTrack?: 'return' | 'audio'
+  readonly usesSample?: boolean
+  readonly global?: boolean
+  readonly panelKind?: NodeDefinition['panelKind']
+  readonly indicator?: true
+  readonly inNotes?: true
+  readonly paramSockets?: false
+  create(sampleRate: number, voiceSalt?: number): V1DspNode
+}
+
+/*
+ * The test-only reference of the equivalence suites (`equivalence*.ts`), not a second implementation in `src` (ADR-0014): it
+ * wraps a node of the I0 commit (Node API v1, read through git) as a v2 one, so that the old node and the native one run
+ * through the same `process(ctx, io, params)` and are driven by one set of inputs, one context and one `ParamFrame`. Nothing
+ * in `src` uses it; it was the engine's own bridge while the nodes were ported (the engine PI's I1) and lives here since the
+ * last node was.
  *
  * It does what I0's `compile.ts` and `processStage` did, so an adapted node's output equals the v1 node's bit for bit:
  *
@@ -44,26 +135,26 @@ import {
  *   the channel views into a buffer of its own before the call and back after it. A lifted copy (`stereoCapable`, one
  *   instance per channel) and every mono port are handed their view as it is. An unconnected input is null.
  *
- * What the executor must do:
+ * What the driver must do:
  *
  * - Call `setLegacyParam` on an adapted node (`isAdapted`) when a parameter is set from outside, as well as putting the
  *   value in `ParamFrame.values`.
  * - After a curve ends, a v1 node holds the last value it received from the curve's buffer (float32, the last finite
- *   frame) until something sets it again, so for the next block the executor puts that value in `ParamFrame.values`,
+ *   frame) until something sets it again, so for the next block the driver puts that value in `ParamFrame.values`,
  *   not the stored one and not the engine's double: anything else would reach the node as one more `setParam`, which v1
  *   never made after a curve (a reseed for a seed). The stored one comes back with the next `setParam`, as in v1.
- * - Never call `reset` on an adapted node in I1: it rebuilds the v1 node, which allocates. The ported nodes reset in place.
+ * - `reset` on an adapted node rebuilds the v1 node, which allocates: fine in a test.
  */
 
 /** The note an insert graph or a shared stage sees when no voice is given: silent and ungated. */
 const NO_NOTE = { frequency: 0, velocity: 0, gate: false, trigger: 0 } as const
 
 /**
- * What the executor adds to `NodeSetup` when it creates an adapted node, so the v1 node is set up as `compileStage`
+ * What the driver adds to `NodeSetup` when it creates an adapted node, so the v1 node is set up as `compileStage`
  * set it up. Both are absent for a node created by a v2 caller.
  */
 export interface LegacyNodeSetup extends NodeSetup {
-  /** Which channel a lifted copy runs (`DspNode.setChannel`); absent for a node that is not lifted. */
+  /** Which channel a lifted copy runs (`V1DspNode.setChannel`); absent for a node that is not lifted. */
   readonly legacyChannel?: 0 | 1
   /** The patch node's stored parameters by id, applied with `setParam` at creation. Doubles: `ParamFrame.values` is float32. */
   readonly legacyParams?: Readonly<Record<string, number>>
@@ -71,7 +162,7 @@ export interface LegacyNodeSetup extends NodeSetup {
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
-const portV2 = (port: PortSpec): PortSpecV2 => ({
+const portV2 = (port: V1PortSpec): PortSpec => ({
   id: port.id,
   label: port.label,
   ...(port.description === undefined ? {} : { description: port.description }),
@@ -85,9 +176,9 @@ const portV2 = (port: PortSpec): PortSpecV2 => ({
 })
 
 /** A v1 definition as a v2 one. `create` takes a `LegacyNodeSetup` to be set up exactly as the compiler sets a v1 node up. */
-export const adaptV1 = (definition: NodeDefinition): NodeDefinitionV2 => {
+export const adaptV1 = (definition: V1Definition): NodeDefinition => {
   const { inputs, outputs, stereoCapable, create: _create, ...rest } = definition
-  const stereoPort = (port: PortSpec): boolean => port.kind === 'stereo' && stereoCapable !== true
+  const stereoPort = (port: V1PortSpec): boolean => port.kind === 'stereo' && stereoCapable !== true
   const hasStereoPort = [...inputs, ...outputs].some(stereoPort)
   return {
     ...rest,
@@ -99,12 +190,12 @@ export const adaptV1 = (definition: NodeDefinition): NodeDefinitionV2 => {
   }
 }
 
-/** Reads the executor's extras off a setup (`NodeDefinitionV2.create` is typed with the plain `NodeSetup`). */
+/** Reads the executor's extras off a setup (`NodeDefinition.create` is typed with the plain `NodeSetup`). */
 const legacy = (setup: NodeSetup): Partial<LegacyNodeSetup> => setup
 
 /** Hands a node's `sends.add` the frame it is running, so a Send inside a frame-at-a-time run lands at the right offset. */
-class FrameSends implements SendSink {
-  sink: SendSink | undefined
+class FrameSends implements V1SendSink {
+  sink: V1SendSink | undefined
   frame = 0
 
   add(trackId: string, source: Float32Array, amount: number, frames: number): void {
@@ -134,7 +225,7 @@ const scratchBuffers = {
  * The context objects handed to a v1 `process` and the frame sends and taps: every field is set at the start of each
  * call, so one of each serves every adapted node. Every field present, so both keep one shape.
  */
-const blankContext = (): Mutable<ProcessContext> => ({
+const blankContext = (): Mutable<V1ProcessContext> => ({
   frames: 0,
   sampleRate: 0,
   note: NO_NOTE,
@@ -158,12 +249,12 @@ interface Shape {
   readonly outStereo: readonly boolean[]
 }
 
-const shapes = new WeakMap<NodeDefinition, Shape>()
+const shapes = new WeakMap<V1Definition, Shape>()
 
-const shapeOf = (definition: NodeDefinition): Shape => {
+const shapeOf = (definition: V1Definition): Shape => {
   let shape = shapes.get(definition)
   if (!shape) {
-    const fixed = (port: PortSpec) => port.kind === 'stereo' && definition.stereoCapable !== true
+    const fixed = (port: V1PortSpec) => port.kind === 'stereo' && definition.stereoCapable !== true
     shape = { ids: definition.params.map((spec) => spec.id), inStereo: definition.inputs.map(fixed), outStereo: definition.outputs.map(fixed) }
     shapes.set(definition, shape)
   }
@@ -171,8 +262,8 @@ const shapeOf = (definition: NodeDefinition): Shape => {
 }
 
 /** Hands a node the one frame it is running of another track's sound, in a buffer of the source's shape. */
-class FrameTaps implements SignalTaps {
-  taps: SignalTaps | undefined
+class FrameTaps implements V1SignalTaps {
+  taps: V1SignalTaps | undefined
   frame = 0
 
   // Assumes a node reads one tap per frame, as Track audio does: both reads would share one scratch buffer.
@@ -186,6 +277,45 @@ class FrameTaps implements SignalTaps {
   }
 }
 
+/** Today's sends board as an I0 node's: an I0 stereo buffer is handed on as its two channels. */
+class V1Sends implements V1SendSink {
+  sink: SendSink | undefined
+
+  add(trackId: string, source: Float32Array, amount: number, frames: number, offset?: number): void {
+    const channels: Channels = isStereoBuffer(source) ? [source.subarray(0, RIGHT), source.subarray(RIGHT)] : [source]
+    this.sink?.add(trackId, channels, amount, frames, offset)
+  }
+}
+
+/** Today's taps as an I0 node's: two channels read as one I0 stereo buffer (a copy), one channel as it is. */
+class V1Taps implements V1SignalTaps {
+  taps: SignalTaps | undefined
+  private readonly copy = new Float32Array(STEREO_FRAMES)
+
+  // A node reads one tap at a time, as Track audio does: both reads would share one copy.
+  read(trackId: string, tap: number): Float32Array | undefined {
+    const source = this.taps?.read(trackId, tap)
+    if (!source) return undefined
+    if (source.length < 2) return source[0]
+    this.copy.set(source[0] as Float32Array)
+    this.copy.set(source[1] as Float32Array, RIGHT)
+    return this.copy
+  }
+}
+
+/** Today's input as an I0 node's: one channel as it is, two as one I0 stereo buffer (a copy). */
+const inputCopy = new Float32Array(STEREO_FRAMES)
+const v1Input = (input: Channels | undefined): Float32Array | undefined => {
+  if (!input) return undefined
+  if (input.length < 2) return input[0]
+  inputCopy.set(input[0] as Float32Array)
+  inputCopy.set(input[1] as Float32Array, RIGHT)
+  return inputCopy
+}
+
+const v1Sends = new V1Sends()
+const v1Taps = new V1Taps()
+
 const blockContext = blankContext()
 const frameContext = blankContext()
 const frameSends = new FrameSends()
@@ -196,10 +326,10 @@ export interface LegacyParamSink {
   setLegacyParam(index: number, value: number): void
 }
 
-export const isAdapted = (node: DspNodeV2): node is DspNodeV2 & LegacyParamSink => node instanceof AdaptedNode
+export const isAdapted = (node: DspNode): node is DspNode & LegacyParamSink => node instanceof AdaptedNode
 
-class AdaptedNode implements DspNodeV2, LegacyParamSink {
-  private node: DspNode
+class AdaptedNode implements DspNode, LegacyParamSink {
+  private node: V1DspNode
   private readonly ids: readonly string[]
   /** The value the v1 node has for each parameter, by index: what `setParam` last got, or its default. */
   private readonly last: Float64Array
@@ -221,7 +351,7 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
   readonly setTrack: ((trackId: string | null) => void) | undefined
 
   constructor(
-    private readonly definition: NodeDefinition,
+    private readonly definition: V1Definition,
     private readonly setup: NodeSetup,
   ) {
     const { legacyChannel, legacyParams } = legacy(setup)
@@ -261,7 +391,7 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
   }
 
   /** The v1 node, set up in the order `compileStage` used: create, channel, the stored parameters. */
-  private build(params: Readonly<Record<string, number>> | undefined): DspNode {
+  private build(params: Readonly<Record<string, number>> | undefined): V1DspNode {
     const node = this.definition.create(this.setup.sampleRate, this.setup.voiceSalt)
     if (this.channel !== undefined) node.setChannel?.(this.channel)
     for (const [id, value] of Object.entries(params ?? {})) node.setParam(id, value)
@@ -294,7 +424,7 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
     this.node.setParam(this.ids[index] as string, value)
   }
 
-  process(ctx: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process(ctx: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { values, buffers } = params
     let varying = false
     for (let i = 0; i < this.ids.length; i++) {
@@ -329,16 +459,18 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
   }
 
   /** The whole block in one call, as `processStage` ran a node with no varying parameter. */
-  private processBlock(ctx: ProcessContextV2, io: NodeIO): void {
+  private processBlock(ctx: ProcessContext, io: NodeIO): void {
     const context = blockContext
     context.frames = ctx.frames
     context.sampleRate = ctx.sampleRate
     context.note = ctx.voice ?? NO_NOTE
     context.samples = ctx.samples
     context.expression = ctx.expression
-    context.input = ctx.input
-    context.sends = ctx.sends
-    context.taps = ctx.taps
+    context.input = v1Input(ctx.input)
+    v1Sends.sink = ctx.sends
+    v1Taps.taps = ctx.taps
+    context.sends = ctx.sends && v1Sends
+    context.taps = ctx.taps && v1Taps
     context.tempo = ctx.tempo
     this.node.process(context, this.inArgs, this.outArgs)
     // A fixed stereo output is split back into its channels.
@@ -361,7 +493,7 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
    * context has `frames = 1`, and what the node writes is copied to the frame's place in the output. The block's
    * constant parameters were delivered before.
    */
-  private processFrames(ctx: ProcessContextV2, io: NodeIO, buffers: ParamFrame['buffers']): void {
+  private processFrames(ctx: ProcessContext, io: NodeIO, buffers: ParamFrame['buffers']): void {
     const context = frameContext
     context.sampleRate = ctx.sampleRate
     context.note = ctx.voice ?? NO_NOTE
@@ -369,10 +501,13 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
     context.expression = ctx.expression
     context.tempo = ctx.tempo
     context.frames = 1
-    const input = ctx.input && (ctx.input.length === STEREO_FRAMES ? scratchBuffers.inputStereo : scratchBuffers.inputMono)
+    const whole = v1Input(ctx.input)
+    const input = whole && (whole.length === STEREO_FRAMES ? scratchBuffers.inputStereo : scratchBuffers.inputMono)
     context.input = input
-    frameSends.sink = ctx.sends
-    frameTaps.taps = ctx.taps
+    v1Sends.sink = ctx.sends
+    v1Taps.taps = ctx.taps
+    frameSends.sink = ctx.sends && v1Sends
+    frameTaps.taps = ctx.taps && v1Taps
     context.sends = ctx.sends && frameSends
     context.taps = ctx.taps && frameTaps
 
@@ -398,9 +533,9 @@ class AdaptedNode implements DspNodeV2, LegacyParamSink {
         if (this.inStereo[p]) scratch[RIGHT] = source[RIGHT + frame] ?? 0
         this.frameArgs[p] = scratch
       }
-      if (input && ctx.input) {
-        input[0] = ctx.input[frame] ?? 0
-        if (isStereoBuffer(input)) input[RIGHT] = ctx.input[RIGHT + frame] ?? 0
+      if (input && whole) {
+        input[0] = whole[frame] ?? 0
+        if (isStereoBuffer(input)) input[RIGHT] = whole[RIGHT + frame] ?? 0
       }
       this.node.process(context, this.frameArgs, this.frameOut)
       for (let p = 0; p < this.frameOut.length; p++) {

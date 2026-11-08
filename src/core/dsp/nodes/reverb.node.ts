@@ -1,5 +1,5 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
 import { HeldParams } from './held-params'
 import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS as PARAMS, ReverbTank, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
@@ -17,9 +17,9 @@ const MIX = 3
  * scratch are allocated in `create`. A block goes through in three passes, which is what the one loop did since nothing
  * feeds back past the tank: the predelay (the tank's input), the tank, the mix. What the settings make of the feedback,
  * damping, predelay and mix is worked out once per block, or per frame under a parameter buffer, as the frame-at-a-time
- * re-run did. One channel (`mono`), as the adapter gave it: the plan never lifts it, whatever `PatchNode.stereo` says.
+ * re-run did. One channel (`mono`): the plan never lifts it, whatever `PatchNode.stereo` says.
  */
-class Reverb implements DspNodeV2 {
+class Reverb implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly tank: ReverbTank
   private readonly predelay: Float32Array
@@ -42,7 +42,7 @@ class Reverb implements DspNodeV2 {
     this.predelayIndex = 0
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
@@ -82,7 +82,7 @@ class Reverb implements DspNodeV2 {
   }
 }
 
-export const reverbNode: NodeDefinitionV2 = {
+export const reverbNode: NodeDefinition = {
   type: 'reverb',
   label: 'Reverb',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

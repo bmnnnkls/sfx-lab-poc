@@ -1,4 +1,5 @@
-import { Params, type ParamSpec } from '../dsp'
+import type { ParamSpec } from '../dsp'
+import { ParamStore } from './param-store'
 import { noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../session'
 import { NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
 
@@ -75,7 +76,7 @@ const NOTHING_SPLIT: NoteEvent[][] = [NO_EVENTS, NO_EVENTS]
 
 class RangeSplit implements NoteProcessor {
   readonly quietWhenEmpty = true
-  private readonly params = new Params(SPLIT_PARAMS)
+  private readonly params = new ParamStore(SPLIT_PARAMS)
   private readonly routed = new Map<string, { branch: number; identity?: NoteIdentity }>()
 
   setParam(id: string, value: number): void {

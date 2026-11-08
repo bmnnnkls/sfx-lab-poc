@@ -1,5 +1,5 @@
 import { clamp } from '../../shared'
-import type { ParamSpecV2 } from '../types'
+import type { ParamSpec } from '../types'
 
 /*
  * How long a node keeps sounding after its input stops (ADR-0005 `tailSeconds`), and the longest silence it can leave
@@ -20,8 +20,8 @@ export const cappedTail = (seconds: number): number => Math.min(MAX_TAIL_SECONDS
  * A parameter's value as the node would hold it: inside its range, and the default for a value that is not a finite number
  * (or a list too short to have it). For the tail and gap declarations, not for `process`.
  */
-export const heldValue = (values: Float64Array, specs: readonly ParamSpecV2[], index: number): number => {
-  const spec = specs[index] as ParamSpecV2
+export const heldValue = (values: Float64Array, specs: readonly ParamSpec[], index: number): number => {
+  const spec = specs[index] as ParamSpec
   const value = values[index]
   return value !== undefined && Number.isFinite(value) ? clamp(value, spec.min, spec.max) : spec.default
 }

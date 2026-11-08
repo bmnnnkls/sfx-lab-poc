@@ -1,4 +1,4 @@
-import type { NodeCategory, ParamSpec, PortSpec } from '../dsp'
+import type { NodeCategory, ParamSpec } from '../dsp'
 import type { NoteEvent } from '../session'
 
 /**
@@ -41,6 +41,15 @@ export type NoteNodeRole =
   | 'sink'
   | 'effect'
 
+/** A port of a note node: it carries notes, whatever else the patcher draws on it. */
+export interface NotePortSpec {
+  readonly id: string
+  readonly label: string
+  /** One plain sentence: what the port is for. Shown in the tooltip. */
+  readonly description?: string
+  readonly kind: 'notes'
+}
+
 export interface NoteNodeDefinition {
   readonly type: string
   readonly label: string
@@ -49,13 +58,13 @@ export interface NoteNodeDefinition {
   readonly category?: NodeCategory
   readonly keywords?: readonly string[]
   readonly role: NoteNodeRole
-  readonly inputs: readonly PortSpec[]
-  readonly outputs: readonly PortSpec[]
+  readonly inputs: readonly NotePortSpec[]
+  readonly outputs: readonly NotePortSpec[]
   readonly params: readonly ParamSpec[]
   /** The node reads notes from another track; the patcher shows a track picker and stores `trackId`. */
   readonly usesTrack?: boolean
   create(): NoteProcessor
 }
 
-export const NOTE_IN: readonly PortSpec[] = [{ id: 'in', label: 'In', kind: 'notes' }]
-export const NOTE_OUT: readonly PortSpec[] = [{ id: 'out', label: 'Out', kind: 'notes' }]
+export const NOTE_IN: readonly NotePortSpec[] = [{ id: 'in', label: 'In', kind: 'notes' }]
+export const NOTE_OUT: readonly NotePortSpec[] = [{ id: 'out', label: 'Out', kind: 'notes' }]

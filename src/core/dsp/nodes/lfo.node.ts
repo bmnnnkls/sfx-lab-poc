@@ -1,10 +1,10 @@
-import { type DspNodeV2, type NodeDefinitionV2, type NodeIO, type ParamFrame, type ParamSpecV2, type ProcessContextV2, tempoOf } from '../types'
+import { type DspNode, type NodeDefinition, type NodeIO, type ParamFrame, type ParamSpec, type ProcessContext, tempoOf } from '../types'
 import { HeldParams } from './held-params'
 
 const SHAPES = ['sine', 'triangle', 'saw', 'square', 'random'] as const
 const SYNCS = ['off', 'beat'] as const
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'shape', label: 'Shape', min: 0, max: SHAPES.length - 1, default: 0, step: 1, options: SHAPES, smoothMs: 0 },
   // In Hz, or cycles per beat when Sync is `beat`; so no fixed unit is shown.
   { id: 'rate', label: 'Rate', min: 0.05, max: 30, default: 2, step: 0.01 },
@@ -36,7 +36,7 @@ const FIRST_STATE = 0x9e3779b9
  * buffer. Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block
  * mode (`blockMode`, used from I2) would add `ctx.hop` increments per rendered frame; I1 ignores `hop`.
  */
-class Lfo implements DspNodeV2 {
+class Lfo implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private phase = 0
   /**
@@ -70,7 +70,7 @@ class Lfo implements DspNodeV2 {
     this.heldValue[0] = (seed / 0x100000000) * 2 - 1
   }
 
-  process(context: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process(context: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { frames, sampleRate } = context
     const tempo = tempoOf(context)
     const out = io.outputs[0]?.[0]
@@ -128,7 +128,7 @@ class Lfo implements DspNodeV2 {
   }
 }
 
-export const lfoNode: NodeDefinitionV2 = {
+export const lfoNode: NodeDefinition = {
   type: 'lfo',
   label: 'LFO',
   inputs: [{ id: 'gate', label: 'Retrig', kind: 'audio', carries: 'gate' }],

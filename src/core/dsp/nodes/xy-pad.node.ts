@@ -1,18 +1,18 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../types'
 import { AXIS_SIZE, axisParams, axisValue } from './control-value'
 import { HeldParams } from './held-params'
 
 const PARAMS = [...axisParams('x', 'X', 0.5), ...axisParams('y', 'Y', 0.5)]
 
 /** Two controls in one: the pad's x and y positions, each with its own range. */
-class XYPad implements DspNodeV2 {
+class XYPad implements DspNode {
   private readonly held = new HeldParams(PARAMS)
 
   reset(): void {
     this.held.reset()
   }
 
-  process({ frames }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const x = io.outputs[0]?.[0]
     const y = io.outputs[1]?.[0]
     if (!x || !y) return
@@ -37,7 +37,7 @@ class XYPad implements DspNodeV2 {
   }
 }
 
-export const xyPadNode: NodeDefinitionV2 = {
+export const xyPadNode: NodeDefinition = {
   type: 'xyPad',
   label: 'XY pad',
   inputs: [],

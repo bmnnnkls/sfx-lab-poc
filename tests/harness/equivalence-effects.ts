@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path'
 import type { BounceOptions, BounceResult } from '../../src/core/engine'
 import type { Project } from '../../src/core/project'
 import type { SampleData } from '../../src/core/sample'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2, VoiceState } from '../../src/core/dsp'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext, VoiceState } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
-import { type LegacyNodeSetup, isAdapted } from '../../src/core/instrument/v1-adapter'
+import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
 import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
 
 /*
@@ -91,7 +91,7 @@ const mulberry32 = (seed: number) => {
   }
 }
 
-const beyond = (spec: ParamSpecV2, side: 'above' | 'below'): number => {
+const beyond = (spec: ParamSpec, side: 'above' | 'below'): number => {
   const span = Math.max(1, spec.max - spec.min)
   return side === 'above' ? spec.max + span + 1 : spec.min - span - 1
 }
@@ -106,7 +106,7 @@ const wirings = (inputs: number): boolean[][] => {
 }
 
 /** Every scenario for a node (see the header). */
-export const effectsScenariosFor = (definition: NodeDefinitionV2): EffectsScenario[] => {
+export const effectsScenariosFor = (definition: NodeDefinition): EffectsScenario[] => {
   const specs = definition.params
   const defaults = specs.map((spec) => spec.default)
   // And a small value inside the range, off any round number.
@@ -252,9 +252,9 @@ interface Shape {
   readonly followOutputs: readonly boolean[]
 }
 
-const shapeOf = (definition: NodeDefinitionV2, stereo: boolean): Shape => {
+const shapeOf = (definition: NodeDefinition, stereo: boolean): Shape => {
   const wide = stereo && (definition.channels ?? 'lift') !== 'mono'
-  const follows = (port: NodeDefinitionV2['inputs'][number]) => port.kind === 'audio' && port.channels === undefined
+  const follows = (port: NodeDefinition['inputs'][number]) => port.kind === 'audio' && port.channels === undefined
   return {
     stereo,
     inputs: definition.inputs.map((port) => port.channels ?? (wide && follows(port) ? 2 : 1)),
@@ -264,19 +264,19 @@ const shapeOf = (definition: NodeDefinitionV2, stereo: boolean): Shape => {
   }
 }
 
-const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number, swing: number): number =>
+const curveValue = (spec: ParamSpec, block: number, frame: number, frames: number, p: number, swing: number): number =>
   Math.fround(spec.min + (spec.max - spec.min) * (0.5 + swing * Math.sin((block * frames + frame) / (53 + 11 * p))))
 
 /** One node under test (one instance, or one per channel when lifted in stereo), driven as the executor drives a node. */
 class Instance {
-  readonly nodes: DspNodeV2[]
+  readonly nodes: DspNode[]
   readonly outputs: Float32Array[][]
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
   private readonly frame: ParamFrame
   private readonly ios: NodeIO[]
 
-  constructor(definition: NodeDefinitionV2, scenario: EffectsScenario, world: World, shape: Shape, sampleRate: number) {
+  constructor(definition: NodeDefinition, scenario: EffectsScenario, world: World, shape: Shape, sampleRate: number) {
     const params = definition.params
     const lifted = shape.stereo && (definition.channels ?? 'lift') === 'lift'
     const twoChannels = !lifted && [...shape.inputs, ...shape.outputs].some((count) => count === 2) && definition.channels === 'layout'
@@ -311,9 +311,9 @@ class Instance {
     for (const node of this.nodes) if (isAdapted(node)) node.setLegacyParam(p, value)
   }
 
-  run(context: ProcessContextV2): void {
+  run(context: ProcessContext): void {
     for (const port of this.outputs) for (const channel of port) channel.fill(NaN)
-    for (let c = 0; c < this.nodes.length; c++) (this.nodes[c] as DspNodeV2).process(context, this.ios[c] as NodeIO, this.frame)
+    for (let c = 0; c < this.nodes.length; c++) (this.nodes[c] as DspNode).process(context, this.ios[c] as NodeIO, this.frame)
   }
 
   /** After a block under curves: the value is the last finite frame the node got. */
@@ -354,7 +354,7 @@ const setsBefore = (scenario: EffectsScenario, block: number, run: RunLength): A
   return sets
 }
 
-const context = (world: World, frames: number, tempo: number, voice: boolean, sampleRate: number): ProcessContextV2 => ({
+const context = (world: World, frames: number, tempo: number, voice: boolean, sampleRate: number): ProcessContext => ({
   frames,
   hop: 1,
   sampleRate,
@@ -363,7 +363,7 @@ const context = (world: World, frames: number, tempo: number, voice: boolean, sa
   ...(voice ? { voice: world.voice } : {}),
 })
 
-const valuePorts = (definition: NodeDefinitionV2): boolean[] => definition.inputs.map((port) => port.carries !== 'audio')
+const valuePorts = (definition: NodeDefinition): boolean[] => definition.inputs.map((port) => port.carries !== 'audio')
 
 /** How the tempo goes in a run: steady, or a new one every block. */
 const tempoAt = (varying: boolean, block: number): number => (varying ? (TEMPOS[block % TEMPOS.length] as number) : STEADY_TEMPO)
@@ -372,13 +372,13 @@ const tempoAt = (varying: boolean, block: number): number => (varying ? (TEMPOS[
  * Drives one block of a scenario on the instances: the world's next block (silent in a tail run once the inputs stop), the
  * sets made before it, the curves while they are on, the run, and the held values after it.
  */
-const driveBlock = (definition: NodeDefinitionV2, scenario: EffectsScenario, instances: readonly Instance[], world: World, store: readonly Float32Array[], block: number, frames: number, run: RunLength, tempo: number, voice: boolean, sampleRate: number): boolean => {
+const driveBlock = (definition: NodeDefinition, scenario: EffectsScenario, instances: readonly Instance[], world: World, store: readonly Float32Array[], block: number, frames: number, run: RunLength, tempo: number, voice: boolean, sampleRate: number): boolean => {
   world.next(frames, scenario.tail && block >= TAIL_FROM, scenario.nonFinite && block >= NON_FINITE_FROM && (block - NON_FINITE_FROM) % NON_FINITE_EVERY === 0)
   for (const [p, value] of setsBefore(scenario, block, run)) for (const instance of instances) instance.set(p, value)
   const onCurve = scenario.curved.length > 0 && block >= run.curveFrom && block < run.curveTo
   for (let p = 0; p < store.length; p++) {
     const buffer = onCurve && scenario.curved.includes(p) ? (store[p] as Float32Array) : null
-    if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(definition.params[p] as ParamSpecV2, block, i, frames, p, scenario.swing)
+    if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(definition.params[p] as ParamSpec, block, i, frames, p, scenario.swing)
     for (const instance of instances) instance.buffers[p] = buffer
   }
   const ctx = context(world, frames, tempo, voice, sampleRate)
@@ -421,7 +421,7 @@ const firstNonFinite = (ports: ReadonlyArray<readonly Float32Array[] | null>, fr
   return first
 }
 
-export const compareEffects = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, options: EffectsOptions = {}, run: RunLength = RUN): EffectsOutcome => {
+export const compareEffects = (reference: NodeDefinition, candidate: NodeDefinition, options: EffectsOptions = {}, run: RunLength = RUN): EffectsOutcome => {
   const failures: string[] = []
   let cases = 0
   const divergent: string[] = []
@@ -481,7 +481,7 @@ export const compareEffects = (reference: NodeDefinitionV2, candidate: NodeDefin
  * After `reset()` a node renders what a node made now renders, bit for bit, both driven alike from there on: one is run for
  * a while first (the combinations, at every tempo) and reset, the other is new.
  */
-export const compareEffectsReset = (candidate: NodeDefinitionV2, options: EffectsOptions = {}): Outcome => {
+export const compareEffectsReset = (candidate: NodeDefinition, options: EffectsOptions = {}): Outcome => {
   const failures: string[] = []
   let cases = 0
   const shape = shapeOf(candidate, options.stereo === true)

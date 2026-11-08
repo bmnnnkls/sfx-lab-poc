@@ -2,16 +2,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nodeDefinitions } from '../../src/core/dsp'
+import { hasStereoToggle, nodeDefinitions } from '../../src/core/dsp'
 import { RING_BLOCKS, TRIAL_BLOCKS, nodeCases, ringFor, trialBlocks } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
   const cases = nodeCases()
 
-  it('has a case for every registered type, and a stereo one for every stereoCapable type', () => {
-    const stereoCapable = nodeDefinitions.filter((definition) => definition.stereoCapable === true).length
-    expect(cases).toHaveLength(nodeDefinitions.length + stereoCapable)
+  it('has a case for every registered type, and a stereo one for every type with a stereo toggle', () => {
+    const toggled = nodeDefinitions.filter(hasStereoToggle).length
+    expect(cases).toHaveLength(nodeDefinitions.length + toggled)
     expect(new Set(cases.map((nodeCase) => nodeCase.id)).size).toBe(cases.length)
     for (const definition of nodeDefinitions) expect(cases.map((nodeCase) => nodeCase.id)).toContain(`node/${definition.type}`)
   })

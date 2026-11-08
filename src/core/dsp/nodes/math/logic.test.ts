@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../../sample'
 import { requireNodeDefinition } from '../../registry'
+import { probeOf } from '../../probe'
 
 const RATE = 48000
 const BLOCK = 128
@@ -8,7 +9,7 @@ const BLOCK = 128
 const context = (frames: number, tempo?: number) => ({
   frames,
   sampleRate: RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
   ...(tempo === undefined ? {} : { tempo }),
 })
@@ -26,8 +27,8 @@ const run = (
   tempo?: (start: number) => number,
 ): number[] => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const total = length ?? Math.max(0, ...inputs.map((input) => input?.length ?? 0))
   const out: number[] = []
   for (let start = 0; start < total; start += BLOCK) {

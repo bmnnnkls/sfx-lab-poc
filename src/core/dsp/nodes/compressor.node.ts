@@ -1,10 +1,10 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { FOLLOW_MODES } from './analysis/follower'
 import { FLOOR_DB } from './analysis/level.node'
 import { HeldParams } from './held-params'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'threshold', label: 'Threshold', min: -60, max: 0, default: -18, unit: 'dB' },
   { id: 'ratio', label: 'Ratio', min: 1, max: 20, default: 4 },
   { id: 'attack', label: 'Attack', min: 0.1, max: 100, default: 10, unit: 'ms' },
@@ -47,14 +47,13 @@ export const reductionDb = (over: number, slope: number, knee: number): number =
  * `Sidechain` (another track's sound, to duck under it), or the sound itself when it is unwired; it is averaged to mono,
  * so both channels share one gain and the stereo image never wanders. Runs once on the mix of all voices.
  *
- * Node API v2 (ADR-0005): lifted (one instance per channel, each with its own detector), as the adapter ran it, so the
- * plan is unchanged; a linked stereo detector is ADR-0006's `layout` form, for I3a. Handed two channels in one instance (only
- * the v1 view does that, `v2-as-v1.ts`'s `stereoBuffers`), it compresses both with the gain of their average, as v1 did with
- * a stereo buffer. The attack and release coefficients are worked out when their time or the rate differs (rule 3), and every
+ * Node API v2 (ADR-0005): lifted (one instance per channel, each with its own detector); a linked stereo detector is ADR-0006's `layout`
+ * form, for I3a. Handed two channels in one instance (no engine path does that; its unit test does), it compresses both with
+ * the gain of their average. The attack and release coefficients are worked out when their time or the rate differs (rule 3), and every
  * setting is read per frame under a parameter buffer. Silent input gives silent output, so there is no tail; the gain it
  * holds recovers over the release on its own.
  */
-class Compressor implements DspNodeV2 {
+class Compressor implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   /** `Follower`'s state: the detector's level (its power, in `rms`), followed with the attack and release. */
   private state = 0
@@ -91,7 +90,7 @@ class Compressor implements DspNodeV2 {
     }
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const outputs = io.outputs[0]
     const out = outputs?.[0]
     if (!out) return
@@ -156,7 +155,7 @@ class Compressor implements DspNodeV2 {
   }
 }
 
-export const compressorNode: NodeDefinitionV2 = {
+export const compressorNode: NodeDefinition = {
   type: 'compressor',
   label: 'Compressor',
   inputs: [

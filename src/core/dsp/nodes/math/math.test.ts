@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../../sample'
 import { requireNodeDefinition } from '../../registry'
+import { probeOf } from '../../probe'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
@@ -19,8 +20,8 @@ const run = (
   frames = inputs.find((input) => input)?.length ?? 128,
 ): Float32Array => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const out = new Float32Array(frames)
   for (let start = 0; start < frames; start += 128) {
     const length = Math.min(128, frames - start)
@@ -280,7 +281,7 @@ describe('every math node', () => {
 
   it.each(MATH)('%s writes exactly the frames it is asked for, for any block length', (type) => {
     const definition = requireNodeDefinition(type)
-    const node = definition.create(SAMPLE_RATE)
+    const node = probeOf(definition, SAMPLE_RATE)
     for (const frames of [0, 1, 7, 64, 127, 128]) {
       const out = new Float32Array(128).fill(-9)
       node.process(context(frames), definition.inputs.map(() => null), [out])
@@ -299,12 +300,12 @@ describe('every math node', () => {
 
 describe('parameters are read once per block', () => {
   it('a change takes effect at the next block, for every sample of it', () => {
-    const node = requireNodeDefinition('mapRange').create(SAMPLE_RATE)
+    const node = probeOf(requireNodeDefinition('mapRange'), SAMPLE_RATE)
     const input = new Float32Array(128).fill(0.5)
     const out = new Float32Array(128)
     node.process(context(128), [input], [out])
     expect([...new Set(out)]).toEqual([0.5])
-    node.setParam('outMax', 3)
+    node.set('outMax', 3)
     node.process(context(128), [input], [out])
     expect([...new Set(out)]).toEqual([1.5])
   })

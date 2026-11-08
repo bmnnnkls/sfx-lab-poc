@@ -1,4 +1,5 @@
-import { Params, type ParamSpec } from '../dsp'
+import type { ParamSpec } from '../dsp'
+import { ParamStore } from './param-store'
 import { noteKey, inNoteScope, childIdentity, type NoteIdentity, type NoteEvent } from '../session'
 import { EventQueue, NOTE_BEAT_EPSILON, compareEvents } from './events'
 import { type GraphSpan, NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
@@ -24,7 +25,7 @@ interface HeldNote {
   readonly velocity: number
 }
 
-/** Where each parameter's value is in `Params.values`. */
+/** Where each parameter's value is in `ParamStore.values`. */
 const RATE = PARAMS.findIndex((param) => param.id === 'rate')
 const PATTERN = PARAMS.findIndex((param) => param.id === 'pattern')
 const OCTAVES = PARAMS.findIndex((param) => param.id === 'octaves')
@@ -53,7 +54,7 @@ export const arpSequence = (held: readonly HeldNote[], pattern: string, octaves:
  * chord starts from the beginning of the pattern. Notes of the arpeggio last Gate × one step.
  */
 class Arpeggiator implements NoteProcessor {
-  private readonly params = new Params(PARAMS)
+  private readonly params = new ParamStore(PARAMS)
   private held: HeldNote[] = []
   private pending = new EventQueue()
   private stepIndex = 0

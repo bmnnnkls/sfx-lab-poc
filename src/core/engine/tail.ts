@@ -1,17 +1,14 @@
-import { type NodeDefinitionV2, type NodeSetup, portedDefinitions } from '../dsp'
+import { type NodeDefinition, type NodeSetup, findNodeDefinition } from '../dsp'
 import type { Patch, PatchNode } from '../patch'
 
 /*
- * What the bounce reads of the nodes' declarations (ADR-0005 `gapSeconds` and `tailSeconds`), in one place. The native
- * (Node API v2) definitions declare them at a node's parameter values; a type that declares none has none: one still behind
- * the v1 adapter, a node that only passes its input on, a module use (whose inner nodes are in the project's module patches).
+ * What the bounce reads of the nodes' declarations (ADR-0005 `gapSeconds` and `tailSeconds`), in one place. The
+ * definitions declare them at a node's parameter values; a type that declares none has none: a node that only passes its input on, a module use (whose inner nodes are in the project's module patches).
  *
  * The bounce only asks whether any node declares a gap: gaps add up through nodes in series (two delays of 2 s echo at
  * 4 s), so a project with one renders its whole tail budget, as before (`hasDelay`). A gap is a delay's or a ping-pong's time,
  * never 0 at any value, so the stored values decide it as well as any other would: no lane or wire can turn one on or off.
  */
-
-const byType: ReadonlyMap<string, NodeDefinitionV2> = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
 
 type Declared = (setup: NodeSetup, values: Float64Array) => number
 
@@ -21,8 +18,8 @@ type Declared = (setup: NodeSetup, values: Float64Array) => number
  * parameter order, the default where it stores none). 0 for a type without the declaration or unknown to the registry, and for
  * a declaration that is not a positive number.
  */
-const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinitionV2) => Declared | undefined): number => {
-  const definition = byType.get(node.type)
+const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinition) => Declared | undefined): number => {
+  const definition = findNodeDefinition(node.type)
   const declaration = definition && pick(definition)
   if (!definition || !declaration) return 0
   const values = Float64Array.from(definition.params, (spec) => node.params[spec.id] ?? spec.default)

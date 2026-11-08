@@ -3,10 +3,11 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type AutomationLane, type EngineCommand, type InstrumentTrack, type Project, Engine, createClip, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
+import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
-import { instrumentTrack } from '../../src/core/examples/tracks'
+import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
+import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { type NodeCase, RING_BLOCKS, nodeCases } from './cpu-nodes'
 import { flagshipPatch } from './patches'
@@ -331,6 +332,20 @@ export const allocRow = (id: string, windows: readonly Window[], warmUp?: WarmUp
 
 // ---- The scenes
 
+/** What a scene does beyond launching a session scene: the late scenes' arrangement, count-in, samples and keyboard. */
+export interface SceneScript {
+  /** Applied before the project's commands: the samples' audio, which a project names but doesn't carry. */
+  readonly before?: readonly EngineCommand[]
+  /** What starts the scene in place of `scene/launch` (the arrangement's play, a count-in). */
+  readonly start?: EngineCommand
+  /** The scene's loop in beats, when its session clips don't say it (`loopBlocks`). */
+  readonly loopBeats?: number
+  /** The blocks before the settling windows, when `SCENE_WARM_UP_BLOCKS` is too few for its rarely run paths to be optimised. */
+  readonly warmUpBlocks?: number
+  /** A command to apply before block `block` (counted from the first), or none: always the same objects, as a keyboard's would be made outside the engine. */
+  readonly everyBlock?: (block: number) => EngineCommand | undefined
+}
+
 /**
  * A project's scene on a fresh engine, rendered `blocks` at a time, as `measureScene` of cpu.ts sets it up (the whole project
  * applied, the scene launched). It counts the blocks it has rendered, so a second one can be advanced to the same place.
@@ -347,20 +362,30 @@ export class SceneRun {
     private readonly scene: number,
     /** Applied after the launch, before the first block (the no-notes scene's held notes). */
     private readonly commands: readonly EngineCommand[] = [],
+    /** What a scene does beyond launching a session scene (the late scenes: the arrangement, a count-in, a keyboard's wheel). */
+    private readonly script: SceneScript = {},
   ) {
+    for (const command of script.before ?? []) this.engine.apply(command)
     for (const command of diffProject(null, project)) this.engine.apply(command)
-    this.engine.apply({ type: 'scene/launch', scene })
+    this.engine.apply(script.start ?? { type: 'scene/launch', scene })
     for (const command of commands) this.engine.apply(command)
   }
 
   run(blocks: number): void {
-    for (let i = 0; i < blocks; i++) this.engine.render(this.left, this.right)
+    const everyBlock = this.script.everyBlock
+    for (let i = 0; i < blocks; i++) {
+      if (everyBlock) {
+        const command = everyBlock(this.rendered + i)
+        if (command) this.engine.apply(command)
+      }
+      this.engine.render(this.left, this.right)
+    }
     this.rendered += blocks
   }
 
   /** The blocks the scene runs before its first window and the settling windows (`SCENE_WARM_UP_BLOCKS`). */
   get warmUpBlocks(): number {
-    return SCENE_WARM_UP_BLOCKS
+    return this.script.warmUpBlocks ?? SCENE_WARM_UP_BLOCKS
   }
 
   /**
@@ -369,7 +394,7 @@ export class SceneRun {
    * A scene with no clip has no loop, and the minimum trial stands.
    */
   get loopBlocks(): number {
-    const beats = Math.max(0, ...this.project.tracks.map((track) => (track.kind === 'instrument' ? (track.clips[this.scene]?.lengthBeats ?? 0) : 0)))
+    const beats = this.script.loopBeats ?? Math.max(0, ...this.project.tracks.map((track) => (track.kind === 'instrument' ? (track.clips[this.scene]?.lengthBeats ?? 0) : 0)))
     // The small subtraction keeps a loop that is a whole number of blocks in floating point from rounding up to the next.
     return Math.ceil((beats * 60 * SAMPLE_RATE) / (this.project.tempo * BLOCK_SIZE) - 1e-9)
   }
@@ -403,7 +428,7 @@ export class SceneRun {
 
   /** A second run of the same scene, advanced to `position`: the engine is deterministic (ADR-0012), so it renders the same blocks from there. */
   forkAt(position: number): SceneRun {
-    const fork = new SceneRun(this.id, this.project, this.scene, this.commands)
+    const fork = new SceneRun(this.id, this.project, this.scene, this.commands, this.script)
     fork.run(position)
     return fork
   }
@@ -535,11 +560,286 @@ export const noNotesScene = (): SceneRun => {
   return new SceneRun('scene/no-notes', { ...project, tracks }, scene, commands)
 }
 
+// ---- The late scenes of step 9 (engine PI I1): the paths no-notes leaves out, each with no note event in a window
+
+/** The probe's samples: a stereo one at the engine's rate, and a mono one at 44.1 kHz, read at a fractional speed. */
+const STEREO_SAMPLE = 'b'.repeat(64)
+const MONO_SAMPLE = 'c'.repeat(64)
+const MONO_SAMPLE_RATE = 44_100
+
+const tone = (frames: number, rate: number, hz: number, level: number): Float32Array =>
+  Float32Array.from({ length: frames }, (_, i) => level * Math.sin((2 * Math.PI * hz * i) / rate) * (1 - i / frames))
+
+const probeSamples = (): EngineCommand[] => [
+  { type: 'sample/add', sample: { id: STEREO_SAMPLE, sampleRate: SAMPLE_RATE, channels: [tone(SAMPLE_RATE, SAMPLE_RATE, 220, 0.2), tone(SAMPLE_RATE, SAMPLE_RATE, 330, 0.2)] } },
+  { type: 'sample/add', sample: { id: MONO_SAMPLE, sampleRate: MONO_SAMPLE_RATE, channels: [tone(MONO_SAMPLE_RATE / 2, MONO_SAMPLE_RATE, 440, 0.2)] } },
+]
+
+const probeAudioClip = (id: string, sampleId: string, lengthBeats: number, options: Partial<AudioClip> = {}): AudioClip => ({
+  id, name: id, sampleId, lengthBeats, loop: true, warp: 'repitch', gain: 0.8, start: 0, end: 1, fadeIn: 0.002, fadeOut: 0.002, ...options,
+})
+
+/** A small synth whose level follows CC 1 (`midiCC`) and whose pitch follows the wheel (`note`). */
+const expressivePatch = (prefix: string): Patch =>
+  patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'cc', type: 'midiCC', params: { cc: 1 } },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 1200 } },
+      { id: 'amp', type: 'gain' },
+      { id: 'lvl', type: 'gain', params: { gain: 0.2 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'cc.value>amp.param:gain', 'amp.out>lvl.in', 'lvl.out>out.in'],
+    { prefix },
+  )
+
+const plainPatch = (prefix: string): Patch =>
+  patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 2 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.15 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.frequency>osc.freq', 'osc.out>amp.in', 'amp.out>out.in'],
+    { prefix },
+  )
+
+/** An insert graph with a filter whose cutoff a lane can sweep (`<prefix>filt`), from a stereo `Track in` when `stereo`. */
+const filterFx = (prefix: string, stereo = false): Patch =>
+  patchOf(
+    [
+      { id: 'in', type: 'trackIn', ...(stereo ? { stereo: true as const } : {}) },
+      { id: 'filt', type: 'filter', ...(stereo ? { stereo: true as const } : {}), params: { cutoff: 3000 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>filt.in', 'filt.out>out.in'],
+    { prefix },
+  )
+
+/** A note graph with a helper (a control through a smoother, `<prefix>v`) transposing the notes: a `NoteControlGraph` with nodes. */
+const helperNotes = (prefix: string): Patch =>
+  patchOf(
+    [
+      { id: 'clip', type: 'clipNotes' },
+      { id: 'v', type: 'control', params: { value: 0, min: 0, max: 12 } },
+      { id: 's', type: 'smooth', params: { time: 0.01 } },
+      { id: 'tr', type: 'transpose' },
+      { id: 'out', type: 'noteOut' },
+    ],
+    ['clip.out>tr.in', 'tr.out>out.in', 'v.out>s.in', 's.out>tr.param:semitones'],
+    { prefix },
+  )
+
+/** A master graph with a gain a lane can sweep (`m_gain`). */
+const masterWithGain = (): Patch =>
+  patchOf([{ id: 'in', type: 'masterIn' }, { id: 'gain', type: 'gain', stereo: true, params: { gain: 0.9 } }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'gain.out>out.in'], { prefix: 'm_' })
+
+const returnWithDelay = (): Patch =>
+  patchOf([{ id: 'in', type: 'returnIn' }, { id: 'd', type: 'delay', stereo: true, params: { time: 0.18, feedback: 0.4, mix: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>d.in', 'd.out>out.in'], { prefix: 'r_' })
+
+const groupGraph = (): Patch => patchOf([{ id: 'in', type: 'groupIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'], { prefix: 'g_' })
+
+/** An audio track as the probe writes it down: chosen ids, its clips by scene. */
+const probeAudioTrack = (id: string, fx: Patch, clips: readonly (AudioClip | null)[], extra: Partial<AudioTrack> = {}): AudioTrack => ({
+  kind: 'audio', id, name: id, volume: 0.7, fx, sends: {}, clips, ...extra,
+})
+
+const held = (trackId: string, pitch: number, id = `held-${trackId}-${pitch}`): EngineCommand => ({ type: 'track/noteOn', trackId, note: { sourceId: 'probe', channel: 0, noteId: id }, pitch, velocity: 0.7 })
+
+/** A keyboard's wheel, pressure and CC 74 moving on `trackId`, one command a block, in a cycle of `KEYBOARD_CYCLE` blocks (the objects made once). */
+const KEYBOARD_CYCLE = 75
+const keyboard = (trackId: string): ((block: number) => EngineCommand) => {
+  const commands: EngineCommand[] = Array.from({ length: KEYBOARD_CYCLE }, (_, i) => {
+    const phase = Math.sin((2 * Math.PI * i) / KEYBOARD_CYCLE)
+    const control = i % 3 === 0 ? ('pitchBend' as const) : i % 3 === 1 ? ('pressure' as const) : { cc: 74 }
+    return { type: 'track/expression', trackId, sourceId: 'probe-keys', channel: 0, control, value: control === 'pitchBend' ? 0.3 * phase : 0.5 + 0.4 * phase }
+  })
+  return (block) => commands[block % KEYBOARD_CYCLE] as EngineCommand
+}
+
+/**
+ * The arrangement scene's warm-up: 40 periods. Its region boundaries run four times a period, and the code that starts and
+ * stops a region takes that long to be optimised (after `SCENE_WARM_UP_BLOCKS`, ten periods, its trials read 25 to 0.4 bytes a
+ * block and falling).
+ */
+const ARRANGEMENT_WARM_UP_BLOCKS = 60_000
+
+/** The arrangement scene's timeline repeats every `ARRANGEMENT_PERIOD` beats, `ARRANGEMENT_PERIODS` times: past anything a probe run renders (about 620 beats). */
+const ARRANGEMENT_PERIOD = 8
+const ARRANGEMENT_PERIODS = 128
+
+/**
+ * The arrangement playing (no loop brace: a loop jump releases the timeline's notes, a note event), with every kind of
+ * track and a timeline that changes every period, with no note in it:
+ * - `lead`, an instrument with empty looping MIDI regions carrying a volume lane, timeline lanes on its pan, its wheel,
+ *   pressure and CC 1, and on its note graph's helper (a `NoteControlGraph` with nodes, set every frame), a live note held;
+ * - `pad`, an instrument in the group, empty one-shot MIDI regions with a lane on an insert parameter, a lane on its send,
+ *   a live chord held and a keyboard's wheel, pressure and CC moving every block;
+ * - `loopA`, an audio track in the group in stereo, looping audio regions (a start and a stop every period), its insert
+ *   graph taking `lead`'s sound through a Track audio node, a lane on its volume;
+ * - `loopB`, an audio track in mono at 44.1 kHz with warp off: one-shot regions whose sample ends before the region does,
+ *   a lane in each region on its pan;
+ * - the group's bus with a lane on its send, a return with a delay, and lanes on the master's volume and a master graph gain;
+ * - the metronome on, and a sample preview looping over the whole run.
+ */
+export const arrangementScene = (): SceneRun => {
+  const base = emptyBase()
+  const sceneCount = base.sceneCount
+  const span = ARRANGEMENT_PERIOD * ARRANGEMENT_PERIODS
+  const track = (trackId: string) => ({ kind: 'track' as const, trackId })
+  const lead = instrumentTrack({ id: 'lead', name: 'Lead', patch: expressivePatch('lead_'), notes: helperNotes('lead_n_'), clips: {} }, sceneCount)
+  const pad = { ...instrumentTrack({ id: 'pad', name: 'Pad', patch: plainPatch('pad_'), fx: filterFx('pad_fx_'), voices: 4, sends: { ret: 0.3 }, clips: {} }, sceneCount), groupId: 'grp' }
+  const takeLead = patchOf(
+    [{ id: 'in', type: 'trackIn', stereo: true }, { id: 'ta', type: 'trackAudio', trackId: 'lead', params: { tap: 1 } }, { id: 'out', type: 'trackOut' }],
+    ['in.out>out.in', 'ta.out>out.in'],
+    { prefix: 'a_fx_' },
+  )
+  const loopA = probeAudioTrack('loopA', takeLead, Array.from({ length: sceneCount }, () => null), { groupId: 'grp' })
+  const loopB = probeAudioTrack('loopB', filterFx('b_fx_'), Array.from({ length: sceneCount }, () => null))
+  const ret = returnOf({ id: 'ret', name: 'Return', fx: returnWithDelay() })
+  const arrangement: ArrangementClip[] = []
+  for (let period = 0; period < ARRANGEMENT_PERIODS; period++) {
+    const at = period * ARRANGEMENT_PERIOD
+    const leadClip = { ...createClip('lead-region', 2), id: `lead-clip-${period}`, automation: [rampLane(`lead-r${period}-volume`, { kind: 'mixer', owner: track('lead'), control: 'volume' }, 2, 4)] }
+    arrangement.push({ id: `lead-r${period}`, trackId: 'lead', startBeat: at, content: leadClip, loop: true })
+    const padClip = { ...createClip('pad-region', 4), id: `pad-clip-${period}`, automation: [rampLane(`pad-r${period}-cutoff`, { kind: 'graph', owner: track('pad'), domain: 'fx', path: [], nodeId: 'pad_fx_filt', nodeType: 'filter', paramId: 'cutoff' }, 4, 5)] }
+    arrangement.push({ id: `pad-r${period}`, trackId: 'pad', startBeat: at + 2, content: padClip })
+    arrangement.push({ id: `loopA-r${period}`, trackId: 'loopA', startBeat: at, content: probeAudioClip(`loopA-clip-${period}`, STEREO_SAMPLE, 2), loop: true })
+    const loopBClip = { ...probeAudioClip(`loopB-clip-${period}`, MONO_SAMPLE, 3, { loop: false, warp: 'off', start: 0.1, end: 0.9 }), automation: [rampLane(`loopB-r${period}-pan`, { kind: 'mixer', owner: track('loopB'), control: 'pan' }, 3, 3)] }
+    arrangement.push({ id: `loopB-r${period}`, trackId: 'loopB', startBeat: at + 1, content: loopBClip })
+  }
+  const lanes = (owner: TimelineLanes['owner'], list: AutomationLane[]): TimelineLanes => ({ owner, lanes: list })
+  const leadLanes = [
+    rampLane('t-lead-pan', { kind: 'mixer', owner: track('lead'), control: 'pan' }, span, ARRANGEMENT_PERIODS * 3),
+    rampLane('t-lead-bend', { kind: 'expression', owner: track('lead'), control: 'pitchBend' }, span, ARRANGEMENT_PERIODS * 5),
+    rampLane('t-lead-pressure', { kind: 'expression', owner: track('lead'), control: 'pressure' }, span, ARRANGEMENT_PERIODS * 2),
+    rampLane('t-lead-cc', { kind: 'expression', owner: track('lead'), control: 'cc', cc: 1 }, span, ARRANGEMENT_PERIODS * 4),
+    rampLane('t-lead-helper', { kind: 'graph', owner: track('lead'), domain: 'notes', path: [], nodeId: 'lead_n_v', nodeType: 'control', paramId: 'value' }, span, ARRANGEMENT_PERIODS * 6),
+  ]
+  const project: Project = {
+    ...base,
+    master: { fx: masterWithGain() },
+    tracks: [lead, pad, loopA, loopB, ret],
+    groups: [{ id: 'grp', name: 'Group', colour: 'teal', bus: { volume: 0.8, fx: groupGraph(), sends: { ret: 0.2 } } }],
+    arrangement,
+    arrangementAutomation: [
+      lanes(track('lead'), leadLanes),
+      lanes(track('pad'), [rampLane('t-pad-send', { kind: 'mixer', owner: track('pad'), control: 'send', returnId: 'ret' }, span, ARRANGEMENT_PERIODS * 3)]),
+      lanes(track('loopA'), [rampLane('t-loopA-volume', { kind: 'mixer', owner: track('loopA'), control: 'volume' }, span, ARRANGEMENT_PERIODS * 2)]),
+      lanes({ kind: 'group', groupId: 'grp' }, [rampLane('t-grp-send', { kind: 'mixer', owner: { kind: 'group', groupId: 'grp' }, control: 'send', returnId: 'ret' }, span, ARRANGEMENT_PERIODS * 5)]),
+      lanes({ kind: 'master' }, [
+        rampLane('t-master-volume', { kind: 'mixer', owner: { kind: 'master' }, control: 'volume' }, span, ARRANGEMENT_PERIODS * 2),
+        rampLane('t-master-gain', { kind: 'graph', owner: { kind: 'master' }, domain: 'fx', path: [], nodeId: 'm_gain', nodeType: 'gain', paramId: 'gain' }, span, ARRANGEMENT_PERIODS * 3),
+      ]),
+    ],
+  }
+  const commands: EngineCommand[] = [
+    held('lead', 57),
+    held('pad', 60),
+    held('pad', 64),
+    { type: 'transport/metronome', on: true, level: -18 },
+    { type: 'sample/preview', sampleId: STEREO_SAMPLE, loop: true },
+  ]
+  return new SceneRun('scene/arrangement', project, 0, commands, { before: probeSamples(), start: { type: 'arrangement/play', fromBeat: 0 }, loopBeats: ARRANGEMENT_PERIOD, warmUpBlocks: ARRANGEMENT_WARM_UP_BLOCKS, everyBlock: keyboard('pad') })
+}
+
+/** Session clips of 4 beats, and audio clips of 2 and 1. */
+const SESSION_LOOP_BEATS = 4
+
+/**
+ * Session mode with audio clips and the lanes the no-notes scene has none of: a stereo audio track looping a clip in re-pitch
+ * mode (lanes on its volume and an insert parameter) and a mono one at 44.1 kHz looping a trimmed clip with warp off (a lane on
+ * its send), both in a group's bus; a return; the master's automation slot (its volume and a master graph gain); an instrument
+ * holding a note, a lane on its wheel in its clip, and a keyboard's pressure moving every block; the metronome on and a sample
+ * preview looping.
+ */
+export const sessionAudioScene = (): SceneRun => {
+  const base = emptyBase()
+  const sceneCount = base.sceneCount
+  const track = (trackId: string) => ({ kind: 'track' as const, trackId })
+  const clipsOf = (clip: AudioClip): (AudioClip | null)[] => Array.from({ length: sceneCount }, (_, scene) => (scene === 0 ? clip : null))
+  const sa = probeAudioTrack('sa', filterFx('sa_fx_', true), clipsOf({
+    ...probeAudioClip('sa-clip', STEREO_SAMPLE, 2),
+    automation: [
+      rampLane('sa-volume', { kind: 'mixer', owner: track('sa'), control: 'volume' }, 2, 4),
+      rampLane('sa-cutoff', { kind: 'graph', owner: track('sa'), domain: 'fx', path: [], nodeId: 'sa_fx_filt', nodeType: 'filter', paramId: 'cutoff' }, 2, 5),
+    ],
+  }), { groupId: 'grp' })
+  const sb = probeAudioTrack('sb', filterFx('sb_fx_'), clipsOf({
+    ...probeAudioClip('sb-clip', MONO_SAMPLE, 1, { warp: 'off', start: 0.1, end: 0.9 }),
+    automation: [rampLane('sb-send', { kind: 'mixer', owner: track('sb'), control: 'send', returnId: 'ret' }, 1, 3)],
+  }), { groupId: 'grp', sends: { ret: 0.25 } })
+  const keysClip = { ...createClip('keys', SESSION_LOOP_BEATS), id: 'keys-clip', automation: [rampLane('keys-bend', { kind: 'expression', owner: track('keys'), control: 'pitchBend' }, SESSION_LOOP_BEATS, 6)] }
+  const keys = instrumentTrack({ id: 'keys', name: 'Keys', patch: expressivePatch('keys_'), clips: { 0: keysClip } }, sceneCount)
+  const ret = returnOf({ id: 'ret', name: 'Return', fx: returnWithDelay() })
+  const masterSlot = {
+    id: 'master-slot', name: 'Master', lengthBeats: SESSION_LOOP_BEATS,
+    automation: [
+      rampLane('m-volume', { kind: 'mixer', owner: { kind: 'master' }, control: 'volume' }, SESSION_LOOP_BEATS, 4),
+      rampLane('m-gain', { kind: 'graph', owner: { kind: 'master' }, domain: 'fx', path: [], nodeId: 'm_gain', nodeType: 'gain', paramId: 'gain' }, SESSION_LOOP_BEATS, 6),
+    ],
+  }
+  const project: Project = {
+    ...base,
+    master: { fx: masterWithGain(), automationSlots: Array.from({ length: sceneCount }, (_, scene) => (scene === 0 ? masterSlot : null)) },
+    tracks: [keys, sa, sb, ret],
+    groups: [{ id: 'grp', name: 'Group', colour: 'blue', bus: { volume: 0.8, fx: groupGraph(), sends: { ret: 0.2 } } }],
+  }
+  const commands: EngineCommand[] = [held('keys', 55), { type: 'transport/metronome', on: true, level: -18 }, { type: 'sample/preview', sampleId: MONO_SAMPLE, loop: true }]
+  const pressure: EngineCommand[] = Array.from({ length: KEYBOARD_CYCLE }, (_, i) => ({ type: 'track/expression', trackId: 'keys', sourceId: 'probe-keys', channel: 0, control: 'pressure', value: 0.5 + 0.4 * Math.sin((2 * Math.PI * i) / KEYBOARD_CYCLE) }))
+  return new SceneRun('scene/session-audio', project, 0, commands, { before: probeSamples(), loopBeats: SESSION_LOOP_BEATS, everyBlock: (block) => pressure[block % KEYBOARD_CYCLE] })
+}
+
+/** Bars a count-in clicks for: longer than any probe run, so it never ends. */
+const COUNT_IN_BARS = 2048
+
+/**
+ * A count-in that outlasts the probe: the transport stopped, the clicks (the metronome on as well), a scene with an audio clip
+ * and a lane queued to start when it ends, and an instrument holding a note on the render clock.
+ */
+export const countInScene = (): SceneRun => {
+  const base = emptyBase()
+  const sceneCount = base.sceneCount
+  const keysClip = { ...createClip('keys', SESSION_LOOP_BEATS), id: 'keys-clip', automation: [rampLane('keys-cutoff', { kind: 'graph', owner: { kind: 'track', trackId: 'keys' }, domain: 'fx', path: [], nodeId: 'keys_fx_filt', nodeType: 'filter', paramId: 'cutoff' }, SESSION_LOOP_BEATS, 4)] }
+  const keys = instrumentTrack({ id: 'keys', name: 'Keys', patch: plainPatch('keys_'), fx: filterFx('keys_fx_'), clips: { 0: keysClip } }, sceneCount)
+  const loop = probeAudioTrack('loop', filterFx('loop_fx_', true), Array.from({ length: sceneCount }, (_, scene) => (scene === 0 ? probeAudioClip('loop-clip', STEREO_SAMPLE, 2) : null)))
+  const project: Project = { ...base, tracks: [keys, loop] }
+  return new SceneRun('scene/count-in', project, 0, [held('keys', 52), { type: 'transport/metronome', on: true, level: -18 }], {
+    before: probeSamples(),
+    start: { type: 'transport/countIn', bars: COUNT_IN_BARS, then: { type: 'scene/launch', scene: 0 } },
+    loopBeats: DEFAULT_BEATS_PER_BAR,
+  })
+}
+
+/** 24 sixteenths, eight rounds of the arpeggio's 3 notes, and a whole number of blocks at 120 BPM (1 125). */
+const ARP_LOOP_BEATS = 6
+
+/**
+ * A clocked arpeggiator holding a chord, in session play: it emits a step every sixteenth, which is a note event, so this
+ * row does not read 0; its sites are the steps (`fire` and what runs their notes). The same arpeggiator with nothing held is
+ * in Drop's no-notes scene, which reads 0.
+ */
+export const arpScene = (): SceneRun => {
+  const base = emptyBase()
+  const notes = patchOf(
+    [{ id: 'clip', type: 'clipNotes' }, { id: 'arp', type: 'arpeggiator', params: { rate: 2 } }, { id: 'out', type: 'noteOut' }],
+    ['clip.out>arp.in', 'arp.out>out.in'],
+    { prefix: 'arp_n_' },
+  )
+  const clip = { ...createClip('arp', SESSION_LOOP_BEATS), id: 'arp-clip' }
+  const arp = instrumentTrack({ id: 'arp', name: 'Arp', patch: plainPatch('arp_'), notes, voices: 4, clips: { 0: clip } }, base.sceneCount)
+  return new SceneRun('scene/arp', { ...base, tracks: [arp] }, 0, [held('arp', 48), held('arp', 52), held('arp', 55)], { loopBeats: ARP_LOOP_BEATS })
+}
+
 /**
  * The scenes probed after the nodes, so that adding one leaves every earlier row as it was (a row depends on what ran
- * before it in the process).
+ * before it in the process). No-notes first (it ran alone there before step 9); the arpeggiator last, the one that
+ * allocates.
  */
-export const lateProbeScenes = (): SceneRun[] => [noNotesScene()]
+export const lateProbeScenes = (): SceneRun[] => [noNotesScene(), arrangementScene(), sessionAudioScene(), countInScene(), arpScene()]
 
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."

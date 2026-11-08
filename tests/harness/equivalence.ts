@@ -2,16 +2,17 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { DspNodeV2, NodeDefinition, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../../src/core/dsp'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
-import { type LegacyNodeSetup, adaptV1 } from '../../src/core/instrument/v1-adapter'
+import { describeNode } from '../../src/core/patch'
+import { type LegacyNodeSetup, type V1Definition, adaptV1 } from './v1-adapter'
 
 /*
  * Equivalence of a node ported to v2 against the node it was (the engine PI's I1, ADR-0005, plan "Equivalence").
  *
  * The reference is the node as I0 had it: `src/core` at the I0 commit is read through git (`git archive`) into a scratch
  * directory and its registry imported, so no copy of the old code lives in the tree. The old v1 definition is wrapped by
- * `adaptV1`, which the adapter's own test proves bit-exact against I0's compile and stage loop, so the reference runs
+ * `adaptV1` (`v1-adapter.ts`, which did what I0's compile and stage loop did), so the reference runs
  * through the same `process(ctx, io, params)` as the candidate and both are driven by one set of inputs, one context and
  * one `ParamFrame` (the same values, the same buffers).
  *
@@ -79,17 +80,57 @@ const directoryAt = (hash: string): string => {
 }
 
 /** The v1 definitions a commit had, by type. Throws if the commit is not there: check `commitAvailable` first. */
-export const loadDefinitionsAt = async (hash: string): Promise<ReadonlyMap<string, NodeDefinition>> => {
+export const loadDefinitionsAt = async (hash: string): Promise<ReadonlyMap<string, V1Definition>> => {
   const registry = join(directoryAt(hash), 'src/core/dsp/registry.ts')
-  const module = (await import(/* @vite-ignore */ registry)) as { nodeDefinitions: readonly NodeDefinition[] }
+  const module = (await import(/* @vite-ignore */ registry)) as { nodeDefinitions: readonly V1Definition[] }
   return new Map(module.nodeDefinitions.map((definition) => [definition.type, definition]))
 }
 
 /** The v1 definitions of the I0 commit, by type. Throws if the commit is not there: check `i0Available()` first. */
-export const loadI0Definitions = (): Promise<ReadonlyMap<string, NodeDefinition>> => loadDefinitionsAt(I0_COMMIT)
+export const loadI0Definitions = (): Promise<ReadonlyMap<string, V1Definition>> => loadDefinitionsAt(I0_COMMIT)
+
+/**
+ * What a v1 definition said besides its ports, as a v2 definition says it: the declarations that did not exist (the channel
+ * policy, tails, gaps, latency, `generator`, `sideEffects`, `bypass`, `fadeMs`, `wake`, `blockMode`) and a parameter's `rate`,
+ * `structural`, `smoothMs`, `bindingsOnly` and `latch` left out, ports and the way `create` is called not compared. Equal
+ * for a native definition and for the v1 one behind `adaptV1`: the picker, the parameter UI and the file loader read these.
+ */
+export const v1Metadata = (definition: NodeDefinition) => {
+  const { create: _create, inputs: _inputs, outputs: _outputs, channels: _channels, latencySamples: _latency, tailSeconds: _tail, gapSeconds: _gap, generator: _generator, sideEffects: _sideEffects, bypass: _bypass, fadeMs: _fadeMs, wake: _wake, blockMode: _blockMode, params, ...rest } = definition
+  return {
+    ...rest,
+    params: params.map((param) => {
+      const { rate: _rate, structural: _structural, smoothMs: _smoothMs, bindingsOnly: _bindingsOnly, latch: _latch, ...v1 } = param
+      return v1
+    }),
+  }
+}
+
+/**
+ * The patcher's ports for a v1 definition, plain or lifted to stereo, as `stereoPorts` worked them out at I0: each port's
+ * kind (`signal` when absent), and whether `PatchNode.stereo` applies. The shape `describeNode` derives from the v2 definition
+ * must say the same (`patcherShape`).
+ */
+export const v1PatcherShape = (definition: V1Definition, stereo: boolean) => {
+  const lifted = stereo && definition.stereoCapable === true
+  const kind = (port: V1Definition['inputs'][number]) => (lifted && port.control !== true && (port.kind ?? 'signal') === 'signal' ? 'stereo' : (port.kind ?? 'signal'))
+  return {
+    toggle: definition.stereoCapable === true,
+    inputs: definition.inputs.map((port) => [port.id, kind(port)]),
+    outputs: definition.outputs.map((port) => [port.id, kind(port)]),
+  }
+}
+
+/** The same from the shape of a type in the patcher (`describeNode`), without the parameter sockets (which are all `control`). */
+export const patcherShape = (type: string, stereo: boolean) => {
+  const shape = describeNode({ id: 'n', type, x: 0, y: 0, params: {}, ...(stereo ? { stereo: true } : {}) })
+  if (!shape) throw new Error(`No shape for ${type}`)
+  const ports = (list: readonly { id: string; kind?: string; param?: string }[]) => list.filter((port) => port.param === undefined).map((port) => [port.id, port.kind ?? 'signal'])
+  return { toggle: shape.hasStereoToggle === true, inputs: ports(shape.inputs), outputs: ports(shape.outputs) }
+}
 
 /** The definition I0 had, as the v2 contract sees it: the old node behind the adapter. */
-export const referenceOf = (i0: ReadonlyMap<string, NodeDefinition>, type: string): NodeDefinitionV2 => {
+export const referenceOf = (i0: ReadonlyMap<string, V1Definition>, type: string): NodeDefinition => {
   const definition = i0.get(type)
   if (!definition) throw new Error(`The I0 commit has no node type ${type}`)
   return adaptV1(definition)
@@ -158,7 +199,7 @@ const mulberry32 = (seed: number) => {
 }
 
 /** The values a parameter is tried at: the ends, the default, 0, two points between; every option of an enum. */
-export const valuesOf = (spec: ParamSpecV2): number[] => {
+export const valuesOf = (spec: ParamSpec): number[] => {
   if (spec.options) return Array.from({ length: spec.options.length }, (_, index) => spec.min + index)
   const span = spec.max - spec.min
   const picks = [spec.min, spec.default, spec.max, spec.min + span * 0.3, spec.min + span * 0.7]
@@ -167,7 +208,7 @@ export const valuesOf = (spec: ParamSpecV2): number[] => {
 }
 
 /** Past both ends, where a node must hold the value inside the range (`Params.set` did in v1). */
-const beyond = (spec: ParamSpecV2, side: 'above' | 'below'): number => {
+const beyond = (spec: ParamSpec, side: 'above' | 'below'): number => {
   const span = Math.max(1, spec.max - spec.min)
   return side === 'above' ? spec.max + span + 1 : spec.min - span - 1
 }
@@ -183,7 +224,7 @@ const wirings = (inputs: number): boolean[][] => {
 const BLOCK_SIZES = [MAX_BLOCK_FRAMES, 100, 7]
 
 /** Every scenario of the fixture for a node (see the header). */
-export const scenariosFor = (definition: NodeDefinitionV2, extra: CompareOptions = {}): Scenario[] => {
+export const scenariosFor = (definition: NodeDefinition, extra: CompareOptions = {}): Scenario[] => {
   const specs = definition.params
   const defaults = specs.map((spec) => spec.default)
   const lists = specs.map((spec) => [...new Set([...valuesOf(spec), ...(extra.values?.[spec.id] ?? [])])])
@@ -297,12 +338,12 @@ class Signals {
 }
 
 /** A curve value that float32 holds exactly, so the buffer is the number a double-valued reference sets (decision 2). */
-const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number, swing = 0.4): number =>
+const curveValue = (spec: ParamSpec, block: number, frame: number, frames: number, p: number, swing = 0.4): number =>
   Math.fround(spec.min + (spec.max - spec.min) * (0.5 + swing * Math.sin((block * frames + frame) / (53 + 11 * p))))
 
 /** One node under test, with the objects it is handed. */
 class Instance {
-  readonly node: DspNodeV2
+  readonly node: DspNode
   readonly outputs: Float32Array[]
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
@@ -310,7 +351,7 @@ class Instance {
   private readonly io: NodeIO
 
   constructor(
-    definition: NodeDefinitionV2,
+    definition: NodeDefinition,
     scenario: Scenario,
     signals: Signals,
   ) {
@@ -336,13 +377,13 @@ class Instance {
     }
   }
 
-  run(context: ProcessContextV2): void {
+  run(context: ProcessContext): void {
     for (const output of this.outputs) output.fill(NaN)
     this.node.process(context, this.io, this.frame)
   }
 }
 
-const context = (frames: number, block: number, varyingTempo: boolean): ProcessContextV2 => ({
+const context = (frames: number, block: number, varyingTempo: boolean): ProcessContext => ({
   frames,
   hop: 1,
   sampleRate: SAMPLE_RATE,
@@ -358,14 +399,14 @@ const drive = (instance: Instance, scenario: Scenario, curves: ReadonlyArray<Flo
 }
 
 /** The curve buffers of a block: one per curved parameter, null for the others. */
-const curvesOf = (definition: NodeDefinitionV2, scenario: Scenario, block: number, frames: number, into: Array<Float32Array | null>, store: Float32Array[], swing?: number): void => {
+const curvesOf = (definition: NodeDefinition, scenario: Scenario, block: number, frames: number, into: Array<Float32Array | null>, store: Float32Array[], swing?: number): void => {
   for (let p = 0; p < into.length; p++) {
     if (!scenario.curved.includes(p)) {
       into[p] = null
       continue
     }
     const buffer = store[p] as Float32Array
-    const spec = definition.params[p] as ParamSpecV2
+    const spec = definition.params[p] as ParamSpec
     for (let i = 0; i < frames; i++) buffer[i] = curveValue(spec, block, i, frames, p, swing)
     into[p] = buffer
   }
@@ -389,7 +430,7 @@ const firstDifference = (a: Float32Array, b: Float32Array, frames: number, toler
 }
 
 /** How the readouts of two nodes differ right now (bit for bit), or undefined: a `readout` one has and the other lacks counts. */
-const readoutDifference = (reference: DspNodeV2, candidate: DspNodeV2): string | undefined => {
+const readoutDifference = (reference: DspNode, candidate: DspNode): string | undefined => {
   if ((reference.readout === undefined) !== (candidate.readout === undefined)) return `readout() is ${reference.readout ? 'there' : 'missing'} in the reference and ${candidate.readout ? 'there' : 'missing'} in the candidate`
   if (!reference.readout || !candidate.readout) return undefined
   const x = reference.readout()
@@ -411,7 +452,7 @@ export interface Outcome {
  * Renders every scenario of the fixture with both definitions and compares block by block. `candidate` is the ported
  * definition, `reference` the I0 node behind the adapter.
  */
-export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
+export const compare = (reference: NodeDefinition, candidate: NodeDefinition, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
   const failures: string[] = []
   let cases = 0
   let curves = 0
@@ -469,7 +510,7 @@ export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2
  * After `reset()` a node gives what a node made now gives, bit for bit: one instance is run for a while under the
  * scenario, reset, and then run beside a fresh one on the same new signals.
  */
-export const compareReset = (candidate: NodeDefinitionV2, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
+export const compareReset = (candidate: NodeDefinition, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
   const failures: string[] = []
   let cases = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_BLOCK_FRAMES, RIGHT } from '../dsp'
+import { MAX_BLOCK_FRAMES } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
+import { SampleBank } from '../sample'
+import { instantiateStage, stageContext } from './executor'
 import { type PlanNode, compileGraphPlan, compileInstrumentPlan } from './plan'
 import { BufferPool, BufferTable } from './pool'
 import { bufferKey } from './stages'
@@ -31,9 +33,8 @@ describe('the buffer pool', () => {
     ])
     const pool = new BufferPool(table.graphFrames, table.voiceFrames, 3)
     expect(pool.memory.byteLength).toBe((3 + 3) * MAX_BLOCK_FRAMES * 4)
-    const whole = pool.planar(table.buffers[wide]!)
     pool.channel(table.buffers[wide]!, 1)[5] = 7
-    expect(whole[RIGHT + 5]).toBe(7) // the single-buffer stereo layout of dsp/stereo.ts
+    expect(new Float32Array(pool.memory)[2 * MAX_BLOCK_FRAMES + 5]).toBe(7) // the right channel right after the left, in the one ArrayBuffer
     expect(pool.channel(table.buffers[wide]!, 0).buffer).toBe(pool.memory)
     pool.channel(table.buffers[voice]!, 0, 2)[0] = 3
     expect(new Float32Array(pool.memory)[(3 + 2) * MAX_BLOCK_FRAMES]).toBe(3) // voice 2's region, after the graph's three channels
@@ -58,7 +59,18 @@ describe('an insert graph’s plan', () => {
   it('a wire has the channels `PatchNode.stereo` gives the port: two on a lifted node’s channel ports, one on its modulation input', () => {
     const filter = nodeOf(plan.stage.nodes, 'f')
     expect(filter.lifted).toBe(true)
-    expect(filter.setups.map((setup) => setup.legacyChannel)).toEqual([0, 1])
+    expect(filter.setups).toHaveLength(2) // one instance per channel
+    // And the instances are told apart where they are made: each is handed its own channel of the two-channel buffers, and
+    // both the one-channel modulation input.
+    const pool = new BufferPool(plan.graphFrames, 0, 0)
+    const running = instantiateStage(plan.stage, plan.buffers, pool, new Uint8Array(plan.buffers.length), stageContext(48000, new SampleBank())).byId.get('f')!
+    const [left, right] = running.ios
+    const input = plan.buffers[filter.inputs[0]!]!
+    expect(left!.inputs[0]![0]!.byteOffset).toBe(pool.channel(input, 0).byteOffset)
+    expect(right!.inputs[0]![0]!.byteOffset).toBe(pool.channel(input, 1).byteOffset)
+    expect(left!.inputs[0]![0]!.byteOffset).not.toBe(right!.inputs[0]![0]!.byteOffset)
+    expect(left!.outputs[0]![0]!.byteOffset).not.toBe(right!.outputs[0]![0]!.byteOffset)
+    expect(left!.inputs[1]![0]!.byteOffset).toBe(right!.inputs[1]![0]!.byteOffset)
     expect(filter.outputs.map(channels)).toEqual([2])
     expect(filter.inputs.map(channels)).toEqual([2, 1])
     expect(nodeOf(plan.stage.nodes, 'g').outputs.map(channels)).toEqual([1])
@@ -70,7 +82,7 @@ describe('an insert graph’s plan', () => {
     const trackIn = plan.outputs.get(bufferKey('in', 'out'))!
     expect(filter.sums).toEqual([{ target: filter.inputs[0], sources: [trackIn] }])
     expect(filter.inputs[1]).toBe(plan.outputs.get(bufferKey('l', 'out')))
-    // Only the one-channel input of a lifted node passes its varying on (v1 never marked the channel views it handed over).
+    // Only the one-channel input of a lifted node passes its varying on (the executor never marks the channel views it hands over).
     expect(filter.varyingFrom).toEqual([filter.inputs[1]])
     expect(nodeOf(plan.stage.nodes, 'g').varyingFrom).toEqual([trackIn])
   })

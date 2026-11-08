@@ -15,7 +15,7 @@ const sine = (frequency: number, blocks = 8) =>
 const run = (graph: FxGraph, input: Float32Array): Float32Array => {
   const out = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {
-    out.set(graph.process(input.subarray(at, at + FRAMES), FRAMES).subarray(0, FRAMES), at)
+    out.set(graph.process([input.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
   }
   return out
 }
@@ -44,10 +44,10 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
 
   it('turning the control changes the sound; turning the stored value of a driven parameter does not', () => {
     const graph = fx(gainGraph([{ id: 'c', type: 'control', params: { value: 0.25 } }], ['c.out>g.param:gain'], { gain: 2 }))
-    const first = graph.process(input.subarray(0, FRAMES), FRAMES).slice(0, FRAMES)
+    const first = graph.process([input.subarray(0, FRAMES)], FRAMES)[0]!.slice(0, FRAMES)
     graph.setParam('g', 'gain', 1.5) // what a slider on the card does: the wire wins
     graph.setParam('c', 'value', 0.5)
-    const second = graph.process(input.subarray(0, FRAMES), FRAMES).slice(0, FRAMES)
+    const second = graph.process([input.subarray(0, FRAMES)], FRAMES)[0]!.slice(0, FRAMES)
     expect(first[20]).toBeCloseTo(input[20]! * 0.25, 6)
     expect(second[20]).toBeCloseTo(input[20]! * 0.5, 6)
   })
@@ -71,9 +71,9 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
   it('a node running in stereo drives both of its copies', () => {
     const base = gainGraph([{ id: 'c', type: 'control', params: { value: 0.25 } }], ['c.out>g.param:gain'])
     const stereo: Patch = { ...base, nodes: base.nodes.map((node) => (node.id === 'g' ? { ...node, stereo: true } : node)) }
-    const out = fx(stereo).process(input.subarray(0, FRAMES), FRAMES)
-    expect(out[20]).toBeCloseTo(input[20]! * 0.25, 6)
-    expect(out[FRAMES + 20]).toBeCloseTo(input[20]! * 0.25, 6)
+    const [left, right] = fx(stereo).process([input.subarray(0, FRAMES)], FRAMES)
+    expect(left![20]).toBeCloseTo(input[20]! * 0.25, 6)
+    expect(right![20]).toBeCloseTo(input[20]! * 0.25, 6)
   })
 })
 
@@ -100,11 +100,11 @@ describe('a parameter socket is read once per block', () => {
       ['in.out>g.in', 'g.out>out.in', 'k.out>g.param:gain'],
     ))
     const good = new Float32Array(FRAMES).fill(0.5)
-    expect(graph.process(good, FRAMES)[5]).toBeCloseTo(0.25, 6)
+    expect(graph.process([good], FRAMES)[0]![5]).toBeCloseTo(0.25, 6)
     const bad = new Float32Array(FRAMES).fill(Number.NaN)
     bad[0] = Number.NaN
-    expect(graph.process(bad, FRAMES)[5]).toBe(0) // NaN in, NaN through the signal path, zeroed at the track output; the gain itself stayed 0.5
-    expect(graph.process(good, FRAMES)[5]).toBeCloseTo(0.25, 6)
+    expect(graph.process([bad], FRAMES)[0]![5]).toBe(0) // NaN in, NaN through the signal path, zeroed at the track output; the gain itself stayed 0.5
+    expect(graph.process([good], FRAMES)[0]![5]).toBeCloseTo(0.25, 6)
   })
 })
 

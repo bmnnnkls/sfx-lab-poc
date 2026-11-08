@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { type NodeDefinitionV2, type PortMeaning, type PortSpecV2, nodeDefinitions, paramSocketsV2 } from '../dsp'
-import { adaptV1 } from './v1-adapter'
+import { type NodeDefinition, type PortMeaning, type PortSpec, nodeDefinitions, paramSockets } from '../dsp'
+import { CONTROL_PORTS } from '../patch'
 
 /**
- * ADR-0003's rules for ports, checked over the registry as the v2 contract sees it (through the adapter, until the
- * nodes are ported): the order of the inputs, the fixed names, and a declared meaning on every port.
+ * ADR-0003's rules for ports, checked over the registry: the order of the inputs, the fixed names, and a declared meaning on every port.
  */
-const registry: readonly NodeDefinitionV2[] = nodeDefinitions.map(adaptV1)
+const registry: readonly NodeDefinition[] = nodeDefinitions
 
 const MEANINGS: readonly PortMeaning[] = ['audio', 'pitch', 'bipolar', 'unipolar', 'gate', 'trigger', 'phase', 'value']
 
 /** ADR-0003 "Port order and names", rule 1: audio, `pitch`, `gate` and `trigger`, the dedicated audio-rate inputs, sidechains. */
-const inputRank = (port: PortSpecV2): number => {
+const inputRank = (port: PortSpec): number => {
   if (port.id === 'sidechain') return 4
   if (['pm', 'fm', 'sync'].includes(port.id)) return 3
   if (port.carries === 'gate' || port.carries === 'trigger') return 2
@@ -73,9 +72,9 @@ const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; 
   },
 ]
 
-const violations = (definition: NodeDefinitionV2): Array<{ node: string; port: string; rule: Rule }> => {
+const violations = (definition: NodeDefinition): Array<{ node: string; port: string; rule: Rule }> => {
   const found: Array<{ node: string; port: string; rule: Rule }> = []
-  const add = (port: PortSpecV2, rule: Rule) => found.push({ node: definition.type, port: port.id, rule })
+  const add = (port: PortSpec, rule: Rule) => found.push({ node: definition.type, port: port.id, rule })
   const first = definition.outputs[0]
   if (first && first.id !== 'out') add(first, 'main output is out')
   for (const port of [...definition.inputs, ...definition.outputs]) {
@@ -103,7 +102,7 @@ describe('the registry’s ports follow ADR-0003', () => {
 
   it('puts the inputs in ADR-0003’s order: audio, pitch, gate and trigger, pm / fm / sync, sidechain', () => {
     // The ranks are tested on a definition built to break them, so the check above cannot pass by finding nothing.
-    const port = (id: string, carries: PortMeaning): PortSpecV2 => ({ id, label: id, kind: 'audio', carries })
+    const port = (id: string, carries: PortMeaning): PortSpec => ({ id, label: id, kind: 'audio', carries })
     const wrong = { ...registry[0]!, type: 'wrong', inputs: [port('gate', 'gate'), port('in', 'audio')], outputs: [port('x', 'audio')] }
     expect(violations(wrong).map(({ port: id, rule }) => `${id}: ${rule}`)).toEqual(['x: main output is out', 'in: input order'])
     expect(registry.find((definition) => definition.type === 'compressor')?.inputs.map((input) => input.id)).toEqual(['in', 'sidechain'])
@@ -111,7 +110,7 @@ describe('the registry’s ports follow ADR-0003', () => {
 
   it('has unique port ids in each node, sockets included, and a socket only for a parameter the node has', () => {
     for (const definition of registry) {
-      const sockets = paramSocketsV2(definition)
+      const sockets = paramSockets(definition)
       const ids = [...definition.inputs, ...sockets, ...definition.outputs.map((port) => ({ ...port, id: `out:${port.id}` }))].map((port) => port.id)
       expect(new Set(ids).size, definition.type).toBe(ids.length)
       for (const socket of sockets) {
@@ -132,10 +131,15 @@ describe('the registry’s ports declare what they carry', () => {
     }
   })
 
-  it('does not leave a control port to the default: a v1 `control` port declares its meaning', () => {
-    for (const definition of nodeDefinitions) {
-      for (const port of [...definition.inputs, ...definition.outputs]) {
-        if (port.kind === 'control') expect(port.carries, `${definition.type}.${port.id}`).toBeDefined()
+  it('names every port the patcher draws as a control (`CONTROL_PORTS`): it exists, is one channel wide and declares its meaning', () => {
+    for (const [type, ids] of Object.entries(CONTROL_PORTS)) {
+      const definition = registry.find((candidate) => candidate.type === type)
+      expect(definition, type).toBeDefined()
+      for (const id of ids) {
+        const port = [...definition!.inputs, ...definition!.outputs].find((candidate) => candidate.id === id)
+        expect(port, `${type}.${id}`).toBeDefined()
+        expect(port?.channels, `${type}.${id} channels`).toBe(1)
+        expect(port?.carries, `${type}.${id}`).not.toBe('audio')
       }
     }
   })
@@ -186,7 +190,7 @@ describe('the registry’s ports declare what they carry', () => {
   })
 
   it('gives each generated socket the meaning of its parameter: `pitch` for a MIDI note, `value` for the rest', () => {
-    const sockets = registry.flatMap((definition) => paramSocketsV2(definition).map((socket) => ({ definition, socket })))
+    const sockets = registry.flatMap((definition) => paramSockets(definition).map((socket) => ({ definition, socket })))
     expect(sockets.length).toBeGreaterThan(100)
     for (const { definition, socket } of sockets) {
       const spec = definition.params.find((candidate) => candidate.id === socket.param)!

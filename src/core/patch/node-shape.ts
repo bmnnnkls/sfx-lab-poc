@@ -1,4 +1,4 @@
-import { type NodeCategory, type NodeDefinition, type ParamSpec, type PortKind, type PortSpec, findNodeDefinition, liveSpec, paramSockets, stereoPorts } from '../dsp'
+import { type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, findNodeDefinition, hasStereoToggle, liveSpec, paramSockets } from '../dsp'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
 import { nodeTitles } from './titles'
@@ -8,8 +8,33 @@ import type { PatchNode } from './types'
 /** Which kind of patch a node belongs to: sound (`audio`) or notes (`notes`). */
 export type NodeDomain = 'audio' | 'notes'
 
+/**
+ * How a wire travels in the patcher: the editor's view of a port, which draws and connects by it. `signal` is a mono signal,
+ * `stereo` a left/right pair, `notes` a stream of note events and `control` a value that changes slowly (a knob's, a
+ * parameter socket's). The DSP contract has only `PortKind` (`audio` and `notes`) and channels (ADR-0003, ADR-0006); the
+ * shape derives this one from a port's channels and, for `control`, from `CONTROL_PORTS`.
+ */
+export type WireKind = 'signal' | 'stereo' | 'notes' | 'control'
+
+/** A port as the editor sees it. An absent `kind` is `signal`. */
+export interface ShapePort {
+  readonly id: string
+  readonly label: string
+  /** One plain sentence: what the port is for. Shown in the tooltip. */
+  readonly description?: string
+  /** On a parameter socket: the parameter's range, default and unit, so a knob can be made from the socket. */
+  readonly range?: { readonly min: number; readonly max: number; readonly default: number; readonly unit?: string }
+  readonly kind?: WireKind
+  /** On a parameter socket: the id of the parameter the port drives (`paramSockets`). */
+  readonly param?: string
+}
+
 /** What the editor and the connection rules need to know about a node: its ports and parameters. */
-export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords' | 'panelKind' | 'indicator' | 'inNotes' | 'inputs' | 'outputs' | 'params' | 'usesSample' | 'stereoCapable'> & {
+export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords' | 'panelKind' | 'indicator' | 'inNotes' | 'params' | 'usesSample'> & {
+  readonly inputs: readonly ShapePort[]
+  readonly outputs: readonly ShapePort[]
+  /** `PatchNode.stereo` applies to the node (`hasStereoToggle`). */
+  readonly hasStereoToggle?: boolean
   /** Where the picker files it; a module's is `Modules`. */
   readonly category?: NodeCategory | 'Modules'
   /** The node refers to another track and the editor shows a track picker: `notes` takes notes from an instrument track, `return` sends to a return track, `audio` takes another track's sound. */
@@ -20,12 +45,33 @@ export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords
 }
 
 /**
+ * The ports the patcher draws as `control` and connects as one: a knob's or a pad's value, a modulator's output, an
+ * indicator's input, a meter's reading. They are mono signals of one channel in the contract, which cannot say this; the
+ * parameter sockets are `control` too (`socketPort`). The registry test names a port that does not exist.
+ */
+export const CONTROL_PORTS: Readonly<Record<string, readonly string[]>> = {
+  midiCC: ['value'],
+  random: ['out'],
+  compressor: ['gr'],
+  control: ['out'],
+  xyPad: ['x', 'y'],
+  switch: ['out'],
+  selector: ['out'],
+  led: ['in'],
+  display: ['in'],
+  bar: ['in'],
+  follower: ['out'],
+  level: ['out'],
+  pitch: ['frequency', 'confidence'],
+}
+
+/**
  * Sound connects to sound, stereo to stereo and notes to notes, never across. A mono signal may also feed a stereo
  * input (it is heard in both channels); going back to mono is the explicit *Mono sum* node. A `control` (a knob's
  * value, a parameter socket) joins controls and mono signals either way: into a signal input it is a constant, and a
  * signal into a control socket is read once per block. It never meets stereo or notes.
  */
-export const kindsConnect = (from: PortKind = 'signal', to: PortKind = 'signal'): boolean =>
+export const kindsConnect = (from: WireKind = 'signal', to: WireKind = 'signal'): boolean =>
   from === to || (from === 'signal' && to === 'stereo') || (from === 'control' && to === 'signal') || (from === 'signal' && to === 'control')
 
 export const findModule = (modules: ModuleLibrary, id: string | undefined): ModuleDefinition | undefined =>
@@ -70,7 +116,7 @@ const outsidePorts = (
   ports: readonly ModulePort[],
   direction: 'inputs' | 'outputs',
   modules: ModuleLibrary,
-): PortSpec[] =>
+): ShapePort[] =>
   ports.map(({ id, label, inner }) => {
     const node = definition.patch.nodes.find((candidate) => candidate.id === inner.node)
     const kind = node && describeNode(node, modules)?.[direction].find((port) => port.id === inner.port)?.kind
@@ -98,16 +144,46 @@ export const moduleDomain = (definition: ModuleDefinition, modules: ModuleLibrar
 const soundShapes = new Map<string, NodeShape>()
 
 /**
+ * A port's kind in the patcher. A port of two channels is `stereo`; one listed in `CONTROL_PORTS` is `control`; in a node
+ * running in stereo (`lifted`) a port that takes the node's channels is `stereo` too, and a port of one channel (a
+ * modulation input) stays a mono signal that both copies follow.
+ */
+const wireKind = (type: string, port: PortSpec, lifted: boolean): WireKind | undefined => {
+  if (port.kind === 'notes') return 'notes'
+  if (port.channels === 2) return 'stereo'
+  if (port.channels === 1) return CONTROL_PORTS[type]?.includes(port.id) === true ? 'control' : undefined
+  return lifted ? 'stereo' : undefined
+}
+
+const shapePort = (type: string, port: PortSpec, lifted: boolean): ShapePort => {
+  const kind = wireKind(type, port, lifted)
+  const { kind: _kind, carries: _carries, channels: _channels, ...rest } = port
+  return kind === undefined ? rest : { ...rest, kind }
+}
+
+/** A parameter socket (`paramSockets`) as the editor sees it: a `control` input. */
+const socketPort = (port: PortSpec): ShapePort => {
+  const { kind: _kind, carries: _carries, channels: _channels, ...rest } = port
+  return { ...rest, kind: 'control' }
+}
+
+/**
  * A sound node's shape: its own ports, then one socket per numeric parameter. A node running in stereo has stereo
  * ports; everything else about it is the same. Cached, so the shape of a type is one object, as the definition was.
  */
 const soundShape = (definition: NodeDefinition, stereo: boolean): NodeShape => {
-  const lifted = stereo && definition.stereoCapable === true
+  const toggle = hasStereoToggle(definition)
+  const lifted = stereo && toggle
   const key = `${definition.type}:${lifted}`
   const cached = soundShapes.get(key)
   if (cached) return cached
-  const ports = lifted ? stereoPorts(definition) : definition
-  const shape: NodeShape = { ...definition, inputs: [...ports.inputs, ...paramSockets(definition)], outputs: ports.outputs }
+  const { inputs, outputs, ...rest } = definition
+  const shape: NodeShape = {
+    ...rest,
+    inputs: [...inputs.map((port) => shapePort(definition.type, port, lifted)), ...paramSockets(definition).map(socketPort)],
+    outputs: outputs.map((port) => shapePort(definition.type, port, lifted)),
+    ...(toggle ? { hasStereoToggle: true } : {}),
+  }
   soundShapes.set(key, shape)
   return shape
 }
@@ -127,7 +203,7 @@ export const describeNode = (node: PatchNode, modules: ModuleLibrary = []): Node
         description: note.description,
         category: note.category,
         keywords: note.keywords,
-        inputs: [...note.inputs, ...paramSockets(note)],
+        inputs: [...note.inputs, ...paramSockets(note).map(socketPort)],
         outputs: note.outputs,
         params: note.params,
         usesTrack: note.usesTrack === true ? 'notes' : undefined,

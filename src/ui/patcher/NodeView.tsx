@@ -111,7 +111,7 @@ export const NodeView = ({
             {title}
           </InPlaceRename>
           {moduleUse && <em className={styles.moduleTag}>module</em>}
-          {node.stereo === true && shape.stereoCapable && (
+          {node.stereo === true && shape.hasStereoToggle && (
             <em className={styles.stereoTag} data-tooltip="Runs in stereo: one copy of the node per channel.">
               L R
             </em>

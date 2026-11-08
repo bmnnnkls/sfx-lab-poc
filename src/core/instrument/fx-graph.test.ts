@@ -15,7 +15,7 @@ const sine = (frequency: number, blocks = 40) =>
 const run = (graph: FxGraph, input: Float32Array): Float32Array => {
   const out = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {
-    out.set(graph.process(input.subarray(at, at + FRAMES), FRAMES).subarray(0, FRAMES), at)
+    out.set(graph.process([input.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
   }
   return out
 }

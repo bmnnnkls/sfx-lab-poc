@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../../sample'
 import { createRng } from '../../random'
 import { requireNodeDefinition } from '../../registry'
+import { probeOf } from '../../probe'
 import { Follower, smoothingCoefficient } from './follower'
 import { FLOOR_DB, toDecibels } from './level.node'
 import { estimatePitch } from './yin'
@@ -12,7 +13,7 @@ const BLOCK = 128
 const context = (frames: number) => ({
   frames,
   sampleRate: RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
@@ -22,8 +23,8 @@ const saw = (frequency: number, length: number, _amplitude = 1, rate = RATE) => 
 /** Runs a node over one input signal in blocks of 128; returns each of its outputs as one long array. */
 const run = (type: string, params: Record<string, number>, input: ArrayLike<number> | null, length = input?.length ?? 0): Float32Array[] => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(length))
   for (let start = 0; start < length; start += BLOCK) {
     const frames = Math.min(BLOCK, length - start)

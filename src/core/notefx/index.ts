@@ -1,6 +1,6 @@
 export type { GraphSpan, NoteGraphSpec, NoteTap, TapBoard } from './graph'
 export { NoteGraph, noteTapSources } from './graph'
-export type { NoteNodeDefinition, NoteNodeRole, NoteProcessor } from './types'
+export type { NoteNodeDefinition, NoteNodeRole, NotePortSpec, NoteProcessor } from './types'
 export { NOTE_IN, NOTE_OUT } from './types'
 export { noteNodeDefinitions, findNoteNode } from './registry'
 export {
@@ -13,3 +13,4 @@ export {
 export { Merger } from './merge'
 export { CHORDS, SCALES, snapToScale } from './effects'
 export { arpSequence } from './arpeggiator'
+export { ParamStore } from './param-store'

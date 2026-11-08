@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
 
 const SAMPLE_RATE = 48000
 
@@ -12,8 +13,8 @@ const render = (
   { tempo, note = 0 }: { tempo?: number; note?: number } = {},
 ): Float32Array[] => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const frames = input.length
   const outputs = definition.outputs.map(() => new Float32Array(frames * 2))
   for (let start = 0; start < frames; start += 128) {
@@ -21,7 +22,7 @@ const render = (
     const context = {
       frames: length,
       sampleRate: SAMPLE_RATE,
-      note: { frequency: note, velocity: 1, gate: note > 0, trigger: 0 },
+      voice: { frequency: note, velocity: 1, gate: note > 0, trigger: 0 },
       samples: new SampleBank(),
       ...(tempo === undefined ? {} : { tempo }),
     }

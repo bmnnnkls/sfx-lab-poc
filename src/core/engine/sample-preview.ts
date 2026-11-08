@@ -8,6 +8,23 @@ export interface PreviewRange {
   readonly loop?: boolean
 }
 
+/** Where `readBetween` reads (`INDEX`, `NEXT`, `FRACTION`) and what it gives (`VALUE`), in one array the preview reuses. */
+const INDEX = 0
+const NEXT = 1
+const FRACTION = 2
+const VALUE = 3
+
+/**
+ * `channel`'s value `between[FRACTION]` of the way from frame `between[INDEX]` to `between[NEXT]`, into `between[VALUE]`. A
+ * small function the reads inline into, its numbers in a typed array: in the engine's `render`, which the preview is inlined
+ * into, `channelAt` stays a call, and a double returned from a call is boxed (four a frame).
+ */
+const readBetween = (sample: SampleData, channel: 0 | 1, between: Float64Array): void => {
+  const a = channelAt(sample, channel, between[INDEX]!)
+  const b = channelAt(sample, channel, between[NEXT]!)
+  between[VALUE] = a + (b - a) * between[FRACTION]!
+}
+
 /** Plays one sample straight to the master output so a user can audition it. Not part of any track. */
 export class SamplePreview {
   private sample: SampleData | null = null
@@ -15,6 +32,7 @@ export class SamplePreview {
   private from = 0
   private to = 0
   private loop = false
+  private readonly between = new Float64Array(4)
 
   constructor(
     private readonly sampleRate: number,
@@ -57,15 +75,15 @@ export class SamplePreview {
         this.read = from + ((this.read - to) % (to - from))
       }
       const index = Math.floor(this.read)
-      const fraction = this.read - index
+      const between = this.between
+      between[FRACTION] = this.read - index
       // A loop's last frame leads back into its first, so the seam is continuous.
-      const next = loop && index + 1 >= to ? from : index + 1
-      const a = channelAt(sample, 0, index)
-      const b = channelAt(sample, 0, next)
-      const c = channelAt(sample, 1, index)
-      const d = channelAt(sample, 1, next)
-      left[i] = (left[i] ?? 0) + (a + (b - a) * fraction) * this.level
-      right[i] = (right[i] ?? 0) + (c + (d - c) * fraction) * this.level
+      between[INDEX] = index
+      between[NEXT] = loop && index + 1 >= to ? from : index + 1
+      readBetween(sample, 0, between)
+      left[i] = (left[i] ?? 0) + between[VALUE]! * this.level
+      readBetween(sample, 1, between)
+      right[i] = (right[i] ?? 0) + between[VALUE]! * this.level
       this.read += speed
     }
   }

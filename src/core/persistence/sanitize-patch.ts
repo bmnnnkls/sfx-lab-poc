@@ -131,7 +131,7 @@ export const sanitizePatch = (
       ...(definition.usesTrack !== undefined && typeof rawNode.trackId === 'string' ? { trackId: rawNode.trackId } : {}),
       ...(definition.bypassable === true && rawNode.bypassed === true ? { bypassed: true } : {}),
       ...(rawNode.locked === true ? { locked: true as const } : {}),
-      ...(definition.stereoCapable === true && rawNode.stereo === true ? { stereo: true } : {}),
+      ...(definition.hasStereoToggle === true && rawNode.stereo === true ? { stereo: true } : {}),
     })
   }
 

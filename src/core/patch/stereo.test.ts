@@ -41,7 +41,7 @@ describe('stereo ports', () => {
   })
 
   it('only the nodes that opt in can run in stereo, and they say so', () => {
-    const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.stereoCapable === true
+    const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.hasStereoToggle === true
     expect(['filter', 'gain', 'delay'].every(capable)).toBe(true)
     expect(['oscillator', 'reverb', 'lfo', 'pan', 'trackOut'].some(capable)).toBe(false)
   })

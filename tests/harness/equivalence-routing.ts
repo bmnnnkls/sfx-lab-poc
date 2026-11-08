@@ -1,8 +1,7 @@
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2, SendSink, SignalTaps, TrackExpression, VoiceState } from '../../src/core/dsp'
+import type { Channels, DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext, SendSink, SignalTaps, TrackExpression, VoiceState } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { initialLatchEvents, latchEvents } from '../../src/core/dsp/latch'
-import { RIGHT, STEREO_FRAMES } from '../../src/core/dsp/stereo'
-import { type LegacyNodeSetup, isAdapted } from '../../src/core/instrument/v1-adapter'
+import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
 import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
 
 /*
@@ -94,7 +93,7 @@ const mulberry32 = (seed: number) => {
   }
 }
 
-const beyond = (spec: ParamSpecV2, side: 'above' | 'below'): number => {
+const beyond = (spec: ParamSpec, side: 'above' | 'below'): number => {
   const span = Math.max(1, spec.max - spec.min)
   return side === 'above' ? spec.max + span + 1 : spec.min - span - 1
 }
@@ -102,7 +101,7 @@ const beyond = (spec: ParamSpecV2, side: 'above' | 'below'): number => {
 const BLOCK_SIZES = [MAX_BLOCK_FRAMES, 100, 7]
 
 /** Every scenario for a node: as `equivalence.ts` builds them, with the tracks and the boards varied too. */
-export const routingScenariosFor = (definition: NodeDefinitionV2): RoutingScenario[] => {
+export const routingScenariosFor = (definition: NodeDefinition): RoutingScenario[] => {
   const specs = definition.params
   const defaults = specs.map((spec) => spec.default)
   // And a small value inside the range, off any round number: a switch's pulse of 738.85 frames, which rounding decides.
@@ -174,18 +173,27 @@ export const routingScenariosFor = (definition: NodeDefinitionV2): RoutingScenar
   return scenarios
 }
 
+/** I0's single-buffer stereo, which the world fills its stereo buffers as (so the draws are what they were). */
+const STEREO_FRAMES = 2 * MAX_BLOCK_FRAMES
+const halves = (buffer: Float32Array): Channels => [buffer.subarray(0, MAX_BLOCK_FRAMES), buffer.subarray(MAX_BLOCK_FRAMES)]
+
 /** The world of one block, the same for the reference and the candidate: inputs, the graph's input, the voice, the expression, the taps. */
 class World {
   readonly inputs: Float32Array[][]
   readonly monoInput = new Float32Array(MAX_BLOCK_FRAMES)
+  /** Two blocks, filled as one (the same draws as when the boundary was one array), handed on as two channels. */
   readonly stereoInput = new Float32Array(STEREO_FRAMES)
+  private readonly monoChannels: Channels = [this.monoInput]
+  private readonly stereoChannels: Channels = halves(this.stereoInput)
   readonly voice: VoiceState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
   readonly expression: TrackExpression = { bend: 0, bendRange: 2, pressure: 0, cc: new Float32Array(120) }
   private readonly tapBuffers = new Map<string, Float32Array[]>(
     TRACKS.map((id) => [id, [0, 1].map(() => new Float32Array(id === 'm' ? MAX_BLOCK_FRAMES : STEREO_FRAMES))]),
   )
-  readonly taps: SignalTaps = { read: (trackId, tap) => this.tapBuffers.get(trackId)?.[tap] }
-  input: Float32Array | undefined
+  /** Each tap as the boards hand it: two channels, or one for the mono track `m` (which a Track audio node reads as none). */
+  private readonly tapChannels = new Map<string, Channels[]>([...this.tapBuffers].map(([id, buffers]) => [id, buffers.map((buffer) => (buffer.length === STEREO_FRAMES ? halves(buffer) : [buffer]))]))
+  readonly taps: SignalTaps = { read: (trackId, tap) => this.tapChannels.get(trackId)?.[tap] }
+  input: Channels | undefined
   private readonly random: () => number
 
   constructor(channels: readonly number[], seed: number) {
@@ -207,10 +215,10 @@ class World {
     const kind = block % 3
     if (kind === 0) {
       this.fill(this.monoInput, MAX_BLOCK_FRAMES)
-      this.input = this.monoInput
+      this.input = this.monoChannels
     } else if (kind === 1) {
       this.fill(this.stereoInput, STEREO_FRAMES)
-      this.input = this.stereoInput
+      this.input = this.stereoChannels
     } else this.input = undefined
     const voice = this.voice
     voice.frequency = 20 + random() * 4000
@@ -229,20 +237,20 @@ class World {
 class RecordingSends implements SendSink {
   readonly log: Array<number | string> = []
 
-  add(trackId: string, source: Float32Array, amount: number, frames: number, offset?: number): void {
-    const stereo = source.length === STEREO_FRAMES
-    this.log.push(trackId, amount, frames, offset ?? -1, stereo ? 2 : 1)
-    for (let i = 0; i < frames; i++) this.log.push(source[i] as number, source[stereo ? RIGHT + i : i] as number)
+  add(trackId: string, source: Channels, amount: number, frames: number, offset?: number): void {
+    const left = source[0] as Float32Array, right = source[source.length - 1] as Float32Array
+    this.log.push(trackId, amount, frames, offset ?? -1, source.length)
+    for (let i = 0; i < frames; i++) this.log.push(left[i] as number, right[i] as number)
   }
 }
 
-const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number): number =>
+const curveValue = (spec: ParamSpec, block: number, frame: number, frames: number, p: number): number =>
   Math.fround(spec.min + (spec.max - spec.min) * (0.5 + 0.4 * Math.sin((block * frames + frame) / (53 + 11 * p))))
 
 /** One node under test, driven as the executor drives a node. */
 class Instance {
   /** One node, or one copy per channel for a lifted reference in stereo. */
-  readonly nodes: DspNodeV2[]
+  readonly nodes: DspNode[]
   readonly outputs: Float32Array[][]
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
@@ -250,11 +258,11 @@ class Instance {
   readonly sends = new RecordingSends()
   private readonly frame: ParamFrame
   private readonly ios: NodeIO[]
-  private readonly params: readonly ParamSpecV2[]
+  private readonly params: readonly ParamSpec[]
 
   /** `order`: the order in which the stored parameters are set at creation (see the header). */
   /** `shape`: the channels of each port, and which of them a lifted copy takes one of (see `shapeOf`). */
-  constructor(definition: NodeDefinitionV2, scenario: RoutingScenario, world: World, shape: Shape, creationLatch: boolean, order: readonly number[]) {
+  constructor(definition: NodeDefinition, scenario: RoutingScenario, world: World, shape: Shape, creationLatch: boolean, order: readonly number[]) {
     const params = definition.params
     this.params = params
     const outputChannels = shape.outputs
@@ -301,10 +309,10 @@ class Instance {
     for (const node of this.nodes) if (isAdapted(node)) node.setLegacyParam(p, value)
   }
 
-  run(context: ProcessContextV2): void {
+  run(context: ProcessContext): void {
     for (const port of this.outputs) for (const channel of port) channel.fill(NaN)
     this.sends.log.length = 0
-    for (let c = 0; c < this.nodes.length; c++) (this.nodes[c] as DspNodeV2).process(context, this.ios[c] as NodeIO, this.frame)
+    for (let c = 0; c < this.nodes.length; c++) (this.nodes[c] as DspNode).process(context, this.ios[c] as NodeIO, this.frame)
     this.latched.fill(0)
   }
 
@@ -348,7 +356,7 @@ const logDifference = (a: ReadonlyArray<number | string>, b: ReadonlyArray<numbe
 }
 
 /** The sets of a scenario between block `block - 1` and `block`, in the order they are made (the stored order). */
-const setsBefore = (definition: NodeDefinitionV2, scenario: RoutingScenario, block: number, run: RunLength): Array<readonly [number, number]> => {
+const setsBefore = (definition: NodeDefinition, scenario: RoutingScenario, block: number, run: RunLength): Array<readonly [number, number]> => {
   const sets: Array<readonly [number, number]> = []
   const latched = definition.params.flatMap((spec, p) => (spec.latch === undefined ? [] : [p]))
   const ordered = storedOrder(definition)
@@ -360,7 +368,7 @@ const setsBefore = (definition: NodeDefinitionV2, scenario: RoutingScenario, blo
 }
 
 /** Parameter indices in the definition's order, which is the order a patch stores them in (see the header). */
-const storedOrder = (definition: NodeDefinitionV2): number[] => [...definition.params.keys()]
+const storedOrder = (definition: NodeDefinition): number[] => [...definition.params.keys()]
 
 /** The node's channels per port as the plan gives them (one, or the port's declared count). */
 interface Shape {
@@ -373,9 +381,9 @@ interface Shape {
 }
 
 /** The channels of each port of the candidate as the plan gives them: the declared count, else the node's (`stereo`). */
-const shapeOf = (definition: NodeDefinitionV2, stereo: boolean): Shape => {
+const shapeOf = (definition: NodeDefinition, stereo: boolean): Shape => {
   const wide = stereo && definition.channels !== 'mono'
-  const follows = (port: NodeDefinitionV2['inputs'][number]) => port.kind === 'audio' && port.channels === undefined
+  const follows = (port: NodeDefinition['inputs'][number]) => port.kind === 'audio' && port.channels === undefined
   return {
     stereo,
     inputs: definition.inputs.map((port) => port.channels ?? (wide && follows(port) ? 2 : 1)),
@@ -385,7 +393,7 @@ const shapeOf = (definition: NodeDefinitionV2, stereo: boolean): Shape => {
   }
 }
 
-const context = (world: World, frames: number, instance: Instance, scenario: RoutingScenario): ProcessContextV2 => ({
+const context = (world: World, frames: number, instance: Instance, scenario: RoutingScenario): ProcessContext => ({
   frames,
   hop: 1,
   sampleRate: SAMPLE_RATE,
@@ -398,7 +406,7 @@ const context = (world: World, frames: number, instance: Instance, scenario: Rou
 })
 
 /** Renders every scenario with both definitions and compares every output channel and every send, block by block. */
-export const compareRouting = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, options: RoutingOptions = {}, run: RunLength = RUN): RoutingOutcome => {
+export const compareRouting = (reference: NodeDefinition, candidate: NodeDefinition, options: RoutingOptions = {}, run: RunLength = RUN): RoutingOutcome => {
   const failures: string[] = []
   const skipped: string[] = []
   let cases = 0
@@ -434,7 +442,7 @@ export const compareRouting = (reference: NodeDefinitionV2, candidate: NodeDefin
         const onCurve = curved && block >= run.curveFrom && block < run.curveTo
         for (let p = 0; p < store.length; p++) {
           const buffer = scenario.curved.includes(p) && onCurve ? (store[p] as Float32Array) : null
-          if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(candidate.params[p] as ParamSpecV2, block, i, frames, p)
+          if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(candidate.params[p] as ParamSpec, block, i, frames, p)
           a.buffers[p] = buffer
           b.buffers[p] = buffer
         }
@@ -475,7 +483,7 @@ export const compareRouting = (reference: NodeDefinitionV2, candidate: NodeDefin
  * sets, curves, tracks): one is run for a while first and reset, the other is new. Neither starts with the plan's latch
  * from the stored values, which is the engine's, not the node's.
  */
-export const compareRoutingReset = (candidate: NodeDefinitionV2, options: Pick<RoutingOptions, 'stereo'> = {}): RoutingOutcome => {
+export const compareRoutingReset = (candidate: NodeDefinition, options: Pick<RoutingOptions, 'stereo'> = {}): RoutingOutcome => {
   const failures: string[] = []
   let cases = 0
   const channels = shapeOf(candidate, options.stereo === true)
@@ -493,7 +501,7 @@ export const compareRoutingReset = (candidate: NodeDefinitionV2, options: Pick<R
       const onCurve = block >= length.curveFrom && block < length.curveTo
       for (let p = 0; p < store.length; p++) {
         const buffer = scenario.curved.includes(p) && onCurve ? (store[p] as Float32Array) : null
-        if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(candidate.params[p] as ParamSpecV2, block, i, frames, p)
+        if (buffer) for (let i = 0; i < frames; i++) buffer[i] = curveValue(candidate.params[p] as ParamSpec, block, i, frames, p)
         for (const instance of instances) instance.buffers[p] = buffer
       }
       for (const instance of instances) {

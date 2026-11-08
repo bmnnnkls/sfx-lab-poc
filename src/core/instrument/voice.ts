@@ -1,5 +1,5 @@
-import { DEFAULT_TEMPO, type NoteState, type TrackExpression } from '../dsp'
-import { bentFrequency } from '../midi'
+import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
+import { bentFrequencyAt } from '../midi'
 import { type RunningStage, runStage, setStageParam, setStageSample, stageReadouts } from './executor'
 
 /** Below this peak level (about -80 dB) a released voice counts as silent. */
@@ -17,7 +17,9 @@ export class Voice {
   /** Allocation order, used to steal the oldest voice. */
   startedAt = 0
 
-  private readonly note: NoteState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
+  private readonly note: VoiceState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
+  /** The pitch, the wheel and its range, then the frequency (`bentFrequencyAt`); and the pressure. */
+  private readonly bent = new Float64Array(4)
   private readonly sinks: readonly Float32Array[]
   private silentFrames = 0
   private releasedFrames = 0
@@ -70,10 +72,25 @@ export class Voice {
 
   /** Takes the track's wheel and pressure: the frequency is the pitch bent by the wheel. */
   private express(): void {
-    const bend = this.expression?.bend ?? 0
-    this.note.frequency = bentFrequency(this.pitch, bend, this.expression?.bendRange ?? 0)
-    this.note.bend = bend
-    this.note.pressure = this.expression?.pressure ?? 0
+    // Each field read in a branch of its own, not `?.`/`??`: a number that is either a field or 0 from a missing expression is
+    // boxed, every block, once the wheel or pressure holds a fraction (ADR-0005 rule 1). The frequency is worked out in place.
+    const expression = this.expression
+    const note = this.note
+    const bent = this.bent
+    bent[0] = this.pitch
+    if (expression !== undefined) {
+      bent[1] = expression.bend
+      bent[2] = expression.bendRange
+      bent[3] = expression.pressure
+    } else {
+      bent[1] = 0
+      bent[2] = 0
+      bent[3] = 0
+    }
+    note.bend = bent[1]!
+    note.pressure = bent[3]!
+    bentFrequencyAt(bent)
+    note.frequency = bent[0]!
   }
 
   render(frames: number, tempo = DEFAULT_TEMPO): void {

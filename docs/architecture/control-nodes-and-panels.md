@@ -118,15 +118,16 @@ plain cards; the property editor, the panel built from control nodes and the nod
   an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
 * **Block rate.** The plan (`instrument/plan.ts`) lists every wired socket as a feed of its node; the executor reads the
   first sample of each source once per 128-frame block (sources summed) and puts it in the node's `ParamFrame` as the
-  block's value, which a ported node reads from `ParamFrame.values` and an adapted v1 node gets through `setParam` *only
-  when it changed* (so a node that redesigns itself on `setParam` is not poked every block). A non-finite value is ignored. When a source varies
+  block's value, which a node reads from `ParamFrame.values` (and works out anything derived from it again only when it
+  changed, ADR-0005 rule 3). A non-finite value is ignored. When a source varies
   inside the block (an automation curve upstream) the socket gets the per-frame sum as a buffer instead. Audio-rate
   modulation keeps using the audio-rate ports. A parameter with a feed takes no automation, and `setStageParam` leaves it
   alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven parameter's `track/setParam`
   is ignored"; `diffProject` still sends it).
-* **Port kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
-  `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. Not to be confused with
-  `PortSpec.control`, the older flag on a modulation *input* that keeps it mono in a stereo node (sockets are mono either way).
+* **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
+  `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
+  ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
+  stereo node declares `channels: 1` (sockets are mono either way).
   Wires from a control output are drawn dashed green.
 * **The `global` stage** (`planStages`: `voice`, `shared`, `global`). A definition may say `global: true`; the node then runs
   globally when everything wired into it is global, and a node with nothing wired in (a control, a constant) always does. Shared
@@ -150,14 +151,14 @@ plain cards; the property editor, the panel built from control nodes and the nod
   lowest note, for 0 or less; fractional notes work. Math nodes are global-capable.
   **Parameters are read once per block**, not per sample: a rule with settings returns a `MathRule` (`block` reads the parameters, and
   anything worked out from them such as a smoothing coefficient or a clock's step, into its closure; `sample` does no lookups), so a
-  change lands at the next block, which is when `setParam` and the sockets deliver it anyway. A rule marked `pure` (no state: arithmetic,
+  change lands at the next block, which is when a set from outside and the sockets deliver it anyway. A rule marked `pure` (no state: arithmetic,
   conversions, Map range, Quantize, Mix, MIDI to Hz) with nothing wired into it runs once per block and fills the buffer. Together about
   2.4 times cheaper per audio-rate math node (2.7 % to 1.1 % of real time each in the test container), with output identical to the bit.
 * **Sources of sound and chance** (`dsp/random.ts`, `dsp/nodes/{noise,perlin,geiger,random}.node.ts`). Everything random is **seeded**
   (`createRng`, mulberry32; `hashSigned` for lattice points), never `Math.random` or the clock, so a render comes out the same every
   time (exports, tests, a sound you want back); each has a `seed` parameter (no socket: `socket: false`). **A seed per voice:** a voice
   has its own copy of every voice-stage node, and copies started from one seed make one noise that adds up coherently (louder and phasey).
-  So `NodeDefinition.create(sampleRate, voiceSalt)` is told which voice it is for: the voice's slot in the pool (`NodeSetup.voiceSalt`,
+  So `NodeDefinition.create(setup)` is told which voice it is for: the voice's slot in the pool (`NodeSetup.voiceSalt`,
   set per voice when `Instrument` instantiates its plan; 0 for the global and shared stages, insert graphs and the master). The four sources mix it
   into their seed (`voiceSeed`: `seed + salt * 10007` with `voices` *differ*, the typed seed with *same*), through an enum parameter
   `voices` (`voicesParam`; `differ` is the default for Noise, Geiger and Random, `same` for Perlin, whose Retrig exists so that every note
@@ -288,7 +289,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   follows the definition when it is edited). `describeNode` lists those values as the use's parameters (the control's live range, curve
   and unit, named after the control; one already exposed as a knob keeps the knob), so the property editor, persistence and module knobs
   needed no new path: `flattenPatch` (`withKnobs`) lays the use's values over the inner control, so a turn reaches the engine as the
-  ordinary `setParam` on `<use>/<inner>`. `panelItems` returns, after the graph's own controls, a stand-in per module control (id
+  ordinary `track/setParam` on `<use>/<inner>`. `panelItems` returns, after the graph's own controls, a stand-in per module control (id
   `<use>/<inner>`, `via: { use, inner }`, `title: "Module: control"`) in the module's own board order; the board writes to the use, and
   the control is moved, sized, hidden and renamed **inside the module** (the parent's edit mode says so). A use stores only the values
   somebody turned (the sanitizer reads a use's parameters that are present, not a full set), and `pruneModuleUses` drops a stored

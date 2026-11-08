@@ -1,5 +1,5 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
 import { HeldParams } from './held-params'
 import { cappedTail, heldValue } from './tail'
@@ -7,7 +7,7 @@ import { cappedTail, heldValue } from './tail'
 /** All gains at 0 leave the sound untouched; the shelves sit at RBJ's S = 1 (Q 0.707). */
 const SHELF_Q = 0.707
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'lowFreq', label: 'Low Hz', min: 20, max: 500, default: 120, unit: 'Hz' },
   { id: 'lowGain', label: 'Low', min: -18, max: 18, default: 0, unit: 'dB' },
   { id: 'midFreq', label: 'Mid Hz', min: 200, max: 8000, default: 1000, unit: 'Hz' },
@@ -38,12 +38,11 @@ const STATE_PER_CHANNEL = 6
  * Both channels of a stereo buffer share the coefficients and keep their own filter state.
  *
  * Node API v2 (ADR-0005): the three designs are worked out again when any setting differs from what they were made for
- * (rule 3; v1 dropped all three on any `setParam`), into objects made in `create`; under a parameter buffer per frame, as the
- * frame-at-a-time re-run did. Lifted, one instance per channel, as the adapter ran it; handed two channels in one instance
- * (only the v1 view does that, `v2-as-v1.ts`'s `stereoBuffers`) it filters both with their own state, as v1 did with a
- * stereo buffer. No denormal flush on the state: it could change output bits against I0.
+ * (rule 3), into objects made in `create`; under a parameter buffer per frame, as the
+ * frame-at-a-time re-run did. Lifted, one instance per channel; handed two channels in one instance
+ * (no engine path does that; its unit test does) it filters both with their own state. No denormal flush on the state: it could change output bits against I0.
  */
-class Eq implements DspNodeV2 {
+class Eq implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly seen = new Float64Array(PARAMS.length)
   /** The three bands' coefficients, five each (`biquad.ts`'s order), and a design's settings: typed arrays, nothing boxed. */
@@ -101,7 +100,7 @@ class Eq implements DspNodeV2 {
     designBiquadInto(this.high, args)
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const outputs = io.outputs[0]
     const outLeft = outputs?.[0]
     if (!outLeft) return
@@ -176,7 +175,7 @@ const eqTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number 
   return cappedTail(ring(LOW_SHELF, v(LOW_FREQ), SHELF_Q, v(LOW_GAIN)) + ring(PEAK, v(MID_FREQ), v(MID_Q), v(MID_GAIN)) + ring(HIGH_SHELF, v(HIGH_FREQ), SHELF_Q, v(HIGH_GAIN)))
 }
 
-export const eqNode: NodeDefinitionV2 = {
+export const eqNode: NodeDefinition = {
   type: 'eq',
   label: 'EQ',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

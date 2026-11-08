@@ -151,7 +151,7 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
       </div>
 
       <div className={styles.switches}>
-        {shape.stereoCapable && (
+        {shape.hasStereoToggle && (
           <label data-tooltip="Run one copy of the node per channel, so it works on a left and a right signal.">
             <input
               type="checkbox"

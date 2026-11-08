@@ -1,4 +1,4 @@
-import { findNodeDefinition, paramOfPort } from '../dsp'
+import { type ProbeBuffer, findNodeDefinition, hasStereoToggle, paramOfPort, probeOf } from '../dsp'
 import { describeNode } from './node-shape'
 import type { Patch, PatchNode } from './types'
 
@@ -6,7 +6,7 @@ import type { Patch, PatchNode } from './types'
 const CONTEXT = {
   frames: 1,
   sampleRate: 48000,
-  note: { frequency: 0, velocity: 0, gate: false, trigger: 0 },
+  voice: { frequency: 0, velocity: 0, gate: false, trigger: 0 },
   samples: { get: () => undefined, loopOf: () => undefined },
 } as const
 
@@ -31,14 +31,14 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   run.output.set(key(nodeId, portId), undefined)
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
   const definition = node && findNodeDefinition(node.type)
-  if (!node || !definition || definition.global !== true || definition.stereoCapable === true || depth > MAX_DEPTH) return undefined
+  if (!node || !definition || definition.global !== true || hasStereoToggle(definition) || depth > MAX_DEPTH) return undefined
   const outputIndex = definition.outputs.findIndex((port) => port.id === portId)
   if (outputIndex === -1) return undefined
 
-  const dsp = definition.create(CONTEXT.sampleRate)
+  const dsp = probeOf(definition, CONTEXT.sampleRate)
   const driven = drivenValues(patch, node, run, depth + 1)
   if (driven === undefined) return undefined
-  for (const [id, value] of Object.entries({ ...node.params, ...driven })) dsp.setParam(id, value)
+  for (const [id, value] of Object.entries({ ...node.params, ...driven })) dsp.set(id, value)
   // A wired input is a constant for this frame; an unwired one is null, so the node uses its own parameter.
   const inputs = definition.inputs.map((port) => {
     const sources = patch.connections.filter((c) => c.to.node === nodeId && c.to.port === port.id)
@@ -53,7 +53,7 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   })
   if (inputs.includes(undefined)) return undefined
   const outputs = definition.outputs.map(() => new Float32Array(1))
-  dsp.process(CONTEXT, inputs as Array<Float32Array | null>, outputs)
+  dsp.process(CONTEXT, inputs as Array<ProbeBuffer | null>, outputs)
   const value = outputs[outputIndex]?.[0]
   const resolved = value !== undefined && Number.isFinite(value) ? value : undefined
   run.output.set(key(nodeId, portId), resolved)

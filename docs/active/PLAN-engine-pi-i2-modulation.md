@@ -57,6 +57,10 @@ value path (`control-value.ts`, `track/setParam`), `control/expression.ts` and d
 * **Block mode.** `blockMode` nodes get `ctx.hop = 128` and one frame when the plan finds only block-rate readers;
   the LFO, envelope, perlin, random, sampleHold, smooth, clock and the math nodes implement the hop; the test checks
   equality with the last frame of a full render within 1e-6.
+* **Block-level derives.** A parameter under a buffer no longer re-derives per frame where the derive is costly and a
+  block-level form exists: `HeldParams` (2 to 30× under a curve in I1), the math nodes' settings, smooth's `Math.exp`
+  per frame; ramps make this the common case. Toward I1's 1.2× target (I1 decision 10), measured by the harness's
+  automation runner; bit changes allowed here only where the golden check in settled mode passes.
 * **Latched parameters aren't automatable.** A curve on a `latch` parameter latches nothing (ADR-0005), so a lane on
   the Switch's `on` or on noise's, geiger's and random's `seed` and `voices` does nothing since I1 (steps 4 and 5);
   `src/core/control/resolve.ts` stops offering them for automation (the owner's call, I1 step 5).

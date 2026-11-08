@@ -2,22 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
+import { probeOf } from '../probe'
+import { hasStereoToggle } from '../stereo'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
 /** Runs the EQ over an input in 128-sample blocks, the way the engine does, and returns its output. */
 const run = (params: Record<string, number>, input: ArrayLike<number> | null, length = input?.length ?? 0) => {
   const definition = requireNodeDefinition('eq')
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const out = new Float32Array(length)
   for (let start = 0; start < length; start += 128) {
     const frames = Math.min(128, length - start)
@@ -96,24 +97,26 @@ describe('eq', () => {
 
   it('filters both channels of a stereo buffer equally', () => {
     const definition = requireNodeDefinition('eq')
-    const node = definition.create(SAMPLE_RATE)
-    for (const [id, value] of Object.entries({ lowGain: -18, midGain: 12, highGain: 6 })) node.setParam(id, value)
-    const input = new Float32Array(STEREO_FRAMES)
+    const node = probeOf(definition, SAMPLE_RATE)
+    for (const [id, value] of Object.entries({ lowGain: -18, midGain: 12, highGain: 6 })) node.set(id, value)
+    const left = new Float32Array(MAX_BLOCK_FRAMES)
+    const right = new Float32Array(MAX_BLOCK_FRAMES)
     for (let i = 0; i < MAX_BLOCK_FRAMES; i++) {
       const value = Math.sin((2 * Math.PI * 1000 * i) / SAMPLE_RATE)
-      input[i] = value
-      input[RIGHT + i] = value
+      left[i] = value
+      right[i] = value
     }
-    const out = new Float32Array(STEREO_FRAMES)
-    for (let block = 0; block < 40; block++) node.process(context(MAX_BLOCK_FRAMES), [input], [out])
+    const outLeft = new Float32Array(MAX_BLOCK_FRAMES)
+    const outRight = new Float32Array(MAX_BLOCK_FRAMES)
+    for (let block = 0; block < 40; block++) node.process(context(MAX_BLOCK_FRAMES), [[left, right]], [[outLeft, outRight]])
     // The same wave in both channels comes out the same: shared coefficients, one filter state per channel.
-    for (let i = 1; i < 40; i++) expect(out[i]).toBeCloseTo(out[RIGHT + i]!, 5)
-    expect(Math.abs(out[MAX_BLOCK_FRAMES - 1]!)).toBeGreaterThan(2) // the mid boost is loud in both
+    for (let i = 1; i < 40; i++) expect(outLeft[i]).toBeCloseTo(outRight[i]!, 5)
+    expect(Math.abs(outLeft[MAX_BLOCK_FRAMES - 1]!)).toBeGreaterThan(2) // the mid boost is loud in both
   })
 
   it('is a shared effect with stereo-capable ports', () => {
     const definition = requireNodeDefinition('eq')
     expect(definition.shared).toBe(true)
-    expect(definition.stereoCapable).toBe(true)
+    expect(hasStereoToggle(definition)).toBe(true)
   })
 })

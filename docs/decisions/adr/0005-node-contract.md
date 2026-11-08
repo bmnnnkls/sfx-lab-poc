@@ -7,21 +7,21 @@ deciders: project owner
 
 ## Context
 
-Today a node is a `DspNode` with `setParam(id, value)` and `process(context, inputs, outputs)`
-([types.ts](../../../src/core/dsp/types.ts)). Four problems follow from that shape:
+Before the engine PI's I1 a node was a `DspNode` with `setParam(id, value)` and `process(context, inputs, outputs)`.
+Four problems followed from that shape:
 
-* **Parameters are scalars set between blocks.** That rules out ramps and per-frame modulation, unless the compiler
-  re-runs the node one frame at a time. ADR-0004 needs parameters as values *or* buffers.
-* **Nodes say nothing about latency, tail or reset.** The bounce scans the project for delay nodes to know whether a
-  tail may ring after silence (`hasDelay` in `src/core/engine/bounce.ts`); nothing can report latency (spectral nodes,
-  oversampling, a look-ahead limiter); a stolen voice can't be cleared without being rebuilt.
-* **Stereo is lifted by running two mono copies** (`stereoCapable`). Fine for filters; a chorus, unison spread or a
+* **Parameters were scalars set between blocks.** That ruled out ramps and per-frame modulation, unless the compiler
+  re-ran the node one frame at a time. ADR-0004 needs parameters as values *or* buffers.
+* **Nodes said nothing about latency, tail or reset.** The bounce scanned the project for delay nodes to know whether a
+  tail may ring after silence (`hasDelay` in `src/core/engine/bounce.ts`); nothing could report latency (spectral nodes,
+  oversampling, a look-ahead limiter); a stolen voice couldn't be cleared without being rebuilt.
+* **Stereo was lifted by running two mono copies** (`stereoCapable`). Fine for filters; a chorus, unison spread or a
   stereo oscillator needs both channels in one node.
-* **The hot path allocates.** The stage loop calls closures (`some`, `filter`) per node per block and refills a
-  module-wide `WeakSet`; the instrument and the voice build a context object per stage run; the per-frame re-run of an
-  automated node allocates per call; note scheduling builds arrays and closures per block (`TrackRuntime.schedule`); `Engine.renderBlock`
-  splits the whole mix at every event of any track (`mixSegment`, a `MixContext` per segment). None of it is measured
-  as the cause of the F1 overrun, but all of it is garbage on the audio thread.
+* **The hot path allocated.** The stage loop called closures (`some`, `filter`) per node per block and refilled a
+  module-wide `WeakSet`; the instrument and the voice built a context object per stage run; the per-frame re-run of an
+  automated node allocated per call; note scheduling built arrays and closures per block (`TrackRuntime.schedule`); `Engine.renderBlock`
+  split the whole mix at every event of any track (`mixSegment`, a `MixContext` per segment). None of it was measured
+  as the cause of the F1 overrun, but all of it was garbage on the audio thread.
 
 ## Decision
 
@@ -153,8 +153,8 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   records (what is scheduled, where, for which track); the note events themselves (`NoteEvent`, its `NoteIdentity`
   built as a string, the lists the clip launchers and note effects return) are still made per event, and I4 pools them
   with numeric identities when events gain their frame offsets.
-* **I1 is sound-neutral**: the plan delivers each parameter as a constant for the block, at the moment `setParam`
-  delivers it today, and automation as buffers, so `old-projects.test.ts` checks the port (ADR-0002). Ramps and
+* **I1 is sound-neutral**: the plan delivers each parameter as a constant for the block, at the moment v1's `setParam`
+  delivered it, and automation as buffers, so `old-projects.test.ts` checks the port (ADR-0002). Ramps and
   smoothing come in I2.
 
 ## Options considered

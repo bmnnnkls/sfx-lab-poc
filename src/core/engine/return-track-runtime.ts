@@ -1,3 +1,4 @@
+import type { Channels } from '../dsp'
 import type { MixContext } from './playable-track'
 import { StereoBus } from './stereo-bus'
 
@@ -10,7 +11,7 @@ export class ReturnTrackRuntime extends StereoBus {
     return false
   }
 
-  protected input(mix: MixContext): Float32Array | undefined {
+  protected input(mix: MixContext): Channels | undefined {
     return mix.sends.read(this.trackId)
   }
 

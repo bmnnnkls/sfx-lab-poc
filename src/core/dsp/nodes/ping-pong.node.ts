@@ -1,12 +1,12 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { timeSyncParam } from './time-sync'
 import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, delayTailSeconds, longestDelaySeconds } from './delay-timing'
 import { scrubNonFinite } from './guard'
 import { HeldParams } from './held-params'
 import { heldValue } from './tail'
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   // In seconds, or in beats when Sync is `beat`; so no fixed unit is shown.
   { id: 'time', label: 'Time', min: 0.001, max: 2, default: 0.3 },
   { id: 'feedback', label: 'Feedback', min: 0, max: 0.95, default: 0.5 },
@@ -33,7 +33,7 @@ const timeOf = (values: Float64Array): number =>
  * I3a); the two lines are as long as the longest time (`MAX_DELAY_SECONDS`), allocated in `create`; the time is worked out
  * once per block, or per frame under a parameter buffer, as in the mono delay.
  */
-class PingPong implements DspNodeV2 {
+class PingPong implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly left: Float32Array
   private readonly right: Float32Array
@@ -57,7 +57,7 @@ class PingPong implements DspNodeV2 {
     this.tap.reset()
   }
 
-  process(ctx: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process(ctx: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const { frames, sampleRate } = ctx
     const outputs = io.outputs[0]
     const outLeft = outputs?.[0]
@@ -111,7 +111,7 @@ class PingPong implements DspNodeV2 {
   }
 }
 
-export const pingPongNode: NodeDefinitionV2 = {
+export const pingPongNode: NodeDefinition = {
   type: 'pingPong',
   label: 'Ping-pong delay',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],

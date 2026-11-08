@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initialLatchEvents, latchEvents, paramSocketsV2, portedDefinitions } from '.'
+import { initialLatchEvents, latchEvents, nodeDefinitions, paramSockets } from '.'
 
 describe('the parameter latch (ADR-0005)', () => {
   it('a rise latch counts a set that crosses 0.5 upwards from the value the parameter had, and nothing else', () => {
@@ -32,8 +32,8 @@ describe('the parameter latch (ADR-0005)', () => {
       { id: 'seed', label: 'Seed', min: 0, max: 9, default: 1, latch: 'set' as const },
       { id: 'level', label: 'Level', min: 0, max: 1, default: 1 },
     ]
-    expect(paramSocketsV2({ params }).map((socket) => socket.param)).toEqual(['level'])
-    const switchNode = portedDefinitions.find((definition) => definition.type === 'switch')!
-    expect(paramSocketsV2(switchNode).map((socket) => socket.param)).toEqual(['offValue', 'onValue', 'pulse'])
+    expect(paramSockets({ params }).map((socket) => socket.param)).toEqual(['level'])
+    const switchNode = nodeDefinitions.find((definition) => definition.type === 'switch')!
+    expect(paramSockets(switchNode).map((socket) => socket.param)).toEqual(['offValue', 'onValue', 'pulse'])
   })
 })

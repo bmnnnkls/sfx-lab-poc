@@ -1,11 +1,11 @@
 import { MAX_BLOCK_FRAMES } from '../block'
 import { hashSigned, voiceSeed, voicesDiffer, voicesParam } from '../random'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
 const MAX_OCTAVES = 6
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'rate', label: 'Rate', min: 0.01, max: 200, default: 1, unit: 'Hz' },
   { id: 'octaves', label: 'Octaves', min: 1, max: MAX_OCTAVES, default: 2, step: 1 },
   { id: 'persistence', label: 'Persistence', min: 0, max: 1, default: 0.5, step: 0.01 },
@@ -63,7 +63,7 @@ export const fractalNoise = (x: number, seed: number, octaves: number, persisten
  * buffer (the voice's seed only when the seed or the voices choice differs from the last seen, ADR-0005 rule 3). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
  * (`blockMode`, used from I2) would advance the position by `ctx.hop` increments per rendered frame; I1 ignores `hop`.
  */
-class Perlin implements DspNodeV2 {
+class Perlin implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   /** Position along the noise, in whole noise cells (one per 1/rate seconds). */
   private position = 0
@@ -126,7 +126,7 @@ class Perlin implements DspNodeV2 {
     }
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     const uni = io.outputs[1]?.[0]
     const gate = io.inputs[0]?.[0] ?? null
@@ -158,7 +158,7 @@ class Perlin implements DspNodeV2 {
   }
 }
 
-export const perlinNode: NodeDefinitionV2 = {
+export const perlinNode: NodeDefinition = {
   type: 'perlin',
   label: 'Perlin noise',
   inputs: [{ id: 'gate', label: 'Retrig', kind: 'audio', carries: 'gate' }],

@@ -1,5 +1,5 @@
 import { SILENT_BLOCK } from '../../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../../types'
+import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
 import { HeldParams } from '../held-params'
 import { analysePitch, createPitchWork } from './yin'
 
@@ -9,7 +9,7 @@ const TARGET_RATE = 12000
 const WINDOW = 1024
 const HOP = 256
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'low', label: 'Lowest', min: 30, max: 500, default: 60, unit: 'Hz' },
   { id: 'high', label: 'Highest', min: 200, max: 3000, default: 1200, unit: 'Hz' },
   { id: 'threshold', label: 'Confidence', min: 0, max: 1, default: 0.6, step: 0.01 },
@@ -19,7 +19,7 @@ const PARAMS: readonly ParamSpecV2[] = [
  * Finds the pitch of a sound: its frequency in Hz and how sure it is. The frequency holds the last pitch it was sure about, so a
  * pause or a noisy moment does not make it jump to 0; it is 0 until the first one. It lags the sound by roughly 50 ms.
  */
-class PitchDetector implements DspNodeV2 {
+class PitchDetector implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly ring = new Float32Array(WINDOW)
   private readonly frame = new Float32Array(WINDOW)
@@ -56,7 +56,7 @@ class PitchDetector implements DspNodeV2 {
     if (work.frequency > 0 && work.confidence >= (current[2] as number)) this.frequency = work.frequency
   }
 
-  process({ frames, sampleRate }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const frequency = io.outputs[0]?.[0]
     const confidence = io.outputs[1]?.[0]
     // An unconnected input is silence; read through a block of it, not `input?.[i] ?? 0`, which boxes a double a frame (rule 1).
@@ -89,7 +89,7 @@ class PitchDetector implements DspNodeV2 {
   }
 }
 
-export const pitchNode: NodeDefinitionV2 = {
+export const pitchNode: NodeDefinition = {
   type: 'pitch',
   label: 'Pitch detector',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

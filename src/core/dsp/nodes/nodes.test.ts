@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
 
 const SAMPLE_RATE = 48000
 const context = (frames: number, gate = false) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate, trigger: 0 },
   samples: new SampleBank(),
 })
 
 const run = (type: string, input: Float32Array | null, params: Record<string, number> = {}) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const frames = input?.length ?? 1024
   const outputs = definition.outputs.map(() => new Float32Array(frames))
   node.process(context(frames), [input], outputs)
@@ -46,8 +47,8 @@ describe('dsp nodes', () => {
 
   it('gain scales its input and honours the cv input', () => {
     const definition = requireNodeDefinition('gain')
-    const node = definition.create(SAMPLE_RATE)
-    node.setParam('gain', 0.5)
+    const node = probeOf(definition, SAMPLE_RATE)
+    node.set('gain', 0.5)
     const out = new Float32Array(4)
     node.process(context(4), [new Float32Array(4).fill(1), new Float32Array(4).fill(0.5)], [out])
 
@@ -56,8 +57,8 @@ describe('dsp nodes', () => {
 
   it('envelope rises to sustain on gate and falls to zero on release', () => {
     const definition = requireNodeDefinition('envelope')
-    const node = definition.create(SAMPLE_RATE)
-    node.setParam('sustain', 0.5)
+    const node = probeOf(definition, SAMPLE_RATE)
+    node.set('sustain', 0.5)
     const frames = 24000
     const out = new Float32Array(frames)
 
@@ -80,11 +81,11 @@ describe('dsp nodes', () => {
 
 describe('note node trigger', () => {
   it('dips the gate for one sample when a note starts on a voice whose gate is already high', () => {
-    const node = requireNodeDefinition('note').create(SAMPLE_RATE)
+    const node = probeOf(requireNodeDefinition('note'), SAMPLE_RATE)
     const outputs = () => [new Float32Array(4), new Float32Array(4), new Float32Array(4)]
     const render = (trigger: number) => {
       const out = outputs()
-      node.process({ ...context(4, true), note: { frequency: 440, velocity: 1, gate: true, trigger }, samples: new SampleBank() }, [], out)
+      node.process({ ...context(4, true), voice: { frequency: 440, velocity: 1, gate: true, trigger }, samples: new SampleBank() }, [], out)
       return out[1]!
     }
 

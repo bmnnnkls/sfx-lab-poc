@@ -1,5 +1,5 @@
 import { SILENT_BLOCK } from '../block'
-import type { DspNodeV2, NodeDefinitionV2, NodeIO, NodeSetup, ParamFrame, ParamSpecV2, ProcessContextV2 } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
 import { HeldParams } from './held-params'
 import { feedbackTailSeconds, heldValue } from './tail'
@@ -9,7 +9,7 @@ const MIN_FREQUENCY = 20
 const MAX_FREQUENCY = 8000
 const FOLLOWS = ['note', 'fixed'] as const
 
-const PARAMS: readonly ParamSpecV2[] = [
+const PARAMS: readonly ParamSpec[] = [
   { id: 'follow', label: 'Tune to', min: 0, max: FOLLOWS.length - 1, default: 0, step: 1, options: FOLLOWS, smoothMs: 0 },
   { id: 'pitch', label: 'Pitch', min: -36, max: 36, default: 0, step: 0.01, unit: 'st' },
   { id: 'frequency', label: 'Freq', min: MIN_FREQUENCY, max: MAX_FREQUENCY, default: 220, unit: 'Hz' },
@@ -36,7 +36,7 @@ const MIX = 5
  * parameter buffer, as the frame-at-a-time re-run did (the pitch is converted with v1's arithmetic, rule 7 is left for a
  * later step). No denormal flush and no NaN guard on the loop: either could change output bits against I0.
  */
-class Comb implements DspNodeV2 {
+class Comb implements DspNode {
   private readonly held = new HeldParams(PARAMS)
   private readonly line: Float32Array
   private writeIndex = 0
@@ -65,7 +65,7 @@ class Comb implements DspNodeV2 {
     this.period = Math.min(this.line.length - 2, sampleRate / frequency)
   }
 
-  process({ frames, sampleRate, voice }: ProcessContextV2, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate, voice }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
@@ -129,7 +129,7 @@ const combPeriod = (values: Float64Array): number =>
  */
 const combTailSeconds = (_setup: NodeSetup, values: Float64Array): number => feedbackTailSeconds(combPeriod(values), heldValue(values, PARAMS, FEEDBACK))
 
-export const combNode: NodeDefinitionV2 = {
+export const combNode: NodeDefinition = {
   type: 'comb',
   label: 'Comb',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

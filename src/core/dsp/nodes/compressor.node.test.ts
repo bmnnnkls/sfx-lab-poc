@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
-import { STEREO_FRAMES } from '../stereo'
+import { probeOf } from '../probe'
 import { reductionDb } from './compressor.node'
 
 const RATE = 48000
@@ -11,7 +11,7 @@ const BLOCK = 128
 const context = (frames: number) => ({
   frames,
   sampleRate: RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
   samples: new SampleBank(),
 })
 
@@ -25,8 +25,8 @@ const run = (
   length = input?.length ?? sidechain?.length ?? 0,
 ): Float32Array[] => {
   const definition = requireNodeDefinition('compressor')
-  const node = definition.create(RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(length))
   for (let start = 0; start < length; start += BLOCK) {
     const frames = Math.min(BLOCK, length - start)
@@ -115,17 +115,15 @@ describe('compressor', () => {
 
   it('compresses both channels with one gain: the detector is their average, so the image never wanders', () => {
     const definition = requireNodeDefinition('compressor')
-    const node = definition.create(RATE)
-    for (const [id, value] of Object.entries({ threshold: -20, ratio: 4, knee: 0, attack: 1 })) node.setParam(id, value)
-    const input = new Float32Array(STEREO_FRAMES)
-    input.fill(0.5, 0, MAX_BLOCK_FRAMES)
-    input.fill(0.25, MAX_BLOCK_FRAMES)
-    const out = new Float32Array(STEREO_FRAMES)
+    const node = probeOf(definition, RATE)
+    for (const [id, value] of Object.entries({ threshold: -20, ratio: 4, knee: 0, attack: 1 })) node.set(id, value)
+    const input = [new Float32Array(MAX_BLOCK_FRAMES).fill(0.5), new Float32Array(MAX_BLOCK_FRAMES).fill(0.25)]
+    const out = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
     const gr = new Float32Array(MAX_BLOCK_FRAMES)
     for (let block = 0; block < 200; block++) node.process(context(MAX_BLOCK_FRAMES), [input, null], [out, gr])
     const gain = steadyGain(0.375, -20, 4, 0)
-    expect(out[0]).toBeCloseTo(0.5 * gain, 3)
-    expect(out[MAX_BLOCK_FRAMES + 100]).toBeCloseTo(0.25 * gain, 3)
+    expect(out[0]![0]).toBeCloseTo(0.5 * gain, 3)
+    expect(out[1]![100]).toBeCloseTo(0.25 * gain, 3)
     expect(gr[MAX_BLOCK_FRAMES - 1]).toBeCloseTo(-20 * Math.log10(gain), 1)
   })
 

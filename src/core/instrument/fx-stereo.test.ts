@@ -1,6 +1,5 @@
 import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
-import { RIGHT } from '../dsp'
 import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeStereo } from '../patch'
 import { createDemoProject, groupNodesAsModule, patchAt } from '../project'
 import { SampleBank } from '../sample'
@@ -18,9 +17,9 @@ const run = (patch: Patch, input: Float32Array) => {
   const left = new Float32Array(input.length)
   const right = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {
-    const out = graph.process(input.subarray(at, at + FRAMES), FRAMES)
-    left.set(out.subarray(0, FRAMES), at)
-    right.set(out.subarray(RIGHT, RIGHT + FRAMES), at)
+    const out = graph.process([input.subarray(at, at + FRAMES)], FRAMES)
+    left.set(out[0]!.subarray(0, FRAMES), at)
+    right.set(out[1]!.subarray(0, FRAMES), at)
   }
   return { left, right }
 }

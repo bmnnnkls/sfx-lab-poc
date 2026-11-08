@@ -19,6 +19,19 @@ import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './sched
 const AUDITION_SECONDS = 0.3
 const EMPTY_EVENTS: NoteEvent[] = []
 
+/**
+ * Each kind of control's range, minimum then maximum: the wheel's, pressure's, a CC's (which doesn't depend on its number).
+ * Read once (`expressionRange` makes a record per call), into a typed array: an element is a double, where a bound read from
+ * a record could be a small integer, and a value that is either would be boxed.
+ */
+const EXPRESSION_RANGES = Float64Array.from([expressionRange('pitchBend'), expressionRange('pressure'), expressionRange({ cc: 0 })].flatMap(({ min, max }) => [min, max]))
+
+/** Who set a control last: one record per control, changed in place by later sets. */
+interface ExpressionWriter {
+  sourceId: string
+  channel: number
+}
+
 /** Live, audio-thread counterpart of a project Track: voice + clip player + level. */
 export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly launcher: ClipLauncher
@@ -44,7 +57,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
    * them. Each control remembers the source and channel that set it last, so a source's release puts back only its own.
    */
   private readonly expression: TrackExpression
-  private readonly expressionWriters = new Map<string, { readonly sourceId: string; readonly channel: number }>()
+  private readonly expressionWriters = new Map<string, ExpressionWriter>()
+  /** `expressionKey` of each CC, made the first time the CC is set. */
+  private readonly ccKeys: string[] = []
+  /** The value `express` hands to `expressAt`. */
+  private readonly expressionValue = new Float64Array(1)
   private beatOrigin = 0
   private readonly tap: NoteTap = { clip: EMPTY_EVENTS, out: EMPTY_EVENTS }
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
@@ -92,13 +109,33 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /** Sets one of the keyboard's controls from the next block on, clamped to its range. */
   express(sourceId: string, channel: number, control: ExpressionControl, value: number): void {
+    const io = this.expressionValue
+    io[0] = value
+    this.expressAt(sourceId, channel, control, io)
+  }
+
+  /**
+   * `express` with the value in `io[0]`: a lane sets it every frame and a keyboard every block, so it is handed on in
+   * place (a double passed to a call that isn't inlined is boxed). Allocates nothing once each control has been set.
+   */
+  expressAt(sourceId: string, channel: number, control: ExpressionControl, io: Float64Array): void {
+    const value = io[0]!
     if (!Number.isFinite(value)) return
-    const { min, max } = expressionRange(control)
-    const clamped = Math.min(max, Math.max(min, value))
+    const at = control === 'pitchBend' ? 0 : control === 'pressure' ? 2 : 4
+    const min = EXPRESSION_RANGES[at]!, max = EXPRESSION_RANGES[at + 1]!
+    // `Math.min(max, Math.max(min, value))` written out (a tier that calls the builtins boxes their result); `<=` gives the
+    // bound itself for a value equal to it, as `Math.max` gives +0 for −0 at a bound of 0.
+    const clamped = value <= min ? min : value >= max ? max : value
     if (control === 'pitchBend') this.expression.bend = clamped
     else if (control === 'pressure') this.expression.pressure = clamped
     else this.expression.cc[control.cc] = clamped
-    this.expressionWriters.set(expressionKey(control), { sourceId, channel })
+    const key = control === 'pitchBend' || control === 'pressure' ? control : (this.ccKeys[control.cc] ??= expressionKey(control))
+    const writer = this.expressionWriters.get(key)
+    // Changed in place: a `set` of a key already there keeps its place in the map, so the order a release walks is the same.
+    if (writer) {
+      writer.sourceId = sourceId
+      writer.channel = channel
+    } else this.expressionWriters.set(key, { sourceId, channel })
   }
 
   /** Puts back at rest what `sourceId` (on `channel`, or any) set last, or everything without a source. */
@@ -352,7 +389,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /** Adds `frames` samples of this track, through its insert graph and through its channel strip, into the stereo buses. */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
-    const dry = this.instrument.render(frames)
+    const instrument = this.instrument
+    instrument.render(frames)
+    const dry = instrument.output
     mix.taps.write(this.trackId, 0, dry, frames)
     const sends = this.strip.sendsTo(mix.sends)
     const boards = this.boards

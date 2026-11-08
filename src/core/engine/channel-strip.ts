@@ -1,4 +1,4 @@
-import { RIGHT, STEREO_FRAMES, type SendSink } from '../dsp'
+import { type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
 import type { AudioBoard } from './audio-board'
 
 const NO_SENDS_BLOCKED: ReadonlySet<string> = new Set()
@@ -49,12 +49,12 @@ class SendGate implements SendSink {
     return this
   }
 
-  add(trackId: string, source: Float32Array, amount: number, frames: number, offset = 0): void {
+  add(trackId: string, source: Channels, amount: number, frames: number, offset = 0): void {
     if (!this.blocked.has(trackId)) this.board?.add(trackId, source, amount, frames, offset)
   }
 
   /** `add` at offset 0 with the amount in `amount[0]` (`AudioBoard.addAmount`). */
-  addAmount(trackId: string, source: Float32Array, amount: Float64Array, frames: number): void {
+  addAmount(trackId: string, source: Channels, amount: Float64Array, frames: number): void {
     if (!this.blocked.has(trackId)) this.board?.addAmount(trackId, source, amount, frames)
   }
 }
@@ -68,7 +68,7 @@ export class ChannelStrip {
   volumeCurve?: Float64Array
   panCurve?: Float64Array
   private readonly sendCurves: SendCurve[] = []
-  private readonly sendScratch = new Float32Array(STEREO_FRAMES)
+  private readonly sendScratch: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
   private readonly sendAmount = new Float64Array(1)
   /** Given a number here, not only in the constructor: a field that starts undefined holds its number boxed, and the mix loop then boxed every frame's gain. */
   volume = 1
@@ -96,11 +96,11 @@ export class ChannelStrip {
   }
 
   /**
-   * Adds the stereo `signal` (left at `[i]`, right at `[RIGHT + i]`) to the buses, scaled by the fader and panned with a
+   * Adds the stereo `signal` (its two channels) to the buses, scaled by the fader and panned with a
    * constant-power law: the same cos/sin curve as the Pan node, scaled by sqrt(2) so the centre passes at unity. A track
    * that is not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
    */
-  mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Float32Array): void {
+  mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Channels): void {
     if (!this.audible) return
     const angle = ((this.pan + 1) * Math.PI) / 4
     // pan 0 is exactly 1/1, so a project that never touches pan sounds as it did before there was one.
@@ -112,12 +112,13 @@ export class ChannelStrip {
     const panCurve = this.panCurve, volumeCurve = this.volumeCurve
     const knobPan = this.pan, knobVolume = this.volume
     const curved = panCurve !== undefined || volumeCurve !== undefined
+    const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
     for (let i = 0; i < frames; i++) {
       const pan = panCurve !== undefined ? (panCurve[i] as number) : knobPan
       const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
       const theta = ((pan + 1) * Math.PI) / 4
-      const l = (signal[i] ?? 0) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.cos(theta)) : leftGain)
-      const r = (signal[RIGHT + i] ?? 0) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.sin(theta)) : rightGain)
+      const l = (signalLeft[i] as number) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.cos(theta)) : leftGain)
+      const r = (signalRight[i] as number) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.sin(theta)) : rightGain)
       left[offset + i] = (left[offset + i] ?? 0) + l
       right[offset + i] = (right[offset + i] ?? 0) + r
       peak = Math.max(peak, Math.abs(l), Math.abs(r))
@@ -144,12 +145,12 @@ export class ChannelStrip {
   }
 
   /** Sends `signal` through each of the knobs, in their order. */
-  sendAll(sends: SendSink, knobs: SendKnobs, signal: Float32Array, frames: number): void {
+  sendAll(sends: SendSink, knobs: SendKnobs, signal: Channels, frames: number): void {
     for (let k = 0; k < knobs.ids.length; k++) this.send(sends, knobs, k, signal, frames)
   }
 
   /** Sends `signal` to the return of knob `index`, at its level (read here: a level passed as an argument would be boxed). */
-  send(sends: SendSink, knobs: SendKnobs, index: number, signal: Float32Array, frames: number): void {
+  send(sends: SendSink, knobs: SendKnobs, index: number, signal: Channels, frames: number): void {
     const id = knobs.ids[index]!
     const level = knobs.levels[index]!
     const curve = this.sendCurveOf(id)?.values
@@ -163,11 +164,13 @@ export class ChannelStrip {
     }
     const volumeCurve = this.volumeCurve, knobVolume = this.volume
     const knobLevel = level
+    const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
+    const scratchLeft = this.sendScratch[0] as Float32Array, scratchRight = this.sendScratch[1] as Float32Array
     for (let i = 0; i < frames; i++) {
       // Without `?.`/`??`, as in `mixInto`.
       const gain = (curve !== undefined ? (curve[i] as number) : knobLevel) * (volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume)
-      this.sendScratch[i] = (signal[i] ?? 0) * gain
-      this.sendScratch[RIGHT + i] = (signal[RIGHT + i] ?? 0) * gain
+      scratchLeft[i] = (signalLeft[i] as number) * gain
+      scratchRight[i] = (signalRight[i] as number) * gain
     }
     sends.add(id, this.sendScratch, 1, frames)
   }
