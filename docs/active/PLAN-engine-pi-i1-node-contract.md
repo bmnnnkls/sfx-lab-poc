@@ -534,4 +534,4 @@ voice signal counted at two boundaries, nor of `setFx` on an audio track (the co
 sanitizes both channels even when the graph is mono; `cpu-automation.ts` imports from `instrument` on two lines.
 Gate: typecheck clean; 4192 tests; hashes; golden 62 of 62; 265 smoke; audio 34/36 in round 1, only `tempo.audio`
 (passing alone 2 of 4 under the reviewers' load: BACKLOG V7), 36/36 after the rework.
-Commit `HASH`.
+Commit `6d80e28`.
