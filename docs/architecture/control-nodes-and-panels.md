@@ -118,8 +118,8 @@ plain cards; the property editor, the panel built from control nodes and the nod
   an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
 * **Block rate.** The plan (`instrument/plan.ts`) lists every wired socket as a feed of its node; the executor reads the
   first sample of each source once per 128-frame block (sources summed) and puts it in the node's `ParamFrame` as the
-  block's value, which an adapted v1 node gets through `setParam` *only when it changed* (so a node that redesigns itself
-  on `setParam` is not poked every block). **No DSP node changed.** A non-finite value is ignored. When a source varies
+  block's value, which a ported node reads from `ParamFrame.values` and an adapted v1 node gets through `setParam` *only
+  when it changed* (so a node that redesigns itself on `setParam` is not poked every block). A non-finite value is ignored. When a source varies
   inside the block (an automation curve upstream) the socket gets the per-frame sum as a buffer instead. Audio-rate
   modulation keeps using the audio-rate ports. A parameter with a feed takes no automation, and `setStageParam` leaves it
   alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven parameter's `track/setParam`
@@ -137,7 +137,8 @@ plain cards; the property editor, the panel built from control nodes and the nod
   driving a gain or a delay mix under a three-note chord sounds exactly like the value typed in). Insert graphs and the master
   graph (`FxGraph`) have one copy of every node, so they need no stages; they get feeds from the same executor.
 * **Nodes.** *Control* (`value`, `min`, `max`, `curve`, `step`, `default`; output `out`), *XY pad* (the same per axis, `x` / `xMin`
-  / ..., outputs `x`, `y`) and *Switch* (`on`, `mode` toggle / momentary / trigger, `offValue` and `onValue` (0 and 1 until set; both have sockets, `on` and the mode do not: `ParamSpec.socket: false`), `pulse`) and *Selector* (`index`, `count`; outputs the chosen position from 0, `panelKind: 'selector'`). A switch in `trigger` mode is a push button: the panel holds it like a momentary switch, and the node outputs the on value for `pulse` seconds from the rising edge of `on` (seen in `setParam`, so a press shorter than a block still pulses). They output the **real value** in their
+  / ..., outputs `x`, `y`) and *Switch* (`on`, `mode` toggle / momentary / trigger, `offValue` and `onValue` (0 and 1 until set; both have sockets, `on` and the mode do not: `ParamSpec.socket: false`), `pulse`) and *Selector* (`index`, `count`; outputs the chosen position from 0, `panelKind: 'selector'`). A switch in `trigger` mode is a push button: the panel holds it like a momentary switch, and the node outputs the on value for `pulse` seconds from the rising edge of `on` (`on` is a latched parameter, ADR-0005: the executor counts each press between two blocks,
+  so a press shorter than a block still pulses, from the next block's start, for the pulse length held before it). They output the **real value** in their
   own range, clamped and snapped to the step by the node itself, so the specs' own bounds are wide (+-100000) and
   `ParamSpec.range` says "my range is the node's `min` / `max` / `step`" (`liveSpec` resolves it; the cards use it for the
   slider). `curve` (linear / log / exp) is for the knobs' mapping; the engine ignores it. Math nodes (`dsp/nodes/math/`,

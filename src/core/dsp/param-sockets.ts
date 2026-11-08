@@ -31,14 +31,14 @@ export const paramSockets = (definition: Pick<NodeDefinition, 'params' | 'paramS
         }))
 
 /**
- * The sockets of a v2 node: as `paramSockets`, but a structural parameter has none, and each socket carries the
- * parameter's meaning (ADR-0003): `pitch` for a parameter shown as a MIDI note, `value` for the rest.
+ * The sockets of a v2 node: as `paramSockets`, but a structural or latched parameter has none (ADR-0005), and each socket
+ * carries the parameter's meaning (ADR-0003): `pitch` for a parameter shown as a MIDI note, `value` for the rest.
  */
 export const paramSocketsV2 = (definition: Pick<NodeDefinitionV2, 'params' | 'paramSockets'>): readonly PortSpecV2[] =>
   definition.paramSockets === false
     ? []
     : definition.params
-        .filter((spec) => hasSocket(spec) && spec.structural !== true)
+        .filter((spec) => hasSocket(spec) && spec.structural !== true && spec.latch === undefined)
         .map((spec) => ({
           id: paramPortId(spec.id),
           label: spec.label,

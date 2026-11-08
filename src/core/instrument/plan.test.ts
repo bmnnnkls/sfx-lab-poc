@@ -137,3 +137,30 @@ describe('an instrument’s plan', () => {
     expect({ ...again, outputs: [...again.outputs] }).toEqual({ ...plan, outputs: [...plan.outputs] })
   })
 })
+
+describe('a node that handles the layout itself', () => {
+  const patch = noteGraphFrom(
+    [{ id: 'in', type: 'trackIn' }, { id: 'pan', type: 'pan' }, { id: 'sum', type: 'monoSum' }, { id: 'out', type: 'trackOut' }],
+    ['in.out>pan.in', 'pan.out>sum.in', 'sum.out>out.in'],
+  )
+  const channels = (plan: ReturnType<typeof compileGraphPlan>, node: string, port: string) => plan.buffers[plan.outputs.get(bufferKey(node, port))!]!.channels
+
+  it('Track in, native: one instance whose output has the node’s channels, two when stereo', () => {
+    const mono = compileGraphPlan(patch, SETTINGS)
+    const wide = compileGraphPlan(stereo(patch, ['in']), SETTINGS)
+    expect(channels(mono, 'in', 'out')).toBe(1)
+    expect(channels(wide, 'in', 'out')).toBe(2)
+    expect([nodeOf(wide.stage.nodes, 'in').lifted, nodeOf(wide.stage.nodes, 'in').setups.length]).toEqual([false, 1])
+    expect([nodeOf(wide.stage.nodes, 'in').setups[0]!.channels, nodeOf(wide.stage.nodes, 'in').setups[0]!.layout]).toEqual([2, 'stereo'])
+  })
+
+  it('an adapted one (fixed stereo ports in v1) keeps its other ports at one channel under a stray `stereo`, as v1 did', () => {
+    const plan = compileGraphPlan(stereo(patch, ['in', 'pan', 'sum']), SETTINGS)
+    const pan = nodeOf(plan.stage.nodes, 'pan')
+    // Pan's input is a sum of the stereo Track in into one channel; Mono sum's output stays one channel.
+    expect(plan.buffers[pan.inputs[0]!]!.channels).toBe(1)
+    expect(channels(plan, 'pan', 'out')).toBe(2)
+    expect(channels(plan, 'sum', 'out')).toBe(1)
+    expect(plan).toEqual(compileGraphPlan(stereo(patch, ['in']), SETTINGS))
+  })
+})

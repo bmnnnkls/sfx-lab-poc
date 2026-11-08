@@ -276,7 +276,17 @@ export interface ParamSpecV2 extends ParamSpec {
   readonly smoothMs?: number
   /** No real knob range (math operands, a control's own range, `active`): takes bindings, no routes. */
   readonly bindingsOnly?: boolean
+  /**
+   * The node acts on each set from outside, not only on the value at the block's start (ADR-0005 `latch`): `'rise'` counts
+   * the sets that cross 0.5 upwards from the value the parameter had (a switch's press), `'set'` every set, equal values
+   * included (a reseed). The count shows in `ParamFrame.latched` for one block (`latch.ts`). A latched parameter is `block`
+   * rate, never ramped, and has no socket; a curve on it is a value and latches nothing.
+   */
+  readonly latch?: ParamLatch
 }
+
+/** How a latched parameter counts the sets made from outside (ADR-0005; see `ParamSpecV2.latch`). */
+export type ParamLatch = 'rise' | 'set'
 
 /** The facts a voice holds that the Note node outputs (ADR-0007). I1 has today's; I3b adds `note`, `slide`, `random`, `lane`, `age`. */
 export interface VoiceState {
@@ -315,6 +325,8 @@ export interface ParamFrame {
   readonly values: Float64Array
   /** A parameter's per-frame values when it changes inside this block; null when constant. */
   readonly buffers: ReadonlyArray<Float32Array | null>
+  /** Per parameter, how many latch events (`ParamSpecV2.latch`) were set from outside since the last block; 0 otherwise. */
+  readonly latched: Uint16Array
 }
 
 /** Per port, one planar view per channel; an unconnected input is null. */

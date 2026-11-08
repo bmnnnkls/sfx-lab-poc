@@ -1,4 +1,4 @@
-import { type NodeDefinitionV2, type PortSpecV2, paramOfPort } from '../dsp'
+import { type NodeDefinitionV2, type PortSpecV2, initialLatchEvents, paramOfPort, portedDefinitions } from '../dsp'
 import { type Patch, topologicalOrder } from '../patch'
 import { runtimeDefinition } from './definitions'
 import { BufferTable, type PlanBuffer } from './pool'
@@ -48,6 +48,11 @@ export interface PlanNode {
   readonly feeds: readonly PlanFeed[]
   /** Every parameter's value before anything sets it: the stored one, else the default. */
   readonly values: readonly number[]
+  /**
+   * Per parameter, the latch events (ADR-0005 `latch`) its first block shows: a latched parameter the patch stores counts
+   * as one set from outside, as the v1 compiler's `setParam` at creation did (a switch stored on pulses once). 0 elsewhere.
+   */
+  readonly latched: readonly number[]
   /** Per parameter, the graph-region buffer an automation curve is written to; -1 for a wired or structural one, which takes none. */
   readonly automation: readonly number[]
   /**
@@ -115,11 +120,17 @@ export interface PlanSettings {
   readonly sampleRate: number
 }
 
-/** A port's channels: one for notes and for a declared mono port, two for a fixed stereo one, else two in a lifted node. */
-const portChannels = (port: PortSpecV2, lifted: boolean): 1 | 2 => {
+/**
+ * A port's channels: one for notes and for a declared mono port, two for a fixed stereo one, else the node's own: two in a
+ * stereo node (`PatchNode.stereo`) that is lifted or handles the layout itself, one otherwise.
+ */
+const portChannels = (port: PortSpecV2, wide: boolean): 1 | 2 => {
   if (port.kind === 'notes') return 1
-  return port.channels ?? (lifted ? 2 : 1)
+  return port.channels ?? (wide ? 2 : 1)
 }
+
+/** The node types that run natively (`dsp/registry.ts`), not through the v1 adapter, while I1 lands in batches. */
+const NATIVE: ReadonlySet<string> = new Set(portedDefinitions.map((definition) => definition.type))
 
 /** `NodeSetup.structural`: the structural parameters' values at their index, 0 elsewhere. */
 const structuralValues = (definition: NodeDefinitionV2, values: readonly number[]): Float64Array =>
@@ -144,10 +155,16 @@ const compileStage = (
     const node = nodesById.get(id)
     if (!node) continue
     const definition = runtimeDefinition(node.type)
-    const lifted = node.stereo === true && (definition.channels ?? 'lift') === 'lift'
+    const policy = definition.channels ?? 'lift'
+    const lifted = node.stereo === true && policy === 'lift'
+    // A stereo node's undeclared ports have two channels: one per instance when lifted, both for a native `layout` node
+    // (`Track in`, whose output follows `PatchNode.stereo`, ADR-0006 rule 4 in its I1 form). An adapted `layout` node (one
+    // with fixed stereo ports in v1: Pan, Mono sum) keeps its other ports at one channel under a stray `stereo`, as v1 did,
+    // and a `mono` node stays one channel.
+    const wide = lifted || (node.stereo === true && policy === 'layout' && NATIVE.has(node.type))
 
     const outputSlots = definition.outputs.map((port) => {
-      const buffer = table.add(region, portChannels(port, lifted))
+      const buffer = table.add(region, portChannels(port, wide))
       outputs.set(bufferKey(id, port.id), buffer)
       return buffer
     })
@@ -160,7 +177,7 @@ const compileStage = (
         .map((connection) => outputs.get(bufferKey(connection.from.node, connection.from.port)))
         .filter((buffer): buffer is number => buffer !== undefined)
       if (sources.length === 0) return -1
-      const channels = portChannels(port, lifted)
+      const channels = portChannels(port, wide)
       const single = sources.length === 1 && table.buffers[sources[0] as number]?.channels === channels
       const input = single ? (sources[0] as number) : table.add(region, channels)
       if (!single) sums.push({ target: input, sources })
@@ -184,10 +201,11 @@ const compileStage = (
     }))
 
     const values = definition.params.map((spec) => node.params[spec.id] ?? spec.default)
+    const latched = definition.params.map((spec) => initialLatchEvents(spec, node.params[spec.id]))
     // Curves land in the graph region, once for every voice.
     const automation = definition.params.map((spec, index) => (wired.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
     const structural = structuralValues(definition, values)
-    const stereoNode = !lifted && [...definition.inputs, ...definition.outputs].some((port) => portChannels(port, false) === 2)
+    const stereoNode = !lifted && [...definition.inputs, ...definition.outputs].some((port) => portChannels(port, wide) === 2)
     const legacyParams = { ...node.params }
     const setups: LegacyNodeSetup[] = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => ({
       sampleRate: settings.sampleRate,
@@ -212,6 +230,7 @@ const compileStage = (
       sums,
       feeds,
       values,
+      latched,
       automation,
       varyingFrom,
       sink: definition.sink === true ? (inputSlots[0] ?? -1) : -1,

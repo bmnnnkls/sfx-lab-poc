@@ -26,8 +26,10 @@ import { type LegacyNodeSetup, adaptV1 } from '../../src/core/instrument/v1-adap
  * The tempo is held steady in every run (so a setting that changes between blocks is the only reason for a node to work
  * something out again), and varied from block to block as well in the combinations.
  *
- * Mono, one channel per port, for now: a later batch adds channels, the sends and taps boards and the readouts here
- * when it ports nodes that need them.
+ * Mono, one channel per port: channels, the sends and taps boards and latches are in `equivalence-routing.ts`.
+ * `CompareOptions` (all absent by default, so a run is as above) adds what the controls, indicators and
+ * analysis nodes need: their `readout()` compared after every block, values and scenarios that suit one node's ranges,
+ * tones in the inputs (a pitch detector hears nothing in noise) and blocks with NaN and infinite samples.
  */
 
 /** The commit I0 landed in ("I0 lands"): its node files are the reference for I1's ports. */
@@ -128,6 +130,22 @@ export interface RunLength {
 /** 200 blocks, the change at the 100th, a curve from the 20th to the 180th. */
 export const RUN: RunLength = { blocks: 200, changeAt: 100, curveFrom: 20, curveTo: 180 }
 
+/** What a run adds to the fixture beyond the common one; none of it is on unless asked for. */
+export interface CompareOptions {
+  /** Compare the nodes' `readout()` after every block, and that both have one or neither does (an indicator's). */
+  readonly readout?: boolean
+  /** Values to try for a parameter (by id) besides `valuesOf`'s: the ranges and steps a node's own settings make interesting. */
+  readonly values?: Readonly<Record<string, readonly number[]>>
+  /** Whole scenarios to run besides the generated ones. */
+  readonly scenarios?: readonly Scenario[]
+  /** Feed the ports sustained sine tones among the other signals. */
+  readonly tone?: boolean
+  /** Feed the ports blocks with some NaN and infinite samples among the other signals. */
+  readonly nonFinite?: boolean
+  /** Let the curves swing past both ends of a parameter's range (a wire or a route can drive a parameter past it): the node must hold them inside. */
+  readonly overshoot?: boolean
+}
+
 const mulberry32 = (seed: number) => {
   let state = seed >>> 0
   return (): number => {
@@ -165,10 +183,10 @@ const wirings = (inputs: number): boolean[][] => {
 const BLOCK_SIZES = [MAX_BLOCK_FRAMES, 100, 7]
 
 /** Every scenario of the fixture for a node (see the header). */
-export const scenariosFor = (definition: NodeDefinitionV2): Scenario[] => {
+export const scenariosFor = (definition: NodeDefinitionV2, extra: CompareOptions = {}): Scenario[] => {
   const specs = definition.params
   const defaults = specs.map((spec) => spec.default)
-  const lists = specs.map(valuesOf)
+  const lists = specs.map((spec) => [...new Set([...valuesOf(spec), ...(extra.values?.[spec.id] ?? [])])])
   const ports = definition.inputs.length
   const options = wirings(ports)
   const alone = options.slice(2)
@@ -211,6 +229,7 @@ export const scenariosFor = (definition: NodeDefinitionV2): Scenario[] => {
   if (specs.length > 1) {
     for (const wired of [...base, ...alone]) add(`curve on every parameter, ${label(wired)}`, wired, middle, defaults, specs.map((_, p) => p), BLOCK_SIZES)
   }
+  scenarios.push(...(extra.scenarios ?? []))
   return scenarios
 }
 
@@ -218,9 +237,19 @@ export const scenariosFor = (definition: NodeDefinitionV2): Scenario[] => {
 class Signals {
   readonly buffers: Float32Array[]
   private random = mulberry32(1)
+  /** Per port, for the tone: the phase it is at, its frequency, and whether the last block was a tone. */
+  private readonly phase: number[]
+  private readonly pitch: number[]
+  private readonly toned: boolean[]
 
-  constructor(private readonly carries: readonly string[]) {
+  constructor(
+    private readonly carries: readonly string[],
+    private readonly options: CompareOptions = {},
+  ) {
     this.buffers = carries.map(() => new Float32Array(MAX_BLOCK_FRAMES))
+    this.phase = carries.map(() => 0)
+    this.pitch = carries.map(() => 0)
+    this.toned = carries.map(() => false)
   }
 
   reseed(seed: number): void {
@@ -232,12 +261,23 @@ class Signals {
     const random = this.random
     this.buffers.forEach((buffer, port) => {
       const gate = this.carries[port] === 'gate' || this.carries[port] === 'trigger'
-      const kinds = gate ? [4, 4, 4, 3, 0, 1] : [0, 1, 2, 3, 5, 6, 3]
-      const kind = kinds[Math.floor(random() * kinds.length)] as number
+      const { tone, nonFinite } = this.options
+      const kinds = gate ? [4, 4, 4, 3, 0, 1] : [0, 1, 2, 3, 5, 6, 3, ...(nonFinite ? [8] : [])]
+      let kind = kinds[Math.floor(random() * kinds.length)] as number
+      // A tone lasts: most blocks continue the one before, so a detector has a stretch of it to hear.
+      if (tone && !gate && (this.toned[port] ? random() < 0.92 : random() < 0.5)) kind = 7
+      if (kind === 7 && !this.toned[port]) this.pitch[port] = 50 + random() * 1500
+      this.toned[port] = kind === 7
       let remaining = 0
       let level = 0
       for (let i = 0; i < frames; i++) {
-        if (kind === 0) buffer[i] = random() * 2 - 1
+        if (kind === 7) {
+          this.phase[port] = ((this.phase[port] as number) + (this.pitch[port] as number) / SAMPLE_RATE) % 1
+          buffer[i] = 0.8 * Math.sin(2 * Math.PI * (this.phase[port] as number))
+        } else if (kind === 8) {
+          const roll = random()
+          buffer[i] = roll < 0.03 ? NaN : roll < 0.05 ? Infinity : roll < 0.07 ? -Infinity : random() * 2 - 1
+        } else if (kind === 0) buffer[i] = random() * 2 - 1
         else if (kind === 1) buffer[i] = 0
         else if (kind === 2) buffer[i] = (random() * 2 - 1) * 1000
         else if (kind === 5) buffer[i] = (random() * 2 - 1) * 100000
@@ -257,8 +297,8 @@ class Signals {
 }
 
 /** A curve value that float32 holds exactly, so the buffer is the number a double-valued reference sets (decision 2). */
-const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number): number =>
-  Math.fround(spec.min + (spec.max - spec.min) * (0.5 + 0.4 * Math.sin((block * frames + frame) / (53 + 11 * p))))
+const curveValue = (spec: ParamSpecV2, block: number, frame: number, frames: number, p: number, swing = 0.4): number =>
+  Math.fround(spec.min + (spec.max - spec.min) * (0.5 + swing * Math.sin((block * frames + frame) / (53 + 11 * p))))
 
 /** One node under test, with the objects it is handed. */
 class Instance {
@@ -288,7 +328,7 @@ class Instance {
     this.node = definition.create(setup as NodeSetup)
     this.values = Float64Array.from(scenario.initial)
     this.buffers = params.map(() => null)
-    this.frame = { values: this.values, buffers: this.buffers }
+    this.frame = { values: this.values, buffers: this.buffers, latched: new Uint16Array(params.length) }
     this.outputs = definition.outputs.map(() => new Float32Array(MAX_BLOCK_FRAMES))
     this.io = {
       inputs: definition.inputs.map((_, port) => (scenario.wired[port] ? [signals.buffers[port] as Float32Array] : null)),
@@ -318,7 +358,7 @@ const drive = (instance: Instance, scenario: Scenario, curves: ReadonlyArray<Flo
 }
 
 /** The curve buffers of a block: one per curved parameter, null for the others. */
-const curvesOf = (definition: NodeDefinitionV2, scenario: Scenario, block: number, frames: number, into: Array<Float32Array | null>, store: Float32Array[]): void => {
+const curvesOf = (definition: NodeDefinitionV2, scenario: Scenario, block: number, frames: number, into: Array<Float32Array | null>, store: Float32Array[], swing?: number): void => {
   for (let p = 0; p < into.length; p++) {
     if (!scenario.curved.includes(p)) {
       into[p] = null
@@ -326,7 +366,7 @@ const curvesOf = (definition: NodeDefinitionV2, scenario: Scenario, block: numbe
     }
     const buffer = store[p] as Float32Array
     const spec = definition.params[p] as ParamSpecV2
-    for (let i = 0; i < frames; i++) buffer[i] = curveValue(spec, block, i, frames, p)
+    for (let i = 0; i < frames; i++) buffer[i] = curveValue(spec, block, i, frames, p, swing)
     into[p] = buffer
   }
 }
@@ -348,6 +388,15 @@ const firstDifference = (a: Float32Array, b: Float32Array, frames: number, toler
   return undefined
 }
 
+/** How the readouts of two nodes differ right now (bit for bit), or undefined: a `readout` one has and the other lacks counts. */
+const readoutDifference = (reference: DspNodeV2, candidate: DspNodeV2): string | undefined => {
+  if ((reference.readout === undefined) !== (candidate.readout === undefined)) return `readout() is ${reference.readout ? 'there' : 'missing'} in the reference and ${candidate.readout ? 'there' : 'missing'} in the candidate`
+  if (!reference.readout || !candidate.readout) return undefined
+  const x = reference.readout()
+  const y = candidate.readout()
+  return Object.is(x, y) ? undefined : `readout() ${x} against ${y}`
+}
+
 export interface Outcome {
   /** How many (scenario, block size) runs were compared. */
   readonly cases: number
@@ -362,21 +411,21 @@ export interface Outcome {
  * Renders every scenario of the fixture with both definitions and compares block by block. `candidate` is the ported
  * definition, `reference` the I0 node behind the adapter.
  */
-export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, run: RunLength = RUN): Outcome => {
+export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
   const failures: string[] = []
   let cases = 0
   let curves = 0
   let curvesExact = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))
   const buffers: Array<Float32Array | null> = candidate.params.map(() => null)
-  for (const scenario of scenariosFor(candidate)) {
+  for (const scenario of scenariosFor(candidate, options)) {
     // The tempo is held steady in every run, and varied block by block as well in the combinations.
     const runs = (scenario.frames.length === 0 ? [MAX_BLOCK_FRAMES] : scenario.frames).flatMap((frames) =>
       scenario.frames.length > 1 ? [{ frames, varying: false }, { frames, varying: true }] : [{ frames, varying: false }],
     )
     for (const { frames, varying } of runs) {
       cases++
-      const signals = new Signals(candidate.inputs.map((port) => port.carries))
+      const signals = new Signals(candidate.inputs.map((port) => port.carries), options)
       signals.reseed(cases)
       const a = new Instance(reference, scenario, signals)
       const b = new Instance(candidate, scenario, signals)
@@ -385,7 +434,7 @@ export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2
       let failure: string | undefined
       for (let block = 0; block < run.blocks && failure === undefined; block++) {
         signals.next(frames)
-        curvesOf(candidate, scenario, block, frames, buffers, store)
+        curvesOf(candidate, scenario, block, frames, buffers, store, options.overshoot ? 1.2 : undefined)
         drive(a, scenario, buffers, block, run)
         drive(b, scenario, buffers, block, run)
         const ctx = context(frames, block, varying)
@@ -399,6 +448,11 @@ export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2
           const found = firstDifference(out, other, frames, onCurve ? CURVE_TOLERANCE : 0)
           if (found !== undefined) failure = `${candidate.type} [${scenario.name}] at ${frames} frames${varying ? ', tempo varying' : ''}, block ${block}, output ${port}, ${found}`
           else if (onCurve && exact && firstDifference(out, other, frames, 0) !== undefined) exact = false
+        }
+        // An indicator's latest value is what the screen shows: exactly what it was, after every block.
+        if (options.readout && failure === undefined) {
+          const found = readoutDifference(a.node, b.node)
+          if (found !== undefined) failure = `${candidate.type} [${scenario.name}] at ${frames} frames${varying ? ', tempo varying' : ''}, block ${block}, ${found}`
         }
       }
       if (failure !== undefined) failures.push(failure)
@@ -415,23 +469,23 @@ export const compare = (reference: NodeDefinitionV2, candidate: NodeDefinitionV2
  * After `reset()` a node gives what a node made now gives, bit for bit: one instance is run for a while under the
  * scenario, reset, and then run beside a fresh one on the same new signals.
  */
-export const compareReset = (candidate: NodeDefinitionV2, run: RunLength = RUN): Outcome => {
+export const compareReset = (candidate: NodeDefinitionV2, run: RunLength = RUN, options: CompareOptions = {}): Outcome => {
   const failures: string[] = []
   let cases = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))
   const buffers: Array<Float32Array | null> = candidate.params.map(() => null)
   const length = { ...run, blocks: 40, changeAt: 20, curveFrom: 5, curveTo: 35 }
-  for (const scenario of scenariosFor(candidate)) {
+  for (const scenario of scenariosFor(candidate, options)) {
     // The combinations (every block size) are the ones with all parameters set, or all under a curve.
     if (scenario.frames.length < 2) continue
     cases++
     const frames = MAX_BLOCK_FRAMES
-    const signals = new Signals(candidate.inputs.map((port) => port.carries))
+    const signals = new Signals(candidate.inputs.map((port) => port.carries), options)
     const used = new Instance(candidate, scenario, signals)
     signals.reseed(900 + cases)
     for (let block = 0; block < 60; block++) {
       signals.next(frames)
-      curvesOf(candidate, scenario, block, frames, buffers, store)
+      curvesOf(candidate, scenario, block, frames, buffers, store, options.overshoot ? 1.2 : undefined)
       drive(used, scenario, buffers, block, { ...length, blocks: 60 })
       used.run(context(frames, block, true))
     }
@@ -441,7 +495,7 @@ export const compareReset = (candidate: NodeDefinitionV2, run: RunLength = RUN):
     let failure: string | undefined
     for (let block = 0; block < length.blocks && failure === undefined; block++) {
       signals.next(frames)
-      curvesOf(candidate, scenario, block, frames, buffers, store)
+      curvesOf(candidate, scenario, block, frames, buffers, store, options.overshoot ? 1.2 : undefined)
       drive(used, scenario, buffers, block, length)
       drive(fresh, scenario, buffers, block, length)
       used.run(context(frames, block, true))
@@ -449,6 +503,10 @@ export const compareReset = (candidate: NodeDefinitionV2, run: RunLength = RUN):
       for (let port = 0; port < used.outputs.length && failure === undefined; port++) {
         const found = firstDifference(used.outputs[port] as Float32Array, fresh.outputs[port] as Float32Array, frames, 0)
         if (found !== undefined) failure = `${candidate.type} [${scenario.name}] after reset, block ${block}, output ${port}, ${found}`
+      }
+      if (options.readout && failure === undefined) {
+        const found = readoutDifference(used.node, fresh.node)
+        if (found !== undefined) failure = `${candidate.type} [${scenario.name}] after reset, block ${block}, ${found}`
       }
     }
     if (failure !== undefined) failures.push(failure)

@@ -133,8 +133,8 @@ over the buffer. Structural parameters: the delay's and pingPong's maximum time,
 lengths, the sampler's none; everything else is a value. `tailSeconds`: delay and pingPong from their maximum time and
 feedback (decay to −80 dB, capped at 30 s), reverb and comb likewise, `Infinity` nowhere yet. `latencySamples`: 0
 everywhere until I5's oversampling. `generator`: the six sources and the comb. `sideEffects`: send, trackAudio, the
-indicators, output, trackOut. `blockMode`: the modulators, controls, math, logic, conversions, analysis (declared;
-used in I2).
+indicators, output, trackOut. `blockMode`: the modulators, controls, math, logic, conversions (declared;
+used in I2); not the analysis nodes, which need every input sample (ADR-0005; the owner's call in step 4).
 
 To land in batches, step 1 adds a temporary adapter in the compiler that wraps a v1 definition as v2 (its `setParam`
 called from the `ParamFrame`); each batch removes nodes from under it; step 9 deletes it. It is a build strategy, not
@@ -199,7 +199,10 @@ Each step is a commit; hashes, the unit suite and the link check run before each
 
 ## Behavior changes
 
-None audible: the hashes and the examples' thresholds are unchanged. The status gains `nonFinite`. The file format is
+None audible in shipped content: the hashes and the examples' thresholds are unchanged. Audible only where no shipped
+content goes, from decision 8's latch (step 4): a curve on a Switch's `on` in trigger mode presses nothing, where v1
+pulsed on each rise; and a press timed by the pulse length the Switch held at the end of the previous block takes
+the old length when `pulse` is set before `on` in the same gap between blocks. The status gains `nonFinite`. The file format is
 unchanged (v15 until I2); `PatchNode.stereo` keeps its meaning until I3a. The bounce's tail decision uses declared
 tails instead of a node-type scan, which changes no test. `docs/dev/common-changes.md` describes the new way to add a
 node.
@@ -363,3 +366,67 @@ outside the skipped block.
 Gate: typecheck clean; 3827 tests; hashes; golden 61 of 61 exact; 265 smoke; audio 34/36 twice, only `tempo.audio`
 (delay and pingPong behind the adapter, no math node; an edit one block late, 119040 against 118912): BACKLOG V7.
 Commit `1683baa`.
+
+**Step 4** (batch 2: controls, indicators, analysis, ends and routing; the parameter latch). 20 types: control, xyPad,
+switch, selector, led, display, bar, follower, level, pitch, output, trackIn, trackOut, returnIn, masterIn, groupIn,
+send, trackAudio, and note and midiCC (the two sources step 5 doesn't list). *Ran in parallel* (the owner's call; the
+`implement-plans` skill now allows it): the senior in the main checkout (the latch, switch, the ends and routing, note,
+midiCC), a junior in a worktree (the controls but switch, the indicators, the analysis nodes), with the split,
+`ParamFrame.latched`, `SILENT_BLOCK` and additive-only changes to `registry.ts` and `equivalence.ts` fixed in both briefs;
+merged before the gate, each rework done by the part's owner.
+The latch: `ParamSpecV2.latch` (`'rise' | 'set'`) and `ParamFrame.latched` as ADR-0005 states them; the rule once, in
+`src/core/dsp/latch.ts`, used by the executor and the shim; `setStageParam` counts against the value the node holds,
+`runStage` clears after the node's instances ran; `PlanNode.latched` counts a stored value as one set from the default at
+creation (v1's compile called `setParam` for every stored parameter, so a switch stored on pulses once); `paramSocketsV2`
+gives a latched parameter no socket (the Switch's `on` had none). The `'set'` path is tested with a probe node
+(`src/core/instrument/latch.test.ts`); noise, geiger and random use it in step 5.
+Declared: `generator` on note and midiCC (the inventory's six sources); `sideEffects` on send, trackAudio, the
+indicators, output, trackOut; `blockMode` on switch, control, xyPad, selector; `bindingsOnly` on a control's and a pad
+axis's own range and the switch's off and on values (±100000, no real knob range); channels as `adaptV1` gave them
+except trackIn. New: `nodes/held-params.ts` (clamp to the range, a non-finite value keeps the last finite one; six nodes),
+`nodes/fill-block.ts` (`ConstantBlock`, a block refilled only when the value changes), `SILENT_BLOCK` in `block.ts` (an
+unconnected input read once per block). The shim (`v2-as-v1.ts`) gained `controlPorts` (v1's `kind: 'control'` ports,
+which v2 can't tell from a modulation input of one channel), fixed stereo ports, latch counting, a zero-frame settle
+before a counted set (v1 callers keep v1's order; a test requires every latched type to be neutral to it), and
+`setChannel` for trackIn; step 9 deletes all of it with the shim. `yin.ts` has `PitchWork` and `analysePitch` (no
+per-analysis allocation, no doubles passed to a call that isn't inlined); `estimatePitch` keeps its signature.
+*Owner's calls*: ADR-0005's latch row amended (the `'rise'` baseline is the value held, the last set or a curve's last
+frame; a stored value counts as one set from the default at creation); trackIn is a `layout` node whose output follows
+`PatchNode.stereo` (ADR-0006 rule 4; `NodeSetup` has no channel index for a lifted copy reading the context), and
+`plan.ts` widens an undeclared port only on a native `layout` node (adapted pan, width, monoSum and the reverbs stay at
+one channel under a stray `stereo: true`; step 5 checks it again as they port); a latched press takes the pulse length
+the Switch held at the end of the previous block (I0's at creation, under a wired pulse socket and for `on` then `pulse`
+in one gap); no `blockMode` on follower, level and pitch (ADR-0005 doesn't list analysis nodes; they need every input
+sample), the Design line corrected.
+*Found in review and fixed*: a switch stored on was timed by its stored pulse (I0: the default); `wide` widened adapted
+layout nodes; per-frame `input?.[i] ?? 0` and `fill` with a non-Smi double boxed doubles (2 to 4 KB and 16 to 32 B a
+block, as in I0), and pitch passed doubles to a call; send built a spanning view in `process` on its first block and
+trackAudio its views after a tap change (now buffers and views from `create`, filled with `set`); trackAudio's element
+copy was 2× I0 and re-read the tap per frame under a curve; the shim's settle had no test that failed without it.
+*Behavior changes* (the plan's section updated): a curve on a Switch's `on` in trigger mode presses nothing (ADR-0005;
+v1 pulsed on each rise), and `pulse` set before `on` in one gap (or stored before it) times the press by the old pulse;
+no shipped switch is in trigger mode or stores `pulse` first. *Known divergences, not reached by shipped content*: the
+pitch detector reads a non-finite input as 0 (v1's stayed in its window); the follower's state resets on NaN and drops
+to 0 below 1e-300 (no output bit changes; the v1 compressor reads it through `toDecibels`); a non-finite parameter keeps
+the last finite one.
+*Measured*: equivalence against I0, bit for bit (`equivalence-controls.test.ts`, `equivalence-routing.test.ts`): the
+nine controls, indicators and analysis nodes in 1480 runs and an overshoot pass, readouts after every block; switch 89
+(2 left out: a curve on `on`), send 66, midiCC 33, trackAudio 20, output and trackOut 14, note 7, the three stereo
+inputs 7 each, trackIn 7 mono and 7 stereo; mutants caught in both suites. The DSP review: both examples and the demo
+at blocks 128, 100 and 7, with float32-exact lanes on every automatable parameter of the step's nodes, presses, mode and
+pulse changes, readouts: 0 difference against `d79dc79`. The plans of all 119 shipped graphs unchanged. Native µs per
+block (I0): trackAudio 0.053 (0.065), returnIn 0.048 (0.263), follower 0.39 (0.75 before rework), send 0.033 (the bare
+v1 node 0.007; in the engine the adapter's stereo copy), control and xyPad +20 ns for the loop; scenes 0.96× in sum.
+Allocation: 0 in steady state for the 20 nodes (the delta review's probe), and the executor over the eleven routing
+types under presses and an automated Amount 0 to 0.6 B a block.
+*Left for later*: the switch's `blockMode` ignores `hop` (I2, with step 3's stateful rules); the automated-parameter
+ratio of the `HeldParams` nodes (2 to 30×, a per-frame derive; step 9's 1.2× needs a block-level one); the shim's `cut()`
+allocates on each new buffer, so the harness's node rows for stereo-port types read unclean (step 7 needs a native node
+runner or stable buffers); `AudioTaps.clear` allocates (step 7); send's per-frame `add` under an Amount curve (I2);
+`smoothMs: 0` on selector's `index` and `count`, `bindingsOnly` on the indicators' thresholds (I2); the I3a outline's
+"I1 declared `lift`" and trackIn's `channels: 1` are now `mono`/`layout` and a `layout` trackIn; node-docs' trackIn
+"in mono" (I6).
+Gate: typecheck clean; 3965 tests; hashes; the equivalence, latch, shim and hash suites 261; golden 61 of 61 exact;
+link check; 265 smoke; audio 35/36, only `tempo.audio` (pingPong, behind the adapter), which failed alone 3 of 4 runs
+here and 2 of 4 at `0e32d9f` under the same load: BACKLOG V7.
+Commit `HASH_PLACEHOLDER`.

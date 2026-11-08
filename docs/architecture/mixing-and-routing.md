@@ -61,10 +61,9 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   (the graph is rebuilt), a knob is still a `setParam`.
 * **Decision for later.** A return track starts from a stereo source (its sends are stereo), so it will have its own
   `Return in` node rather than reuse the mono `Track in`; then mono effects on a return need the L R switch, as expected.
-* **Stereo samples on audio tracks** (round 11a). `Track in` is `stereoCapable`, so it has the L R switch. A lifted copy
-  of a node is told its channel through the optional `DspNode.setChannel(0 | 1)`, which the v1 adapter calls on each copy;
-  `Track in` is the first source that needs it (it reads `ProcessContext.input`, not its inputs). In stereo each copy
-  reads its half of a planar stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
+* **Stereo samples on audio tracks** (round 11a). `Track in` has the L R switch. It handles the layout itself (a
+  `layout` node, ADR-0006 rule 4): its output follows `PatchNode.stereo`, and it reads `ProcessContext.input`, not its
+  inputs. In stereo it writes each channel from its half of a planar stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
   stereo one as the average. The audio track runtime picks one of **two paths** from `trackInIsStereo(fx)` when its graph
   is built: **mono**, today's math on `monoAt` into a mono scratch, so a track saved before 11a (no `stereo` flag) sounds
   bit for bit as it did; **stereo**, a planar `STEREO_FRAMES` scratch, the read position, fade and level worked out once

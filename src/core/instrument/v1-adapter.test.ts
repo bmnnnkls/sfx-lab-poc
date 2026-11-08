@@ -264,6 +264,7 @@ const firstDifference = (spec: Case): string | undefined => {
   const frame: ParamFrame = {
     values: Float64Array.from(definition.params, (param) => spec.params?.[param.id] ?? param.default),
     buffers: definition.params.map((): Float32Array | null => null),
+    latched: new Uint16Array(definition.params.length),
   }
   const curves = frame.buffers as Array<Float32Array | null>
 
@@ -487,6 +488,7 @@ describe('reset and the optional methods', () => {
     const frame: ParamFrame = {
       values: Float64Array.from(delay.params, (param) => param.default),
       buffers: delay.params.map((): Float32Array | null => null),
+      latched: new Uint16Array(delay.params.length),
     }
     const index = delay.params.findIndex((param) => param.id === 'time')
     frame.values[index] = 0.01

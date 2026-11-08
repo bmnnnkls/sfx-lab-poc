@@ -29,6 +29,7 @@ export type {
   NodeIO,
   NodeSetup,
   ParamFrame,
+  ParamLatch,
   ParamSpecV2,
   PortKindV2,
   PortSpecV2,
@@ -36,6 +37,7 @@ export type {
   VoiceState,
 } from './types'
 export type { Layout } from './layout'
+export { initialLatchEvents, latchEvents, MAX_LATCHED } from './latch'
 export { Params } from './params'
 export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets, paramSocketsV2 } from './param-sockets'
 export { fromSlider, isLogarithmic, snapToStep, toSlider } from './param-scale'

@@ -12,6 +12,9 @@ import type {
   ProcessContext,
   ProcessContextV2,
 } from './types'
+import { MAX_BLOCK_FRAMES } from './block'
+import { MAX_LATCHED, latchEvents } from './latch'
+import { RIGHT, STEREO_FRAMES } from './stereo'
 import { tempoOf } from './types'
 
 /*
@@ -24,22 +27,40 @@ import { tempoOf } from './types'
  * the plain list (which everything else reads).
  *
  * - The definition is the v2 one minus what v1 cannot say (`channels`, the tail and latency, `blockMode`, a parameter's
- *   `rate`, `smoothMs`, `structural` and `bindingsOnly`, a port's `kind: 'audio'` and `channels`), so its metadata equals
- *   what the v1 definition was. A `lift` node is `stereoCapable`. Fixed stereo ports and `kind: 'control'` cannot be
- *   told apart from plain audio ones here, so a batch that ports a node with those extends this file.
+ *   `rate`, `smoothMs`, `structural`, `bindingsOnly` and `latch`, a port's `kind: 'audio'`, `carries: 'audio'` and
+ *   `channels`), so its metadata equals what the v1 definition was. A `lift` node is `stereoCapable`, and so is a `layout`
+ *   node with a port that declares no channels (`Track in`: that port follows `PatchNode.stereo`). A port's v1 kind
+ *   comes back from its channels: two is a fixed `stereo` port; one is a modulation input (`control: true`), or a
+ *   `kind: 'control'` port when the registry names it in `controlPorts` (v2 has no such kind, so only the caller knows).
  * - `create(sampleRate, voiceSalt)` makes the v2 node with a mono setup, the parameters at their defaults, and hands out a
- *   v1 node: `setParam(id, value)` writes the double into the `ParamFrame` at the parameter's index, `process` calls the v2
- *   `process` with one-channel views of the buffers it was given and no parameter buffer, so every parameter is a constant
- *   for the call, as it was in v1. The v2 node does the clamping to a parameter's range that v1's `Params` did.
+ *   v1 node: `setParam(id, value)` writes the double into the `ParamFrame` at the parameter's index (and counts it for a
+ *   latched parameter, as the executor does, so a press made with `setParam` pulses), `process` calls the v2 `process`
+ *   with one-channel views of the buffers it was given (two for a fixed stereo port: the halves of the planar buffer) and
+ *   no parameter buffer, so every parameter is a constant for the call, as it was in v1, and the latch counts are cleared
+ *   after it. Before a set that counts, the node is called with no frames to take the values set so far, since v1 acted
+ *   on each set at once: the order of sets between two calls then matters as it did in v1 (the engine's latch acts at the
+ *   block's start instead, ADR-0005). The v2 node does the clamping to a parameter's range that v1's `Params` did.
+ * - Such a `layout` node also takes v1's `setChannel`: the v1 caller then runs one copy per channel, as it ran a lifted
+ *   node, so the copy hands the v2 node its buffer as that channel of the port and a scratch buffer of its own as the other.
  */
 
-const portV1 = (port: PortSpecV2): PortSpec => {
-  const { kind, channels: _channels, ...rest } = port
-  return kind === 'notes' ? { ...rest, kind } : rest
+/** What v1 said about a node's ports that v2 does not: the ids of its `kind: 'control'` ports (see the header). */
+export interface V1Ports {
+  readonly controlPorts?: readonly string[]
+}
+
+const portV1 = (port: PortSpecV2, controlPorts: readonly string[]): PortSpec => {
+  const { kind, channels, carries, ...rest } = port
+  // `audio` is what an undeclared meaning means in v1 (`PortSpec.carries`).
+  const meaning = carries === 'audio' ? {} : { carries }
+  if (kind === 'notes') return { ...rest, kind, ...meaning }
+  if (channels === 2) return { ...rest, kind: 'stereo', ...meaning }
+  if (controlPorts.includes(port.id)) return { ...rest, kind: 'control', ...meaning }
+  return channels === 1 ? { ...rest, ...meaning, control: true } : { ...rest, ...meaning }
 }
 
 const paramV1 = (param: ParamSpecV2): ParamSpec => {
-  const { rate: _rate, structural: _structural, smoothMs: _smoothMs, bindingsOnly: _bindingsOnly, ...rest } = param
+  const { rate: _rate, structural: _structural, smoothMs: _smoothMs, bindingsOnly: _bindingsOnly, latch: _latch, ...rest } = param
   return rest
 }
 
@@ -51,12 +72,26 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 /** A v1 node around a v2 one: what `setParam` set is what the next `process` reads. */
 class V2AsV1Node implements DspNode {
   private readonly frame: ParamFrame
+  private readonly params: readonly ParamSpecV2[]
+  private latchPending = false
   private readonly index: ReadonlyMap<string, number>
   private readonly context: Mutable<ProcessContextV2>
   /** The one-channel views handed to the v2 node, refilled every call. */
   private readonly inViews: Float32Array[][]
   private readonly outViews: Float32Array[][]
   private readonly io: { readonly inputs: Array<Float32Array[] | null>; readonly outputs: Float32Array[][] }
+  /** Whether each port is a fixed stereo one (two views of one planar buffer), and the buffer its views were last cut from. */
+  private readonly inStereo: readonly boolean[]
+  private readonly outStereo: readonly boolean[]
+  private readonly inCut: Array<Float32Array | null>
+  private readonly outCut: Array<Float32Array | null>
+  /** Whether each port follows the node's channels (a `layout` node's port that declares none), and the channel `setChannel` chose. */
+  private readonly inFollows: readonly boolean[]
+  private readonly outFollows: readonly boolean[]
+  private channel: 0 | 1 | null = null
+  /** The other channel of each following output, once `setChannel` was called; written by the node and never read. */
+  private readonly outOther: Array<Float32Array | null>
+  readonly setChannel: ((channel: 0 | 1) => void) | undefined
   readonly setSample: ((sampleId: string | null) => void) | undefined
   readonly setTrack: ((trackId: string | null) => void) | undefined
   readonly readout: (() => number) | undefined
@@ -73,8 +108,9 @@ class V2AsV1Node implements DspNode {
       voiceSalt,
     }
     this.node = definition.create(setup)
+    this.params = params
     this.index = new Map(params.map((param, at) => [param.id, at]))
-    this.frame = { values: Float64Array.from(params, (param) => param.default), buffers: params.map(() => null) }
+    this.frame = { values: Float64Array.from(params, (param) => param.default), buffers: params.map(() => null), latched: new Uint16Array(params.length) }
     this.context = {
       frames: 0,
       hop: 1,
@@ -87,9 +123,30 @@ class V2AsV1Node implements DspNode {
       sends: undefined,
       taps: undefined,
     }
-    this.inViews = definition.inputs.map(() => [EMPTY])
-    this.outViews = definition.outputs.map(() => [EMPTY])
+    this.inStereo = definition.inputs.map((port) => port.kind === 'audio' && port.channels === 2)
+    this.outStereo = definition.outputs.map((port) => port.kind === 'audio' && port.channels === 2)
+    this.inCut = definition.inputs.map(() => null)
+    this.outCut = definition.outputs.map(() => null)
+    this.inViews = this.inStereo.map((stereo) => (stereo ? [EMPTY, EMPTY] : [EMPTY]))
+    this.outViews = this.outStereo.map((stereo) => (stereo ? [EMPTY, EMPTY] : [EMPTY]))
     this.io = { inputs: definition.inputs.map(() => null), outputs: this.outViews }
+    this.inFollows = definition.inputs.map((port) => followsNode(definition, port))
+    this.outFollows = definition.outputs.map((port) => followsNode(definition, port))
+    this.outOther = definition.outputs.map(() => null)
+    if (this.inFollows.includes(true) || this.outFollows.includes(true)) {
+      this.setChannel = (channel) => {
+        this.channel = channel
+        // Two views from now on (grown here, not in `process`), the other channel's a scratch buffer of the copy's own.
+        this.outFollows.forEach((follows, p) => {
+          if (!follows) return
+          this.outOther[p] ??= new Float32Array(MAX_BLOCK_FRAMES)
+          if ((this.outViews[p] as Float32Array[]).length < 2) (this.outViews[p] as Float32Array[]).push(EMPTY)
+        })
+        this.inFollows.forEach((follows, p) => {
+          if (follows && (this.inViews[p] as Float32Array[]).length < 2) (this.inViews[p] as Float32Array[]).push(EMPTY)
+        })
+      }
+    }
     const { node } = this
     // Present only where the v2 node has them: the engine tests for `readout` to find the indicators.
     if (node.setSample) this.setSample = (sampleId) => node.setSample?.(sampleId)
@@ -99,7 +156,33 @@ class V2AsV1Node implements DspNode {
 
   setParam(id: string, value: number): void {
     const at = this.index.get(id)
-    if (at !== undefined) this.frame.values[at] = value
+    if (at === undefined) return
+    const { values, latched } = this.frame
+    if (latchEvents(this.params[at]?.latch, values[at] as number, value) === 1) {
+      // v1 acted on the set at once, with the values set before it: the node takes those first, in a call of no frames, so
+      // the press sees them as the values it held before (a Switch's pulse set just before its press times it, as in v1).
+      this.settle()
+      latched[at] = Math.min(MAX_LATCHED, (latched[at] as number) + 1)
+      this.latchPending = true
+    }
+    values[at] = value
+  }
+
+  /**
+   * A call of no frames: the node takes the values and latch counts so far, and renders nothing. It needs every node with
+   * a latched parameter (the only ones settled) to be neutral under a call of no frames: handed the values it already holds
+   * and no latch count, its later outputs, readouts and sends must be what they would have been without the call (no
+   * state advanced, nothing sent, no trigger or seed consumed). Not every node is (`note` would take a new voice's trigger,
+   * `send` would add zero frames), so a node that gains a latch must be checked: `v2-as-v1.test.ts` runs every ported type
+   * with a latched parameter under such a call.
+   */
+  private settle(): void {
+    this.context.frames = 0
+    this.node.process(this.context, this.io, this.frame)
+    if (this.latchPending) {
+      this.frame.latched.fill(0)
+      this.latchPending = false
+    }
   }
 
   process(context: ProcessContext, inputs: ReadonlyArray<Float32Array | null>, outputs: readonly Float32Array[]): void {
@@ -117,16 +200,50 @@ class V2AsV1Node implements DspNode {
     for (let p = 0; p < inViews.length; p++) {
       const buffer = inputs[p]
       const view = inViews[p] as Float32Array[]
-      if (buffer) view[0] = buffer
+      if (buffer && this.inStereo[p]) {
+        if (buffer !== this.inCut[p]) cut(view, buffer)
+        this.inCut[p] = buffer
+      } else if (buffer && this.channel !== null && this.inFollows[p]) {
+        view[0] = buffer
+        view[1] = buffer
+      } else if (buffer) view[0] = buffer
       io.inputs[p] = buffer ? view : null
     }
-    for (let p = 0; p < outViews.length; p++) (outViews[p] as Float32Array[])[0] = outputs[p] as Float32Array
+    for (let p = 0; p < outViews.length; p++) {
+      const buffer = outputs[p] as Float32Array
+      const view = outViews[p] as Float32Array[]
+      if (this.outStereo[p]) {
+        if (buffer !== this.outCut[p]) cut(view, buffer)
+        this.outCut[p] = buffer
+      } else if (this.channel !== null && this.outFollows[p]) {
+        view[this.channel] = buffer
+        view[1 - this.channel] = this.outOther[p] as Float32Array
+      } else view[0] = buffer
+    }
     this.node.process(ctx, io, this.frame)
+    if (this.latchPending) {
+      this.frame.latched.fill(0)
+      this.latchPending = false
+    }
   }
 }
 
+/**
+ * The two channel views of a v1 stereo buffer (planar, the right channel at `RIGHT`), made when the caller hands a new
+ * buffer, not per call. A mono buffer on a stereo port is heard in both channels.
+ */
+const cut = (view: Float32Array[], buffer: Float32Array): void => {
+  const stereo = buffer.length === STEREO_FRAMES
+  view[0] = stereo ? buffer.subarray(0, RIGHT) : buffer
+  view[1] = stereo ? buffer.subarray(RIGHT, STEREO_FRAMES) : buffer
+}
+
+/** A port of a `layout` node that declares no channels: it has the node's (`PatchNode.stereo`), as a lifted node's port does. */
+const followsNode = (definition: Pick<NodeDefinitionV2, 'channels'>, port: PortSpecV2): boolean =>
+  definition.channels === 'layout' && port.kind === 'audio' && port.channels === undefined
+
 /** A ported node as the v1 definition it replaces in the plain registry (see the header). */
-export const v2AsV1 = (definition: NodeDefinitionV2): NodeDefinition => {
+export const v2AsV1 = (definition: NodeDefinitionV2, { controlPorts = [] }: V1Ports = {}): NodeDefinition => {
   const {
     channels,
     latencySamples: _latencySamples,
@@ -145,10 +262,10 @@ export const v2AsV1 = (definition: NodeDefinitionV2): NodeDefinition => {
   } = definition
   return {
     ...rest,
-    inputs: inputs.map(portV1),
-    outputs: outputs.map(portV1),
+    inputs: inputs.map((port) => portV1(port, controlPorts)),
+    outputs: outputs.map((port) => portV1(port, controlPorts)),
     params: params.map(paramV1),
-    ...(channels === undefined || channels === 'lift' ? { stereoCapable: true as const } : {}),
+    ...(channels === undefined || channels === 'lift' || [...inputs, ...outputs].some((port) => followsNode(definition, port)) ? { stereoCapable: true as const } : {}),
     create: (sampleRate, voiceSalt = 0) => new V2AsV1Node(definition, sampleRate, voiceSalt),
   }
 }

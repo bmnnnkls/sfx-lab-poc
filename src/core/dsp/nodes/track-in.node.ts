@@ -1,42 +1,52 @@
+import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import { RIGHT, isStereoBuffer } from '../stereo'
-import type { DspNode, NodeDefinition, ProcessContext } from '../types'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, ProcessContextV2 } from '../types'
 
 export const TRACK_IN_TYPE = 'trackIn'
 
 /**
  * Where a track's insert graph starts: the track's own sound, before its effects. Silent anywhere else.
- * In mono it reads a mono input as it is and a stereo one as the average of its channels; in stereo (one copy per
- * channel, told which by `setChannel`) each copy reads its channel, and a mono input is heard in both.
+ * It handles the layout itself (ADR-0006 rule 4): its output has the node's channels (`PatchNode.stereo`), one or two.
+ * With one it reads a mono input as it is and a stereo one as the average of its channels; with two each channel reads its
+ * own, and a mono input is heard in both.
  */
-class TrackIn implements DspNode {
-  private channel: 0 | 1 | null = null
+class TrackIn implements DspNodeV2 {
+  reset(): void {}
 
-  setParam(): void {}
-
-  setChannel(channel: 0 | 1): void {
-    this.channel = channel
-  }
-
-  process({ frames, input }: ProcessContext, _inputs: ReadonlyArray<Float32Array | null>, [out]: readonly Float32Array[]): void {
-    if (!out) return
-    if (!input || !isStereoBuffer(input)) {
-      for (let i = 0; i < frames; i++) out[i] = input?.[i] ?? 0
-    } else if (this.channel === null) {
-      for (let i = 0; i < frames; i++) out[i] = ((input[i] ?? 0) + (input[RIGHT + i] ?? 0)) / 2
+  process({ frames, input: given }: ProcessContextV2, io: NodeIO): void {
+    const channels = io.outputs[0]
+    const left = channels?.[0]
+    if (!channels || !left) return
+    const right = channels[1]
+    const input = given ?? SILENT_BLOCK
+    if (!isStereoBuffer(input)) {
+      // A whole mono block is copied as it is (`set`, no allocation); a shorter one frame by frame.
+      if (frames === MAX_BLOCK_FRAMES && input.length === MAX_BLOCK_FRAMES) {
+        left.set(input)
+        right?.set(input)
+        return
+      }
+      for (let i = 0; i < frames; i++) left[i] = input[i] as number
+      if (right) for (let i = 0; i < frames; i++) right[i] = input[i] as number
+    } else if (!right) {
+      for (let i = 0; i < frames; i++) left[i] = ((input[i] as number) + (input[RIGHT + i] as number)) / 2
     } else {
-      const from = this.channel === 1 ? RIGHT : 0
-      for (let i = 0; i < frames; i++) out[i] = input[from + i] ?? 0
+      for (let i = 0; i < frames; i++) {
+        left[i] = input[i] as number
+        right[i] = input[RIGHT + i] as number
+      }
     }
   }
 }
 
-export const trackInNode: NodeDefinition = {
+export const trackInNode: NodeDefinitionV2 = {
   type: TRACK_IN_TYPE,
   label: 'Track in',
   inputs: [],
-  outputs: [{ id: 'out', label: 'Out' }],
+  // No channel count of its own: the node's (one, or two when `PatchNode.stereo`), until I3a's layouts.
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: [],
   insertOnly: true,
-  stereoCapable: true,
+  channels: 'layout',
   create: () => new TrackIn(),
 }

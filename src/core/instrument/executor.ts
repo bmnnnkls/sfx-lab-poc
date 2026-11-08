@@ -1,4 +1,15 @@
-import { DEFAULT_TEMPO, type DspNodeV2, type NodeDefinitionV2, type NodeIO, type ParamFrame, type ProcessContextV2, type TrackExpression } from '../dsp'
+import {
+  DEFAULT_TEMPO,
+  type DspNodeV2,
+  MAX_LATCHED,
+  type NodeDefinitionV2,
+  type NodeIO,
+  type ParamFrame,
+  type ParamLatch,
+  type ProcessContextV2,
+  type TrackExpression,
+  latchEvents,
+} from '../dsp'
 import type { SampleLookup } from '../sample'
 import { runtimeDefinition } from './definitions'
 import type { PlanNode, PlanStage } from './plan'
@@ -18,6 +29,10 @@ import { type LegacyParamSink, isAdapted } from './v1-adapter'
  *    finite frame of the buffer it received, float32), as a v1 node holds it until something sets it again.
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
  * 4. Its outputs vary when it ran under a buffer or a varying input did: a flag per buffer, by index.
+ *
+ * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
+ * blocks (`setStageParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count in
+ * `ParamFrame.latched` in its next block, and only then: it is cleared once the node has run. A curve counts nothing.
  */
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -68,10 +83,15 @@ export interface RunningNode {
   readonly paramIds: readonly string[]
   /** 1 for a parameter a wire drives: its stored value is ignored. Shared by the node's instances in every voice. */
   readonly driven: Uint8Array
-  /** `frame.values` and `frame.buffers`, writable. */
+  /** `frame.values`, `frame.buffers` and `frame.latched`, writable. */
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
+  readonly latched: Uint16Array
   readonly frame: ParamFrame
+  /** Each parameter's latch, undefined for most: shared by every node of the type. */
+  readonly latches: ReadonlyArray<ParamLatch | undefined>
+  /** Some count in `latched` is not 0: the node's next run shows it, then it is cleared. */
+  latchPending: boolean
   /** The automation curve under each parameter this block, as the engine gave it (doubles); null for none. Counts `curveCount`; the node reads the float32 buffer. */
   readonly curves: Array<Float64Array | null>
   curveCount: number
@@ -89,13 +109,23 @@ export interface RunningStage {
   readonly flags: Uint8Array
 }
 
-/** A definition's parameter indices by id and its ids, shared by every node of the type. */
-const paramTables = new WeakMap<NodeDefinitionV2, { readonly params: ReadonlyMap<string, number>; readonly ids: readonly string[] }>()
+/** A definition's parameter indices by id, its ids and its latches, shared by every node of the type. */
+interface ParamTable {
+  readonly params: ReadonlyMap<string, number>
+  readonly ids: readonly string[]
+  readonly latches: ReadonlyArray<ParamLatch | undefined>
+}
 
-const paramTable = (definition: NodeDefinitionV2) => {
+const paramTables = new WeakMap<NodeDefinitionV2, ParamTable>()
+
+const paramTable = (definition: NodeDefinitionV2): ParamTable => {
   let table = paramTables.get(definition)
   if (!table) {
-    table = { params: new Map(definition.params.map((spec, index) => [spec.id, index])), ids: definition.params.map((spec) => spec.id) }
+    table = {
+      params: new Map(definition.params.map((spec, index) => [spec.id, index])),
+      ids: definition.params.map((spec) => spec.id),
+      latches: definition.params.map((spec) => spec.latch),
+    }
     paramTables.set(definition, table)
   }
   return table
@@ -167,7 +197,8 @@ export const instantiateStage = (
     const count = definition.params.length
     const values = Float64Array.from(node.values)
     const paramBuffers: Array<Float32Array | null> = Array.from({ length: count }, () => null)
-    const { params, ids } = paramTable(definition)
+    const latched = Uint16Array.from(node.latched)
+    const { params, ids, latches } = paramTable(definition)
     return {
       id: node.id,
       runs,
@@ -178,7 +209,10 @@ export const instantiateStage = (
       driven: drivenOf(node, count),
       values,
       buffers: paramBuffers,
-      frame: { values, buffers: paramBuffers },
+      latched,
+      frame: { values, buffers: paramBuffers, latched },
+      latches,
+      latchPending: latched.some((count) => count > 0),
       curves: Array.from({ length: count }, () => null),
       curveCount: 0,
       outputFlags: Int32Array.from(node.outputs, flag),
@@ -290,6 +324,11 @@ export const runStage = (stage: RunningStage): void => {
     const runs = node.runs
     const ios = node.ios
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNodeV2).process(context, ios[r] as NodeIO, node.frame)
+    // Every instance has seen the latch counts: they were for this block only.
+    if (node.latchPending) {
+      node.latched.fill(0)
+      node.latchPending = false
+    }
 
     if (varying) holdLastFrames(node, frames)
     else {
@@ -308,13 +347,19 @@ export const runStage = (stage: RunningStage): void => {
 /**
  * Changes a parameter of a node of the stage, for every instance: the value of its next blocks, and at once, whatever
  * the value, for an instance that wraps a v1 node, as `setParam` delivered it, so two sets between blocks both reach it
- * (a trigger switch pressed and released). A parameter with a wire into its socket is left alone: the wire wins. A value
- * that is not a finite number is ignored.
+ * (a trigger switch pressed and released). A latched parameter of a v2 node counts the set (`dsp/latch.ts`) against the
+ * value it had, which is what the node shows in its next block, so the same press reaches it too. A parameter with a wire
+ * into its socket is left alone: the wire wins. A value that is not a finite number is ignored.
  */
 export const setStageParam = (stage: RunningStage, nodeId: string, paramId: string, value: number): void => {
   const node = stage.byId.get(nodeId)
   const param = node?.params.get(paramId)
   if (!node || param === undefined || node.driven[param] === 1 || !Number.isFinite(value)) return
+  if (latchEvents(node.latches[param], node.values[param] as number, value) === 1) {
+    const count = node.latched[param] as number
+    if (count < MAX_LATCHED) node.latched[param] = count + 1
+    node.latchPending = true
+  }
   node.values[param] = value
   const adapted = node.adapted
   for (let r = 0; r < adapted.length; r++) (adapted[r] as LegacyParamSink).setLegacyParam(param, value)

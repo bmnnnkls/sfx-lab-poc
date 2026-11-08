@@ -1,31 +1,61 @@
+import { MAX_BLOCK_FRAMES } from '../block'
 import { RIGHT, STEREO_FRAMES } from '../stereo'
-import type { DspNode, NodeDefinition, ProcessContext } from '../types'
+import type { DspNodeV2, NodeDefinitionV2, NodeIO, ProcessContextV2 } from '../types'
 
 export const RETURN_IN_TYPE = 'returnIn'
 export const MASTER_IN_TYPE = 'masterIn'
 export const GROUP_IN_TYPE = 'groupIn'
 
-/** A stereo source: the signal a graph was given to process (a mono one is heard in both channels). */
-class StereoIn implements DspNode {
-  setParam(): void {}
+/** A stereo source: the signal a graph was given to process (a mono one is heard in both channels; none is silence). */
+class StereoIn implements DspNodeV2 {
+  /** A copy of a stereo input, made each whole block, and its two channels as views: all made here, none in `process`. */
+  private readonly scratch = new Float32Array(STEREO_FRAMES)
+  private readonly scratchLeft = this.scratch.subarray(0, MAX_BLOCK_FRAMES)
+  private readonly scratchRight = this.scratch.subarray(RIGHT, STEREO_FRAMES)
 
-  process({ frames, input }: ProcessContext, _inputs: ReadonlyArray<Float32Array | null>, [out]: readonly Float32Array[]): void {
-    if (!out) return
-    const stereo = input?.length === STEREO_FRAMES
+  reset(): void {}
+
+  process({ frames, input }: ProcessContextV2, io: NodeIO): void {
+    const channels = io.outputs[0]
+    const left = channels?.[0]
+    const right = channels?.[1]
+    if (!left || !right) return
+    if (!input) {
+      left.fill(0, 0, frames)
+      right.fill(0, 0, frames)
+      return
+    }
+    // A whole block is block copies: a mono input into both channels, a stereo one through the scratch, half by half.
+    if (frames === MAX_BLOCK_FRAMES && left.length === MAX_BLOCK_FRAMES && right.length === MAX_BLOCK_FRAMES) {
+      if (input.length === MAX_BLOCK_FRAMES) {
+        left.set(input)
+        right.set(input)
+        return
+      }
+      if (input.length === STEREO_FRAMES) {
+        this.scratch.set(input)
+        left.set(this.scratchLeft)
+        right.set(this.scratchRight)
+        return
+      }
+    }
+    const from = input.length === STEREO_FRAMES ? RIGHT : 0
     for (let i = 0; i < frames; i++) {
-      out[i] = input?.[i] ?? 0
-      out[RIGHT + i] = (stereo ? input?.[RIGHT + i] : input?.[i]) ?? 0
+      left[i] = input[i] ?? 0
+      right[i] = input[from + i] ?? 0
     }
   }
 }
 
-const stereoIn = (type: string, label: string): NodeDefinition => ({
+const stereoIn = (type: string, label: string): NodeDefinitionV2 => ({
   type,
   label,
   inputs: [],
-  outputs: [{ id: 'out', label: 'Out', kind: 'stereo' }],
+  // Two channels, until I3a's layouts (ADR-0006).
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: [],
   insertOnly: true,
+  channels: 'layout',
   create: () => new StereoIn(),
 })
 

@@ -43,8 +43,12 @@ describe('batch 1 is ported', () => {
     }
   })
 
-  it('lists nothing else as ported yet', () => {
-    expect(portedDefinitions.map((definition) => definition.type).sort()).toEqual([...BATCH].sort())
+  it('lists nothing else as ported but the types later steps port, each with its own equivalence test', () => {
+    // Step 4: the switch, the ends and routing, note and midiCC (`equivalence-routing.test.ts`); the controls, indicators
+    // and analysis (`equivalence-controls.test.ts`).
+    const later = ['switch', 'note', 'midiCC', 'output', 'trackOut', 'returnIn', 'masterIn', 'groupIn', 'send', 'trackAudio', 'trackIn']
+    const controls = ['control', 'xyPad', 'selector', 'led', 'display', 'bar', 'follower', 'level', 'pitch']
+    expect(portedDefinitions.map((definition) => definition.type).sort()).toEqual([...BATCH, ...later, ...controls].sort())
   })
 })
 
