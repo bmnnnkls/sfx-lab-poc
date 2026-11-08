@@ -1,6 +1,6 @@
 ---
 name: implement-plans
-description: Implement the plans under docs/active/ step by step, in order, until something needs the owner - brief an engineer agent per step (chosen from docs/dev/agent-assignments.md), run the step's checks yourself, run focused reviews in parallel, drive rework, commit per step, keep a ledger in the plan, and stop when a decision is open, a rule must change, a plan is still an outline, a plan has landed, or the context is getting full. Use as /implement-plans, or /implement-plans <plan> [<step>] to start somewhere specific. Run in an Opus session; re-invoke in a fresh session to resume.
+description: Implement the plans under docs/active/ step by step, in order, until something needs the owner - brief an engineer agent per step, or several in parallel on separate parts with agreed interfaces (chosen from docs/dev/agent-assignments.md), run the step's checks yourself, run focused reviews in parallel, drive rework, commit per step, keep a ledger in the plan, and stop when a decision is open, a rule must change, a plan is still an outline, a plan has landed, or the context is getting full. Use as /implement-plans, or /implement-plans <plan> [<step>] to start somewhere specific. Run in an Opus session; re-invoke in a fresh session to resume.
 ---
 
 # Implement the plans
@@ -76,7 +76,36 @@ constraints (only what the step names; no new dependencies; no test deleted, ski
 so; no format change unless the step says so; the project's conventions; commit nothing); what to return (files
 changed; commands run with their real output; notes for the ledger; open questions).
 
-Wait for the result. One engineer per step; never two on the same checkout.
+Wait for the result. Never two engineers on the same checkout.
+
+### Engineers in parallel
+
+A step that splits into parts touching different files, or two steps that don't depend on each other (I1's steps 1
+and 8), may go to several engineers at once, each choosing by the assignment rule for its part. Split only where the
+parts meet at a few known points (a registry list, a shared test helper). Don't split when one part needs the other's
+unfinished design, or when both would edit the same functions.
+
+Before launching, settle the split and put it in every brief:
+
+* **Who owns what**: the files, node types or functions each engineer changes, and what each must leave alone,
+  naming the other engineer's part.
+* **The interfaces**: the types, signatures and helpers that cross the split, stated as they will be (a field one part
+  adds and the other must fill, a helper's name and signature). Where one part defines an interface the other uses,
+  write it into both briefs before either starts.
+* **The shared files**: changes there are additive only (new entries, new options, new helpers named so they can't
+  collide), with no renames, reordering or changed signatures. Each part's tests go in their own file.
+* **The same rules**: the ADR rules and the constraints, quoted alike in each brief.
+
+Each engineer has its own checkout: one in the main checkout, the others in worktrees made by hand from the current
+HEAD (`git worktree add -b imp/<plan>-step<n>-<part> .claude/worktrees/<name> <HEAD>`, then a symlink to the main
+checkout's `node_modules`; `git worktree add` needs the sandbox off, and the Agent tool's `isolation: "worktree"`
+starts from `main`, not the branch). A worktree's engineer runs the unit suite there and points `SFX_RENDERS_DIR` at
+the main checkout's `renders/`. Browser runs wait for the merge.
+
+When all have reported, bring each worktree's diff into the main checkout, reconcile the shared points, and go on
+as for one engineer: one gate, one review round and one commit per step. Rework goes to the engineer who owns the
+part. The ledger entry says which parts ran in parallel. Remove the worktrees and their branches once the step is
+committed.
 
 ## C. Run the gate yourself
 
