@@ -42,6 +42,7 @@ import { selectorNode } from './nodes/selector.node'
 import { switchNode } from './nodes/switch.node'
 import { xyPadNode } from './nodes/xy-pad.node'
 import { documented } from './document'
+import { v2AsV1 } from './v2-as-v1'
 import { nodeDocs } from './node-docs'
 import type { NodeDefinition, NodeDefinitionV2 } from './types'
 
@@ -83,6 +84,62 @@ const plainDefinitions: readonly NodeDefinition[] = [
   ledNode,
   displayNode,
   barNode,
+  v2AsV1(addNode),
+  v2AsV1(multiplyNode),
+  v2AsV1(invertNode),
+  v2AsV1(minNode),
+  v2AsV1(maxNode),
+  v2AsV1(clampNode),
+  v2AsV1(mapRangeNode),
+  v2AsV1(quantizeNode),
+  v2AsV1(smoothNode),
+  v2AsV1(mixNode),
+  v2AsV1(compareNode),
+  v2AsV1(midiToHzNode),
+  v2AsV1(hzToMidiNode),
+  v2AsV1(subtractNode),
+  v2AsV1(divideNode),
+  v2AsV1(absNode),
+  v2AsV1(constantNode),
+  v2AsV1(semitonesToRatioNode),
+  v2AsV1(ratioToSemitonesNode),
+  v2AsV1(dbToGainNode),
+  v2AsV1(gainToDbNode),
+  v2AsV1(hzToMsNode),
+  v2AsV1(msToHzNode),
+  v2AsV1(sampleHoldNode),
+  v2AsV1(schmittNode),
+  v2AsV1(edgeNode),
+  v2AsV1(flipFlopNode),
+  v2AsV1(counterNode),
+  v2AsV1(clockNode),
+  v2AsV1(dividerNode),
+  v2AsV1(controlDelayNode),
+  followerNode,
+  levelNode,
+  pitchNode,
+]
+
+/** Every node type, with the words that go with it (`node-docs.ts`) attached. */
+export const nodeDefinitions: readonly NodeDefinition[] = plainDefinitions.map((definition) => documented(definition, nodeDocs[definition.type]))
+
+const byType = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
+
+export const findNodeDefinition = (type: string): NodeDefinition | undefined => byType.get(type)
+
+export const requireNodeDefinition = (type: string): NodeDefinition => {
+  const definition = byType.get(type)
+  if (!definition) throw new Error(`Unknown node type: ${type}`)
+  return definition
+}
+
+/**
+ * The node types ported to Node API v2 (ADR-0005) while the engine PI's I1 lands in batches. The plan executor runs a type
+ * listed here natively and every other one through the v1 adapter (`instrument/definitions.ts`). Steps 3 to 5 of I1 add
+ * their ports here, and put the same node into `plainDefinitions` through `v2AsV1` (a ported node is written once, in v2,
+ * and shown to the rest of the app as a v1 definition); step 9 makes the v2 definitions the registry.
+ */
+export const portedDefinitions: readonly NodeDefinitionV2[] = [
   addNode,
   multiplyNode,
   invertNode,
@@ -114,27 +171,4 @@ const plainDefinitions: readonly NodeDefinition[] = [
   clockNode,
   dividerNode,
   controlDelayNode,
-  followerNode,
-  levelNode,
-  pitchNode,
-]
-
-/** Every node type, with the words that go with it (`node-docs.ts`) attached. */
-export const nodeDefinitions: readonly NodeDefinition[] = plainDefinitions.map((definition) => documented(definition, nodeDocs[definition.type]))
-
-const byType = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
-
-export const findNodeDefinition = (type: string): NodeDefinition | undefined => byType.get(type)
-
-export const requireNodeDefinition = (type: string): NodeDefinition => {
-  const definition = byType.get(type)
-  if (!definition) throw new Error(`Unknown node type: ${type}`)
-  return definition
-}
-
-/**
- * The node types ported to Node API v2 (ADR-0005) while the engine PI's I1 lands in batches. The plan executor runs a type
- * listed here natively and every other one through the v1 adapter (`instrument/definitions.ts`). Steps 3 to 5 of I1 add
- * their ports here; step 9 makes the v2 definitions the registry.
- */
-export const portedDefinitions: readonly NodeDefinitionV2[] = []
+].map((definition) => documented(definition, nodeDocs[definition.type]))

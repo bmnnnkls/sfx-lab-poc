@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest'
+import { nodeDefinitions, portedDefinitions } from '../../src/core/dsp'
+import type { NodeDefinition } from '../../src/core/dsp'
+import { adaptV1 } from '../../src/core/instrument/v1-adapter'
+import { I0_COMMIT, STEP1_COMMIT, commitAvailable, compare, compareReset, loadDefinitionsAt, loadI0Definitions, referenceOf } from './equivalence'
+
+/*
+ * Batch 1 of the engine PI's I1 (step 3): the math, logic, conversion, sample-and-hold and smooth nodes, 31 types, against
+ * the nodes as I0 had them (`equivalence.ts` says how). It sits here and not beside the nodes because it reads the harness,
+ * and nothing under `src` imports `tests`.
+ */
+
+const BATCH = [
+  'add', 'multiply', 'invert', 'min', 'max', 'clamp', 'compare', 'subtract', 'divide', 'abs', 'constant',
+  'semitonesToRatio', 'ratioToSemitones', 'dbToGain', 'gainToDb', 'hzToMs', 'msToHz',
+  'midiToHz', 'hzToMidi',
+  'mapRange', 'quantize', 'mix',
+  'schmitt', 'edge', 'flipFlop', 'counter', 'clock', 'divider', 'controlDelay',
+  'sampleHold', 'smooth',
+]
+
+/** A node's fixture is about a hundred runs of 200 blocks, half a second alone; the suite runs beside many others. */
+const SLOW = 60_000
+
+const available = commitAvailable(I0_COMMIT) && commitAvailable(STEP1_COMMIT)
+// A skip is visible in the run's summary and says why; CI checks out one commit deep, where these commits are not there.
+const reason = `needs the commits ${I0_COMMIT} (I0, the render reference) and ${STEP1_COMMIT} (I1 step 1, the ports' meanings) in the clone (git fetch --unshallow)`
+if (!available) console.warn(`equivalence-math: skipped, ${reason}`)
+// Renders come from the nodes as I0 had them. What a port means (`carries`) is checked against step 1, which declared it on the v1 ports.
+const i0 = available ? await loadI0Definitions() : undefined
+const step1 = available ? await loadDefinitionsAt(STEP1_COMMIT) : undefined
+
+const ported = new Map(portedDefinitions.map((definition) => [definition.type, definition]))
+const candidateOf = (type: string) => ported.get(type) ?? expect.unreachable(`${type} is not in portedDefinitions`)
+
+describe('batch 1 is ported', () => {
+  it('has 31 distinct types, all listed as ported and all in the registry', () => {
+    expect(BATCH).toHaveLength(31)
+    expect(new Set(BATCH).size).toBe(31)
+    for (const type of BATCH) {
+      expect(ported.has(type), type).toBe(true)
+      expect(nodeDefinitions.some((definition) => definition.type === type), type).toBe(true)
+    }
+  })
+
+  it('lists nothing else as ported yet', () => {
+    expect(portedDefinitions.map((definition) => definition.type).sort()).toEqual([...BATCH].sort())
+  })
+})
+
+describe.skipIf(!available)(`batch 1 against the nodes of the I0 commit ${I0_COMMIT} and step 1's ports ${STEP1_COMMIT}${available ? '' : ` (skipped: ${reason})`}`, () => {
+  const before = (type: string): NodeDefinition => step1?.get(type) ?? expect.unreachable(`${STEP1_COMMIT} has no ${type}`)
+
+  describe.each(BATCH)('%s', (type) => {
+    it('renders what the I0 node rendered: bit for bit, and within 1e-6 under a curve', () => {
+      const outcome = compare(referenceOf(i0!, type), candidateOf(type))
+      // Shown by the verbose reporter: how much was compared, and how many of the curve runs were exact although 1e-6 was allowed.
+      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too)`)
+      expect(outcome.failures).toEqual([])
+      // The fixture is not empty: every node has plain runs, and a node with a parameter has curves.
+      expect(outcome.cases).toBeGreaterThan(10)
+      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+    }, SLOW)
+
+    it('after reset() renders what a new node renders, bit for bit', () => {
+      const outcome = compareReset(candidateOf(type))
+      console.log(`${type}: ${outcome.cases} runs compared after reset()`)
+      expect(outcome.failures).toEqual([])
+      expect(outcome.cases).toBeGreaterThan(0)
+    }, SLOW)
+
+    // The v1 definition the rest of the app reads is what it was before the port, `carries` included: the step 1 commit has the
+    // v1 nodes with their meanings declared, and the nodes of this batch were the same as at I0 apart from that.
+    const metadata = (definition: NodeDefinition) => {
+      const { create: _create, ...rest } = definition
+      return rest
+    }
+
+    it('shows the rest of the app the v1 definition it had, ports, meanings, parameters and flags unchanged', () => {
+      const current = nodeDefinitions.find((definition) => definition.type === type)
+      expect(current).toBeDefined()
+      expect(metadata(current as NodeDefinition)).toStrictEqual(metadata(before(type)))
+    })
+
+    it('has the ports, meanings and channel policy the adapter gave the v1 node, so the compiled plan is unchanged', () => {
+      const adapted = adaptV1(before(type))
+      const native = candidateOf(type)
+      expect(native.inputs).toStrictEqual(adapted.inputs)
+      expect(native.outputs).toStrictEqual(adapted.outputs)
+      expect(native.channels).toBe(adapted.channels)
+      expect(native.params.map((spec) => spec.id)).toEqual(adapted.params.map((spec) => spec.id))
+    })
+  })
+})

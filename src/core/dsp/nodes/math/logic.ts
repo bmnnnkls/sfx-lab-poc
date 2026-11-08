@@ -22,13 +22,16 @@ export const schmittNode = mathNode({
   ],
   make: () => {
     let on = false
-    return (value, high, low) => {
-      // Given the wrong way round the two still mean "the upper" and "the lower".
-      const upper = Math.max(high, low)
-      const lower = Math.min(high, low)
-      if (value >= upper) on = true
-      else if (value <= lower) on = false
-      return on ? 1 : 0
+    return {
+      sample: (value, high, low) => {
+        // Given the wrong way round the two still mean "the upper" and "the lower".
+        const upper = Math.max(high, low)
+        const lower = Math.min(high, low)
+        if (value >= upper) on = true
+        else if (value <= lower) on = false
+        return on ? 1 : 0
+      },
+      reset: () => (on = false),
     }
   },
 })
@@ -46,15 +49,17 @@ export const edgeNode = mathNode({
     { id: 'mode', label: 'Edge', min: 0, max: EDGE_MODES.length - 1, default: 0, step: 1, options: EDGE_MODES },
     { id: 'pulse', label: 'Pulse', min: 0.0001, max: 1, default: 0.005, unit: 's' },
   ],
-  make: (params, sampleRate) => {
+  make: ({ read, sampleRate }) => {
+    const modeValue = read('mode')
+    const pulseValue = read('pulse')
     let high: boolean | undefined
     let left = 0
     let mode: (typeof EDGE_MODES)[number] | undefined = 'rising'
     let pulse = 1
     return {
       block: () => {
-        mode = EDGE_MODES[Math.round(params.get('mode'))]
-        pulse = Math.max(1, Math.round(params.get('pulse') * sampleRate))
+        mode = EDGE_MODES[Math.round(modeValue())]
+        pulse = Math.max(1, Math.round(pulseValue() * sampleRate))
       },
       sample: (value) => {
         const now = value >= HIGH
@@ -67,6 +72,10 @@ export const edgeNode = mathNode({
           return 1
         }
         return 0
+      },
+      reset: () => {
+        high = undefined
+        left = 0
       },
     }
   },
@@ -86,13 +95,21 @@ export const flipFlopNode = mathNode({
     let on = false
     let triggerHigh = false
     let resetHigh = false
-    return (trigger, reset) => {
-      const [t, r] = [trigger >= HIGH, reset >= HIGH]
-      if (r && !resetHigh) on = false
-      else if (t && !triggerHigh) on = !on
-      triggerHigh = t
-      resetHigh = r
-      return on ? 1 : 0
+    return {
+      sample: (trigger, reset) => {
+        const t = trigger >= HIGH
+        const r = reset >= HIGH
+        if (r && !resetHigh) on = false
+        else if (t && !triggerHigh) on = !on
+        triggerHigh = t
+        resetHigh = r
+        return on ? 1 : 0
+      },
+      reset: () => {
+        on = false
+        triggerHigh = false
+        resetHigh = false
+      },
     }
   },
 })
@@ -107,13 +124,14 @@ export const counterNode = mathNode({
     { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
   extra: [{ id: 'limit', label: 'Limit', min: 0, max: 1000, default: 0, step: 1 }],
-  make: (params) => {
+  make: ({ read }) => {
+    const limitValue = read('limit')
     let count = 0
     let triggerHigh = false
     let resetHigh = false
     let limit = 0
     return {
-      block: () => (limit = Math.round(params.get('limit'))),
+      block: () => (limit = Math.round(limitValue())),
       sample: (trigger, reset) => {
         const t = trigger >= HIGH
         const r = reset >= HIGH
@@ -122,6 +140,11 @@ export const counterNode = mathNode({
         triggerHigh = t
         resetHigh = r
         return count
+      },
+      reset: () => {
+        count = 0
+        triggerHigh = false
+        resetHigh = false
       },
     }
   },
@@ -148,15 +171,18 @@ export const clockNode = mathNode({
     { id: 'unit', label: 'Per', min: 0, max: CLOCK_UNITS.length - 1, default: 0, step: 1, options: CLOCK_UNITS },
     { id: 'width', label: 'Width', min: 0.01, max: 0.99, default: 0.5, step: 0.01 },
   ],
-  make: (params, sampleRate, block) => {
+  make: ({ read, sampleRate, block }) => {
+    const widthValue = read('width')
+    const unitValue = read('unit')
+    const rateValue = read('rate')
     let phase = 0
     let resetHigh = false
     let width = 0.5
     let step = 0
     return {
       block: () => {
-        width = params.get('width')
-        const perSecond = (CLOCK_PER_SECOND[Math.round(params.get('unit'))] ?? CLOCK_PER_SECOND[0]!)(params.get('rate'), block.tempo)
+        width = widthValue()
+        const perSecond = (CLOCK_PER_SECOND[Math.round(unitValue())] ?? CLOCK_PER_SECOND[0]!)(rateValue(), block.tempo)
         step = perSecond / sampleRate
       },
       sample: (reset) => {
@@ -167,6 +193,10 @@ export const clockNode = mathNode({
         phase += step
         if (phase >= 1) phase -= Math.floor(phase)
         return out
+      },
+      reset: () => {
+        phase = 0
+        resetHigh = false
       },
     }
   },
@@ -183,14 +213,15 @@ export const dividerNode = mathNode({
     { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
   extra: [{ id: 'by', label: 'Divide by', min: 1, max: 64, default: 2, step: 1 }],
-  make: (params) => {
+  make: ({ read }) => {
+    const byValue = read('by')
     let count = -1
     let inHigh = false
     let resetHigh = false
     let open = false
     let by = 2
     return {
-      block: () => (by = Math.max(1, Math.round(params.get('by')))),
+      block: () => (by = Math.max(1, Math.round(byValue()))),
       sample: (input, reset) => {
         const i = input >= HIGH
         const r = reset >= HIGH
@@ -203,6 +234,12 @@ export const dividerNode = mathNode({
         resetHigh = r
         return i && open ? 1 : 0
       },
+      reset: () => {
+        count = -1
+        inHigh = false
+        resetHigh = false
+        open = false
+      },
     }
   },
 })
@@ -214,14 +251,15 @@ export const controlDelayNode = mathNode({
   inNotes: false,
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [{ id: 'time', label: 'Time', min: 0, max: MAX_CONTROL_DELAY, default: 0.1, unit: 's' }],
-  make: (params, sampleRate) => {
+  make: ({ read, sampleRate }) => {
+    const timeValue = read('time')
     const size = Math.ceil(MAX_CONTROL_DELAY * sampleRate) + 2
     const history = new Float32Array(size)
     let write = 0
     let primed = false
     let back = 0
     return {
-      block: () => (back = Math.min(size - 1, Math.max(0, Math.round(params.get('time') * sampleRate)))),
+      block: () => (back = Math.min(size - 1, Math.max(0, Math.round(timeValue() * sampleRate)))),
       sample: (value) => {
         if (!primed) {
           history.fill(value)
@@ -231,6 +269,11 @@ export const controlDelayNode = mathNode({
         const out = history[(write - back + size) % size] ?? 0
         write = (write + 1) % size
         return out
+      },
+      reset: () => {
+        history.fill(0)
+        write = 0
+        primed = false
       },
     }
   },

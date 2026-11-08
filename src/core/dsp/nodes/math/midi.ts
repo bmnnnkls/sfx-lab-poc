@@ -14,10 +14,11 @@ export const midiToHzNode = mathNode({
   operands: [{ id: 'note', label: 'Note', default: A4, carries: 'pitch' }],
   extra: [TUNING],
   // Fractional notes work: 60.5 is a quarter tone above middle C.
-  make: (params) => {
+  make: ({ read }) => {
+    const input = read('tuning')
     let tuning = 440
     return {
-      block: () => (tuning = params.get('tuning')),
+      block: () => (tuning = input()),
       sample: (note) => tuning * 2 ** ((Math.min(MAX_NOTE, Math.max(MIN_NOTE, note)) - A4) / 12),
     }
   },
@@ -31,12 +32,13 @@ export const hzToMidiNode = mathNode({
   operands: [{ id: 'hz', label: 'Hz', default: 440 }],
   extra: [TUNING],
   // Zero and below (and anything under note 0) give note 0, the lowest, rather than -Infinity or NaN.
-  make: (params) => {
+  make: ({ read }) => {
+    const input = read('tuning')
     let tuning = 440
     let lowest = tuning * 2 ** (-A4 / 12)
     return {
       block: () => {
-        tuning = params.get('tuning')
+        tuning = input()
         lowest = tuning * 2 ** (-A4 / 12)
       },
       sample: (hz) => A4 + 12 * Math.log2(Math.max(hz, lowest) / tuning),

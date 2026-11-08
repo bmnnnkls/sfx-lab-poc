@@ -14,7 +14,10 @@ export const smoothNode = mathNode({
   ],
   // `smooth` is a one-pole lowpass with the given time constant; `slew` moves at most `rate` units per second.
   // The first sample is taken as it is, so a node does not glide up from zero when it starts.
-  make: (params, sampleRate) => {
+  make: ({ read, sampleRate }) => {
+    const modeValue = read('mode')
+    const rateValue = read('rate')
+    const timeValue = read('time')
     let y = 0
     let primed = false
     let slew = false
@@ -23,20 +26,28 @@ export const smoothNode = mathNode({
     let coefficient = 1
     return {
       block: () => {
-        slew = Math.round(params.get('mode')) === 1
-        limit = params.get('rate') / sampleRate
-        const time = params.get('time')
+        slew = Math.round(modeValue()) === 1
+        limit = rateValue() / sampleRate
+        const time = timeValue()
         coefficient = time < MIN_TIME ? 1 : 1 - Math.exp(-1 / (time * sampleRate))
       },
       sample: (a) => {
         if (!primed) {
           primed = true
           y = a
-          return y
-        }
-        if (slew) y += Math.min(limit, Math.max(-limit, a - y))
+        } else if (slew) y += Math.min(limit, Math.max(-limit, a - y))
         else y = coefficient === 1 ? a : y + (a - y) * coefficient
+        // The state feeds itself, so one NaN (or, in `smooth`, one infinite) input would hold it at NaN for good (ADR-0005
+        // rule 4). It starts over as if new: the next finite input is taken as it is. Finite values never reach this.
+        if (!Number.isFinite(y)) {
+          y = 0
+          primed = false
+        }
         return y
+      },
+      reset: () => {
+        y = 0
+        primed = false
       },
     }
   },

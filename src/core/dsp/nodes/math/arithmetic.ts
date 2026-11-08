@@ -53,13 +53,15 @@ export const clampNode = mathNode({
     { id: 'max', label: 'Max', min: -100000, max: 100000, default: 1 },
   ],
   // Reversed limits are swapped rather than refused, so a typo cannot make the output jump.
-  make: (params) => {
+  make: ({ read }) => {
+    const min = read('min')
+    const max = read('max')
     let low = 0
     let high = 1
     return {
       block: () => {
-        low = Math.min(params.get('min'), params.get('max'))
-        high = Math.max(params.get('min'), params.get('max'))
+        low = Math.min(min(), max())
+        high = Math.max(min(), max())
       },
       sample: (a) => Math.min(high, Math.max(low, a)),
     }
@@ -107,8 +109,9 @@ export const constantNode = mathNode({
   pure: true,
   operands: [],
   extra: [{ id: 'value', label: 'Value', min: -100000, max: 100000, default: 1 }],
-  make: (params) => {
+  make: ({ read }) => {
+    const input = read('value')
     let value = 0
-    return { block: () => (value = params.get('value')), sample: () => value }
+    return { block: () => (value = input()), sample: () => value }
   },
 })

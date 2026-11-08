@@ -199,6 +199,26 @@ describe('smooth', () => {
     expect(slew[100 + 9]!).toBeCloseTo(1, 5)
   })
 
+  it('recovers from a NaN or an infinite frame in its input instead of staying silent', () => {
+    // 0.5 for a block, one bad frame, then 0.25: the frame itself is silent (a node never outputs NaN or Infinity), and the
+    // next finite input is taken as it is and followed from there.
+    const withFrame = (bad: number) => Float32Array.from({ length: 512 }, (_, i) => (i < 128 ? 0.5 : i === 128 ? bad : 0.25))
+    for (const [settings, bad] of [
+      [{ time: 0.01 }, NaN],
+      [{ time: 0.01 }, Infinity],
+      [{ time: 0.01 }, -Infinity],
+      [{ mode: 1, rate: 4800 }, NaN],
+    ] as const) {
+      const out = run('smooth', settings, [withFrame(bad)])
+      const label = `${JSON.stringify(settings)} then ${bad}`
+      expect(out[127]!, label).toBeCloseTo(0.5, 5)
+      expect(out[128]!, label).toBe(0)
+      expect(out[129]!, label).toBe(0.25)
+      expect([...out].every(Number.isFinite), label).toBe(true)
+      expect(out[511]!, label).toBeCloseTo(0.25, 5)
+    }
+  })
+
   it('does not depend on how the signal is cut into blocks', () => {
     const whole = run('smooth', { time: 0.01 }, [step])
     const again = run('smooth', { time: 0.01 }, [step])

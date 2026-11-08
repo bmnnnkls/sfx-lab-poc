@@ -15,14 +15,21 @@ export const sampleHoldNode = mathNode({
     let held = 0
     let primed = false
     let high = false
-    return (value, trigger) => {
-      const now = trigger > 0.5
-      if (!primed || (now && !high)) {
-        held = value
-        primed = true
-      }
-      high = now
-      return held
+    return {
+      sample: (value, trigger) => {
+        const now = trigger > 0.5
+        if (!primed || (now && !high)) {
+          held = value
+          primed = true
+        }
+        high = now
+        return held
+      },
+      reset: () => {
+        held = 0
+        primed = false
+        high = false
+      },
     }
   },
 })

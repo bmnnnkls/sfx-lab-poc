@@ -318,3 +318,48 @@ Gate: typecheck clean; 3700 tests; hashes; golden 61 of 61 exact; link check; 26
 34/36 in round 2 with only `tempo.audio` failing: it fails alone at HEAD as well (at least 4 of 8 runs), so it is
 BACKLOG V7, not this step.
 Commit `af0c2fd`.
+
+**Step 3** (batch 1: math, logic, conversions, sampleHold, smooth). 31 types, not 30: arithmetic 11, conversions 6,
+midi 2, shaping 3, logic 7, sampleHold, smooth. `math-node.ts` returns a `NodeDefinitionV2`: parameters by index,
+clamped to their range in the node (v1's `Params.set` clamped; the executor doesn't), a non-finite value keeps the last
+finite one, the `pure` once-per-block path kept (nothing wired, no buffers), per-frame reads under a buffer;
+`MathRule.block` runs when a setting or the tempo changes, per frame under a buffer (every `block` is a pure function
+of settings, tempo and rate, so this equals v1's re-run); `reset()` through a `reset` per stateful rule. Declared:
+`channels: 'mono'` (what `adaptV1` gave them, so the plan is unchanged), `blockMode` on all 31, `bindingsOnly` on the
+operands, `smoothMs: 0` on enums. *Not in the plan*: a temporary reverse shim, `src/core/dsp/v2-as-v1.ts`, gives the
+rest of the app (the UI, `patch/resolve.ts`, `tests/harness/cpu-nodes.ts`, the unit tests) the v1 definition of a
+ported type, wrapping the v2 node; `plainDefinitions` holds the shimmed types, `portedDefinitions` the v2 ones; step 9
+deletes it with the adapter. It can't express fixed stereo ports, `kind: 'control'` or a `layout` policy: steps 4 and
+5 extend it where a port needs them. `documented`'s generic constraint loosened (type only) so v2 definitions pass.
+`tests/harness/equivalence.ts` extracts `src/core` at `be9bfe9` (renders) and `bdd5fa6` (step 1: the ports' `carries`)
+with `git archive` into `$TMPDIR` and imports their registries; the reference is the I0 definition under today's
+`adaptV1`, the candidate the v2 node, driven alike; `tests/harness/equivalence-math.test.ts` runs it per type (every
+wiring, every parameter at its ends, inside, past both ends and every option, a change at block 100 of 200, a
+float32-exact curve on each parameter and on all, blocks 128, 100 and 7, tempo steady and varying), `reset()` against
+a new node, and the metadata (v1 definition and v2 ports, `carries` included, against step 1). CI clones at depth 1,
+so there it skips with its reason; it was checked to fail on a changed constant, a removed clamp, a stale derive, a
+changed `carries`.
+*Found in review and fixed*: the tempo changed every block, so a setting change at a steady tempo went untested (a
+mutant ignoring it passed 12 nodes; it fails them now); the `carries` check compared the native definition with
+itself (now against `bdd5fa6`); smooth's state stayed NaN for good after one NaN input frame (ADR-0005 rule 4): it
+re-primes now, acting only on non-finite values, with a unit test.
+*Measured*: 4346 runs against I0 per the fixture, all bit for bit, the curve runs too; the 61 references bit-exact
+native against HEAD's adapter path (the DSP review, 52 of them hold batch-1 types), and an executor sweep of the 31
+types under curves, sets and NaN frames at blocks 128, 100, 7 and random: 0 difference. Harness per node (5
+interleaved pairs, load 2.5 to 3.3): every type within −3% to +7% of HEAD except `ratioToSemitones`, +18% (2.03 →
+2.41 µs, +0.4 µs a block), from the megamorphic call of the rule: alone in a process the v2 node is faster (1.24 →
+1.06). Scenes unchanged. Automated parameter, native: 1.6 to 3.2× an unautomated one (adapter 4 to 6×).
+*Left for later*: the per-sample `fn(a, b, c)` boxes doubles, as at HEAD (2 to 8 KB a block per node; the largest site
+in *Drop* and *steal*): step 7's 0-allocation check needs a block-level rule; the 1.2× automation ratio (step 9) needs
+the same or a cheaper per-frame derive (smooth's `Math.exp` per frame); `blockMode` is declared but the stateful rules
+ignore `ctx.hop` (clock, smooth, controlDelay need `hop` steps; edge's pulse counts samples; schmitt, edge, flipFlop,
+counter, divider, sampleHold see one frame a block, so I2 decides how a trigger reaches block mode); controlDelay and
+smooth declare no `tailSeconds` (step 5 decides, since the bounce reads it then); no denormal flush anywhere in the
+batch (it could change finite bits); sampleHold holds a non-finite input until its next trigger and controlDelay passes
+one through for up to its time. Nits recorded: `read(id)` accepts an operand id that `refresh` never compares;
+`smoothMs: 0` could go to stepped counts (counter `limit`, divider `by`) in I2; controlDelay's `reset` fills 2 s of
+history; the per-node CPU rows of ported types measure the shim until step 9; the reset case needs no git and could run
+outside the skipped block.
+Gate: typecheck clean; 3827 tests; hashes; golden 61 of 61 exact; 265 smoke; audio 34/36 twice, only `tempo.audio`
+(delay and pingPong behind the adapter, no math node; an edit one block late, 119040 against 118912): BACKLOG V7.
+Commit `<step 3>`.
