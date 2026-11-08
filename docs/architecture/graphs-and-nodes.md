@@ -17,8 +17,12 @@ note graph and tempo-synced delay timing.
 * **Freeing voices:** `Voice` is done once it has been released and its output stayed below −80 dB for 50 ms
   (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet).
   Idle voices cost nothing: only active voices are rendered.
-* **Files:** `compile.ts` builds one stage; `stages.ts` plans the split; `voice.ts` is one note's state and
-  lifetime; `voice-pool.ts` allocates and steals; `instrument.ts` ties them together and sums the output.
+* **Files:** `stages.ts` plans the split; `plan.ts` compiles a patch to a plan (pure data: every node's buffers,
+  sums, parameter feeds and automation slots, ADR-0005); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
+  graph's region then one per voice; `executor.ts` instantiates a stage of the plan and runs it (a flat loop, no
+  closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals;
+  `instrument.ts` ties them together and sums the output. Until every node is ported to Node API v2, `definitions.ts`
+  hands the executor a v1 node wrapped by `v1-adapter.ts`.
 * `voices` is saved in the project; older files without it load with the default and no warning (a new
   optional field with a safe default needs no format-version bump).
 * Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×

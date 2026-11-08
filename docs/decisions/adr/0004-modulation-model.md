@@ -9,11 +9,11 @@ deciders: project owner
 
 * Today a wire into a parameter socket **replaces** the parameter. Several wires add up, and "to add on top of a stored
   value use an *Add* node" ([control nodes](../../architecture/control-nodes-and-panels.md)).
-* Sockets are read **once per 128-frame block**: `ParamFeed` sums the first frame of each source and applies it with
-  `setParam` (`processStage` in `src/core/instrument/compile.ts`). A modulated cutoff or level steps every 2.67 ms.
-* Only automation curves, and wires downstream of one, reach a node per frame. They do it by re-running the whole node
-  once per frame with `frames = 1` (`processAutomatedRun`, `src/core/instrument/automation-run.ts`), which allocates a
-  buffer, a `Map` and closures per call. Automation of a wired parameter is dropped (`setStageAutomation`).
+* Sockets are read **once per 128-frame block**: the stage loop sums the first frame of each source and applies it with
+  `setParam`. A modulated cutoff or level steps every 2.67 ms.
+* Only automation curves, and wires downstream of one, reach a node per frame. The stage loop did it by re-running the
+  whole node once per frame with `frames = 1`, allocating a buffer, a `Map` and closures per call. Automation of a wired
+  parameter is dropped.
 * Three nodes have dedicated audio-rate modulation inputs, each in its own unit: the oscillator's `pitch` (semitones ×
   *Pitch CV*), the filter's `cutoff` (octaves × *CV amt*) and the gain's `cv` (a multiplier).
 * Voice outputs wired into a shared node's socket are summed across voices (`src/core/instrument/stages.ts`).
@@ -71,7 +71,7 @@ The mechanics are ADR-0005's.
    source exactly at block edges, with no zipper and no lag.
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
    oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own.
-3. **Automation** curves feed the same buffers. `processAutomatedRun` and its per-frame re-runs go away.
+3. **Automation** curves feed the same buffers. The per-frame re-runs of an automated node go away.
 4. **Smoothing applies where a value enters the graph from outside**: a `track/setParam` command on a stored value
    (from the UI, presets, morphs, snapshots and MIDI mappings), and a control node's own value (so a panel binding is
    smoothed for free). It ramps over the parameter's `smoothMs`, 10 ms by default and 0 for enums and switches

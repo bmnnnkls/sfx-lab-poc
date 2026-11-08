@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type DspNode,
   type DspNodeV2,
   type NodeDefinition,
   type NodeIO,
@@ -14,15 +15,14 @@ import {
   RIGHT,
   STEREO_FRAMES,
   createRng,
+  isStereoBuffer,
   leftOf,
   nodeDefinitions,
   requireNodeDefinition,
   rightOf,
   stereoPorts,
 } from '../dsp'
-import type { Patch } from '../patch'
-import { bufferKey, compileStage, processStage, setStageAutomation, setStageParam } from './compile'
-import { type LegacyNodeSetup, adaptV1 } from './v1-adapter'
+import { type LegacyNodeSetup, adaptV1, isAdapted } from './v1-adapter'
 
 const SAMPLE_RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
@@ -88,7 +88,131 @@ const noteAt = (block: number, note: { frequency: number; velocity: number; gate
 }
 
 /**
- * Runs a node for `BLOCKS` blocks twice: as `compileStage` and `processStage` run a v1 node (the reference), and as the
+ * The reference: what `compileStage` and `processStage` did (I0's `instrument/compile.ts` and `automation-run.ts`, replaced
+ * by the plan executor in I1 step 2) for a stage of one v1 node whose wired inputs are buffers we fill. The node is
+ * created, told its channel when lifted, given its stored parameters and its track; a mono signal reaching a stereo port
+ * is summed into a stereo buffer of its own (heard in both channels); a lifted copy runs on its channel's half of every
+ * stereo port; a parameter is set on every copy as it changes, unconditionally; under a curve every copy runs a frame at
+ * a time with the curve's double set before each frame, sends land at the frame's offset and taps are read frame by frame.
+ */
+class V1Stage {
+  readonly outputs: readonly Float32Array[]
+  private readonly copies: readonly DspNode[]
+  private readonly inputs: ReadonlyArray<Float32Array | null>
+  private readonly sums: ReadonlyArray<{ target: Float32Array; source: Float32Array }>
+  private readonly runs: ReadonlyArray<{
+    dsp: DspNode
+    inputs: ReadonlyArray<Float32Array | null>
+    outputs: readonly Float32Array[]
+    sampleInputs: ReadonlyArray<Float32Array | null>
+    sampleOutputs: readonly Float32Array[]
+  }>
+  readonly curves = new Map<string, Float64Array>()
+
+  constructor(definition: NodeDefinition, lifted: boolean, ports: { inputs: readonly PortSpec[]; outputs: readonly PortSpec[] }, spec: Case, sources: ReadonlyMap<string, Float32Array>) {
+    this.copies = Array.from({ length: lifted ? 2 : 1 }, (_, channel) => {
+      const dsp = definition.create(SAMPLE_RATE, spec.voiceSalt ?? 0)
+      if (lifted) dsp.setChannel?.(channel === 0 ? 0 : 1)
+      for (const [id, value] of Object.entries(spec.params ?? {})) dsp.setParam(id, value)
+      if (spec.track !== undefined) dsp.setTrack?.(spec.track)
+      return dsp
+    })
+    const buffer = (stereo: boolean) => new Float32Array(stereo ? STEREO_FRAMES : FRAMES)
+    this.outputs = ports.outputs.map((port) => buffer(port.kind === 'stereo'))
+    const sums: Array<{ target: Float32Array; source: Float32Array }> = []
+    this.inputs = ports.inputs.map((port) => {
+      const source = sources.get(port.id)
+      if (!source) return null
+      const stereo = port.kind === 'stereo'
+      if (isStereoBuffer(source) === stereo) return source
+      const target = buffer(stereo)
+      sums.push({ target, source })
+      return target
+    })
+    this.sums = sums
+    const scratch = (buffers: ReadonlyArray<Float32Array | null>) => buffers.map((b) => b && new Float32Array(b.length))
+    this.runs = this.copies.map((dsp, channel) => {
+      const half = (b: Float32Array | null, port: PortSpec) => (b && lifted && port.kind === 'stereo' ? (channel === 0 ? leftOf(b) : rightOf(b)) : b)
+      const inputs = this.inputs.map((b, index) => half(b, ports.inputs[index]!))
+      const outputs = this.outputs.map((b, index) => half(b, ports.outputs[index]!)!)
+      return { dsp, inputs, outputs, sampleInputs: scratch(inputs), sampleOutputs: scratch(outputs) as Float32Array[] }
+    })
+  }
+
+  setParam(id: string, value: number): void {
+    for (const dsp of this.copies) dsp.setParam(id, value)
+  }
+
+  process(context: ProcessContext): void {
+    const { frames } = context
+    for (const { target, source } of this.sums) {
+      target.fill(0, 0, frames)
+      if (isStereoBuffer(target)) target.fill(0, RIGHT, RIGHT + frames)
+      const stereo = isStereoBuffer(source)
+      for (let i = 0; i < frames; i++) {
+        target[i] = target[i]! + source[i]!
+        if (isStereoBuffer(target)) target[RIGHT + i] = target[RIGHT + i]! + source[stereo ? RIGHT + i : i]!
+      }
+    }
+    for (const run of this.runs) {
+      if (this.curves.size > 0) this.processFrames(run, context)
+      else run.dsp.process(context, run.inputs, run.outputs)
+    }
+  }
+
+  private processFrames(run: V1Stage['runs'][number], context: ProcessContext): void {
+    const { dsp, inputs, outputs, sampleInputs, sampleOutputs } = run
+    const input = context.input && new Float32Array(context.input.length)
+    const tapScratch = new Map<Float32Array, Float32Array>()
+    let frame = 0
+    const sampleContext: ProcessContext = {
+      ...context,
+      frames: 1,
+      input,
+      ...(context.sends && { sends: { add: (id, source, amount, count) => context.sends!.add(id, source, amount, count, frame) } }),
+      ...(context.taps && {
+        taps: {
+          read: (id, tap) => {
+            const source = context.taps!.read(id, tap)
+            if (!source) return undefined
+            let scratch = tapScratch.get(source)
+            if (!scratch) {
+              scratch = new Float32Array(source.length)
+              tapScratch.set(source, scratch)
+            }
+            scratch[0] = source[frame] ?? 0
+            if (isStereoBuffer(source)) scratch[RIGHT] = source[RIGHT + frame] ?? 0
+            return scratch
+          },
+        },
+      }),
+    }
+    for (frame = 0; frame < context.frames; frame++) {
+      for (const [id, values] of this.curves) dsp.setParam(id, values[frame]!)
+      for (let index = 0; index < inputs.length; index++) {
+        const source = inputs[index]
+        const scratch = sampleInputs[index]
+        if (!source || !scratch) continue
+        scratch[0] = source[frame] ?? 0
+        if (isStereoBuffer(source)) scratch[RIGHT] = source[RIGHT + frame] ?? 0
+      }
+      if (input && context.input) {
+        input[0] = context.input[frame] ?? 0
+        if (isStereoBuffer(input)) input[RIGHT] = context.input[RIGHT + frame] ?? 0
+      }
+      dsp.process(sampleContext, sampleInputs, sampleOutputs)
+      for (let index = 0; index < outputs.length; index++) {
+        const output = outputs[index]!
+        const scratch = sampleOutputs[index]!
+        output[frame] = scratch[0] ?? 0
+        if (isStereoBuffer(output)) output[RIGHT + frame] = scratch[RIGHT] ?? 0
+      }
+    }
+  }
+}
+
+/**
+ * Runs a node for `BLOCKS` blocks twice: as `compileStage` and `processStage` ran a v1 node (the reference, `V1Stage`), and as the
  * adapted node, with the same inputs, parameters and context. Returns where the first output differs, or undefined.
  */
 const firstDifference = (spec: Case): string | undefined => {
@@ -100,29 +224,10 @@ const firstDifference = (spec: Case): string | undefined => {
 
   // The reference: a stage of one node whose wired inputs come from buffers we fill.
   const sources = new Map<string, Float32Array>()
-  const seeded = new Map<string, Float32Array>()
-  const connections = ports.inputs.filter(wired).map((port, index) => {
-    const source = new Float32Array(stereoPort(port) && spec.monoSources !== true ? STEREO_FRAMES : FRAMES)
-    sources.set(port.id, source)
-    seeded.set(bufferKey('src', `p${index}`), source)
-    return { id: `c${index}`, from: { node: 'src', port: `p${index}` }, to: { node: 'n', port: port.id } }
-  })
-  const patch: Patch = {
-    nodes: [
-      {
-        id: 'n',
-        type: spec.type,
-        x: 0,
-        y: 0,
-        params: spec.params ?? {},
-        ...(spec.stereo === true ? { stereo: true } : {}),
-        ...(spec.track === undefined ? {} : { trackId: spec.track }),
-      },
-    ],
-    connections,
+  for (const port of ports.inputs.filter(wired)) {
+    sources.set(port.id, new Float32Array(stereoPort(port) && spec.monoSources !== true ? STEREO_FRAMES : FRAMES))
   }
-  const stage = compileStage(patch, ['n'], SAMPLE_RATE, seeded, spec.voiceSalt ?? 0)
-  const reference = stage.nodes[0]!
+  const reference = new V1Stage(definition, lifted, ports, spec, sources)
 
   // The adapted node: one instance, or one per channel when the node is lifted.
   const adapted = adaptV1(definition)
@@ -176,8 +281,11 @@ const firstDifference = (spec: Case): string | undefined => {
 
     for (const change of spec.changes ?? []) {
       if (change.block !== block) continue
-      setStageParam(stage, 'n', change.param, change.value)
-      frame.values[definition.params.findIndex((param) => param.id === change.param)] = change.value
+      reference.setParam(change.param, change.value)
+      // As the executor sets a parameter from outside: at once on the v1 node, and as the frame's value from then on.
+      const index = definition.params.findIndex((param) => param.id === change.param)
+      for (const node of copies) if (isAdapted(node)) node.setLegacyParam(index, change.value)
+      frame.values[index] = change.value
     }
     definition.params.forEach((param, index) => {
       const curve = (spec.curves ?? []).find((candidate) => candidate.param === param.id)
@@ -186,12 +294,12 @@ const firstDifference = (spec: Case): string | undefined => {
         return
       }
       const values = Float64Array.from({ length: FRAMES }, (_, i) => curve.value ?? curveValue(param, block, i))
-      setStageAutomation(stage, 'n', param.id, values)
+      reference.curves.set(param.id, values)
       curves[index] = Float32Array.from(values)
-      // After a curve a v1 node holds the curve's last value until something sets it again; the frame says so.
-      frame.values[index] = values[FRAMES - 1]!
+      // After a curve a v1 node holds the last value the curve's buffer gave it until something sets it again; the frame says so.
+      frame.values[index] = curves[index]![FRAMES - 1]!
     })
-    if (!(spec.curves ?? []).some((curve) => block >= curve.from && block < curve.to)) stage.automation.clear()
+    if (!(spec.curves ?? []).some((curve) => block >= curve.from && block < curve.to)) reference.curves.clear()
 
     const context: ProcessContext = {
       frames: FRAMES,
@@ -203,7 +311,7 @@ const firstDifference = (spec: Case): string | undefined => {
       sends: referenceBoard,
       taps: referenceBoard,
     }
-    processStage(stage, context)
+    reference.process(context)
 
     const contextV2: ProcessContextV2 = {
       frames: FRAMES,
@@ -223,7 +331,7 @@ const firstDifference = (spec: Case): string | undefined => {
       const expected = reference.outputs[k]!
       const channels = stereoPort(port) ? [leftOf(expected), rightOf(expected)] : [expected]
       for (let c = 0; c < channels.length; c++) {
-        // A lifted copy writes its channel; a shared output ends as the last copy left it, as it does in v1.
+        // A lifted copy writes its channel; a shared output ends as the last copy left it, as it did in v1.
         const got = !stereoPort(port) ? shared[k]! : lifted ? own[c]![k]![0]! : own[0]![k]![c]!
         const at = different(channels[c]!, got)
         if (at >= 0) return `${spec.type} output ${port.id} channel ${c}: block ${block}, frame ${at}: ${channels[c]![at]} against ${got[at]}`
@@ -282,26 +390,26 @@ describe('an adapted v1 node gives the v1 node’s output bit for bit', () => {
     expect(firstDifference({ type: 'envelope', wired: ['gate'], changes: [{ block: 15, param: 'release', value: 0.7512345 }] })).toBeUndefined()
   })
 
-  it('setParam on every frame under a curve, as processAutomatedRun does: a constant curve reseeds a noise source each frame', () => {
+  it('setParam on every frame under a curve, as processAutomatedRun did: a constant curve reseeds a noise source each frame', () => {
     const curve = { param: 'seed', from: 10, to: 20, value: 5 }
     expect(firstDifference({ type: 'noise', curves: [curve] })).toBeUndefined()
     expect(firstDifference({ type: 'noise', curves: [curve], voiceSalt: 4 })).toBeUndefined()
   })
 
-  it('a known, live-only divergence: setting a seed to the value it has reseeds in v1 and does nothing in the adapter', () => {
-    // setStageParam calls setParam unconditionally; the adapter, like a ported node (ADR-0005 rule 3), only on a change.
-    expect(firstDifference({ type: 'noise', params: { seed: 7 }, changes: [{ block: 20, param: 'seed', value: 7 }] })).toMatch(/block 20/)
+  it('a parameter set from outside reaches the v1 node at once, whatever the value: a seed set to the value it has reseeds, as in v1', () => {
+    // setStageParam called setParam unconditionally; so does setLegacyParam.
+    expect(firstDifference({ type: 'noise', params: { seed: 7 }, changes: [{ block: 20, param: 'seed', value: 7 }] })).toBeUndefined()
     expect(firstDifference({ type: 'noise', params: { seed: 7 }, changes: [{ block: 20, param: 'seed', value: 8 }] })).toBeUndefined()
   })
 
-  it('a mono signal reaching a stereo port is heard in both channels, as the compiler’s sum makes it', () => {
+  it('a mono signal reaching a stereo port is heard in both channels, as the compiler’s sum made it', () => {
     for (const type of ['stereoReverb', 'width', 'pingPong', 'monoSum', 'trackOut', 'send']) {
       expect(firstDifference({ type, wired: 'all', monoSources: true, track: 'return-1' }), type).toBeUndefined()
     }
     expect(firstDifference({ type: 'filter', stereo: true, wired: 'all', monoSources: true })).toBeUndefined()
   })
 
-  it('a node under per-frame curves, whole and lifted, as processAutomatedRun runs it', () => {
+  it('a node under per-frame curves, whole and lifted, as processAutomatedRun ran it', () => {
     const curves = [{ param: 'cutoff', from: 10, to: 30 }]
     expect(firstDifference({ type: 'filter', wired: ['in'], curves })).toBeUndefined()
     expect(firstDifference({ type: 'filter', stereo: true, wired: 'all', curves })).toBeUndefined()

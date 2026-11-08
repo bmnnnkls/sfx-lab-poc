@@ -1,5 +1,5 @@
 export { Instrument } from './instrument'
-export { MAX_BLOCK_FRAMES } from './compile'
+export { MAX_BLOCK_FRAMES } from '../dsp'
 export { classifyStages, type Stage } from './stages'
 export { FxGraph } from './fx-graph'
 

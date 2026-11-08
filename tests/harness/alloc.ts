@@ -450,8 +450,9 @@ const AUTOMATION_POINTS = 8
 export const SCENE_WARM_UP_BLOCKS = 15_000
 
 /**
- * Nothing in Drop automates a node parameter, so `processAutomatedRun` (a `Float32Array`, a `Map` and a spread context per
- * block, and a one-sample `process` per frame) never runs there. This scene is a small patch (oscillator, filter, gain) held
+ * Nothing in Drop automates a node parameter, so the automated path never runs there (in I0 `processAutomatedRun`: a
+ * `Float32Array`, a `Map` and a spread context per block, and a one-sample `process` per frame; from I1 an automation
+ * buffer, and the v1 adapter's one-sample `process` per frame until the node is ported). This scene is a small patch (oscillator, filter, gain) held
  * for the whole of a 4-beat session clip that carries a lane on the filter's cutoff, a ramp up and down every half beat.
  */
 export const automationScene = (): SceneRun => {
@@ -591,8 +592,8 @@ const shortUrl = (url: string): string => {
 /**
  * A profile frame names its function by the line of the code Node ran, which is not the line in the file: the native
  * runner strips the types by transforming them away (`--experimental-transform-types`), and the declarations that go
- * (interfaces, type aliases) take their lines with them (`processStage` is on line 213 of compile.ts and the profile says
- * 160). Node puts the source map into each script, and the debugger lists every script it holds with its map when it is
+ * (interfaces, type aliases) take their lines with them (I0's `processStage` was on line 213 of compile.ts and the profile
+ * said 160). Node puts the source map into each script, and the debugger lists every script it holds with its map when it is
  * enabled, so the frames are mapped back through those.
  */
 class Lines {

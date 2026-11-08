@@ -1,6 +1,8 @@
 import { findNodeDefinition } from '../dsp'
 import { type Patch, topologicalOrder } from '../patch'
-import { bufferKey } from './compile'
+
+/** The key of a node's output port: `node:port`. */
+export const bufferKey = (nodeId: string, portId: string): string => `${nodeId}:${portId}`
 
 /**
  * `voice` nodes run once per sounding note; `shared` nodes run once on the sum of all voices; `global` nodes run once

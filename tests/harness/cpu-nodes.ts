@@ -11,7 +11,7 @@ import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
  * The cost of every registered node type: the method of ADR-0013 rule 4, "µs per block per instance in Node, every
  * registered type, default parameters, a signal on its inputs", as a library.
  *
- * A node is created the way the compiler creates one (`compileStage`): `create(sampleRate, 0)`, `setParam` for every
+ * A node is created the way the compiler created a v1 one (I0's `compileStage`): `create(sampleRate, 0)`, `setParam` for every
  * parameter at its default, `setSample` / `setTrack` when it uses them. Its inputs are filled by port (see `FILLS`), its
  * outputs are buffers of the right shape, and the context is a minimal one. Then `process` runs on that, alone: no
  * stage, no sums, no parameter feeds, no engine around it. A `stereoCapable` node also gets a second row with the two

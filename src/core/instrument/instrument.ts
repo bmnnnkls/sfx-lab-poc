@@ -1,35 +1,40 @@
 import type { NoteIdentity, NoteScope } from '../session'
-import { DEFAULT_TEMPO, type NoteState, type TrackExpression } from '../dsp'
+import { DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
-import { MAX_BLOCK_FRAMES, compileStage, processStage, setStageAutomation, setStageParam, setStageSample, stageReadouts } from './compile'
-import { planStages } from './stages'
+import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
+import { compileInstrumentPlan } from './plan'
+import { BufferPool, type PlanBuffer } from './pool'
 import { Voice } from './voice'
 import { VoicePool } from './voice-pool'
-
-/** Shared-stage nodes have no note of their own; they see a silent, ungated one. */
-const NO_NOTE: Readonly<NoteState> = { frequency: 0, velocity: 0, gate: false, trigger: 0 }
 
 /**
  * A polyphonic synth built from a patch. The patch is split in three (see `planStages`):
  * voice nodes are instantiated once per voice, shared nodes (effects) once, fed by the
  * sum of all voices, and global nodes (controls and the math on them) once per block, read by both.
  * Renders a mono signal; the mixer decides placement.
+ *
+ * The patch is compiled to a plan (`plan.ts`) and run by the executor (`executor.ts`) over one buffer pool: the global
+ * and shared stages' buffers, then one region per voice.
  */
 export class Instrument {
   private readonly pool: VoicePool
-  private readonly global: ReturnType<typeof compileStage>
-  private readonly shared: ReturnType<typeof compileStage>
-  private readonly boundaries: ReadonlyArray<{ key: string; buffer: Float32Array }>
-  private readonly mix = new Float32Array(MAX_BLOCK_FRAMES)
+  private readonly global: RunningStage
+  private readonly shared: RunningStage
+  private readonly automation: Automation
+  /** The voice→shared boundary sums, in the plan's order; each voice's own buffers are `Voice.boundarySources`. */
+  private readonly boundaries: readonly Float32Array[]
+  private readonly sharedSinks: readonly Float32Array[]
+  private readonly voiceSum: Float32Array
+  private readonly mix: Float32Array
   private tempo: number
 
   constructor(
     patch: Patch,
-    private readonly sampleRate: number,
+    sampleRate: number,
     voiceCount: number,
-    private readonly samples: SampleLookup,
+    samples: SampleLookup,
     tempo = DEFAULT_TEMPO,
     /**
      * The track's wheel, pressure and CCs. The engine owns it and hands the same object to every instrument it builds for
@@ -38,34 +43,45 @@ export class Instrument {
     readonly expression: TrackExpression = createTrackExpression(),
   ) {
     this.tempo = tempo
-    const plan = planStages(patch)
+    const plan = compileInstrumentPlan(patch, { sampleRate })
+    const voices = Math.max(1, Math.floor(voiceCount))
+    const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
+    const flags = new Uint8Array(plan.buffers.length * (voices + 1))
+    const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
 
-    // The global stage is compiled first: its buffers are what the other two stages read, shared by all voices.
-    this.global = compileStage(patch, plan.globalOrder, sampleRate)
-    const globalBuffers = this.global.outputBuffers
-
-    this.boundaries = plan.boundaries.map((key) => ({ key, buffer: new Float32Array(MAX_BLOCK_FRAMES) }))
-    this.shared = compileStage(
-      patch,
-      plan.sharedOrder,
-      sampleRate,
-      new Map([...globalBuffers, ...this.boundaries.map(({ key, buffer }) => [key, buffer] as const)]),
+    // The global stage first: its buffers are what the other two stages read, shared by all voices.
+    this.global = instantiateStage(plan.global, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression))
+    this.shared = instantiateStage(plan.shared, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression))
+    // The slot is the voice's salt: it depends only on the order of the notes, so a render is still the same every time.
+    const voiceStages = Array.from({ length: voices }, (_, slot) =>
+      instantiateStage(plan.voice, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression), slot),
     )
-
+    const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
     this.pool = new VoicePool(
-      Array.from(
-        { length: Math.max(1, Math.floor(voiceCount)) },
-        (_, slot) =>
+      voiceStages.map(
+        (stage, slot) =>
           new Voice(
-            // The slot is the voice's salt: it depends only on the order of the notes, so a render is still the same every time.
-            compileStage(patch, plan.voiceOrder, sampleRate, globalBuffers, slot),
-            plan.boundaries,
+            stage,
+            sinks(plan.voice).map((index) => buffers.channel(at(index), 0, slot)),
+            plan.boundaries.map(({ source }) => (source < 0 ? null : buffers.channel(at(source), 0, slot))),
             sampleRate,
-            samples,
             expression,
           ),
       ),
     )
+    this.automation = new Automation(
+      [
+        [plan.global, [this.global]],
+        [plan.shared, [this.shared]],
+        [plan.voice, voiceStages],
+      ],
+      plan.buffers,
+      buffers,
+    )
+    this.boundaries = plan.boundaries.map(({ target }) => buffers.channel(at(target), 0))
+    this.sharedSinks = sinks(plan.shared).map((index) => buffers.channel(at(index), 0))
+    this.voiceSum = buffers.channel(at(plan.voiceSum), 0)
+    this.mix = buffers.channel(at(plan.mix), 0)
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
@@ -90,11 +106,9 @@ export class Instrument {
     this.pool.releaseAll(scope)
   }
 
-  clearAutomation(): void { this.global.automation.clear(); this.shared.automation.clear(); for (const voice of this.pool.voices) voice.clearAutomation() }
-  setAutomationCurve(nodeId: string, paramId: string, values: Float64Array): void {
-    setStageAutomation(this.global, nodeId, paramId, values); setStageAutomation(this.shared, nodeId, paramId, values)
-    for (const voice of this.pool.voices) voice.setAutomationCurve(nodeId, paramId, values)
-  }
+  clearAutomation(): void { this.automation.clear() }
+  /** A per-frame curve for a parameter until `clearAutomation`, in every stage and voice that has the node; a wired parameter takes none. */
+  setAutomationCurve(nodeId: string, paramId: string, values: Float64Array): void { this.automation.set(nodeId, paramId, values) }
 
   setParam(nodeId: string, paramId: string, value: number): void {
     for (const voice of this.pool.voices) voice.setParam(nodeId, paramId, value)
@@ -121,34 +135,41 @@ export class Instrument {
 
   /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the shared mono buffer. */
   render(frames: number): Float32Array {
-    this.mix.fill(0, 0, frames)
-    for (const { buffer } of this.boundaries) buffer.fill(0, 0, frames)
+    const { voiceSum, mix, boundaries } = this
+    voiceSum.fill(0, 0, frames)
+    for (let b = 0; b < boundaries.length; b++) (boundaries[b] as Float32Array).fill(0, 0, frames)
 
     // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills.
-    processStage(this.global, { frames, sampleRate: this.sampleRate, note: NO_NOTE, samples: this.samples, tempo: this.tempo, expression: this.expression })
-    for (const voice of this.pool.voices) {
+    const global = this.global.context
+    global.frames = frames
+    global.tempo = this.tempo
+    runStage(this.global)
+    const voices = this.pool.voices
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as Voice
       if (!voice.active) continue
       voice.render(frames, this.tempo)
-      for (const source of voice.outputSources) this.accumulate(this.mix, source, frames)
-      for (const { key, buffer } of this.boundaries) {
-        const signal = voice.boundaryBuffer(key)
-        if (signal) this.accumulate(buffer, signal, frames)
+      const sources = voice.outputSources
+      for (let s = 0; s < sources.length; s++) accumulate(voiceSum, sources[s] as Float32Array, frames)
+      const crossing = voice.boundarySources
+      for (let b = 0; b < crossing.length; b++) {
+        const signal = crossing[b]
+        if (signal) accumulate(boundaries[b] as Float32Array, signal, frames)
       }
     }
 
-    processStage(this.shared, {
-      frames,
-      sampleRate: this.sampleRate,
-      note: NO_NOTE,
-      samples: this.samples,
-      tempo: this.tempo,
-      expression: this.expression,
-    })
-    for (const source of this.shared.outputSources) this.accumulate(this.mix, source, frames)
-    return this.mix
+    const shared = this.shared.context
+    shared.frames = frames
+    shared.tempo = this.tempo
+    runStage(this.shared)
+    // The output is the voice sum with the shared sinks added: the same additions, in the same order, as one buffer had.
+    for (let i = 0; i < frames; i++) mix[i] = voiceSum[i] as number
+    const sinks = this.sharedSinks
+    for (let s = 0; s < sinks.length; s++) accumulate(mix, sinks[s] as Float32Array, frames)
+    return mix
   }
+}
 
-  private accumulate(target: Float32Array, source: Float32Array, frames: number): void {
-    for (let i = 0; i < frames; i++) target[i] = (target[i] ?? 0) + (source[i] ?? 0)
-  }
+const accumulate = (target: Float32Array, source: Float32Array, frames: number): void => {
+  for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (source[i] as number)
 }

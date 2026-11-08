@@ -8,7 +8,7 @@ deciders: project owner
 ## Context
 
 * Determinism is already practice: "every random or noise source takes a seed" ([IDEAS](../../IDEAS.md)). Voices get
-  a salt from their slot, so voices differ but a render repeats (`compileStage`'s `voiceSalt`). WAV export, the
+  a salt from their slot, so voices differ but a render repeats (`NodeSetup.voiceSalt`). WAV export, the
   examples' tests and Randomize's seeds rely on it.
 * The PI adds new random things: unison phases, the per-voice `random`, analog drift, Variations
   ([flagship report](../../active/REPORT-flagship-synth.md#4-the-proposal-what-the-flagship-is)).

@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_BLOCK_FRAMES, RIGHT } from '../dsp'
+import { type Patch, noteGraphFrom } from '../patch'
+import { type PlanNode, compileGraphPlan, compileInstrumentPlan } from './plan'
+import { BufferPool, BufferTable } from './pool'
+import { bufferKey } from './stages'
+
+const SETTINGS = { sampleRate: 48000 }
+
+const stereo = (patch: Patch, ids: readonly string[]): Patch => ({
+  ...patch,
+  nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, stereo: true } : node)),
+})
+
+const nodeOf = (nodes: readonly PlanNode[], id: string): PlanNode => {
+  const node = nodes.find((candidate) => candidate.id === id)
+  if (!node) throw new Error(`no node ${id}`)
+  return node
+}
+
+describe('the buffer pool', () => {
+  it('places each region one after the other, a two-channel buffer as two planar views, in one ArrayBuffer', () => {
+    const table = new BufferTable()
+    const mono = table.add('graph', 1)
+    const wide = table.add('graph', 2)
+    const voice = table.add('voice', 1)
+    expect(table.buffers.map(({ region, offset, channels }) => [region, offset, channels])).toEqual([
+      ['graph', 0, 1],
+      ['graph', MAX_BLOCK_FRAMES, 2],
+      ['voice', 0, 1],
+    ])
+    const pool = new BufferPool(table.graphFrames, table.voiceFrames, 3)
+    expect(pool.memory.byteLength).toBe((3 + 3) * MAX_BLOCK_FRAMES * 4)
+    const whole = pool.planar(table.buffers[wide]!)
+    pool.channel(table.buffers[wide]!, 1)[5] = 7
+    expect(whole[RIGHT + 5]).toBe(7) // the single-buffer stereo layout of dsp/stereo.ts
+    expect(pool.channel(table.buffers[wide]!, 0).buffer).toBe(pool.memory)
+    pool.channel(table.buffers[voice]!, 0, 2)[0] = 3
+    expect(new Float32Array(pool.memory)[(3 + 2) * MAX_BLOCK_FRAMES]).toBe(3) // voice 2's region, after the graph's three channels
+    expect(pool.channel(table.buffers[mono]!, 1)).toEqual(pool.channel(table.buffers[mono]!, 0)) // a mono buffer's every channel is its one
+  })
+})
+
+describe('an insert graph’s plan', () => {
+  const patch = stereo(
+    noteGraphFrom(
+      [
+        { id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter' }, { id: 'l', type: 'lfo' }, { id: 'c', type: 'control' },
+        { id: 'k', type: 'control' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' },
+      ],
+      ['in.out>f.in', 'l.out>f.cutoff', 'c.out>f.param:resonance', 'k.out>f.param:resonance', 'f.out>out.in', 'in.out>g.in', 'g.out>out.in', 'l.out>g.param:gain'],
+    ),
+    ['f'],
+  )
+  const plan = compileGraphPlan(patch, SETTINGS)
+  const channels = (index: number) => plan.buffers[index]!.channels
+
+  it('a wire has the channels `PatchNode.stereo` gives the port: two on a lifted node’s channel ports, one on its modulation input', () => {
+    const filter = nodeOf(plan.stage.nodes, 'f')
+    expect(filter.lifted).toBe(true)
+    expect(filter.setups.map((setup) => setup.legacyChannel)).toEqual([0, 1])
+    expect(filter.outputs.map(channels)).toEqual([2])
+    expect(filter.inputs.map(channels)).toEqual([2, 1])
+    expect(nodeOf(plan.stage.nodes, 'g').outputs.map(channels)).toEqual([1])
+    expect(channels(plan.out)).toBe(2)
+  })
+
+  it('a mono source reaching a two-channel input is summed into a buffer of the input’s own; a matching one is read in place', () => {
+    const filter = nodeOf(plan.stage.nodes, 'f')
+    const trackIn = plan.outputs.get(bufferKey('in', 'out'))!
+    expect(filter.sums).toEqual([{ target: filter.inputs[0], sources: [trackIn] }])
+    expect(filter.inputs[1]).toBe(plan.outputs.get(bufferKey('l', 'out')))
+    // Only the one-channel input of a lifted node passes its varying on (v1 never marked the channel views it handed over).
+    expect(filter.varyingFrom).toEqual([filter.inputs[1]])
+    expect(nodeOf(plan.stage.nodes, 'g').varyingFrom).toEqual([trackIn])
+  })
+
+  it('a wired socket is a feed of every wire into it, takes no automation, and two wires get a scratch buffer for their per-frame sum', () => {
+    const filter = nodeOf(plan.stage.nodes, 'f')
+    const resonance = 2 // filter params: mode, cutoff, resonance, ...
+    expect(filter.feeds).toEqual([
+      { param: resonance, sources: [plan.outputs.get(bufferKey('c', 'out')), plan.outputs.get(bufferKey('k', 'out'))], scratch: expect.any(Number) },
+    ])
+    expect(filter.feeds[0]!.scratch).toBeGreaterThanOrEqual(0)
+    expect(filter.automation[resonance]).toBe(-1)
+    expect(filter.automation.filter((slot) => slot >= 0)).toHaveLength(filter.automation.length - 1)
+    const gain = nodeOf(plan.stage.nodes, 'g')
+    expect(gain.feeds).toEqual([{ param: 0, sources: [plan.outputs.get(bufferKey('l', 'out'))], scratch: -1 }])
+  })
+
+  it('records the stored values, the sinks and the track output as a sanitizing point', () => {
+    expect(nodeOf(plan.stage.nodes, 'f').values[1]).toBe(2000) // the filter's default cutoff
+    expect(plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => node.id)).toEqual(['out'])
+    expect(plan.sanitize).toEqual([{ kind: 'track-output', buffer: plan.out }])
+  })
+})
+
+describe('an instrument’s plan', () => {
+  const patch = noteGraphFrom(
+    [
+      { id: 'note', type: 'note' }, { id: 'c', type: 'control' }, { id: 'osc', type: 'oscillator' }, { id: 'g', type: 'gain', params: { gain: 0.5 } },
+      { id: 'd', type: 'delay' }, { id: 'out', type: 'output' },
+    ],
+    ['note.frequency>osc.freq', 'osc.out>g.in', 'c.out>g.param:gain', 'g.out>d.in', 'd.out>out.in'],
+  )
+  const plan = compileInstrumentPlan(patch, SETTINGS)
+
+  it('splits the stages as planStages does, the voice stage in the voice region', () => {
+    expect(plan.global.nodes.map((node) => node.id)).toEqual(['c'])
+    expect(plan.voice.nodes.map((node) => node.id)).toEqual(['note', 'osc', 'g'])
+    expect(plan.shared.nodes.map((node) => node.id)).toEqual(['d', 'out'])
+    for (const node of plan.voice.nodes) for (const index of node.outputs) expect(plan.buffers[index]!.region).toBe('voice')
+    for (const node of [...plan.global.nodes, ...plan.shared.nodes]) for (const index of node.outputs) expect(plan.buffers[index]!.region).toBe('graph')
+  })
+
+  it('a voice reads the global buffers; the shared stage reads the boundary sum, a mono graph buffer', () => {
+    const gain = nodeOf(plan.voice.nodes, 'g')
+    expect(gain.feeds[0]!.sources).toEqual([plan.outputs.get(bufferKey('c', 'out'))])
+    expect(plan.boundaries).toEqual([{ key: bufferKey('g', 'out'), source: gain.outputs[0], target: expect.any(Number) }])
+    const boundary = plan.boundaries[0]!
+    expect(plan.buffers[boundary.target]).toMatchObject({ region: 'graph', channels: 1 })
+    expect(nodeOf(plan.shared.nodes, 'd').inputs).toEqual([boundary.target])
+  })
+
+  it('automation of a voice node lands in the graph region, once for every voice; the sanitizing points are the voice sum and the shared input', () => {
+    const slots = nodeOf(plan.voice.nodes, 'osc').automation.filter((slot) => slot >= 0)
+    expect(slots.length).toBeGreaterThan(0)
+    for (const slot of slots) expect(plan.buffers[slot]!.region).toBe('graph')
+    expect(plan.sanitize).toEqual([
+      { kind: 'voice-sum', buffer: plan.voiceSum },
+      { kind: 'shared-input', buffer: plan.boundaries[0]!.target },
+    ])
+  })
+
+  it('is pure: the same patch gives the same plan', () => {
+    const again = compileInstrumentPlan(patch, SETTINGS)
+    expect({ ...again, outputs: [...again.outputs] }).toEqual({ ...plan, outputs: [...plan.outputs] })
+  })
+})

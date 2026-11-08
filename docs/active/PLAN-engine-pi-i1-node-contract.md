@@ -31,8 +31,9 @@ When I1 is done:
   ([ADR-0012](../decisions/adr/0012-determinism.md)).
 
 Exit criteria (the report's I1 row): `old-projects.test.ts` hashes unchanged; automated renders within 1e-6 of I0's
-references; the allocation probe reports 0 in steady state; an automated parameter costs at most 1.2× an unautomated
-one.
+references (measured with float32-exact curve values: rounding a curve to the `Float32Array` parameter buffer is the
+intended change); the allocation probe reports 0 in steady state; an automated parameter costs at most 1.2× an
+unautomated one.
 
 Not I1's work: ramps, routes and smoothing (I2); N > 2, layouts and the channel override (I3a); `active`, dormancy,
 swaps and per-track event offsets (I4).
@@ -219,7 +220,7 @@ Signed off on 2026-11-07, every row as recommended.
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | How the port lands | A temporary adapter so batches land one by one under green hashes; deleted in step 9 | A single big-bang port on a side branch |
-| 2 | Equivalence tolerance | Bit for bit without automation; 1e-6 with it (the per-frame re-run and the buffer path round differently) | Bit for bit everywhere, which would force the buffer path to mimic the re-run's order of operations |
+| 2 | Equivalence tolerance | Bit for bit without automation; 1e-6 with it (the per-frame re-run and the buffer path round differently), with float32-exact curve values (amended in step 2, the owner's call: a curve rounded into the float32 buffer, |Δp| ≤ 2⁻²⁴·|p| per frame, is the intended change; its effect on the output has no fixed bound, since it grows with a delay time × the signal's frequency, measured up to −50 dBFS on a 2 s delay of a 10 kHz sine, a jitter of about 34 ns) | Bit for bit everywhere, which would force the buffer path to mimic the re-run's order of operations |
 | 3 | `tailSeconds` for delays and reverbs | Computed from the node's settings (decay to −80 dB, capped at 30 s) | `Infinity` (the bounce then always renders `maxTail`) |
 | 4 | EG16's stage hint | Do it in step 8 if it costs under half a day; otherwise it stays BACKLOG | Drop it from the PI |
 | 5 | Where the I0 code for equivalence comes from | Read through `git show` at the I0 commit, like the sampler's hash | A frozen copy under `tests/fixtures/` |
@@ -271,3 +272,46 @@ EG16 stays in BACKLOG (decision 4): `sanitize-patch.ts` rebuilds nodes from a wh
 persistence, the structural signatures (`library/clips.ts`, `preset/assets.ts`) and `diff-project.ts`, about half a
 day before any UI. Gate: typecheck clean; 3651 tests; 265 smoke; audio 35/36, the V7 spec passing alone (2/2).
 Commit `264db11` (`671967e` on `imp/i1-step8`).
+
+**Step 2** (pool, plan, executor). `pool.ts` (`BufferTable` while compiling; `BufferPool`, one `ArrayBuffer` with a
+graph region and one region per voice, each channel a planar 128-frame view, a two-channel buffer read whole being
+the old single-buffer stereo layout); `plan.ts` (`compileInstrumentPlan`, `compileGraphPlan`: pure data over an
+already flat patch, `planStages` unchanged, buffers, sums, feeds in first-wire order, automation slots, boundaries,
+`voiceSum`, the sanitizing points `voice-sum`, `shared-input`, `track-output`, and a `LegacyNodeSetup` per instance,
+`legacyParams` copied); `executor.ts` (`instantiateStage`, `runStage`: a flat indexed loop, varying flags in a
+`Uint8Array`, one context per stage; `Automation` copies a curve once into a shared float32 buffer); `definitions.ts`
+(`runtimeDefinition(type)`: the native v2 definition when the type is in `portedDefinitions` in `dsp/registry.ts`,
+else `adaptV1`). `Instrument`, `Voice`, `FxGraph`, `NoteControlGraph` rebuilt with their APIs unchanged;
+`compile.ts` and `automation-run.ts` deleted. `v1-adapter.test.ts`'s reference became a test-local `V1Stage`,
+transcribed from the deleted code and checked against it before deletion; its assertions are unchanged.
+*Owner's calls*: automated equivalence is measured with float32-exact curve values (decision 2 and the exit criterion
+amended; the curve rounded into the `Float32Array` buffer is the intended change, measured up to −50 dBFS on a 2 s
+delay of a 10 kHz sine, a jitter of about 34 ns); one `ArrayBuffer` per graph in I1, per track in I4 (added to the I4
+outline).
+*Found in review and fixed*: a v1 `kind: 'control'` port stays mono in a lifted node (the compressor's `gr`); an
+external set reaches an adapted node at the moment of the set, unconditionally, as `setStageParam` did (a trigger
+switch pressed and released between blocks pulses; a seed set and set back reseeds), which closes step 1's
+equal-value divergence for the adapter; after a curve or a varying feed the held value is the last finite float32
+frame the node received, so no extra `setParam` follows (an off-float32 seed curve had reseeded once more); the
+adapter's per-call scratch is shared module-wide.
+*Measured*: the 61 I0 references bit-exact (the exact mode; none holds automation), all 84 shipped graphs bit-exact
+against the old loop without automation and with float32-exact lanes on every parameter at blocks 128, 100 and 7
+(the DSP review's sweep); the automated-parameter ratio (new `engine-automation` runner, load 3.7): gain 5.8, filter
+10.3, oscillator 5.6, lfo 5.3, the adapter's frame-at-a-time path, as in I0; scene CPU +2.5% in sum, no row over 10%
+(`low-light/1-intro` +9%), an empty `trackIn → trackOut` graph about 20% slower (the adapter's stereo copy into a sink);
+allocation over *Drop* 775 401 → 563 402 B/block, `processStage`'s closures and `WeakSet` and `processAutomatedRun`
+gone from the sites, the executor allocating nothing (0 B/block with allocation-free stand-in nodes); an instrument at
+16 voices 1877 KB and 1.10 ms to build (old loop 1471 KB and 0.74 ms).
+*Known divergences, none reached by shipped content*: a socket with several wires, one varying, is summed in float32
+(5.7e-5 even with float32-exact curves) and sends one extra `setParam` (v1's own held value) when it settles; a
+non-finite stored value, a curve on an unknown parameter and a NaN curve frame are ignored where v1 passed them on.
+*Left for later*: v1 nodes that act inside `setParam` (switch's rise, noise's and geiger's and random's reseed) lose
+sets between blocks once ported natively, since the v2 contract has no per-set hook: an ADR-0005 addition is needed
+before step 4 ports the Switch and step 5 the seeded sources (the engineer's proposal: a declared parameter latch,
+`latch: 'rise' | 'set'`, counted by the executor between blocks); a 512-byte automation buffer per unwired parameter
+(I4's sizing); tests for NaN at a curve's end and curves shorter than a block (the reviewer's scratch shows the
+behaviour right; step 9); the architecture docs and ADR Contexts no longer name the deleted files.
+Gate: typecheck clean; 3700 tests; hashes; golden 61 of 61 exact; link check; 265 smoke; audio 36/36 in round 1,
+34/36 in round 2 with only `tempo.audio` failing: it fails alone at HEAD as well (at least 4 of 8 runs), so it is
+BACKLOG V7, not this step.
+Commit `<step 2>`.

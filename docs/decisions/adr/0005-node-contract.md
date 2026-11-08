@@ -11,15 +11,15 @@ Today a node is a `DspNode` with `setParam(id, value)` and `process(context, inp
 ([types.ts](../../../src/core/dsp/types.ts)). Four problems follow from that shape:
 
 * **Parameters are scalars set between blocks.** That rules out ramps and per-frame modulation, unless the compiler
-  re-runs the node one frame at a time (`processAutomatedRun`). ADR-0004 needs parameters as values *or* buffers.
+  re-runs the node one frame at a time. ADR-0004 needs parameters as values *or* buffers.
 * **Nodes say nothing about latency, tail or reset.** The bounce scans the project for delay nodes to know whether a
   tail may ring after silence (`hasDelay` in `src/core/engine/bounce.ts`); nothing can report latency (spectral nodes,
   oversampling, a look-ahead limiter); a stolen voice can't be cleared without being rebuilt.
 * **Stereo is lifted by running two mono copies** (`stereoCapable`). Fine for filters; a chorus, unison spread or a
   stereo oscillator needs both channels in one node.
-* **The hot path allocates.** `processStage` calls closures (`some`, `filter`) per node per block and refills a
-  module-wide `WeakSet`; the instrument and the voice build a context object per `processStage` call; `processAutomatedRun`
-  allocates per call; note scheduling builds arrays and closures per block (`TrackRuntime.schedule`); `Engine.renderBlock`
+* **The hot path allocates.** The stage loop calls closures (`some`, `filter`) per node per block and refills a
+  module-wide `WeakSet`; the instrument and the voice build a context object per stage run; the per-frame re-run of an
+  automated node allocates per call; note scheduling builds arrays and closures per block (`TrackRuntime.schedule`); `Engine.renderBlock`
   splits the whole mix at every event of any track (`mixSegment`, a `MixContext` per segment). None of it is measured
   as the cause of the F1 overrun, but all of it is garbage on the audio thread.
 
@@ -131,7 +131,7 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   buffers in a WASM memory by changing that one allocation, without copies.
 * Buffers are planar with N channels (N fixed when the graph is compiled, at most 16; ADR-0006). Lifted nodes get one
   state per channel; `layout` nodes get all N channels at once.
-* `processAutomatedRun` is removed. Automation writes into parameter buffers.
+* The per-frame re-run of an automated node is removed. Automation writes into parameter buffers.
 * **Rates are decided by the executor, not by the wire.** A node with `blockMode` renders in block mode (one frame,
   `ctx.hop = 128`) when every consumer of every output reads block rate: a `block` parameter or a route (both read the
   last rendered frame, ADR-0004), or another node in block mode. One audio-rate consumer anywhere and it renders the

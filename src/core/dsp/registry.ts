@@ -43,7 +43,7 @@ import { switchNode } from './nodes/switch.node'
 import { xyPadNode } from './nodes/xy-pad.node'
 import { documented } from './document'
 import { nodeDocs } from './node-docs'
-import type { NodeDefinition } from './types'
+import type { NodeDefinition, NodeDefinitionV2 } from './types'
 
 const plainDefinitions: readonly NodeDefinition[] = [
   noteNode,
@@ -131,3 +131,10 @@ export const requireNodeDefinition = (type: string): NodeDefinition => {
   if (!definition) throw new Error(`Unknown node type: ${type}`)
   return definition
 }
+
+/**
+ * The node types ported to Node API v2 (ADR-0005) while the engine PI's I1 lands in batches. The plan executor runs a type
+ * listed here natively and every other one through the v1 adapter (`instrument/definitions.ts`). Steps 3 to 5 of I1 add
+ * their ports here; step 9 makes the v2 definitions the registry.
+ */
+export const portedDefinitions: readonly NodeDefinitionV2[] = []

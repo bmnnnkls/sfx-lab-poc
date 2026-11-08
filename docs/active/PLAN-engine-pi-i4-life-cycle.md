@@ -32,6 +32,8 @@ arrangement-loop audio spec or the MIDI recording timing specs.
 
 ## Design (bullets)
 
+* One `ArrayBuffer` per track (ADR-0005), carved for the whole track's plan once the command carries it; I1 has one
+  per graph (an instrument track has two or three, rebuilt independently).
 * The pending plan state and a swap scheduler per track in `track-runtime.ts`; the pool sized for two generations;
   the budget 0.3 ms per quantum, raised when the engine's own render time leaves room.
 * The plan carries producer and consumer lists so the worklet can recompute masks; `active` values and routing

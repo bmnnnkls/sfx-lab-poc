@@ -14,8 +14,8 @@ work in it unchanged (a module whose ports are `signal` goes anywhere sound goes
   (a sink). `NodeDefinition.sink` marks every node whose input is audible (`output`, `trackOut`), and
   `NodeDefinition.insertOnly` keeps the two ends out of the Instrument tab's picker. The Effects picker leaves out
   `note`, `output` and `sampler`, which need a note. A stray one in the wrong graph is harmless: it is silent.
-* **Runtime** (`FxGraph`, `core/instrument`). Compiles the whole patch with `compileStage` (one copy of every node, no
-  voices) and `process(input, frames)` returns what reaches the sinks. It runs every block, also when the track is idle,
+* **Runtime** (`FxGraph`, `core/instrument`). Compiles the whole patch to a plan (`compileGraphPlan`: one copy of every
+  node, no voices) run by the executor, and `process(input, frames)` returns what reaches the sinks. It runs every block, also when the track is idle,
   so reverb and delay tails ring on after the sound stops. `TrackRuntime` runs it on `instrument.render()`;
   `AudioTrackRuntime` renders its clip into a scratch buffer first (the 5 ms declick tail is unchanged) and runs it on
   that. The fader comes after the graph.
@@ -39,14 +39,15 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   the kind of their ports like for notes, so a module that ends in a stereo node has a stereo port, and if an inner node is
   switched to or from stereo the wires that stop fitting are pruned (`pruneModuleUses`).
 * **Buffers** (`dsp/stereo.ts`). A stereo port is one `Float32Array(256)` laid out planar, left then right (`buffer[i]`,
-  `buffer[RIGHT + i]`), so allocation, seeding and summing work unchanged. `compileStage` allocates stereo buffers for
-  stereo ports and, for a stereo input with several sources or a mono source, sums into a buffer of its own (a mono
-  source is added to both channels). Nodes that make or read stereo index with `RIGHT`; `leftOf`/`rightOf` are views for
-  compile time and tests (they allocate, so per-block code does not call them).
+  `buffer[RIGHT + i]`), so allocation, seeding and summing work unchanged. The plan gives stereo ports two-channel
+  buffers (two planar views, one after the other, in the stage's buffer pool, `instrument/pool.ts`) and, for a stereo
+  input with several sources or a mono source, sums into a buffer of its own (a mono source is added to both channels).
+  Nodes that make or read stereo index with `RIGHT`; `leftOf`/`rightOf` are views for compile time and tests (they
+  allocate, so per-block code does not call them).
 * **Every effect without rewriting it.** `PatchNode.stereo` (like `bypassed`): on a node that opts in with
-  `NodeDefinition.stereoCapable` (filter, gain, delay) the compiler creates two processors with the same parameters, each
-  on one channel of the node's stereo ports, so `describeNode` reports those ports as `stereo`. A port marked `control`
-  (`cv`, filter `cutoff`) stays one mono signal that both channels follow, so one LFO moves both. The property editor has a
+  `NodeDefinition.stereoCapable` (filter, gain, delay) the plan and the executor create two processors with the same
+  parameters, each on one channel of the node's stereo ports, so `describeNode` reports those ports as `stereo`. A port
+  marked `control` (`cv`, filter `cutoff`) stays one mono signal that both channels follow, so one LFO moves both. The property editor has a
   **Stereo** switch (the card shows an **L R** tag); `setNodeStereo` flips it and removes the wires that no longer fit.
 * **New nodes** (all `insertOnly`, so the instrument picker leaves them out): *Pan* (mono to stereo, constant-power law,
   -3 dB in each channel at the centre), *Width* (mid/side; 0 mono, 1 unchanged, 2 wider), *Stereo reverb* (Freeverb with the
@@ -61,7 +62,7 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
 * **Decision for later.** A return track starts from a stereo source (its sends are stereo), so it will have its own
   `Return in` node rather than reuse the mono `Track in`; then mono effects on a return need the L R switch, as expected.
 * **Stereo samples on audio tracks** (round 11a). `Track in` is `stereoCapable`, so it has the L R switch. A lifted copy
-  of a node is told its channel through the optional `DspNode.setChannel(0 | 1)`, which the compiler calls on each copy;
+  of a node is told its channel through the optional `DspNode.setChannel(0 | 1)`, which the v1 adapter calls on each copy;
   `Track in` is the first source that needs it (it reads `ProcessContext.input`, not its inputs). In stereo each copy
   reads its half of a planar stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
   stereo one as the average. The audio track runtime picks one of **two paths** from `trackInIsStereo(fx)` when its graph

@@ -116,12 +116,14 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **A wire replaces the value.** Unwired, the node uses its stored parameter; wired, the wire's value is the parameter (several
   wires add up). The stored value stays in the file and is used again when the wire goes. To add on top of a stored value use
   an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
-* **Block rate.** `compileStage` turns every wired socket into a `ParamFeed` on its `CompiledNode`; `processStage` reads the
-  first sample of each source once per 128-frame block (sources summed) and applies it with `setParam` *only when it changed*
-  (so a node that redesigns itself on `setParam` is not poked every block). **No DSP node changed.** A non-finite value is
-  ignored. Audio-rate modulation keeps using the audio-rate ports. A parameter with a feed is in `CompiledStage.driven`, and
-  `setStageParam` leaves it alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven
-  parameter's `track/setParam` is ignored"; `diffProject` still sends it).
+* **Block rate.** The plan (`instrument/plan.ts`) lists every wired socket as a feed of its node; the executor reads the
+  first sample of each source once per 128-frame block (sources summed) and puts it in the node's `ParamFrame` as the
+  block's value, which an adapted v1 node gets through `setParam` *only when it changed* (so a node that redesigns itself
+  on `setParam` is not poked every block). **No DSP node changed.** A non-finite value is ignored. When a source varies
+  inside the block (an automation curve upstream) the socket gets the per-frame sum as a buffer instead. Audio-rate
+  modulation keeps using the audio-rate ports. A parameter with a feed takes no automation, and `setStageParam` leaves it
+  alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven parameter's `track/setParam`
+  is ignored"; `diffProject` still sends it).
 * **Port kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. Not to be confused with
   `PortSpec.control`, the older flag on a modulation *input* that keeps it mono in a stereo node (sockets are mono either way).
@@ -129,11 +131,11 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **The `global` stage** (`planStages`: `voice`, `shared`, `global`). A definition may say `global: true`; the node then runs
   globally when everything wired into it is global, and a node with nothing wired in (a control, a constant) always does. Shared
   wins (anything downstream of a shared node stays shared). The global stage is compiled once per `Instrument`, runs once per
-  block **before the voices** (also when none is sounding, so a smoothing node keeps its state), and its output buffers are
-  passed as `seeded` buffers to every voice's stage and to the shared stage. They are read, never summed, which is the point:
+  block **before the voices** (also when none is sounding, so a smoothing node keeps its state), and every voice's stage and
+  the shared stage read its output buffers in place. They are read, never summed, which is the point:
   a voice -> shared boundary adds the voices up, so a value read across it would arrive as N times itself (tested: a control
   driving a gain or a delay mix under a three-note chord sounds exactly like the value typed in). Insert graphs and the master
-  graph (`FxGraph`) have one copy of every node, so they need no stages; they get feeds from the same `processStage`.
+  graph (`FxGraph`) have one copy of every node, so they need no stages; they get feeds from the same executor.
 * **Nodes.** *Control* (`value`, `min`, `max`, `curve`, `step`, `default`; output `out`), *XY pad* (the same per axis, `x` / `xMin`
   / ..., outputs `x`, `y`) and *Switch* (`on`, `mode` toggle / momentary / trigger, `offValue` and `onValue` (0 and 1 until set; both have sockets, `on` and the mode do not: `ParamSpec.socket: false`), `pulse`) and *Selector* (`index`, `count`; outputs the chosen position from 0, `panelKind: 'selector'`). A switch in `trigger` mode is a push button: the panel holds it like a momentary switch, and the node outputs the on value for `pulse` seconds from the rising edge of `on` (seen in `setParam`, so a press shorter than a block still pulses). They output the **real value** in their
   own range, clamped and snapped to the step by the node itself, so the specs' own bounds are wide (+-100000) and
@@ -154,8 +156,8 @@ plain cards; the property editor, the panel built from control nodes and the nod
   (`createRng`, mulberry32; `hashSigned` for lattice points), never `Math.random` or the clock, so a render comes out the same every
   time (exports, tests, a sound you want back); each has a `seed` parameter (no socket: `socket: false`). **A seed per voice:** a voice
   has its own copy of every voice-stage node, and copies started from one seed make one noise that adds up coherently (louder and phasey).
-  So `NodeDefinition.create(sampleRate, voiceSalt)` is told which voice it is for: the voice's slot in the pool (`compileStage`'s
-  `voiceSalt`, set by `Instrument` per voice; 0 for the global and shared stages, insert graphs and the master). The four sources mix it
+  So `NodeDefinition.create(sampleRate, voiceSalt)` is told which voice it is for: the voice's slot in the pool (`NodeSetup.voiceSalt`,
+  set per voice when `Instrument` instantiates its plan; 0 for the global and shared stages, insert graphs and the master). The four sources mix it
   into their seed (`voiceSeed`: `seed + salt * 10007` with `voices` *differ*, the typed seed with *same*), through an enum parameter
   `voices` (`voicesParam`; `differ` is the default for Noise, Geiger and Random, `same` for Perlin, whose Retrig exists so that every note
   wanders alike). Slot 0 and any node outside a voice are the typed seed either way, so a single note sounds as it did. A slot depends only

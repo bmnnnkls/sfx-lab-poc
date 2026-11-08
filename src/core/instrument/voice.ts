@@ -1,7 +1,6 @@
 import { DEFAULT_TEMPO, type NoteState, type TrackExpression } from '../dsp'
 import { bentFrequency } from '../midi'
-import type { SampleLookup } from '../sample'
-import { type CompiledStage, processStage, setStageAutomation, setStageParam, setStageSample, stageReadouts } from './compile'
+import { type RunningStage, runStage, setStageParam, setStageSample, stageReadouts } from './executor'
 
 /** Below this peak level (about -80 dB) a released voice counts as silent. */
 const SILENCE_LEVEL = 1e-4
@@ -24,27 +23,17 @@ export class Voice {
   private releasedFrames = 0
 
   constructor(
-    private readonly stage: CompiledStage,
-    boundaryKeys: readonly string[],
+    private readonly stage: RunningStage,
+    /** This voice's audible output: the input of each voice-stage Output node (its first channel). */
+    readonly outputSources: readonly Float32Array[],
+    /** This voice's buffer of each voice→shared boundary signal, in the plan's order; null where the port does not exist. */
+    readonly boundarySources: ReadonlyArray<Float32Array | null>,
     private readonly sampleRate: number,
-    private readonly samples: SampleLookup,
     /** The track's wheel and pressure, read at every start and block: a held note follows the wheel. */
     private readonly expression?: Readonly<TrackExpression>,
   ) {
-    this.sinks = [
-      ...stage.outputSources,
-      ...boundaryKeys.flatMap((key) => stage.outputBuffers.get(key) ?? []),
-    ]
-  }
-
-  /** Buffers carrying this voice's audible output (voice-stage Output nodes). */
-  get outputSources(): readonly Float32Array[] {
-    return this.stage.outputSources
-  }
-
-  /** This voice's buffer for a voice -> shared boundary signal. */
-  boundaryBuffer(key: string): Float32Array | undefined {
-    return this.stage.outputBuffers.get(key)
+    this.sinks = [...outputSources, ...boundarySources.filter((source): source is Float32Array => source !== null)]
+    stage.context.voice = this.note
   }
 
   /** The latest value of this voice's indicators. */
@@ -71,9 +60,6 @@ export class Voice {
     this.note.gate = false
   }
 
-  clearAutomation(): void { this.stage.automation.clear() }
-  setAutomationCurve(nodeId: string, paramId: string, values: Float64Array): void { setStageAutomation(this.stage, nodeId, paramId, values) }
-
   setParam(nodeId: string, paramId: string, value: number): void {
     setStageParam(this.stage, nodeId, paramId, value)
   }
@@ -92,14 +78,10 @@ export class Voice {
 
   render(frames: number, tempo = DEFAULT_TEMPO): void {
     this.express()
-    processStage(this.stage, {
-      frames,
-      sampleRate: this.sampleRate,
-      note: this.note,
-      samples: this.samples,
-      tempo,
-      ...(this.expression && { expression: this.expression }),
-    })
+    const context = this.stage.context
+    context.frames = frames
+    context.tempo = tempo
+    runStage(this.stage)
     if (this.released) this.checkFinished(frames)
   }
 
