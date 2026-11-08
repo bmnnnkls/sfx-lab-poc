@@ -429,4 +429,4 @@ runner or stable buffers); `AudioTaps.clear` allocates (step 7); send's per-fram
 Gate: typecheck clean; 3965 tests; hashes; the equivalence, latch, shim and hash suites 261; golden 61 of 61 exact;
 link check; 265 smoke; audio 35/36, only `tempo.audio` (pingPong, behind the adapter), which failed alone 3 of 4 runs
 here and 2 of 4 at `0e32d9f` under the same load: BACKLOG V7.
-Commit `HASH_PLACEHOLDER`.
+Commit `db3b149`.
