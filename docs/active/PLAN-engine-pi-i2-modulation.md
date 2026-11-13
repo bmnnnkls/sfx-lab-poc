@@ -204,7 +204,8 @@ I5). A latched parameter has no table (no socket, never ramped).
 Until I3b's `pitch`: the oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain` (decision 4).
 The gain multiplies per frame. The oscillator converts per frame under a buffer through `exp2`, and the filter and the
 EQ sample a parameter buffer every 16 frames, as the `cutoff` input is sampled today, where I1 redesigned every frame
-(ADR-0005 rule 3; decision 5, which takes both from I5's outline). Without a buffer no node changes a bit.
+(ADR-0005 rule 3; decision 5, which takes both from I5's outline; both land with the derives, in step 3). Without a
+buffer no node changes a bit.
 
 ### Smoothing
 
@@ -237,13 +238,14 @@ turns it off for the tests and the harness, and both renders agree within 1e-6.
 
 ### Derives under buffers
 
-Ramps make a buffer the common case, so ADR-0005 rule 3 is applied to every node: a parameter that enters the signal
-directly is read per frame; a derive that costs (a coefficient, an `exp`, a `sin`, a table) is redone when its value
+Ramps make a buffer the common case, so ADR-0005 rule 3 is applied to every node before they arrive (step 3, measured
+under automation curves, which take the same path; no reference render holds automation, so the golden check stays
+exact through it): a parameter that enters the signal directly is read per frame; a derive that costs (a coefficient, an `exp`, a `sin`, a table) is redone when its value
 changed, at most every 16 frames, never only at the block's start. `HeldParams` gains a way to take only the buffers a
 node names per frame, the math rules run `block` on that cadence, smooth and the compressor take their coefficients
 on it, the Send adds once per block when its Amount is constant. The harness's automation runner grows into a
-**modulated-parameter** runner: every node type, each numeric parameter under a ramp, and the audio-rate ones under a
-route; target 1.2× (I1 decision 10), every row above it listed with its reason.
+**modulated-parameter** runner: every node type, each numeric parameter under a curve, and from step 5 the audio-rate
+ones under a route; target 1.2× (I1 decision 10), every row above it listed with its reason.
 
 ### Newest voice
 
@@ -275,7 +277,7 @@ review.
 ## Steps
 
 Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Steps 9 and 10 can run
-beside steps 5 to 8 once step 3 has landed (different files; `executor.ts` is step 9's only shared one).
+beside steps 5 to 8 once step 4 has landed (different files; `executor.ts` is step 9's only shared one).
 
 1. **v16 and the renames.** `CURRENT_VERSION` 16, the refusal and its message, `migrations.ts` and the fixtures gone
    with their tests ported as the Design says; the four outputs renamed to `out` everywhere the Inventory lists, their
@@ -290,7 +292,17 @@ beside steps 5 to 8 once step 3 has landed (different files; `executor.ts` is st
    paste, a library insert and capture, a preset revision's validation and a bundle; the sanitizer's cases; a
    signature of a graph without routes equals its value before the step; a routed parameter is automatable and
    randomized; the engine ignores the fields still (hashes unchanged, golden exact).
-3. **Parameter tables, block-rate evaluation, ramps.** `plan.ts` and `executor.ts` as the Design says, bindings and
+3. **Derives under buffers**, before anything makes a buffer the common case. ADR-0005 rule 3 over every node:
+   `HeldParams` taking per frame only the buffers a node names, the math rules' `block` on the 16-frame cadence, smooth's
+   and the compressor's coefficients, the Send's `add`; the filter's and the EQ's redesign every 16 frames under a
+   parameter buffer; `fast-math.ts` with `exp2` for the oscillator's conversion under a buffer (rule 7; decision 5); the
+   modulated-parameter runner over every node type, each numeric parameter under a curve, which takes the path a ramp
+   will. The equivalence suites lose the curve cases of the nodes this changes.
+   *Check:* the runner's table recorded before and after, rows above 1.2× listed with reasons; `exp2` within a
+   thousandth of a cent over its range; without a buffer every node bit for bit as before (equivalence); hashes
+   unchanged and golden 61 of 61 exact (no reference holds automation); every node row of the allocation probe 0,
+   plain and under a curve.
+4. **Parameter tables, block-rate evaluation, ramps.** `plan.ts` and `executor.ts` as the Design says, bindings and
    routes; `track/setRouteDepth`; `smoothMs: 0` and `bindingsOnly` where I1's ledger left them. `old-projects.test.ts`
    loses the two example hashes (the first sound change); the golden test gains a switch that leaves exact mode out,
    used from here to step 11.
@@ -299,26 +311,26 @@ beside steps 5 to 8 once step 3 has landed (different files; `executor.ts` is st
    frame, never ramping; `bindingsOnly` refusing); a ramp ends on its target and the next starts there, at blocks of
    128, 100 and 7; a voice's first block doesn't ramp; a depth set by command equals a rebuild with it; the zipper
    test on a block-rate parameter; golden settled and stochastic against I0, the renders that left exact mode listed
-   (the eleven wires' scenes expected); allocation 0 over a routed scene.
-4. **Audio-rate parameters.** `rate: 'audio'` on the four; per-frame evaluation; `fast-math.ts`; the oscillator's,
-   filter's and EQ's reads (decision 5); the equivalence suites lose the curve cases of these nodes.
-   *Check:* `exp2` and `log2` within a thousandth of a cent over their ranges; O1's zipper test on a cutoff route; a
-   route on `frequency` against a reference sweep; without a buffer every node bit for bit as before (equivalence);
-   the runner's ratios for the four recorded.
-5. **Smoothing.** The smoother, the two paths in, the control nodes, the strip (decision 10).
+   (the eleven wires' scenes expected); allocation 0 over a routed scene; **the scene harness against I1's baseline**
+   (two runs in a quiet window, decision 192): no scene more than 10% slower, or the node responsible goes back
+   through step 3's rule before the step is committed.
+5. **Audio-rate parameters.** `rate: 'audio'` on the four; per-frame evaluation; `log2` in `fast-math.ts` and the
+   scales through it; the runner gains the audio-rate parameters under a route.
+   *Check:* `log2` within a thousandth of a cent over its range; O1's zipper test on a cutoff route; a route on
+   `frequency` against a reference sweep; without a buffer every node bit for bit as before (equivalence); the
+   runner's ratios for the four recorded.
+6. **Smoothing.** The smoother, the two paths in, the control nodes, the strip (decision 10).
    *Check:* a gain set 0 to 1 by command is a 10 ms line with no step above its slope; an enum and a latched parameter
    jump; a set during a ramp; a set under a curve and under a binding; a control's ramp reaching a bound parameter; a
    preset recall of every parameter of a graph allocates nothing; nothing ramps in a graph's first block; the audio
    specs.
-6. **Block mode.** The plan's rule and the buffers' lengths, `ctx.hop` in the executor and the nodes, `blockMode`
+7. **Block mode.** The plan's rule and the buffers' lengths, `ctx.hop` in the executor and the nodes, `blockMode`
    off the stateful rules, `PlanSettings.blockMode`.
    *Check:* per `blockMode` node, frame 0 of a block-mode render equals the last frame of the full one within 1e-6
    over 2000 blocks with parameters moving at block edges, at 128, 100, 7 and mixed lengths; one audio-rate reader
    anywhere, or a wired gate, makes a node full rate (the plan test); every shipped graph within 1e-6 with block mode
-   on and off; the per-preset harness with and without it.
-7. **Derives under buffers.** Rule 3 over every node, `HeldParams`, the math rules, the modulated-parameter runner.
-   *Check:* the runner's table recorded, rows above 1.2× listed with reasons; every node row of the allocation probe
-   0; without a buffer bit for bit (equivalence); golden settled and stochastic.
+   on and off; the per-preset harness with and without it; the runner's table once more, no row worse than after
+   step 3.
 8. **The newest voice.** `sum` and `newest` boundaries; the two new sanitizing points (decision 11).
    *Check:* an envelope bound to a shared filter's cutoff follows the newest voice over a chord, a steal and a
    release, and holds when the last voice ends; an audio wire across the boundary still sums; a voice output feeding
@@ -359,28 +371,29 @@ nothing shipped uses one until I6.
   reference voice with routes against ADR-0015's 40 µs.
 * The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I1's figures, a routed scene and
   a stream of sets at 0.
-* Every smoke group and the audio specs before the last commit; `tempo.audio` alone when it fails (BACKLOG V7).
+* Every smoke group and the audio specs before the last commit.
 * The owner's listening check of the renders that changed, before the retake.
 * Not verified: routes in shipped content (I6 rebuilds it); inactive sources (I4); Firefox and Safari for the patcher
   rows; the 33 stochastic renders beyond their 6 dB guard (BACKLOG T5).
 
 ## Decisions to sign off
 
-Signed off on 2026-11-13, every row as recommended. ADR-0004's own choices (a route starts at 0.5, the gesture's
-rule, the status as transport) are not repeated.
+Signed off on 2026-11-13, every row as recommended. Amended the same day (the owner's call): the derives moved ahead
+of the ramps (step 3), and the ramp step is gated on the scene harness (step 4). ADR-0004's own choices (a route
+starts at 0.5, the gesture's rule, the status as transport) are not repeated.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | When files below 16 are refused and the migration chain goes | In step 1, with the bump (ADR-0002 rules 2 and 3); fixtures a test still needs are saved once at v16 | Write 16 with an identity step and keep the chain until I6, as the report's I6 row says today; twenty test files keep exercising migrations nobody needs, and old fixtures lose wires at the renames |
 | 2 | The library catalog's and the bundle's versions | Stay at 2 until I6, one bump; an entry using a renamed output loses that wire meanwhile (ADR-0002 rule 2) | Bump now, and again when I3 changes shapes |
-| 3 | The checks that pin I0's sound | `bounce-tails`' comparison goes in step 1; `old-projects`' example hashes in step 3; the equivalence suites stay through I2 for constant parameters (the net under steps 6 and 7), losing curve cases as steps change them, and go in step 11 | Delete them all in step 1; the golden check alone guards the node rewrites |
+| 3 | The checks that pin I0's sound | `bounce-tails`' comparison goes in step 1; `old-projects`' example hashes in step 4; the equivalence suites stay through I2 for constant parameters (the net under steps 3 and 7), losing curve cases as steps change them, and go in step 11 | Delete them all in step 1; the golden check alone guards the node rewrites |
 | 4 | The audio-rate parameters until I3b's `pitch` | The oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain` (ADR-0004 names `pitch`, which doesn't exist yet; `frequency` is ignored while `freq` is wired, so `detune` is what a played oscillator can be modulated on) | `frequency` only |
-| 5 | The filter's and EQ's sampled redesign and the oscillator's fast `exp2` under a buffer (I1 decision 10 sent them to I5) | In step 4: ramps make buffers the common case here, and I3b turns the `cutoff` input (sampled every 16 frames) into a route, which must not cost four times as much | Leave them to I5 and record the cost |
+| 5 | The filter's and EQ's sampled redesign and the oscillator's fast `exp2` under a buffer (I1 decision 10 sent them to I5) | In step 3, before the ramps: they make buffers the common case here, and I3b turns the `cutoff` input (sampled every 16 frames) into a route, which must not cost four times as much | Leave them to I5 and record the cost |
 | 6 | What block mode may do | Never change the sound: only where one frame is exact; the stateful rules stop declaring `blockMode`, and a wired gate or trigger keeps a modulator at full rate | Control-rate semantics for the stateful rules (a Smooth after an LFO costs one frame, but then the sound depends on what else reads the chain) |
 | 7 | Routes on an automated parameter | The curve is the base frame by frame; the routes are read at the parameter's rate | Evaluate once at the block's end and ramp (cheaper; automation loses its sample accuracy when a route is added) |
 | 8 | What a `newest` boundary reads while no voice sounds | Its last frame, for bindings and routes alike | A route falls to 0, as an inactive source does in ADR-0008 |
 | 9 | A change of a route's depth | A `setRouteDepth` command, no rebuild (I6's list and rings need it; a rebuild cuts the voices) | Structural until I6 |
-| 10 | The mixer's volume, pan and send levels | Smoothed in step 5 with the same 10 ms ramp (EG4's complaint is the same there) | BACKLOG; ADR-0004 speaks of parameters only |
+| 10 | The mixer's volume, pan and send levels | Smoothed in step 6 with the same 10 ms ramp (EG4's complaint is the same there) | BACKLOG; ADR-0004 speaks of parameters only |
 | 11 | I1 step 6's gap: a non-finite frame from an instrument's shared sinks or a Send reaches another graph's input unsanitized | Two more points (the instrument's mix, the send boards), ADR-0003 extended, in step 8 | BACKLOG; the receiving nodes' guards and its output's point catch it a block later |
 | 12 | The golden test after the retake (decision 200: armed by hand "until I2"), and the *settled* mode's two edges (basic-synth's release × 0.8 passes at 0.69 dB against 1 dB; a +1e-3 cent detune fails at 1.3 to 1.9 dB) | Part of the gate for engine paths (`dev/verification.md`) and of CI, from the committed fingerprints; not in `npm test`, which it would lengthen by about 80 s; the two edges accepted as they are | In `npm test` |
 | 13 | The patcher in I2 | The minimal affordance of step 10, so a route can be made by hand; the list and rings in I6 | DSL and tests only until I6 |
