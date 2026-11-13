@@ -432,4 +432,4 @@ old `sfxlab:pre-signature-v9` entry stays in localStorage unread; in `bounce-tai
 ping-pong's 2 s cases pass with the decision forced off (the default-budget case above them guards it); 14 of the 16
 cases of the dropped comparison with `75af8c8` still matched bit for bit (decision 3 drops it anyway).
 *Check:* typecheck clean; 4210 unit tests; golden 61 of 61 exact; every smoke group (265) and the audio specs (36);
-link check clean. Commit `<hash>`.
+link check clean. Commit `34322ce`.
