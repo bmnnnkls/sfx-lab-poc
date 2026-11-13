@@ -22,6 +22,9 @@ browser and no Web Audio); the UI is a dialog and `app/` fetches the sample audi
   the *tail* until the output (both channels, after master and soft clip) has stayed under -80 dB for 0.25 s, or `maxTail` seconds (default 10, at most
   30; 0 for none) have gone by. The file ends at the last sample above -80 dB and is never shorter than the body, so reverbs, delays and envelope
   releases are not cut and a dry loop has no dead air; a patch that never goes quiet (noise or a clock into the output) runs its tail to `maxTail`.
+  A project with a node that can fall silent and sound again (a *Delay* or a *Ping-pong*: `NodeDefinition.gapSeconds`, read in
+  `engine/tail.ts`) renders all of `maxTail` before the file is trimmed, since gaps add up through nodes in series and no quiet
+  stretch proves the last echo has come.
   A note on the very last sample of the body (the loop point) is not started (tested at several tempos). A non-finite sample is written as 0.
 * **Options.** `normalize` scales both channels together so the peak is -1 dBFS (down as well as up; a peak under -100 dB is silence and is left alone).
   `bitDepth` is 16 (PCM, rounded, no dither, so the bytes are repeatable) or 32 (IEEE float, as rendered). `resolveBounceOptions` fills defaults and

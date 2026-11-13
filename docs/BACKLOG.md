@@ -62,6 +62,9 @@ Things that shipped without the check their plan asked for.
   way, late in a run of the whole audio suite (MIDI recording part 3), and passes on its own. On 2026-11-06 both
   `tempo.audio.spec.ts` cases also failed their capture check (a 128-frame chunk missing, `chunk.frame - start`) in 4 of
   8 repeats on its own, on `090d93b` and on part 2 of MIDI expression alike.
+  Through the engine PI's I1 it was the audio gate's only failure, at every step: alone it failed 2 to 6 of 8 runs, at
+  the step's commit and at the one before alike. I2's smoothing and expression checks lean on the audio specs, so fix
+  the capture before or with them.
 - **V8 Commit the measuring scripts** that rounds 4 and 11b used (`measure.cjs`, the in-place flow timing). Only
   `scripts/profile-status.cjs`, `scripts/measure-selection-levels.cjs` (round 11c-1) and
   `scripts/measure-revert-and-zero.cjs` (round 11c-2), `scripts/measure-second-pane.cjs` (round 11c-3) and
@@ -164,14 +167,21 @@ Things that shipped without the check their plan asked for.
   `edge` never fires on noise at −12 dBFS. Add inputs and modes that reach the other paths when I1 ports a node.
 - **T10 A measure run is long.** The allocation run takes about 160 s, because *Drop*'s settling replays its forks
   from block 0. A cheaper settling would shorten it.
+- **T11 Test gaps I1 left.** No test of one voice signal counted at two sanitizing points, nor of `setFx` on an audio
+  track keeping the count; the `Math.random` architecture test's comment stripper misses `//` inside a string and
+  `Math['random']`; the harness's `schmitt`, `smooth` and `quantize` rows jump between two values from run to run
+  (flagged by `compare-runs.ts`); the allocation probe's *arrangement* row needs 60 000 warm-up blocks for the
+  region-boundary path to optimise.
 
 ## Engine
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
-  (2026-11-07); I0, the safety net, is done ([plan](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md)); I1 is
-  next; I1 to I6 have plans ahead (I1 in full, the rest as outlines). Open: what I5 drops if time runs short, decided
+  (2026-11-07); I0, the safety net, and I1, the node contract and the plan executor, are done
+  ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md));
+  I2, the modulation model, is next ([plan](active/PLAN-engine-pi-i2-modulation.md)); I3a to I6 are
+  outlines. Open: what I5 drops if time runs short, decided
   before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
@@ -182,6 +192,29 @@ Things that shipped without the check their plan asked for.
   its frame, be recorded, or come from MIDI with its timing. Analyse a press as an event (a command or typed setter with
   a frame offset, or the message transport of [the message-runtime idea](active/IDEA-message-runtime.md)), together
   with MIDI, recording panel gestures and sample accuracy; it changes the command protocol and the node interface.
+- **X4 Denormals in feedback state.** ADR-0005 rule 4 asks for a flush; I1 added only the non-finite guard, since a
+  flush changes output bits (decision 216). No node has one. Do it with I5's node upgrades, measured on an Intel
+  machine, where denormals cost.
+- **X5 A per-node stage hint (EG16)**: `PatchNode.stage` for a node that may run per voice or shared, honoured by
+  `planStages`. Not built in I1 (decision 217): `sanitize-patch.ts` rebuilds nodes from a whitelist, so it needs
+  persistence, the structural signatures (`library/clips.ts`, `preset/assets.ts`) and `diff-project.ts`, about half a
+  day before any UI.
+- **X6 Small things I1 left in the engine**, none reached by shipped content or measured as a cost:
+  * a finite value that overflows after the last sanitizing point (a fader gain over 1 on a sample near 3.4e38) isn't
+    caught live;
+  * the arrangement's region-boundary path allocates about 200 bytes a boundary while unoptimised; `ScheduledEvents`
+    holds the arrangement's reused records until the next collect; `regionNoteEvents` walks every pass to the span's
+    end per block; clip settings are cached by object identity (clips are immutable today);
+  * the Send copies both 128-frame channels every block; `FxGraph` clears 128 frames, not `frames`, and sanitizes both
+    channels of a mono graph; `Automation.set` copies 128 values per stretch; every unwired parameter has a 512-byte
+    automation buffer (I2's parameter tables and I4's sizing change this);
+  * behaviour that differs from before I1: a curve on a Switch's `on` presses nothing, and a `pulse` set before `on`
+    between two blocks times that press by the old length; the pitch detector reads a non-finite input as 0; the
+    follower's state drops to 0 below 1e-300; a Sample and hold keeps a non-finite input until its next trigger and a
+    Control delay passes one on for up to its time; a NaN event frame sorts differently above and below 512 scheduled
+    records;
+  * a delay's declared tail for a synced time assumes 40 BPM, and the filter's assumes its cutoff signal within ±1;
+    `NonFiniteCount.frames` counts samples.
 
 ## Effects and audio editing
 
@@ -213,6 +246,10 @@ Things that shipped without the check their plan asked for.
 - **L8 Sidechain-ready Factory sounds.** Low Light's Bass, Stab, Arp, Drone and Echo duck under the Kick through *Track
   audio*, which the library can't hold, so the Factory has them without the duck (and Low Light's Echo not at all). A
   duck that takes its key from a send or a sidechain input chosen on insert would let them come whole.
+- **L9 An XY pad's range is missing from the signatures.** `assetSignature` (`preset/assets.ts`), `graphShape`
+  (`library/clips.ts`) and `canonicalPortableSignature` test the node type against `'xy'`, but the type is `'xyPad'`,
+  so a pad's range, step and curve never count: two graphs that differ only there match. Fixing it changes stored
+  signatures, so it goes with the catalog bump at I6. Found while planning I2.
 
 ## Controls and panels
 

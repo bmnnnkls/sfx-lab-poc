@@ -118,6 +118,10 @@ through a patch, as before) or an **audio track**.
   clip edits swapped in by id) is shared by `ClipLauncher` (adds note events and held-note tracking) and
   `AudioClipLauncher` (just `start` / `stop` at a beat). The 12 original MIDI-launcher tests passed unchanged through
   the extraction.
+* **The bar length lives in one place**: `Transport.beatsPerBar` (4, `DEFAULT_BEATS_PER_BAR` in `core/shared`).
+  `Engine.setBeatsPerBar` pushes it to the metronome and to every track's launch queue (`setQuantize`), and the count-in
+  and the bounce read it from the engine. Nothing in the engine hard-codes a bar; the UI still reads the exported
+  `BEATS_PER_BAR` (BACKLOG G7).
 * **Engine.** Both runtimes implement `PlayableTrack` (launch, status, `schedule(range, board, into)`, `mixInto`).
   `schedule` adds its events, pinned to a beat, to the engine's list of reused event records (`ScheduledEvents`); the
   engine runs each at its exact sample (on the track's `runEvent`), so an audio clip starts on the bar line to the

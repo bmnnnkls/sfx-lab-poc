@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-07. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-13. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -14,7 +14,8 @@ Where the project stands, in one page. Updated 2026-11-07. Update it whenever a 
   `feat/round-12d-touch-arrangement`) and round 13a (the UI foundations: tokens, themes, icons, control states) on top
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
-  ADR reviews, the PI's settled decisions and I0's measurement and golden-render harness. It merges to `main` once,
+  ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness and I1's node contract and plan
+  executor. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -60,16 +61,28 @@ every later iteration is judged by, in [baselines](reference/baselines.md#engine
 [campaign](measurements/engine-pi-i0/README.md) ([all campaigns](measurements/INDEX.md)). No app or engine change.
 Not verified: the worklet on another machine, and the listening pass over the reference renders (I6's).
 
+**I1, the node contract and the plan executor, is done** (2026-11-08, landed 2026-11-13, on `feat/engine-pi`, not yet
+merged; [plan](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md)): all 71 node types implement Node API v2
+(ADR-0005: parameters by index as values or buffers, planar channels, `reset`, declared tails and gaps), and a
+compiled plan runs them in a flat executor over one buffer pool per graph, with automation written into parameter
+buffers. The sound is unchanged (the hashes and the 61 references, bit for bit). Scenes cost 0.58 to 0.85 of I0, the
+flagship reference voice 13.9 µs against 27.2, and a block allocates nothing but its note events
+([baselines](reference/baselines.md#engine-pi-i1), [campaign](measurements/engine-pi-i1/README.md)). Stage boundaries
+zero non-finite samples and count them in the status; the bar length lives in one place. Not done: the note events'
+own garbage (I4), the Note node's 32 bytes per held voice under a bent wheel (I3b), an automated parameter at 1.2× an
+unautomated one (I2 and I5; today 1.2 to 4.1×).
+
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I1**, the node contract and the plan executor
-   ([plan](active/PLAN-engine-pi-i1-node-contract.md)), sound-neutral, with the allocation probe at 0 (the note events
-   excepted, pooled in I4) as its exit criterion. I1 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations)): I1 in
-   full, the rest as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
+   `main`. **Now: I2**, the modulation model's engine half
+   ([plan](active/PLAN-engine-pi-i2-modulation.md)): bindings and routes on the wire, block
+   ramps and audio-rate parameters, smoothing, block mode, effective-value telemetry, and format v16 with older files
+   refused from its first step. I3a to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
+   as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

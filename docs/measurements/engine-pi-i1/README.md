@@ -2,7 +2,7 @@
 
 What the engine costs and allocates after I1 (Node API v2 and the flat plan executor, step 9), measured the way I0 measured it
 ([engine-pi-i0](../engine-pi-i0/README.md)), so that the two can be put side by side. The plan is
-[PLAN-engine-pi-i1-node-contract](../../active/PLAN-engine-pi-i1-node-contract.md); the method is
+[PLAN-engine-pi-i1-node-contract](../../archive/engine-pi/PLAN-engine-pi-i1-node-contract.md); the method is
 [verification](../../dev/verification.md#the-cpu-harness). The code is `tests/harness/`, `tests/measure/` and
 `scripts/engine-harness/`. Nothing here changes the app or the engine.
 

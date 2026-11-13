@@ -1,14 +1,15 @@
 ---
-status: active
-date: 2026-11-07
-note: "Iteration 1 of the engine PI (BACKLOG X1): Node API v2 and the plan executor, sound-neutral. A full plan; I0 has landed."
+status: done
+date: 2026-11-13
+shipped_in: architecture/graphs-and-nodes.md
+note: "Done 2026-11-08 on feat/engine-pi (last commit fbb08da; landed 2026-11-13; not merged to main, which happens once at the PI's end). Iteration 1 of the engine PI (BACKLOG X1): Node API v2 and the plan executor, sound-neutral. Every node ported, the hashes unchanged, the allocation probe at 0 but for the note events. Numbers in reference/baselines.md and measurements/engine-pi-i1/."
 ---
 # Plan: engine PI, I1, the node contract and the plan executor
 
-The second iteration of the [engine PI](REPORT-engine-gaps.md#5-the-engine-improvements-pi). It ports every node to
-[ADR-0005](../decisions/adr/0005-node-contract.md)'s contract and replaces the stage loop with a flat plan executor,
-without changing the sound, so that today's hashes check the port ([ADR-0002](../decisions/adr/0002-breaking-engine-changes.md)
-rule 5). It also lays the buffer model of [ADR-0006](../decisions/adr/0006-channels-and-layouts.md) (mono and stereo
+The second iteration of the [engine PI](../../active/REPORT-engine-gaps.md#5-the-engine-improvements-pi). It ports every node to
+[ADR-0005](../../decisions/adr/0005-node-contract.md)'s contract and replaces the stage loop with a flat plan executor,
+without changing the sound, so that today's hashes check the port ([ADR-0002](../../decisions/adr/0002-breaking-engine-changes.md)
+rule 5). It also lays the buffer model of [ADR-0006](../../decisions/adr/0006-channels-and-layouts.md) (mono and stereo
 in use), the declarations later iterations switch on, and the engine's bar length in one place (BACKLOG G7).
 
 ## Goal
@@ -26,9 +27,9 @@ When I1 is done:
   engine behaviour (ramps, block mode, dormancy) are honoured from I2 and I4.
 * Stage boundaries replace non-finite frames with 0 and count them in the status.
 * The engine's bar length lives in one place (`beatsPerBar` on the transport, still 4).
-* The registry test enforces port order, names and meanings ([ADR-0003](../decisions/adr/0003-signal-conventions.md));
+* The registry test enforces port order, names and meanings ([ADR-0003](../../decisions/adr/0003-signal-conventions.md));
   an architecture test bans `Math.random` in `core/dsp`, `core/instrument` and `core/engine`
-  ([ADR-0012](../decisions/adr/0012-determinism.md)).
+  ([ADR-0012](../../decisions/adr/0012-determinism.md)).
 
 Exit criteria (the report's I1 row): `old-projects.test.ts` hashes unchanged; automated renders within 1e-6 of I0's
 references (measured with float32-exact curve values: rounding a curve to the `Float32Array` parameter buffer is the
@@ -639,8 +640,8 @@ through `Float64Array`s, the master fader's curve read).
 the adapter's own check had gone with the shim's tests; `executor.test.ts`'s lifted-ports check compared the plan with
 itself (now fixed widths from I0's rule); the probe's neutrality test modelled the old shim's settle; `CONTROL_PORTS`
 missing from "Add a DSP node".
-*Measured* (the harness, two baseline runs at load 1.8 to 3.5, [engine-pi-i1](../measurements/engine-pi-i1/README.md),
-[baselines](../reference/baselines.md)): scenes 0.58 to 0.85 of I0 (sum 3.73 → 2.34 ms; *Build* 0.215 ms); presets none
+*Measured* (the harness, two baseline runs at load 1.8 to 3.5, [engine-pi-i1](../../measurements/engine-pi-i1/README.md),
+[baselines](../../reference/baselines.md)): scenes 0.58 to 0.85 of I0 (sum 3.73 → 2.34 ms; *Build* 0.215 ms); presets none
 slower, geometric mean 0.61 (the flagship 27.2 → 13.9 µs a voice); nodes 0.51; four node rows more than 10% slower than
 I0, noted: `send` 3.0× (the fixture changed: the v2 node copies its channels for the board, as the adapter did in the
 engine; no scene slower), `xyPad` and `control` 1.5× (the `HeldParams` loop, 20 to 50 ns), `lfo` 1.32× (typed-array state,

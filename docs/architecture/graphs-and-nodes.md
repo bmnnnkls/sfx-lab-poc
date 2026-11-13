@@ -23,6 +23,21 @@ note graph and tempo-synced delay timing.
   closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals;
   `instrument.ts` ties them together and sums the output. Every node is a Node API v2 definition (ADR-0005) from
   `dsp/registry.ts`; `dsp/probe.ts` runs one outside an engine, for `patch/resolve.ts` and the unit tests.
+* **The node contract** ([ADR-0005](../decisions/adr/0005-node-contract.md)). A node is `process(ctx, io, params)` and
+  `reset()`. `params` is a `ParamFrame` filled by the executor: each parameter by its index in the definition, as a
+  double in `values`, with a `Float32Array` in `buffers` when it varies inside the block (an automation curve, or a
+  wired socket whose source does), and in `latched` the count of sets from outside since the last block for a
+  parameter that declares a latch (a switch's press, a reseed). `io` is one planar view per channel per port. A node
+  never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
+  finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
+  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `blockMode`, and on its ports
+  `carries`, what the numbers mean ([ADR-0003](../decisions/adr/0003-signal-conventions.md)). The registry test
+  (`instrument/registry.test.ts`) holds the port order, names and meanings; an architecture test bans `Math.random`
+  in `core/dsp`, `core/instrument` and `core/engine`.
+* **Non-finite samples** are replaced with 0 at the stage boundaries (`instrument/sanitize.ts`): the voice sum and each
+  input of the shared stage in `Instrument.render`, and the output of every `FxGraph` (each track's, each bus's and the
+  master's). The engine counts them in one total, `EngineStatus.nonFinite`, in samples, kept across rebuilds and shown
+  nowhere yet. Nodes with feedback state clear it when it stops being finite.
 * `voices` is saved in the project; older files without it load with the default and no warning (a new
   optional field with a safe default needs no format-version bump).
 * Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×

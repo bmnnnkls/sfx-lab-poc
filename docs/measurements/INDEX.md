@@ -6,6 +6,7 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i1](engine-pi-i1/README.md) | 2026-11-08 | The engine after I1 (Node API v2, the plan executor), measured as I0 was: CPU per scene, node and preset against I0, the automated-parameter ratios, and allocation per block with its remaining sites |
 | [engine-pi-i0](engine-pi-i0/README.md) | 2026-11-07 | The engine PI's safety net: CPU per scene, node and preset, allocation per block and the worklet trace, taken in a quiet window on the native runner, and the manifest and fingerprints of the 61 reference renders |
 | [demo-release](demo-release/README.md) | 2026-10-24 | The demo release candidate's verification: unit, smoke and startup logs, the arrangements' screenshots and the accepted performance disposition |
 | [f1-fix](f1-fix/README.md) | 2026-10-19 | The F1/F3 implementation: baseline and candidate builds, the capacity campaigns in the worklet, and the 3.265 ms first callback that STATUS accepts |

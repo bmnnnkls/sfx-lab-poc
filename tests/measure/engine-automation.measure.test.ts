@@ -8,7 +8,7 @@ import { takeReport } from '../harness/report'
  * curve against the same node without, through the plan executor (an insert graph, `tests/harness/cpu-automation.ts`).
  * I1's exit criterion is a ratio of at most 1.2, checked at step 9; until every node is ported the adapter runs an
  * automated v1 node a frame at a time, as `processAutomatedRun` did, so the ratio is recorded, not gated.
- * Docs: docs/active/PLAN-engine-pi-i1-node-contract.md.
+ * Docs: docs/archive/engine-pi/PLAN-engine-pi-i1-node-contract.md.
  *
  * Run: npm run measure -- tests/measure/engine-automation.measure.test.ts
  * Prints one JSON object { environment, loadBefore, loadAfter, baseline, automation }; with MEASURE_OUT_DIR=<folder> it also
