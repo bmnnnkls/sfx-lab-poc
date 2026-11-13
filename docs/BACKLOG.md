@@ -57,14 +57,14 @@ Things that shipped without the check their plan asked for.
   ticked with *Learn* under *Recorded CCs*.
 - **V6 Flaky smoke test**: `library.smoke.spec.ts`, the isolated preview case, reads the saved project right after
   loading the Starter, sometimes before the autosave has written it (2 failures in 5 runs on its own, round 8).
-- **V7 Load-sensitive audio test**: `tempo.audio.spec.ts`'s ping-pong case fails its tail-level check when the machine
-  is busy, because it times tempo edits from the page. `midi-recording.audio.spec.ts`'s first case failed once the same
-  way, late in a run of the whole audio suite (MIDI recording part 3), and passes on its own. On 2026-11-06 both
-  `tempo.audio.spec.ts` cases also failed their capture check (a 128-frame chunk missing, `chunk.frame - start`) in 4 of
-  8 repeats on its own, on `090d93b` and on part 2 of MIDI expression alike.
-  Through the engine PI's I1 it was the audio gate's only failure, at every step: alone it failed 2 to 6 of 8 runs, at
-  the step's commit and at the one before alike. I2's smoothing and expression checks lean on the audio specs, so fix
-  the capture before or with them.
+- **V7 What the tempo audio spec's fix left** (2026-11-13). `tempo.audio.spec.ts` failed 2 to 6 runs of 8 because
+  Chromium now and then hands a worklet's `process` call the quantum before's `currentFrame`, while the audio is in
+  order (9 of 24 instrumented runs, every one bit-equal to the offline render); the spec now counts quanta and sends
+  its tempo edits from the page ([gotchas](dev/gotchas.md#browser-tests)). Still open: the engine's processor stamps
+  its clock and status messages from `currentTime`, which may be stale the same way (none wrong in 72 stamps), so a
+  recorded note or touch could land 2.7 ms early once in a long while; counting frames in the processor would rule it
+  out. And `midi-recording.audio.spec.ts`'s first case failed once under load, late in a run of the whole audio suite
+  (MIDI recording part 3), and passes on its own.
 - **V8 Commit the measuring scripts** that rounds 4 and 11b used (`measure.cjs`, the in-place flow timing). Only
   `scripts/profile-status.cjs`, `scripts/measure-selection-levels.cjs` (round 11c-1) and
   `scripts/measure-revert-and-zero.cjs` (round 11c-2), `scripts/measure-second-pane.cjs` (round 11c-3) and

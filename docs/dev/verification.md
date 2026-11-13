@@ -42,7 +42,7 @@ When to run what:
   before a commit.
 * **CI** runs every smoke group on pull requests and `main`.
 * **Not at the same time**: two browser-test runs in one checkout, or unit tests beside a smoke run
-  ([gotchas](gotchas.md#browser-tests)). A known flaky spec (BACKLOG V6, V7) is rerun alone before it counts as a failure; no
+  ([gotchas](gotchas.md#browser-tests)). A known flaky spec (BACKLOG V6) is rerun alone before it counts as a failure; no
   retries.
 
 A change that must leave a DSP node's output as it was is checked against a hash taken from the old code: render many

@@ -16,6 +16,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 
 ## Browser tests
 
+* **Don't place captured audio by `currentFrame`.** Chromium now and then hands an `AudioWorkletProcessor.process` call
+  the `currentFrame` of the quantum before (never a later one) while the audio it is given is the right quantum's: 9 of
+  24 runs of `tempo.audio.spec.ts` had one such chunk in 3 s, and it read as a missing 128-frame chunk. Count quanta in
+  the capture processor and keep the label as a cross-check (`tempo.audio.spec.ts`). And send a command that must
+  land in a window from the page itself, off the capture's messages: a Playwright poll is late by whatever the machine
+  is busy with. *(engine PI, before I2)*
 * **Hidden views stay in the DOM.** The workbench keeps views mounted in `<Activity>`, and flexlayout renders border
   panels before the editor's. A page-wide `getByText(...).first()` can find the hidden copy. Scope locators to a view
   (`viewRoot(page, 'Session')`). *(round 2)*
