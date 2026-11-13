@@ -461,4 +461,4 @@ signature matches, so a depth-only change keeps the revision's old depth (depth 
 a preset target); test fixtures in a shipped index (nit); a comment in `nodes.test.ts:157` says "another module" for
 the same one (nit).
 *Check:* typecheck clean; 4266 unit tests; golden 61 of 61 exact; every smoke group (265); link check clean. Commit
-`<hash>`.
+`f75fbd2`.
