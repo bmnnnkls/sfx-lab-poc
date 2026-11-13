@@ -28,7 +28,7 @@ const buildPatch = (cc = 1) => {
   wire(osc, 'out', out, 'in')
   wire(note, 'pressure', pressure, 'in')
   wire(note, 'bend', bend, 'in')
-  wire(midiCC, 'value', ccShown, 'in')
+  wire(midiCC, 'out', ccShown, 'in')
   return { patch, ids: { pressure: pressure.id, bend: bend.id, cc: ccShown.id } }
 }
 

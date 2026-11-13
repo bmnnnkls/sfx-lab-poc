@@ -591,7 +591,7 @@ const expressivePatch = (prefix: string): Patch =>
       { id: 'lvl', type: 'gain', params: { gain: 0.2 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'cc.value>amp.param:gain', 'amp.out>lvl.in', 'lvl.out>out.in'],
+    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'cc.out>amp.param:gain', 'amp.out>lvl.in', 'lvl.out>out.in'],
     { prefix },
   )
 

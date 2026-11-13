@@ -79,11 +79,28 @@ const directoryAt = (hash: string): string => {
   return directory
 }
 
-/** The v1 definitions a commit had, by type. Throws if the commit is not there: check `commitAvailable` first. */
+/**
+ * The four outputs the v16 bump renamed to `out` (ADR-0003 rule 3; I2 step 1), by node type, with what I0's code called each.
+ * The old nodes are driven by position, so the names matter only where ids are compared: the patcher's shape, the control
+ * ports and the ports the adapter hands the compiler. `loadDefinitionsAt` gives the old definitions the new names so those
+ * comparisons stay as they were.
+ */
+const RENAMED_OUTPUTS: Readonly<Record<string, string>> = { midiCC: 'value', geiger: 'click', xyPad: 'x', pitch: 'frequency' }
+
+/** A v1 definition with its renamed output under the new name; any other definition as it is. */
+const withNewPortNames = (definition: V1Definition): V1Definition => {
+  const old = RENAMED_OUTPUTS[definition.type]
+  if (old === undefined) return definition
+  const [first, ...rest] = definition.outputs
+  if (first?.id !== old) throw new Error(`${definition.type} has no output ${old} to rename: it has ${definition.outputs.map((port) => port.id).join(', ')}`)
+  return { ...definition, outputs: [{ ...first, id: 'out' }, ...rest] }
+}
+
+/** The v1 definitions a commit had, by type, with the four renamed outputs under their new names. Throws if the commit is not there: check `commitAvailable` first. */
 export const loadDefinitionsAt = async (hash: string): Promise<ReadonlyMap<string, V1Definition>> => {
   const registry = join(directoryAt(hash), 'src/core/dsp/registry.ts')
   const module = (await import(/* @vite-ignore */ registry)) as { nodeDefinitions: readonly V1Definition[] }
-  return new Map(module.nodeDefinitions.map((definition) => [definition.type, definition]))
+  return new Map(module.nodeDefinitions.map((definition) => [definition.type, withNewPortNames(definition)]))
 }
 
 /** The v1 definitions of the I0 commit, by type. Throws if the commit is not there: check `i0Available()` first. */

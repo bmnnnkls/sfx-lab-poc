@@ -130,7 +130,7 @@ describe('a group as a control owner', () => {
   })
 
   it('loads the bus fixture\'s learned fader', () => {
-    const { project, warnings } = parseOk(readFileSync(new URL('../persistence/fixtures/v10-group-buses.sfxlab.json', import.meta.url), 'utf8'))
+    const { project, warnings } = parseOk(readFileSync(new URL('../persistence/fixtures/v16-group-buses.sfxlab.json', import.meta.url), 'utf8'))
     expect(warnings).toEqual([])
     expect(resolveControlTarget(project, project.midiMappings![0]!.target).status).toBe('available')
   })

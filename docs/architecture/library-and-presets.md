@@ -66,16 +66,16 @@ the new value to the next authored point/loop end. Missing/unacknowledged destin
 that recall atomically. Sample choices are discrete saved state, outside numeric automation. Morph uses common gesture
 transactions, including explicit pointer/key/blur/unmount cleanup (React documentation checked via Context7).
 
-Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The explicit v5→v6 migration
-drops formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
+Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The v5→v6 migration (gone with the
+chain at v16) dropped formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
 64 revisions, 4096 values/bindings, 32 path steps, 256-character IDs), deduplicates targets/IDs, sanitizes graph payloads
 through existing graph/module validators and recomputes compatibility signatures. Well-formed unavailable references
-survive for recall diagnostics. Committed v1–v6 fixtures cover migration and round trips. Deleting presets prunes
+survive for recall diagnostics. The committed `v16-presets` fixture covers round trips. Deleting presets prunes
 unreferenced revisions. No browser, storage adapter or library catalog code is needed by these types or pure edits.
 
 Verification includes partial recall, revision mismatch, shared defaults and independent overrides, explicit silence,
 group/unlink, Read/Touch atomic steps and lane-limit rejection, scope/scale/discrete/momentary morph rules, and hostile
-parsing/migrations. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
+parsing. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
 rows set as A and B, and recalls a preset saved on one track onto a copy of it. Real-output tests
 recall numeric and sampled presets; two shared sample-instrument uses with different samples survive fresh reload and
 match offline output within 0.00002 amplitude. Physical MIDI hardware remains untested.
@@ -127,7 +127,7 @@ publishing metadata or bytes. Bundle exchange now validates/stages before this t
 `app/library` bridges storage to the document via `state/PersonalLibrary`; successful insertion commits once to project
 history. Saves and catalog edits do not change that history. Missing bytes are preflighted before save/load. Project
 format **v7** adds optional bounded `libraryOrigins` (4096 records, ID fields 256 characters), known-field rebuilding,
-an explicit v6→v7 migration dropping formerly unknown origin fields and a committed v7 fixture. Origins are informational:
+the committed `v16-library` fixture (its v6→v7 migration went with the chain at v16). Origins are informational:
 a link on one (below) lets Sounds offer the library sound's presets, but the project never reads the library to play,
 and nothing updates a copy from the library. Loaded project revisions/presets/sample metadata are self-contained for reload/package export.
 

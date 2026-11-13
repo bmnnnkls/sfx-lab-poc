@@ -55,7 +55,8 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **Playwright's single-step mouse moves close Radix submenus.** Pick from submenus with the keyboard in specs.
   *(round 3)*
 * **Fixtures for new format versions**: write them with a throwaway test from a project built in code, then commit the
-  JSON and delete the test. *(rounds 8, 9)*
+  JSON and delete the test; at a bump the fixtures the tests still read are saved again at the new version the same
+  way (with no migrations, an old one is refused). *(rounds 8, 9)*
 * **`npx playwright test` serves whatever `dist/` holds.** Its web server is `vite preview`, so a spec run that way
   tests the last build: run `vite build` first (`npm run test:smoke` does). *(round 11c-2)*
 * **Two browser-test runs at once collide**: they share port 4173 and `test-results/`, so one can't start its server

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { test, expect, expectSaved, openView } from '../support/fixtures'
 
 test('delay divisions report limits at project tempo and survive undo/reload', async ({ page }, testInfo) => {
-  const fixture = readFileSync(new URL('../../../src/core/persistence/fixtures/v8-delay-timing.sfxlab.json', import.meta.url), 'utf8')
+  const fixture = readFileSync(new URL('../../../src/core/persistence/fixtures/v16-delay-timing.sfxlab.json', import.meta.url), 'utf8')
   await page.addInitScript(saved => { if (!localStorage.getItem('sfxlab:project')) localStorage.setItem('sfxlab:project', saved) }, fixture)
   await page.goto('/')
   const selectEcho = async () => {

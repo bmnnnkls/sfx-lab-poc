@@ -7,7 +7,7 @@ import {
   automationOwnerKey,
   controlTargetKey,
   controlTargetLabel,
-  enumerateControlTargets,
+  enumerateAutomationTargets,
   resolveControlTarget,
   timelineLanesOf,
   timelineLanesOpen,
@@ -291,7 +291,7 @@ const AddLaneRow = ({ owner, name, lanes, width, depth }: { owner: ControlOwner;
   const taken = new Set(lanes.map((lane) => controlTargetKey(lane.target)))
   const ownerKey = automationOwnerKey(owner)
   const targets = picking
-    ? enumerateControlTargets(project).filter((target) => {
+    ? enumerateAutomationTargets(project).filter((target) => {
         if (automationOwnerKey(target.owner) !== ownerKey || taken.has(controlTargetKey(target))) return false
         const resolved = resolveControlTarget(project, target)
         return resolved.status === 'available' && resolved.automatable && targetName(project, target).toLowerCase().includes(search.toLowerCase())

@@ -405,4 +405,31 @@ decisions rows when I2 lands.
 
 ## Changes made while implementing
 
-(none yet)
+**Step 1: v16 and the renames** (junior; one engineer). `CURRENT_VERSION` is 16; `parseProject` refuses a lower
+version with the Design's message, which an autosave takes into the quarantine and an import reports (tests for v1, v9
+and v15, both import paths and the autosave). `migrations.ts` and the eighteen v1–v15 fixtures are gone; every chain step
+was an identity on them, so the seventeen `v16-*` fixtures some test still reads are the old files with `"version": 16`
+(the v7 and v8 delay fixtures became one; a new test keeps the case of a delay without `division`). Migration tests
+deleted: eight, in `midi-mappings`, `automation`, `automation-slots`, `control-values`, `groups`, `delay-timing`,
+`preset` and `library`; the rest ported with their assertions. The four outputs are `out`, at index 0 as before:
+eight wires of the examples, not nine; their four `registry.test.ts` exceptions gone. `bounce-tails.test.ts` now checks
+the tail decision itself (the whole budget where a node declares a gap, an early end otherwise; each case fails with the
+decision forced the other way); the equivalence harness gives I0's definitions the new names (`withNewPortNames`, which
+throws on a missing old name), every suite bit for bit as before. Docs: `formats-and-versions.md` records v16; the
+sentences about migrations and old fixtures across `architecture/` and `dev/` reworded.
+*Found and decided by the owner (2026-11-13):* the Inventory's "latched parameters … do nothing" is wrong for the
+Switch's `on` (`'rise'`): a curve on it is its state in toggle and momentary mode. So the lane pickers
+(`enumerateAutomationTargets`), *Show automation in clip* and *Show automation on timeline* leave out only `latch: 'set'`
+parameters (seeds, `voices`); `enumerateControlTargets` and `automatable` are unchanged, so snapshots, MIDI mappings and
+touch keep every latched parameter. The `sfxlab:pre-signature-v9` backup, unreachable once an old autosave is
+quarantined at load, is deleted with its tests (ADR-0002 rule 3). A library entry with a wire from a renamed output does
+not simply lose it, as decision 2 said: export and an old bundle's import refuse it ("dropped N invalid
+connection(s)"), and an insert carries the wire into the project until its next load drops it with a warning; the docs
+say so, and I6's bump sets old catalogs aside.
+*Left:* touch recording and `library/clips.ts`'s lane insertion still take a `'set'`-latched parameter (a lane that
+does nothing); *Restore previous* on a backup below v16 says "no previous project" instead of the version message; an
+old `sfxlab:pre-signature-v9` entry stays in localStorage unread; in `bounce-tails` the long delay's and the
+ping-pong's 2 s cases pass with the decision forced off (the default-budget case above them guards it); 14 of the 16
+cases of the dropped comparison with `75af8c8` still matched bit for bit (decision 3 drops it anyway).
+*Check:* typecheck clean; 4210 unit tests; golden 61 of 61 exact; every smoke group (265) and the audio specs (36);
+link check clean. Commit `<hash>`.

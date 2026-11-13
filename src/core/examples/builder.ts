@@ -290,7 +290,7 @@ export const knob = (id: string, name: string, options: KnobOptions): NodeSpec =
   ...panelOf(options.size),
 })
 
-/** An XY pad: two controls on one surface. Its outputs are `x` and `y`. */
+/** An XY pad: two controls on one surface. Its outputs are `out` (the x position) and `y`. */
 export const xyPad = (id: string, name: string, x: AxisOptions, y: AxisOptions, size: ControlSize = 'M'): NodeSpec => {
   inRange(`${id}.x`, x)
   inRange(`${id}.y`, y)

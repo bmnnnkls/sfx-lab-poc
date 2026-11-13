@@ -30,8 +30,8 @@ type Rule = 'main output is out' | 'fixed name keeps its meaning' | 'input order
 
 /**
  * Every port that breaks a rule today. Saved files address ports by id (`PatchConnection.to.port`), so renaming one is a
- * file-format change, and none is renamed in the engine PI's I1; each entry says what resolves it. A test fails when an
- * entry stops being a violation or a violation has no entry, so the table only shrinks.
+ * file-format change: the four renames of I1 came with the v16 bump, and each entry left says what resolves it. A test
+ * fails when an entry stops being a violation or a violation has no entry, so the table only shrinks.
  */
 const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; readonly rule: Rule; readonly why: string }> = [
   {
@@ -45,30 +45,6 @@ const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; 
     port: 'pitch',
     rule: 'fixed name keeps its meaning',
     why: 'Its `pitch` input is a modulation in semitones scaled by `pitchAmount`, not a pitch. I3 (ADR-0003, ADR-0014) removes the input, the `freq` input and `pitchAmount` for a `pitch` parameter.',
-  },
-  {
-    node: 'midiCC',
-    port: 'value',
-    rule: 'main output is out',
-    why: 'A single output called `value`; saved wires address it by id. Renamed to `out` in I2, at the v16 bump (ADR-0003 rule 3).',
-  },
-  {
-    node: 'geiger',
-    port: 'click',
-    rule: 'main output is out',
-    why: 'Its main output is the click, called `click`, beside `trigger`; saved wires address it by id. Renamed to `out` in I2, at the v16 bump (ADR-0003 rule 3).',
-  },
-  {
-    node: 'xyPad',
-    port: 'x',
-    rule: 'main output is out',
-    why: 'Two equal outputs, `x` and `y`, no main one; saved wires address them by id. The first is renamed to `out` in I2, at the v16 bump (ADR-0003 rule 3).',
-  },
-  {
-    node: 'pitch',
-    port: 'frequency',
-    rule: 'main output is out',
-    why: 'The pitch follower’s outputs are `frequency` and `confidence`; saved wires address them by id. `frequency` is renamed to `out` in I2, at the v16 bump (ADR-0003 rule 3).',
   },
 ]
 

@@ -50,11 +50,11 @@ export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords
  * parameter sockets are `control` too (`socketPort`). The registry test names a port that does not exist.
  */
 export const CONTROL_PORTS: Readonly<Record<string, readonly string[]>> = {
-  midiCC: ['value'],
+  midiCC: ['out'],
   random: ['out'],
   compressor: ['gr'],
   control: ['out'],
-  xyPad: ['x', 'y'],
+  xyPad: ['out', 'y'],
   switch: ['out'],
   selector: ['out'],
   led: ['in'],
@@ -62,7 +62,7 @@ export const CONTROL_PORTS: Readonly<Record<string, readonly string[]>> = {
   bar: ['in'],
   follower: ['out'],
   level: ['out'],
-  pitch: ['frequency', 'confidence'],
+  pitch: ['out', 'confidence'],
 }
 
 /**

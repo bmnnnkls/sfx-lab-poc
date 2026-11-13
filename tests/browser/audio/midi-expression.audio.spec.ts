@@ -34,7 +34,7 @@ const mod: Patch = {
     { id: 'o', type: 'output', x: 0, y: 0, params: {} },
   ],
   connections: [
-    { id: 'w1', from: { node: 'cc', port: 'value' }, to: { node: 'scale', port: 'a' } },
+    { id: 'w1', from: { node: 'cc', port: 'out' }, to: { node: 'scale', port: 'a' } },
     { id: 'w2', from: { node: 'scale', port: 'out' }, to: { node: 'o', port: 'in' } },
   ],
 }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { CURRENT_VERSION } from './format'
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from './project-file'
-const fixture = readFileSync(new URL('./fixtures/v4-automation.sfxlab.json', import.meta.url), 'utf8')
+const fixture = readFileSync(new URL('./fixtures/v16-automation.sfxlab.json', import.meta.url), 'utf8')
 const read = (text: string) => { const r = parseProject(text); if (!r.ok) throw new Error(r.error); return r }
 describe('v4 saved automation', () => {
   it('round trips nested and mixer lanes with no warnings', () => {
@@ -12,9 +12,6 @@ describe('v4 saved automation', () => {
     expect(track.kind !== 'return' && track.clips[0]?.automation).toHaveLength(2)
     expect(JSON.parse(serializeProject(result.project)).version).toBe(CURRENT_VERSION)
     expect(read(serializeProject(result.project)).project).toEqual(result.project)
-  })
-  it('explicitly drops unknown automation fields in v1/v2/v3 files', () => {
-    for (const version of [1, 2, 3]) { const raw = JSON.parse(fixture); raw.version = version; const track = read(JSON.stringify(raw)).project.tracks[0]!; expect(track.kind !== 'return' && track.clips[0]?.automation).toBeUndefined() }
   })
   it('bounds lane/point counts, IDs, paths and numbers and collapses equal-time points', () => {
     const raw = JSON.parse(fixture), clip = raw.project.tracks[0].clips[0], lane = clip.automation[0]

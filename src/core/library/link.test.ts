@@ -8,7 +8,7 @@ import { captureAsset, captureSnapshot, editSampleBinding, enumerateSampleTarget
 import { captureLibraryAsset, carryLibraryLinks, emptyLibrary, insertLibraryAsset, linkOf, linkShape, linkedSounds, presetFromLibrary, presetLink, presetToLibrary, recallLinkedPreset, trashLibraryEntry, type LibraryCatalog, type LinkedOrigin } from './index'
 
 const load = (project: Project) => { const result = parseProject(serializeProject(project)); if (!result.ok) throw new Error(result.error); expect(result.warnings).toEqual([]); return result.project }
-const fixture = () => { const result = parseProject(readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')); if (!result.ok) throw new Error(result.error); return result.project }
+const fixture = () => { const result = parseProject(readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')); if (!result.ok) throw new Error(result.error); return result.project }
 const track = (trackId: string) => ({ kind: 'track' as const, trackId })
 const scopeOf = (project: Project, domain: 'patch' | 'fx' | 'notes' = 'patch', index = 0): SnapshotScope => ({ owner: track(project.tracks[index]!.id), domain })
 

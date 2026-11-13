@@ -24,7 +24,7 @@ const lead = (graph = 'patch', extra: Record<string, unknown> = {}) => ({ owner:
 
 describe('pinned panels in files', () => {
   it('loads the committed fixture with its four shown pins and no warnings', () => {
-    const { project, warnings } = parseOk(fixture('v10-pinned-panels.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-pinned-panels.sfxlab.json'))
     expect(warnings).toEqual([])
     const [bass, leadTrack] = project.tracks
     const group = project.groups![0]!
@@ -35,7 +35,7 @@ describe('pinned panels in files', () => {
   })
 
   it('loads a round-8 file unchanged: it has no pins', () => {
-    const { project, warnings } = parseOk(fixture('v10-group-buses.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-group-buses.sfxlab.json'))
     expect(warnings).toEqual([])
     expect(project).not.toHaveProperty('pins')
   })

@@ -260,8 +260,8 @@ is a separate main-thread store, shown with current resolved values, not copied 
 Format **v3** adds optional `Project.midiMappings`: stable ID, device ID/name selector, zero-based channel, CC, pickup and
 structured `ControlTarget`. No browser object or permission/route setting is saved. The parser caps mappings at 1024,
 IDs/names at 256 and target paths at 32; it rejects invalid selectors, reserved CCs and duplicate IDs/sources with warnings,
-and keeps well-formed unavailable references visible. Explicit v2→v3 migration removes formerly unknown mapping fields;
-v1/v2/v3 fixtures verify compatibility. Group/unlink remap learned targets with saved control values. Project packages and
+and keeps well-formed unavailable references visible. The v2→v3 migration (gone with the chain at v16) removed formerly unknown mapping fields;
+the `v16-midi-mappings` fixture verifies the round trip. Group/unlink remap learned targets with saved control values. Project packages and
 autosave use the same format; mapping CRUD is undoable.
 
 Fake-port unit and production browser tests cover permissions/late grants, learn/cancel/conflicts, device lifecycle,

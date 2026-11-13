@@ -99,7 +99,7 @@ export const createXyFor = (
     ...(second.spec.unit === undefined ? {} : { unitY: second.spec.unit }),
     params: { ...base.params, ...prefixed(fieldsOf(first), 'x'), ...prefixed(fieldsOf(second), 'y') },
   }
-  let next = connect(addNode(patch, pad), { node: pad.id, port: 'x' }, { node: x.node, port: first.socket }, { modules })
+  let next = connect(addNode(patch, pad), { node: pad.id, port: 'out' }, { node: x.node, port: first.socket }, { modules })
   next = connect(next, { node: pad.id, port: 'y' }, { node: y.node, port: second.socket }, { modules })
   return next.connections.length === patch.connections.length + 2 ? { patch: next, controlId: pad.id } : undefined
 }

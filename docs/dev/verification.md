@@ -85,8 +85,8 @@ a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails
 
 Unit tests sit beside the code. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
-(no `ui` component selects the whole transport status). Format migrations are tested against the committed fixtures
-in `core/persistence/fixtures/`, and old projects' bounce hashes in `core/engine/old-projects.test.ts`
+(no `ui` component selects the whole transport status). The sanitizer and the refusal of files below the current format version are tested against the committed fixtures
+in `core/persistence/fixtures/` (saved at the current version; there are no migrations), and old projects' bounce hashes in `core/engine/old-projects.test.ts`
 ([baselines](../reference/baselines.md#bit-for-bit-references)).
 
 The Pages workflow runs unit/architecture, build/typecheck and smoke checks on PRs and main. PRs get read-only

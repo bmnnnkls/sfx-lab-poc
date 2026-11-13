@@ -77,8 +77,8 @@ instruments that reuse everything else: MIDI clips, polyphony, envelopes, filter
   Missing/corrupt samples become warnings, not failures.
 * **Persistence of the new fields:** `samples` and `sampleId` are optional with safe defaults (a reference to a
   sample not in the library is dropped with a warning), so no format-version bump was needed. Format v11 added a
-  sample's origin, markers and regions, and v12 its loop and lineage; `MIGRATIONS[10]` and `MIGRATIONS[11]` are the
-  identity (a v11 sample has no loop and can't revert).
+  sample's origin, markers and regions, and v12 its loop and lineage; their migrations were the
+  identity (a v11 sample had no loop and couldn't revert) and went with the chain at v16.
 * **Reading channels** (round 11a, `core/sample/channels.ts`). Engine code reaches a sample's audio only through
   `frameCount`, `monoAt` (the one channel, or the average of two with `toMono`'s exact arithmetic, so a stereo file reads
   the bits the old mixdown gave) and `channelAt` (one channel; a mono sample is the same in both). The sampler node and a

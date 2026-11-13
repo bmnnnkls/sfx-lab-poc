@@ -4,7 +4,7 @@ import { LINK_LIMITS } from '../library'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './index'
 
-const text = () => readFileSync(new URL('./fixtures/v13-library-link.sfxlab.json', import.meta.url), 'utf8')
+const text = () => readFileSync(new URL('./fixtures/v16-library-link.sfxlab.json', import.meta.url), 'utf8')
 const parseOk = (raw: string) => {
   const result = parseProject(raw)
   if (!result.ok) throw new Error(result.error)

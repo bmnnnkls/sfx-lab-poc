@@ -351,7 +351,7 @@ export const dustPatch = (): Patch =>
     ],
     [
       'note.gate>ampEnv.gate',
-      'dust.click>air.in',
+      'dust.out>air.in',
       'dust.trigger>tick.in',
       'crackle.out>dust.param:rate',
       'bright.out>air.param:cutoff',

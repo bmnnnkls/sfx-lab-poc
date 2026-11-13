@@ -12,7 +12,7 @@ const database = () => `bundle-${crypto.randomUUID()}`
 const archive = (manifest: unknown, files: Record<string, Uint8Array> = {}) => zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), ...files })
 const fixture = async () => {
   const blobs = new Map<string, Uint8Array>()
-  let json = readFileSync(new URL('../core/persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  let json = readFileSync(new URL('../core/persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const old = JSON.parse(json).project.samples as { id: string; bytes: number }[]
   for (const [index, s] of old.entries()) {
     const bytes = Uint8Array.of(index, 1, 2, 3), hash = await sha256Hex(bytes)
@@ -54,7 +54,8 @@ describe('library bundle exchange', () => {
   })
 
   it('retains v1 bundles with absent delay division and exchanges new synced divisions', async () => {
-    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v7-delay-timing.sfxlab.json', import.meta.url), 'utf8'))
+    // The delay-timing fixture with its divisions taken out: what a v1 bundle's delays hold.
+    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v16-delay-timing.sfxlab.json', import.meta.url), 'utf8'), (key, value) => (key === 'division' ? undefined : value))
     const loaded = parseProject(JSON.stringify(raw)); if (!loaded.ok) throw new Error(loaded.error)
     const scope = { owner: { kind: 'track' as const, trackId: loaded.project.tracks[0]!.id }, domain: 'fx' as const }
     const old = captureLibraryAsset(emptyLibrary(), loaded.project, scope, 'Legacy echo', null)

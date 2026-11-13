@@ -210,7 +210,7 @@ const expressiveLead = (): Patch =>
       // Pitch, and the wheel's vibrato on both saws.
       'note.frequency>osc1.freq',
       'note.frequency>osc2.freq',
-      'wheelIn.value>wheel.in',
+      'wheelIn.out>wheel.in',
       'note.gate>vibLfo.gate',
       'vibRate.out>vibLfo.param:rate',
       'vibLfo.out>vibrato.a',

@@ -1,6 +1,6 @@
 {
   "format": "sfx-lab-project",
-  "version": 15,
+  "version": 16,
   "project": {
     "name": "MIDI expression",
     "tempo": 120,

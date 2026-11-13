@@ -10,7 +10,7 @@ import { emptyLibrary, captureLibraryAsset, insertLibraryAsset, saveLibraryFolde
 const sample = (letter: string) => ({ id: letter.repeat(64), name: letter, extension: 'wav', sampleRate: 8000, channels: 1, bytes: 16000, durationSeconds: 1 })
 const load = (project: Project) => { const result = parseProject(serializeProject(project)); if (!result.ok) throw new Error(result.error); expect(result.warnings).toEqual([]); return result.project }
 const setup = () => {
-  const raw = readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  const raw = readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const result = parseProject(raw)
   if (!result.ok) throw new Error(result.error)
   return result.project
@@ -195,13 +195,10 @@ describe('portable library clips and samples', () => {
     const invalid = { ...p, tracks: [{ ...p.tracks[0]!, clips: [{ ...clip, automation: [{ id: 'send', enabled: true, target: { kind: 'mixer' as const, owner: { kind: 'track' as const, trackId: track.id }, control: 'send' as const, returnId: 'unrelated' }, points: [] }] }] }] }
     expect(() => captureLibraryClip(c, invalid, track.id, clip.id, 'Unsafe', null)).toThrow(/external routing/)
   })
-  it('loads the committed v7 origin fixture and drops unknown origins during migration from v6', () => {
-    const raw = JSON.parse(readFileSync(new URL('../persistence/fixtures/v7-library.sfxlab.json', import.meta.url), 'utf8'))
+  it('loads the committed origin fixture', () => {
+    const raw = JSON.parse(readFileSync(new URL('../persistence/fixtures/v16-library.sfxlab.json', import.meta.url), 'utf8'))
     const result = parseProject(JSON.stringify(raw))
     expect(result.ok && result.project.libraryOrigins?.[0]?.itemId).toBe('library-instrument')
-    raw.version = 6
-    const old = parseProject(JSON.stringify(raw))
-    expect(old.ok && old.project.libraryOrigins).toBeUndefined()
     expect(load(setup()).libraryOrigins).toBeUndefined()
   })
 })

@@ -11,7 +11,7 @@ const render = (engine: Engine, frames = 512) => engine.render(new Float32Array(
 /** Displays for the Note node's frequency, Pressure and Bend, and for the MIDI CC node on CC 1. */
 const PATCH = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'cc', type: 'midiCC', params: { cc: 1 } }, { id: 'freq', type: 'display' }, { id: 'press', type: 'display' }, { id: 'bend', type: 'display' }, { id: 'mod', type: 'display' }],
-  ['n.frequency>freq.in', 'n.pressure>press.in', 'n.bend>bend.in', 'cc.value>mod.in'],
+  ['n.frequency>freq.in', 'n.pressure>press.in', 'n.bend>bend.in', 'cc.out>mod.in'],
 )
 
 const setup = (bendRange?: number) => {

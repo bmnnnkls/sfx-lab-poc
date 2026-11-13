@@ -1,8 +1,8 @@
 {
   "format": "sfx-lab-project",
-  "version": 4,
+  "version": 16,
   "project": {
-    "name": "Fixture v4",
+    "name": "Fixture v3",
     "tempo": 100,
     "sceneCount": 2,
     "tracks": [
@@ -98,63 +98,6 @@
                 "start": 2,
                 "duration": 1,
                 "velocity": 0.8
-              }
-            ],
-            "automation": [
-              {
-                "id": "lane-nested",
-                "target": {
-                  "kind": "graph",
-                  "owner": {
-                    "kind": "track",
-                    "trackId": "track_fixture"
-                  },
-                  "domain": "patch",
-                  "path": [
-                    {
-                      "nodeId": "a",
-                      "moduleId": "module_fixture"
-                    }
-                  ],
-                  "nodeId": "amount",
-                  "nodeType": "control",
-                  "paramId": "value"
-                },
-                "enabled": true,
-                "points": [
-                  {
-                    "id": "p1",
-                    "beat": 0,
-                    "value": 0,
-                    "interpolation": "linear"
-                  },
-                  {
-                    "id": "p2",
-                    "beat": 4,
-                    "value": 1,
-                    "interpolation": "linear"
-                  }
-                ]
-              },
-              {
-                "id": "lane-volume",
-                "target": {
-                  "kind": "mixer",
-                  "owner": {
-                    "kind": "track",
-                    "trackId": "track_fixture"
-                  },
-                  "control": "volume"
-                },
-                "enabled": true,
-                "points": [
-                  {
-                    "id": "p3",
-                    "beat": 0,
-                    "value": 0.5,
-                    "interpolation": "hold"
-                  }
-                ]
               }
             ]
           },

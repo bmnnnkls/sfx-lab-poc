@@ -58,7 +58,7 @@ describe('resolveParams', () => {
         { id: 's', type: 'switch', params: { on: 1 } },
         { id: 'g', type: 'gain' },
       ],
-      ['p.x>f.param:cutoff', 'p.y>f.param:resonance', 's.out>g.param:gain'],
+      ['p.out>f.param:cutoff', 'p.y>f.param:resonance', 's.out>g.param:gain'],
     )
     expect(resolveParams(patch, 'f').values).toMatchObject({ cutoff: 1000, resonance: 5 })
     expect(resolveParams(patch, 'g').values.gain).toBe(1)

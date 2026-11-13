@@ -38,7 +38,7 @@ const outline = (project: Project) =>
 
 describe('track groups in files', () => {
   it('loads the committed v10 fixture without warnings', () => {
-    const text = readFileSync(new URL('./fixtures/v10-track-groups.sfxlab.json', import.meta.url), 'utf8')
+    const text = readFileSync(new URL('./fixtures/v16-track-groups.sfxlab.json', import.meta.url), 'utf8')
     const { project, warnings } = parseOk(text)
     expect(warnings).toEqual([])
     expect(outline(project)).toBe('Bass\n[Group 1\n  Lead\n  [Group 2\n    Pad\nReturn A')
@@ -53,21 +53,11 @@ describe('track groups in files', () => {
     expect(result.project).toEqual(project)
   })
 
-  it('saves a project without groups without them, as version 10', () => {
+  it('saves a project without groups without them, as the current version', () => {
     const text = serializeProject(createDemoProject())
     expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(text).not.toContain('"groups"')
     expect(text).not.toContain('"hidden"')
-  })
-
-  it('ignores groups and hidden tracks in an older file', () => {
-    const text = raw([{ id: 'g', name: 'Old', colour: 'red' }], { t1: 'g' }).replace(`"version":${CURRENT_VERSION}`, '"version":9')
-    const withHidden = JSON.parse(text)
-    withHidden.project.tracks[0].hidden = true
-    const result = parseOk(JSON.stringify(withHidden))
-    expect(result.warnings).toEqual([])
-    expect(result.project.groups).toBeUndefined()
-    expect(result.project.tracks.some((track) => 'groupId' in track || 'hidden' in track)).toBe(false)
   })
 
   it('reads collapse and hidden only as a real true', () => {

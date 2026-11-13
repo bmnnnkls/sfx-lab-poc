@@ -1,8 +1,8 @@
 {
   "format": "sfx-lab-project",
-  "version": 3,
+  "version": 16,
   "project": {
-    "name": "Fixture v3",
+    "name": "Fixture v2",
     "tempo": 100,
     "sceneCount": 2,
     "tracks": [
@@ -154,48 +154,6 @@
         "inputs": [],
         "outputs": [],
         "knobs": []
-      }
-    ],
-    "midiMappings": [
-      {
-        "id": "filter",
-        "deviceId": "fixture-controller",
-        "deviceName": "Fixture keyboard",
-        "channel": 0,
-        "cc": 21,
-        "pickup": true,
-        "target": {
-          "kind": "graph",
-          "owner": {
-            "kind": "track",
-            "trackId": "track_fixture"
-          },
-          "domain": "patch",
-          "path": [
-            {
-              "nodeId": "a",
-              "moduleId": "module_fixture"
-            }
-          ],
-          "nodeId": "amount",
-          "nodeType": "control",
-          "paramId": "value"
-        }
-      },
-      {
-        "id": "volume",
-        "deviceId": "fixture-controller",
-        "deviceName": "Fixture keyboard",
-        "channel": 1,
-        "cc": 22,
-        "pickup": false,
-        "target": {
-          "kind": "mixer",
-          "owner": {
-            "kind": "master"
-          },
-          "control": "volume"
-        }
       }
     ]
   }

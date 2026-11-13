@@ -1,8 +1,8 @@
 {
   "format": "sfx-lab-project",
-  "version": 10,
+  "version": 16,
   "project": {
-    "name": "Group buses",
+    "name": "Timeline automation",
     "samples": [],
     "modules": [],
     "master": {
@@ -1160,6 +1160,173 @@
           "control": "volume"
         },
         "pickup": false
+      }
+    ],
+    "arrangement": [
+      {
+        "id": "arr-pad",
+        "trackId": "track_pwokize8",
+        "startBeat": 8,
+        "loop": true,
+        "content": {
+          "id": "clip-pad",
+          "name": "Pad",
+          "lengthBeats": 4,
+          "notes": [
+            {
+              "id": "note-pad",
+              "pitch": 60,
+              "start": 0,
+              "duration": 2,
+              "velocity": 0.8
+            }
+          ],
+          "automation": [
+            {
+              "id": "lane-region-volume",
+              "target": {
+                "kind": "mixer",
+                "owner": {
+                  "kind": "track",
+                  "trackId": "track_pwokize8"
+                },
+                "control": "volume"
+              },
+              "enabled": true,
+              "points": [
+                {
+                  "id": "lane-region-volume-p0",
+                  "beat": 0,
+                  "value": 0.2,
+                  "interpolation": "linear"
+                },
+                {
+                  "id": "lane-region-volume-p1",
+                  "beat": 4,
+                  "value": 0.9,
+                  "interpolation": "linear"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "arrangementAutomation": [
+      {
+        "owner": {
+          "kind": "track",
+          "trackId": "track_pwokize8"
+        },
+        "lanes": [
+          {
+            "id": "lane-lead-pan",
+            "target": {
+              "kind": "mixer",
+              "owner": {
+                "kind": "track",
+                "trackId": "track_pwokize8"
+              },
+              "control": "pan"
+            },
+            "enabled": true,
+            "points": [
+              {
+                "id": "lane-lead-pan-p0",
+                "beat": 0,
+                "value": 0.5,
+                "interpolation": "linear"
+              },
+              {
+                "id": "lane-lead-pan-p1",
+                "beat": 16,
+                "value": 1,
+                "interpolation": "hold"
+              }
+            ]
+          }
+        ],
+        "open": true
+      },
+      {
+        "owner": {
+          "kind": "group",
+          "groupId": "group_j9thi12r"
+        },
+        "lanes": [
+          {
+            "id": "lane-bus-volume",
+            "target": {
+              "kind": "mixer",
+              "owner": {
+                "kind": "group",
+                "groupId": "group_j9thi12r"
+              },
+              "control": "volume"
+            },
+            "enabled": true,
+            "points": [
+              {
+                "id": "lane-bus-volume-p0",
+                "beat": 0,
+                "value": 0,
+                "interpolation": "linear"
+              },
+              {
+                "id": "lane-bus-volume-p1",
+                "beat": 8,
+                "value": 0.8,
+                "interpolation": "linear"
+              },
+              {
+                "id": "lane-bus-volume-p2",
+                "beat": 32,
+                "value": 0.4,
+                "interpolation": "hold"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "owner": {
+          "kind": "master"
+        },
+        "lanes": [
+          {
+            "id": "lane-master-volume",
+            "target": {
+              "kind": "mixer",
+              "owner": {
+                "kind": "master"
+              },
+              "control": "volume"
+            },
+            "enabled": true,
+            "points": [
+              {
+                "id": "lane-master-volume-p0",
+                "beat": 4,
+                "value": 0.6,
+                "interpolation": "hold"
+              },
+              {
+                "id": "lane-master-volume-p1",
+                "beat": 12,
+                "value": 1,
+                "interpolation": "linear"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "owner": {
+          "kind": "track",
+          "trackId": "track_return_a"
+        },
+        "lanes": [],
+        "open": true
       }
     ]
   }

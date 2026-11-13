@@ -141,7 +141,7 @@ describe('making controls', () => {
     const pad = made.patch.nodes.find((node) => node.id === 'pad')!
     expect(pad).toMatchObject({ type: 'xyPad', name: 'Cutoff / Res', unit: 'Hz' })
     expect(pad.params).toMatchObject({ x: 900, xMin: 20, xMax: 20000, xCurve: 1, y: 4, yMin: 0.1, yMax: 20 })
-    expect(made.patch.connections.map((c) => `${c.from.port}>${c.to.port}`).sort()).toEqual(['x>param:cutoff', 'y>param:resonance'])
+    expect(made.patch.connections.map((c) => `${c.from.port}>${c.to.port}`).sort()).toEqual(['out>param:cutoff', 'y>param:resonance'])
   })
 
   it('an XY pad is refused for the same parameter twice, an enum, or one that is already driven', () => {

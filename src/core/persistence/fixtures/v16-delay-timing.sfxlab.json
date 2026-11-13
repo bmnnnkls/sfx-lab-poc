@@ -1,8 +1,8 @@
 {
   "format": "sfx-lab-project",
-  "version": 7,
+  "version": 16,
   "project": {
-    "name": "Fixture v7 delay timing",
+    "name": "Fixture v8 delay timing",
     "tempo": 100,
     "sceneCount": 2,
     "tracks": [
@@ -39,7 +39,8 @@
                 "time": 1.8,
                 "feedback": 0.4,
                 "mix": 0.35,
-                "sync": 0
+                "sync": 0,
+                "division": 24
               }
             },
             {
@@ -115,7 +116,8 @@
                 "time": 0.75,
                 "feedback": 0.5,
                 "mix": 0.35,
-                "sync": 1
+                "sync": 1,
+                "division": 8
               }
             },
             {

@@ -1,14 +1,14 @@
 # Formats and versions
 
 Every versioned thing SFX Lab writes, its current version, where the constant lives and what each bump added. When a
-version changes, update this table in the same commit. How saving and migrations work is in
+version changes, update this table in the same commit. How saving and loading work is in
 [architecture/persistence.md](../architecture/persistence.md).
 
 ## Current versions
 
 | What | Version | Constant | Where it's kept |
 |---|---:|---|---|
-| Project file (`.sfxlab.json`, and the project inside a `.sfxlab` package) | **15** | `CURRENT_VERSION` in `core/persistence/format.ts` | `localStorage` `sfxlab:project`, export files |
+| Project file (`.sfxlab.json`, and the project inside a `.sfxlab` package) | **16** | `CURRENT_VERSION` in `core/persistence/format.ts` | `localStorage` `sfxlab:project`, export files |
 | Library bundle manifest (`.sfxlib`) | **2** | `LIBRARY_BUNDLE_VERSION` in `core/library/bundle.ts` | export files ([format](library-bundle.md)) |
 | Library catalog | **2** | `LIBRARY_CATALOG_VERSION` in `core/library/types.ts` | IndexedDB, and inside bundles |
 | Library IndexedDB database | **3** | `LIBRARY_DATABASE_VERSION` in `storage/library-database.ts` | IndexedDB (samples, catalog, edit log) |
@@ -16,30 +16,37 @@ version changes, update this table in the same commit. How saving and migrations
 | Keybinding overrides | **1** | in `ui/commands/` | `localStorage` `sfxlab:keybindings` |
 
 Older application builds reject files whose version is newer than theirs. A project file is never written in an
-older version.
+older version. This build reads project files of its own version only (v16): a file below it is refused with a message
+naming its version and the demo release, the last build that reads it (ADR-0002). An autosave below it is moved to
+`sfxlab:corrupt` and reported, and an import reports the message. The library catalog and bundle, still at 2, change once, with the PI's release bump.
 
 ## Project format history
 
-`MIGRATIONS[n]` in `core/persistence/migrations.ts` upgrades a payload from version n to n + 1. Each version has a
-committed fixture in `core/persistence/fixtures/`.
+There is no migration chain: v1 to v15 and their fixtures were deleted with the bump to v16 (ADR-0002 rule 3; git keeps
+them). The fixtures in `core/persistence/fixtures/` are saved at the current version, named by what they hold
+(`v16-presets`, `v16-track-groups`, ...), and saved again at the next bump.
 
-| Version | Added | Fixture |
-|---:|---|---|
-| 1 | First versioned format | `v1-minimal` |
-| 2 | Per-instance control values | `v2-instance-values` |
-| 3 | MIDI mappings | `v3-midi-mappings` |
-| 4 | Clip automation | `v4-automation` |
-| 5 | Return and master automation slots | `v5-automation-slots` |
-| 6 | Snapshots and presets | `v6-presets` |
-| 7 | Library origins | `v7-library`; `v7-delay-timing` is a v7 file read before divisions existed |
-| 8 | Optional delay `division` | `v8-delay-timing` |
-| 9 | Locale-independent structural signatures (UTF-16 code-unit order) | (signature migration tests) |
-| 10 | Track groups, hidden tracks; later, without a bump: group buses, group mute and solo, pins | `v10-track-groups`, `v10-group-buses`, `v10-pinned-panels` |
-| 11 | A sample's `origin`, `markers` and `regions` (stereo samples, wave editor) | `v11-sample-markers` |
-| 12 | A sample's `loop` (what a sampler in *loop* mode repeats) and `lineage` (the original's facts and each in-place edit's position map, for *Revert to original*) | `v12-sample-lineage` |
-| 13 | The arrangement's `arrangementMarkers` and `arrangementLoop` (the loop brace, and whether playback repeats it); later, without a bump: a library origin's `owner` and `link` (node and module maps and a shape hash, bounded by `LINK_LIMITS` in `core/library/types.ts`: 2048 node pairs, 128 module pairs, 16 384 pairs in a file) | `v13-arrangement-marks`, `v13-library-link` |
-| 14 | The arrangement's `arrangementAutomation`: automation lanes on the timeline, one entry per owner (a track, a return, the master or a group with a bus), in beats from the song's start up to `MAX_TIMELINE_BEATS`, with `open` (the lanes twisty, a view field). A region's own lanes are now checked against its track | `v14-timeline-automation` |
-| 15 | Pitch bend, pressure and CC as lane targets (`{ kind: 'expression', owner, control, cc? }`) on an instrument track, in clip, region and timeline lanes; a CC 0 to 119 but not 64. The migration from 14 changes nothing. A library clip's portable lanes may hold them too, with the catalog and bundle still at version 2 (a build before v15 refuses such an item) | `v15-midi-expression` |
+| Version | Added |
+|---:|---|
+| 1 | First versioned format |
+| 2 | Per-instance control values |
+| 3 | MIDI mappings |
+| 4 | Clip automation |
+| 5 | Return and master automation slots |
+| 6 | Snapshots and presets |
+| 7 | Library origins |
+| 8 | Optional delay `division` |
+| 9 | Locale-independent structural signatures (UTF-16 code-unit order) |
+| 10 | Track groups, hidden tracks; later, without a bump: group buses, group mute and solo, pins |
+| 11 | A sample's `origin`, `markers` and `regions` (stereo samples, wave editor) |
+| 12 | A sample's `loop` (what a sampler in *loop* mode repeats) and `lineage` (the original's facts and each in-place edit's position map, for *Revert to original*) |
+| 13 | The arrangement's `arrangementMarkers` and `arrangementLoop` (the loop brace, and whether playback repeats it); later, without a bump: a library origin's `owner` and `link` (node and module maps and a shape hash, bounded by `LINK_LIMITS` in `core/library/types.ts`: 2048 node pairs, 128 module pairs, 16 384 pairs in a file) |
+| 14 | The arrangement's `arrangementAutomation`: automation lanes on the timeline, one entry per owner (a track, a return, the master or a group with a bus), in beats from the song's start up to `MAX_TIMELINE_BEATS`, with `open` (the lanes twisty, a view field). A region's own lanes are now checked against its track |
+| 15 | Pitch bend, pressure and CC as lane targets (`{ kind: 'expression', owner, control, cc? }`) on an instrument track, in clip, region and timeline lanes; a CC 0 to 119 but not 64. A library clip's portable lanes may hold them too, with the catalog and bundle still at version 2 (a build before v15 refuses such an item) |
+| 16 | The engine PI's one bump (ADR-0002). Four outputs are renamed to `out` (ADR-0003 rule 3): `midiCC.value`, `geiger.click`, `xyPad.x` and the pitch detector's `frequency`, so a saved wire from one of the old names is not read. The reader accepts v16 only: a file below it is refused, not migrated, with "The file was saved by an older version of SFX Lab (format v*n*); this version reads v16 only. The demo release is the last build that reads it." The shape of a file is otherwise v15's; later steps of the PI add to it under this version. A library entry with a wire from a renamed output is refused on export and on the import of an old bundle (`validateLibraryCatalog` throws "Invalid library record: …: dropped N invalid connection(s)"). Inserting an entry already in the catalog carries the wire verbatim into the track graph and the project's asset revision, and the next load of the project drops it with a warning ("dropped N invalid connection(s)"); the release bump of the catalog and bundle sets old catalogs aside |
+
+The v1 library bundle and catalog upgrades (`LIBRARY_BUNDLE_VERSION`, `LIBRARY_CATALOG_VERSION` 1 to 2) are the library's
+own and stay until the PI's release bump.
 
 Fields added without a bump (as in v10) are dropped silently by builds that predate them. Use that only when the
 file is never worse for losing the field; otherwise bump.
@@ -48,7 +55,6 @@ file is never worse for losing the field; otherwise bump.
 
 | Key | Written when | Contains |
 |---|---|---|
-| `localStorage` `sfxlab:pre-signature-v9` | The first save over a project older than v9 | The original serialized envelope |
 | `localStorage` `sfxlab:backup` | Replacing the project (import, new, example) | The previous project, for *File → Restore previous* |
 | IndexedDB `catalog/pre-signature-v2` | Converting a v1 library catalog | The original catalog |
 

@@ -47,7 +47,7 @@ const replaceRootNodeIds = (payload: AssetPayload): AssetPayload => {
 }
 
 const projectFixture = (): Project => {
-  const text = readFileSync(new URL('./fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const parsed = parseProject(text)
   if (!parsed.ok) throw new Error(parsed.error)
   return parsed.project
@@ -189,9 +189,8 @@ describe('signature format migration', () => {
     expect(() => validateLibraryCatalog(opaque)).toThrow(/portable|signature|Invalid library/)
   })
 
-  it('reads a v8 project fixture as v9, recomputes its signatures, and recalls its preset', () => {
-    const raw = JSON.parse(readFileSync(new URL('./fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8'))
-    raw.version = 8
+  it('reads a project fixture, recomputes its signatures, and recalls its preset', () => {
+    const raw = JSON.parse(readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8'))
     const oldSignature = raw.project.assetRevisions[0].signature
     const parsed = parseProject(JSON.stringify(raw))
     if (!parsed.ok) throw new Error(parsed.error)

@@ -5,7 +5,7 @@ import { fileStem } from './project-transfer'
 import { LIBRARY_ARCHIVE_LIMITS, readLibraryArchive } from './library-archive'
 import type { LibraryStorage } from './library-storage'
 
-/** Independent from project migrations. Add explicit vN→vN+1 steps here when the bundle format changes. */
+/** Add explicit vN→vN+1 steps here when the bundle format changes. */
 const migrateLibraryManifest = (raw: unknown): LibraryBundleManifest => {
   validateBundleObjectBudget(raw)
   if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== 'sfx-lab-library' || !('version' in raw) || (raw.version !== LIBRARY_BUNDLE_VERSION && raw.version !== 1)) throw new Error('Unsupported library bundle format/version. Update SFX Lab to import this bundle.')

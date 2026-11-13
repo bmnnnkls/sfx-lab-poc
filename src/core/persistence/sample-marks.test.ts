@@ -27,7 +27,7 @@ const sanitize = (raw: Record<string, unknown>) => {
 
 describe('format v11: origin, markers and regions on a sample', () => {
   it('loads the committed fixture, with an origin, two markers, a region and a stereo Track in, without warnings', () => {
-    const { project, warnings } = parseOk(fixture('v11-sample-markers.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-sample-markers.sfxlab.json'))
     expect(warnings).toEqual([])
     const [sample] = project.samples
     expect(originOf(sample!)).toBe('d'.repeat(64))
@@ -37,14 +37,14 @@ describe('format v11: origin, markers and regions on a sample', () => {
   })
 
   it('round-trips, and saves as the current version', () => {
-    const { project } = parseOk(fixture('v11-sample-markers.sfxlab.json'))
+    const { project } = parseOk(fixture('v16-sample-markers.sfxlab.json'))
     const text = serializeProject(project)
     expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(parseOk(text).project).toEqual(project)
   })
 
-  it('loads every older fixture as before: no origin, markers or regions appear', () => {
-    for (const name of ['v1-minimal', 'v6-presets', 'v7-library', 'v10-group-buses', 'v10-pinned-panels', 'v10-track-groups']) {
+  it('loads the other fixtures as before: no origin, markers or regions appear', () => {
+    for (const name of ['v16-minimal', 'v16-presets', 'v16-library', 'v16-group-buses', 'v16-pinned-panels', 'v16-track-groups']) {
       const { project } = parseOk(fixture(`${name}.sfxlab.json`))
       for (const sample of project.samples) expect(Object.keys(sample).filter((key) => ['origin', 'markers', 'regions'].includes(key)), name).toEqual([])
     }
@@ -94,7 +94,7 @@ describe('format v11: origin, markers and regions on a sample', () => {
   })
 
   it('travels in the personal library: a catalog sample with marks is valid as it is', () => {
-    const { project } = parseOk(fixture('v11-sample-markers.sfxlab.json'))
+    const { project } = parseOk(fixture('v16-sample-markers.sfxlab.json'))
     const catalog = captureLibrarySample(emptyLibrary(), project, project.samples[0]!.id, 'Loop', null)
     expect(catalog.samples).toEqual(project.samples)
     expect(() => validateLibraryPayloads(catalog)).not.toThrow()
@@ -113,7 +113,7 @@ describe('format v12: a sample\'s loop and lineage', () => {
   }
 
   it('loads the committed fixture without warnings, and it can revert', () => {
-    const { project, warnings } = parseOk(fixture('v12-sample-lineage.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-sample-lineage.sfxlab.json'))
     expect(warnings).toEqual([])
     const [sample] = project.samples
     expect(sample!.loop).toEqual({ from: 24000, to: 60000 })
@@ -122,14 +122,14 @@ describe('format v12: a sample\'s loop and lineage', () => {
   })
 
   it('round-trips, and saves as the current version', () => {
-    const { project } = parseOk(fixture('v12-sample-lineage.sfxlab.json'))
+    const { project } = parseOk(fixture('v16-sample-lineage.sfxlab.json'))
     const text = serializeProject(project)
     expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(parseOk(text).project).toEqual(project)
   })
 
-  it('loads every v11 and older fixture unchanged: no loop or lineage appears', () => {
-    for (const name of ['v1-minimal', 'v6-presets', 'v7-library', 'v10-group-buses', 'v10-track-groups', 'v11-sample-markers']) {
+  it('loads the other fixtures unchanged: no loop or lineage appears', () => {
+    for (const name of ['v16-minimal', 'v16-presets', 'v16-library', 'v16-group-buses', 'v16-track-groups', 'v16-sample-markers']) {
       const { project } = parseOk(fixture(`${name}.sfxlab.json`))
       for (const sample of project.samples) expect(Object.keys(sample).filter((key) => ['loop', 'lineage'].includes(key)), name).toEqual([])
     }

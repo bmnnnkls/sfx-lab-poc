@@ -94,7 +94,7 @@ export const pitchNode: NodeDefinition = {
   label: 'Pitch detector',
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],
   outputs: [
-    { id: 'frequency', label: 'Freq', kind: 'audio', carries: 'value', channels: 1 },
+    { id: 'out', label: 'Freq', kind: 'audio', carries: 'value', channels: 1 },
     { id: 'confidence', label: 'Sure', kind: 'audio', carries: 'unipolar', channels: 1 },
   ],
   params: PARAMS,

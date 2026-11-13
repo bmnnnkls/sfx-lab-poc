@@ -23,7 +23,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       cc: 'Which controller to read. 1 is the mod wheel on most keyboards. A CC mapped with MIDI learn moves its control instead and does not reach this node.',
     },
     outputs: {
-      value: 'The controller\'s value, 0 to 1, and 0 until it is moved.',
+      out: 'The controller\'s value, 0 to 1, and 0 until it is moved.',
     },
   },
   oscillator: {
@@ -76,7 +76,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     description: 'Random clicks at random times, like a Geiger counter, vinyl dust or rain: as crackle, and as a trigger for other nodes.',
     keywords: ['crackle', 'dust', 'click', 'random pulse', 'poisson', 'rain', 'vinyl', 'trigger', 'sfx'],
     outputs: {
-      click: 'The crackle: a short burst of noise for every click.',
+      out: 'The crackle: a short burst of noise for every click.',
       trigger: 'High for the Gate time at every click. Wire it to an envelope, a sampler or a sample and hold.',
     },
     params: {
@@ -108,7 +108,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     category: 'Controls',
     description: 'Two controls on one pad: drag a point to set two values at once.',
     keywords: ['pad', 'xy', 'two', 'controller'],
-    outputs: { x: 'The horizontal value, in its own range.', y: 'The vertical value, in its own range.' },
+    outputs: { out: 'The horizontal value, in its own range.', y: 'The vertical value, in its own range.' },
     params: {
       x: 'The horizontal value.',
       xMin: 'The lowest horizontal value.',
@@ -733,7 +733,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     keywords: ['frequency', 'tuner', 'tracker', 'note', 'yin', 'detect', 'hz', 'follow'],
     inputs: { in: 'The sound to listen to. One clear note at a time works best.' },
     outputs: {
-      frequency: 'The pitch in Hz. It holds the last pitch it was sure about, and is 0 until it has heard one.',
+      out: 'The pitch in Hz. It holds the last pitch it was sure about, and is 0 until it has heard one.',
       confidence: 'How sure it is, from 0 (noise or silence) to 1 (a clean tone).',
     },
     params: {

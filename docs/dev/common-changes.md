@@ -31,7 +31,7 @@ get the new view in its default region on their next load. Code that should show
 `state/navigation.ts`, never a tab setter.
 
 **Add a field to the project** — add it to `project/types.ts`, give it a safe default in
-`persistence/sanitize-*.ts`, bump the format version, add an explicit migration and commit a fixture for the new shape.
+`persistence/sanitize-*.ts`, bump the format version (a file below it is refused; there are no migrations, ADR-0002) and save a fixture for the new shape at the new version.
 
 **Add an example project** — a folder under `core/examples/` with an `index.ts` that builds the project with `patchOf`, `moduleOf`, `drumNotes` /
 `lineNotes` and `projectOf` (see "Example projects"), then an entry in `examples/index.ts` (`exampleProjects`; the title, a tagline with the BPM

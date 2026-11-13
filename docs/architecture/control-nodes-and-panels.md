@@ -138,7 +138,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   driving a gain or a delay mix under a three-note chord sounds exactly like the value typed in). Insert graphs and the master
   graph (`FxGraph`) have one copy of every node, so they need no stages; they get feeds from the same executor.
 * **Nodes.** *Control* (`value`, `min`, `max`, `curve`, `step`, `default`; output `out`), *XY pad* (the same per axis, `x` / `xMin`
-  / ..., outputs `x`, `y`) and *Switch* (`on`, `mode` toggle / momentary / trigger, `offValue` and `onValue` (0 and 1 until set; both have sockets, `on` and the mode do not: `ParamSpec.socket: false`), `pulse`) and *Selector* (`index`, `count`; outputs the chosen position from 0, `panelKind: 'selector'`). A switch in `trigger` mode is a push button: the panel holds it like a momentary switch, and the node outputs the on value for `pulse` seconds from the rising edge of `on` (`on` is a latched parameter, ADR-0005: the executor counts each press between two blocks,
+  / ..., outputs `out` (the x position) and `y`) and *Switch* (`on`, `mode` toggle / momentary / trigger, `offValue` and `onValue` (0 and 1 until set; both have sockets, `on` and the mode do not: `ParamSpec.socket: false`), `pulse`) and *Selector* (`index`, `count`; outputs the chosen position from 0, `panelKind: 'selector'`). A switch in `trigger` mode is a push button: the panel holds it like a momentary switch, and the node outputs the on value for `pulse` seconds from the rising edge of `on` (`on` is a latched parameter, ADR-0005: the executor counts each press between two blocks,
   so a press shorter than a block still pulses, from the next block's start, for the pulse length held before it). They output the **real value** in their
   own range, clamped and snapped to the step by the node itself, so the specs' own bounds are wide (+-100000) and
   `ParamSpec.range` says "my range is the node's `min` / `max` / `step`" (`liveSpec` resolves it; the cards use it for the
@@ -194,7 +194,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   nodes (never global), and their `control` outputs can feed a parameter socket (read once per block) or any signal input. *Envelope
   follower* (`Follower`: a one-pole with its own attack and release, peak or RMS; RMS of a sine reads 0.707 of its peak). *Level (dB)*
   (the same follower, symmetric, then `20 log10`, floor -120 dB, 0 dB is full scale). *Pitch detector* (`yin.ts`: the YIN method on the
-  input averaged down to about 12 kHz, a 1024-sample window looked at every 256, parabolic interpolation; outputs `frequency`, which holds the
+  input averaged down to about 12 kHz, a 1024-sample window looked at every 256, parabolic interpolation; outputs `out` (the frequency), which holds the
   last pitch it was sure about and is 0 until the first, and `confidence`; about 50 ms of lag; a pitch above its range comes out as a
   subharmonic inside it).
 * **Indicators and the readout path** (`dsp/nodes/indicator.nodes.ts`, category *Indicators*). *LED* (on/off at a threshold, or dark-to-bright between two

@@ -1,10 +1,3 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import type { BounceOptions, BounceResult } from '../../src/core/engine'
-import type { Project } from '../../src/core/project'
-import type { SampleData } from '../../src/core/sample'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext, VoiceState } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
@@ -514,37 +507,4 @@ export const compareEffectsReset = (candidate: NodeDefinition, options: EffectsO
     if (failure !== undefined) failures.push(failure)
   }
   return { cases, failures, curves: 0, curvesExact: 0 }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The bounce as it was: the tail decision before `gapSeconds` (`hasDelay`), for the shipped projects' renders
-// ---------------------------------------------------------------------------------------------------------------------
-
-/** The commit before I1 step 5: its bounce rendered the whole tail budget wherever a delay or a ping-pong was. */
-export const EFFECTS_BOUNCE_COMMIT = '75af8c8'
-
-const ROOT = resolve(import.meta.dirname, '../..')
-
-/** A commit's `src/core`, extracted once into a scratch directory, as `equivalence.ts` extracts I0's. */
-const effectsCoreAt = (hash: string): string => {
-  const commit = execFileSync('git', ['rev-parse', '--verify', `${hash}^{commit}`], { cwd: ROOT, encoding: 'utf8' }).trim()
-  const directory = join(tmpdir(), `sfx-lab-i0-${commit.slice(0, 12)}`)
-  if (existsSync(join(directory, 'src/core/engine/bounce.ts'))) return directory
-  const staging = `${directory}.${process.pid}`
-  rmSync(staging, { recursive: true, force: true })
-  mkdirSync(staging, { recursive: true })
-  const archive = execFileSync('git', ['archive', '--format=tar', commit, 'src/core'], { cwd: ROOT, maxBuffer: 256 * 1024 * 1024 })
-  execFileSync('tar', ['-x', '-C', staging], { input: archive })
-  try {
-    renameSync(staging, directory)
-  } catch {
-    rmSync(staging, { recursive: true, force: true })
-  }
-  return directory
-}
-
-/** `renderProject` as a commit had it. Check `commitAvailable` first. */
-export const effectsRenderProjectAt = async (hash: string): Promise<(project: Project, samples: readonly SampleData[], options: BounceOptions) => BounceResult> => {
-  const module = (await import(/* @vite-ignore */ join(effectsCoreAt(hash), 'src/core/engine/bounce.ts'))) as { renderProject: (project: Project, samples: readonly SampleData[], options: BounceOptions) => BounceResult }
-  return module.renderProject
 }

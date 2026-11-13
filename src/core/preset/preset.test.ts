@@ -145,20 +145,19 @@ describe('snapshots and immutable embedded presets', () => {
     expect(usedSampleIds(project)).toEqual([sample('a').id, sample('c').id])
     expect(projectSampleDependencies(project)).toEqual([sample('a').id, sample('c').id, sample('b').id])
   })
-  it('round trips v6, explicitly migrates older unknown fields and bounds hostile saved state', () => {
+  it('round trips and bounds hostile saved state', () => {
     const { p, scope } = setup()
     let project = saveProjectPreset(putSnapshot(p, captureSnapshot(p, scope, 'A')), scope, 'Preset A')
     project = editSampleBinding(project, { target: enumerateSampleTargets(p)[0]!, sampleId: sample('b').id })
     const fixture = serializeProject(project, 2)
     expect(read(project)).toEqual(project)
     const raw = JSON.parse(fixture)
-    for (const version of [1, 2, 3, 4, 5]) { const r = parseProject(JSON.stringify({ ...raw, version })); expect(r.ok && r.project.presets).toBeUndefined() }
     raw.project.snapshots[0].values.push({ value: 'bad', target: {} })
     raw.project.sampleBindings.push({ target: {}, sampleId: 'x' })
     raw.project.assetRevisions.push({ id: 'bad', payload: {} })
     const hostile = parseProject(JSON.stringify(raw))
     expect(hostile.ok && hostile.warnings.length).toBeGreaterThanOrEqual(3)
-    const committed = parseProject(readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8'))
+    const committed = parseProject(readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8'))
     expect(committed.ok && committed.warnings).toEqual([])
   })
 })

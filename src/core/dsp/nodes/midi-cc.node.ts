@@ -64,7 +64,7 @@ export const midiCCNode: NodeDefinition = {
   type: MIDI_CC_TYPE,
   label: 'MIDI CC',
   inputs: [],
-  outputs: [{ id: 'value', label: 'Value', kind: 'audio', carries: 'unipolar', channels: 1 }],
+  outputs: [{ id: 'out', label: 'Value', kind: 'audio', carries: 'unipolar', channels: 1 }],
   params: [CC],
   global: true,
   paramSockets: false,

@@ -75,7 +75,7 @@ export const resolveControlTarget = (project: Project, target: ControlTarget): C
   return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? node.params[spec.id] ?? spec.default), automatable: !driven && !structural, interpolation: spec.options || node.type === 'switch' || node.type === 'selector' ? 'hold' : 'linear', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : structural ? { reason: 'Control configuration is not a performance target' } : {}) }
 }
 
-export const enumerateControlTargets = (project: Project): ControlTarget[] => {
+const collectTargets = (project: Project, offers: (spec: ParamSpec) => boolean): ControlTarget[] => {
   const targets: ControlTarget[] = []
   const owners: ControlOwner[] = [
     ...project.tracks.map((track): ControlOwner => ({ kind: 'track', trackId: track.id })),
@@ -97,7 +97,7 @@ export const enumerateControlTargets = (project: Project): ControlTarget[] => {
           if (node.type === 'module') {
             const definition = project.modules.find((module) => module.id === node.moduleId)
             if (definition && !seen.has(definition.id)) walk(definition.patch, [...path, { nodeId: node.id, moduleId: definition.id }], new Set([...seen, definition.id]))
-          } else for (const spec of describeNode(node)?.params ?? []) targets.push({ kind: 'graph', owner, domain, path, nodeId: node.id, nodeType: node.type, paramId: spec.id })
+          } else for (const spec of describeNode(node)?.params ?? []) if (offers(spec)) targets.push({ kind: 'graph', owner, domain, path, nodeId: node.id, nodeType: node.type, paramId: spec.id })
         }
       }
       const graph = controlGraph(project, owner, domain)
@@ -106,3 +106,13 @@ export const enumerateControlTargets = (project: Project): ControlTarget[] => {
   }
   return targets
 }
+
+/** Every control target: a parameter of every node, a mixer control, an expression lane. What a snapshot captures, latched parameters included (a set is what they act on). */
+export const enumerateControlTargets = (project: Project): ControlTarget[] => collectTargets(project, () => true)
+
+/**
+ * The targets a lane can be added to: every control target but a parameter latched as `'set'` (a seed, the voices). It acts on
+ * each set from outside, while a curve on it is a value it never reads as a set (ADR-0005), so a lane on it would do nothing.
+ * A `'rise'` one, the Switch's `on`, follows a curve as its state and stays offered.
+ */
+export const enumerateAutomationTargets = (project: Project): ControlTarget[] => collectTargets(project, (spec) => spec.latch !== 'set')

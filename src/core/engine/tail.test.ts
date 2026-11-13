@@ -60,7 +60,7 @@ describe('the declared tails and gaps the bounce reads', () => {
       const graphs = graphsOf(project)
       const hadDelay = graphs.some((graph) => graph.nodes.some((n) => n.type === 'delay' || n.type === 'pingPong'))
       expect([name, hadDelay]).toEqual([name, true])
-      // `tests/harness/bounce-tails.test.ts` renders each against the bounce before and finds the same file.
+      // `tests/harness/bounce-tails.test.ts` bounces each one and finds the whole tail budget rendered.
       expect([name, declaresGap(graphs, RATE)]).toEqual([name, true])
     }
   })

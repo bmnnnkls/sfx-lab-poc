@@ -43,7 +43,7 @@ export const xyPadNode: NodeDefinition = {
   inputs: [],
   // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) is derived from it where used.
   outputs: [
-    { id: 'x', label: 'X', kind: 'audio', carries: 'value', channels: 1 },
+    { id: 'out', label: 'X', kind: 'audio', carries: 'value', channels: 1 },
     { id: 'y', label: 'Y', kind: 'audio', carries: 'value', channels: 1 },
   ],
   params: PARAMS,

@@ -1,6 +1,6 @@
 {
   "format": "sfx-lab-project",
-  "version": 6,
+  "version": 16,
   "project": {
     "snapshots": [
       {
@@ -944,6 +944,14 @@
           null,
           null
         ]
+      }
+    ],
+    "libraryOrigins": [
+      {
+        "itemId": "library-instrument",
+        "revisionId": "library-revision",
+        "trackId": "track_st2cq3ax",
+        "domain": "patch"
       }
     ]
   }

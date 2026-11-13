@@ -115,7 +115,7 @@ export const geigerNode: NodeDefinition = {
   label: 'Geiger',
   inputs: [],
   outputs: [
-    { id: 'click', label: 'Click', kind: 'audio', carries: 'audio' },
+    { id: 'out', label: 'Click', kind: 'audio', carries: 'audio' },
     { id: 'trigger', label: 'Trigger', kind: 'audio', carries: 'trigger' },
   ],
   params: PARAMS,

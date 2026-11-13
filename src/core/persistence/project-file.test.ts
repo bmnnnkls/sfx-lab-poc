@@ -3,6 +3,7 @@ import type { InstrumentTrack } from '../project'
 import { describe, expect, it } from 'vitest'
 import { addNode, createNode, describeNode, noteGraphFrom } from '../patch'
 import { type Project, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule } from '../project'
+import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 
 const parseOk = (text: string) => {
@@ -11,7 +12,7 @@ const parseOk = (text: string) => {
   return result
 }
 
-const envelope = (project: unknown, version = 1) =>
+const envelope = (project: unknown, version = CURRENT_VERSION) =>
   JSON.stringify({ format: 'sfx-lab-project', version, project })
 
 const project = (overrides: Record<string, unknown>) => ({
@@ -32,8 +33,8 @@ describe('project file round trip', () => {
     }
   })
 
-  it('reads the committed v1 fixture without warnings', () => {
-    const text = readFileSync(new URL('./fixtures/v1-minimal.sfxlab.json', import.meta.url), 'utf8')
+  it('reads the committed minimal fixture without warnings', () => {
+    const text = readFileSync(new URL('./fixtures/v16-minimal.sfxlab.json', import.meta.url), 'utf8')
     const { project: loaded, warnings } = parseOk(text)
 
     expect(warnings).toEqual([])
@@ -44,7 +45,7 @@ describe('project file round trip', () => {
   })
 
   it('gives files saved before polyphony the default voice count, silently', () => {
-    const text = readFileSync(new URL('./fixtures/v1-minimal.sfxlab.json', import.meta.url), 'utf8')
+    const text = readFileSync(new URL('./fixtures/v16-minimal.sfxlab.json', import.meta.url), 'utf8')
     const { project: loaded, warnings } = parseOk(text)
 
     expect((loaded.tracks[0] as InstrumentTrack).voices).toBe(8)
@@ -333,11 +334,32 @@ describe('rejecting bad files', () => {
     ['a different JSON file', '{"hello":1}', /not an SFX Lab project/],
     ['a missing version', JSON.stringify({ format: 'sfx-lab-project', project: {} }), /version/],
     ['a newer version', envelope({}, 99), /newer version/],
+    ['the last version before v16', envelope({}, 15), /older version of SFX Lab \(format v15\); this version reads v16 only\. The demo release is the last build that reads it\./],
+    ['the first version', envelope({}, 1), /older version of SFX Lab \(format v1\); this version reads v16 only\./],
     ['no project payload', envelope(null), /no project data/],
   ])('%s', (_label, text, message) => {
     const result = parseProject(text)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toMatch(message)
+  })
+})
+
+describe('the current version only', () => {
+  it('refuses an older file with its version, without reading what it holds', () => {
+    const demo = JSON.parse(serializeProject(createDemoProject()))
+    for (const version of [1, 9, 15]) {
+      const result = parseProject(JSON.stringify({ ...demo, version }))
+      expect(result).toEqual({ ok: false, error: `The file was saved by an older version of SFX Lab (format v${version}); this version reads v16 only. The demo release is the last build that reads it.` })
+    }
+  })
+
+  it('reads the same project back from a v16 file, with no warnings', () => {
+    const demo = createDemoProject()
+    const text = serializeProject(demo)
+    expect(JSON.parse(text).version).toBe(16)
+    const result = parseOk(text)
+    expect(result.project).toEqual(demo)
+    expect(result.warnings).toEqual([])
   })
 })
 

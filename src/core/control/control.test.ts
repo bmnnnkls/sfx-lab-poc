@@ -3,7 +3,7 @@ import { createNode, type ModuleDefinition, type Patch, setNodeName } from '../p
 import { createDemoProject, editPatchAt, groupNodesAsModule, unlinkModuleNode, type Project } from '../project'
 import { parseProject, serializeProject } from '../persistence'
 import { diffProject } from '../sync'
-import { controlTargetForGraphParam, controlFromNormalized, controlToNormalized, editControlBase, enumerateControlTargets, effectiveControlReadouts, projectWithControlValues, remapControlTarget, remapControlValues, resolveControlTarget, type ControlTarget } from './index'
+import { controlTargetForGraphParam, controlFromNormalized, controlToNormalized, editControlBase, enumerateAutomationTargets, enumerateControlTargets, effectiveControlReadouts, projectWithControlValues, remapControlTarget, remapControlValues, resolveControlTarget, type ControlTarget } from './index'
 
 const setup = () => {
   const node = { ...createNode('control', 0, 0), id: 'knob', params: { value: 0.2, min: 0, max: 1 } }
@@ -130,6 +130,26 @@ describe('mixer, master and remapping', () => {
     expect(editControlBase(project, send, 0.4).project).toBe(project)
     expect(remapControlTarget(send, { returns: { gone: 'bus' } }, project)).toMatchObject({ status: 'mapped', target: { returnId: 'bus' } })
     expect(resolveControlTarget(project, { kind: 'mixer', owner: { kind: 'master' }, control: 'pan' }).status).toBe('incompatible')
+  })
+
+  it('offers a lane every parameter but one latched as a set, which a curve cannot make', () => {
+    const { project, trackId } = setup()
+    const nodes = [createNode('noise', 0, 0), createNode('geiger', 0, 0), createNode('switch', 0, 0), createNode('filter', 0, 0)].map((node, index) => ({ ...node, id: `n${index}` }))
+    const withNodes = editPatchAt(project, { trackId }, (patch) => ({ ...patch, nodes: [...patch.nodes, ...nodes] }))
+    const params = (list: readonly ControlTarget[], nodeId: string) => list.flatMap((target) => (target.kind === 'graph' && target.domain === 'patch' && target.path.length === 0 && target.nodeId === nodeId ? [target.paramId] : []))
+    // The two latch kinds: `set` (a seed, the voices) is left out; `rise` (a switch's `on`) follows a curve as its state and stays.
+    expect(params(enumerateControlTargets(withNodes), 'n0')).toEqual(expect.arrayContaining(['seed', 'voices']))
+    expect(params(enumerateControlTargets(withNodes), 'n2')).toContain('on')
+    for (const node of ['n0', 'n1']) {
+      const offered = params(enumerateAutomationTargets(withNodes), node)
+      for (const id of ['seed', 'voices']) expect(offered, `${node}.${id}`).not.toContain(id)
+      expect(offered.length, node).toBeGreaterThan(0)
+    }
+    expect(params(enumerateAutomationTargets(withNodes), 'n2')).toContain('on')
+    expect(params(enumerateAutomationTargets(withNodes), 'n2')).toEqual(params(enumerateControlTargets(withNodes), 'n2'))
+    expect(params(enumerateAutomationTargets(withNodes), 'n3')).toEqual(params(enumerateControlTargets(withNodes), 'n3'))
+    // Mixer and expression targets are not parameters of a node: they are all still offered.
+    expect(enumerateAutomationTargets(withNodes).filter((target) => target.kind !== 'graph')).toEqual(enumerateControlTargets(withNodes).filter((target) => target.kind !== 'graph'))
   })
 
   it('uses explicit owner/node/module maps for duplication and asset insertion', () => {

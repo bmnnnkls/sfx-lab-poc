@@ -228,9 +228,9 @@ modules and renders its explicit maxTail budget before trimming: 250 ms silence 
 particularly a serial chain. Existing default/max tail budgets remain 10/30 seconds; delay projects may cost more offline
 CPU than the earlier silence shortcut. Other documents retain that shortcut.
 
-Project **v8** adds optional numeric node `division`. The explicit v7→v8 migration strips formerly unknown divisions
+Project **v8** adds optional numeric node `division`. The v7→v8 migration (gone with the chain at v16) stripped formerly unknown divisions
 and corresponding guarded target records across tracks/modules/saved revisions/automation/presets before sanitizing.
-Committed v7/v8 delay fixtures supplement v1–v7 compatibility fixtures. `sanitizeParams` retains an absent division
+The committed `v16-delay-timing` fixture covers a file with divisions. `sanitizeParams` retains an absent division
 instead of inserting zero into older graphs: strict `.sfxlib` v1 records still validate field-for-field, while newly
 created nodes carry the default. At slice 7, bundle manifest and catalog remained independently v1, with regression coverage
 for legacy and new division assets through staging/insertion/project reload. Existing control ranges and lane values
