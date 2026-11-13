@@ -83,7 +83,7 @@ The harness's own code is tested in `npm test` (`tests/harness/*.test.ts`), incl
 a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails *exact*, a 1.5 dB one fails *settled*, a
 1e-7 perturbation passes *exact*. The measurements and the golden check over the reference set run only when asked.
 
-Unit tests sit beside the code. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
+Unit tests sit beside the code; `core/examples/route-fixture.ts` holds the shared modulation-route fixtures (exported from `examples/index.ts`) for tests of anything that copies or compares a wire. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
 (no `ui` component selects the whole transport status). The sanitizer and the refusal of files below the current format version are tested against the committed fixtures
 in `core/persistence/fixtures/` (saved at the current version; there are no migrations), and old projects' bounce hashes in `core/engine/old-projects.test.ts`

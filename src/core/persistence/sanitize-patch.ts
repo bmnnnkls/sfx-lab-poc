@@ -6,6 +6,7 @@ import {
   type PortRef,
   CONTROL_DISPLAYS,
   CONTROL_SIZES,
+  ROUTE_POLARITIES,
   type NodePanel,
   MAX_NODE_NAME,
   MAX_UNIT,
@@ -136,6 +137,7 @@ export const sanitizePatch = (
   }
 
   let dropped = 0
+  let unreadPolarity = 0
   const wireIds = new Set<string>()
   for (const rawConnection of asList(source.connections)) {
     const connection = isRecord(rawConnection) ? rawConnection : {}
@@ -144,15 +146,25 @@ export const sanitizePatch = (
     const id =
       typeof connection.id === 'string' && !wireIds.has(connection.id) ? connection.id : undefined
 
-    const next = from && to ? connect(patch, from, to, { id, modules }) : patch
+    // A role we do not know is not a binding: adding a wire there would become replacing, so it goes like a bad port.
+    const unknownRole = connection.role !== undefined && connection.role !== 'route'
+    const route = connection.role === 'route'
+    const polarity = ROUTE_POLARITIES.find((candidate) => candidate === connection.polarity)
+    // A route's depth and polarity are read by `connect`; a binding keeps neither. A route the graph refuses is dropped, never kept as a binding.
+    const next =
+      from && to && !unknownRole
+        ? connect(patch, from, to, { id, modules, ...(domain === 'notes' ? { domain } : {}), ...(route ? { role: 'route' as const, depth: finiteNumber(connection.depth, 0), ...(polarity === undefined ? {} : { polarity }) } : {}) })
+        : patch
     if (next === patch) {
       dropped++
     } else {
       patch = next
+      if (route && connection.polarity !== undefined && polarity === undefined) unreadPolarity++
       wireIds.add(patch.connections[patch.connections.length - 1]?.id ?? '')
     }
   }
   if (dropped > 0) warn(`${where}: dropped ${dropped} invalid connection(s)`)
+  if (unreadPolarity > 0) warn(`${where}: ${unreadPolarity} route(s) had a polarity that is neither unipolar nor bipolar; it was left out`)
 
   return patch
 }

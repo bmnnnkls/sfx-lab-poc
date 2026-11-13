@@ -15,6 +15,7 @@ import {
   type Track,
   type TrackGraph,
   addNode,
+  boundParams,
   connect,
   containsModule,
   createControlFor,
@@ -243,7 +244,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
       edit((current, library) => {
         const added = addNode(current, node)
         const input = from && targetInput(describeNode(node, library)!, droppedKind)
-        return from && input ? connect(added, from, { node: node.id, port: input.id }, { modules: library }) : added
+        return from && input ? connect(added, from, { node: node.id, port: input.id }, { modules: library, domain: definition ? undefined : domain }) : added
       })
       setSelected(new Set([node.id]))
     }
@@ -273,8 +274,8 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
     if (!port) return []
     const wired = patch.connections.some((connection) => connection.to.node === nodeId && connection.to.port === portId)
     const entries: MenuEntry[] = []
-    // A parameter that is already wired has its value; a second wire would add to it, so the menu offers no new control.
-    if (port.param !== undefined && !wired) {
+    // A parameter that is already bound has its value; a second binding would add to it, so the menu offers no new control.
+    if (port.param !== undefined && !boundParams(patch, nodeId).has(port.param)) {
       entries.push({ label: 'Create knob', onSelect: () => createControl(nodeId, port.param!, 'knob') })
       entries.push({ label: 'Create slider', onSelect: () => createControl(nodeId, port.param!, 'slider') })
     }
@@ -424,7 +425,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             }}
             onMoveNode={(id, x, y) => edit((current) => moveNode(current, id, x, y), `move:${scope}:${id}`)}
             inputMenu={inputMenu}
-            onConnect={(from, to) => edit((current, library) => connect(current, from, to, { modules: library }))}
+            onConnect={(from, to) => edit((current, library) => connect(current, from, to, { modules: library, domain: definition ? undefined : domain }))}
             onDisconnect={(id) => edit((current) => disconnect(current, id))}
             onRequestAdd={({ anchor, at, from }) => setPicker({ anchor, at, fromButton: false, from })}
           />

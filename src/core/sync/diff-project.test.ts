@@ -1,6 +1,6 @@
-import type { InstrumentTrack } from '../project'
+import type { InstrumentTrack, Project } from '../project'
 import { describe, expect, it } from 'vitest'
-import { createDefaultFxGraph, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeStereo, setNodeTrack } from '../patch'
+import { type ConnectOptions, addNode, connect, createDefaultFxGraph, createNode, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeStereo, setNodeTrack } from '../patch'
 import {
   addModuleUse,
   editPatchAt,
@@ -43,6 +43,25 @@ describe('diffProject', () => {
     expect(diffProject(project, next)).toEqual([
       { type: 'track/setParam', graph: 'patch', trackId: track.id, nodeId: osc.id, paramId: 'detune', value: 12 },
     ])
+  })
+
+  it('rebuilds the patch for a route, or a change of its polarity, and not for a change of its depth alone', () => {
+    const osc = track.patch.nodes.find((n) => n.type === 'oscillator')!
+    const lfo = { ...createNode('lfo', 0, 0), id: 'route-lfo' }
+    const withLfo = addNode(track.patch, lfo)
+    const base = setTrackPatch(project, track.id, withLfo)
+    const routeTo = (options: ConnectOptions) => setTrackPatch(project, track.id, connect(withLfo, { node: lfo.id, port: 'out' }, { node: osc.id, port: 'param:detune' }, { id: 'route', ...options }))
+    const route = routeTo({ role: 'route', depth: 0.5, polarity: 'unipolar' })
+    const rebuilt = (before: Project, after: Project) => diffProject(before, after).map((c) => c.type)
+    // A wire is new structure, a route or a binding.
+    expect(rebuilt(base, route)).toEqual(['track/setPatch'])
+    expect(rebuilt(base, routeTo({}))).toEqual(['track/setPatch'])
+    // A route is not the binding of the same ports, nor the same route read the other way.
+    expect(rebuilt(routeTo({}), route)).toEqual(['track/setPatch'])
+    expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5, polarity: 'bipolar' }))).toEqual(['track/setPatch'])
+    expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5 }))).toEqual(['track/setPatch'])
+    // Its depth is a value: the engine does not read it yet, so nothing is sent.
+    expect(rebuilt(route, routeTo({ role: 'route', depth: -0.2, polarity: 'unipolar' }))).toEqual([])
   })
 
   it('ignores canvas position changes', () => {

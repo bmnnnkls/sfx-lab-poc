@@ -82,6 +82,26 @@ describe('control targets', () => {
     expect(resolveControlTarget(grouped, { ...target, path: [{ nodeId: use!.id, moduleId: module.id }] })).toMatchObject({ status: 'available', automatable: false })
   })
 
+  it('offers a parameter that has only routes, driven or not by a binding as the wires say', () => {
+    const { project, trackId } = setup()
+    const filter = { ...createNode('filter', 0, 0), id: 'filter' }
+    const lfo = { ...createNode('lfo', 0, 0), id: 'lfo' }
+    const route: Patch = { nodes: [filter, lfo], connections: [{ id: 'wire', from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route', depth: 0.5 }] }
+    const target: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId }, domain: 'patch', path: [], nodeId: 'filter', nodeType: 'filter', paramId: 'cutoff' }
+    const routed = editPatchAt(project, { trackId }, () => route)
+    expect(resolveControlTarget(routed, target)).toMatchObject({ status: 'available', automatable: true })
+    expect(resolveControlTarget(routed, target)).not.toHaveProperty('reason')
+    // The same wire as a binding drives the parameter.
+    const { role: _role, depth: _depth, ...binding } = route.connections[0]!
+    const bound = editPatchAt(project, { trackId }, () => ({ ...route, connections: [binding] }))
+    expect(resolveControlTarget(bound, target)).toMatchObject({ status: 'available', automatable: false })
+    // A module's use keeps it too: the route is read through the flattened graph.
+    const grouped = groupNodesAsModule(routed, { trackId }, ['filter'])
+    const module = grouped.modules.at(-1)!
+    const use = grouped.tracks[0]!.kind === 'instrument' ? grouped.tracks[0]!.patch.nodes.find((node) => node.moduleId === module.id)! : undefined
+    expect(resolveControlTarget(grouped, { ...target, path: [{ nodeId: use!.id, moduleId: module.id }] })).toMatchObject({ status: 'available', automatable: true })
+  })
+
   it('projects runtime overrides, restores bases on release and emits compact readouts', () => {
     const { project, target, trackId } = setup()
     const authored = editControlBase(project, target, 0.6).project

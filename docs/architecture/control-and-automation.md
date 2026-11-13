@@ -15,8 +15,8 @@ a replaced module or node type is incompatible, while absent nodes, parameters, 
 `enumerateControlTargets` walks graphs and nested definitions, including independent XY axes, and lists every parameter (what snapshots read); `enumerateAutomationTargets` is the same list for lane pickers, without the parameters latched as `'set'` (a seed, the voices: a curve on one is a value it never reads as a set, so a lane would do nothing), and neither *Show automation in clip* nor *Show automation on timeline* is offered on those. A `'rise'` one, the Switch's `on`, follows a curve as its state and stays offered. Resolution provides the
 live `ParamSpec`, authored base, availability for performance and linear/hold interpolation. Scale conversion reuses
 `dsp/param-scale` (linear, logarithmic and exponential), clamps and snaps, and selectors use their configured count.
-Control configuration parameters can be inspected but are unavailable for performance. A wired parameter remains
-wire-driven: base edits still work, but runtime override is refused with “target the upstream control.” Detection uses
+Control configuration parameters can be inspected but are unavailable for performance. A parameter with a binding remains
+wire-driven (one with only routes keeps its knob and is automatable): base edits still work, but runtime override is refused with “target the upstream control.” Detection uses
 the flattened graph, so wires crossing module boundaries retain the same rule.
 
 `editControlBase` is a pure edit with an explicit result. Root/mixer edits use existing document fields. Values inside a

@@ -9,6 +9,7 @@ import {
   pruneModuleInterface,
   pruneModuleUses,
   expandModuleUse,
+  withoutRoutes,
 } from '../patch'
 import { mapMasterFx, mapModules, setTrackPatch, updateInstrument, updateTrack } from './edit'
 import { mapBusGraphs } from './group-membership'
@@ -164,7 +165,8 @@ export const unlinkModuleNode = (project: Project, target: PatchTarget, nodeId: 
   })
   if (expanded === patch) return project
   const remapped = mapControlRoutesAt(project, target, (route) => route[0] === nodeId && route[1] && ids.has(route[1]) ? [ids.get(route[1]) as string, ...route.slice(2)] : undefined)
-  return setPatchAt(remapped, target, expanded)
+  // A note graph takes no route (the module's definition may hold one): it stays in the definition and is left out of the copy.
+  return setPatchAt(remapped, target, 'trackId' in target && target.graph === 'notes' ? withoutRoutes(expanded) : expanded)
 }
 
 /** Everything that uses a module directly: how many times, and in which tracks, buses and modules. */

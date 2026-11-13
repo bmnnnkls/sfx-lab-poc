@@ -1,6 +1,6 @@
 import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
 import { CLIP_NOTES_TYPE, NOTE_OUT_TYPE } from '../notefx'
-import type { Patch, PatchConnection, PatchNode } from '../patch'
+import { type NodeDomain, type Patch, type PatchConnection, type PatchNode, rewire, withoutRoutes } from '../patch'
 import { createId } from '../shared'
 import { MAX_PATCH_NODES } from './edit'
 
@@ -24,17 +24,16 @@ export const copyNodes = (patch: Patch, nodeIds: Iterable<string>): CopiedNodes 
 /**
  * Adds copied nodes to a patch with fresh node and wire ids, the group's top-left corner at `at` and the nodes where
  * they were relative to each other. The same patch (and no ids) when there is nothing to paste or the patch would
- * have more than the file format's 200 nodes.
+ * have more than the file format's 200 nodes. Into a note graph (`domain: 'notes'`) a route is left behind: its parameters are set, not modulated.
  */
-export const pasteNodes = (patch: Patch, copied: CopiedNodes, at: { readonly x: number; readonly y: number }): { patch: Patch; nodeIds: readonly string[] } => {
+export const pasteNodes = (patch: Patch, copiedNodes: CopiedNodes, at: { readonly x: number; readonly y: number }, domain?: NodeDomain): { patch: Patch; nodeIds: readonly string[] } => {
+  const copied = domain === 'notes' ? withoutRoutes(copiedNodes) : copiedNodes
   if (copied.nodes.length === 0 || patch.nodes.length + copied.nodes.length > MAX_PATCH_NODES) return { patch, nodeIds: [] }
   const left = Math.min(...copied.nodes.map((node) => node.x)), top = Math.min(...copied.nodes.map((node) => node.y))
   const ids = new Map(copied.nodes.map((node) => [node.id, createId('node')]))
   const nodes = copied.nodes.map((node) => ({ ...node, id: ids.get(node.id)!, x: Math.max(0, Math.round(at.x + node.x - left)), y: Math.max(0, Math.round(at.y + node.y - top)) }))
-  const connections = copied.connections.map((wire) => ({
-    id: createId('wire'),
-    from: { ...wire.from, node: ids.get(wire.from.node)! },
-    to: { ...wire.to, node: ids.get(wire.to.node)! },
-  }))
+  const connections = copied.connections.map((wire) =>
+    rewire(wire, { id: createId('wire'), from: { ...wire.from, node: ids.get(wire.from.node)! }, to: { ...wire.to, node: ids.get(wire.to.node)! } }),
+  )
   return { patch: { nodes: [...patch.nodes, ...nodes], connections: [...patch.connections, ...connections] }, nodeIds: nodes.map((node) => node.id) }
 }

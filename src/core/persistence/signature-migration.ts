@@ -1,4 +1,5 @@
 import { LIBRARY_CATALOG_VERSION, validateBundleObjectBudget, type LibraryCatalog } from '../library'
+import { ROUTE_POLARITIES } from '../patch'
 import { compareCodeUnits } from '../shared'
 import { canonicalRecord } from './validate-library'
 import { sanitizePresetFields } from './sanitize-presets'
@@ -53,7 +54,8 @@ export const canonicalPortableSignature = (signature: unknown): string => {
     return [node[0], node[1], node[2], [...config].sort()]
   })
   for (const c of connections) {
-    if (!Array.isArray(c) || c.length !== 4 || !Number.isInteger(c[0]) || c[0] < 0 || c[0] >= nodes.length || !text(c[1]) || !Number.isInteger(c[2]) || c[2] < 0 || c[2] >= nodes.length || !text(c[3])) return fail()
+    // A binding is a tuple of four; a route adds `'route'` and its polarity (`null` for the source's own).
+    if (!Array.isArray(c) || !(c.length === 4 || (c.length === 6 && c[4] === 'route' && (c[5] === null || ROUTE_POLARITIES.includes(c[5])))) || !Number.isInteger(c[0]) || c[0] < 0 || c[0] >= nodes.length || !text(c[1]) || !Number.isInteger(c[2]) || c[2] < 0 || c[2] >= nodes.length || !text(c[3])) return fail()
   }
   return JSON.stringify([normalized, [...connections].sort(tupleOrder)])
 }

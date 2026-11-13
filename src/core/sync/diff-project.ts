@@ -1,14 +1,14 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
 import type { EngineCommand } from '../engine'
-import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch } from '../patch'
+import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch, routeTail } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, mixRouting, panOf, trackBendRange } from '../project'
 
 /** Identity of a patch's wiring, ignoring params and canvas positions. */
 const structureOf = (patch: Patch): string =>
   JSON.stringify([
     patch.nodes.map((node) => [node.id, node.type, node.stereo ?? false, node.trackId ?? null]),
-    patch.connections.map(({ from, to }) => [from.node, from.port, to.node, to.port]),
+    patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
   ])
 
 /**
@@ -71,7 +71,7 @@ const sameClips = (a: readonly unknown[], b: readonly unknown[]): boolean =>
 const behaviourOf = (graph: Patch): string =>
   JSON.stringify([
     graph.nodes.map((node) => [node.id, node.type, node.params, node.trackId ?? null, node.bypassed ?? false]),
-    graph.connections.map(({ from, to }) => [from.node, from.port, to.node, to.port]),
+    graph.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
   ])
 
 const diffInstrumentTrack = (

@@ -14,13 +14,13 @@ export const visibleShape = (shape: NodeShape, nodeId: string, patch: Patch, sho
 }
 
 /**
- * The parameters of a node that a wire is driving, each with what drives it ("Control", "Control 2, Add"): their stored
- * value is ignored while the wire is there. `titleOf` names a node.
+ * The parameters of a node that a binding is driving, each with what drives it ("Control", "Control 2, Add"): their stored
+ * value is ignored while the wire is there. A route adds to the stored value, so a parameter with only routes is not in it. `titleOf` names a node.
  */
 export const drivenParams = (nodeId: string, shape: NodeShape, patch: Patch, titleOf: (id: string) => string): ReadonlyMap<string, string> => {
   const sources = new Map<string, string[]>()
   for (const c of patch.connections) {
-    const param = c.to.node === nodeId ? shape.inputs.find((port) => port.id === c.to.port)?.param : undefined
+    const param = c.to.node === nodeId && c.role !== 'route' ? shape.inputs.find((port) => port.id === c.to.port)?.param : undefined
     if (param !== undefined) sources.set(param, [...(sources.get(param) ?? []), titleOf(c.from.node)])
   }
   return new Map([...sources].map(([param, titles]) => [param, [...new Set(titles)].join(', ')]))

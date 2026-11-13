@@ -6,12 +6,15 @@ export {
   type NodePanel,
   type Patch,
   type PatchConnection,
+  ROUTE_POLARITIES,
+  type RoutePolarity,
   type PatchNode,
   type PortRef,
 } from './types'
 export { createBlankControl, createControlFor, createXyFor, type ControlForOptions } from './control-for'
 export { nodeTitles } from './titles'
 export { resolveParams } from './resolve'
+export { boundParams } from './bound-params'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
   MODULE_NODE_TYPE,
@@ -56,7 +59,13 @@ export {
   addNode,
   canConnect,
   type ConnectOptions,
+  type NewWire,
+  type RouteFields,
   connect,
+  rewire,
+  routeDepth,
+  routeTail,
+  withoutRoutes,
   createNode,
   disconnect,
   moveNode,

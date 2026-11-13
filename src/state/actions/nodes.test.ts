@@ -1,4 +1,4 @@
-import { type InstrumentTrack, type PatchTarget, addNode, createNode, editPatchAt } from '@core'
+import { type InstrumentTrack, type ModuleDefinition, type PatchTarget, addNode, connect, createModuleUse, createNode, editPatchAt, parseProject, serializeProject } from '@core'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useGraphViewStore } from '../graph-view-store'
 import { useProjectStore } from '../project-store'
@@ -104,6 +104,59 @@ describe('nodes', () => {
     runAction('nodes.bypass', effect, fakeContext())
     expect(titles(effect)).toContain('Unbypass')
     expect(titles(nodes('Lead', ['filter']))).not.toContain('Bypass')
+  })
+})
+
+describe('a route and a note graph', () => {
+  /** A module of a control routed into a Transpose: its definition is domain-free, so it may hold the route. */
+  const routedModule = (): ModuleDefinition => {
+    const patch = connect(
+      [{ ...createNode('control', 0, 0), id: 'k' }, { ...createNode('transpose', 0, 0), id: 't' }].reduce(addNode, { nodes: [], connections: [] }),
+      { node: 'k', port: 'out' },
+      { node: 't', port: 'param:semitones' },
+      { id: 'route', role: 'route', depth: 0.5 },
+    )
+    return { id: 'routed', name: 'Routed', patch, inputs: [], outputs: [], knobs: [] }
+  }
+  const lead = () => track('Lead')
+  const noteTarget = (): PatchTarget => ({ trackId: lead().id, graph: 'notes' })
+  const withUse = (): string => {
+    const module = routedModule(), use = { ...createModuleUse(module, 0, 0), id: 'use' }
+    useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [module] }, noteTarget(), (patch) => addNode(patch, use)))
+    return use.id
+  }
+  const noParams = (patch: { connections: readonly { to: { port: string } }[] }) => patch.connections.filter((wire) => wire.to.port.startsWith('param:'))
+  const reloads = () => {
+    const result = parseProject(serializeProject(project()))
+    // (The test project's Kick clip has a sample the file does not hold: that warning is not about wires.)
+    expect(result.ok && result.warnings.filter((warning) => /connection/.test(warning))).toEqual([])
+    expect(result.ok && result.project.modules[0]!.patch.connections.map((wire) => wire.role)).toContain('route')
+  }
+
+  it('is left out when a module use is unlinked in a note graph', () => {
+    const use = withUse()
+    runAction('nodes.unlink', { kind: 'nodes', target: noteTarget(), path: [], nodeIds: [use] }, fakeContext())
+    expect(lead().noteGraph.nodes.some((node) => node.type === 'module')).toBe(false)
+    expect(lead().noteGraph.nodes.some((node) => node.type === 'transpose')).toBe(true)
+    // No route and no binding in its place: the note graph has no wire into a parameter.
+    expect(noParams(lead().noteGraph)).toEqual([])
+    expect(project().modules[0]!.patch.connections.map((wire) => wire.role)).toEqual(['route'])
+    reloads()
+  })
+
+  it('is left out when nodes copied from inside the module are pasted into a note graph', () => {
+    withUse()
+    const inside: Subject = { kind: 'nodes', target: noteTarget(), path: ['routed'], nodeIds: ['k', 't'] }
+    runAction('nodes.copy', inside, fakeContext())
+    expect(nodeClipboard.get()?.copied.connections.map((wire) => wire.role)).toEqual(['route'])
+    runAction('canvas.paste', { kind: 'canvas', target: noteTarget(), path: [], at: { x: 10, y: 10 } }, fakeContext())
+    expect(lead().noteGraph.nodes.filter((node) => node.type === 'transpose' || node.type === 'control')).toHaveLength(2)
+    expect(lead().noteGraph.connections.some((wire) => wire.role === 'route')).toBe(false)
+    expect(noParams(lead().noteGraph)).toEqual([])
+    reloads()
+    // Pasted into another module, which is domain-free, it keeps the route.
+    runAction('canvas.paste', { kind: 'canvas', target: noteTarget(), path: ['routed'], at: { x: 10, y: 10 } }, fakeContext())
+    expect(project().modules[0]!.patch.connections.filter((wire) => wire.role === 'route')).toHaveLength(2)
   })
 })
 

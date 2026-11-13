@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type Patch, addNode, createControlFor, createNode, describeNode, nodeTitles, resolveSpec, setNodeDisplay, setNodeName, setNodeParam, setNodeUnit } from '.'
+import { routedPatch } from '../examples'
+import { type Patch, addNode, createControlFor, createXyFor, createNode, describeNode, nodeTitles, resolveSpec, setNodeDisplay, setNodeName, setNodeParam, setNodeUnit } from '.'
 
 const empty: Patch = { nodes: [], connections: [] }
 const withFilter = () => {
@@ -19,6 +20,20 @@ describe('createControlFor', () => {
     expect(made.patch.connections).toHaveLength(1)
     expect(made.patch.connections[0]).toMatchObject({ from: { node: 'k', port: 'out' }, to: { node: 'f', port: 'param:cutoff' } })
     expect(made.patch.nodes.find((node) => node.id === 'f')!.params.cutoff).toBe(700) // the stored value stays
+  })
+
+  it('is made for a parameter that has only routes, and refused for one that has a binding', () => {
+    // `routedPatch`: the filter's cutoff and resonance have routes only; the oscillator's detune has a binding.
+    const patch = routedPatch()
+    const made = createControlFor(patch, [], 'filter', 'cutoff', { at: { x: 0, y: 0 }, id: 'k' })!
+    expect(made).toBeDefined()
+    expect(made.patch.connections).toHaveLength(patch.connections.length + 1)
+    // The control binds the parameter; the route stays and adds on top.
+    expect(made.patch.connections.filter((c) => c.to.node === 'filter' && c.to.port === 'param:cutoff').map((c) => c.role)).toEqual(['route', undefined])
+    expect(createControlFor(patch, [], 'osc', 'detune', { at: { x: 0, y: 0 } })).toBeUndefined()
+    expect(createControlFor(made.patch, [], 'filter', 'cutoff', { at: { x: 0, y: 0 } })).toBeUndefined()
+    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'filter', port: 'resonance' }, { at: { x: 0, y: 0 } })).toBeDefined()
+    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'osc', port: 'detune' }, { at: { x: 0, y: 0 } })).toBeUndefined()
   })
 
   it('a linear parameter gets a straight curve, a stepped one keeps its step, a slider is remembered', () => {

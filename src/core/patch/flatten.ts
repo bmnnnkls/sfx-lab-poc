@@ -1,6 +1,7 @@
 import { createId } from '../shared'
 import { MODULE_NODE_TYPE, type ModuleDefinition, type ModuleLibrary } from './module-types'
 import { controlParamKey, moduleControls } from './module-controls'
+import { rewire } from './edit'
 import { describeNode, findModule } from './node-shape'
 import type { Patch, PatchConnection, PatchNode } from './types'
 
@@ -64,20 +65,22 @@ export const expandModuleUse = (
   for (const connection of patch.connections) {
     if (connection.to.node === useId) {
       const port = definition.inputs.find((candidate) => candidate.id === connection.to.port)
-      if (port) connections.push({ ...connection, to: { node: inner(port.inner.node), port: port.inner.port } })
+      if (port) connections.push(rewire(connection, { to: { node: inner(port.inner.node), port: port.inner.port } }))
     } else if (connection.from.node === useId) {
       const port = definition.outputs.find((candidate) => candidate.id === connection.from.port)
-      if (port) connections.push({ ...connection, from: { node: inner(port.inner.node), port: port.inner.port } })
+      if (port) connections.push(rewire(connection, { from: { node: inner(port.inner.node), port: port.inner.port } }))
     } else {
       connections.push(connection)
     }
   }
   for (const connection of definition.patch.connections) {
-    connections.push({
-      id: newId(connection.id, 'wire'),
-      from: { node: inner(connection.from.node), port: connection.from.port },
-      to: { node: inner(connection.to.node), port: connection.to.port },
-    })
+    connections.push(
+      rewire(connection, {
+        id: newId(connection.id, 'wire'),
+        from: { node: inner(connection.from.node), port: connection.from.port },
+        to: { node: inner(connection.to.node), port: connection.to.port },
+      }),
+    )
   }
   return { ...patch, nodes: [...others, ...copies], connections }
 }

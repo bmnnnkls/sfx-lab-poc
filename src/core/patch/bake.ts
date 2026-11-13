@@ -1,5 +1,6 @@
 import { findNoteNode } from '../notefx'
 import { paramOfPort } from '../dsp'
+import { withoutRoutes } from './edit'
 import { flattenPatch } from './flatten'
 import type { ModuleLibrary } from './module-types'
 import { resolveParams } from './resolve'
@@ -11,9 +12,15 @@ import type { Patch } from './types'
  * in a note graph moves) and baked into the note nodes' parameters, and the control nodes and their wires are left out.
  * Modules are expanded first. The wiring the engine sees is then only note wiring, so turning a knob is a parameter
  * change (the running graph keeps its state), not a rewire.
+ *
+ * A note graph's parameters are set, not modulated (docs/active/PLAN-engine-pi-i2-modulation.md, Wires): its editor and its
+ * file refuse a route, but a module is domain-free and may hold one, and a use of it in a note graph brings it in. Such a
+ * route is read as no wire, here, before anything is worked out: only bindings reach the baked parameters. This restates the
+ * rule and changes no result today (`resolveParams` skips routes and the last filter below drops every `param:` wire); it keeps
+ * the rule in one visible place for the day the baking changes.
  */
 export const engineNoteGraph = (patch: Patch, modules: ModuleLibrary): Patch => {
-  const flat = flattenPatch(patch, modules)
+  const flat = withoutRoutes(flattenPatch(patch, modules))
   const driven = flat.connections.some((connection) => paramOfPort(connection.to.port) !== undefined)
   const hasHelpers = flat.nodes.some((node) => findNoteNode(node.type) === undefined)
   if (!driven && !hasHelpers) return flat

@@ -118,7 +118,7 @@ const arpNotes = (): Patch =>
       toggle('on', 'Arp', { on: true, offValue: 0, onValue: 0.8 }),
     ],
     ['pad.out>hard.in', 'hard.inside>up.in', 'up.out>run.in', 'run.out>soft.in', 'on.out>soft.param:scale', 'soft.out>out.in'],
-    { prefix: 'ng_' },
+    { prefix: 'ng_', domain: 'notes' },
   )
 
 // ---- The project

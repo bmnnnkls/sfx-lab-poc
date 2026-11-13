@@ -32,9 +32,11 @@ export interface InstrumentSpec {
 
 /** The graphs a track starts with, with ids that are the same every time (the app's own defaults take random ones). */
 const plainFx = (): Patch => patchOf([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'], { prefix: 'fx_' })
-export const plainNotes = (): Patch => patchOf([{ id: 'clip', type: 'clipNotes' }, { id: 'out', type: 'noteOut' }], ['clip.out>out.in'], { prefix: 'ng_' })
+export const plainNotes = (): Patch => patchOf([{ id: 'clip', type: 'clipNotes' }, { id: 'out', type: 'noteOut' }], ['clip.out>out.in'], { prefix: 'ng_', domain: 'notes' })
 
 export const instrumentTrack = (spec: InstrumentSpec, sceneCount: number): InstrumentTrack => {
+  // A note graph takes no route; one built without `domain: 'notes'` could carry one into a file that drops it on load.
+  if (spec.notes?.connections.some((wire) => wire.role === 'route')) throw new Error(`Track "${spec.name}": a note graph cannot hold a route (build it with domain: 'notes')`)
   const base = createTrack(spec.name, sceneCount, spec.patch, spec.voices)
   return {
     ...base,

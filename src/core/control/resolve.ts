@@ -1,5 +1,5 @@
-import { type ParamSpec, findNodeDefinition, paramPortId } from '../dsp'
-import { type Patch, type PatchNode, describeNode, flattenPatch, resolveSpec } from '../patch'
+import { type ParamSpec, findNodeDefinition } from '../dsp'
+import { type Patch, type PatchNode, boundParams, describeNode, flattenPatch, resolveSpec } from '../patch'
 import { type Project, busGroups, mixesAfter } from '../project'
 import { controlTargetKey, type ControlOwner, type ControlTarget, type ControlResolution } from './types'
 import { clampControlValue } from './values'
@@ -68,7 +68,7 @@ export const resolveControlTarget = (project: Project, target: ControlTarget): C
   if (!rawSpec) return { status: 'missing', reason: 'Parameter is missing' }
   const live = resolveSpec(node, rawSpec)
   const spec = node.type === 'selector' && target.paramId === 'index' ? { ...live, max: Math.max(1, Math.min(16, Math.round(node.params.count ?? 4))) - 1 } : live
-  const driven = flat.connections.some((wire) => wire.to.node === node.id && wire.to.port === paramPortId(target.paramId))
+  const driven = boundParams(flat, node.id).has(target.paramId)
   const panelKind = findNodeDefinition(node.type)?.panelKind
   const structural = panelKind !== undefined && !({ value: ['value'], xy: ['x', 'y'], switch: ['on'], selector: ['index'], led: [], bar: [], display: [] }[panelKind] as readonly string[]).includes(target.paramId)
   const saved = project.controlValues?.find((entry) => controlTargetKey(entry.target) === controlTargetKey(target))

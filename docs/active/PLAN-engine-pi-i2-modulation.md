@@ -433,3 +433,32 @@ ping-pong's 2 s cases pass with the decision forced off (the default-budget case
 cases of the dropped comparison with `75af8c8` still matched bit for bit (decision 3 drops it anyway).
 *Check:* typecheck clean; 4210 unit tests; golden 61 of 61 exact; every smoke group (265) and the audio specs (36);
 link check clean. Commit `34322ce`.
+
+**Step 2: the wire's fields** (junior; one engineer, two rework rounds). `PatchConnection` carries `role?: 'route'`,
+`depth` (clamped, 0 when missing or not finite) and `polarity`; `rewire` in `patch/edit.ts` copies a wire to new ends
+with them (`flatten.ts`, `pasteNodes`, `copyAsset`; `group-module.ts` and `example-modules.ts` already spread the wire);
+`connect` takes them, `canConnect` keeps one wire per pair and refuses a route into a non-socket, a `bindingsOnly`
+parameter or a note graph (through a module use's input to the socket inside). The sanitizer drops a wire with any
+other `role` and a refused route, strips the fields from a binding, and drops a bad polarity from a route with a
+warning. Signatures (`structureOf`, `behaviourOf`, `assetSignature`/`linkShape`, `graphShape`,
+`canonicalPortableSignature`) give a route `'route', polarity|null` as a fifth and sixth element; the examples'
+signatures are pinned at their values before the step (`library/wire-signatures.test.ts`, checked against HEAD by the
+reviewer). `boundParams` (`patch/bound-params.ts`) answers "is it bound" for `control/resolve.ts`, `randomize.ts`,
+`resolveParams`, `control-for.ts`, `visible-shape.ts`, and also `AddControl.tsx` and *Create knob* in
+`GraphEditor.tsx`. The DSL reads `@0.3`, `@-0.3u`, `@0.3b`. Route fixtures in the DSL (`examples/route-fixture.ts`)
+are exported from `examples/index.ts` for the tests of other modules.
+*Ruled by the orchestrator:* the engine is untouched (`plan.ts`, `executor.ts`): a route still compiles as a binding and
+the executor's `driven` counts every wire until step 4; a depth-only change reaches the engine as nothing until
+`setRouteDepth` (step 4). A note graph is known by its caller, not by its nodes (`domain: 'notes'` from the sanitizer,
+the patcher, `patchOf`'s `PatchOptions.domain`; `instrumentTrack` throws on a route in a note graph); module definitions
+are domain-free and may hold routes, which a note graph reads as no wire (`engineNoteGraph`, a restatement: no result
+changes), and which unlinking or pasting into a note graph's top level leaves behind (`withoutRoutes`). The two review
+rounds found the module-in-a-note-graph hole, then unlink and paste.
+*Left:* the docs' sentence that the engine plays a route as a binding and ignores `setParam` on it goes in step 4;
+duplicate's `domain` argument is pinned by no test (no edit path can seed a route at a note graph's top level);
+*Unwire* and *Disconnect* remove routes too, for step 10's rows to decide; `saveProjectPreset` reuses a revision whose
+signature matches, so a depth-only change keeps the revision's old depth (depth is a value; matters when depth becomes
+a preset target); test fixtures in a shipped index (nit); a comment in `nodes.test.ts:157` says "another module" for
+the same one (nit).
+*Check:* typecheck clean; 4266 unit tests; golden 61 of 61 exact; every smoke group (265); link check clean. Commit
+`<hash>`.

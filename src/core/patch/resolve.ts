@@ -60,12 +60,12 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   return resolved
 }
 
-/** The parameters of a node that a wire drives and whose value could be worked out; undefined when a wire carries something that moves. */
+/** The parameters of a node that a binding drives and whose value could be worked out; undefined when a binding carries something that moves. A route adds to the base and sets nothing. */
 const drivenValues = (patch: Patch, node: PatchNode, run: Evaluation, depth: number): Record<string, number> | undefined => {
   const values: Record<string, number> = {}
   const sums = new Map<string, number>()
   for (const connection of patch.connections) {
-    const param = connection.to.node === node.id ? paramOfPort(connection.to.port) : undefined
+    const param = connection.to.node === node.id && connection.role !== 'route' ? paramOfPort(connection.to.port) : undefined
     if (param === undefined) continue
     const value = outputValue(patch, connection.from.node, connection.from.port, run, depth)
     if (value === undefined) return undefined
@@ -76,9 +76,9 @@ const drivenValues = (patch: Patch, node: PatchNode, run: Evaluation, depth: num
 }
 
 /**
- * The numbers a node is actually working with: its stored parameters, with each parameter that a wire drives replaced by
- * what the wire carries (resolved through controls, switches, pads and math on them). A parameter driven by something
- * that moves (an LFO into a socket) keeps its stored value here and is listed in `moving`: a picture can say so, but not draw it.
+ * The numbers a node is actually working with: its stored parameters, with each parameter that a binding drives replaced by
+ * what the wire carries (resolved through controls, switches, pads and math on them); a route is not summed, it adds to
+ * the base. A parameter driven by something that moves (an LFO into a socket) keeps its stored value here and is listed in `moving`: a picture can say so, but not draw it.
  */
 export const resolveParams = (patch: Patch, nodeId: string): { values: Record<string, number>; moving: ReadonlySet<string> } => {
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
@@ -88,7 +88,7 @@ export const resolveParams = (patch: Patch, nodeId: string): { values: Record<st
   const moving = new Set<string>()
   const sums = new Map<string, { total: number; ok: boolean }>()
   for (const connection of patch.connections) {
-    const param = connection.to.node === nodeId ? paramOfPort(connection.to.port) : undefined
+    const param = connection.to.node === nodeId && connection.role !== 'route' ? paramOfPort(connection.to.port) : undefined
     if (param === undefined) continue
     const value = outputValue(patch, connection.from.node, connection.from.port, run, 0)
     const entry = sums.get(param) ?? { total: 0, ok: true }

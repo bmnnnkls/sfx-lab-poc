@@ -238,7 +238,7 @@ const stabNotes = (): Patch =>
       { id: 'out', type: 'noteOut' },
     ],
     ['clip.out>chord.in', 'chord.out>key.in', 'key.out>out.in'],
-    { prefix: 'ng_' },
+    { prefix: 'ng_', domain: 'notes' },
   )
 
 /** The same chord, but the arpeggiator runs it as sixteenths up and down two octaves (a cycle of 14 steps against a bar of 16, so the pattern drifts). */
@@ -253,7 +253,7 @@ const arpNotes = (): Patch =>
       { id: 'out', type: 'noteOut' },
     ],
     ['clip.out>chord.in', 'chord.out>key.in', 'key.out>arp.in', 'arp.out>soft.in', 'soft.out>out.in'],
-    { prefix: 'ng_' },
+    { prefix: 'ng_', domain: 'notes' },
   )
 
 // ---- The project

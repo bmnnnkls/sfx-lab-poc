@@ -20,8 +20,8 @@ remembered per kind of graph in `localStorage` (`sfxlab.view.<patch|fx|notes>`):
 * **Making controls** (`core/patch/control-for.ts`). From the panel's *Edit* mode (`AddControl`): pick a kind and, optionally, the
   parameter(s) it should drive. With a parameter it is `createControlFor` / `createXyFor` (the same function as right-click *Create knob*,
   with the parameter's range, curve, unit, default and current value, wired in one undo step; a pad takes two parameters and wires
-  both axes); without one it is a blank control (`createBlankControl`) to wire in the graph. Only parameters with a socket and no wire
-  yet are offered. New nodes go in a row under the others (`spotBelow`).
+  both axes); without one it is a blank control (`createBlankControl`) to wire in the graph. Only parameters with a socket and no binding
+  yet are offered (`boundParams`). New nodes go in a row under the others (`spotBelow`).
 * **Writing a value (shared-definition editor).** A knob or slider writes the node's `value` with `setNodeParam` through the editor's own `edit`, with the **same merge
   key as the property editor's slider** (`param:<scope>:<node>:value`), so one drag is one undo step and a drag in either place merges
   alike; a pad sets `x` and `y` in **one** edit (`xy:<scope>:<node>`); a switch writes `on` (a *momentary* switch is 1 only while held).
@@ -111,11 +111,23 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **Parameter sockets** (`dsp/param-sockets.ts`, `describeNode`). Every numeric, non-enum parameter `p` of a **sound** node also
   appears as an input socket `param:p` of kind `control` (`PortSpec.param` names the parameter). They are generated, not written
   per node, appended after the node's own inputs; a node can opt out with `NodeDefinition.paramSockets: false` (the control
-  nodes: their range and step are settings, not signals). Note nodes have none yet. Because a socket is an ordinary port to
-  `canConnect`, `flattenPatch`, `diffProject`, modules and the sanitizer, none of them changed.
+  nodes: their range and step are settings, not signals). Note nodes have them too, for their numeric parameters (*Transpose*'s `semitones`, *Velocity*'s `scale`). A socket is an ordinary port to
+  `canConnect`, `flattenPatch`, `diffProject`, modules and the sanitizer; a route (next bullet but one) adds the one rule they apply to it.
 * **A wire replaces the value.** Unwired, the node uses its stored parameter; wired, the wire's value is the parameter (several
   wires add up). The stored value stays in the file and is used again when the wire goes. To add on top of a stored value use
   an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
+* **Binding or route** (ADR-0004). A wire into a socket is a *binding*, as above, unless it has `role: 'route'`; a route also has a
+  `depth` (-1 to 1) and may have a `polarity` (`unipolar` or `bipolar`), and adds to the parameter's base instead of replacing it. `boundParams(patch,
+  nodeId)` says which parameters have a binding, and everything that asked "has the socket a wire" asks it: a parameter with only
+  routes keeps its knob, automation, `setParam` and place in Randomize in the model, and `resolveParams` sums bindings only. (Until the engine reads routes, the wire
+  still feeds the parameter as a binding and the engine ignores `setParam` on it; step 4 of the I2 plan removes this sentence.) `canConnect(…, { role: 'route' })`
+  accepts a route only into a socket (a module use's input counts when the socket inside it does), not into a `bindingsOnly` parameter and not
+  in a note graph (the caller says which graph it is: `domain: 'notes'`; a module definition is domain-free and keeps a route, which `engineNoteGraph`
+  reads as no wire, and pasting nodes into a note graph or unlinking a module use there leaves a route behind, `withoutRoutes`); the sanitizer drops a route that fails this, as it drops a wire to an unknown port, and never keeps it as a binding.
+  `rewire` copies a wire to new ends with its fields (flattening, paste, library copies); a route's `role` and `polarity` are part of a
+  graph's structure in `diffProject` and in the preset, link and library-lane signatures (a tuple gains `'route'` and the polarity; a
+  binding's stays four), its `depth` is a value and is in none of them. **The engine does not read the fields yet**: a route plays as a
+  binding does, summed into the parameter (`plan.ts`, the executor's `driven`).
 * **Block rate.** The plan (`instrument/plan.ts`) lists every wired socket as a feed of its node; the executor reads the
   first sample of each source once per 128-frame block (sources summed) and puts it in the node's `ParamFrame` as the
   block's value, which a node reads from `ParamFrame.values` (and works out anything derived from it again only when it
@@ -123,7 +135,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   inside the block (an automation curve upstream) the socket gets the per-frame sum as a buffer instead. Audio-rate
   modulation keeps using the audio-rate ports. A parameter with a feed takes no automation, and `setStageParam` leaves it
   alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven parameter's `track/setParam`
-  is ignored"; `diffProject` still sends it).
+  is ignored"; `diffProject` still sends it). A feed is any wire, a route included, until step 4.
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
@@ -220,7 +232,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   seeded (`createRng`): `amount` 1 (the default) picks each setting anywhere in its range, a smaller one moves it by up to that part of its range,
   both **in the way a knob feels it** (`toSlider` / `fromSlider`, moved down to core as `dsp/param-scale.ts`, so a frequency is spread over octaves,
   not hertz) and on its step, rounded to six significant digits. A choice changes with the chance `amount`. Left alone: a node with `locked`
-  (`PatchNode.locked?: true`, `setNodeLocked`, a checkbox in the property editor), a setting a wire drives, a range wider than 50000 (a math
+  (`PatchNode.locked?: true`, `setNodeLocked`, a checkbox in the property editor), a setting a binding drives (one with only routes is rolled), a range wider than 50000 (a math
   operand is a free number, not a knob), and on control nodes everything but the value (and a selector's value stays among its positions);
   switches and indicators are not rolled. It returns the same patch when nothing changes (amount 0). The toolbar has *Randomize*, *Mutate*
   (a touch / some / a lot) and a seed (0 to 9999): the seed shown is the one the next press uses, then it moves on and the one just used
@@ -332,7 +344,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where
   one is usable (`showsSlider`: not the wide bounds of a control's own range); **reset** goes to the spec's default, or for a control
-  to its own `default`. A parameter with a wire into its socket is greyed with **Driven by <name>** and an **Unwire** button; an
+  to its own `default`. A parameter with a binding into its socket is greyed with **Driven by <name>** and an **Unwire** button; an
   unwired one with a socket has **Knob** and **Slider** buttons (`Create knob for <label>`). Edits use the same `edit` and merge key as
   the cards' sliders did (`param:<scope>:<node>:<param>`), so a drag, or typing a number, is one undo step; switches and pickers are
   single steps. Parameter specs are the node's own (`resolveSpec`): a control's range, step, **curve** and **unit** are its settings
@@ -343,9 +355,9 @@ plain cards; the property editor, the panel built from control nodes and the nod
   adds a *Control* to the left of the node (`freeSpot` finds the room) named after the parameter (`name`), with the parameter's
   **range, step, unit and default**, a **log curve** for a wide positive range (else linear), `display: 'slider'` for a slider, holding
   the parameter's **current value**, and wires it into the socket, in one edit (one undo step), then selects it. The sound does not
-  change (the control holds what the parameter had). It refuses an enum, a parameter without a socket, and one that already has a wire
+  change (the control holds what the parameter had). It refuses an enum, a parameter without a socket, and one that already has a binding
   (a second would add to the first; the menu leaves it out). A wired socket's menu has **Disconnect** (every wire into it); an
-  ordinary input has a menu only when wired; note-graph nodes have no sockets, so nothing to create from there.
+  ordinary input has a menu only when wired; note-graph nodes have sockets for their numeric parameters too, so *Create knob* works there as anywhere.
 * **Control fields** (`PatchNode.unit`, `unitY`, `display`; `NodeDefinition.panelKind` is `value` / `xy` / `switch` / `selector`). `unit` is text (at
   most 16 characters, blank = none; `setNodeUnit`), `display` is `knob` (stored as nothing), `slider` or `slider-horizontal`
   (`setNodeDisplay`); the sanitizer keeps a unit only on a control with a value to show (not a switch), `unitY` only on a pad, and
@@ -354,6 +366,6 @@ plain cards; the property editor, the panel built from control nodes and the nod
   control does not have).
 * **Files.** All optional with safe defaults, no format-version bump: old files have no control nodes, no names and no socket
   wires and load identically (a test pins it); a wire to a socket that does not exist, to an enum, or that would make a loop is
-  dropped with the usual "invalid connection" warning.
+  dropped with the usual "invalid connection" warning, and so is a route into a `bindingsOnly` parameter or a note graph, or a wire with a `role` other than `route`.
 * **Browser checks:** `docs/browser-checks/properties.mjs` (the editor, the menu, create knob) and `docs/browser-checks/controls.mjs` (a Control wired into Gain's socket silences and restores the real bass,
   the Sockets toggle, undo, reload).

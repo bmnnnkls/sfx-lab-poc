@@ -36,6 +36,13 @@ describe('visibleShape', () => {
     expect(drivenParams(control.id, describeNode(control)!, patch, titleOf).size).toBe(0)
   })
 
+  it('does not list a parameter that has only routes, though its socket is drawn', () => {
+    const { filter, control, patch, shape } = setup()
+    const routed = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' }, { role: 'route', depth: 0.5 })
+    expect([...drivenParams(filter.id, shape, routed, () => 'Control')]).toEqual([['resonance', 'Control']])
+    expect(visibleShape(shape, filter.id, routed, false).inputs.map((port) => port.id)).toEqual(['in', 'cutoff', 'param:cutoff', 'param:resonance'])
+  })
+
   it('names each driver once, however many wires it has', () => {
     const { filter, control, patch, shape } = setup()
     const twice = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' })

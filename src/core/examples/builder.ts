@@ -3,10 +3,12 @@ import {
   type ControlSize,
   type ModuleDefinition,
   type ModuleLibrary,
+  type NodeDomain,
   type NodePanel,
   type Patch,
   type PatchConnection,
   type PatchNode,
+  type RoutePolarity,
   canConnect,
   describeNode,
   exposedKnobId,
@@ -47,6 +49,8 @@ export interface PatchOptions {
   readonly modules?: ModuleLibrary
   /** Put in front of every node id and wire id, so node ids stay unique across the graphs of one track (see `Track.fx`). */
   readonly prefix?: string
+  /** `notes` for a note graph: a route is refused in one (a note graph's parameters are set, not modulated). */
+  readonly domain?: NodeDomain
 }
 
 // ---- Layout (mirrors ui/patcher/geometry.ts: core cannot import the UI)
@@ -120,7 +124,7 @@ const portIds = (patch: Patch, nodeId: string, direction: 'inputs' | 'outputs', 
   return shape ? shape[direction].map((port) => port.id).join(', ') : '(unknown node)'
 }
 
-const why = (patch: Patch, wire: string, from: { node: string; port: string }, to: { node: string; port: string }, modules: ModuleLibrary): string => {
+const why = (patch: Patch, wire: string, from: { node: string; port: string }, to: { node: string; port: string }, modules: ModuleLibrary, role?: 'route'): string => {
   const source = patch.nodes.find((node) => node.id === from.node)
   const target = patch.nodes.find((node) => node.id === to.node)
   if (!source || !target) return `there is no node "${source ? to.node : from.node}"`
@@ -129,16 +133,30 @@ const why = (patch: Patch, wire: string, from: { node: string; port: string }, t
   if (!out) return `"${from.node}" has no output "${from.port}" (it has: ${portIds(patch, from.node, 'outputs', modules)})`
   if (!into) return `"${to.node}" has no input "${to.port}" (it has: ${portIds(patch, to.node, 'inputs', modules)})`
   if (patch.connections.some((c) => c.from.node === from.node && c.from.port === from.port && c.to.node === to.node && c.to.port === to.port)) return 'it is wired twice'
+  if (role === 'route' && canConnect(patch, from, to, modules)) return 'a route goes into a parameter socket (param:...) that takes modulation (not a bindingsOnly one), in a graph of sound (not a note graph)'
   return `${out.kind ?? 'signal'} cannot go into ${into.kind ?? 'signal'}, or it would make a loop (${wire})`
 }
 
-const parseWire = (wire: string): [{ node: string; port: string }, { node: string; port: string }] => {
-  const match = /^([\w-]+)\.([\w:-]+)>([\w-]+)\.([\w:-]+)$/.exec(wire)
-  if (!match) throw new Error(`Bad wire "${wire}": write it as "from.port>to.port"`)
-  return [
-    { node: match[1] as string, port: match[2] as string },
-    { node: match[3] as string, port: match[4] as string },
-  ]
+interface ParsedWire {
+  readonly from: { node: string; port: string }
+  readonly to: { node: string; port: string }
+  /** `@depth` after the ends, with an optional `u` (unipolar) or `b` (bipolar): the wire is a route. */
+  readonly route?: { readonly depth: number; readonly polarity?: RoutePolarity }
+}
+
+const parseWire = (wire: string): ParsedWire => {
+  const match = /^([\w-]+)\.([\w:-]+)>([\w-]+)\.([\w:-]+)(?:@([^@]*))?$/.exec(wire)
+  if (!match) throw new Error(`Bad wire "${wire}": write it as "from.port>to.port", or "from.port>to.port@0.3" for a route`)
+  const ends = { from: { node: match[1] as string, port: match[2] as string }, to: { node: match[3] as string, port: match[4] as string } }
+  const route = match[5]
+  if (route === undefined) return ends
+  const depth = /^(-?(?:\d+\.?\d*|\.\d+))([ub])?$/.exec(route)
+  // `+ 0` turns -0 into 0, which a saved file would anyway.
+  const value = depth ? Number(depth[1]) + 0 : Number.NaN
+  if (!depth || !Number.isFinite(value) || Math.abs(value) > 1) {
+    throw new Error(`Bad route depth in "${wire}": write "@" and a number from -1 to 1, then "u" or "b" for the polarity (@0.3, @-0.3u, @0.3b)`)
+  }
+  return { ...ends, route: { depth: value, ...(depth[2] === undefined ? {} : { polarity: depth[2] === 'u' ? ('unipolar' as const) : ('bipolar' as const) }) } }
 }
 
 /** Locked by default, except a control or indicator (shown on the panel) and a use of a module. */
@@ -179,11 +197,12 @@ export const patchOf = (specs: readonly NodeSpec[], wires: readonly string[], op
   let connections: PatchConnection[] = []
   let patch: Patch = { nodes, connections }
   wires.forEach((wire, index) => {
-    const [from, to] = parseWire(wire)
+    const { from, to, route } = parseWire(wire)
     const source = { node: prefix + from.node, port: from.port }
     const target = { node: prefix + to.node, port: to.port }
-    if (!canConnect(patch, source, target, modules)) throw new Error(`Cannot wire ${wire}: ${why(patch, wire, source, target, modules)}`)
-    connections = [...connections, { id: `${prefix}w${index}`, from: source, to: target }]
+    const role = route === undefined ? undefined : ('route' as const)
+    if (!canConnect(patch, source, target, modules, { role, domain: options.domain })) throw new Error(`Cannot wire ${wire}: ${why(patch, wire, source, target, modules, role)}`)
+    connections = [...connections, { id: `${prefix}w${index}`, from: source, to: target, ...(route === undefined ? {} : { role: 'route' as const, ...route }) }]
     patch = { nodes, connections }
   })
   return { nodes: laidOut(nodes, connections, modules), connections }

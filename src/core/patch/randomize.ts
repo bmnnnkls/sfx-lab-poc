@@ -1,4 +1,5 @@
-import { createRng, fromSlider, paramPortId, snapToStep, toSlider } from '../dsp'
+import { createRng, fromSlider, snapToStep, toSlider } from '../dsp'
+import { boundParams } from './bound-params'
 import type { ModuleLibrary } from './module-types'
 import { describeNode, resolveSpec } from './node-shape'
 import type { Patch } from './types'
@@ -25,13 +26,12 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 
 /**
  * The settings `randomizeParams` would touch: numbers within a knob-sized range and choices, on nodes that are not locked, leaving
- * out what a wire drives (the wire's value wins anyway), a control's range, and switches and indicators (a switch is for pressing).
+ * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, and switches and indicators (a switch is for pressing).
  */
 export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: RandomizeOptions): Patch => {
   const amount = clamp(Number.isFinite(options.amount ?? 1) ? (options.amount ?? 1) : 1, 0, 1)
   if (amount === 0) return patch
   const rng = createRng(options.seed)
-  const driven = new Set(patch.connections.map((connection) => `${connection.to.node}:${connection.to.port}`))
   let changed = false
 
   const nodes = patch.nodes.map((node) => {
@@ -39,11 +39,12 @@ export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: R
     const shape = describeNode(node, modules)
     if (!shape) return node
     const allowed = shape.panelKind === undefined ? undefined : (VALUE_PARAMS[shape.panelKind] ?? [])
+    const bound = boundParams(patch, node.id)
     let params = node.params
 
     for (const spec of shape.params) {
       if (allowed && !allowed.includes(spec.id)) continue
-      if (driven.has(`${node.id}:${paramPortId(spec.id)}`)) continue
+      if (bound.has(spec.id)) continue
       const live = resolveSpec(node, spec)
       // A selector's value only runs up to the number of positions it has.
       const high = shape.panelKind === 'selector' && spec.id === 'index' ? Math.max(1, Math.round(node.params.count ?? 4)) - 1 : live.max

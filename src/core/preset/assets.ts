@@ -1,5 +1,5 @@
 import { controlGraph } from '../control'
-import type { ModuleDefinition, Patch } from '../patch'
+import { type ModuleDefinition, type Patch, routeTail } from '../patch'
 import type { Project } from '../project'
 import { compareCodeUnits, createId } from '../shared'
 import { enumerateSampleTargets, editSampleBinding, resolveSampleTarget } from './samples'
@@ -46,7 +46,7 @@ export const assetSignature = (payload: AssetPayload): string => {
   const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.stereo ?? false, bypassed: n.bypassed ?? false,
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
     config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
-    connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
+    connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
   return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch)])])
 }
 export const saveProjectPreset = (project: Project, scope: SnapshotScope, name: string, id = createId('preset')): Project => {

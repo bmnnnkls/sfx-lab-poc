@@ -51,9 +51,15 @@ const canPaste = (subject: GraphSubject, graph: TrackGraph, nodes: readonly Patc
   return nodes.every((node) => node.type !== MODULE_NODE_TYPE || (!!node.moduleId && modules.some((module) => module.id === node.moduleId) && !(host && containsModule(modules, node.moduleId, host))))
 }
 
+/** `notes` when the nodes go into a track's note graph itself (a module open in it is domain-free), where a route is left behind. */
+const domainOf = (subject: GraphSubject): 'notes' | undefined => {
+  const target = editTargetOf(subject)
+  return 'trackId' in target && target.graph === 'notes' ? 'notes' : undefined
+}
+
 const paste = (subject: GraphSubject, at: { x: number; y: number }) => {
   const copied = nodeClipboard.get()
-  if (copied) edit(subject, (patch) => pasteNodes(patch, copied.copied, at).patch)
+  if (copied) edit(subject, (patch) => pasteNodes(patch, copied.copied, at, domainOf(subject)).patch)
 }
 
 /** The selected nodes of a graph, or the one right-clicked when it isn't selected. */
@@ -119,7 +125,7 @@ export const nodeActions: readonly Action<NodesSubject>[] = [
     run: (subject) => {
       const copied = copyNodes(patchOf(subject)!, subject.nodeIds)
       const at = { x: Math.min(...copied.nodes.map((node) => node.x)) + DUPLICATE_OFFSET, y: Math.min(...copied.nodes.map((node) => node.y)) + DUPLICATE_OFFSET }
-      edit(subject, (patch) => pasteNodes(patch, copied, at).patch)
+      edit(subject, (patch) => pasteNodes(patch, copied, at, domainOf(subject)).patch)
     },
   },
   {

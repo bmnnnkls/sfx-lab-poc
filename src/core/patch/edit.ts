@@ -1,8 +1,9 @@
+import type { ParamSpec } from '../dsp'
 import { createId } from '../shared'
 import { isDownstream } from './graph'
-import type { ModuleLibrary } from './module-types'
-import { describeNode, kindsConnect } from './node-shape'
-import type { ControlDisplay, Patch, PatchNode, PortRef } from './types'
+import { MODULE_NODE_TYPE, type ModuleLibrary } from './module-types'
+import { type NodeDomain, describeNode, findModule, kindsConnect } from './node-shape'
+import { type ControlDisplay, type Patch, type PatchConnection, type PatchNode, type PortRef, ROUTE_POLARITIES, type RoutePolarity } from './types'
 
 export const MAX_NODE_NAME = 60
 export const MAX_UNIT = 16
@@ -173,8 +174,84 @@ const findPort = (patch: Patch, ref: PortRef, direction: 'inputs' | 'outputs', m
   return node && describeNode(node, modules)?.[direction].find((port) => port.id === ref.port)
 }
 
-/** An output port may feed any number of inputs; an input sums all of its sources. */
-export const canConnect = (patch: Patch, from: PortRef, to: PortRef, modules: ModuleLibrary = []): boolean => {
+/** The fields a route adds to a wire. A binding has none. */
+export interface RouteFields {
+  readonly role?: 'route'
+  readonly depth?: number
+  readonly polarity?: RoutePolarity
+}
+
+/** A route's depth as stored: from -1 to 1, and 0 when it is missing or not a number (and never -0, which a file would read back as 0). */
+export const routeDepth = (depth: unknown): number => (typeof depth === 'number' && Number.isFinite(depth) ? Math.min(1, Math.max(-1, depth)) || 0 : 0)
+
+const validPolarity = (polarity: unknown): polarity is RoutePolarity => ROUTE_POLARITIES.includes(polarity as RoutePolarity)
+
+/** The route fields of a wire as they are kept: nothing for a binding, however much it was given. */
+const routeFields = (wire: RouteFields): RouteFields =>
+  wire.role === 'route' ? { role: 'route', depth: routeDepth(wire.depth), ...(validPolarity(wire.polarity) ? { polarity: wire.polarity } : {}) } : {}
+
+/**
+ * The graph without its routes (the same object when it has none). A note graph's parameters are set, not modulated, so what
+ * brings wires into one from elsewhere (pasting nodes, unlinking a module use, whose definition is domain-free and may hold a
+ * route) leaves them behind, rather than carry what the file would drop on its next load.
+ */
+export const withoutRoutes = <T extends { readonly connections: readonly PatchConnection[] }>(graph: T): T =>
+  graph.connections.some((wire) => wire.role === 'route') ? { ...graph, connections: graph.connections.filter((wire) => wire.role !== 'route') } : graph
+
+/**
+ * The wire with other ends (and, when given, another id) and everything else it has: the one way to copy a wire, so a
+ * route's fields are never lost by a place that rebuilds wires (paste, library copies, module expansion).
+ */
+export const rewire = (wire: PatchConnection, ends: { readonly id?: string; readonly from?: PortRef; readonly to?: PortRef }): PatchConnection => ({
+  id: ends.id ?? wire.id,
+  from: ends.from ?? wire.from,
+  to: ends.to ?? wire.to,
+  ...routeFields(wire),
+})
+
+/**
+ * What a wire adds to a signature's tuple of `[from, port, to, port]`: nothing for a binding, so a graph without routes
+ * has the signature it always had, and `'route', polarity` (`null` for the source's own) for a route. Depth is a value,
+ * not part of what a graph is.
+ */
+export const routeTail = (wire: RouteFields): readonly [] | readonly ['route', RoutePolarity | null] =>
+  wire.role === 'route' ? ['route', validPolarity(wire.polarity) ? wire.polarity : null] : []
+
+/** The parameter a port of the patch is the socket of, looking through a module use's input to the node inside; undefined for any other port. */
+const socketParam = (patch: Patch, ref: PortRef, modules: ModuleLibrary, depth = 0): ParamSpec | undefined => {
+  const node = patch.nodes.find((candidate) => candidate.id === ref.node)
+  if (!node || depth > 32) return undefined
+  if (node.type === MODULE_NODE_TYPE) {
+    const definition = findModule(modules, node.moduleId)
+    const inner = definition?.inputs.find((port) => port.id === ref.port)?.inner
+    return definition && inner ? socketParam(definition.patch, inner, modules, depth + 1) : undefined
+  }
+  const shape = describeNode(node, modules)
+  const param = shape?.inputs.find((port) => port.id === ref.port)?.param
+  return param === undefined ? undefined : shape?.params.find((spec) => spec.id === param)
+}
+
+/**
+ * A route adds to a parameter's base, so it needs a socket that has one, in a graph of sound: a note graph's parameters are set,
+ * not modulated. The graph's domain is the caller's to say (a track's note graph is one by where it is kept, not by its nodes: a
+ * module of controls and math fits either, so a module definition is domain-free and takes routes).
+ */
+const takesRoute = (patch: Patch, to: PortRef, modules: ModuleLibrary, domain: NodeDomain | undefined): boolean => {
+  const spec = socketParam(patch, to, modules)
+  return domain !== 'notes' && spec !== undefined && spec.bindingsOnly !== true
+}
+
+/** What a new wire is: a route has a `role` and goes only into a graph that is not a note graph (`domain: 'notes'` says it is one). */
+export interface NewWire {
+  readonly role?: 'route'
+  readonly domain?: NodeDomain
+}
+
+/**
+ * An output port may feed any number of inputs; an input sums all of its sources. Two ports have one wire between them
+ * whatever its role, and a `route` is only for a parameter socket that takes one.
+ */
+export const canConnect = (patch: Patch, from: PortRef, to: PortRef, modules: ModuleLibrary = [], wire: NewWire = {}): boolean => {
   if (from.node === to.node) return false
   const source = findPort(patch, from, 'outputs', modules)
   const target = findPort(patch, to, 'inputs', modules)
@@ -187,19 +264,21 @@ export const canConnect = (patch: Patch, from: PortRef, to: PortRef, modules: Mo
       c.to.node === to.node &&
       c.to.port === to.port,
   )
-  return !duplicate && !isDownstream(patch, to.node, from.node)
+  return !duplicate && !isDownstream(patch, to.node, from.node) && (wire.role !== 'route' || takesRoute(patch, to, modules, wire.domain))
 }
 
-export interface ConnectOptions {
+export interface ConnectOptions extends RouteFields {
+  /** The kind of graph the patch is, so a route into a note graph is refused. Absent: not a note graph. */
+  readonly domain?: NodeDomain
   readonly id?: string
   /** Needed to connect to ports of module uses. */
   readonly modules?: ModuleLibrary
 }
 
-/** Adds a connection, or returns the patch unchanged when it is not allowed. */
+/** Adds a connection, or returns the patch unchanged when it is not allowed. `role: 'route'` makes it a route, with the given depth and polarity. */
 export const connect = (patch: Patch, from: PortRef, to: PortRef, options: ConnectOptions = {}): Patch =>
-  canConnect(patch, from, to, options.modules)
-    ? { ...patch, connections: [...patch.connections, { id: options.id ?? createId('wire'), from, to }] }
+  canConnect(patch, from, to, options.modules, options)
+    ? { ...patch, connections: [...patch.connections, { id: options.id ?? createId('wire'), from, to, ...routeFields(options) }] }
     : patch
 
 export const disconnect = (patch: Patch, connectionId: string): Patch => ({
