@@ -27,6 +27,10 @@ settings and tuning UI are not specified: a coarse proposal is below, refined in
   the oscillator loses `frequency`, `pitchAmount` and its `freq` and `pitch` inputs, the filter loses `cvAmount` and
   its `cutoff` input and gets key tracking as a pitch amount around C4; display units for pitch and phase; wire colours
   by meaning.
+* `Note.pitch` moves inside a block where the bend or a glide does: an audio-rate parameter reads its source per
+  frame without a ramp (ADR-0004), so a pitch written as one constant per block would step the oscillator every block.
+  The lfo's random shape draws from the voice's salt and the note-on counter (I1 left it on its own generator, ADR-0012
+  rule 2).
 * Project and track tuning (12-TET at a reference pitch, or a Scala table with a keyboard mapping) applied at note-on;
   the *Tuning* node for in-patch cases.
 * The examples' pitch wiring is rewired in the DSL (`note.pitch>osc.pitch`, the ratio chains through *Ratio →

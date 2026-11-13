@@ -1,7 +1,7 @@
 ---
 status: active
-date: 2026-11-07
-note: "Iteration 2 of the engine PI (BACKLOG X1): the modulation model's engine half, block mode, v16. An outline; the full plan is written when I1 lands."
+date: 2026-11-13
+note: "Iteration 2 of the engine PI (BACKLOG X1): the modulation model's engine half, block mode, v16. A full plan, signed off on 2026-11-13; I1 has landed."
 ---
 # Plan: engine PI, I2, the modulation model (engine half)
 
@@ -13,99 +13,382 @@ proposal, to be refined in the UI review after the engine work.
 
 ## Goal
 
-* A parameter's value is `snap(denorm(clamp01(norm(base) + Σ depth × shape(source))))`, evaluated per block from
-  the last frame with a linear ramp, or per frame for `rate: 'audio'` parameters (oscillator `pitch`, filter `cutoff`,
-  gain `gain`).
-* A wire into a socket is a binding (default) or a route (`role`, `depth`, `polarity` on `PatchConnection`), saved as
-  v16. Enums and switches never ramp; `bindingsOnly` parameters refuse routes.
-* `track/setParam` and a control node's own value are smoothed over `smoothMs`; signals, automation and expression
-  are not.
+When I2 is done:
+
+* A numeric parameter's value is `snap(denorm(clamp01(norm(base) + Σ depth × shape(source))))`. The engine evaluates
+  it once per block from the last frame of each source and ramps linearly from the previous block's value, or per
+  frame for `rate: 'audio'` parameters. Enums and booleans never ramp.
+* A wire into a socket is a binding (the default) or a route (`role`, `depth`, `polarity` on `PatchConnection`), saved
+  as v16 and kept by every path that copies a wire. `bindingsOnly` parameters refuse routes. A parameter that has only
+  routes keeps its knob, its automation and its place in Randomize.
+* A value set from outside the graph (a command, an override, a lane handing a value back) is ramped over the
+  parameter's `smoothMs`; signals, curves and expression are not.
 * A voice source reaching a shared node's parameter reads the newest sounding voice.
-* Modulators, controls and math render in block mode when only block-rate readers consume them, decided by the plan;
-  the harness shows what it saves.
-* The engine reports effective values of the selected track's modulated parameters at status rate, while a view asks.
-* `old-projects.test.ts` is deleted; the golden references are retaken after a listening check
-  ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8). The modulation UI spec is replaced by this plan's coarse
-  proposal.
+* Modulators, controls and the math on them render one frame per block where only block-rate readers consume them,
+  decided by the plan, and the result is the same within 1e-6 as with block mode off.
+* A node under a varying block-rate parameter costs close to what it costs under a constant (ADR-0005 rule 3); the
+  ratios are in the baselines.
+* The engine reports the effective values of the watched owner's modulated parameters at status rate.
+* The branch reads and writes v16 only. `old-projects.test.ts` and the tests that compare with I0's code are gone;
+  the golden references are retaken after a listening check
+  ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8).
 
-Exit criteria (the report's I2 row): socket-wired projects sound the same except for the ramp; the route tests
-(order independence, clamp, polarity by meaning, rounding, newest voice across voice → shared); O1's zipper test
-(energy at multiples of 375 Hz below −80 dBFS on a slow cutoff sweep).
+Exit criteria (the report's I2 row): socket-wired projects sound the same except for the ramp (the golden check in
+settled and stochastic mode against I0's references, every failing render explained and listened to before the
+retake); the route tests (order independence, clamp, polarity by meaning, rounding, newest voice across voice →
+shared); O1's zipper test (energy at multiples of 375 Hz below −80 dBFS on a slow cutoff sweep, and the same on a
+block-rate parameter); every shipped graph within 1e-6 with block mode on and off; the allocation probe as I1 left it
+(every node row 0, *no-notes* 0) with a routed scene and a stream of sets added.
 
-## Inventory (to complete when I1 lands)
+Not I2's work: `pitch` as a parameter and the CV inputs' removal, per-voice expression (I3b); what an inactive source
+reads (ADR-0008, I4); whole blocks with event offsets (I4), so a "block" here is the stretch the engine renders in one
+call, 128 frames or fewer; the SVF, the general fast-math kit (I5); the route list, rings on knobs, the migration of
+the content to routes (I6); depth handles on wires, `via` and curves on a route, a route's depth as a preset or
+automation target (after the PI).
 
-I1's `plan.ts` and `executor.ts` (parameter slots, feeds, `ParamFrame` filling), `param-scale.ts` (`norm`/`denorm`
-for linear, log, exp), `param-sockets.ts`, `PatchConnection` (`src/core/patch/types.ts`), `sanitize-patch.ts`,
-`persistence/format.ts` (the version), the examples' DSL (`patchOf` with `a.out>b.param:cutoff` wire syntax,
-`examples/builder.ts`), the status path (`engine/status.ts`, the worklet's 30 Hz report), the control nodes'
-value path (`control-value.ts`, `track/setParam`), `control/expression.ts` and decisions 152 and 159, the patcher's
-`WireLayer.tsx`, `PropertyEditor.tsx`, `ParamRow.tsx`, `wire-drop.ts`, the knobs in `ui/controls/` and
-`EffectiveValue.tsx`.
+## Inventory
+
+**The parameter path I1 left** (`src/core/instrument/`). `plan.ts`: `compileStage` turns every wire into a `param:`
+socket into a `PlanFeed` (`param`, `sources`, `scratch`), gives each unwired, non-structural parameter an automation
+buffer in the graph region (`PlanNode.automation`), and records `varyingFrom`. `executor.ts`: `runFeed` (the sum of
+the sources' **first** frame as a constant, or the per-frame sum when a source's flag says it varies), the `flags`
+array and `varyingFrom`, `holdLastFrames`, `setStageParam` (ignores a parameter a wire drives: `RunningNode.driven`;
+counts latches; then `values[p] = value`, a step at the next block), `Automation.set`/`clear` (a curve copied once
+into the parameter's float32 buffer, shared by every voice). `stages.ts`: `planStages` lists every voice → shared
+output as a boundary, summed in `Instrument.render`. Nothing reads `ParamSpec.rate`, `smoothMs` or `bindingsOnly`
+but tests; no node declares `rate: 'audio'`; `ctx.hop` is always 1. Voices are not reset when they start.
+
+**What a wire is today.** `PatchConnection` is `{ id, from, to }` (`src/core/patch/types.ts`). These rebuild a wire
+field by field and would drop new fields: `connect()` (`patch/edit.ts`; the funnel for `sanitize-patch.ts`, the
+patcher and `control-for.ts`), `flatten.ts`'s inner wires of a module definition, `pasteNodes`
+(`project/node-copy.ts`), `copyAsset` (`library/assets.ts`), `patchOf` (`examples/builder.ts`). These reduce a wire to
+`[from.node, from.port, to.node, to.port]`: `structureOf` and `behaviourOf` (`sync/diff-project.ts`),
+`assetSignature` (`preset/assets.ts`, also `link.ts`'s `linkShape`), `graphShape` (`library/clips.ts`),
+`canonicalPortableSignature` (`persistence/signature-migration.ts`, which requires tuples of four), and
+`validate-library.ts` compares a revision with its sanitized rebuild, so it rejects what the sanitizer drops.
+`canConnect` calls a second wire between the same two ports a duplicate. These ask "is the parameter driven" as "has
+its socket any wire": `control/resolve.ts` (`automatable`), `patch/randomize.ts`, `patch/resolve.ts`
+(`resolveParams` sums every wire), `control-for.ts`, `ui/patcher/visible-shape.ts` (`drivenParams`), the executor's
+`driven`. The DSL's wire is `node.port>node.port` (`parseWire`, one regex); `patch/note-graph-builder.ts` has its own
+parser for note graphs.
+
+**The content.** 145 wires into sockets in `src/core/examples/`: 134 from control nodes (126 knobs, 7 pad axes, a
+switch), 11 from signals (`multiply` of a Perlin and a knob into three `pan` parameters, `mapRange` into two cutoffs,
+`invert` into two detunes, `random` into a cutoff, `mix` into a delay's feedback, a module's `gain` into two envelope
+times). No LFO or envelope feeds a socket: they use the `cutoff`, `pitch` and `cv` inputs, which stay until I3b. The
+demo project has none. So ramps change eleven wires' worth of the shipped sound, and smoothing none of a bounce.
+
+**The format.** `CURRENT_VERSION = 15` (`persistence/format.ts`); `migrations.ts` has steps 1 to 14; `parseProject`
+(`project-file.ts`) refuses a newer file with a message and migrates every older one; a refused autosave is
+quarantined under `sfxlab:corrupt` and reported (`storage/project-storage.ts`, `app/restore-project.ts`), a refused
+import reports the parse error. Eighteen fixtures (`persistence/fixtures/`, v1 to v15) are read by about twenty test
+files, among them tests that only want a project to work on (`library.test.ts`, `link.test.ts`, `preset.test.ts`,
+`library-transfer.test.ts`, `group-owner.test.ts`) and two smoke specs (`project.smoke`, `tempo.smoke`).
+`LIBRARY_CATALOG_VERSION` and `LIBRARY_BUNDLE_VERSION` are 2.
+
+**Outputs to rename** (ADR-0003 rule 3; I1 step 1): `midiCC.value`, `geiger.click`, `xyPad.x`, the pitch analyser's
+`frequency`. Named in `registry.test.ts`'s exceptions (a row must go when its violation goes), `CONTROL_PORTS`
+(`patch/node-shape.ts`), `node-docs.ts`, `control-for.ts` (`port: 'x'`), nine wires of the examples, six tests and
+`tests/harness/alloc.ts`.
+
+**Values from outside.** Two paths reach `setStageParam`: `track/setParam` and `master/setParam` from
+`diffProject`'s parameter loop (knobs, presets, snapshots, morphs, module knobs baked by `flatten.ts`), and
+`automation/overrides` (touch, MIDI mappings, armed recall) through `EngineAutomation.send` and
+`Engine.writeAutomation`'s direct branch (`setAutomationParam`), which a lane's restore uses too. Inside a planning
+horizon lanes write curves instead. A control node is set like any node: its `value` (`x`, `y`, `index`, `on`)
+parameter, clamped and stepped by `controlValue` (`nodes/control-value.ts`, `held-params.ts`). Mixer volume, pan and
+send levels are fields of `ChannelStrip`, stepped per render call, per frame under a curve. Note-graph parameters go
+to the note processors (`notefx`), outside ADR-0005.
+
+**Expression.** One `TrackExpression` per track, read once per block (decisions 152 and 159): `Voice.express` bends
+the frequency, the Note node writes `pressure` and `bend` and the MIDI CC node its CC as constant blocks.
+
+**Automation targets and effective values.** `control/resolve.ts` offers every parameter of every node and decides
+`automatable` (not when driven, not a control's settings); latched parameters are offered and do nothing since I1.
+`ui/controls/EffectiveValue.tsx` shows an override, a lane's value or the base, all worked out on the main thread; it
+never sees the engine's value.
+
+**The status path.** `EngineStatus` (`engine/status.ts`), built by `Engine.status()` with new objects per call,
+posted every 1/30 s by the worklet (`audio/worklet/engine-processor.ts`), stored whole in `state/status-store.ts`.
+`readouts` (indicator nodes, the newest sounding voice winning) is the closest thing to node telemetry; it reports
+every indicator of every track whether shown or not.
+
+**The patcher.** `WireLayer.tsx` (a wire's class from its source port's kind; `.controlWire` is dashed),
+`PropertyEditor.tsx` and `ParamRow.tsx` (a driven row is disabled, "Driven by X", *Unwire*), `property-rows.ts`,
+`ParamControl.tsx`, `GraphEditor.tsx` (`connect` on a drop), `wire-drop.ts`, `node-shape.ts` (`CONTROL_PORTS`, 13
+types), the knobs in `ui/controls/`.
+
+**Checks that pin the old sound.** `engine/old-projects.test.ts` (sha256 of Low Light's and Glass Rain's busiest
+scene, of a stereo-file project, and twin channels against mono); `tests/harness/equivalence*.ts` and their five
+suites (every node against I0's code through `git archive`, bit for bit, and its patcher shape against I0's, port
+ids included); `tests/harness/v1-adapter*.ts`; `tests/harness/bounce-tails.test.ts` (today's projects through the
+bounce of `75af8c8`); `sampler.node.test.ts`'s two hashes (the node alone, constants). The golden test
+(`tests/golden/content.golden.test.ts`, `npm run golden`) checks 61 renders, 33 of them stochastic (a 6 dB guard), in
+settled or stochastic mode against committed fingerprints, and in exact mode as well wherever I0's WAVs are present;
+its manifest is `docs/measurements/engine-pi-i0/references.json` (decisions 200 to 202; BACKLOG T5).
+
+**From I1's ledger, addressed here.** The four renames; latched parameters offered for automation; a control
+output's meaning from its range; `ctx.hop` in the lfo, envelope, perlin, random, the controls, the switch and the
+math rules; `smoothMs: 0` on stepped counts (the counter's `limit`, the divider's `by`, the selector's `index` and
+`count`) and `bindingsOnly` on the indicators' thresholds; the derive per frame under a buffer (`HeldParams` 2 to 30×,
+the math rules' `block`, smooth's `Math.exp`, the Send's `add` under an Amount curve; filter 3.85 to 4.09×, gain
+1.91×, oscillator 1.40×, lfo 1.19× in the baselines); the flagship reference voice measured with routes in place of
+its six chains (baselines, ADR-0015's 40 µs); `CONTROL_PORTS` derived from `carries` if it comes out the same.
 
 ## Design
 
-* **Wires.** `PatchConnection` gains `role?: 'route'`, `depth?: number` (−1..1), `polarity?: 'unipolar' | 'bipolar'`;
-  `sanitize-patch` validates them; the DSL gains `a.out>b.param:cutoff@0.3` and `@-0.3u` for a route with depth and an
-  overridden polarity. `format.ts` writes 16; the reader refuses below 16 with ADR-0002's message (the old migration
-  chain is deleted in I6).
-* **Route tables in the plan.** Per parameter: the base source (stored value or the binding sum), the routes (source
-  slot, depth, polarity, the source's meaning for the default), the scale, the snap. The executor evaluates at block
-  rate into `values` with a ramp buffer when the value moved, or per frame into `buffers` for audio-rate parameters
-  with a shared fast `pow` on logarithmic scales.
-* **Smoothing.** A per-parameter smoother in the plan for `track/setParam` targets (10 ms default, 0 for enums and
-  switches); control nodes smooth their own value the same way and write the ramp into their buffer.
-* **Block mode.** `blockMode` nodes get `ctx.hop = 128` and one frame when the plan finds only block-rate readers;
-  the LFO, envelope, perlin, random, sampleHold, smooth, clock and the math nodes implement the hop; the test checks
-  equality with the last frame of a full render within 1e-6.
-* **Block-level derives.** A parameter under a buffer no longer re-derives per frame where the derive is costly and a
-  block-level form exists: `HeldParams` (2 to 30× under a curve in I1), the math nodes' settings, smooth's `Math.exp`
-  per frame; ramps make this the common case. Toward I1's 1.2× target (I1 decision 10), measured by the harness's
-  automation runner; bit changes allowed here only where the golden check in settled mode passes.
-* **Latched parameters aren't automatable.** A curve on a `latch` parameter latches nothing (ADR-0005), so a lane on
-  the Switch's `on` or on noise's, geiger's and random's `seed` and `voices` does nothing since I1 (steps 4 and 5);
-  `src/core/control/resolve.ts` stops offering them for automation (the owner's call, I1 step 5).
-* **Newest voice.** The voice→shared boundary carries, beside the audio sums, the newest sounding voice's buffers for
-  the sockets a shared node reads.
-* **Telemetry.** A `track/watchParams` command names the graphs a view shows; the status carries the effective value
-  per watched parameter at 30 Hz, from the newest voice.
-* **Coarse UI proposal** (the implementer's, for the review after the engine work): drawing a wire into a socket makes
-  a binding from a control node or module knob and a route from anything else, at depth 0.5; route wires are drawn
-  dashed in the mod colour with a small depth tag at the socket; the property editor's wire row shows the role, a
-  depth field in the parameter's unit and a polarity toggle; the route list per parameter and rings on knobs come in
-  I6 (the report's first UI slice). Nothing more until the review.
+### Wires
 
-## Steps (sketch)
+`PatchConnection` gains `role?: 'route'`, `depth?: number` (−1 to 1) and `polarity?: 'unipolar' | 'bipolar'`. A wire
+without `role` is a binding and carries neither other field. One helper in `patch/edit.ts` copies a wire to new ends
+with its fields, and every rebuilding site above uses it; `connect` takes the fields in its options. `canConnect`
+keeps one wire per pair of ports whatever the role, and refuses a route into anything but a socket, into a
+`bindingsOnly` parameter and in a note graph. `sanitize-patch` validates: `role` is `'route'` or absent; a route's
+depth is clamped, 0 when missing or not finite; `polarity` only on a route; a route where `canConnect` refuses one is
+dropped like a wire to an unknown port, never turned into a binding (adding would become replacing).
 
-1. Wire fields, sanitizing, DSL syntax, v16 written, older files refused. The main outputs not yet named `out` are renamed with it (`midiCC.value`, `geiger.click`, `xyPad.x`, the pitch
-   analyser's `frequency`; ADR-0003 rule 3), and their exceptions leave I1's registry test.
-2. Route tables and block-rate evaluation with ramps; the clamp, polarity and rounding tests.
-3. Audio-rate parameters with buffers; the oscillator, filter and gain read them; the zipper test.
-4. Smoothing for `track/setParam` and control nodes.
-5. Block mode in the plan and the nodes; the equality test; the harness before and after.
-6. The newest-voice boundary and its test.
-7. Telemetry: `track/watchParams`, the status field, `EffectiveValue.tsx` reading it.
-8. The minimal patcher affordance (role by source, the wire row).
-9. `old-projects.test.ts` deleted; listening check; references retaken; baselines updated.
+**Bound or routed.** One function, `boundParams(patch, nodeId)`, says which parameters have a binding. Everything
+that asked "has the socket a wire" asks it: a parameter with only routes is automatable, randomized, shown with its
+knob live, and takes `setParam`; `resolveParams` sums bindings only.
+
+**Structure and value.** A route's `role` and `polarity` are structure, its `depth` is a value. In `structureOf`,
+`behaviourOf`, `assetSignature`, `graphShape` and `canonicalPortableSignature` a route's tuple gains the two as a
+fifth and sixth element and a binding's stays four, so signatures of graphs without routes don't move. A change of
+depth alone is a `track/setRouteDepth` (`master/setRouteDepth`) command by wire id, which writes the route table in
+place (decision 9).
+
+**The DSL.** `a.out>b.param:cutoff@0.3` is a route of depth 0.3, `@-0.3u` and `@0.3b` override the polarity.
+
+### v16
+
+`format.ts` writes 16. `parseProject` refuses a version below 16: "The file was saved by an older version of SFX Lab
+(format v*n*); this version reads v16 only. The demo release is the last build that reads it." An autosave below 16
+takes the existing quarantine path. `migrations.ts` and the fixtures go (decision 1): a test of a migration is
+deleted; a test that needs a fixture's content gets the fixture saved once at v16 through the old chain before it is
+removed, with the renamed outputs. The library catalog and bundle stay at version 2 until I6 (decision 2).
+`reference/formats-and-versions.md` records v16.
+
+### Parameter tables and evaluation (`plan.ts`, `executor.ts`)
+
+The plan gives every numeric parameter that anything can move a **table**: the base (the stored value, or the binding
+sources), the routes (source buffer, depth, polarity, and the source's meaning for the default: a control instance's
+from its stored range, ADR-0003), the scale (`param-scale.ts`'s linear, log or exp with its constants), the snap
+(`step`, or an option count), the rate, `smoothMs`, and one parameter buffer: in the graph region for an unwired
+parameter (curves and smoothing are the same for every voice, as I1's automation buffer), in the node's own region
+for a wired one. `PlanFeed`, `scratch`, `varyingFrom`, the `flags` array and `holdLastFrames` go.
+
+Per block the executor fills the `ParamFrame`:
+
+* **Nothing moves it** (stored, no curve, no ramp running): `values[p]`, no buffer, no work, as in I1.
+* **Block rate with bindings or routes.** The target is the formula at the block's last frame: each source's last
+  rendered frame; `shape` by the route's polarity against the source's meaning (`pitch` and `value` raw). With no
+  routes the target is the binding sum, with no conversion. When the target differs from the value the last block
+  ended on, the buffer is the line between them, ending on the target at the last frame; `values[p]` holds the start,
+  and after the block the target. A parameter with `options` or a boolean takes the target as its value and never
+  ramps; any other `step` snaps each frame.
+* **Audio rate** (`rate: 'audio'`), whenever a wire feeds it: every frame is the formula at that frame. One binding
+  and no routes is the source's own buffer, uncopied. With routes, `norm(base)` is worked out once when the base is
+  the stored value, and per frame through `fast-math`'s `log2` when it is a signal; `denorm` on a log scale goes
+  through `exp2`.
+* **A curve** is the base, frame by frame, as in I1. Routes on top are read at the parameter's rate, and at block
+  rate their sum in normalized space ramps across the block (decision 7).
+* **No ramp from before.** A voice's first block after it starts, and a graph's first block, take their targets as
+  values: a note never glides in from where the last one left a parameter.
+
+Block rate uses `param-scale.ts`'s own arithmetic, so a knob and the engine agree bit for bit; audio rate uses
+`src/core/dsp/fast-math.ts` (`exp2`, `log2`; ADR-0005 rule 7's file, started here with its accuracy tests, extended in
+I5). A latched parameter has no table (no socket, never ramped).
+
+### Audio-rate parameters and the nodes that read them
+
+Until I3b's `pitch`: the oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain` (decision 4).
+The gain multiplies per frame. The oscillator converts per frame under a buffer through `exp2`, and the filter and the
+EQ sample a parameter buffer every 16 frames, as the `cutoff` input is sampled today, where I1 redesigned every frame
+(ADR-0005 rule 3; decision 5, which takes both from I5's outline). Without a buffer no node changes a bit.
+
+### Smoothing
+
+Every set of a stored value from outside (`setStageParam` from a command, an override, a lane's restore) starts a
+linear ramp from the value the parameter holds to the new one over `smoothMs` (10 ms by default; 0 for enums,
+switches, stepped counts and latched parameters, which jump as today), counted in frames across blocks and written
+into the parameter's buffer once per block for every voice. A set during a ramp starts a new one from where it is. A
+set under a curve or a binding only stores. Nothing is smoothed when a graph is built. A control node needs nothing of
+its own: its `value` is such a parameter, so it writes the ramp into its output and a panel binding is smoothed for
+free (ADR-0003, ADR-0004). The mixer's volume, pan and send levels get the same ramp in `ChannelStrip` (decision 10).
+
+### Block mode
+
+The plan marks a node for block mode when all of this holds, and records each buffer's rendered length (1 or the
+block):
+
+1. its definition declares `blockMode`;
+2. every consumer of every output reads block rate: a block-rate parameter's binding or route, or an input of a node
+   in block mode;
+3. no input of its own that carries `gate` or `trigger` is wired (an edge inside a block can't be told from one
+   frame).
+
+Such a node renders one frame with `ctx.hop` = the block's frames; its parameters arrive as their targets, without
+buffers; readers take frame 0. The lfo, the envelope, perlin and random advance by `hop` in closed form (random draws
+as often as it would have); the controls, the switch, the selector and the stateless math, logic and conversion rules
+need nothing. A rule that keeps state from a signal input (smooth, controlDelay, sampleHold, schmitt, edge, flipFlop,
+counter, divider, clock) stops declaring `blockMode`: one frame can't stand for 128 of them, and a chain through one
+runs at full rate as today (decision 6). So block mode never changes the sound: a `PlanSettings.blockMode: false`
+turns it off for the tests and the harness, and both renders agree within 1e-6.
+
+### Derives under buffers
+
+Ramps make a buffer the common case, so ADR-0005 rule 3 is applied to every node: a parameter that enters the signal
+directly is read per frame; a derive that costs (a coefficient, an `exp`, a `sin`, a table) is redone when its value
+changed, at most every 16 frames, never only at the block's start. `HeldParams` gains a way to take only the buffers a
+node names per frame, the math rules run `block` on that cadence, smooth and the compressor take their coefficients
+on it, the Send adds once per block when its Amount is constant. The harness's automation runner grows into a
+**modulated-parameter** runner: every node type, each numeric parameter under a ramp, and the audio-rate ones under a
+route; target 1.2× (I1 decision 10), every row above it listed with its reason.
+
+### Newest voice
+
+A boundary is `sum` (a voice output wired to a shared node's input, as today) or `newest` (wired to a shared node's
+socket, as a binding or a route); an output that feeds both has both. `Instrument.render` copies the newest sounding
+voice's buffer (the largest `startedAt` among the active ones) into a `newest` target; while no voice sounds the
+target holds its last frame (decision 8). The instrument's mix and the send boards become
+sanitizing points here (decision 11; `plan.sanitize` gains the mix, the engine's boards sanitize what a Send adds).
+
+### Telemetry
+
+`engine/watchParams { owner }` names one owner (a track, a bus or the master; `null` for none). While one is watched
+the status carries `effective`: the watched graphs' parameters that have a binding or a route, as one `Float32Array`
+in an order the engine sends once per change of the watched set or of a graph (`keys`, with a revision), read from
+`values[p]` after the block, for a voice-stage node from the newest sounding voice, `NaN` while none sounds. No
+object per parameter per report. `state/status-store.ts` keeps it by key and `EffectiveValue.tsx` shows "Modulated:
+x" for a watched parameter; the Graph view watches its owner while it is open.
+
+### Coarse UI proposal
+
+The implementer's, for the review after the engine work: drawing a wire into a socket makes a binding from a control
+node or a module input fed by one, and a route at depth 0.5 from anything else (ADR-0004 rule 8); a route is drawn
+dashed in `--signal-mod` with a small depth tag at the socket; the property editor's row of a routed parameter keeps
+its knob and lists each wire with its role (a toggle), its depth (a field in the parameter's unit on a linear scale,
+in octaves on a logarithmic one, else in percent of the travel) and its polarity; a bound row stays as today. The
+route list as its own section and rings on knobs come in I6 (the report's first UI slice). Nothing more until the
+review.
+
+## Steps
+
+Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Steps 9 and 10 can run
+beside steps 5 to 8 once step 3 has landed (different files; `executor.ts` is step 9's only shared one).
+
+1. **v16 and the renames.** `CURRENT_VERSION` 16, the refusal and its message, `migrations.ts` and the fixtures gone
+   with their tests ported as the Design says; the four outputs renamed to `out` everywhere the Inventory lists, their
+   exceptions out of `registry.test.ts`; `control/resolve.ts` stops offering latched parameters; `bounce-tails.test.ts`
+   loses its comparison with `75af8c8` (that engine can't read the renamed ports) and the equivalence suites map the
+   four ports (decision 3).
+   *Check:* a v15 file, autosave and import are refused with the message; a v16 file round-trips; hashes unchanged;
+   golden 61 of 61 exact; every smoke group.
+2. **The wire's fields.** The type, the copy helper at every rebuilding site, `connect` and `canConnect`,
+   `sanitize-patch`, the signatures, `boundParams` and its users, the DSL's `@`.
+   *Check:* a route survives save and load, flattening (inside a module definition and on a module input), copy and
+   paste, a library insert and capture, a preset revision's validation and a bundle; the sanitizer's cases; a
+   signature of a graph without routes equals its value before the step; a routed parameter is automatable and
+   randomized; the engine ignores the fields still (hashes unchanged, golden exact).
+3. **Parameter tables, block-rate evaluation, ramps.** `plan.ts` and `executor.ts` as the Design says, bindings and
+   routes; `track/setRouteDepth`; `smoothMs: 0` and `bindingsOnly` where I1's ledger left them. `old-projects.test.ts`
+   loses the two example hashes (the first sound change); the golden test gains a switch that leaves exact mode out,
+   used from here to step 11.
+   *Check:* the route tests (order independence; the clamp, a bipolar route on a knob at its top losing half its
+   swing; polarity by each meaning and by override; `pitch` and `value` raw; snap per frame; an enum taking the last
+   frame, never ramping; `bindingsOnly` refusing); a ramp ends on its target and the next starts there, at blocks of
+   128, 100 and 7; a voice's first block doesn't ramp; a depth set by command equals a rebuild with it; the zipper
+   test on a block-rate parameter; golden settled and stochastic against I0, the renders that left exact mode listed
+   (the eleven wires' scenes expected); allocation 0 over a routed scene.
+4. **Audio-rate parameters.** `rate: 'audio'` on the four; per-frame evaluation; `fast-math.ts`; the oscillator's,
+   filter's and EQ's reads (decision 5); the equivalence suites lose the curve cases of these nodes.
+   *Check:* `exp2` and `log2` within a thousandth of a cent over their ranges; O1's zipper test on a cutoff route; a
+   route on `frequency` against a reference sweep; without a buffer every node bit for bit as before (equivalence);
+   the runner's ratios for the four recorded.
+5. **Smoothing.** The smoother, the two paths in, the control nodes, the strip (decision 10).
+   *Check:* a gain set 0 to 1 by command is a 10 ms line with no step above its slope; an enum and a latched parameter
+   jump; a set during a ramp; a set under a curve and under a binding; a control's ramp reaching a bound parameter; a
+   preset recall of every parameter of a graph allocates nothing; nothing ramps in a graph's first block; the audio
+   specs.
+6. **Block mode.** The plan's rule and the buffers' lengths, `ctx.hop` in the executor and the nodes, `blockMode`
+   off the stateful rules, `PlanSettings.blockMode`.
+   *Check:* per `blockMode` node, frame 0 of a block-mode render equals the last frame of the full one within 1e-6
+   over 2000 blocks with parameters moving at block edges, at 128, 100, 7 and mixed lengths; one audio-rate reader
+   anywhere, or a wired gate, makes a node full rate (the plan test); every shipped graph within 1e-6 with block mode
+   on and off; the per-preset harness with and without it.
+7. **Derives under buffers.** Rule 3 over every node, `HeldParams`, the math rules, the modulated-parameter runner.
+   *Check:* the runner's table recorded, rows above 1.2× listed with reasons; every node row of the allocation probe
+   0; without a buffer bit for bit (equivalence); golden settled and stochastic.
+8. **The newest voice.** `sum` and `newest` boundaries; the two new sanitizing points (decision 11).
+   *Check:* an envelope bound to a shared filter's cutoff follows the newest voice over a chord, a steal and a
+   release, and holds when the last voice ends; an audio wire across the boundary still sums; a voice output feeding
+   both; a non-finite frame from a shared sink and from a Send is zeroed and counted before the next graph reads it,
+   no finite bit changed.
+9. **Telemetry.** The command, the status field, the store, `EffectiveValue.tsx`.
+   *Check:* nothing in the status while nothing is watched; values within a block of the engine's; the newest voice;
+   `keys` only on a change; the status path allocates nothing per parameter; `pulse` and `workbench`.
+10. **The patcher's minimal affordance.** The gesture's rule, the dashed wire and tag, the wire rows;
+    `CONTROL_PORTS` from `carries` if identical.
+    *Check:* a smoke spec draws a route from an LFO, sets its depth and polarity, saves and reloads; a wire from a
+    knob is a binding; every smoke group.
+11. **Goldens, baselines, the old checks out.** Golden settled and stochastic against I0 once more and the list of
+    changed renders for the owner's listening check; the references retaken into
+    `docs/measurements/engine-pi-i2/` (the test reads that manifest; I0's set stays for I6's listening pass);
+    `old-projects.test.ts`, the equivalence suites and `tests/harness/v1-adapter*.ts` deleted; the flagship reference
+    voice with routes; the harness rerun and `reference/baselines.md`; `dev/verification.md`, `dev/common-changes.md`
+    (declaring `rate`, `smoothMs`, `bindingsOnly`, `blockMode`), the architecture docs' modulation and control
+    sections.
+    *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
 
 ## Behavior changes
 
-Wired parameters ramp instead of stepping; knob turns, preset recall and morphs are smoothed over 10 ms; files are
-v16 and older files are refused. Nothing else audible until routes are drawn.
+Files are v16; a project file or autosave below 16 is refused. Four outputs are called `out`, so a library entry made
+before that loses its wires from them (the catalog stays at version 2 until I6). A parameter fed by a moving signal
+ramps across the block instead of stepping, and reads its source at the block's end, not its start: audible on the
+eleven signal-fed sockets of the examples. Knob turns, preset recall, morphs, MIDI-mapped controls and mixer faders
+ramp over 10 ms. An automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
+voice signal wired to a shared node's socket reads the newest voice, not the sum. Smooth, Sample and hold and the
+stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
+nothing shipped uses one until I6.
 
 ## Verification
 
-The exit criteria above; the golden harness in settled mode after step 9; the harness's per-preset figures with and
-without block mode; the audio specs (expression reaches parameters through the ramp now).
+* The exit criteria above.
+* The harness after step 11 against I1's baseline: no scene and no preset more than 10% slower without a note in
+  "Changes made while implementing"; what block mode saves per preset; the modulated-parameter table; the flagship
+  reference voice with routes against ADR-0015's 40 µs.
+* The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I1's figures, a routed scene and
+  a stream of sets at 0.
+* Every smoke group and the audio specs before the last commit; `tempo.audio` alone when it fails (BACKLOG V7).
+* The owner's listening check of the renders that changed, before the retake.
+* Not verified: routes in shipped content (I6 rebuilds it); inactive sources (I4); Firefox and Safari for the patcher
+  rows; the 33 stochastic renders beyond their 6 dB guard (BACKLOG T5).
 
-## Decisions to sign off (open until the full plan)
+## Decisions to sign off
+
+Signed off on 2026-11-13, every row as recommended. ADR-0004's own choices (a route starts at 0.5, the gesture's
+rule, the status as transport) are not repeated.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 1 | The default depth of a new route | 0.5 of the knob's travel, polarity from the source | 1.0 |
-| 2 | The patcher affordance in I2 | The minimal one above, so routes can be made by hand; list and rings in I6 | DSL and tests only until I6 |
-| 3 | Telemetry transport | A field of the existing status, gated by `track/watchParams` | A separate message stream |
-| 4 | When the refusal of older files lands | Here, with the first v16 write | I6 only, with a stub migration until then |
-| 5 | Block mode's node set | Modulators, controls, math, logic, conversions, analysis | Modulators only at first |
+| 1 | When files below 16 are refused and the migration chain goes | In step 1, with the bump (ADR-0002 rules 2 and 3); fixtures a test still needs are saved once at v16 | Write 16 with an identity step and keep the chain until I6, as the report's I6 row says today; twenty test files keep exercising migrations nobody needs, and old fixtures lose wires at the renames |
+| 2 | The library catalog's and the bundle's versions | Stay at 2 until I6, one bump; an entry using a renamed output loses that wire meanwhile (ADR-0002 rule 2) | Bump now, and again when I3 changes shapes |
+| 3 | The checks that pin I0's sound | `bounce-tails`' comparison goes in step 1; `old-projects`' example hashes in step 3; the equivalence suites stay through I2 for constant parameters (the net under steps 6 and 7), losing curve cases as steps change them, and go in step 11 | Delete them all in step 1; the golden check alone guards the node rewrites |
+| 4 | The audio-rate parameters until I3b's `pitch` | The oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain` (ADR-0004 names `pitch`, which doesn't exist yet; `frequency` is ignored while `freq` is wired, so `detune` is what a played oscillator can be modulated on) | `frequency` only |
+| 5 | The filter's and EQ's sampled redesign and the oscillator's fast `exp2` under a buffer (I1 decision 10 sent them to I5) | In step 4: ramps make buffers the common case here, and I3b turns the `cutoff` input (sampled every 16 frames) into a route, which must not cost four times as much | Leave them to I5 and record the cost |
+| 6 | What block mode may do | Never change the sound: only where one frame is exact; the stateful rules stop declaring `blockMode`, and a wired gate or trigger keeps a modulator at full rate | Control-rate semantics for the stateful rules (a Smooth after an LFO costs one frame, but then the sound depends on what else reads the chain) |
+| 7 | Routes on an automated parameter | The curve is the base frame by frame; the routes are read at the parameter's rate | Evaluate once at the block's end and ramp (cheaper; automation loses its sample accuracy when a route is added) |
+| 8 | What a `newest` boundary reads while no voice sounds | Its last frame, for bindings and routes alike | A route falls to 0, as an inactive source does in ADR-0008 |
+| 9 | A change of a route's depth | A `setRouteDepth` command, no rebuild (I6's list and rings need it; a rebuild cuts the voices) | Structural until I6 |
+| 10 | The mixer's volume, pan and send levels | Smoothed in step 5 with the same 10 ms ramp (EG4's complaint is the same there) | BACKLOG; ADR-0004 speaks of parameters only |
+| 11 | I1 step 6's gap: a non-finite frame from an instrument's shared sinks or a Send reaches another graph's input unsanitized | Two more points (the instrument's mix, the send boards), ADR-0003 extended, in step 8 | BACKLOG; the receiving nodes' guards and its output's point catch it a block later |
+| 12 | The golden test after the retake (decision 200: armed by hand "until I2"), and the *settled* mode's two edges (basic-synth's release × 0.8 passes at 0.69 dB against 1 dB; a +1e-3 cent detune fails at 1.3 to 1.9 dB) | Part of the gate for engine paths (`dev/verification.md`) and of CI, from the committed fingerprints; not in `npm test`, which it would lengthen by about 80 s; the two edges accepted as they are | In `npm test` |
+| 13 | The patcher in I2 | The minimal affordance of step 10, so a route can be made by hand; the list and rings in I6 | DSL and tests only until I6 |
+
+The rows that add a rule are in the ADRs, edited in place at sign-off: ADR-0004 (rows 4, 7, 8, 9, 10; no ramp into
+a voice's first block), ADR-0005 (row 6's rule; `ParamFrame.values` in block mode; rule 3's cadence, row 5), ADR-0003
+(row 11); and in the report's I2 and I6 rows and I6's outline (rows 1, 2) and I5's outline (row 5). The rows become
+decisions rows when I2 lands.
 
 ## Changes made while implementing
 

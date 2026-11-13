@@ -13,9 +13,10 @@ and merges `feat/engine-pi` into `main` once.
 
 ## Goal
 
-* **v16 finished**: the `v16-*.sfxlab.json` fixture, files below v16 refused with the message, the v1–v15 migration
-  chain and its fixtures deleted, the library catalog and bundle versions bumped if their graphs changed shape,
-  `reference/formats-and-versions.md` updated.
+* **v16 finished**: the `v16-*.sfxlab.json` fixture of the final shape; the library catalog and bundle versions
+  bumped (their graphs changed shape: I2 renamed four outputs and left both at 2), an older catalog moved to a backup
+  key; BACKLOG L9's signature fix with that bump; `reference/formats-and-versions.md` updated. Project files below v16
+  are refused and the v1–v15 migration chain is gone since I2 (its decision 1).
 * **The content rebuilt** in the DSL: Low Light, Glass Rain, the Starters, the demo project and the Factory, on
   routes instead of *Add* and *Map range* chains, the waveshaper in place of the hand-built *Soft clip* module where it
   landed, `spread` and *Downmix* where the returns used the removed nodes; structural tests kept, audio thresholds
@@ -36,7 +37,7 @@ Exit criteria (the report's I6 row): O6 and O7; all smoke groups and audio specs
 
 ## Steps (sketch)
 
-v16's fixture and the refusals; the deletion of the old chain; the content rebuild, one project at a time, under the
+v16's fixture and the catalog and bundle bump; the content rebuild, one project at a time, under the
 examples' tests; the listening pass; the preset gate; the UI slice; the UI review; the docs; the harness's final
 numbers in `reference/baselines.md`; the merge.
 

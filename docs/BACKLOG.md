@@ -154,8 +154,6 @@ Things that shipped without the check their plan asked for.
 - **T5 The golden stochastic guard is coarse.** It misses a muted bass or hat in a scene (2.4 and 3.0 dB against its
   6 dB), and it reads stored parameters only, so a shape or pattern that a wire switches to random is missed. Look at both
   before I3b retakes goldens ([verification](dev/verification.md#golden-renders)).
-- **T6 The *settled* golden at its edges.** Basic-synth's release × 0.8 passes (0.69 dB against 1 dB) while a
-  +1e-3 cent detune fails (1.3 to 1.9 dB). Decide before I2 arms the test by default whether either matters.
 - **T7 Low Light's `arp` falls silent after about 4 s** in the CPU harness's window (no loop there; its arpeggiator on
   0.2-beat notes). Not investigated: the harness's clip or the content. Its preset rows price a silent track from
   then on.
@@ -180,7 +178,7 @@ Things that shipped without the check their plan asked for.
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); I0, the safety net, and I1, the node contract and the plan executor, are done
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md));
-  I2, the modulation model, is next ([plan](active/PLAN-engine-pi-i2-modulation.md)); I3a to I6 are
+  I2, the modulation model, is next ([plan](active/PLAN-engine-pi-i2-modulation.md), signed off 2026-11-13); I3a to I6 are
   outlines. Open: what I5 drops if time runs short, decided
   before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.

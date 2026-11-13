@@ -36,7 +36,7 @@ Step numbers follow each plan's Steps section. Outline plans are assigned when t
 |---|---|---|
 | [I0, the safety net](../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md) | 1–8 | — |
 | [I1, the node contract](../archive/engine-pi/PLAN-engine-pi-i1-node-contract.md) | 1, 3, 4, 6, 7, 8, 9 | 2 (pool, plan, executor), 5 (the sound nodes) |
-| [I2, modulation](../active/PLAN-engine-pi-i2-modulation.md) (outline) | 1, 4, 7, 8, 9 | 2, 3, 5, 6 |
+| [I2, modulation](../active/PLAN-engine-pi-i2-modulation.md) | 1 (v16, the renames), 2 (the wire's fields), 9 (telemetry), 10 (the patcher), 11 (goldens, docs) | 3 (tables, ramps), 4 (audio rate), 5 (smoothing), 6 (block mode), 7 (derives), 8 (the newest voice) |
 | [I3a, channels](../active/PLAN-engine-pi-i3a-channels.md) (outline) | 1, 5, 6 | 2, 3, 4 |
 | [I3b, voices, pitch, tuning](../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md) (outline) | 1, 3, 7 | 2, 4, 5, 6 |
 | [I4, the life cycle](../active/PLAN-engine-pi-i4-life-cycle.md) (draft) | docs and UI rows | everything else |

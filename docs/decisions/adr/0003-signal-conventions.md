@@ -111,8 +111,9 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 
 ### Safety
 
-* An engine stage boundary (voice sum, shared stage input, track output) replaces non-finite frames with 0 and counts
-  them in the status, as a debug readout.
+* An engine stage boundary (voice sum, shared stage input, the instrument's mix, a send's board, track output)
+  replaces non-finite frames with 0 and counts them in the status, as a debug readout. No signal crosses from one
+  graph into another unchecked.
 * Nodes don't check every frame. A node with feedback guards its own state (denormals, NaN; ADR-0005).
 * The level budget for presets is ADR-0015's.
 

@@ -46,7 +46,7 @@ examples' uses of *Mono sum* and *Stereo reverb* (Low Light's returns), BACKLOG 
   stereo are reachable from the UI; the rest exist in types and tests.
 * **Compile.** The plan computes N per slot from the sources, honours `PatchNode.channels`, inserts the documented
   downmix where a wider signal meets an end, and marks it for the patcher.
-* **Nodes.** `channels` declared on every node (I1 declared `lift`; here `mono` and `layout` where they belong);
+* **Nodes.** `channels` declared on every node (I1 declared what the old engine did: `mono` on sources, modulators, math and the plain reverb, `lift` on filter, comb, delay, compressor, EQ and gain, `layout` on *Track in*, pan, width, the stereo reverb, ping-pong and mono sum; here each gets what it should be: the reverb and the delay lifted with `spread`, the compressor a linked `layout` node);
   `NodeSetup.channels` and `layout` filled for `layout` nodes; *Reverb* lifted with per-channel delay offsets under
   `spread`; the delay the same; *Downmix* as a new type with the table; the sampler's stereo read; *Stereo reverb* and
   *Mono sum* removed (ADR-0014).

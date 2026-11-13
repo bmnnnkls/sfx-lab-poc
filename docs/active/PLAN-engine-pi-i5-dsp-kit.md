@@ -14,7 +14,7 @@ coarse proposal.
 
 * `src/core/dsp/aa/`: PolyBLEP and PolyBLAMP, a mipmap builder (2048-frame tables, one level per octave, built in
   `create` for the sample rate), first-order ADAA with the safe antiderivatives in one module, a 2× polyphase IIR
-  halfband helper that cascades to 4×, and `fast-math.ts` (`exp2`, `pow` for log scales); each with its own tests.
+  halfband helper that cascades to 4×, and `fast-math.ts` (started in I2 with `exp2` and `log2`; extended here); each with its own tests.
 * The upgrades: `oscillator` to a band-limited VA oscillator (saw, pulse with PWM, triangle, sine; hard sync with the
   fractional correction; `fm` and `pm` inputs; a *Lo-fi* option); `filter` to a ZDF SVF with drive (the static shelves
   and peak kept on the biquad); `envelope` to a curved DAHDSR with loop and velocity; `lfo` with phase, fade-in,
@@ -27,10 +27,11 @@ coarse proposal.
 * What *bar* means for synced rates: fixed note values (1/1 is four beats) or the project's time signature later;
   the enum lists relabelled, their indices kept where possible, changed lists landing at the bump (ADR-0014 rule 2).
 * EG25's design written down: factory tables generated in `create`, user tables through the sample bank later.
-* An automated parameter at most 1.2× an unautomated one where I1 couldn't reach it without changing the sound (I1
-  decision 10): the oscillator's pitch through the fast `exp2` per frame (ADR-0005 rule 7; also the comb and the filter's
-  CV), the filter's and EQ's coefficients sampled or interpolated under a varying buffer instead of redesigned per frame
-  (rule 3). I1 measured gain 1.86×, filter 4.07×, oscillator 1.40×, lfo 1.17× (baselines).
+* A modulated parameter at most 1.2× a constant one where I2 left a row above it (I2's modulated-parameter table in
+  the baselines): I2 took the filter's and EQ's sampled redesign and the oscillator's `exp2` (its decision 5); what
+  stays for here is what the new nodes bring (the SVF's per-sample coefficient update, the comb's and the filter's CV
+  through `exp2`).
+* Denormals flushed in every node with feedback state (ADR-0005 rule 4; BACKLOG X4), measured on an Intel machine.
 
 Exit criteria (the report's I5 row): O5's measures; the flagship reference voice at or under 40 µs per voice per
 block in the harness (O7).

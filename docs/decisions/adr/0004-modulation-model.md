@@ -58,7 +58,8 @@ value = snap( denorm( clamp01( norm(base) + Σ route.depth × shape(route.source
    the node's input port.
 8. **The wire says which it is.** `PatchConnection` gains `role?: 'route'`, `depth?: number` and
    `polarity?: 'unipolar' | 'bipolar'`. A wire into a parameter socket without `role` is a binding, so the DSL and
-   panels keep their meaning. When the patcher draws a wire into a socket, it is a **binding** when the source is a
+   panels keep their meaning. `role` and `polarity` are structure; `depth` is a value, changed by a command without
+   rebuilding the graph. A parameter with routes and no binding keeps its knob, its automation and `setParam`. When the patcher draws a wire into a socket, it is a **binding** when the source is a
    control node (`panelKind`) or a module knob, and a **route** otherwise; the route's depth starts at 0.5. The
    UI review after the engine work may refine the gesture, not the rule.
 
@@ -68,24 +69,33 @@ The mechanics are ADR-0005's.
 
 1. **Block rate is the default.** The engine evaluates each parameter once per block, from the **last frame** of each
    source in the block, and ramps linearly from the previous block's value to the new one. The ramp then follows a
-   source exactly at block edges, with no zipper and no lag.
+   source exactly at block edges, with no zipper and no lag. A voice's first block after it starts, and a graph's
+   first block, take their values without a ramp: a note never glides in from where the last one left a parameter.
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
-   oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own.
-3. **Automation** curves feed the same buffers. The per-frame re-runs of an automated node go away.
+   oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own. Until I3 gives the
+   oscillator its `pitch`, its `frequency` and `detune` are the audio-rate ones (`detune` is what a played oscillator
+   can be modulated on, since a wired `freq` input overrides `frequency`).
+3. **Automation** curves feed the same buffers. The per-frame re-runs of an automated node go away. A curve is the
+   parameter's base, frame by frame; routes on an automated parameter are read at the parameter's rate, and at block
+   rate their sum ramps across the block, so automation stays sample-accurate when a route is added.
 4. **Smoothing applies where a value enters the graph from outside**: a `track/setParam` command on a stored value
    (from the UI, presets, morphs, snapshots and MIDI mappings), and a control node's own value (so a panel binding is
    smoothed for free). It ramps over the parameter's `smoothMs`, 10 ms by default and 0 for enums and switches
-   (ADR-0005).
+   (ADR-0005). A set from outside is a command, an override (touch, a MIDI mapping, armed recall) or a lane handing
+   its value back. The mixer's volume, pan and send levels are not node parameters and ramp the same way.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
    decisions 152 and 159 say (once per block, unsmoothed); a parameter it reaches no longer steps, because of the ramp.
 6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such
    nodes is rendered once per block by the executor (`blockMode`, ADR-0005). The value it delivers is the one the
-   parameter would have read at the block's last frame, so the sound is the same; only the cost changes.
+   parameter would have read at the block's last frame, so the sound is the same; only the cost changes. Block mode
+   is used only where one frame is exact: a chain through a node that keeps state from its input (a *Smooth*, a
+   *Sample and hold*) runs at full rate.
 
 ### Voices and visibility
 
 * **Voice to shared.** A binding or route from a voice source to a parameter of a shared node reads the **newest
   sounding voice**, not the sum of the voices (as Serum and Vital do). Audio wires across that boundary still sum.
+  While no voice sounds the parameter keeps the last value it read, on a binding and on a route alike.
 * **Visibility.** The engine reports, per instrument, the current *effective* value of every modulated parameter of
   the selected track's graphs, at status rate (30 Hz), for the newest sounding voice, only while a view shows them.
   The UI draws rings and modulation indicators from it.

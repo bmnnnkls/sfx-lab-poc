@@ -42,7 +42,7 @@ interface DspNode {
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {
-  /** Each parameter's value at the block's start, as a double: a stored value reaches the node exactly as saved. */
+  /** Each parameter's value at the block's start (in block mode at its end, the frame rendered), as a double: a stored value reaches the node exactly as saved. */
   readonly values: Float64Array
   /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant. */
   readonly buffers: ReadonlyArray<Float32Array | null>
@@ -92,14 +92,14 @@ interface NodeSetup {
 | `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles N channels (ADR-0006): `'mono'` (one channel: the engine downmixes what arrives), `'lift'` (one state per channel, run N times; the default) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces) |
 | `latencySamples(setup)` | What the node delays its signal by (0 by default) |
-| `tailSeconds(setup, values)` | How long it keeps sounding after its input stops, at the parameter values given (`values`: every parameter's value by index, as doubles; the held ones at runtime), so a lowpass at 2 kHz declares its own short ring, not the worst case over its ranges (0 by default; `Infinity` for feedback loops). Used by runtime sleep and by wake-up resets (ADR-0008) |
+| `tailSeconds(setup, values)` | How long it keeps sounding after its input stops, at the parameter values given (`values`: every parameter's value by index, as doubles; the held ones at runtime), so a lowpass at 2 kHz declares its own short ring, not the worst case over its ranges (0 by default; `Infinity` for a node that never decays, which none declares: every tail so far is the decay to −80 dB below the input, capped at 30 s). Used by runtime sleep and by wake-up resets (ADR-0008) |
 | `gapSeconds(setup, values)` | The longest silence the node can leave after its input stops before it sounds again, at the values given (a delay's or ping-pong's time; 0 by default: a filter, a resonator or a reverb only decays). Gaps add up through nodes in series, so the bounce renders its whole tail budget when any node of the project's graphs declares a gap, and otherwise ends a tail after its quiet stretch |
 | `generator` | `true` for nodes that make sound without input (oscillators, noise, samplers, resonators that ring forever). They never sleep (ADR-0008) |
 | `sideEffects` | `true` for nodes whose work matters beyond their outputs (indicators, sends, taps, *Track audio* sources). They are never made dormant (ADR-0008) |
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
 | `fadeMs` | The crossfade when `active` changes, 0 to 20 ms (5 by default; ADR-0008) |
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
-| `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames (an LFO adds `hop` increments; a one-pole raises its coefficient to the `hop`th power; a stateless math node needs nothing). Modulators, controls, math and logic declare it; the executor decides when to use it (below) |
+| `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames (an LFO adds `hop` increments; an envelope advances its level in closed form; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 
 `active` and `whenInactive` are not declared: the engine generates `active` for every node and module use, as it
@@ -114,8 +114,11 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
    allocate nothing but can't be proven to.
 2. Inner loops are over `frames` and use locals. Read a parameter's value outside the loop when its buffer is null.
 3. **Derived state** (filter coefficients, increments) is recomputed when a parameter's value differs from the last one
-   the node saw. A node that can't afford per-frame updates samples the buffer every few frames (the filter does every
-   16 today, `MODULATION_BLOCK`), never only the start value, or ADR-0004's ramps would step again.
+   the node saw. A parameter that enters the signal directly (a gain, a mix) is read per frame under a buffer. A derive
+   that costs (a coefficient, an `exp`, a `sin`, a table) is redone at most every 16 frames (`MODULATION_BLOCK`: the
+   filter and the EQ, for the `cutoff` input and for a parameter buffer alike), never only at the block's start, or
+   ADR-0004's ramps would step again. The harness measures a node under a varying parameter against the same node
+   under a constant; the target is 1.2×.
 4. Feedback state is guarded: denormals flushed (add and subtract a tiny offset, or snap below 1e-20 to 0), NaN reset
    to 0.
 5. Determinism follows ADR-0012; tight feedback stays inside the node (ADR-0009).
@@ -139,9 +142,11 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   state per channel; `layout` nodes get all N channels at once.
 * The per-frame re-run of an automated node is removed. Automation writes into parameter buffers.
 * **Rates are decided by the executor, not by the wire.** A node with `blockMode` renders in block mode (one frame,
-  `ctx.hop = 128`) when every consumer of every output reads block rate: a `block` parameter or a route (both read the
-  last rendered frame, ADR-0004), or another node in block mode. One audio-rate consumer anywhere and it renders the
-  full block. The plan computes this per node from its consumers and records each buffer's rendered length; the user
+  `ctx.hop` the block's frames) when every consumer of every output reads block rate: a `block` parameter's binding or
+  route (both read the last rendered frame, ADR-0004), or another node in block mode. One audio-rate consumer anywhere
+  and it renders the full block; so does a node with a wire into one of its own inputs that carries `gate` or
+  `trigger`, since an edge inside a block can't be told from one frame. Block mode never changes the sound: the plan
+  can be compiled with it off, and the two renders agree within 1e-6. The plan computes this per node from its consumers and records each buffer's rendered length; the user
   never chooses a rate, and no conversion at a wire is needed, since block-mode output only ever reaches readers of one
   value per block. Controls, the math on them and the modulators that only feed knobs then cost one frame per block.
   Built in I2, measured by the harness; a block-mode render equals the last frame of the full render within 1e-6.

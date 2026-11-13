@@ -79,7 +79,7 @@ unautomated one (I2 and I5; today 1.2 to 4.1×).
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
    `main`. **Now: I2**, the modulation model's engine half
-   ([plan](active/PLAN-engine-pi-i2-modulation.md)): bindings and routes on the wire, block
+   ([plan](active/PLAN-engine-pi-i2-modulation.md), signed off 2026-11-13): bindings and routes on the wire, block
    ramps and audio-rate parameters, smoothing, block mode, effective-value telemetry, and format v16 with older files
    refused from its first step. I3a to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
