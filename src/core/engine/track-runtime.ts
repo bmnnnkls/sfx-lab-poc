@@ -5,6 +5,7 @@ import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam, withRouteDepth } from '../patch'
+import { PatchSets } from './patch-sets'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
 import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
@@ -48,7 +49,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private targets: string[]
   private sources: string[]
   /** The send knobs, post-fader. */
-  private readonly sendKnobs = new SendKnobs()
+  private readonly sendKnobs: SendKnobs
   private audition: { pitch: number; framesLeft: number } | null = null
   /** Kept here as well, since the instrument and the insert graph are rebuilt by edits and must start with it. */
   private tempo = DEFAULT_TEMPO
@@ -69,6 +70,13 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The transport's range handed to the clips, and the render clock's to the note graph, reused (see `BeatSpan`). */
   private readonly clipSpan: BeatSpan = new BeatSpanRecord()
   private readonly graphSpan: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
+  /**
+   * What `setParam` and `setRouteDepth` gave the patch since it was built, written into it when the instrument is built again.
+   * Until then `patch` lags them: only `setVoices` reads it, after `applyTo`; anything else that reads it must apply them first.
+   */
+  private sets: PatchSets
+  /** A value handed to `sets` (a double passed to a call is boxed). */
+  private readonly setValue = new Float64Array(1)
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
@@ -90,11 +98,13 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
     this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression, nonFinite)
+    this.sets = new PatchSets(patch)
     this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     this.clips = clips
-    this.strip = new ChannelStrip(volume)
+    this.strip = new ChannelStrip(volume, sampleRate)
+    this.sendKnobs = new SendKnobs(sampleRate)
     this.graph.sync(noteGraph)
   }
 
@@ -192,6 +202,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.sendKnobs.set(sends)
   }
 
+  sameSends(sends: SendLevels): boolean {
+    return this.sendKnobs.same(sends)
+  }
+
   setSendLevel(returnId: string, values: Float64Array, index: number): boolean {
     return this.sendKnobs.setLevel(returnId, values, index)
   }
@@ -211,12 +225,15 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   setPatch(patch: Patch): void {
     this.audition = null
     this.patch = patch
+    this.sets = new PatchSets(patch)
     this.instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite)
   }
 
   setVoices(voices: number): void {
     this.audition = null
     this.voices = voices
+    // The values set since the patch was given are played by the new instrument too.
+    this.patch = this.sets.applyTo(this.patch)
     this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression, this.nonFinite)
   }
 
@@ -256,22 +273,52 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   setParam(nodeId: string, paramId: string, value: number, graph?: 'patch' | 'fx' | 'notes'): void {
-    if (graph === 'notes') { this.graph.setParam(nodeId, paramId, value); this.noteControls?.setParam(nodeId, paramId, value); return }
-    if (graph !== 'fx') {
-      this.patch = setNodeParam(this.patch, nodeId, paramId, value)
-      this.instrument.setParam(nodeId, paramId, value)
-    }
-    if (graph !== 'patch') this.fx.setParam(nodeId, paramId, value)
+    const io = this.setValue
+    io[0] = value
+    this.setParamAt(nodeId, paramId, io, graph)
   }
 
-  setRouteDepth(wireId: string, depth: number, graph: 'patch' | 'fx'): void {
-    if (graph === 'fx') {
-      this.fx.setRouteDepth(wireId, depth)
+  setParamAt(nodeId: string, paramId: string, values: Float64Array, graph?: 'patch' | 'fx' | 'notes'): void {
+    if (graph === 'notes') {
+      const value = values[0] as number
+      this.graph.setParam(nodeId, paramId, value)
+      this.noteControls?.setParam(nodeId, paramId, value)
       return
     }
-    // Kept in the patch too, so a rebuild for another voice count plays the same depth.
-    this.patch = withRouteDepth(this.patch, wireId, depth)
-    this.instrument.setRouteDepth(wireId, depth)
+    if (graph !== 'fx') {
+      // Kept beside the patch (no new patch per set; `patch` lags it until `setVoices`), so a rebuild for another voice count plays it.
+      if (!this.sets.setParam(nodeId, paramId, values, 0)) this.patch = setNodeParam(this.patch, nodeId, paramId, values[0] as number)
+      this.instrument.setParamAt(nodeId, paramId, values)
+    }
+    if (graph !== 'patch') this.fx.setParamAt(nodeId, paramId, values)
+  }
+
+  handBackAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
+    if (graph === 'patch') this.instrument.handBackAt(nodeId, paramId, values, carry)
+    else if (graph === 'fx') this.fx.handBackAt(nodeId, paramId, values, carry)
+  }
+
+  peekAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', into: Float64Array, at: number, ahead: number, count: number): boolean {
+    if (graph === 'patch') return this.instrument.peekAt(nodeId, paramId, into, at, ahead, count)
+    return graph === 'fx' && this.fx.peekAt(nodeId, paramId, into, at, ahead, count)
+  }
+
+  sendHandBackAt(returnId: string, values: Float64Array, carry: number): void {
+    this.sendKnobs.handBackAt(returnId, values, carry)
+  }
+
+  sendPeekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.sendKnobs.peekAt(returnId, into, at, ahead, count)
+  }
+
+  setRouteDepthAt(wireId: string, values: Float64Array, graph: 'patch' | 'fx'): void {
+    if (graph === 'fx') {
+      this.fx.setRouteDepthAt(wireId, values)
+      return
+    }
+    // Kept beside the patch too, so a rebuild for another voice count plays the same depth.
+    if (!this.sets.setDepth(wireId, values, 0)) this.patch = withRouteDepth(this.patch, wireId, values[0] as number)
+    this.instrument.setRouteDepthAt(wireId, values)
   }
 
   readouts(): Readonly<Record<string, number>> {

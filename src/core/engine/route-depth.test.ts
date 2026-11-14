@@ -52,7 +52,7 @@ const block = (engine: Engine): number[] => {
 }
 
 describe('a route’s depth changed alone', () => {
-  it('is a command for the patch and one for the insert graph, which play as engines built with the new depths', () => {
+  it('is a command for the patch and one for the insert graph, which ramp over 10 ms and then play as engines built with the new depths', () => {
     const before = projectWith(0.2, -0.4)
     const after = projectWith(0.7, 0.3)
     const commands = diffProject(before, after)
@@ -67,11 +67,11 @@ describe('a route’s depth changed alone', () => {
       if (i === 6) for (const command of commands) changed.apply(command)
       const [a, b] = [block(changed), block(built)]
       heard = Math.max(heard, ...a.map(Math.abs))
-      if (i < 6) expect(a, `block ${i}`).not.toEqual(b)
-      // Both gains are audio rate: block 6 is the new depth's formula from its first frame, a step until I2 step 6 smooths a
-      // depth set by command over `smoothMs` at both rates (ADR-0004 "Rates and smoothing" rule 4); a block-rate parameter
-      // ramps to it across block 6 (`ramp.test.ts`).
-      if (i >= 6) expect(a, `block ${i}`).toEqual(b)
+      // Both gains are audio rate: a depth set by command ramps the route's contribution over the parameter's `smoothMs` (10 ms,
+      // 480 frames: blocks 6 to 9) at both rates (ADR-0004 "Rates and smoothing" rule 4; `instrument/smoothing.test.ts`), and
+      // the engine then plays what an engine built with the new depths plays.
+      if (i < 10) expect(a, `block ${i}`).not.toEqual(b)
+      else expect(a, `block ${i}`).toEqual(b)
     }
     expect(heard).toBeGreaterThan(0.05)
   })

@@ -192,6 +192,16 @@ slider (the same `track.volume`) and gains no other control; its header only str
   so the strip is normalised and pan 0 is exactly 1/1). Hard left or right is +3 dB in one channel, and the power of a mono
   source stays constant along the way. Pan is after the insert graph, next to the fader; **sends stay post-fader and are not
   panned** (they carry the stereo signal to the return as before).
+* **Smoothing** (ADR-0004 "Rates and smoothing" rule 4). A fader, pan or send level set from outside (`track/setVolume`,
+  `track/setPan`, `track/setSends`, an override, a lane handing its value back at a stop or inside a planning horizon) ramps over
+  10 ms from where it is (`strip.setVolumeAt`, `strip.setPanAt`, `SendKnobs.set`, with `instrument/smoothing.ts`'s ramp), as a
+  node parameter does; so does the master fader (`master/setVolume`, in `processMaster`). Their knobs are linear (the fader law
+  is linear 0..1, the pan −1..1, a send level 0..1), so the ramp is a line in the value itself. A curve is never smoothed and
+  ends a ramp; a lane stopping inside a horizon hands its value back in its curve's frames and the strip runs the ramp on
+  (`handBackVolumeAt`, `peekVolume`). The values a track is built with, any set before its strip's first block and a level that
+  is not a finite number are taken at once or ignored. A `track/setSends` that only moves levels (the same returns, in the same
+  order) changes them in place, 16 bytes a level for reading each out of the command's record (BACKLOG X10); one that adds or
+  removes a return rebuilds the knobs and may reorder the mix, as before.
 * **Mute** silences the track everywhere it is heard: its output *and* its sends (both the knobs and the Send nodes in its
   graph, through a per-track `SendGate`). Its insert graph keeps running, so tails ring on, and its taps are still written,
   so Track audio nodes that read it keep working. Only what it adds to the output is silenced.

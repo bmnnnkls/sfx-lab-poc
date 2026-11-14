@@ -3,7 +3,8 @@ import { type Channels, DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
-import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageRouteDepth, setStageSample, stageContext, stageReadouts } from './executor'
+import { Automation } from './automation'
+import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
@@ -120,17 +121,37 @@ export class Instrument {
   /** A per-frame curve for a parameter until `clearAutomation`, in every stage and voice that has the node; a wired parameter takes none. */
   setAutomationCurve(nodeId: string, paramId: string, values: Float64Array): void { this.automation.set(nodeId, paramId, values) }
 
+  /**
+   * A value set from outside (`track/setParam`, an override, a lane handing its value back), in every stage and voice that has
+   * the node: ramped over the parameter's `smoothMs` from the next block on, once for every voice (`Automation.setParam`).
+   */
   setParam(nodeId: string, paramId: string, value: number): void {
-    for (const voice of this.pool.voices) voice.setParam(nodeId, paramId, value)
-    setStageParam(this.global, nodeId, paramId, value)
-    setStageParam(this.shared, nodeId, paramId, value)
+    this.automation.setParam(nodeId, paramId, value)
   }
 
-  /** A route's depth, by its wire's id (`track/setRouteDepth`), in every stage and voice that has it. */
+  /** `setParam` with the value in `values[0]`, handed on in place (a double passed to a call is boxed). */
+  setParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    this.automation.setParamAt(nodeId, paramId, values)
+  }
+
+  /** A route's depth, by its wire's id (`track/setRouteDepth`), in every stage and voice that has it: ramped as a set is. */
   setRouteDepth(wireId: string, depth: number): void {
-    for (const voice of this.pool.voices) voice.setRouteDepth(wireId, depth)
-    setStageRouteDepth(this.global, wireId, depth)
-    setStageRouteDepth(this.shared, wireId, depth)
+    this.automation.setRouteDepth(wireId, depth)
+  }
+
+  /** A lane stopping inside the coming block's planning horizon hands its value back: `Automation.handBackAt`. */
+  handBackAt(nodeId: string, paramId: string, values: Float64Array, carry: number): void {
+    this.automation.handBackAt(nodeId, paramId, values, carry)
+  }
+
+  /** The frames a running ramp of a parameter plays in the coming block: `Automation.peekAt`. */
+  peekAt(nodeId: string, paramId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.automation.peekAt(nodeId, paramId, into, at, ahead, count)
+  }
+
+  /** `setRouteDepth` with the depth in `values[0]`. */
+  setRouteDepthAt(wireId: string, values: Float64Array): void {
+    this.automation.setRouteDepthAt(wireId, values)
   }
 
   setSample(nodeId: string, sampleId: string | null): void {
@@ -156,6 +177,8 @@ export class Instrument {
     voiceSum.fill(0, 0, frames)
     for (let b = 0; b < boundaries.length; b++) (boundaries[b] as Float32Array).fill(0, 0, frames)
 
+    // The ramps of values set from outside, once for every voice, before anything reads them.
+    this.automation.run(frames)
     // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills.
     const global = this.global.context
     global.frames = frames

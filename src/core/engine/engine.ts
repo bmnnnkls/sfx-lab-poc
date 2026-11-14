@@ -1,7 +1,7 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { type AutomationWrite, EngineAutomation } from './automation'
 import { type Channels, DEFAULT_TEMPO } from '../dsp'
-import { FxGraph, MAX_BLOCK_FRAMES, createNonFiniteCount } from '../instrument'
+import { FxGraph, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, smoothingFrames } from '../instrument'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
@@ -34,6 +34,19 @@ interface Curve {
   readonly nodeId: string
   baseValue: number
   used: boolean
+  /**
+   * In the horizon being planned, filled as the lanes write (`fillCurveTo`): the frames filled so far; whether a lane has written
+   * or stopped yet; a lane that stopped and the value it handed back, waiting for the next write (`pendingAt`, -1 for none); and
+   * the value handed back by the last such lane when no lane wrote after it, which the target holds once its ramp is over (NaN
+   * otherwise).
+   */
+  filled: number
+  started: boolean
+  pendingAt: number
+  pendingTo: number
+  handedTo: number
+  /** The value at the last frame of the last horizon the curve played: where a lane stopping at a horizon's first frame left it. */
+  last: number
   /** A send's latest level, not yet written to its owner's `automationSends` (`sendDirty`; see `flushSends`). */
   sendLevel: number
   sendDirty: boolean
@@ -91,6 +104,19 @@ export class Engine {
   /** The master fader, applied after the master graph and before the soft clip. */
   private masterVolume = 1
   private masterVolumeCurve: Float64Array | null = null
+  /**
+   * The master fader's ramp after a set from outside (`master/setVolume`, an override, a lane handing its value back): 10 ms, as
+   * a channel strip's (I2 decision 10); taken at once before the first block. `masterLane` holds a block of it.
+   */
+  private readonly masterRamp: LinearRamp
+  private readonly masterLane = new Float64Array(MAX_BLOCK_FRAMES)
+  private masterStarted = false
+  /** A fader value handed to its ramp (a double passed to a call is boxed). */
+  private readonly masterValue = new Float64Array(1)
+  /** Frames of the coming blocks whose master-fader curves carry its ramp (a lane handed its value back inside them). */
+  private masterCarry = 0
+  /** Where a lane stopping inside a horizon left its value, the value it hands back, and the frame: handed to the target in place. */
+  private readonly handBackValues = new Float64Array(3)
   /** Mute, solo and sends need working out again (a mute or solo changed, or the tracks did). */
   private mixStateStale = false
   /**
@@ -163,6 +189,8 @@ export class Engine {
 
   /** A keyboard's expression value, handed to the track in place (see `TrackRuntime.expressAt`). */
   private readonly expressionValue = new Float64Array(1)
+  /** The value a set carries (`track/setParam`, a fader, a route's depth), handed on in place: a stream of sets allocates nothing. */
+  private readonly setValue = new Float64Array(1)
 
   /** Frames replaced with 0 at the voice sums, the shared stages' inputs and the tracks' outputs since this engine was made. */
   private readonly nonFinite = createNonFiniteCount()
@@ -173,6 +201,8 @@ export class Engine {
     this.metronome = new Metronome(sampleRate)
     this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite)
     this.mixContext = { timing: this.mixTiming, sends: this.sends, outputs: this.outputs, taps: this.audioTaps }
+    this.masterValue[0] = this.masterVolume
+    this.masterRamp = new LinearRamp(smoothingFrames(MIXER_SMOOTH_MS, sampleRate), this.masterValue, 0)
   }
 
   /** The beats in a bar, which the launches, the count-in, the metronome's accents and the bounce all follow. */
@@ -317,10 +347,12 @@ export class Engine {
         this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite)
         break
       case 'master/setParam':
-        this.master.setParam(command.nodeId, command.paramId, command.value)
+        this.setValue[0] = command.value
+        this.master.setParamAt(command.nodeId, command.paramId, this.setValue)
         break
       case 'master/setRouteDepth':
-        this.master.setRouteDepth(command.wireId, command.depth)
+        this.setValue[0] = command.depth
+        this.master.setRouteDepthAt(command.wireId, this.setValue)
         break
       case 'master/setSample':
         this.master.setSample(command.nodeId, command.sampleId)
@@ -350,12 +382,14 @@ export class Engine {
         break
       case 'track/setVolume': {
         const track = this.tracks.get(command.trackId)
-        if (track) track.strip.volume = command.volume
+        this.setValue[0] = command.volume
+        if (track) track.strip.setVolumeAt(this.setValue)
         break
       }
       case 'track/setPan': {
         const track = this.tracks.get(command.trackId)
-        if (track) track.strip.pan = command.pan
+        this.setValue[0] = command.pan
+        if (track) track.strip.setPanAt(this.setValue)
         break
       }
       case 'track/setMute': {
@@ -371,18 +405,22 @@ export class Engine {
         break
       }
       case 'master/setVolume':
-        this.masterVolume = command.volume
+        this.setValue[0] = command.volume
+        this.setMasterVolume(this.setValue)
         break
       case 'track/setSends':
         this.flushSends()
+        if (this.setSendsInPlace(command.trackId, command.sends)) break
         this.automationSends.set(command.trackId, { ...command.sends })
         this.setSendLevels(command.trackId, command.sends)
         break
       case 'track/setParam':
-        this.tracks.get(command.trackId)?.setParam(command.nodeId, command.paramId, command.value, command.graph)
+        this.setValue[0] = command.value
+        this.tracks.get(command.trackId)?.setParamAt(command.nodeId, command.paramId, this.setValue, command.graph)
         break
       case 'track/setRouteDepth':
-        this.tracks.get(command.trackId)?.setRouteDepth(command.wireId, command.depth, command.graph)
+        this.setValue[0] = command.depth
+        this.tracks.get(command.trackId)?.setRouteDepthAt(command.wireId, this.setValue, command.graph)
         break
       case 'track/setSample':
         this.tracks.get(command.trackId)?.setSample(command.nodeId, command.sampleId)
@@ -621,8 +659,28 @@ export class Engine {
     }
     const output = this.master.process(input, frames)
     const outputLeft = output[0] as Float32Array, outputRight = output[1] as Float32Array
+    // A curve, or the ramp after a set from outside, or the value held; a curve ends a ramp.
+    let curve = this.masterVolumeCurve
+    if (curve !== null) {
+      // A curve whose frames carry the ramp (a lane handed its value back in it) moves the ramp on under it.
+      if (this.masterCarry >= frames) {
+        this.masterRamp.skip(frames)
+        this.masterCarry -= frames
+        // The value set is the ramp's end, not the curve's last frame written into `masterVolume`.
+        this.masterVolume = this.masterRamp.state[RAMP_TO] as number
+      } else {
+        // A lane writes on the fader in this block (or none carries it): the ramp is over, the value follows the curve.
+        this.masterCarry = 0
+        this.masterValue[0] = this.masterVolume
+        this.masterRamp.hold(this.masterValue, 0)
+      }
+    } else {
+      this.masterCarry = 0
+      if (this.masterRamp.active && this.masterRamp.fill64(this.masterLane, frames)) curve = this.masterLane
+    }
+    this.masterStarted = true
     // The fader picked without `?.`/`??`: a number that is either a curve's element or a field would be boxed every frame.
-    const curve = this.masterVolumeCurve, knob = this.masterVolume
+    const knob = this.masterVolume
     for (let i = 0; i < frames; i++) {
       const volume = curve !== null ? (curve[i] as number) : knob
       left[offset + i] = (outputLeft[i] as number) * volume
@@ -733,8 +791,8 @@ export class Engine {
       for (let c = 0; c < curves.length; c++) {
         const curve = curves[c]!
         if (!curve.used) continue
-        let last = curve.baseValue
-        for (let i = 0; i < collecting.frames; i++) { if (Number.isNaN(curve.values[i]!)) curve.values[i] = last; else last = curve.values[i]! }
+        this.fillCurveTo(curve, collecting.frames, collecting.frames)
+        curve.last = curve.values[collecting.frames - 1]!
       }
       events.sort(true)
       let mixed = cursor
@@ -836,7 +894,9 @@ export class Engine {
         if (known && track.setSendLevel(target.returnId, values, frames - 1)) {
           // The owner's levels object takes the level before anything reads it (`flushSends`): stored there by key every
           // stretch, it would be boxed.
-          curve.sendLevel = values[frames - 1]!
+          // A lane that handed the level back in this horizon leaves the value it handed back, the ramp's end, not a frame partway.
+          if (Number.isNaN(curve.handedTo)) curve.sendLevel = values[frames - 1]!
+          else curve.sendLevel = curve.handedTo
           if (!curve.sendDirty) {
             curve.sendDirty = true
             this.dirtySends[this.dirtySendCount++] = curve
@@ -844,7 +904,8 @@ export class Engine {
         } else {
           this.flushSends()
           if (!sends) this.automationSends.set(ownerId, (sends = {}))
-          sends[target.returnId] = values[frames - 1]!
+          if (Number.isNaN(curve.handedTo)) sends[target.returnId] = values[frames - 1]!
+          else sends[target.returnId] = curve.handedTo
           this.setSendLevels(ownerId, sends)
         }
       }
@@ -889,6 +950,20 @@ export class Engine {
       if (sends) sends[target.returnId] = curve.sendLevel
     }
     this.dirtySendCount = 0
+  }
+
+  /**
+   * A change of a track's send levels only (the same returns, in the same order, as it has and as `automationSends` holds): each
+   * level changes in place, ramping (`SendKnobs`), and nothing is allocated, so knobs can stream levels; false, changing
+   * nothing, when the returns differ.
+   */
+  private setSendsInPlace(trackId: string, sends: Readonly<Record<string, number>>): boolean {
+    const track = this.tracks.get(trackId)
+    const levels = this.automationSends.get(trackId)
+    if (!track || !levels || !sameKeys(levels, sends) || !track.sameSends(sends)) return false
+    for (const id in sends) levels[id] = sends[id] as number
+    track.setSends(sends)
+    return true
   }
 
   /** Zero-valued destinations remain members: a curve may cross zero inside the next block. */
@@ -1144,7 +1219,7 @@ export class Engine {
       const key = metadata.key
       let curve = this.curves.get(key)
       if (!curve) {
-        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), segment: new Float64Array(MAX_BLOCK_FRAMES), nodeId: metadata.nodeId, baseValue, used: false, sendLevel: Number.NaN, sendDirty: false }
+        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), segment: new Float64Array(MAX_BLOCK_FRAMES), nodeId: metadata.nodeId, baseValue, used: false, filled: 0, started: false, pendingAt: -1, pendingTo: Number.NaN, handedTo: Number.NaN, last: baseValue, sendLevel: Number.NaN, sendDirty: false }
         this.curves.set(key, curve)
         this.curveList.push(curve)
       }
@@ -1155,13 +1230,29 @@ export class Engine {
         if (entry !== undefined) curve.baseValue = entry
         else curve.baseValue = baseValue
         curve.used = true
+        curve.filled = 0
+        curve.started = false
+        curve.pendingAt = -1
+        curve.handedTo = Number.NaN
       }
-      curve.values[this.collecting.frame] = value
+      const frame = this.collecting.frame
+      this.fillCurveTo(curve, frame, this.collecting.frames)
+      curve.started = true
+      // A lane that stopped hands its value back (ADR-0004 "Rates and smoothing" rule 4): a ramp, which the next write or the
+      // horizon's end resolves (`fillCurveTo`).
+      if (write[2] === 1) {
+        curve.pendingAt = frame
+        curve.pendingTo = value
+        return
+      }
+      curve.values[frame] = value
+      curve.filled = frame + 1
       return
     }
+    // Outside a planning horizon (an override, a lane handing its value back) a value is a set from outside: smoothed.
     if (target.owner.kind === 'master') {
-      if (target.kind === 'graph') this.master.setParam(metadata.nodeId, target.paramId, value)
-      else this.masterVolume = value
+      if (target.kind === 'graph') this.master.setParamAt(metadata.nodeId, target.paramId, write)
+      else this.setMasterVolume(write)
       return
     }
     const ownerId = controlOwnerId(target.owner)!
@@ -1173,8 +1264,8 @@ export class Engine {
       if (target.domain === 'notes' && track instanceof TrackRuntime) track.setNoteParamAt(nodeId, target.paramId, write)
       else if (track.setAutomationParam) track.setAutomationParam(nodeId, target.paramId, value, target.domain)
       else track.setParam(nodeId, target.paramId, value, target.domain)
-    } else if (target.control === 'volume') track.strip.volume = value
-    else if (target.control === 'pan') track.strip.pan = value
+    } else if (target.control === 'volume') track.strip.setVolumeAt(write)
+    else if (target.control === 'pan') track.strip.setPanAt(write)
     else {
       this.flushSends()
       const sends = this.automationSends.get(ownerId) ?? {}
@@ -1182,6 +1273,107 @@ export class Engine {
       this.automationSends.set(ownerId, sends)
       this.setSendLevels(ownerId, sends)
     }
+  }
+
+  /** The master fader set from outside, the value in `values[0]`: a ramp from where it is, from the next block on (a block with a curve ends it). */
+  private setMasterVolume(values: Float64Array): void {
+    const value = values[0] as number
+    // A value that is not a finite number is ignored, as a track's fader's is.
+    if (value - value !== 0) return
+    const io = this.masterValue
+    // Where the fader is: the ramp's last frame, or, with none running, the value written last (a curve's end).
+    if (!this.masterRamp.active) {
+      io[0] = this.masterVolume
+      this.masterRamp.hold(io, 0)
+    }
+    io[0] = value
+    this.masterVolume = value
+    this.masterRamp.set(io, 0, this.masterStarted)
+    this.masterCarry = 0
+  }
+
+  /**
+   * Fills `curve`'s frames of this horizon (`horizon` long) up to `upto`, as the lanes write, so the curve is what the target would
+   * have played without it and where a render is split never matters (ADR-0004 "Rates and smoothing" rule 4):
+   * - before any lane's frame in the horizon, a ramp the target is still running (a set from outside) carries on, else the base;
+   * - after a lane that stopped, its value handed back: a ramp from where it left it, over the target's own `smoothMs` on its
+   *   knob's scale, up to the next frame a lane writes or the horizon's end. The target starts that ramp at the lane's frame
+   *   (`handBack`); the curve carries it that far, and with no lane after it the target runs it on afterwards. Each lane that stops
+   *   is resolved at the next write, so a horizon may hold any number of them;
+   * - any other frame holds the one before.
+   */
+  private fillCurveTo(curve: Curve, upto: number, horizon: number): void {
+    const from = curve.filled
+    if (upto <= from) return
+    const values = curve.values
+    const at = curve.pendingAt
+    if (at >= 0) {
+      const handed = this.handBackValues
+      handed[0] = at > 0 ? values[at - 1]! : curve.last
+      handed[1] = curve.pendingTo
+      handed[2] = at
+      this.handBack(curve, handed, upto)
+      if (!this.peekRamp(curve, values, at, at, upto - at)) {
+        const to = curve.pendingTo
+        for (let i = at; i < upto; i++) values[i] = to
+      }
+      // Stored apart in each branch: one value from either would be boxed.
+      if (upto === horizon) curve.handedTo = curve.pendingTo
+      else curve.handedTo = Number.NaN
+      curve.pendingAt = -1
+    } else if (!curve.started) {
+      if (!this.peekRamp(curve, values, from, from, upto - from)) {
+        const base = curve.baseValue
+        for (let i = from; i < upto; i++) values[i] = base
+      }
+    } else {
+      const last = values[from - 1]!
+      for (let i = from; i < upto; i++) values[i] = last
+      curve.handedTo = Number.NaN
+    }
+    curve.filled = upto
+  }
+
+  /** A lane on `curve`'s target stopped inside this horizon: the target ramps as `values` says, its curves carrying the ramp for the horizon's first `carry` frames (`fillCurveTo`). */
+  private handBack(curve: Curve, values: Float64Array, carry: number): void {
+    const target = curve.target
+    if (target.kind === 'expression') return
+    if (target.owner.kind === 'master') {
+      if (target.kind === 'graph') this.master.handBackAt(curve.nodeId, target.paramId, values, carry)
+      else {
+        const from = values[0]!
+        const to = values[1]!
+        if (from - from !== 0 || to - to !== 0) return
+        this.masterVolume = to
+        this.masterRamp.handBack(values, this.masterStarted)
+        this.masterCarry = this.masterRamp.active ? carry : 0
+      }
+      return
+    }
+    const track = this.tracks.get(controlOwnerId(target.owner)!)
+    if (!track) return
+    if (target.kind === 'graph') track.handBackAt(curve.nodeId, target.paramId, target.domain, values, carry)
+    else if (target.control === 'volume') track.strip.handBackVolumeAt(values, carry)
+    else if (target.control === 'pan') track.strip.handBackPanAt(values, carry)
+    else track.sendHandBackAt(target.returnId, values, carry)
+  }
+
+  /** The frames a ramp of `curve`'s target plays `ahead` frames into the coming block, into `into[at, at + count)`; false when none runs. */
+  private peekRamp(curve: Curve, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    const target = curve.target
+    if (target.kind === 'expression') return false
+    if (target.owner.kind === 'master') {
+      if (target.kind === 'graph') return this.master.peekAt(curve.nodeId, target.paramId, into, at, ahead, count)
+      if (!this.masterRamp.active) return false
+      this.masterRamp.peek64(into, at, ahead, count)
+      return true
+    }
+    const track = this.tracks.get(controlOwnerId(target.owner)!)
+    if (!track) return false
+    if (target.kind === 'graph') return track.peekAt(curve.nodeId, target.paramId, target.domain, into, at, ahead, count)
+    if (target.control === 'volume') return track.strip.peekVolume(into, at, ahead, count)
+    if (target.control === 'pan') return track.strip.peekPan(into, at, ahead, count)
+    return track.sendPeekAt(target.returnId, into, at, ahead, count)
   }
 
   private instrument(trackId: string): TrackRuntime | undefined {
@@ -1193,6 +1385,17 @@ export class Engine {
     const track = this.tracks.get(trackId)
     return track instanceof AudioTrackRuntime ? track : undefined
   }
+}
+
+/** Whether two records have the same keys (in any order), without allocating. */
+const sameKeys = (a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>): boolean => {
+  let count = 0
+  for (const id in a) {
+    if (!Object.prototype.hasOwnProperty.call(b, id)) return false
+    count++
+  }
+  for (const _ in b) count--
+  return count === 0
 }
 
 /** Whether any of the tracks has a clocked helper graph for its note controls. */

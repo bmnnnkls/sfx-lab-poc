@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES, fromSlider, nodeDefinitions, requireNodeDefinition, toSlider } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
-import { type RunningNode, type RunningStage, Automation, instantiateStage, restartStage, runStage, setStageParam, stageContext } from './executor'
+import { Automation } from './automation'
+import { type RunningNode, type RunningStage, instantiateStage, restartStage, runStage, setStageParam, stageContext } from './executor'
 import { FxGraph } from './fx-graph'
 import { RunningTable } from './param-table'
 import { compileGraphPlan } from './plan'
@@ -134,7 +135,7 @@ describe('the audio-rate parameters', () => {
 })
 
 describe('a source that holds still through a block: no buffer, and the value a knob shows (ADR-0005: null when constant)', () => {
-  it('one knob bound to a gain, block after block, and when it is turned: a step at the block (step 6 smooths a knob)', () => {
+  it('one knob bound to a gain, block after block, and when it is turned by `setStageParam`, the jump: a step at the block (a set from outside ramps through `Automation`: `smoothing.test.ts`)', () => {
     const graph = driven({ nodes: [node('g', 'gain'), node('c', 'control', { value: 0.3, min: 0, max: 2 })], connections: [wire('b', 'c.out', 'g.param:gain')] })
     const gain = graph.node('g')
     for (let block = 0; block < 3; block++) {

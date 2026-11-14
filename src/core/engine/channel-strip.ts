@@ -1,31 +1,149 @@
 import { type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
+import { LinearRamp, MIXER_SMOOTH_MS, RAMP_TO, smoothingFrames } from '../instrument'
 import type { AudioBoard } from './audio-board'
 
 const NO_SENDS_BLOCKED: ReadonlySet<string> = new Set()
 
+/** A hand-back's two values, where the lane left the value and the value handed back, are finite numbers. */
+const finitePair = (values: Float64Array): boolean => {
+  const from = values[0] as number
+  const to = values[1] as number
+  return from - from === 0 && to - to === 0
+}
+
 /**
  * A track's send knobs: how much of it, after its fader, goes to each return track, in the order of the levels it was
  * given (`Object.entries`). The levels are in a typed array, so an automated send changes one in place, allocating nothing.
+ * A level set from outside (`track/setSends`, an override, a lane handing its value back) ramps there over 10 ms (I2
+ * decision 10, ADR-0004 "Rates and smoothing" rule 4); one the knobs did not have, or any before the first block, is taken at
+ * once, and a curve (`setLevel`) is never smoothed.
  */
 export class SendKnobs {
   ids: readonly string[] = []
   levels = new Float64Array(0)
+  /** Each knob's ramp, and the block of it `levelLane` writes. */
+  private ramps: LinearRamp[] = []
+  private lanes: Float64Array[] = []
+  /** Per knob, frames of the coming blocks whose curves carry its ramp (a lane handed its level back inside them). */
+  private carry = new Float64Array(0)
+  private readonly frames: number
+  /** A block has been sent: a set ramps from now on. */
+  private started = false
+  /** A level handed to a ramp (a double passed to a call is boxed). */
+  private readonly io = new Float64Array(1)
 
-  set(sends: Readonly<Record<string, number>>): void {
-    const entries = Object.entries(sends)
-    this.ids = entries.map(([id]) => id)
-    this.levels = Float64Array.from(entries, ([, level]) => level)
+  constructor(sampleRate: number) {
+    this.frames = smoothingFrames(MIXER_SMOOTH_MS, sampleRate)
   }
 
-  /** Sets the level of the send to `returnId` to `values[index]`; false when the track has no such send. */
+  /** Whether the knobs are these returns, in this order: a change of their levels only. */
+  same(sends: Readonly<Record<string, number>>): boolean {
+    const ids = this.ids
+    let count = 0
+    for (const id in sends) {
+      if (ids[count] !== id) return false
+      count++
+    }
+    return count === ids.length
+  }
+
+  set(sends: Readonly<Record<string, number>>): void {
+    // The same returns in the same order (a level moved): the levels change in place, each ramping from where it is.
+    const ids = this.ids
+    const io = this.io
+    if (this.same(sends)) {
+      let count = 0
+      for (const id in sends) {
+        io[0] = sends[id] as number
+        const level = io[0] as number
+        // A level that is not a finite number is ignored, as a fader's is.
+        if (level - level === 0) {
+          this.levels[count] = level
+          ;(this.ramps[count] as LinearRamp).set(io, 0, this.started)
+          this.carry[count] = 0
+        }
+        count++
+      }
+      return
+    }
+    // Returns added or removed: a knob the track had keeps its ramp and ramps to its new level; a new one starts at its level.
+    const entries = Object.entries(sends)
+    const ramps: LinearRamp[] = []
+    const lanes: Float64Array[] = []
+    for (const [id, level] of entries) {
+      io[0] = level
+      const before = ids.indexOf(id)
+      const ramp = before >= 0 ? (this.ramps[before] as LinearRamp) : new LinearRamp(this.frames, io, 0)
+      if (before >= 0 && level - level === 0) ramp.set(io, 0, this.started)
+      ramps.push(ramp)
+      lanes.push(before >= 0 ? (this.lanes[before] as Float64Array) : new Float64Array(MAX_BLOCK_FRAMES))
+    }
+    // A knob the track had keeps its level when the new one is not a finite number.
+    const previous = this.levels
+    this.levels = Float64Array.from(entries, ([id, level]) => (level - level === 0 || ids.indexOf(id) < 0 ? level : (previous[ids.indexOf(id)] as number)))
+    this.ids = entries.map(([id]) => id)
+    this.ramps = ramps
+    this.lanes = lanes
+    this.carry = new Float64Array(entries.length)
+  }
+
+  /** Sets the level of the send to `returnId` to `values[index]` (a curve's frame: not smoothed); false when the track has no such send. */
   setLevel(returnId: string, values: Float64Array, index: number): boolean {
     const ids = this.ids
     for (let i = 0; i < ids.length; i++) {
       if (ids[i] !== returnId) continue
       this.levels[i] = values[index]!
+      // A curve that may carry a ramp's frames leaves it to `levelLane`, which knows the block's frames.
+      if ((this.carry[i] as number) <= 0) (this.ramps[i] as LinearRamp).hold(values, index)
       return true
     }
     return false
+  }
+
+  /** A lane on the send to `returnId` stopping inside the coming block's planning horizon hands its level back, as `ChannelStrip.handBackVolumeAt`. */
+  handBackAt(returnId: string, values: Float64Array, carry: number): void {
+    const index = this.ids.indexOf(returnId)
+    if (index < 0 || !finitePair(values)) return
+    const ramp = this.ramps[index] as LinearRamp
+    this.levels[index] = values[1] as number
+    ramp.handBack(values, this.started)
+    this.carry[index] = ramp.active ? carry : 0
+  }
+
+  /** The frames the send's running ramp plays `ahead` frames into the coming block, as `ChannelStrip.peekVolume`. */
+  peekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    const index = this.ids.indexOf(returnId)
+    const ramp = index < 0 ? undefined : this.ramps[index]
+    if (ramp === undefined || !ramp.active) return false
+    ramp.peek64(into, at, ahead, count)
+    return true
+  }
+
+  /**
+   * Knob `index`'s level for a block of `frames`: its ramp's frames while a set ramps, or undefined while the level holds
+   * (`levels`). `curved`: a curve plays the send this block, which takes the level over and ends a ramp.
+   */
+  levelLane(index: number, frames: number, curved: boolean): Float64Array | undefined {
+    this.started = true
+    const ramp = this.ramps[index] as LinearRamp
+    const carry = this.carry
+    if (curved) {
+      // A curve that carries the ramp's frames moves it on; any other takes the level over.
+      if ((carry[index] as number) >= frames) {
+        ramp.skip(frames)
+        carry[index] = (carry[index] as number) - frames
+        this.levels[index] = ramp.state[RAMP_TO] as number
+      } else {
+        // A lane writes on the send in this block (or none carries it): the ramp is over, the level follows the curve.
+        carry[index] = 0
+        ramp.hold(this.levels, index)
+      }
+      return undefined
+    }
+    carry[index] = 0
+    if (!ramp.active) return undefined
+    const lane = this.lanes[index] as Float64Array
+    return ramp.fill64(lane, frames) ? lane : undefined
   }
 }
 
@@ -62,6 +180,11 @@ class SendGate implements SendSink {
 /**
  * A track's place in the mix, after its insert graph: fader, pan, mute/solo and the level meter. The same for every
  * kind of track, so each runtime just hands its stereo signal to `mixInto`.
+ *
+ * A volume or pan set from outside (`setVolume`, `setPan`: a command, an override, a lane handing its value back) ramps over
+ * 10 ms from where it is, as a parameter set from outside does (I2 decision 10, ADR-0004 "Rates and smoothing" rule 4), and is
+ * taken at once before the strip's first block; a curve is never smoothed, and ends a ramp. Writing `volume` or `pan` itself
+ * is the value at once (a track built, a curve's last frame).
  */
 export class ChannelStrip {
   /** 0..1 */
@@ -80,9 +203,111 @@ export class ChannelStrip {
   audible = true
   private readonly gate = new SendGate()
   private peak = 0
+  /** The fader's and the pan's ramps after a set from outside, and the block of each `mixInto` writes. */
+  private readonly volumeRamp: LinearRamp
+  private readonly panRamp: LinearRamp
+  private readonly volumeLane = new Float64Array(MAX_BLOCK_FRAMES)
+  private readonly panLane = new Float64Array(MAX_BLOCK_FRAMES)
+  /** The block's volume frame by frame (a curve, or a ramp), or undefined while it holds: `mixInto` decides it, the sends read it. */
+  private volumeFrames: Float64Array | undefined = undefined
+  /** A block has been mixed: a set ramps from now on. */
+  private started = false
+  /** A value handed to a ramp (a double passed to a call is boxed). */
+  private readonly io = new Float64Array(1)
+  /** Frames of the coming blocks whose curves carry the fader's or the pan's ramp (a lane handed its value back inside them). */
+  private volumeCarry = 0
+  private panCarry = 0
 
-  constructor(volume: number) {
+  constructor(volume: number, sampleRate: number) {
     this.volume = volume
+    const frames = smoothingFrames(MIXER_SMOOTH_MS, sampleRate)
+    const io = this.io
+    io[0] = volume
+    this.volumeRamp = new LinearRamp(frames, io, 0)
+    io[0] = 0
+    this.panRamp = new LinearRamp(frames, io, 0)
+  }
+
+  /**
+   * The fader set from outside: a ramp from where it is (`volume` holds the new value at once for anything that reads it), at
+   * once before the first block. Under a curve the curve stays the value: a block with one ends the ramp.
+   */
+  setVolume(value: number): void {
+    const io = this.io
+    io[0] = value
+    this.setVolumeAt(io)
+  }
+
+  /** `setVolume` with the value in `values[0]` (a double passed to a call is boxed). A value that is not a finite number is ignored. */
+  setVolumeAt(values: Float64Array): void {
+    const value = values[0] as number
+    if (value - value !== 0) return
+    const io = this.io
+    // Where the fader is: the ramp's last frame, or, with none running, the value written last (a track built, a curve's end).
+    if (!this.volumeRamp.active) {
+      io[0] = this.volume
+      this.volumeRamp.hold(io, 0)
+    }
+    io[0] = value
+    this.volume = value
+    this.volumeRamp.set(io, 0, this.started)
+    this.volumeCarry = 0
+  }
+
+  /** The pan set from outside, as `setVolume`. */
+  setPan(value: number): void {
+    const io = this.io
+    io[0] = value
+    this.setPanAt(io)
+  }
+
+  /** `setPan` with the value in `values[0]`; a value that is not a finite number is ignored. */
+  setPanAt(values: Float64Array): void {
+    const value = values[0] as number
+    if (value - value !== 0) return
+    const io = this.io
+    if (!this.panRamp.active) {
+      io[0] = this.pan
+      this.panRamp.hold(io, 0)
+    }
+    io[0] = value
+    this.pan = value
+    this.panRamp.set(io, 0, this.started)
+    this.panCarry = 0
+  }
+
+  /**
+   * A lane on the fader stopping inside the coming block's planning horizon hands its value back: a ramp from `values[0]` to
+   * `values[1]` after frame `values[2]`, whose frames the horizon's curve carries for its first `carry` frames (`peekVolume`), and
+   * which, with no lane after it, runs on after it. Values that are not finite numbers are ignored.
+   */
+  handBackVolumeAt(values: Float64Array, carry: number): void {
+    if (!finitePair(values)) return
+    this.volume = values[1] as number
+    this.volumeRamp.handBack(values, this.started)
+    this.volumeCarry = this.volumeRamp.active ? carry : 0
+  }
+
+  /** `handBackVolumeAt` for the pan. */
+  handBackPanAt(values: Float64Array, carry: number): void {
+    if (!finitePair(values)) return
+    this.pan = values[1] as number
+    this.panRamp.handBack(values, this.started)
+    this.panCarry = this.panRamp.active ? carry : 0
+  }
+
+  /** The frames the fader's running ramp plays `ahead` frames into the coming block, into `into[at, at + count)`; false when none runs. */
+  peekVolume(into: Float64Array, at: number, ahead: number, count: number): boolean {
+    if (!this.volumeRamp.active) return false
+    this.volumeRamp.peek64(into, at, ahead, count)
+    return true
+  }
+
+  /** `peekVolume` for the pan. */
+  peekPan(into: Float64Array, at: number, ahead: number, count: number): boolean {
+    if (!this.panRamp.active) return false
+    this.panRamp.peek64(into, at, ahead, count)
+    return true
   }
 
   /** Return tracks this one must not send to (the engine updates it when a mute or solo changes). */
@@ -101,6 +326,44 @@ export class ChannelStrip {
    * that is not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
    */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Channels): void {
+    // The block's volume and pan, decided whether the track is heard or not, so a ramp runs on while it is muted: a curve, or
+    // a ramp after a set from outside, or the value held.
+    // A curve whose frames carry a ramp (a lane handed its value back in it) moves the ramp on under it.
+    const io = this.io
+    let volumeCurve = this.volumeCurve
+    if (volumeCurve !== undefined) {
+      if (this.volumeCarry >= frames) {
+        this.volumeRamp.skip(frames)
+        this.volumeCarry -= frames
+        // The value set is the ramp's end, not the curve's last frame the engine wrote into `volume`.
+        this.volume = this.volumeRamp.state[RAMP_TO] as number
+      } else {
+        // A lane writes on the fader in this block (or none carries it): the ramp is over, the value follows the curve.
+        this.volumeCarry = 0
+        io[0] = this.volume
+        this.volumeRamp.hold(io, 0)
+      }
+    } else {
+      this.volumeCarry = 0
+      if (this.volumeRamp.active && this.volumeRamp.fill64(this.volumeLane, frames)) volumeCurve = this.volumeLane
+    }
+    let panCurve = this.panCurve
+    if (panCurve !== undefined) {
+      if (this.panCarry >= frames) {
+        this.panRamp.skip(frames)
+        this.panCarry -= frames
+        this.pan = this.panRamp.state[RAMP_TO] as number
+      } else {
+        this.panCarry = 0
+        io[0] = this.pan
+        this.panRamp.hold(io, 0)
+      }
+    } else {
+      this.panCarry = 0
+      if (this.panRamp.active && this.panRamp.fill64(this.panLane, frames)) panCurve = this.panLane
+    }
+    this.volumeFrames = volumeCurve
+    this.started = true
     if (!this.audible) return
     const angle = ((this.pan + 1) * Math.PI) / 4
     // pan 0 is exactly 1/1, so a project that never touches pan sounds as it did before there was one.
@@ -109,10 +372,24 @@ export class ChannelStrip {
     let peak = this.peak
     // The curves and the knobs in locals, each frame's pan and volume picked without `?.`/`??`: a number that is either a
     // curve's element or a field would be boxed every frame.
-    const panCurve = this.panCurve, volumeCurve = this.volumeCurve
     const knobPan = this.pan, knobVolume = this.volume
-    const curved = panCurve !== undefined || volumeCurve !== undefined
     const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
+    if (panCurve === undefined && volumeCurve !== undefined) {
+      // Only the fader moves: the pan's gains once, as the loop below works them out (the same arithmetic).
+      const panLeft = knobPan === 0 ? 1 : Math.SQRT2 * Math.cos(angle)
+      const panRight = knobPan === 0 ? 1 : Math.SQRT2 * Math.sin(angle)
+      for (let i = 0; i < frames; i++) {
+        const volume = volumeCurve[i] as number
+        const l = (signalLeft[i] as number) * (volume * panLeft)
+        const r = (signalRight[i] as number) * (volume * panRight)
+        left[offset + i] = (left[offset + i] ?? 0) + l
+        right[offset + i] = (right[offset + i] ?? 0) + r
+        peak = Math.max(peak, Math.abs(l), Math.abs(r))
+      }
+      this.peak = peak
+      return
+    }
+    const curved = panCurve !== undefined || volumeCurve !== undefined
     for (let i = 0; i < frames; i++) {
       const pan = panCurve !== undefined ? (panCurve[i] as number) : knobPan
       const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
@@ -153,8 +430,13 @@ export class ChannelStrip {
   send(sends: SendSink, knobs: SendKnobs, index: number, signal: Channels, frames: number): void {
     const id = knobs.ids[index]!
     const level = knobs.levels[index]!
-    const curve = this.sendCurveOf(id)?.values
-    if (!curve && !this.volumeCurve) {
+    const sendCurve = this.sendCurveOf(id)?.values
+    // The level frame by frame: a curve, or a ramp after a set from outside (`SendKnobs.levelLane`).
+    const ramped = knobs.levelLane(index, frames, sendCurve !== undefined)
+    const curve = sendCurve ?? ramped
+    // The fader frame by frame, as `mixInto` decided it for this block.
+    const volumeCurve = this.volumeFrames
+    if (!curve && !volumeCurve) {
       const amount = level * this.volume
       if (sends !== this.gate) { sends.add(id, signal, amount, frames); return }
       // Through the gate the amount goes in an array: worked out every block, it would be boxed as an argument.
@@ -162,7 +444,7 @@ export class ChannelStrip {
       this.gate.addAmount(id, signal, this.sendAmount, frames)
       return
     }
-    const volumeCurve = this.volumeCurve, knobVolume = this.volume
+    const knobVolume = this.volume
     const knobLevel = level
     const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
     const scratchLeft = this.sendScratch[0] as Float32Array, scratchRight = this.sendScratch[1] as Float32Array

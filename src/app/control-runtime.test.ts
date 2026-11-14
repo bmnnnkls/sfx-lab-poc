@@ -36,6 +36,8 @@ describe('runtime control ownership', () => {
       engine.apply({ type: 'track/audition', trackId: track.id, pitch: 60, velocity: 1 })
       expect(peak(engine)).toBeGreaterThan(0)
       expect(useControlStore.getState().setOverride(master, 0).status).toBe('available')
+      // An override is a set from outside: the master fader ramps to 0 over 10 ms (ADR-0004 "Rates and smoothing" rule 4).
+      for (let block = 0; block < 4; block++) peak(engine)
       expect(peak(engine)).toBe(0)
       useControlStore.getState().release(master)
       expect(peak(engine)).toBeGreaterThan(0)

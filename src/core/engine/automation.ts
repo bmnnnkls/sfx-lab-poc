@@ -22,7 +22,8 @@ interface TargetSlot {
 }
 
 /**
- * What a lane writes: the value (`[0]`), and the base a curve starts from (`[1]`). Handed to the engine in one array the
+ * What a lane writes: the value (`[0]`), the base a curve starts from (`[1]`), and 1 in `[2]` when a lane that stopped hands its
+ * value back (a ramp, ADR-0004 "Rates and smoothing" rule 4), 0 otherwise. Handed to the engine in one array the
  * automation reuses, since a double passed to a call that isn't inlined is boxed (see `ScaleValue`).
  */
 export type AutomationWrite = Float64Array
@@ -55,7 +56,7 @@ export class EngineAutomation {
   /** The range `constantPosition` checks. */
   private readonly range: BeatSpan = new BeatSpanRecord()
   /** The record every write goes out in. */
-  private readonly out: AutomationWrite = new Float64Array(2)
+  private readonly out: AutomationWrite = new Float64Array(3)
   /** While the arrangement plays, its lanes play instead of the launch queues'. */
   private readonly timeline = new ArrangementAutomation()
   private arrangement = false
@@ -166,6 +167,7 @@ export class EngineAutomation {
       const out = this.out
       out[0] = value
       out[1] = value
+      out[2] = 0
       this.write(entry.lane.target, out)
     }
     for (let i = 0; i < this.activeCount; i++) (active[i] as TargetSlot).active = null
@@ -176,6 +178,7 @@ export class EngineAutomation {
     const out = this.out
     out[0] = value
     out[1] = baseValue
+    out[2] = 0
     this.write(target, out)
   }
   /** Queues commit before scheduling notes, so note-graph parameters see the new lane at launch. Allocates nothing. */
@@ -225,8 +228,10 @@ export class EngineAutomation {
       const previous = slot.active as LaneEntry
       const value = this.overrides.get(slot.key)?.value ?? previous.lane.baseValue
       const out = this.out
+      // The lane stopped: it hands its value back, a ramp from where it left it (the curve's frames, `Engine.fillCurveTo`).
       out[0] = value
       out[1] = value
+      out[2] = 1
       this.write(previous.lane.target, out)
     }
     for (let i = 0; i < this.nextCount; i++) {
@@ -238,6 +243,7 @@ export class EngineAutomation {
       if (override) out[0] = override.value
       else out[0] = entry.value[0]!
       out[1] = entry.lane.baseValue
+      out[2] = 0
       this.write(entry.lane.target, out)
     }
     for (let i = 0; i < this.activeCount; i++) (active[i] as TargetSlot).active = null

@@ -1,7 +1,8 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
-import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageRouteDepth, setStageSample, stageContext, stageReadouts } from './executor'
+import { Automation } from './automation'
+import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
@@ -57,13 +58,34 @@ export class FxGraph {
   clearAutomation(): void { this.automation.clear() }
   setAutomationCurve(nodeId: string, paramId: string, values: Float64Array): void { this.automation.set(nodeId, paramId, values) }
 
+  /** A value set from outside (`track/setParam`, `master/setParam`, an override, a lane handing its value back): ramped over the parameter's `smoothMs` (`Automation.setParam`). */
   setParam(nodeId: string, paramId: string, value: number): void {
-    setStageParam(this.stage, nodeId, paramId, value)
+    this.automation.setParam(nodeId, paramId, value)
   }
 
-  /** A route's depth, by its wire's id (`track/setRouteDepth`, `master/setRouteDepth`). */
+  /** `setParam` with the value in `values[0]`, handed on in place (a double passed to a call is boxed). */
+  setParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    this.automation.setParamAt(nodeId, paramId, values)
+  }
+
+  /** A route's depth, by its wire's id (`track/setRouteDepth`, `master/setRouteDepth`): ramped as a set is. */
   setRouteDepth(wireId: string, depth: number): void {
-    setStageRouteDepth(this.stage, wireId, depth)
+    this.automation.setRouteDepth(wireId, depth)
+  }
+
+  /** A lane stopping inside the coming block's planning horizon hands its value back: `Automation.handBackAt`. */
+  handBackAt(nodeId: string, paramId: string, values: Float64Array, carry: number): void {
+    this.automation.handBackAt(nodeId, paramId, values, carry)
+  }
+
+  /** The frames a running ramp of a parameter plays in the coming block: `Automation.peekAt`. */
+  peekAt(nodeId: string, paramId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.automation.peekAt(nodeId, paramId, into, at, ahead, count)
+  }
+
+  /** `setRouteDepth` with the depth in `values[0]`. */
+  setRouteDepthAt(wireId: string, values: Float64Array): void {
+    this.automation.setRouteDepthAt(wireId, values)
   }
 
   /** What the graph's indicators show right now, by node id. */
@@ -88,6 +110,7 @@ export class FxGraph {
     context.sends = boards?.sends
     context.taps = boards?.taps
     context.tempo = this.tempo
+    this.automation.run(frames)
     runStage(this.stage)
 
     const { left, right, sinks } = this

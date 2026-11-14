@@ -1,6 +1,6 @@
 import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
 import { bentFrequencyAt } from '../midi'
-import { type RunningStage, restartStage, runStage, setStageParam, setStageRouteDepth, setStageSample, stageReadouts } from './executor'
+import { type RunningStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
 
 /** Below this peak level (about -80 dB) a released voice counts as silent. */
 const SILENCE_LEVEL = 1e-4
@@ -62,14 +62,6 @@ export class Voice {
     if (!this.active || this.released) return
     this.released = true
     this.note.gate = false
-  }
-
-  setParam(nodeId: string, paramId: string, value: number): void {
-    setStageParam(this.stage, nodeId, paramId, value)
-  }
-
-  setRouteDepth(wireId: string, depth: number): void {
-    setStageRouteDepth(this.stage, wireId, depth)
   }
 
   setSample(nodeId: string, sampleId: string | null): void {

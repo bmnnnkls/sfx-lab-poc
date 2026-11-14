@@ -23,18 +23,24 @@ import type { BufferPool, PlanBuffer } from './pool'
  * Per node and block:
  *
  * 1. Sums: several wires into one input are added into the input's own buffer (a mono source heard in every channel).
- * 2. Parameters (`ParamFrame`): a stored value, as a constant for the block; an automation curve as its buffer; a
- *    parameter that a wire moves through its table (`param-table.ts`, ADR-0004): its target worked out once per block from
- *    the last frame of each source, and a ramp to it from the value the last block ended on; or, at audio rate, the formula
- *    at every frame, and no buffer when every source holds still. A voice's first block after it starts (`restartStage`) and a
+ * 2. Parameters (`ParamFrame`): a stored value, as a constant for the block; an automation curve as its buffer; the ramp of a
+ *    value set from outside as its buffer (`automation.ts`, written before the stage runs; ADR-0004 "Rates and smoothing"
+ *    rule 4); a parameter that a wire moves through its table (`param-table.ts`, ADR-0004): its target worked out once per
+ *    block from the last frame of each source, and a ramp to it from the value the last block ended on; or, at audio rate, the
+ *    formula at every frame, and no buffer when every source holds still. A curve, or the ramp of a set, is a routed
+ *    parameter's base frame by frame. A voice's first block after it starts (`restartStage`) and a
  *    graph's first block ramp from the formula at each source's frame 0, never from the previous block's value. After a block
  *    under a curve the parameter's value is the one the node was left holding (the last finite frame of the buffer it
  *    received, float32), until something sets it again; after a block of a table, its target (at audio rate, its last frame).
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
- * blocks (`setStageParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count in
- * `ParamFrame.latched` in its next block, and only then: it is cleared once the node has run. A curve counts nothing.
+ * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
+ * in `ParamFrame.latched` in its next block, and only then: it is cleared once the node has run. A curve counts nothing.
+ *
+ * `setStageParam` and `setStageRouteDepth` take a value at once (the jump). The graphs (`Instrument`, `FxGraph`) set values
+ * from outside through `Automation`, which ramps them over the parameter's `smoothMs` and comes here for those that jump; a
+ * note graph's helpers (`NoteControlGraph`) are outside ADR-0005 and jump.
  */
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -283,7 +289,8 @@ export const runStage = (stage: RunningStage): void => {
     const tables = node.tables
     for (let k = 0; k < tables.length; k++) {
       const table = tables[k] as RunningTable
-      table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? null : null, frames, fresh)
+      // The base frame by frame: a curve, or the ramp of a set from outside (`Automation`), or neither.
+      table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? table.ramp : null, frames, fresh)
     }
 
     const runs = node.runs
@@ -302,31 +309,50 @@ export const runStage = (stage: RunningStage): void => {
 }
 
 /**
- * Changes a parameter of a node of the stage, for every instance: the value of its next blocks. A latched parameter
- * counts the set (`dsp/latch.ts`) against the value it had, which is what the node shows in its next block, so two sets
- * between blocks both reach it (a trigger switch pressed and released). A parameter with a binding is left alone: the
- * binding is its base (ADR-0004 "The value of a parameter" rule 1). A parameter with routes and no binding takes the value as its base (rule 8):
- * at block rate its next block ramps to the new target; at audio rate the next block is the new formula from its first frame,
- * a step, until I2 step 6 smooths it. A value that is not a finite number is ignored.
+ * Changes a parameter of a node of the stage, for every instance, at once: the value of its next blocks. This is the jump; a set
+ * from outside the graph reaches it through `Automation.setParam`, which ramps where the parameter is smoothed (ADR-0004 "Rates and
+ * smoothing" rule 4) and comes here for one that jumps, before a graph's first block and under a curve. A latched parameter
+ * counts the set (`dsp/latch.ts`) against the value it had, which is what the node shows in its next block, so two sets between
+ * blocks both reach it (a trigger switch pressed and released). A parameter with a binding is left alone: the binding is its
+ * base (ADR-0004 "The value of a parameter" rule 1). A parameter with routes and no binding takes the value as its base (rule 8):
+ * at block rate its next block ramps to the new target; at audio rate the next block is the new formula from its first frame. A
+ * value that is not a finite number is ignored.
  */
 export const setStageParam = (stage: RunningStage, nodeId: string, paramId: string, value: number): void => {
   const node = stage.byId.get(nodeId)
   const param = node?.params.get(paramId)
-  if (!node || param === undefined || node.bound[param] === 1 || !Number.isFinite(value)) return
-  if (latchEvents(node.latches[param], node.values[param] as number, value) === 1) {
+  if (!node || param === undefined || !Number.isFinite(value)) return
+  const io = SET_VALUE
+  io[0] = value
+  setNodeParam(node, param, io, 0)
+}
+
+/** The value `setStageParam` hands on. */
+const SET_VALUE = new Float64Array(1)
+
+/**
+ * `setStageParam` on one node, by parameter index, with the value in `values[index]` (a double passed to a call is boxed): the
+ * jump, for every instance in turn. A bound parameter is left alone.
+ */
+export const setNodeParam = (node: RunningNode, param: number, values: Float64Array, index: number): void => {
+  if (node.bound[param] === 1) return
+  const value = values[index] as number
+  const latch = node.latches[param]
+  if (latch !== undefined && latchEvents(latch, node.values[param] as number, value) === 1) {
     const count = node.latched[param] as number
     if (count < MAX_LATCHED) node.latched[param] = count + 1
     node.latchPending = true
   }
   const table = node.tableOf[param] as number
-  if (table >= 0) (node.tables[table] as RunningTable).setBase(value)
+  if (table >= 0) (node.tables[table] as RunningTable).setBaseAt(values, index)
   else node.values[param] = value
 }
 
 /**
- * Changes a route's depth in place, by its wire's id (`track/setRouteDepth`, I2 decision 9): read from the next block on,
- * which at block rate ramps to the new target, and at audio rate is the new formula from its first frame, a step, until I2
- * step 6 smooths it. Clamped to −1..1; a value that is not a finite number is ignored, as is an unknown wire.
+ * Changes a route's depth in place, by its wire's id, at once: read from the next block on, which at block rate ramps to the new
+ * target, and at audio rate is the new formula from its first frame. `Automation.setRouteDepth` ramps a depth set by command
+ * (`track/setRouteDepth`, I2 decision 9) over the parameter's `smoothMs` instead (ADR-0004 "Rates and smoothing" rule 4).
+ * Clamped to −1..1; a value that is not a finite number is ignored, as is an unknown wire.
  */
 export const setStageRouteDepth = (stage: RunningStage, wireId: string, depth: number): void => {
   const route = stage.routes.get(wireId)
@@ -349,87 +375,5 @@ export const stageReadouts = (stage: RunningStage, into: Record<string, number>)
     const node = nodes[n] as RunningNode
     const run = node.runs[0]
     if (run?.readout) into[node.id] = run.readout()
-  }
-}
-
-/**
- * A parameter's automation: one float32 buffer for every instance of its node (one per voice), written once per curve and
- * handed to the node (`copies`); empty for a routed parameter, whose table reads the curve as its base (`RunningNode.curves`)
- * and writes the parameter's buffer itself.
- */
-interface AutomationTarget {
-  readonly param: number
-  readonly buffer: Float32Array
-  readonly copies: boolean
-  readonly nodes: readonly RunningNode[]
-  active: boolean
-}
-
-/** The buffer of a target that copies nothing. */
-const NO_BUFFER = new Float32Array(0)
-
-/**
- * The automation curves of a graph (ADR-0005: automation writes parameter buffers). `set` copies a curve into its
- * parameter's buffer and hands it to the node until `clear`; a bound parameter takes none (ADR-0004 "The value of a parameter" rule 1), and a routed
- * one hands its curve to its table. Lookups are by id through nested maps, so neither call allocates.
- */
-export class Automation {
-  private readonly targets = new Map<string, Map<string, AutomationTarget>>()
-  private readonly active: AutomationTarget[]
-  private activeCount = 0
-
-  /** `stages` pairs each stage's plan with its running instances (one per voice for a voice stage). */
-  constructor(stages: ReadonlyArray<readonly [PlanStage, readonly RunningStage[]]>, buffers: readonly PlanBuffer[], pool: BufferPool) {
-    for (const [plan, running] of stages) {
-      plan.nodes.forEach((node, index) => {
-        const instances = running.map((stage) => stage.nodes[index] as RunningNode)
-        const first = instances[0]
-        if (!first) return
-        const add = (param: number, buffer: Float32Array, copies: boolean) => {
-          const byParam = this.targets.get(node.id) ?? new Map<string, AutomationTarget>()
-          byParam.set(first.paramIds[param] as string, { param, buffer, copies, nodes: instances, active: false })
-          this.targets.set(node.id, byParam)
-        }
-        node.automation.forEach((slot, param) => {
-          if (slot >= 0) add(param, pool.channel(buffers[slot] as PlanBuffer, 0), true)
-        })
-        for (const table of node.tables) if (table.curve) add(table.param, NO_BUFFER, false)
-      })
-    }
-    // Room for every target at once, so `set` never grows the list.
-    this.active = new Array<AutomationTarget>([...this.targets.values()].reduce((sum, byParam) => sum + byParam.size, 0))
-  }
-
-  set(nodeId: string, paramId: string, values: Float64Array): void {
-    const target = this.targets.get(nodeId)?.get(paramId)
-    if (!target) return
-    const { buffer, param, nodes, copies } = target
-    const count = Math.min(values.length, buffer.length)
-    for (let i = 0; i < count; i++) buffer[i] = values[i] as number
-    for (let n = 0; n < nodes.length; n++) {
-      const node = nodes[n] as RunningNode
-      if (node.curves[param] === null) node.curveCount++
-      node.curves[param] = values
-      if (copies) node.buffers[param] = buffer
-    }
-    if (!target.active) {
-      target.active = true
-      this.active[this.activeCount++] = target
-    }
-  }
-
-  clear(): void {
-    for (let t = 0; t < this.activeCount; t++) {
-      const target = this.active[t] as AutomationTarget
-      const { param, nodes, copies } = target
-      for (let n = 0; n < nodes.length; n++) {
-        const node = nodes[n] as RunningNode
-        if (node.curves[param] !== null) node.curveCount--
-        node.curves[param] = null
-        if (copies) node.buffers[param] = null
-      }
-      target.active = false
-    }
-    this.activeCount = 0
   }
 }

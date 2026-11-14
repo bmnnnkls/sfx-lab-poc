@@ -80,18 +80,34 @@ export interface PlayableTrack {
   setBeatsPerBar(beats: number): void
   /** Replaces the insert graph. Structural changes restart it (its tails are lost); knob changes go through `setParam`. */
   setFx(fx: Patch): void
-  /** Changes a parameter in the named graph. Legacy commands without a graph visit both. */
+  /** Changes a parameter in the named graph (a set from outside: it ramps, ADR-0004 "Rates and smoothing" rule 4). Legacy commands without a graph visit both. */
   setParam(nodeId: string, paramId: string, value: number, graph?: 'patch' | 'fx' | 'notes'): void
-  /** Changes a route's depth in the named graph, by its wire's id, without a rebuild (`track/setRouteDepth`). */
-  setRouteDepth(wireId: string, depth: number, graph: 'patch' | 'fx'): void
+  /** `setParam` with the value in `values[0]`, handed on in place: a stream of sets allocates nothing (a double passed to a call is boxed). */
+  setParamAt(nodeId: string, paramId: string, values: Float64Array, graph?: 'patch' | 'fx' | 'notes'): void
+  /**
+   * A lane on a parameter stopping inside the coming block's planning horizon hands its value back: a ramp from `values[0]` to
+   * `values[1]` after frame `values[2]`, whose frames the horizon's curve carries for its first `carry` frames (`peekAt`; up to
+   * the next lane's frame or the horizon's end) and which, with no lane after it, runs on after.
+   */
+  handBackAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void
+  /** The frames a parameter's running ramp plays `ahead` frames into the coming block, into `into[at, at + count)`; false when none runs. */
+  peekAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', into: Float64Array, at: number, ahead: number, count: number): boolean
+  /** `handBackAt` for a send knob. */
+  sendHandBackAt(returnId: string, values: Float64Array, carry: number): void
+  /** `peekAt` for a send knob. */
+  sendPeekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean
+  /** Changes a route's depth in the named graph, by its wire's id, without a rebuild (`track/setRouteDepth`), with the depth in `values[0]`; it ramps. */
+  setRouteDepthAt(wireId: string, values: Float64Array, graph: 'patch' | 'fx'): void
   clearAutomation(): void
   setAutomationCurve(nodeId: string, paramId: string, values: Float64Array, graph: 'patch' | 'fx' | 'notes'): void
   setAutomationParam?(nodeId: string, paramId: string, value: number, graph: 'patch' | 'fx' | 'notes'): void
   setSample(nodeId: string, sampleId: string | null): void
   /** What the indicators in the track's patch and insert graph show right now, by node id (empty when there are none). */
   readouts(): Readonly<Record<string, number>>
-  /** The send knobs: how much of the track, after its fader, goes to each return track. */
+  /** The send knobs: how much of the track, after its fader, goes to each return track. A level set from outside ramps (`SendKnobs`). */
   setSends(sends: SendLevels): void
+  /** Whether the track's send knobs are these returns, in this order, so `setSends` changes their levels in place. */
+  sameSends(sends: SendLevels): boolean
   /**
    * Changes the level of one send knob the track already has to `values[index]`, in place (an automated send, every
    * stretch), and says whether it had it; when it hasn't, nothing changes and the caller goes through `setSends`.

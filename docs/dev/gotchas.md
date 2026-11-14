@@ -200,6 +200,16 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   so it sticks there. Targets are named and a drag leaves out its own (`snapFrame`'s `ignore`). *(round 11c-2)*
 * **flexlayout 0.x minor versions break.** It is pinned and imported only from `ui/layout/`, and the architecture test
   enforces both. Upgrade on purpose. *(round 2)*
+* **A curve stands for the frames of a whole planning horizon, the ones no lane wrote too.** Before a lane's first value they
+  were the base or the override, and after a lane stopped the value it handed back: a set from outside still ramping when a lane
+  started, or a lane's hand-back, was a step in 128-frame renders and a ramp in 1-frame ones (no horizon to fill).
+  `Engine.fillCurveTo` now writes there, as the lanes write, what the target would have played without the curve (`peekAt`; a
+  hand-back starts the target's ramp at its frame, `handBackAt`, resolved at the next write, so any number fit in a horizon). A
+  target's curves carry its ramp only up to the next frame a lane writes on it (`carry`); past that the ramp is over and the value
+  follows the curve, or the output depends on where the render is split. A carried ramp puts the stored value back to its end (the
+  engine writes a curve's last frame into a strip's `volume` and a send's level, and `automationSends` takes the value handed
+  back). Compare 128-frame blocks with calls of 1, 97, 128 and odd splits whenever a curve meets a ramp
+  (`engine/smoothing.test.ts`). *(engine PI I2, step 6)*
 * **Old projects must stay bit for bit the same.** Engine changes that touch mixing or decoding are checked against
   bounce hashes taken before the change (`core/engine/old-projects.test.ts`). `monoAt` rounds exactly as the old
   `toMono` did, through a `Float32Array`. *(round 11a)*
@@ -254,6 +264,20 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A linear 0..2 knob hides a mapping applied where it shouldn't be.** The gain's `norm` then `denorm` is exact (a halving and
   a doubling), so a binding's sum sent through the knob's mapping passed a test on the gain inside its range; test a
   parameter rule on a logarithmic knob and past the knob's ends too. *(engine PI I2, step 5)*
+* **A set that rebuilds an immutable record on the audio thread allocates a record per set.** `TrackRuntime` kept its patch
+  current with `setNodeParam` and `withRouteDepth` on every `track/setParam` and `track/setRouteDepth`, a new patch per command:
+  2.8 KB a block in the probe's *sets* scene, where knobs and preset recalls stream. The values now wait beside the patch
+  (`engine/patch-sets.ts`) until a rebuild for another voice count writes them in. *(engine PI I2, step 6)*
+* **A command's double boxes on its way down, and a record's double boxes when read by a key in a variable.** `command.value`
+  passed through `TrackRuntime.setParam`, `Instrument.setParam` and on boxed wherever V8 didn't inline (16 bytes a set, the
+  sets moving with what ran before); the set commands write it into a `Float64Array` once and hand that on (`setParamAt`,
+  `setRouteDepthAt`, `setVolumeAt`). `sends[id]` in a `for … in` loop goes through a generic field load that makes a new heap
+  number, so `track/setSends`, which carries its levels in a record, allocates 16 bytes a level however it is applied (the
+  in-place path took the rest away; BACKLOG X10). *(engine PI I2, step 6)*
+* **A scene row depends on what its project holds, not only on what ran before.** In the probe's last place a one-instrument
+  project with a return track read 48 bytes a block at HEAD with no set at all (sites `renderBlock` and an out-of-line
+  `Math.min`), though Drop's returns read 0 and the same project without the return read 0; the *sets* scene has no return. Not
+  explained (BACKLOG X11); bisect a new scene's project before blaming the path it is meant to probe. *(engine PI I2, step 6)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a

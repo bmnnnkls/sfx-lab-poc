@@ -343,8 +343,8 @@ export interface SceneScript {
   readonly loopBeats?: number
   /** The blocks before the settling windows, when `SCENE_WARM_UP_BLOCKS` is too few for its rarely run paths to be optimised. */
   readonly warmUpBlocks?: number
-  /** A command to apply before block `block` (counted from the first), or none: always the same objects, as a keyboard's would be made outside the engine. */
-  readonly everyBlock?: (block: number) => EngineCommand | undefined
+  /** Commands to apply before block `block` (counted from the first), or none: always the same objects, as a keyboard's would be made outside the engine. */
+  readonly everyBlock?: (block: number) => EngineCommand | readonly EngineCommand[] | undefined
 }
 
 /**
@@ -377,7 +377,8 @@ export class SceneRun {
     for (let i = 0; i < blocks; i++) {
       if (everyBlock) {
         const command = everyBlock(this.rendered + i)
-        if (command) this.engine.apply(command)
+        if (Array.isArray(command)) for (let c = 0; c < command.length; c++) this.engine.apply(command[c] as EngineCommand)
+        else if (command) this.engine.apply(command as EngineCommand)
       }
       this.engine.render(this.left, this.right)
     }
@@ -908,6 +909,90 @@ export const routedScene = (): SceneRun => {
   return new SceneRun('scene/routed', { ...base, tracks: [track] }, 0, [held('routed', 48), held('routed', 55), held('routed', 60)])
 }
 
+/** The sets scene's cycle in blocks: a whole number of them in a trial of `SCENE_MIN_TRIAL_BLOCKS` (1 125). */
+const SETS_CYCLE = 15
+
+/**
+ * Values set from outside every block (engine PI I2 step 6), probed after the routed scene so every earlier row keeps its place:
+ * an instrument holding a chord, whose patch has a knob bound to its gain (audio rate, handed over), a filter cutoff and an
+ * oscillator detune routed from an LFO (audio rate: a moving base under routes) and a block-rate route on the oscillator's
+ * pitch amount, an insert graph with a routed pan (block rate), a filter and a delay, and a master graph with a gain. Every block
+ * sets the knob (its ramp reaches the bound gain), every third block the strip's volume and pan, the master fader and the master
+ * graph's gain, every fifth a route's depth in the patch and in the insert graph, and twice a cycle a preset recall of every
+ * parameter of the patch and of the insert graph (options, stepped counts and structural parameters jump, a bound parameter
+ * takes nothing, the rest ramp on their knobs' scales, and sets during ramps start new ones). The command objects are made once and applied again each cycle. No note event in a
+ * window: must read 0. Send levels are left out: `track/setSends` carries its levels in a record, and reading a double out of it
+ * by key boxes it (16 bytes a level), so it can't read 0; and the project has no return track, which allocates in this place in
+ * the probe at HEAD too (48 bytes a block, without a set).
+ */
+export const setsScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'lfo', type: 'lfo', params: { rate: 0.9 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 1.2 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'knob', type: 'control', params: { value: 0.2, min: 0, max: 0.5 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in', 'knob.out>amp.param:gain', 'lfo.out>filt.param:cutoff@0.2', 'lfo.out>osc.param:detune@0.01', 'lfo.out>osc.param:pitchAmount@0.1'],
+    { prefix: 'st_' },
+  )
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'filt', type: 'filter', params: { cutoff: 3000 } },
+      { id: 'delay', type: 'delay', params: { time: 0.12, feedback: 0.3, mix: 0.2 } },
+      { id: 'pan', type: 'pan' },
+      { id: 'lfo', type: 'lfo', params: { rate: 1.7 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>filt.in', 'filt.out>delay.in', 'delay.out>pan.in', 'pan.out>out.in', 'lfo.out>pan.param:pan@0.3'],
+    { prefix: 'st_fx_' },
+  )
+  const track = instrumentTrack({ id: 'sets', name: 'Sets', patch, fx, voices: 4, clips: {} }, base.sceneCount)
+  const project: Project = { ...base, master: { fx: masterWithGain() }, tracks: [track] }
+  // Two presets of a graph: every parameter at its stored value, and moved by a twentieth of its range (an option or a count by one
+  // step); structural ones included, which take the value at once, with no ramp of their own.
+  const recall = (graph: Patch, domain: 'patch' | 'fx', moved: boolean): EngineCommand[] =>
+    graph.nodes.flatMap((node) =>
+      (findNodeDefinition(node.type)?.params ?? [])
+        .map((spec): EngineCommand => {
+          const stored = node.params[spec.id] ?? spec.default
+          const span = Math.min(spec.max - spec.min, 100)
+          const step = spec.options !== undefined || spec.step === 1 ? 1 : span / 20
+          const value = moved ? Math.min(spec.max, Math.max(spec.min, stored + step <= spec.max ? stored + step : stored - step)) : stored
+          return { type: 'track/setParam', graph: domain, trackId: 'sets', nodeId: node.id, paramId: spec.id, value }
+        }),
+    )
+  // No node declares a structural parameter today: a set of a parameter the node doesn't have takes the same way in
+  // (`Automation.setParamAt` with no target, which looks in every stage), so each recall carries one, in the insert graph (on the
+  // patch, `TrackRuntime` keeps an unknown id in a new patch, as it always did).
+  const stray: EngineCommand = { type: 'track/setParam', graph: 'fx', trackId: 'sets', nodeId: 'st_fx_pan', paramId: 'stray', value: 0.5 }
+  const presets = [[...recall(patch, 'patch', false), ...recall(fx, 'fx', false), stray], [...recall(patch, 'patch', true), ...recall(fx, 'fx', true), stray]]
+  const cycle: EngineCommand[][] = Array.from({ length: SETS_CYCLE }, (_, block) => {
+    const commands: EngineCommand[] = [{ type: 'track/setParam', graph: 'patch', trackId: 'sets', nodeId: 'st_knob', paramId: 'value', value: 0.2 + 0.15 * Math.sin((2 * Math.PI * block) / SETS_CYCLE) }]
+    if (block % 3 === 0) {
+      const phase = block / SETS_CYCLE
+      commands.push(
+        { type: 'track/setVolume', trackId: 'sets', volume: 0.6 + 0.2 * phase },
+        { type: 'track/setPan', trackId: 'sets', pan: 0.4 * phase - 0.2 },
+        { type: 'master/setVolume', volume: 0.9 - 0.2 * phase },
+        { type: 'master/setParam', nodeId: 'm_gain', paramId: 'gain', value: 0.8 + 0.2 * phase },
+      )
+    }
+    if (block % 5 === 0) {
+      const depth = block % 10 === 0 ? 0.3 : -0.2
+      commands.push({ type: 'track/setRouteDepth', graph: 'patch', trackId: 'sets', wireId: 'st_w5', depth }, { type: 'track/setRouteDepth', graph: 'fx', trackId: 'sets', wireId: 'st_fx_w4', depth })
+    }
+    if (block === 0 || block === 7) commands.push(...(presets[block === 0 ? 1 : 0] as EngineCommand[]))
+    return commands
+  })
+  return new SceneRun('scene/sets', project, 0, [held('sets', 48), held('sets', 55), held('sets', 60)], { everyBlock: (block) => cycle[block % SETS_CYCLE] })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1173,11 +1258,13 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const curved = curvedCases()
   const curvedRows = await measureNodeAllocations(curved)
   rows.push(...curvedRows)
-  // The routed scene after everything, so every row above keeps its place.
+  // The routed scene after everything, so every row above keeps its place; then the sets scene, after that.
   const routed = routedScene()
   rows.push(await measureSceneAllocation(routed))
+  const sets = setsScene()
+  rows.push(await measureSceneAllocation(sets))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
     for (const id of worstNodes([...nodeRows, ...curvedRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase

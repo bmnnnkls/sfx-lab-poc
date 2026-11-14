@@ -217,7 +217,8 @@ Things that shipped without the check their plan asked for.
   on options, booleans and stepped counts, and it knows a count by `step` with `smoothMs: 0` (ADR-0004 "The value of a
   parameter" rule 6), which borrows the smoothing field for a second meaning: a count that should smooth, or a setting
   with `smoothMs: 0` that isn't a count, can't be said. Reconsider an explicit `ParamSpec` field (`discrete: true`, ADR-0005's
-  table) with I3b's parameter work or when a node needs it (the owner, 2026-11-14).
+  table) with I3b's parameter work or when a node needs it (the owner, 2026-11-14). Since I2 step 6 a control whose
+  own `step` parameter is above 0 also counts, a per-instance mark the same field would carry.
 - **X8 The filter's cadence lines under a moving cutoff.** The filter and the EQ redesign once per 16 frames under a
   parameter buffer (ADR-0005 rule 3, I2 decision 5), and a stretch rate of 3000 Hz is a multiple of the block rate's
   375 Hz: a cutoff swept ±4 octaves at 0.5 Hz leaves lines at the multiples of 3000 Hz up to −77.9 dBFS (−80.4 at ±2
@@ -229,6 +230,15 @@ Things that shipped without the check their plan asked for.
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
   `control.node.ts`; a pure node whose inputs and parameters didn't move) could say so, an ADR-0005 addition, and the scan
   would go. Look at it with I2 step 7's block mode, which records a buffer's rendered length (the owner, 2026-11-14).
+- **X10 A send level as its own command.** `track/setSends` carries the levels as a record keyed by return id, and
+  reading a level out of it boxes a double: since I2 step 6 a set that only moves levels changes them in place, 16 B a
+  level on the command path (about 2.3 KB a set before). A `track/setSendLevel { trackId, returnId, level }` command
+  would make a streamed send free and let the probe's *sets* scene cover it; it changes the command shape (the owner,
+  2026-11-14).
+- **X11 48 B a block from a return track in the probe's last place.** A project with a return track and no set, run as
+  the probe's last scene, allocates 48 B a block (at I2 step 5's HEAD too); without the return it reads 0, and Drop's
+  returns read 0 in their own place. Not explained; the sites are `renderBlock` and an out-of-line `Math.min`
+  (`docs/dev/gotchas.md`). Bisect it with `ALLOC_SITES=1`.
 
 ## Effects and audio editing
 

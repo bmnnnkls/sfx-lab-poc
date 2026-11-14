@@ -30,6 +30,11 @@ import type { PlanTable } from './plan'
  * knob through `fast-math.ts` (`log2`, `exp2`). A frame whose base or routes' sum is not a number holds the frame before.
  * `values[p]` is the value at the block's first frame and, once the node has run, at its last.
  *
+ * A value set from outside (ADR-0004 "Rates and smoothing" rule 4, `automation.ts`) reaches a table two ways: the stored base of
+ * a routed parameter ramps, handed over frame by frame as a curve is (`ramp`); and a route's depth set by command ramps, read
+ * at the block's end at block rate (`depths`) and frame by frame at audio rate (`depthLanes`), where the parameter is then the
+ * formula at every frame even when its sources hold still.
+ *
  * Nothing here allocates.
  */
 
@@ -95,6 +100,19 @@ export class RunningTable {
   readonly state = new Float64Array(4)
   /** The value at a frame (`valueAt`), in and out of the scale functions, and the routes' sum there (a double passed to or from a call is boxed; an element is not). */
   private readonly io = new Float64Array(2)
+  /**
+   * While a set from outside ramps the stored base (`Automation`, ADR-0004 "Rates and smoothing" rule 4): the ramp's frames for
+   * this block, which the executor hands over as the base, frame by frame, as it hands a curve (one array for every voice). Null
+   * otherwise.
+   */
+  ramp: Float64Array | null = null
+  /**
+   * Per route, while a depth set by command ramps on an audio-rate parameter: the depth at each frame of this block (one array
+   * for every voice), read in place of `depths`; null otherwise. A block-rate parameter reads `depths`, the depth at the block's
+   * last frame, as it reads its sources. `rampingDepths` counts the lanes that are not null.
+   */
+  readonly depthLanes: Array<Float64Array | null>
+  rampingDepths = 0
 
   constructor(plan: PlanTable, stored: number, view: (index: number) => Float32Array) {
     this.param = plan.param
@@ -105,6 +123,7 @@ export class RunningTable {
     this.shapes = Uint8Array.from(plan.routes, (route) => (route.shape === 'to-bipolar' ? TO_BIPOLAR : route.shape === 'to-unipolar' ? TO_UNIPOLAR : AS_IS))
     this.depths = Float64Array.from(plan.routes, (route) => route.depth)
     this.ids = plan.routes.map((route) => route.id)
+    this.depthLanes = plan.routes.map(() => null)
     this.scale = scaleTable(plan.scale.curve, plan.scale.min, plan.scale.max, plan.scale.step)
     this.whole = plan.whole
     this.curve = plan.curve
@@ -120,6 +139,11 @@ export class RunningTable {
     this.state[BASE] = value
   }
 
+  /** `setBase` with the value in `values[index]` (a double passed to a call is boxed). */
+  setBaseAt(values: Float64Array, index: number): void {
+    this.state[BASE] = values[index] as number
+  }
+
   /** After the node has run: the parameter holds the target from now on (it already does unless the block ramped). */
   commit(values: Float64Array): void {
     values[this.param] = this.state[TARGET]!
@@ -132,7 +156,8 @@ export class RunningTable {
    */
   run(values: Float64Array, buffers: Array<Float32Array | null>, curve: Float64Array | null, frames: number, fresh: boolean): void {
     if (this.audio) {
-      this.runAudio(values, buffers, curve, frames)
+      if (this.rampingDepths === 0) this.runAudio(values, buffers, curve, frames)
+      else this.runRampingDepths(values, buffers, curve, frames)
       return
     }
     // The common case first, small enough to be inlined: one binding whose value has not moved.
@@ -207,6 +232,21 @@ export class RunningTable {
     }
     if (sources.length > 0) this.formulaPerFrame(values, buffers, curve, frames, basesStill)
     else this.bindingsPerFrame(values, buffers, frames)
+  }
+
+  /**
+   * An audio-rate parameter while a route's depth ramps (`depthLanes`): the formula at every frame, whether or not the sources
+   * hold still, since the route's contribution moves. Kept out of `runAudio`, which stays small enough to inline.
+   */
+  private runRampingDepths(values: Float64Array, buffers: Array<Float32Array | null>, curve: Float64Array | null, frames: number): void {
+    let basesStill = true
+    for (let k = 0; k < this.bindings.length; k++) {
+      if (!holdsStill(this.bindingBits[k] as Int32Array, frames)) {
+        basesStill = false
+        break
+      }
+    }
+    this.formulaPerFrame(values, buffers, curve, frames, basesStill)
   }
 
   /**
@@ -288,11 +328,20 @@ export class RunningTable {
     const sums = SUMS
     const shapes = this.shapes
     const depths = this.depths
+    const lanes = this.depthLanes
     for (let k = 0; k < sources.length; k++) {
       const source = sources[k] as Float32Array
       const depth = depths[k] as number
       const shape = shapes[k]
-      if (k === 0) {
+      const lane = lanes[k]
+      if (lane) {
+        // A depth set by command, ramping: the depth at each frame, as the loops below take a constant one.
+        for (let i = 0; i < frames; i++) {
+          const s = source[i] as number
+          const shaped = shape === TO_BIPOLAR ? 2 * s - 1 : shape === TO_UNIPOLAR ? (s + 1) / 2 : s
+          sums[i] = (k === 0 ? 0 : (sums[i] as number)) + (lane[i] as number) * shaped
+        }
+      } else if (k === 0) {
         if (shape === TO_BIPOLAR) for (let i = 0; i < frames; i++) sums[i] = 0 + depth * (2 * (source[i] as number) - 1)
         else if (shape === TO_UNIPOLAR) for (let i = 0; i < frames; i++) sums[i] = 0 + depth * (((source[i] as number) + 1) / 2)
         else for (let i = 0; i < frames; i++) sums[i] = 0 + depth * (source[i] as number)

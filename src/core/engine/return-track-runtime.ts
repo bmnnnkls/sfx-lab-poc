@@ -7,6 +7,16 @@ export class ReturnTrackRuntime extends StereoBus {
   /** A return has no send knobs, only Send nodes. */
   setSends(): void {}
 
+  sameSends(): boolean {
+    return false
+  }
+
+  sendHandBackAt(): void {}
+
+  sendPeekAt(): boolean {
+    return false
+  }
+
   setSendLevel(): boolean {
     return false
   }

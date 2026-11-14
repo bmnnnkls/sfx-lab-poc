@@ -186,7 +186,7 @@ describe('no ramp from before', () => {
     expect(viaGain).toEqual(envelope)
   })
 
-  it('a stored value set on a parameter nothing moves still steps at the next block (smoothing is step 6’s)', () => {
+  it('a stored value set on a parameter nothing moves by `setStageParam`, the jump, steps at the next block (a set from outside ramps through `Automation`: `smoothing.test.ts`)', () => {
     const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'gain')], connections: [wire('a', 'k.out', 'g.in')] })
     graph.run(new Float32Array(FRAMES))
     setStageParam(graph.stage, 'g', 'gain', 0.3)
@@ -201,20 +201,23 @@ describe('a depth set by command', () => {
     connections: [wire('a', 'in.out', 'g.in'), wire('r', 'l.out', 'g.param:gain', { depth }), wire('o', 'g.out', 'out.in')],
   })
 
-  it('on an audio-rate gain, renders as a graph built with it from the next block’s first frame: a step (insert graph)', () => {
+  // Since I2 step 6 a depth set by command ramps the route's contribution over the parameter's `smoothMs` (10 ms, 480 frames:
+  // blocks 5 to 8 here) at both rates (ADR-0004 "Rates and smoothing" rule 4; `smoothing.test.ts` has the ramp itself), and the
+  // graph then renders as one built with the new depth.
+  it('on an audio-rate gain, ramps over 10 ms and then renders as a graph built with it (insert graph)', () => {
     const changed = new FxGraph(routed(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const built = new FxGraph(routed(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const input = new Float32Array(FRAMES).fill(0.5)
-    for (let block = 0; block < 12; block++) {
+    for (let block = 0; block < 14; block++) {
       if (block === 5) changed.setRouteDepth('r', 0.6)
       const a = Array.from(changed.process([input], FRAMES)[0]!.subarray(0, FRAMES))
       const b = Array.from(built.process([input], FRAMES)[0]!.subarray(0, FRAMES))
-      if (block < 5) expect(a, `block ${block}`).not.toEqual(b)
+      if (block < 9) expect(a, `block ${block}`).not.toEqual(b)
       else expect(a, `block ${block}`).toEqual(b)
     }
   })
 
-  it('on a block-rate pan, ramps to it across the next block and renders as a graph built with it from the block after (insert graph)', () => {
+  it('on a block-rate pan, ramps over 10 ms and then renders as a graph built with it (insert graph)', () => {
     const panned = (depth: number): Patch => ({
       nodes: [node('in', 'trackIn'), node('l', 'lfo', { rate: 5 }), node('p', 'pan'), node('out', 'trackOut')],
       connections: [wire('a', 'in.out', 'p.in'), wire('r', 'l.out', 'p.param:pan', { depth }), wire('o', 'p.out', 'out.in')],
@@ -222,14 +225,15 @@ describe('a depth set by command', () => {
     const changed = new FxGraph(panned(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const built = new FxGraph(panned(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const input = new Float32Array(FRAMES).fill(0.5)
-    for (let block = 0; block < 12; block++) {
+    for (let block = 0; block < 14; block++) {
       if (block === 5) changed.setRouteDepth('r', 0.6)
       const a = Array.from(changed.process([input], FRAMES)[0]!.subarray(0, FRAMES))
       const b = Array.from(built.process([input], FRAMES)[0]!.subarray(0, FRAMES))
-      if (block === 5) {
-        expect(a[0], 'the ramp’s first frame is not yet the new depth’s').not.toBe(b[0])
+      if (block === 8) {
+        // The depth reaches 0.6 inside this block (frame 480 of the ramp), so its last frame is the new depth's target.
+        expect(a[0], 'the ramp’s frames are not yet the new depth’s').not.toBe(b[0])
         expect(a[FRAMES - 1], 'its last frame is').toBeCloseTo(b[FRAMES - 1]!, 6)
-      } else if (block < 5) expect(a, `block ${block}`).not.toEqual(b)
+      } else if (block < 8) expect(a, `block ${block}`).not.toEqual(b)
       else expect(a, `block ${block}`).toEqual(b)
     }
   })
@@ -246,8 +250,8 @@ describe('a depth set by command', () => {
       if (block === 3) changed.setRouteDepth('r', 0.45)
       const a = Array.from(changed.render(FRAMES).subarray(0, FRAMES))
       const b = Array.from(built.render(FRAMES).subarray(0, FRAMES))
-      if (block < 3) expect(a, `block ${block}`).not.toEqual(b)
-      if (block >= 3) expect(a, `block ${block}`).toEqual(b) // audio rate: from the next block's first frame
+      if (block < 7) expect(a, `block ${block}`).not.toEqual(b) // before the set, and its ramp over blocks 3 to 6
+      else expect(a, `block ${block}`).toEqual(b)
     }
   })
 

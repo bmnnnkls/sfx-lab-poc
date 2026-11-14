@@ -87,8 +87,11 @@ The mechanics are ADR-0005's.
 4. **Smoothing applies where a value enters the graph from outside**: a `track/setParam` command on a stored value
    (from the UI, presets, morphs, snapshots and MIDI mappings), and a control node's own value (so a panel binding is
    smoothed for free). It ramps over the parameter's `smoothMs`, 10 ms by default and 0 for enums and switches
-   (ADR-0005). A set from outside is a command, an override (touch, a MIDI mapping, armed recall) or a lane handing
-   its value back. The mixer's volume, pan and send levels are not node parameters and ramp the same way. So does a
+   (ADR-0005), linearly on the knob's scale (`norm`), so a cutoff or a frequency glides by equal intervals and a
+   linear parameter in its own unit. A set from outside is a command, an override (touch, a MIDI mapping, armed
+   recall) or a lane handing its value back, at transport stop as inside a planning horizon; a ramp still running in
+   the frames before a lane's first one runs on there, so where a render is split never matters. The mixer's volume, pan and send levels
+   are not node parameters and ramp the same way. So does a
    route's depth set by command (`setRouteDepth`): the route's contribution ramps to the new depth over the parameter's
    `smoothMs`, at block rate as at audio rate.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as

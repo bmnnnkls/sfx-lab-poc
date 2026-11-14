@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES, fromSlider, requireNodeDefinition, scaleCurve, snapToStep, toSlider } from '../dsp'
 import { type Patch, type PatchConnection, type PatchNode, canConnect } from '../patch'
 import { SampleBank } from '../sample'
-import { type RunningNode, type RunningStage, Automation, instantiateStage, runStage, setStageParam, stageContext } from './executor'
+import { Automation } from './automation'
+import { type RunningNode, type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
 import { compileGraphPlan } from './plan'
 import { BufferPool } from './pool'
 
@@ -267,7 +268,7 @@ describe('the value of a parameter with routes (ADR-0004)', () => {
     expect(pan.values[0]).toBe(formula(PAN, -0.5, 0.1))
   })
 
-  it('and at audio rate the next block is the new formula from its first frame: a gain whose sources hold still takes it with no buffer (smoothing a set is step 6’s)', () => {
+  it('and at audio rate the next block is the new formula from its first frame: a gain whose sources hold still takes it with no buffer (`setStageParam`, the jump; a set from outside ramps through `Automation`: `smoothing.test.ts`)', () => {
     const graph = running({ nodes: [node('g', 'gain', { gain: 1 }), uni('u', 0.5)], connections: [wire('r', 'u.out', 'g.param:gain', { depth: 0.2 })] })
     graph.run()
     const gain = graph.node('g')

@@ -10,6 +10,13 @@ const RATE = 44100
 const BAR = RATE * 2
 const BEFORE = BAR - 8
 const FRAMES = 128
+/**
+ * How long before `BEFORE` the override is sent, while the first clip's lane still plays: more than an override's 10 ms ramp
+ * (441 frames here; ADR-0004 "Rates and smoothing" rule 4, a set from outside), so the boundary below checks that the
+ * override is kept until the launch, not its ramp. Sent 8 frames before the boundary, the override is still ramping there, at
+ * every partition alike (`smoothing.test.ts` has that case).
+ */
+const SETTLE = 512
 const point = (value: number) => [{ id: 'p', beat: 0, value, interpolation: 'hold' as const }]
 const lane = (id: string, target: ControlTarget, value: number): AutomationLane => ({ id, target, enabled: true, points: point(value) })
 const patch = noteGraphFrom([{ id: 'dc', type: 'control', params: { value: 0.5 } }, { id: 'out', type: 'output' }], ['dc.out>out.in'])
@@ -63,8 +70,9 @@ for (const control of ['volume', 'pan', 'send', 'patch', 'fx'] as const) for (co
     diffProject(null, project).forEach(command => engine.apply(command))
     engine.apply({ type: 'scene/launch', scene: 0 })
     engine.apply({ type: 'track/noteOn', trackId: 'source', note: { sourceId: 'held', channel: 0, noteId: 'dc' }, pitch: 60, velocity: 1 })
-    render(engine, BEFORE, 128)
+    render(engine, BEFORE - SETTLE, 128)
     engine.apply({ type: 'automation/overrides', values: [{ target, value: 0.7 }] })
+    render(engine, SETTLE, 128)
     const disabled: Project = { ...project, tracks: [{ ...track, clips: [{ ...first, automation: [{ ...first.automation[0]!, enabled: false }] }, second] }, ...project.tracks.slice(1)] }
     diffProject(project, disabled).forEach(command => engine.apply(command))
     expect(engine.status().automationOverrides).toEqual([{ target, value: 0.7 }])
@@ -102,8 +110,9 @@ for (const control of ['master-volume', 'master-fx', 'return-volume', 'return-fx
     diffProject(null, project).forEach(command => engine.apply(command))
     engine.apply({ type: 'scene/launch', scene: 0 })
     engine.apply({ type: 'track/noteOn', trackId: 'source', note: { sourceId: 'held', channel: 0, noteId: 'dc' }, pitch: 60, velocity: 1 })
-    render(engine, BEFORE, 128)
+    render(engine, BEFORE - SETTLE, 128)
     engine.apply({ type: 'automation/overrides', values: [{ target, value: 0.7 }] })
+    render(engine, SETTLE, 128)
     const disabled = setAutomationSlot(project, owner, 0, { ...first, automation: [{ ...first.automation[0]!, enabled: false }] })
     diffProject(project, disabled).forEach(command => engine.apply(command))
     expect(engine.status().automationOverrides).toEqual([{ target, value: 0.7 }])

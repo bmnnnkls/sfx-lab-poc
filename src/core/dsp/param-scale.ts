@@ -233,3 +233,68 @@ export const denormLane = (table: ScaleTable, positions: Float64Array, into: Flo
   }
   held[0] = value
 }
+
+/**
+ * `fromSlider` over `lane[0, frames)` in place, positions in and values out as doubles, through `exp2` as `denormLane` (the same
+ * arithmetic, before its float32 store): for a ramp on a knob's scale (`instrument/smoothing.ts`), whose positions are finite.
+ */
+export const denormInPlace = (table: ScaleTable, lane: Float64Array, frames: number): void => {
+  const min = table[MIN]!
+  const curve = table[CURVE]!
+  if (curve === 1) {
+    const octaves = table[LOG2_RATIO]!
+    for (let i = 0; i < frames; i++) lane[i] = min * exp2(lane[i]! * octaves)
+  } else if (curve === 2) {
+    const span = table[SPAN]!
+    const bendSpan = table[BEND_SPAN]!
+    for (let i = 0; i < frames; i++) lane[i] = min + ((exp2(BEND_OCTAVES * lane[i]!) - 1) / bendSpan) * span
+  } else {
+    const span = table[SPAN]!
+    for (let i = 0; i < frames; i++) lane[i] = min + lane[i]! * span
+  }
+}
+
+/** `values[index]` moved onto the knob, between its `min` and `max` (which may be either way round), in place. */
+export const clampOnScale = (table: ScaleTable, values: Float64Array, index: number): void => {
+  const value = values[index]!
+  const a = table[MIN]!
+  const b = table[MAX]!
+  const low = a < b ? a : b
+  const high = a < b ? b : a
+  values[index] = value < low ? low : value > high ? high : value
+}
+
+/** Whether the knob is straight (`linear`): a line in its own unit is a line on the knob, so a ramp needs no mapping. */
+export const isStraightScale = (table: ScaleTable): boolean => table[CURVE] === 0 || table[MAX] === table[MIN]
+
+/**
+ * A control's own mapping (`liveSpec`, then `scaleCurve`) into `table`, in place: its range is the instance's `values[min]` and
+ * `values[max]` (either way round), its curve `values[curve]` as an index of `CURVE_OPTIONS` (linear, log, exp; any other index
+ * gives the wide-range rule), and a log curve needs a positive range, else it is straight. A range that is not finite leaves the
+ * spec's own, which is straight. The ramp of a set of the control's value reads it (`instrument/automation.ts`): the knob being
+ * turned is the instance's. Indices in, nothing out, so no double crosses the call; the logarithms only for a log curve.
+ */
+export const controlScaleAt = (table: ScaleTable, values: Float64Array, min: number, max: number, curve: number): void => {
+  const a = values[min]!
+  const b = values[max]!
+  if (a - a !== 0 || b - b !== 0) {
+    table[CURVE] = 0
+    return
+  }
+  const low = a < b ? a : b
+  const high = a < b ? b : a
+  const index = values[curve]!
+  const named = index - index === 0 ? Math.round(index) : -1
+  const wide = low > 0 && high / low >= 50
+  const kind = named === 1 || ((named < 0 || named > 2) && wide) ? (low > 0 ? 1 : 0) : named === 2 ? 2 : 0
+  table[CURVE] = kind
+  table[MIN] = low
+  table[MAX] = high
+  table[SPAN] = high - low
+  table[RATIO] = high / low
+  table[STEP] = 0
+  if (kind === 1) {
+    table[LOG_RATIO] = Math.log(high / low)
+    table[LOG2_RATIO] = Math.log2(high / low)
+  }
+}

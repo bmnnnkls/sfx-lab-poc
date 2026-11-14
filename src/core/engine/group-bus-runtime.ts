@@ -10,10 +10,22 @@ import { StereoBus } from './stereo-bus'
  */
 export class GroupBusRuntime extends StereoBus {
   /** The send knobs, post-fader. */
-  private readonly sendKnobs = new SendKnobs()
+  private readonly sendKnobs = new SendKnobs(this.sampleRate)
 
   setSends(sends: SendLevels): void {
     this.sendKnobs.set(sends)
+  }
+
+  sameSends(sends: SendLevels): boolean {
+    return this.sendKnobs.same(sends)
+  }
+
+  sendHandBackAt(returnId: string, values: Float64Array, carry: number): void {
+    this.sendKnobs.handBackAt(returnId, values, carry)
+  }
+
+  sendPeekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.sendKnobs.peekAt(returnId, into, at, ahead, count)
   }
 
   setSendLevel(returnId: string, values: Float64Array, index: number): boolean {

@@ -70,7 +70,10 @@ export interface PlanTable {
   readonly whole: boolean
   /** `ParamSpec.rate`: `'block'` evaluates once per block and ramps, `'audio'` evaluates every frame (ADR-0004 "Rates and smoothing" rules 1 and 2; `param-table.ts`). */
   readonly rate: 'block' | 'audio'
-  /** `ParamSpec.smoothMs`, for values set from outside (I2 step 6); 10 when the spec says nothing. */
+  /**
+   * How long a set from outside (a `setParam` on the base, a `setRouteDepth` on a route) ramps, in ms (`ParamSpec.smoothMs`, 10
+   * when the spec says nothing; ADR-0004 "Rates and smoothing" rule 4): 0 for one that jumps, options and booleans among them.
+   */
   readonly smoothMs: number
   /** Whether an automation curve is the base: a parameter with routes and no binding (ADR-0004 "The value of a parameter" rule 8). */
   readonly curve: boolean
@@ -100,6 +103,11 @@ export interface PlanNode {
    * as one set from outside (a switch stored on pulses once). 0 elsewhere.
    */
   readonly latched: readonly number[]
+  /**
+   * Per parameter, how long a set from outside ramps, in ms (ADR-0004 "Rates and smoothing" rule 4; `smoothMsOf`): 0 for one
+   * that jumps (options, booleans, stepped counts and switches, a latched or a structural parameter).
+   */
+  readonly smoothMs: readonly number[]
   /**
    * Per parameter, the graph-region buffer an automation curve is written to; -1 for a structural one, which takes none,
    * and for one with a table: a bound parameter takes no curve, and a routed one reads its curve as its base (`PlanTable.curve`).
@@ -178,6 +186,16 @@ const DEFAULT_SMOOTH_MS = 10
 
 /** A boolean parameter: a stepped 0 or 1 without options. It never ramps, like an option (ADR-0004 "The value of a parameter" rule 6). */
 const isBoolean = (spec: ParamSpec): boolean => spec.step === 1 && spec.min === 0 && spec.max === 1
+
+/**
+ * How long a value set from outside ramps, in ms (ADR-0004 "Rates and smoothing" rule 4, ADR-0005 `smoothMs`): the spec's, 10 when
+ * it says nothing, and 0 for a parameter that jumps: options and booleans (never ramped), a latched one (it counts the sets, never
+ * ramped) and a structural one (read in `create`).
+ */
+const smoothMsOf = (spec: ParamSpec): number => {
+  if (spec.options !== undefined || isBoolean(spec) || spec.latch !== undefined || spec.structural === true) return 0
+  return spec.smoothMs ?? DEFAULT_SMOOTH_MS
+}
 
 /** What the engine rounds a parameter to: an option's or a boolean's step, a stepped count's (`smoothMs: 0`), else nothing. */
 const snapStep = (spec: ParamSpec, whole: boolean): number => {
@@ -279,7 +297,7 @@ const compileStage = (
         scale: { curve: scaleCurve(spec), min: spec.min, max: spec.max, step: snapStep(spec, whole) },
         whole,
         rate: spec.rate ?? 'block',
-        smoothMs: spec.smoothMs ?? DEFAULT_SMOOTH_MS,
+        smoothMs: smoothMsOf(spec),
         curve: bound.length === 0,
         buffer: table.add(region, 1),
       })
@@ -314,6 +332,7 @@ const compileStage = (
       tables,
       values,
       latched,
+      smoothMs: definition.params.map(smoothMsOf),
       automation,
       sink: definition.sink === true ? (inputSlots[0] ?? -1) : -1,
     })

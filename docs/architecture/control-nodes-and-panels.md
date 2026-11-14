@@ -152,6 +152,31 @@ plain cards; the property editor, the panel built from control nodes and the nod
   of a scan of the block's frames. A frame whose base or routes' sum is not a number holds the frame before. The filter and the
   EQ still take one design per 16 frames under a buffer (ADR-0005 rule 3), which leaves a staircase at the multiples of 3000 Hz on a
   cutoff sweep, the same as under a block ramp.
+* **Smoothing** (ADR-0004 "Rates and smoothing" rule 4). A value set from outside the graph (`track/setParam`, `master/setParam`, an
+  override, a lane handing its value back, at a stop or a reconfigure as inside a planning horizon) ramps from where the stored value
+  is to the new one over the parameter's `smoothMs` (`PlanNode.smoothMs`, `PlanTable.smoothMs`: 10 ms by default, 0 for options,
+  booleans, stepped counts, switches and latched parameters, which jump and count their latches as before), linear on the knob's
+  scale: a cutoff or a frequency glides by equal intervals (positions through `normLane` and back through `exp2`,
+  `param-scale.ts`'s `denormInPlace`), a linear parameter by equal steps of its own unit, bit for bit as a line; an end off the
+  knob's range (a value set past it, a float32 frame a hair above it) moves from or to the knob's end, and the ramp's first and last
+  values are the values themselves. Frames are counted across blocks (`instrument/smoothing.ts`). `Automation`
+  (`instrument/automation.ts`) keeps one ramp per parameter of a graph and writes it once per block before the stages run, for every
+  voice: into the graph-region buffer a curve uses for an unwired parameter, as the base frame by frame for a routed one
+  (`RunningTable.ramp`, at block rate as at audio rate). A set during a ramp starts a new one from where it is; a set to the value a
+  ramp already goes to changes nothing. A block with a curve on the parameter ends the ramp (the curve is the value, and the next
+  ramp starts from its last frame), and a bound parameter takes no set. A set before a graph's first block, as the graph is built,
+  is the value at once. A control node's `value` is such a parameter, so a panel binding follows the control's ramp; its knob is the
+  instance's own `min`, `max` and `curve` (`liveSpec`'s rule, `controlScaleAt`, read when the ramp starts; a running ramp keeps its
+  mapping), so a panel knob with `curve: log` glides geometrically; a control whose own `step` is above 0 is a count, and a set of
+  its value jumps (ADR-0005 `smoothMs`). A lane that stops inside a planning horizon
+  hands its value back from where it left it: the engine has the target start the ramp at that frame (`handBackAt`) and writes its
+  frames into the horizon's curve (`peekAt`) up to the next frame a lane writes, where the ramp is over and the value follows the
+  curve; with no lane after it the target runs the ramp on afterwards. A horizon may hold any number of hand-backs, each resolved
+  at the next write. A ramp still running when a lane's curve takes over runs on in the curve's frames before the lane's first
+  one, so where a render is split never matters (`Engine.fillCurveTo`). A route's depth set by command (`track/setRouteDepth`) ramps the same way, linear in depth (the knob's own
+  units): at block rate the depth at each block's end, at audio rate frame by frame (`RunningTable.depthLanes`). `setStageParam`
+  itself is the jump; a note graph's helpers (`NoteControlGraph`) use it, since note-graph parameters are outside ADR-0005. The
+  mixer's fader, pan and send levels and the master fader ramp the same way (`ChannelStrip`, `SendKnobs`; mixing-and-routing).
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a

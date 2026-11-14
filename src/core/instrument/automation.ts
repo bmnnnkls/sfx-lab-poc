@@ -1,0 +1,487 @@
+import { MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
+import { type RunningNode, type RunningStage, setNodeParam } from './executor'
+import type { RunningTable } from './param-table'
+import type { PlanStage } from './plan'
+import type { BufferPool, PlanBuffer } from './pool'
+import { LinearRamp, RAMP_HELD, RAMP_TO, smoothingFrames } from './smoothing'
+
+/*
+ * What a graph's parameters take from outside the graph, for every voice at once: automation curves (ADR-0005: automation
+ * writes parameter buffers), values set from outside (`setParam`: a command, an override, a lane handing its value back) and
+ * route depths set by command (`setRouteDepth`).
+ *
+ * A set from outside is smoothed (ADR-0004 "Rates and smoothing" rule 4, the plan's "Smoothing"): it starts a ramp
+ * (`smoothing.ts`) from where the stored value is to the new one, over the parameter's `smoothMs` (`PlanNode.smoothMs`,
+ * `PlanTable.smoothMs`), linear on the knob's scale, counted in frames across blocks. `run` writes each ramp once per block, before the graph's stages run,
+ * and hands it to every instance of the node, a voice that is not sounding included, so a voice that starts mid-ramp reads it
+ * too:
+ *
+ * - an unwired parameter's ramp goes into its graph-region buffer, the one a curve uses, as its `ParamFrame` buffer, with
+ *   `values[p]` where the last block ended (as a block ramp's start);
+ * - a routed parameter's (routes, no binding) ramp is its table's base frame by frame (`RunningTable.ramp`), as a curve is, at
+ *   block rate as at audio rate, so the routes keep adding to a base that moves;
+ * - a route's depth ramps in the table: at block rate the depth at the block's last frame, read like a source's last frame; at
+ *   audio rate the depth at every frame (`RunningTable.depthLanes`), so the route's contribution ramps at both rates.
+ *
+ * A set during a ramp starts a new one from where it is; a set to the value a ramp already goes to changes nothing. A parameter
+ * that jumps (`smoothMs` 0: options, booleans, stepped counts, switches, latched parameters, whose latch counts as before; and a
+ * control's `value` while its own `step` is above 0, ADR-0005) takes the value at once, as does any set before the graph's first
+ * block (nothing is smoothed when a graph is built). A block with a curve on the parameter ends its ramp: the curve is the value
+ * while it plays, and afterwards the value is the curve's last frame, as before, which is where the next ramp starts. So a set
+ * under a curve that plays on only stores, and a lane handing its value back on a stop ramps from where the curve left it. A
+ * lane that stops inside a planning horizon hands its value back there (`handBackAt`): the engine writes the ramp's frames into
+ * the curve after the lane's last one (`peekAt`), and the ramp runs on in the blocks after; a ramp still running when a curve
+ * takes over runs on in the frames before the lane's first one (`peekAt`), so where a render is split never matters. A bound
+ * parameter takes no set (ADR-0004 "The value of a parameter" rule 1). Signals, curves and expression are never smoothed
+ * (rule 5).
+ *
+ * Lookups are by id through nested maps; nothing here allocates once built.
+ */
+
+/** A parameter's curves and sets: the buffer and ramp shared by every instance of its node (one per voice in a voice stage). */
+class ParamTarget {
+  /** In the list of ramps `run` writes. */
+  listed = false
+  /** A curve was handed over for the block being rendered (until `clear`). */
+  active = false
+  /** That curve, as the engine gave it (doubles). */
+  curve: Float64Array | null = null
+  /** Frames of the coming blocks whose curves carry this ramp (a lane handed its value back inside them): skipped, not ended. */
+  carry = 0
+  /** The block being rendered was one of those. */
+  carried = false
+
+  constructor(
+    readonly param: number,
+    /** The graph-region float32 buffer every instance reads, a curve's or a ramp's; empty for a routed parameter. */
+    readonly buffer: Float32Array,
+    /** An unwired parameter: its curve or ramp is handed over as its buffer. A routed one's goes to its table. */
+    readonly copies: boolean,
+    readonly nodes: readonly RunningNode[],
+    /** A routed parameter's table in each instance; empty otherwise. */
+    readonly tables: readonly RunningTable[],
+    /** A routed parameter's ramp, frame by frame, handed to every table as the base; empty otherwise. */
+    readonly lane: Float64Array,
+    readonly ramp: LinearRamp,
+    /** The parameter naming a control's own step (`ParamSpec.range.step`), -1 for none: above 0, a set of the value jumps (ADR-0005). */
+    readonly stepParam: number,
+    /**
+     * A control's value (`ParamSpec.range`): the parameters holding its own min, max and curve, whose mapping `scale` is refilled
+     * with when a ramp starts (the knob being turned is the instance's); null for any other parameter.
+     */
+    readonly range: Int32Array | null,
+    /** The table the ramp reads: the spec's, or a control's own (refilled). */
+    readonly scale: ScaleTable,
+  ) {}
+}
+
+/**
+ * The knob's mapping of a parameter (`param-scale.ts`), which a ramp is linear on, the index of its control's own step parameter,
+ * and for a control's value the indices of its own min, max and curve (`ParamSpec.range`; `liveSpec`).
+ */
+const knobOf = (type: string, param: number): { readonly scale: ScaleTable; readonly step: number; readonly range: Int32Array | null } => {
+  const params = requireNodeDefinition(type).params
+  const spec = params[param]!
+  const indexOf = (id: string | undefined): number => (id === undefined ? -1 : params.findIndex((candidate) => candidate.id === id))
+  const range = spec.range === undefined ? [-1, -1, -1] : [indexOf(spec.range.min), indexOf(spec.range.max), indexOf(spec.range.curve)]
+  return {
+    scale: scaleTable(scaleCurve(spec), spec.min, spec.max, 0),
+    step: indexOf(spec.range?.step),
+    range: range.every((index) => index >= 0) ? Int32Array.from(range) : null,
+  }
+}
+
+/** A route's depth: its place in each instance's table, and its ramp. */
+class RouteTarget {
+  listed = false
+  /** The tables read `lane` (`RunningTable.depthLanes`). */
+  laned = false
+
+  constructor(
+    readonly tables: readonly RunningTable[],
+    readonly index: number,
+    /** On an audio-rate parameter the depth ramps frame by frame (`lane`); at block rate only its value at the block's end is read. */
+    readonly audio: boolean,
+    readonly lane: Float64Array,
+    readonly ramp: LinearRamp,
+  ) {}
+}
+
+/** The buffer of a target that copies nothing, and the lane of one that has none. */
+const NO_BUFFER = new Float32Array(0)
+const NO_LANE = new Float64Array(0)
+
+/**
+ * The curves, sets and depths of a graph. `set` copies a curve into its parameter's buffer and hands it to the node until
+ * `clear`; a bound parameter takes none (ADR-0004 "The value of a parameter" rule 1), and a routed one hands its curve to its
+ * table. `setParam` and `setRouteDepth` start ramps, which `run` writes once per block.
+ */
+export class Automation {
+  private readonly targets = new Map<string, Map<string, ParamTarget>>()
+  private readonly active: ParamTarget[]
+  private activeCount = 0
+  private readonly routes = new Map<string, RouteTarget>()
+  /** The ramps being followed, the first `rampCount`; room for every target, so a set never grows the list. */
+  private readonly ramps: ParamTarget[]
+  private rampCount = 0
+  private readonly depthRamps: RouteTarget[]
+  private depthRampCount = 0
+  /** Every running stage, for a parameter with no target (a structural or a bound one, an unknown id). */
+  private readonly stages: RunningStage[] = []
+  /** The value of a set, handed on in an element (a double passed to a call is boxed). */
+  private readonly io = new Float64Array(1)
+  /** The parameters of each node a binding moves, which take no set (ADR-0004 "The value of a parameter" rule 1). */
+  private readonly bound = new Map<string, Set<string>>()
+  /** The graph has rendered a block: from now on a set ramps. */
+  private started = false
+
+  /** `stages` pairs each stage's plan with its running instances (one per voice for a voice stage). */
+  constructor(stages: ReadonlyArray<readonly [PlanStage, readonly RunningStage[]]>, buffers: readonly PlanBuffer[], pool: BufferPool) {
+    for (const [plan, running] of stages) {
+      this.stages.push(...running)
+      const rate = running[0]?.context.sampleRate ?? 0
+      plan.nodes.forEach((node, index) => {
+        const instances = running.map((stage) => stage.nodes[index] as RunningNode)
+        const first = instances[0]
+        if (!first) return
+        const add = (param: number, target: ParamTarget) => {
+          const byParam = this.targets.get(node.id) ?? new Map<string, ParamTarget>()
+          byParam.set(first.paramIds[param] as string, target)
+          this.targets.set(node.id, byParam)
+        }
+        node.automation.forEach((slot, param) => {
+          if (slot < 0) return
+          const knob = knobOf(node.type, param)
+          const ramp = new LinearRamp(smoothingFrames(node.smoothMs[param] as number, rate), first.values, param, knob.scale)
+          add(param, new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale))
+        })
+        node.tables.forEach((table, t) => {
+          const tables = instances.map((instance) => instance.tables[t] as RunningTable)
+          const frames = smoothingFrames(table.smoothMs, rate)
+          if (table.bindings.length > 0) {
+            const bound = this.bound.get(node.id) ?? new Set<string>()
+            bound.add(first.paramIds[table.param] as string)
+            this.bound.set(node.id, bound)
+          }
+          if (table.curve) {
+            const lane = frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
+            const scale = (tables[0] as RunningTable).scale
+            const ramp = new LinearRamp(frames, first.values, table.param, scale)
+            add(table.param, new ParamTarget(table.param, NO_BUFFER, false, instances, tables, lane, ramp, knobOf(node.type, table.param).step, null, scale))
+          }
+          const audio = table.rate === 'audio' && !table.whole
+          table.routes.forEach((route, r) => {
+            const lane = audio && frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
+            this.routes.set(route.id, new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r)))
+          })
+        })
+      })
+    }
+    const count = [...this.targets.values()].reduce((sum, byParam) => sum + byParam.size, 0)
+    // Room for every target at once, so neither `set` nor `setParam` grows a list.
+    this.active = new Array<ParamTarget>(count)
+    this.ramps = new Array<ParamTarget>(count)
+    this.depthRamps = new Array<RouteTarget>(this.routes.size)
+  }
+
+  set(nodeId: string, paramId: string, values: Float64Array): void {
+    const target = this.targets.get(nodeId)?.get(paramId)
+    if (!target) return
+    const { buffer, param, nodes, copies } = target
+    const count = Math.min(values.length, buffer.length)
+    for (let i = 0; i < count; i++) buffer[i] = values[i] as number
+    for (let n = 0; n < nodes.length; n++) {
+      const node = nodes[n] as RunningNode
+      if (node.curves[param] === null) node.curveCount++
+      node.curves[param] = values
+      if (copies) node.buffers[param] = buffer
+    }
+    target.curve = values
+    if (!target.active) {
+      target.active = true
+      this.active[this.activeCount++] = target
+    }
+  }
+
+  clear(): void {
+    for (let t = 0; t < this.activeCount; t++) {
+      const target = this.active[t] as ParamTarget
+      const { param, nodes, copies } = target
+      for (let n = 0; n < nodes.length; n++) {
+        const node = nodes[n] as RunningNode
+        if (node.curves[param] !== null) node.curveCount--
+        node.curves[param] = null
+        if (copies) node.buffers[param] = null
+      }
+      target.active = false
+      target.curve = null
+    }
+    this.activeCount = 0
+  }
+
+  /**
+   * A value set from outside (a command, an override, a lane handing its value back), for every instance of the node: a ramp
+   * from where the value is, over the parameter's `smoothMs`, from the next block on; at once for a parameter that jumps and
+   * before the graph's first block. A block with a curve on the parameter ends the ramp (the curve is the value). A bound
+   * parameter takes none, and a value that is not a finite number is ignored.
+   */
+  setParam(nodeId: string, paramId: string, value: number): void {
+    const io = this.io
+    io[0] = value
+    this.setParamAt(nodeId, paramId, io)
+  }
+
+  /** `setParam` with the value in `values[0]`: the engine's commands hand it on in place (a double passed to a call is boxed). */
+  setParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    const value = values[0] as number
+    if (value - value !== 0) return
+    const io = this.io
+    io[0] = value
+    const target = this.targets.get(nodeId)?.get(paramId)
+    if (target === undefined) {
+      if (this.bound.get(nodeId)?.has(paramId) === true) return
+      // A parameter with no ramp of its own (a structural one): at once, in every stage that has the node.
+      const stages = this.stages
+      for (let s = 0; s < stages.length; s++) {
+        const node = (stages[s] as RunningStage).byId.get(nodeId)
+        const param = node?.params.get(paramId)
+        if (node !== undefined && param !== undefined) setNodeParam(node, param, io, 0)
+      }
+      return
+    }
+    const ramp = target.ramp
+    if (ramp.total === 0 || !this.started || this.stepped(target)) {
+      // A jump: as `setStageParam`, latches counted. A ramp still listed ends in the next `run`.
+      const nodes = target.nodes
+      for (let n = 0; n < nodes.length; n++) setNodeParam(nodes[n] as RunningNode, target.param, io, 0)
+      ramp.hold(io, 0)
+      target.carry = 0
+      return
+    }
+    if (value !== ramp.state[RAMP_TO]) this.mapControl(target)
+    ramp.set(io, 0, true)
+    target.carry = 0
+    // A routed parameter's stored value is its table's base once the ramp is over; while it runs the ramp is the base.
+    const tables = target.tables
+    for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).setBaseAt(io, 0)
+    this.list(target)
+  }
+
+  /** A control's value while its own step is above 0: a count, which jumps (ADR-0005 `smoothMs`). */
+  private stepped(target: ParamTarget): boolean {
+    const step = target.stepParam
+    return step >= 0 && ((target.nodes[0] as RunningNode).values[step] as number) > 0
+  }
+
+  /** A control's value takes the instance's own range and curve as its knob for the ramp that starts now (a running one keeps its own). */
+  private mapControl(target: ParamTarget): void {
+    const range = target.range
+    if (range !== null) controlScaleAt(target.scale, (target.nodes[0] as RunningNode).values, range[0] as number, range[1] as number, range[2] as number)
+  }
+
+  private list(target: ParamTarget): void {
+    if (target.ramp.active && !target.listed) {
+      target.listed = true
+      this.ramps[this.rampCount++] = target
+    }
+  }
+
+  /**
+   * A lane that stops inside the planning horizon of the coming block hands its value back (ADR-0004 "Rates and smoothing" rule
+   * 4): `values[0]` is where it left the value, `values[1]` the value handed back, `values[2]` the frame of that horizon (from its
+   * start, which is the coming block's) the ramp starts after; `carry` the frames from that start whose curves carry the ramp
+   * (`peekAt` gives them): up to the next frame a lane writes on the parameter in the horizon, or its end. Past a lane's frame the
+   * ramp is over and the value follows the curve, as under any curve; with no lane after it, the ramp runs on in the blocks after.
+   * At once for a parameter that jumps; nothing for one with no ramp of its own (a bound one, an unknown id): its curve takes the
+   * value at once. Values that are not finite numbers are ignored.
+   */
+  handBackAt(nodeId: string, paramId: string, values: Float64Array, carry: number): void {
+    const target = this.targets.get(nodeId)?.get(paramId)
+    const from = values[0] as number
+    const value = values[1] as number
+    if (target === undefined || value - value !== 0 || from - from !== 0) return
+    const ramp = target.ramp
+    this.mapControl(target)
+    ramp.handBack(values, ramp.total > 0 && this.started && !this.stepped(target))
+    const tables = target.tables
+    for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).setBaseAt(values, 1)
+    target.carry = ramp.active ? carry : 0
+    this.list(target)
+  }
+
+  /**
+   * The frames a parameter's ramp plays `ahead` frames into the coming block, into `into[at, at + count)`, without moving it on;
+   * false, writing nothing, when no ramp runs.
+   */
+  peekAt(nodeId: string, paramId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    const target = this.targets.get(nodeId)?.get(paramId)
+    if (target === undefined || !target.ramp.active) return false
+    target.ramp.peek64(into, at, ahead, count)
+    return true
+  }
+
+  /**
+   * A route's depth set by command (`track/setRouteDepth`, I2 decision 9), by its wire's id, for every instance: the route's
+   * contribution ramps to it over its parameter's `smoothMs`, at block rate as at audio rate (ADR-0004 "Rates and smoothing"
+   * rule 4); at once before the graph's first block, and on a parameter that jumps. Clamped to −1..1; a value that is not a
+   * finite number is ignored, as is an unknown wire.
+   */
+  setRouteDepth(wireId: string, depth: number): void {
+    const io = this.io
+    io[0] = depth
+    this.setRouteDepthAt(wireId, io)
+  }
+
+  /** `setRouteDepth` with the depth in `values[0]`. */
+  setRouteDepthAt(wireId: string, values: Float64Array): void {
+    const target = this.routes.get(wireId)
+    const depth = values[0] as number
+    if (!target || depth - depth !== 0) return
+    const io = this.io
+    io[0] = depth < -1 ? -1 : depth > 1 ? 1 : depth
+    const ramp = target.ramp
+    if (ramp.total === 0 || !this.started) {
+      const tables = target.tables
+      for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).depths[target.index] = io[0] as number
+      ramp.hold(io, 0)
+      return
+    }
+    ramp.set(io, 0, true)
+    if (ramp.active && !target.listed) {
+      target.listed = true
+      this.depthRamps[this.depthRampCount++] = target
+    }
+  }
+
+  /**
+   * Before the graph's stages run a block of `frames`: the value under each curve follows it (where a later ramp starts), and
+   * every ramp writes its frames for the block and hands them to every instance. Allocates nothing.
+   */
+  run(frames: number): void {
+    this.started = true
+    const io = this.io
+    for (let t = 0; t < this.activeCount; t++) {
+      const target = this.active[t] as ParamTarget
+      const curve = target.curve
+      if (curve === null) continue
+      if (target.carry >= frames) {
+        // The curve carries the ramp's frames (a lane handed its value back in this horizon): the ramp moves on under it.
+        target.ramp.skip(frames)
+        target.carry -= frames
+        target.carried = true
+        continue
+      }
+      // A lane writes on the parameter inside this block (or none carries it): the ramp is over, the value follows the curve.
+      target.carry = 0
+      // The curve's last finite frame, as the node is left holding it (float32): a ramp under the curve is over.
+      for (let i = frames - 1; i >= 0; i--) {
+        const last = curve[i] as number
+        if (last - last === 0) {
+          io[0] = Math.fround(last)
+          target.ramp.hold(io, 0)
+          break
+        }
+      }
+    }
+    const ramps = this.ramps
+    for (let r = 0; r < this.rampCount; ) {
+      const target = ramps[r] as ParamTarget
+      if (this.follow(target, frames)) r++
+      else {
+        target.listed = false
+        ramps[r] = ramps[--this.rampCount] as ParamTarget
+      }
+    }
+    const depths = this.depthRamps
+    for (let r = 0; r < this.depthRampCount; ) {
+      const target = depths[r] as RouteTarget
+      if (this.followDepth(target, frames)) r++
+      else {
+        target.listed = false
+        depths[r] = depths[--this.depthRampCount] as RouteTarget
+      }
+    }
+  }
+
+  /** One block of a parameter's ramp, handed to every instance; false once it is over, with the value left at its end. */
+  private follow(target: ParamTarget, frames: number): boolean {
+    const ramp = target.ramp
+    const param = target.param
+    const tables = target.tables
+    if (target.active) {
+      if (target.carried) {
+        target.carried = false
+        return ramp.active
+      }
+      // A curve took the parameter over: its buffer is the curve's now.
+      target.carry = 0
+      for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).ramp = null
+      return false
+    }
+    target.carry = 0
+    const nodes = target.nodes
+    const start = ramp.state[RAMP_HELD] as number
+    if (!target.copies) {
+      if (ramp.active && ramp.fill64(target.lane, frames)) {
+        for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).ramp = target.lane
+        return true
+      }
+      // Over: the base is the stored value itself, not the ramp's float32 last frame.
+      for (let t = 0; t < tables.length; t++) {
+        const table = tables[t] as RunningTable
+        table.ramp = null
+        table.setBaseAt(ramp.state, RAMP_TO)
+      }
+      return false
+    }
+    if (ramp.active && ramp.fill32(target.buffer, frames)) {
+      const buffer = target.buffer
+      for (let n = 0; n < nodes.length; n++) {
+        const node = nodes[n] as RunningNode
+        node.values[param] = start
+        node.buffers[param] = buffer
+      }
+      return true
+    }
+    const end = ramp.state[RAMP_TO] as number
+    for (let n = 0; n < nodes.length; n++) {
+      const node = nodes[n] as RunningNode
+      node.values[param] = end
+      node.buffers[param] = null
+    }
+    return false
+  }
+
+  /** One block of a route depth's ramp; false once it is over, with the depth at its end. */
+  private followDepth(target: RouteTarget, frames: number): boolean {
+    const ramp = target.ramp
+    const tables = target.tables
+    const index = target.index
+    const wrote = ramp.active && (target.audio ? ramp.fill64(target.lane, frames) : ramp.skip(frames))
+    if (wrote) {
+      // The depth at the block's last frame: what a block-rate parameter reads, and where an audio-rate one ends.
+      const end = ramp.state[RAMP_HELD] as number
+      for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).depths[index] = end
+      if (target.audio && !target.laned) {
+        target.laned = true
+        for (let t = 0; t < tables.length; t++) {
+          const table = tables[t] as RunningTable
+          table.depthLanes[index] = target.lane
+          table.rampingDepths++
+        }
+      }
+      return true
+    }
+    const end = ramp.state[RAMP_TO] as number
+    for (let t = 0; t < tables.length; t++) {
+      const table = tables[t] as RunningTable
+      table.depths[index] = end
+      if (target.laned) {
+        table.depthLanes[index] = null
+        table.rampingDepths--
+      }
+    }
+    target.laned = false
+    return false
+  }
+}

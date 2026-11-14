@@ -214,9 +214,10 @@ buffer no node changes a bit.
 
 ### Smoothing
 
-Every set of a stored value from outside (`setStageParam` from a command, an override, a lane's restore) starts a
-linear ramp from the value the parameter holds to the new one over `smoothMs` (10 ms by default; 0 for enums,
-switches, stepped counts and latched parameters, which jump as today), counted in frames across blocks and written
+Every set of a stored value from outside (a command, an override, a lane's restore, inside a planning horizon as at
+transport stop) starts a ramp from the value the parameter holds to the new one over `smoothMs` (10 ms by default; 0
+for enums, switches, stepped counts, a control whose own `step` is above 0, and latched parameters, which jump as
+today), linear on the knob's scale (step 6's review, the owner, 2026-11-14), counted in frames across blocks and written
 into the parameter's buffer once per block for every voice. A set during a ramp starts a new one from where it is. A
 set under a curve or a binding only stores. Nothing is smoothed when a graph is built. A control node needs nothing of
 its own: its `value` is such a parameter, so it writes the ramp into its output and a panel binding is smoothed for
@@ -372,7 +373,9 @@ follow a moving source frame by frame instead (audio rate, step 5): the random-f
 *Garden* and *Storm* change again. An automation lane on a panel knob bound to a block-rate parameter is
 followed at block rate too, a hold step becoming a line over the block, where I1 passed it per frame (found in step 4;
 no reference render holds automation). Knob turns, preset recall, morphs, MIDI-mapped controls and mixer faders
-ramp over 10 ms, and so does a route's depth set by command. An automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
+ramp over 10 ms, and so does a route's depth set by command, and a lane handing its value back when it stops, inside a
+bar as at transport stop; a cutoff or a frequency glides on its knob's log scale, and a stepped control still jumps. An
+automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
 voice signal wired to a shared node's socket reads the newest voice, not the sum. Smooth, Sample and hold and the
 stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
 nothing shipped uses one until I6.
@@ -726,3 +729,108 @@ bound-envelope test, and the README's figures (review-docs).
 * Typecheck clean; 4397 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
 Commit `cfcb1ed`.
+
+**Step 6: smoothing** (senior; one engineer, three rework rounds, the third approved by the owner, with the owner's rulings
+after the first review). `instrument/smoothing.ts` has `LinearRamp`: frame k after a set is the line from where the
+parameter is to the target over `smoothMs`, counted in frames across render calls of any length, and from frame `total`
+on the target exactly. `Automation` moved out of `executor.ts` into `instrument/automation.ts` and holds a graph's curves,
+sets (`setParam[At]`) and depths (`setRouteDepth[At]`); `Instrument.render` and `FxGraph.process` run it once per call
+before any stage, and every instance of a node, idle voices included, reads the same ramp, so a voice started mid-ramp
+starts where the ramp is. An unwired parameter gets the ramp as its buffer; a routed one gets it as the table's base frame
+by frame (`RunningTable.ramp`); a depth set by command ramps at block rate as the depth at each block's last frame and at
+audio rate through a per-frame depth lane (`runRampingDepths`), with `runAudio` itself untouched. A bound parameter takes no
+set. `PlanNode.smoothMs` (`smoothMsOf`) is 0 for options, booleans, latched and structural parameters and stepped counts;
+those, and any set before a graph's, strip's or master's first block, jump through `setNodeParam`, so latch counting is as
+before. `setStageParam` is now only the jump primitive (note-graph parameters, signals). `ChannelStrip` ramps volume, pan
+and each send level, and the master fader ramps the same way. The plan's Design paragraph named `setStageParam` as the
+ramp's entry; it is `Automation.setParam` behind `Instrument`/`FxGraph.setParamAt`.
+
+*Decided by the owner (2026-11-14), after the first review; ADR-0004 "Rates and smoothing" rule 4, ADR-0005's `smoothMs`
+row, the plan's Smoothing and Behavior changes and BACKLOG X7 edited:*
+* **A set ramps linearly on the knob's scale** (a cutoff 8000 → 200 Hz in natural units overshot to a peak of 2.0 at res
+  0.707; on the log scale 1.13; the old jump 10.1). A straight knob keeps the exact line in the value (the 0 → 1 gain is
+  `fround(k/480)`); a log or exp knob ramps in position through `normLane` once a set and `denormInPlace` per frame. A
+  control's `value`, and the xyPad's axes, use the instance's own `min`, `max` and `curve` (`controlScaleAt`, the knob's own
+  rule), read when a ramp starts; a ramp keeps its mapping if they change under it. Ends off the knob's range are clamped
+  onto it for the path, and the exact end is the value from `total` on (inaudible: the parameter layer clamps first).
+  Depth ramps stay linear in depth; the strip's and master's knobs are linear.
+* **A control whose own `step` is above 0 jumps** (it walked 0, 1, 2, 3 over 10 ms), found through the spec's `range.step`.
+* **A lane handing its value back inside a planning horizon ramps**, as at transport stop, and a ramp still running in the
+  frames before a lane's first one runs on there, so the render's split never matters. A release write carries a flag
+  (`AutomationWrite[2]`); curves are filled as lanes write (`Engine.fillCurveTo`), with one pending hand-back per curve
+  resolved at the next write on that target or the horizon's end, so any number of hand-backs fit and nothing is
+  allocated; the ramp is carried under the curve only up to that next write, then pinned to the curve. A send's stored
+  level after a hand-back is the value handed back (`Curve.handedTo`).
+* **Send levels stay a record.** A `track/setSends` that moves only levels changes them in place (`sameSends`), 16 B a
+  level on the command path against about 2.3 KB a set before; BACKLOG X10 proposes `track/setSendLevel`.
+
+*Found:*
+* The set paths allocated before any smoothing: a whole new patch per `track/setParam` and patch `setRouteDepth` (2.8 KB a
+  block in the *sets* scene) and boxed doubles passed down from commands. `engine/patch-sets.ts` keeps those values beside
+  the patch until `setVoices` (`track-runtime.ts` says `patch` lags them), and set commands pass a `Float64Array` element
+  down (`setParamAt`, `setRouteDepthAt`, `setVolumeAt`, `setPanAt`), as `expressAt` does.
+* A return track in the probe's last scene allocates 48 B a block with no set, at HEAD too (BACKLOG X11).
+* Writing a curve's last frame into `strip.volume` overwrote the stored fader, so 1-frame renders held a hand-back's first
+  frame; stored strip, send and master values now go back to the ramp's end.
+* `automation-curve-prefix.test.ts` keeps a 512-frame lead: an override is itself a set and still ramps 8 frames later;
+  the 8-frame case is a new engine test across splits.
+
+*Kept findings:*
+* First review:
+  - an override just before a lane cut to a step, split-dependent (review-correctness);
+  - the in-horizon release stepping, as at HEAD (review-dsp);
+  - the natural-unit cutoff ramp and the walking stepped control (review-dsp; ruled above);
+  - non-finite volume, pan and master accepted;
+  - per-frame pan trig under a volume ramp;
+  - the unknown-id fallback unprobed (review-performance);
+  - four docs points (an in-place `setSends` claimed free, round numbers in `architecture/`, the plan's `setStageParam`,
+    the return-track case unrecorded; review-docs).
+* Second review:
+  - a send hand-back left mid-ramp in `automationSends`;
+  - the carry running under the next lane's curve (split-dependent);
+  - one hand-back per curve;
+  - `setMasterVolume` still without its finite check (four blockers, review-correctness);
+  - off-range ends ramping in the unit (review-dsp).
+  All fixed, each with a test.
+
+*Left:*
+* Starting a ramp on a log knob boxes `log2`'s result, 32 B a ramp start: 3.4 B a block with a set or hand-back every few
+  blocks (review-correctness, round 3); the arrangement row reads 96.4 against 95.5 for it. `smoothing.ts` says nothing
+  allocates. Pass the result through a typed array in the plan's last step.
+* A non-finite level for a send the track doesn't have yet is still taken, as at HEAD.
+* Every cutoff set now moves the cutoff for 10 ms, so the filter's 16-frame cadence (BACKLOG X8) makes a render after a
+  set depend on the split, as a curve already did.
+* A delay's `time` set now settles on the new tap in 40 ms instead of 20 (the tap's crossfade meets the ramp's first frame);
+  `smoothMs: 0` on `time` would restore it.
+* A control's `min`, `max`, `step` and `default` ramp over 10 ms, so a set of its `step` moves the output's grid for 10 ms.
+  `perlin.octaves`, `display.decimals` and the sampler's `root` have a `step` without `smoothMs: 0` and ramp.
+* A curve frame beyond float32 range leaves the ramp holding Infinity (unrealistic).
+* The in-place `setSends` path and the master-fader ramp go beyond the step's text; both are on the set paths.
+* `automation-slots.test.ts` and `automation-audio.test.ts` assert the hand-back ramp where they asserted a step.
+
+*Check:*
+* A gain set 0 → 1: frame k is `fround(k/480)` for k = 1…480, then 1; the largest step 0.0020833611 against a slope of
+  0.0020833333 (float32 rounding), at blocks of 128, 100, 7 and `[128, 7, 100, 1, 64]`.
+* An enum and a latched parameter jump; two presses between blocks still count 2.
+* A set during a ramp: from 256/480 to 0.2 over a new 480 frames, every frame within 1e-6 of the line.
+* Under a curve a set only stores and the value after the curve is its last frame; a bound parameter takes no set.
+* A depth set by command: audio-rate gain within 1e-6 of the line at every frame; block-rate pan exact at block ends.
+* A control's ramp reaching a bound gain per frame within 1e-6, and a bound pan at block ends.
+* A cutoff 8000 → 200 Hz glides geometrically within 1e-6 relative (peak 1.134 at res 0.707), and so does a log control
+  20..20000 bound to it; a stepped control goes straight to its value.
+* A scene switch's hand-back at frame 96000 is a 10 ms ramp from 0.36 to 0.20 (largest step 3.3e-4). Two to five
+  hand-backs in a horizon each ramp. Splits of 1, 30, 31, 97 and mixed sequences against 128 differ by 0 (review-dsp,
+  review-correctness).
+* Nothing ramps in a graph's first block.
+* Allocation probe: *sets* (a preset recall of every parameter of a graph, knob, fader, master, depth and unknown-id sets)
+  0, routed 0, every node row 0 (140); Drop 1160.7, steal 79.3, automation 35.8, no-notes 0, arrangement 96.4,
+  session-audio 32, count-in 0, arp 140.6.
+* CPU on the first build (review-performance, load 3.4 to 5.0): the runner's median row +1.8%, no route row beyond noise.
+  Scenes, six interleaved pairs: geometric mean 1.006, worst *Rain* 1.037 and *Drop* 1.031. Idle cost a few ns per graph a
+  block; `RunningTable.run` (180 bytes) still inlined, `runAudio` unchanged. Not timed again after the rework, which added
+  nothing per block.
+* Golden: the same 12 out of exact mode as step 5; 62 of 62 with `GOLDEN_EXACT=0`; the 61 reference WAVs sha256-identical
+  to HEAD.
+* Equivalence 389. Typecheck clean; 4447 unit tests; every smoke group (265) and the audio specs (36); link check clean.
+
+Commit pending.

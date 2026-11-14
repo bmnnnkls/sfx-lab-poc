@@ -27,11 +27,11 @@ export abstract class StereoBus implements PlayableTrack {
     protected readonly trackId: string,
     fx: Patch,
     volume: number,
-    private readonly sampleRate: number,
+    protected readonly sampleRate: number,
     private readonly samples: SampleLookup,
     private readonly nonFinite: NonFiniteCount,
   ) {
-    this.strip = new ChannelStrip(volume)
+    this.strip = new ChannelStrip(volume, sampleRate)
     this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
@@ -62,9 +62,22 @@ export abstract class StereoBus implements PlayableTrack {
     this.fx.setParam(nodeId, paramId, value)
   }
 
+  setParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    this.fx.setParamAt(nodeId, paramId, values)
+  }
+
   /** A bus has only its insert graph. */
-  setRouteDepth(wireId: string, depth: number): void {
-    this.fx.setRouteDepth(wireId, depth)
+  /** Only the insert graph has parameters. */
+  handBackAt(nodeId: string, paramId: string, _graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
+    this.fx.handBackAt(nodeId, paramId, values, carry)
+  }
+
+  peekAt(nodeId: string, paramId: string, _graph: 'patch' | 'fx' | 'notes', into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.fx.peekAt(nodeId, paramId, into, at, ahead, count)
+  }
+
+  setRouteDepthAt(wireId: string, values: Float64Array): void {
+    this.fx.setRouteDepthAt(wireId, values)
   }
 
   setSample(nodeId: string, sampleId: string | null): void {
@@ -72,6 +85,9 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   abstract setSends(sends: Readonly<Record<string, number>>): void
+  abstract sameSends(sends: Readonly<Record<string, number>>): boolean
+  abstract sendHandBackAt(returnId: string, values: Float64Array, carry: number): void
+  abstract sendPeekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean
   abstract setSendLevel(returnId: string, values: Float64Array, index: number): boolean
 
   launchClip(): void {}

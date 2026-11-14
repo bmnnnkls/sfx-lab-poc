@@ -82,7 +82,15 @@ from authored data, separately from the main thread's effective-value projection
 immediately to the note runtime and retaining audio/mixer writes in reusable block curves. Instrument stages apply curves only to addressed DSP processors; varying helper
 buffers propagate to parameter-socket consumers without taking ownership away from the wire. Mono/stereo scratch
 buffers preserve port shape. Send sinks accept an optional segment offset so automated Send nodes write at the
-correct frame. Mixer volume/pan/post-fader sends read curves inside their sample loops. Unrelated processors keep
+correct frame. Mixer volume/pan/post-fader sends read curves inside their sample loops. Curves are never smoothed; a write
+outside a horizon (an override, a base restored by a stop, a mode switch or a reconfigure: `writeAutomation`'s direct branch) is
+a set from outside and ramps over the parameter's `smoothMs` or a mixer level's 10 ms (ADR-0004 "Rates and smoothing" rule 4),
+except a note-graph parameter's and an expression control's, which go on at once. Inside a horizon a lane that stops (a scene
+switch, a clip's or region's end, a replaced slot) hands its value back the same way: its release (`AutomationWrite[2]`) has the
+target start the ramp from the lane's last value at that frame, whose frames `Engine.fillCurveTo` writes into the curve up to
+the next frame a lane writes there (any number of lanes may stop in one horizon), and with no lane after it the target runs it on
+after the horizon; the frames before a lane's first value carry on a ramp the target is still running, else the
+base. So a render split anywhere sounds the same. Unrelated processors keep
 normal block processing. An outer block is at most 128 frames; actual note actions split audio runs, while changing a
 note parameter alone does not split the mix. Curves survive every subrun and are sliced at its horizon-relative offset.
 Planning stops at audio start/stop/replacement or the current one-shot end; newly started clips supply their new end

@@ -19,8 +19,8 @@ const sound = (engine: Engine) => {
 describe('graph-scoped effective parameters', () => {
   it('dispatches only to the addressed domain; legacy commands retain their previous behavior', () => {
     const engine = setup()
-    const instrument = vi.spyOn(Instrument.prototype, 'setParam')
-    const fx = vi.spyOn(FxGraph.prototype, 'setParam')
+    const instrument = vi.spyOn(Instrument.prototype, 'setParamAt')
+    const fx = vi.spyOn(FxGraph.prototype, 'setParamAt')
     try {
       engine.apply({ type: 'track/setParam', graph: 'fx', trackId: 't', nodeId: 'k', paramId: 'value', value: 0.6 })
       expect(instrument).not.toHaveBeenCalled()
@@ -38,6 +38,8 @@ describe('graph-scoped effective parameters', () => {
     const base = sound(engine)
     engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'k', paramId: 'value', value: 0.8 })
     engine.apply({ type: 'transport/stop' })
+    // The set ramps over 10 ms (ADR-0004 "Rates and smoothing" rule 4): the value it reaches is the one a rebuild keeps.
+    for (let i = 0; i < 4; i++) sound(engine)
     const effective = sound(engine)
     expect(effective).toBeGreaterThan(base)
     engine.apply({ type: 'track/setVoices', trackId: 't', voices: 2 })

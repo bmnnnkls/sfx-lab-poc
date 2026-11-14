@@ -61,7 +61,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   private targets: string[]
   private sources: string[]
   /** The send knobs, post-fader. */
-  private readonly sendKnobs = new SendKnobs()
+  private readonly sendKnobs: SendKnobs
   /**
    * The clip audio of the current stretch, before the insert graph. Mono (today's math, bit for bit) while the graph's
    * `Track in` is mono; two channels once it runs in stereo.
@@ -85,7 +85,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   ) {
     this.clips = clips
     for (const clip of clips) if (clip) clipSettings(clip)
-    this.strip = new ChannelStrip(volume)
+    this.strip = new ChannelStrip(volume, sampleRate)
+    this.sendKnobs = new SendKnobs(sampleRate)
     this.tailFrames = Math.max(1, Math.round(TAIL_SECONDS * sampleRate))
     this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
@@ -122,6 +123,18 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.sendKnobs.set(sends)
   }
 
+  sameSends(sends: SendLevels): boolean {
+    return this.sendKnobs.same(sends)
+  }
+
+  sendHandBackAt(returnId: string, values: Float64Array, carry: number): void {
+    this.sendKnobs.handBackAt(returnId, values, carry)
+  }
+
+  sendPeekAt(returnId: string, into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.sendKnobs.peekAt(returnId, into, at, ahead, count)
+  }
+
   setSendLevel(returnId: string, values: Float64Array, index: number): boolean {
     return this.sendKnobs.setLevel(returnId, values, index)
   }
@@ -141,9 +154,22 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx.setParam(nodeId, paramId, value)
   }
 
+  setParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    this.fx.setParamAt(nodeId, paramId, values)
+  }
+
   /** An audio track has only its insert graph. */
-  setRouteDepth(wireId: string, depth: number): void {
-    this.fx.setRouteDepth(wireId, depth)
+  /** Only the insert graph has parameters. */
+  handBackAt(nodeId: string, paramId: string, _graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
+    this.fx.handBackAt(nodeId, paramId, values, carry)
+  }
+
+  peekAt(nodeId: string, paramId: string, _graph: 'patch' | 'fx' | 'notes', into: Float64Array, at: number, ahead: number, count: number): boolean {
+    return this.fx.peekAt(nodeId, paramId, into, at, ahead, count)
+  }
+
+  setRouteDepthAt(wireId: string, values: Float64Array): void {
+    this.fx.setRouteDepthAt(wireId, values)
   }
 
   setSample(nodeId: string, sampleId: string | null): void {
