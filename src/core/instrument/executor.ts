@@ -25,10 +25,11 @@ import type { BufferPool, PlanBuffer } from './pool'
  * 1. Sums: several wires into one input are added into the input's own buffer (a mono source heard in every channel).
  * 2. Parameters (`ParamFrame`): a stored value, as a constant for the block; an automation curve as its buffer; a
  *    parameter that a wire moves through its table (`param-table.ts`, ADR-0004): its target worked out once per block from
- *    the last frame of each source, and a ramp to it from the value the last block ended on. A voice's first block after it
- *    starts (`restartStage`) and a graph's first block ramp from the formula at each source's frame 0, never from the previous
- *    block's value. After a block under a curve the parameter's value is the one the node was left holding (the last
- *    finite frame of the buffer it received, float32), until something sets it again; after a block of a table, its target.
+ *    the last frame of each source, and a ramp to it from the value the last block ended on; or, at audio rate, the formula
+ *    at every frame, and no buffer when every source holds still. A voice's first block after it starts (`restartStage`) and a
+ *    graph's first block ramp from the formula at each source's frame 0, never from the previous block's value. After a block
+ *    under a curve the parameter's value is the one the node was left holding (the last finite frame of the buffer it
+ *    received, float32), until something sets it again; after a block of a table, its target (at audio rate, its last frame).
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
@@ -304,8 +305,9 @@ export const runStage = (stage: RunningStage): void => {
  * Changes a parameter of a node of the stage, for every instance: the value of its next blocks. A latched parameter
  * counts the set (`dsp/latch.ts`) against the value it had, which is what the node shows in its next block, so two sets
  * between blocks both reach it (a trigger switch pressed and released). A parameter with a binding is left alone: the
- * binding is its base (ADR-0004 "The value of a parameter" rule 1). A parameter with routes and no binding takes the value as its base, and its next
- * block ramps to the new target (rule 8). A value that is not a finite number is ignored.
+ * binding is its base (ADR-0004 "The value of a parameter" rule 1). A parameter with routes and no binding takes the value as its base (rule 8):
+ * at block rate its next block ramps to the new target; at audio rate the next block is the new formula from its first frame,
+ * a step, until I2 step 6 smooths it. A value that is not a finite number is ignored.
  */
 export const setStageParam = (stage: RunningStage, nodeId: string, paramId: string, value: number): void => {
   const node = stage.byId.get(nodeId)
@@ -323,7 +325,8 @@ export const setStageParam = (stage: RunningStage, nodeId: string, paramId: stri
 
 /**
  * Changes a route's depth in place, by its wire's id (`track/setRouteDepth`, I2 decision 9): read from the next block on,
- * which ramps to the new target. Clamped to −1..1; a value that is not a finite number is ignored, as is an unknown wire.
+ * which at block rate ramps to the new target, and at audio rate is the new formula from its first frame, a step, until I2
+ * step 6 smooths it. Clamped to −1..1; a value that is not a finite number is ignored, as is an unknown wire.
  */
 export const setStageRouteDepth = (stage: RunningStage, wireId: string, depth: number): void => {
   const route = stage.routes.get(wireId)

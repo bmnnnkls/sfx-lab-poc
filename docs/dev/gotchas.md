@@ -246,6 +246,14 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   shapes of spec and boxed a double per frame (2 048 bytes a block per lane, seen in *Drop* only; the scene without the compiler's call read clean).
   Code that runs once over many shapes doesn't share a helper with a hot path; it gets its own copy of the rule, held equal
   by a test (`scaleCurve`). *(engine PI I2, step 4)*
+* **A zipper search over the multiples of 375 Hz also finds the 16-frame stretches.** The filter and the EQ take one design
+  per 16 frames under a parameter buffer (ADR-0005 rule 3), a rate of 3000 Hz, the eighth multiple of the block rate: a
+  cutoff sweep leaves its staircase at k = 8, 16, 24, … whether the parameter ramps per block or moves per frame (−80.4 dBFS
+  at 3000 Hz for ±2 octaves at 0.5 Hz on a lowpass at 1 kHz, −77.9 for ±4). Tell the two apart by feeding the node the
+  same sweep per frame directly, as `zipper.test.ts` does. *(engine PI I2, step 5)*
+* **A linear 0..2 knob hides a mapping applied where it shouldn't be.** The gain's `norm` then `denorm` is exact (a halving and
+  a doubling), so a binding's sum sent through the knob's mapping passed a test on the gain inside its range; test a
+  parameter rule on a logarithmic knob and past the knob's ends too. *(engine PI I2, step 5)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a

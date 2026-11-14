@@ -218,6 +218,17 @@ Things that shipped without the check their plan asked for.
   parameter" rule 6), which borrows the smoothing field for a second meaning: a count that should smooth, or a setting
   with `smoothMs: 0` that isn't a count, can't be said. Reconsider an explicit `ParamSpec` field (`discrete: true`, ADR-0005's
   table) with I3b's parameter work or when a node needs it (the owner, 2026-11-14).
+- **X8 The filter's cadence lines under a moving cutoff.** The filter and the EQ redesign once per 16 frames under a
+  parameter buffer (ADR-0005 rule 3, I2 decision 5), and a stretch rate of 3000 Hz is a multiple of the block rate's
+  375 Hz: a cutoff swept ±4 octaves at 0.5 Hz leaves lines at the multiples of 3000 Hz up to −77.9 dBFS (−80.4 at ±2
+  octaves), where every other multiple reads below −178. I2's zipper criterion (O1) leaves these lines out (the owner,
+  2026-11-14; `docs/measurements/engine-pi-i2/audio-rate/`). Remove them with I5's filter work (the SVF, or coefficients
+  interpolated across a stretch), then hold O1 at every multiple.
+- **X9 Stillness as a fact of the producer.** An audio-rate parameter fed by a source that holds still hands its node no
+  buffer, and the engine knows it by comparing every frame of the block (I2 step 5): about 1.6 to 2% of a scene, Low
+  Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
+  `control.node.ts`; a pure node whose inputs and parameters didn't move) could say so, an ADR-0005 addition, and the scan
+  would go. Look at it with I2 step 7's block mode, which records a buffer's rendered length (the owner, 2026-11-14).
 
 ## Effects and audio editing
 

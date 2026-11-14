@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { nodeDefinitions } from '../../src/core/dsp'
-import { AUTOMATED, FLOOR_ID, automationCases, curveRange, curvedCases, isModulated, modulationCases, operandsOf, unmodulatedTypes } from './cpu-modulation'
+import { AUTOMATED, FLOOR_ID, ROUTED, automationCases, curveRange, curvedCases, isModulated, modulationCases, operandsOf, routeCases, unmodulatedTypes } from './cpu-modulation'
 
 describe('the modulated-parameter cases', () => {
   const cases = modulationCases()
@@ -95,5 +95,31 @@ describe('the executor cases (I1’s)', () => {
       const automated = cases.find((automationCase) => automationCase.id === `automation/${type}/automated`)!
       expect(Array.from(automated.last), type).not.toEqual(Array.from(constant.last))
     }
+  })
+})
+
+describe('the audio-rate route cases (I2 step 5)', () => {
+  it('are the four audio-rate parameters of the registry, each a constant case and a routed one, with stable ids', () => {
+    const audio = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.rate === 'audio').map((spec) => ({ type: definition.type, param: spec.id })))
+    expect([...ROUTED].sort((a, b) => `${a.type}.${a.param}`.localeCompare(`${b.type}.${b.param}`))).toEqual(audio.sort((a, b) => `${a.type}.${a.param}`.localeCompare(`${b.type}.${b.param}`)))
+    expect(routeCases().map((routed) => routed.id)).toEqual(ROUTED.flatMap(({ type, param }) => [`route/${type}/${param}/constant`, `route/${type}/${param}`]))
+  })
+
+  it('the route moves the parameter in the routed case only: each sounds unlike its constant, and every case is finite and audible', () => {
+    const cases = routeCases()
+    for (const routed of cases) routed.run(200)
+    for (const routed of cases) {
+      expect(routed.last.every(Number.isFinite), routed.id).toBe(true)
+      expect(routed.last.some((value) => value !== 0), routed.id).toBe(true)
+    }
+    for (const { type, param } of ROUTED) {
+      const constant = cases.find((routed) => routed.id === `route/${type}/${param}/constant`)!
+      const moving = cases.find((routed) => routed.id === `route/${type}/${param}`)!
+      expect(Array.from(moving.last), `${type}.${param}`).not.toEqual(Array.from(constant.last))
+    }
+    // The constant gain sounds as the gain at its default with nothing wired: the route adds 0 and the formula gives 1 back.
+    const automation = automationCases().find((automated) => automated.id === 'automation/gain/constant')!
+    automation.run(200)
+    expect(Array.from(cases.find((routed) => routed.id === 'route/gain/gain/constant')!.last)).toEqual(Array.from(automation.last))
   })
 })

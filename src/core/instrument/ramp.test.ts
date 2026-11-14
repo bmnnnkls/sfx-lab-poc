@@ -12,7 +12,9 @@ import { createNonFiniteCount } from './sanitize'
 /*
  * The block ramp (ADR-0004 "Rates and smoothing" rule 1): a parameter that a wire moves is evaluated once per block from the
  * last frame of each source and ramps linearly from the value the last block ended on; a voice's first block and a graph's
- * first block ramp from the formula at each source's frame 0, never from where the parameter was left.
+ * first block ramp from the formula at each source's frame 0, never from where the parameter was left. The block-rate cases
+ * use a pan, block rate and linear; the gain, the filter's cutoff and the oscillator's frequency and detune are audio rate
+ * since I2 step 5 (`audio-rate.test.ts`), where a voice's first block is the formula at every frame from frame 0 as well.
  */
 
 const RATE = 48000
@@ -45,13 +47,13 @@ const sineBlock = (at: number, frames: number) => Float32Array.from({ length: fr
 
 describe('a ramp ends on its target and the next starts there', () => {
   const cases = [
-    ['a binding', [wire('b', 'k.out', 'g.param:gain')]],
-    ['a route', [wire('r', 'k.out', 'g.param:gain', { depth: 0.5, polarity: 'unipolar' })]],
+    ['a binding', [wire('b', 'k.out', 'g.param:pan')]],
+    ['a route', [wire('r', 'k.out', 'g.param:pan', { depth: 0.5, polarity: 'unipolar' })]],
   ] as const
   for (const frames of [128, 100, 7]) {
     for (const [name, wires] of cases) {
       it(`${name}, in blocks of ${frames}`, () => {
-        const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'gain', { gain: 0.5 })], connections: [...wires] })
+        const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'pan', { pan: -0.5 })], connections: [...wires] })
         const gain = graph.node('g')
         const opening = sineBlock(0, frames)
         graph.run(opening)
@@ -78,7 +80,7 @@ describe('a ramp ends on its target and the next starts there', () => {
   }
 
   it('a binding’s target is its source’s last frame; a constant source makes no buffer at all', () => {
-    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'gain')], connections: [wire('b', 'k.out', 'g.param:gain')] })
+    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'pan')], connections: [wire('b', 'k.out', 'g.param:pan')] })
     const block = sineBlock(0, FRAMES)
     graph.run(block)
     expect(graph.node('g').values[0]).toBe(block[FRAMES - 1])
@@ -87,7 +89,7 @@ describe('a ramp ends on its target and the next starts there', () => {
   })
 
   it('a non-finite target keeps the last one', () => {
-    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'gain')], connections: [wire('b', 'k.out', 'g.param:gain')] })
+    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'pan')], connections: [wire('b', 'k.out', 'g.param:pan')] })
     graph.run(new Float32Array(FRAMES).fill(0.5))
     graph.run(new Float32Array(FRAMES).fill(Number.NaN))
     expect(graph.node('g').values[0]).toBe(0.5)
@@ -96,32 +98,40 @@ describe('a ramp ends on its target and the next starts there', () => {
 })
 
 describe('no ramp from before', () => {
-  /** A voice whose output is its gain: a constant 1 through a gain bound to the note's velocity (or routed from it). */
-  const velocityPatch = (route: boolean): Patch => ({
-    nodes: [node('n', 'note'), node('one', 'control', { value: 1, min: 0, max: 1 }), node('g', 'gain', { gain: 0 }), node('out', 'output')],
+  /**
+   * A voice whose output follows one parameter: a constant 1 through a pan (block rate; the voice's mono output takes its left
+   * channel) or a gain (audio rate), the parameter bound to the note's velocity or routed from it.
+   */
+  const velocityPatch = (type: 'pan' | 'gain', route: boolean): Patch => ({
+    nodes: [node('n', 'note'), node('one', 'control', { value: 1, min: 0, max: 1 }), node('g', type, type === 'gain' ? { gain: 0 } : { pan: 0 }), node('out', 'output')],
     connections: [
       wire('a', 'one.out', 'g.in'),
-      route ? wire('v', 'n.velocity', 'g.param:gain', { depth: 0.5 }) : wire('v', 'n.velocity', 'g.param:gain'),
+      route ? wire('v', 'n.velocity', `g.param:${type}`, { depth: 0.5 }) : wire('v', 'n.velocity', `g.param:${type}`),
       wire('o', 'g.out', 'out.in'),
     ],
   })
 
-  for (const route of [false, true]) {
-    it(`a voice’s first block starts where its sources start: a stolen voice does not glide from the last note’s value (${route ? 'a route' : 'a binding'})`, () => {
-      const instrument = new Instrument(velocityPatch(route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
-      const fresh = new Instrument(velocityPatch(route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
-      instrument.noteOn(60, 1)
-      for (let block = 0; block < 4; block++) instrument.render(FRAMES)
-      instrument.noteOn(62, 0.25) // steals the one voice
-      fresh.noteOn(62, 0.25)
-      const stolen = Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
-      expect(new Set(stolen).size).toBe(1) // one value for the whole block: no ramp from the loud note
-      expect(stolen).toEqual(Array.from(fresh.render(FRAMES).subarray(0, FRAMES)))
-    })
+  for (const [type, rate] of [['pan', 'block rate: through `restartStage`'], ['gain', 'audio rate: no ramp at all']] as const) {
+    for (const route of [false, true]) {
+      it(`a voice’s first block starts where its sources start: a stolen voice does not glide from the last note’s value (${route ? 'a route' : 'a binding'} on a ${type}, ${rate})`, () => {
+        const instrument = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const fresh = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        instrument.noteOn(60, 1)
+        for (let block = 0; block < 3; block++) instrument.render(FRAMES)
+        const loud = instrument.render(FRAMES)[FRAMES - 1]!
+        instrument.noteOn(62, 0.25) // steals the one voice
+        fresh.noteOn(62, 0.25)
+        const stolen = Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+        expect(new Set(stolen).size).toBe(1) // one value for the whole block: no ramp from the loud note
+        expect(stolen).toEqual(Array.from(fresh.render(FRAMES).subarray(0, FRAMES)))
+        // The two notes' values differ, so a ramp from the first would show.
+        expect(stolen[0]).not.toBe(loud)
+      })
+    }
   }
 
   it('restartStage makes the next block start where its sources start, once', () => {
-    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'gain')], connections: [wire('b', 'k.out', 'g.param:gain')] })
+    const graph = driven({ nodes: [node('k', 'trackIn'), node('g', 'pan')], connections: [wire('b', 'k.out', 'g.param:pan')] })
     graph.run(new Float32Array(FRAMES).fill(0.2))
     restartStage(graph.stage)
     graph.run(new Float32Array(FRAMES).fill(0.9))
@@ -136,7 +146,32 @@ describe('no ramp from before', () => {
     expect(graph.node('g').buffers[0]![0]).toBeCloseTo(rising[FRAMES - 1]! + (0.4 - rising[FRAMES - 1]!) / FRAMES, 6) // and then from the last block's end
   })
 
-  it('a bound envelope starts where it starts: a voice’s first block reads the envelope’s frame 0', () => {
+  it('a bound envelope starts where it starts: a voice’s first block is the line from the envelope’s frame 0 to its last (block rate: a constant’s value, its output frame by frame)', () => {
+    // A 1 ms attack peaks near frame 48 and decays: the envelope bends inside the first block, so the line can be told from it.
+    // The constant stores 0.5, so a ramp from the stored value (not from the sources' frame 0) would show at frame 0.
+    const patch = (bound: boolean): Patch => ({
+      nodes: [node('n', 'note'), node('env', 'envelope', { attack: 0.001, decay: 0.05, sustain: 0.2, release: 0.1 }), node('c', 'constant', { value: 0.5 }), node('out', 'output')],
+      connections: bound
+        ? [wire('gt', 'n.gate', 'env.gate'), wire('b', 'env.out', 'c.param:value'), wire('o', 'c.out', 'out.in')]
+        : [wire('gt', 'n.gate', 'env.gate'), wire('o', 'env.out', 'out.in')],
+    })
+    const [viaConstant, envelope] = [true, false].map((bound) => {
+      const instrument = new Instrument(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+      instrument.noteOn(60, 1)
+      return Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+    })
+    const [first, last] = [envelope![0]!, envelope![FRAMES - 1]!]
+    expect(viaConstant![0]).toBe(first)
+    expect(viaConstant![FRAMES - 1]).toBe(last)
+    for (let i = 0; i < FRAMES; i++) expect(viaConstant![i], `frame ${i}`).toBeCloseTo(first + ((last - first) * i) / (FRAMES - 1), 6)
+    // The envelope bends: near its peak it is far from the line.
+    const peak = envelope!.indexOf(Math.max(...envelope!))
+    expect(peak).toBeGreaterThan(20)
+    expect(peak).toBeLessThan(FRAMES - 20)
+    expect(Math.abs(envelope![peak]! - viaConstant![peak]!)).toBeGreaterThan(0.2)
+  })
+
+  it('and at audio rate a bound envelope is the envelope, frame by frame (a gain on a constant 1)', () => {
     const patch = (bound: boolean): Patch => ({
       nodes: [node('n', 'note'), node('env', 'envelope', { attack: 0.005, decay: 0.1, sustain: 0.8, release: 0.1 }), node('one', 'control', { value: 1, min: 0, max: 1 }), node('g', 'gain', { gain: 0 }), node('out', 'output')],
       connections: bound
@@ -148,9 +183,7 @@ describe('no ramp from before', () => {
       instrument.noteOn(60, 1)
       return Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
     })
-    expect(viaGain![0]).toBe(envelope![0])
-    expect(viaGain![0]).toBeLessThan(0.01)
-    expect(viaGain![FRAMES - 1]).toBe(envelope![FRAMES - 1])
+    expect(viaGain).toEqual(envelope)
   })
 
   it('a stored value set on a parameter nothing moves still steps at the next block (smoothing is step 6’s)', () => {
@@ -168,7 +201,7 @@ describe('a depth set by command', () => {
     connections: [wire('a', 'in.out', 'g.in'), wire('r', 'l.out', 'g.param:gain', { depth }), wire('o', 'g.out', 'out.in')],
   })
 
-  it('renders as a graph built with it, from the block after the one that ramps to it (insert graph)', () => {
+  it('on an audio-rate gain, renders as a graph built with it from the next block’s first frame: a step (insert graph)', () => {
     const changed = new FxGraph(routed(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const built = new FxGraph(routed(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const input = new Float32Array(FRAMES).fill(0.5)
@@ -177,7 +210,27 @@ describe('a depth set by command', () => {
       const a = Array.from(changed.process([input], FRAMES)[0]!.subarray(0, FRAMES))
       const b = Array.from(built.process([input], FRAMES)[0]!.subarray(0, FRAMES))
       if (block < 5) expect(a, `block ${block}`).not.toEqual(b)
-      if (block > 5) expect(a, `block ${block}`).toEqual(b)
+      else expect(a, `block ${block}`).toEqual(b)
+    }
+  })
+
+  it('on a block-rate pan, ramps to it across the next block and renders as a graph built with it from the block after (insert graph)', () => {
+    const panned = (depth: number): Patch => ({
+      nodes: [node('in', 'trackIn'), node('l', 'lfo', { rate: 5 }), node('p', 'pan'), node('out', 'trackOut')],
+      connections: [wire('a', 'in.out', 'p.in'), wire('r', 'l.out', 'p.param:pan', { depth }), wire('o', 'p.out', 'out.in')],
+    })
+    const changed = new FxGraph(panned(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const built = new FxGraph(panned(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const input = new Float32Array(FRAMES).fill(0.5)
+    for (let block = 0; block < 12; block++) {
+      if (block === 5) changed.setRouteDepth('r', 0.6)
+      const a = Array.from(changed.process([input], FRAMES)[0]!.subarray(0, FRAMES))
+      const b = Array.from(built.process([input], FRAMES)[0]!.subarray(0, FRAMES))
+      if (block === 5) {
+        expect(a[0], 'the ramp’s first frame is not yet the new depth’s').not.toBe(b[0])
+        expect(a[FRAMES - 1], 'its last frame is').toBeCloseTo(b[FRAMES - 1]!, 6)
+      } else if (block < 5) expect(a, `block ${block}`).not.toEqual(b)
+      else expect(a, `block ${block}`).toEqual(b)
     }
   })
 
@@ -194,7 +247,7 @@ describe('a depth set by command', () => {
       const a = Array.from(changed.render(FRAMES).subarray(0, FRAMES))
       const b = Array.from(built.render(FRAMES).subarray(0, FRAMES))
       if (block < 3) expect(a, `block ${block}`).not.toEqual(b)
-      if (block > 3) expect(a, `block ${block}`).toEqual(b)
+      if (block >= 3) expect(a, `block ${block}`).toEqual(b) // audio rate: from the next block's first frame
     }
   })
 

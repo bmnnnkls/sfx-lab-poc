@@ -7,7 +7,7 @@ import { cappedTail, heldValue } from './tail'
 
 const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FILTER_MODES.length - 1, default: 0, step: 1, options: FILTER_MODES, smoothMs: 0 },
-  { id: 'cutoff', label: 'Cutoff', min: 20, max: 20000, default: 2000, unit: 'Hz' },
+  { id: 'cutoff', label: 'Cutoff', min: 20, max: 20000, default: 2000, unit: 'Hz', rate: 'audio' },
   { id: 'resonance', label: 'Res', min: 0.1, max: 20, default: 0.707 },
   { id: 'cvAmount', label: 'CV amt', min: 0, max: 6, default: 2, step: 0.01, unit: 'oct' },
   { id: 'keyTrack', label: 'Key track', min: 0, max: 1, default: 0, step: 0.01 },

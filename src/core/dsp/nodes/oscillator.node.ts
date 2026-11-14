@@ -6,8 +6,8 @@ const WAVEFORMS = ['sine', 'saw', 'square', 'triangle'] as const
 
 const PARAMS: readonly ParamSpec[] = [
   { id: 'waveform', label: 'Wave', min: 0, max: WAVEFORMS.length - 1, default: 0, step: 1, options: WAVEFORMS, smoothMs: 0 },
-  { id: 'frequency', label: 'Freq', min: 20, max: 4000, default: 220, unit: 'Hz' },
-  { id: 'detune', label: 'Detune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct' },
+  { id: 'frequency', label: 'Freq', min: 20, max: 4000, default: 220, unit: 'Hz', rate: 'audio' },
+  { id: 'detune', label: 'Detune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct', rate: 'audio' },
   { id: 'pitchAmount', label: 'Pitch CV', min: 0, max: 24, default: 2, step: 0.1, unit: 'st' },
 ]
 

@@ -51,7 +51,8 @@ export interface PlanRoute {
 /**
  * A parameter that a wire moves (ADR-0004 "The value of a parameter"): its base is its bindings' sum, else its stored value
  * (or a curve on it), and its routes add to the base on the knob's scale. The executor evaluates it once per block from
- * the last frame of each source and ramps to it in `buffer`. A structural or latched parameter has none.
+ * the last frame of each source and ramps to it in `buffer`, or at audio rate every frame (`rate`). A structural or latched
+ * parameter has none.
  */
 export interface PlanTable {
   readonly param: number
@@ -67,13 +68,13 @@ export interface PlanTable {
   readonly scale: { readonly curve: ScaleCurve; readonly min: number; readonly max: number; readonly step: number }
   /** Options or a boolean: the value is the block's last frame's, rounded to an index, never ramped (ADR-0004 "The value of a parameter" rule 6). */
   readonly whole: boolean
-  /** `ParamSpec.rate`, not read yet: every table is evaluated at block rate. */
+  /** `ParamSpec.rate`: `'block'` evaluates once per block and ramps, `'audio'` evaluates every frame (ADR-0004 "Rates and smoothing" rules 1 and 2; `param-table.ts`). */
   readonly rate: 'block' | 'audio'
   /** `ParamSpec.smoothMs`, for values set from outside (I2 step 6); 10 when the spec says nothing. */
   readonly smoothMs: number
   /** Whether an automation curve is the base: a parameter with routes and no binding (ADR-0004 "The value of a parameter" rule 8). */
   readonly curve: boolean
-  /** Where the ramp is written: in the node's own region, so each voice has its own. */
+  /** Where the ramp, or an audio-rate parameter's frames, are written: in the node's own region, so each voice has its own. */
   readonly buffer: number
 }
 

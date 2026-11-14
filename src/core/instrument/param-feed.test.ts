@@ -42,7 +42,7 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
     expect(run(fx(gainGraph([], [], { gain: 2 })), input)[10]).toBeCloseTo(input[10]! * 2, 6)
   })
 
-  it('turning the control changes the sound, ramped over the next block; turning the stored value of a bound parameter does not', () => {
+  it('turning the control changes the sound at the next block; turning the stored value of a bound parameter does not', () => {
     const graph = fx(gainGraph([{ id: 'c', type: 'control', params: { value: 0.25 } }], ['c.out>g.param:gain'], { gain: 2 }))
     const first = graph.process([input.subarray(0, FRAMES)], FRAMES)[0]!.slice(0, FRAMES)
     graph.setParam('g', 'gain', 1.5) // what a slider on the card does: the binding wins
@@ -50,8 +50,11 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
     const second = graph.process([input.subarray(0, FRAMES)], FRAMES)[0]!.slice(0, FRAMES)
     const third = graph.process([input.subarray(0, FRAMES)], FRAMES)[0]!.slice(0, FRAMES)
     expect(first[20]).toBeCloseTo(input[20]! * 0.25, 6)
-    // The block after the turn ramps from 0.25 to 0.5 (ADR-0004 "Rates and smoothing" rule 1), on 0.5 at its last frame.
-    expect(second[20]).toBeCloseTo(input[20]! * (0.25 + (0.25 * 21) / FRAMES), 6)
+    // The gain is audio rate (ADR-0004 "Rates and smoothing" rule 2): it reads the control per frame, and the control's output
+    // steps to 0.5 at the block after the turn, so the gain does too, from that block's first frame (step 6 smooths a
+    // control's value; a block-rate parameter ramps across the block instead, `ramp.test.ts`).
+    expect(second[0]).toBeCloseTo(input[0]! * 0.5, 6)
+    expect(second[20]).toBeCloseTo(input[20]! * 0.5, 6)
     expect(second[FRAMES - 1]).toBeCloseTo(input[FRAMES - 1]! * 0.5, 6)
     expect(third[20]).toBeCloseTo(input[20]! * 0.5, 6)
   })
@@ -81,8 +84,24 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
   })
 })
 
-describe('a parameter socket is read once per block', () => {
-  it('reads the last frame of each block of a signal and ramps to it from where the last block ended (the first from frame 0): a line is followed exactly', () => {
+describe('a parameter socket is read once per block at block rate, every frame at audio rate', () => {
+  it('block rate (a constant’s value, its output): reads the last frame of each block of a signal and ramps to it from where the last block ended, the first from frame 0', () => {
+    const curve = Float32Array.from({ length: 4 * FRAMES }, (_, i) => (i / (4 * FRAMES)) ** 2)
+    const graph = noteGraphFrom([{ id: 'k', type: 'trackIn' }, { id: 'c', type: 'constant' }, { id: 'out', type: 'trackOut' }], ['k.out>c.param:value', 'c.out>out.in'])
+    const out = run(fx(graph), curve)
+    for (let block = 0; block < 4; block++) {
+      const at = block * FRAMES
+      const end = curve[at + FRAMES - 1]!
+      for (const i of [0, 1, 77, FRAMES - 1]) {
+        const expected = block === 0 ? curve[0]! + ((end - curve[0]!) * i) / (FRAMES - 1) : curve[at - 1]! + ((end - curve[at - 1]!) * (i + 1)) / FRAMES
+        expect(out[at + i], `block ${block}, frame ${i}`).toBeCloseTo(expected, 6)
+      }
+    }
+    // Between the block ends it is the line, not the source.
+    expect(Math.abs(out[FRAMES + 60]! - curve[FRAMES + 60]!)).toBeGreaterThan(1e-5)
+  })
+
+  it('audio rate (the gain): reads every frame of the signal, so a line is followed exactly', () => {
     // The input signal is a ramp 0..1; it drives the gain of the same ramp.
     const ramp = Float32Array.from({ length: 4 * FRAMES }, (_, i) => i / (4 * FRAMES))
     const graph = noteGraphFrom(
@@ -90,8 +109,6 @@ describe('a parameter socket is read once per block', () => {
       ['in.out>g.in', 'g.out>out.in', 'k.out>g.param:gain'],
     )
     const out = run(fx(graph), ramp)
-    // The graph's first block ramps from the source's frame 0 to its last; every later block from the last block's last
-    // frame to its own: on a line, the line itself.
     for (let block = 0; block < 4; block++) {
       for (const i of [0, 1, 77, FRAMES - 1]) {
         expect(out[block * FRAMES + i]).toBeCloseTo(ramp[block * FRAMES + i]! * ramp[block * FRAMES + i]!, 6)
@@ -206,10 +223,10 @@ describe('Instrument with a global stage', () => {
     const loud = peak()
     instrument.setParam('c', 'value', 0)
     expect(loud).toBeGreaterThan(0.1)
-    // The next block ramps every voice down to 0 at its last frame; the one after is silent.
-    const ramp = instrument.render(FRAMES).slice(0, FRAMES)
-    expect(Math.max(...ramp.subarray(0, 8).map(Math.abs))).toBeGreaterThan(0)
-    expect(ramp[FRAMES - 1]).toBe(0)
+    // The gain is audio rate and reads the control per frame: every voice is silent from the next block's first frame (the
+    // control's output steps there until step 6 smooths it), and stays so.
+    const next = instrument.render(FRAMES).slice(0, FRAMES)
+    expect(Math.max(...next.map(Math.abs))).toBe(0)
     expect(peak()).toBe(0)
   })
 

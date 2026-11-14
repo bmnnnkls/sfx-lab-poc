@@ -103,7 +103,7 @@ it('automates upstream controls in note graphs before note events, retaining wir
   expect(compileAutomation(project)[0]?.clips[0]?.lanes).toHaveLength(1)
 })
 
-it('applies automated upstream control buffers through parameter sockets across instrument stages, at block rate along the line', () => {
+it('applies automated upstream control buffers through parameter sockets across instrument stages, frame by frame along the line (an audio-rate gain)', () => {
   const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
   const upstream: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'patch', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
   const project = { ...p, tracks: [{ ...t,
@@ -111,9 +111,27 @@ it('applies automated upstream control buffers through parameter sockets across 
     clips: [{ ...c, automation: [{ id: 'lane', enabled: true, target: upstream, points: [point(0, 0), point(2, 1)] }] }],
   }] }
   const signal = render(setup(project), BEAT + 128, 137)
-  // The voice's first block ramps from the control's frame 0 to its last, and every later block from the last block's last
-  // frame to its own: a line is followed exactly (ADR-0004 "Rates and smoothing" rule 1).
+  // The gain is audio rate: it reads the control's buffer, the lane's line, at every frame (ADR-0004 "Rates and smoothing" rule 2).
   for (const i of [11, 127, BEAT, BEAT + 10]) expect(signal[i]).toBeCloseTo(Math.tanh(i / (BEAT * 2) * 0.2), 4)
   const driven: ControlTarget = { ...upstream, nodeId: 'gain', nodeType: 'gain', paramId: 'gain' }
   expect(resolveControlTarget(project, driven)).toMatchObject({ status: 'available', automatable: false })
+})
+
+it('a lane on a knob bound to a block-rate parameter is followed at block rate: a hold step becomes a line over its block; bound to an audio-rate gain, it steps at its frame', () => {
+  // A hold at 0 until beat 1 (frame 4000 at 8 kHz and 120 BPM, frame 32 of the block from 3968), then 1.
+  const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
+  const upstream: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'patch', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
+  const projectOf = (blockRate: boolean): Project => ({ ...p, tracks: [{ ...t,
+    patch: blockRate
+      // A constant's value (block rate) is its output, frame by frame.
+      ? noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 1 } }, { id: 'level', type: 'constant', params: { value: 0 } }, { id: 'out', type: 'output' }], ['amount.out>level.param:value', 'level.out>out.in'])
+      : noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 1 } }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'output' }], ['n.gate>gain.in', 'amount.out>gain.param:gain', 'gain.out>out.in']),
+    clips: [{ ...c, automation: [{ id: 'lane', enabled: true, target: upstream, points: [point(0, 0, 'hold'), point(1, 1)] }] }],
+  }] })
+  const start = BEAT - 32
+  const block = render(setup(projectOf(true)), BEAT + 128).subarray(start, start + 128)
+  for (const i of [0, 16, 31, 32, 64, 127]) expect(block[i], `frame ${i}`).toBeCloseTo(Math.tanh(((i + 1) / 128) * 0.2), 5)
+  const stepped = render(setup(projectOf(false)), BEAT + 128).subarray(start, start + 128)
+  for (const i of [0, 16, 31]) expect(stepped[i], `frame ${i}`).toBe(0)
+  for (const i of [32, 64, 127]) expect(stepped[i], `frame ${i}`).toBeCloseTo(Math.tanh(0.2), 5)
 })

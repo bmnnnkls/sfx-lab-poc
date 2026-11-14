@@ -2,7 +2,7 @@ import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams, everyParam } from './held-params'
 
-const PARAMS: readonly ParamSpec[] = [{ id: 'gain', label: 'Gain', min: 0, max: 2, default: 1 }]
+const PARAMS: readonly ParamSpec[] = [{ id: 'gain', label: 'Gain', min: 0, max: 2, default: 1, rate: 'audio' }]
 
 /** Scratch for a buffered parameter's frames (`HeldParams.lane`), shared by every node of the type: no `process` runs inside another. */
 const GAINS = new Float64Array(MAX_BLOCK_FRAMES)

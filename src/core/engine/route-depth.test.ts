@@ -68,7 +68,10 @@ describe('a route’s depth changed alone', () => {
       const [a, b] = [block(changed), block(built)]
       heard = Math.max(heard, ...a.map(Math.abs))
       if (i < 6) expect(a, `block ${i}`).not.toEqual(b)
-      if (i > 6) expect(a, `block ${i}`).toEqual(b) // block 6 ramps to the new depth
+      // Both gains are audio rate: block 6 is the new depth's formula from its first frame, a step until I2 step 6 smooths a
+      // depth set by command over `smoothMs` at both rates (ADR-0004 "Rates and smoothing" rule 4); a block-rate parameter
+      // ramps to it across block 6 (`ramp.test.ts`).
+      if (i >= 6) expect(a, `block ${i}`).toEqual(b)
     }
     expect(heard).toBeGreaterThan(0.05)
   })

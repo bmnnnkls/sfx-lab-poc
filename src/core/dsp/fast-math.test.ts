@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXP2_MAX, EXP2_MIN, exp2 } from './fast-math'
+import { EXP2_MAX, EXP2_MIN, LOG2_MIN, exp2, log2 } from './fast-math'
 
 /** A thousandth of a cent as a ratio less 1: the most ADR-0005 rule 7 lets a fast pitch conversion be off by. */
 const THOUSANDTH_OF_A_CENT = 2 ** (0.001 / 1200) - 1
@@ -76,5 +76,84 @@ describe('exp2', () => {
       expect(value >= previous, `${x}`).toBe(true)
       previous = value
     }
+  })
+})
+
+/** A thousandth of a cent as a difference of base-2 logarithms: the most a fast conversion into octaves may be off by. */
+const THOUSANDTH_OF_A_CENT_IN_OCTAVES = 0.001 / 1200
+
+/** The largest absolute error of `log2` against `Math.log2` over `inputs`, and where. */
+const worstLog = (inputs: Iterable<number>): { error: number; at: number } => {
+  let error = 0
+  let at = Number.NaN
+  for (const x of inputs) {
+    const found = Math.abs(log2(x) - Math.log2(x))
+    if (found > error) {
+      error = found
+      at = x
+    }
+  }
+  return { error, at }
+}
+
+describe('log2', () => {
+  it('is within a thousandth of a cent of Math.log2 over its whole range, with room to spare (ADR-0005 rule 7)', () => {
+    expect(THOUSANDTH_OF_A_CENT_IN_OCTAVES).toBeCloseTo(8.333e-7, 9)
+    // The error depends on the mantissa only (the exponent is exact): one octave very finely, then every octave of the range.
+    const octave = worstLog(grid(1, 2, 2_000_000))
+    expect(octave.error, `worst at ${octave.at}`).toBeLessThan(THOUSANDTH_OF_A_CENT_IN_OCTAVES)
+    // What the file states: under 1.1e-9, about 800 times inside the limit.
+    expect(octave.error, `worst at ${octave.at}`).toBeLessThan(1.1e-9)
+    const everyOctave = function* (): Generator<number> {
+      for (let n = -1022; n < 1023; n++) for (const x of grid(1, 2, 256)) yield x * 2 ** n
+    }
+    expect(worstLog(everyOctave()).error).toBeLessThan(1.1e-9)
+    expect(worstLog([LOG2_MIN, LOG2_MIN * 1.5, Number.MAX_VALUE, Number.MAX_VALUE / 3]).error).toBeLessThan(1.1e-9)
+  })
+
+  it('is as close next to the reduction’s seam (√2, where the mantissa is halved) and rises across it', () => {
+    const seams: number[] = []
+    for (let n = -40; n < 40; n++) {
+      const seam = Math.SQRT2 * 2 ** n
+      for (const x of [seam, seam * (1 - 1e-15), seam * (1 + 1e-15), seam * (1 - 2 ** -30), seam * (1 + 2 ** -30)]) seams.push(x)
+    }
+    expect(worstLog(seams).error).toBeLessThan(1.1e-9)
+    let previous = log2(0.25)
+    for (const x of grid(0.25, 8, 600_000)) {
+      const value = log2(x)
+      expect(value >= previous, `${x}`).toBe(true)
+      previous = value
+    }
+  })
+
+  it('is exact for whole powers of two: octaves, and 0 at 1', () => {
+    for (let n = -1022; n <= 1023; n++) expect(log2(2 ** n), `${n}`).toBe(n)
+    expect(log2(1)).toBe(0)
+  })
+
+  it('covers what the parameter tables ask of it: a cutoff’s or a frequency’s value over its knob’s bottom, across MIDI', () => {
+    // norm on a logarithmic knob is log2(value / min) / log2(max / min): values from the bottom to the top of the travel.
+    expect(worstLog(grid(1, 1000, 1_000_000)).error).toBeLessThan(1.1e-9)
+    expect(worstLog(grid(1, 200, 100_000)).error).toBeLessThan(1.1e-9)
+    for (let note = 0; note <= 127; note += 0.25) {
+      const hz = 440 * 2 ** ((note - 69) / 12)
+      expect(Math.abs(12 * log2(hz / 440) + 69 - note), `${note}`).toBeLessThan(12 * THOUSANDTH_OF_A_CENT_IN_OCTAVES)
+    }
+  })
+
+  it('undoes exp2 within the two bounds together', () => {
+    for (const x of grid(-10, 10, 100_000)) expect(Math.abs(log2(exp2(x)) - x)).toBeLessThan(1.1e-9 + 3e-9 / Math.LN2)
+  })
+
+  it('outside its range: the value at its bottom below it, −Infinity at 0, +Infinity at +Infinity, NaN for a negative number and NaN', () => {
+    expect(log2(LOG2_MIN)).toBe(-1022)
+    expect(log2(LOG2_MIN / 4)).toBe(-1022)
+    expect(log2(Number.MIN_VALUE)).toBe(-1022)
+    expect(log2(0)).toBe(-Infinity)
+    expect(log2(-0)).toBe(-Infinity)
+    expect(log2(Infinity)).toBe(Infinity)
+    expect(log2(-1)).toBeNaN()
+    expect(log2(-Infinity)).toBeNaN()
+    expect(log2(Number.NaN)).toBeNaN()
   })
 })

@@ -1,4 +1,5 @@
 import type { ParamSpec } from './types'
+import { exp2, log2 } from './fast-math'
 import { isWideRange } from './param-sockets'
 
 /** The `exp` curve's bend: 0 is straight, larger starts slower and ends faster (the same as the Map range node). */
@@ -87,9 +88,11 @@ const LOG_RATIO = 4
 const RATIO = 5
 const BEND_SPAN = 6
 const STEP = 7
+/** `log2(max / min)`, for the audio-rate lanes (`normLane`, `denormLane`), which work in octaves. */
+const LOG2_RATIO = 8
 
 export const scaleTable = (curve: ScaleCurve, min: number, max: number, step: number): ScaleTable => {
-  const table = new Float64Array(8)
+  const table = new Float64Array(9)
   table[CURVE] = curve === 'log' ? 1 : curve === 'exp' ? 2 : 0
   table[MIN] = min
   table[MAX] = max
@@ -98,6 +101,7 @@ export const scaleTable = (curve: ScaleCurve, min: number, max: number, step: nu
   table[RATIO] = max / min
   table[BEND_SPAN] = Math.exp(BEND) - 1
   table[STEP] = step
+  table[LOG2_RATIO] = Math.log2(max / min)
   return table
 }
 
@@ -133,4 +137,99 @@ export const denormAt = (table: ScaleTable, io: ScaleValue): void => {
 export const snapAt = (table: ScaleTable, io: ScaleValue): void => {
   const step = table[STEP]!
   if (step) io[0] = Math.round(io[0]! / step) * step
+}
+
+/*
+ * The knob mapping per frame, for the engine's audio-rate parameters (ADR-0004 "The value of a parameter" rule 4 and "Rates
+ * and smoothing" rule 2): `normAt` and `denormAt` over a lane of frames, in place, with a logarithm and a power through
+ * `fast-math.ts` (`log2`, `exp2`, within a thousandth of a cent) instead of `Math.log` and `**`. They agree with the block
+ * functions within that bound, not bit for bit: a knob shows the block functions' value, and a parameter that holds still is
+ * worked out with them once per block (`param-table.ts`). Typed arrays and a count in, nothing out, so no double crosses a
+ * call (ADR-0005 rule 1); the conversions are inlined into the loops.
+ */
+
+/** `BEND` · log2(e) and ln 2 / `BEND`, so the `exp` curve goes through `exp2` and `log2`; module locals (`gotchas.md`). */
+const BEND_OCTAVES = BEND / Math.LN2
+const LOG_TO_BEND = Math.LN2 / BEND
+
+/**
+ * `toSlider` over `lane[0, frames)`, in place: each value becomes its position, not clamped. A value that is not finite
+ * becomes NaN (no position: the caller holds the frame before); on a logarithmic knob a value at or below 0 becomes −Infinity
+ * (below the bottom, as `normAt` gives −Infinity or NaN there, which the formula's clamp takes to the bottom).
+ */
+export const normLane = (table: ScaleTable, lane: Float64Array, frames: number): void => {
+  const min = table[MIN]!
+  const curve = table[CURVE]!
+  if (table[MAX] === min) {
+    for (let i = 0; i < frames; i++) {
+      const value = lane[i]!
+      lane[i] = value - value === 0 ? 0 : Number.NaN
+    }
+    return
+  }
+  if (curve === 1) {
+    const inverse = 1 / min
+    const octaves = 1 / table[LOG2_RATIO]!
+    for (let i = 0; i < frames; i++) {
+      const value = lane[i]!
+      lane[i] = value - value !== 0 ? Number.NaN : value > 0 ? log2(value * inverse) * octaves : -Infinity
+    }
+    return
+  }
+  const span = table[SPAN]!
+  if (curve === 2) {
+    const bendSpan = table[BEND_SPAN]!
+    for (let i = 0; i < frames; i++) {
+      const value = lane[i]!
+      if (value - value !== 0) {
+        lane[i] = Number.NaN
+        continue
+      }
+      let straight = (value - min) / span
+      if (straight < 0) straight = 0
+      else if (straight > 1) straight = 1
+      lane[i] = log2(1 + straight * bendSpan) * LOG_TO_BEND
+    }
+    return
+  }
+  for (let i = 0; i < frames; i++) {
+    const value = lane[i]!
+    lane[i] = value - value === 0 ? (value - min) / span : Number.NaN
+  }
+}
+
+/**
+ * `fromSlider` over `positions[0, frames)` (0 to 1, as the formula clamps them) into `into`, a parameter's float32 buffer. A
+ * position that is NaN (no position) repeats the value before it, and `exp2` never sees it: `held[0]` is the value before the
+ * first frame, and is left at the last frame's value, as a double.
+ */
+export const denormLane = (table: ScaleTable, positions: Float64Array, into: Float32Array, frames: number, held: Float64Array): void => {
+  const min = table[MIN]!
+  const curve = table[CURVE]!
+  let value = held[0]!
+  if (curve === 1) {
+    const octaves = table[LOG2_RATIO]!
+    for (let i = 0; i < frames; i++) {
+      const position = positions[i]!
+      if (position === position) value = min * exp2(position * octaves)
+      into[i] = value
+    }
+  } else if (curve === 2) {
+    const span = table[SPAN]!
+    const bendSpan = table[BEND_SPAN]!
+    for (let i = 0; i < frames; i++) {
+      const position = positions[i]!
+      if (position === position) value = min + ((exp2(BEND_OCTAVES * position) - 1) / bendSpan) * span
+      into[i] = value
+    }
+  } else {
+    // `denormAt`'s own arithmetic: a linear knob agrees with the block functions bit for bit.
+    const span = table[SPAN]!
+    for (let i = 0; i < frames; i++) {
+      const position = positions[i]!
+      if (position === position) value = min + position * span
+      into[i] = value
+    }
+  }
+  held[0] = value
 }

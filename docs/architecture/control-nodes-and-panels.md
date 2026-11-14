@@ -138,10 +138,20 @@ plain cards; the property editor, the panel built from control nodes and the nod
   stepped count (a `step` with `smoothMs: 0`) snaps its target and each frame of its ramp; any other `step` (a pan's 0.01, a detune's cent)
   is the knob's resolution and the engine leaves it alone. A voice's first block after it starts and a graph's first block ramp from the
   formula at each source's frame 0, which frame 0 holds, to the target: a note never glides in from where the last one left a parameter,
-  and a bound envelope starts where it starts. A non-finite target is ignored. Audio-rate parameters (`rate: 'audio'`) are not read yet;
-  audio-rate modulation uses the audio-rate ports. A bound parameter takes no automation, and `setStageParam`
+  and a bound envelope starts where it starts. A non-finite target is ignored. A bound parameter takes no automation, and `setStageParam`
   leaves it alone, so a slider on the stored value cannot fight the binding (the engine side of "a driven parameter's `track/setParam` is
   ignored"; `diffProject` still sends it).
+* **Audio rate** (ADR-0004 "Rates and smoothing" rule 2). A parameter declared `rate: 'audio'` (the oscillator's `frequency` and
+  `detune`, the filter's `cutoff`, the gain's `gain`) is the formula at every frame whenever a wire moves it, with no
+  ramp and so nothing from before: one moving binding hands the node its source's own buffer, uncopied; several are their sum per frame,
+  as it is; routes add per frame on the knob's scale through `param-scale.ts`'s lanes (`normLane`, `denormLane`, a logarithmic knob
+  through `fast-math.ts`'s `log2` and `exp2`, within a thousandth of a cent of the block functions), with `norm(base)` worked out once
+  when the base holds still; and a curve under routes is the base frame by frame (ADR-0004 "Rates and smoothing" rule 3). When every
+  source holds still through the block (a knob, a chain of math on knobs; its frames the same float32, bit for bit) the value is the
+  formula once, with the block functions, and the node gets no buffer, so a panel binding sounds as before, bit for bit, at the cost
+  of a scan of the block's frames. A frame whose base or routes' sum is not a number holds the frame before. The filter and the
+  EQ still take one design per 16 frames under a buffer (ADR-0005 rule 3), which leaves a staircase at the multiples of 3000 Hz on a
+  cutoff sweep, the same as under a block ramp.
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a

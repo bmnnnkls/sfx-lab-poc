@@ -33,6 +33,17 @@ import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
  * and, in the automated case, a curve set on one parameter (a `Float64Array` per block, as the engine hands a lane's block),
  * then a block of noise; an empty graph is the floor. These rows include the executor's share (the curve's copy into its
  * float32 buffer, `holdLastFrames`).
+ *
+ * The audio-rate rows (`route/<type>/<param>`, I2 step 5): each audio-rate parameter (ADR-0004 "Rates and smoothing" rule 2)
+ * under a route, through the plan executor in the same insert graph as the executor rows, with an LFO beside the node (sine,
+ * 1 Hz, its bipolar output) routed into the parameter at depth 0.1, so the parameter swings a fifth of the knob's travel
+ * around its default as the node rows' curves do (a logarithmic cutoff or frequency in octaves). The table works the formula
+ * out every frame and the node reads it as its buffer. The constant row (`route/<type>/<param>/constant`) is the same graph
+ * and LFO with the route drawn from a knob at 0 instead (a bipolar control, −1 to 1, read as the LFO's output is, with no
+ * shape): it holds still, so the table hands the node no buffer and the value the formula gives once. (Not the LFO at depth
+ * 0: its output is −0 on its negative half, a block whose bits differ, which takes the per-frame path.) The LFO runs in both,
+ * so the two differ by the movement alone: the per-frame formula and the node's buffered path. They come after every other
+ * row, which keep their places.
  */
 
 /** How many trials per case, and how long a trial lasts at least: longer than the node runner's, since a ratio of two medians carries both their noise. */
@@ -49,8 +60,8 @@ export const isModulated = (spec: ParamSpec): boolean => spec.options === undefi
 export const unmodulatedTypes = (): string[] => nodeDefinitions.filter((definition) => !definition.params.some(isModulated)).map((definition) => definition.type)
 
 export interface ModulationRow extends MeasuredRow {
-  /** `node`: the node alone (`caseOf`); `executor`: I1's rows through an insert graph. */
-  readonly path: 'node' | 'executor'
+  /** `node`: the node alone (`caseOf`); `executor`: I1's rows through an insert graph; `route`: an audio-rate parameter under a route, through an insert graph. */
+  readonly path: 'node' | 'executor' | 'route'
   readonly type: string | null
   readonly param: string | null
   /** The parameter is under a curve in this row. */
@@ -58,7 +69,7 @@ export interface ModulationRow extends MeasuredRow {
   readonly blocksPerTrial: number
   /** A math type's row with no input wired (see the header). */
   readonly unwired: boolean
-  /** On a modulated row: its median over the constant row's of the same type, path and wiring. */
+  /** On a modulated row: its median over the constant row's of the same type, path and wiring (and parameter, on a `route` row). */
   readonly ratio?: number
   /** On a modulated row: its median less the constant row's, in µs. */
   readonly extra?: number
@@ -308,6 +319,61 @@ export const automationCases = (): AutomationCase[] => [
 ]
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The audio-rate rows (I2 step 5)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The audio-rate parameters (I2 decision 4), each measured under a route. */
+export const ROUTED: ReadonlyArray<{ readonly type: string; readonly param: string }> = [
+  { type: 'gain', param: 'gain' },
+  { type: 'filter', param: 'cutoff' },
+  { type: 'oscillator', param: 'frequency' },
+  { type: 'oscillator', param: 'detune' },
+]
+
+/** The route's depth: ±0.1 of the knob's travel, a fifth of it, as the node rows' curves swing. */
+const ROUTE_DEPTH = 0.1
+
+/** The executor rows' graph with an LFO (1 Hz, sine) and a bipolar knob at 0 beside the node, one of them routed into the parameter: the LFO when it moves. */
+const routedGraphOf = (type: string, param: string, moving: boolean): Patch => {
+  const graph = graphOf(type)
+  return {
+    nodes: [...graph.nodes, { id: 'l', type: 'lfo', x: 0, y: 0, params: { rate: 1, depth: 1 } }, { id: 'k', type: 'control', x: 0, y: 0, params: { value: 0, min: -1, max: 1 } }],
+    connections: [...graph.connections, { id: 'route', from: { node: moving ? 'l' : 'k', port: 'out' }, to: { node: 'n', port: `param:${param}` }, role: 'route', depth: ROUTE_DEPTH }],
+  }
+}
+
+/** An insert graph with an audio-rate parameter under a route; `run(blocks)` is the timed part, as `AutomationCase`'s. */
+export class RouteCase {
+  private slot = 0
+  private readonly graph: FxGraph
+  private readonly input = ringFor('noise', MAX_BLOCK_FRAMES).map((block): Channels => [block])
+  /** The left channel of the last block. */
+  last: Float32Array = new Float32Array(0)
+
+  constructor(
+    readonly id: string,
+    readonly type: string,
+    readonly param: string,
+    /** The LFO moves the parameter; otherwise a knob at 0 holds it still. */
+    readonly moving: boolean,
+  ) {
+    this.graph = new FxGraph(routedGraphOf(type, param, moving), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+  }
+
+  run(blocks: number): void {
+    const { graph, input } = this
+    for (let block = 0; block < blocks; block++) {
+      this.last = graph.process(input[this.slot] as Channels, BLOCK_SIZE)[0] as Float32Array
+      this.slot = this.slot === RING_BLOCKS - 1 ? 0 : this.slot + 1
+    }
+  }
+}
+
+/** For every audio-rate parameter, its constant case, then its routed one. */
+export const routeCases = (): RouteCase[] =>
+  ROUTED.flatMap(({ type, param }) => [new RouteCase(`route/${type}/${param}/constant`, type, param, false), new RouteCase(`route/${type}/${param}`, type, param, true)])
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Measuring
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -316,7 +382,7 @@ export const modulationTrialBlocks = (ms: number, probe: number): number => Math
 
 interface Timed {
   readonly id: string
-  readonly path: 'node' | 'executor'
+  readonly path: 'node' | 'executor' | 'route'
   readonly unwired: boolean
   readonly type: string | null
   readonly param: string | null
@@ -333,6 +399,7 @@ export const measureModulation = (): ModulationRow[] => {
   const cases: Timed[] = [
     ...modulationCases().map((modulated) => ({ id: modulated.id, path: 'node' as const, type: modulated.type, param: modulated.param, modulated: modulated.param !== null, unwired: modulated.unwired, run: (blocks: number) => modulated.run(blocks) })),
     ...automationCases().map((automated) => ({ id: automated.id, path: 'executor' as const, type: automated.type, param: automated.param, modulated: automated.id.endsWith('/automated'), unwired: false, run: (blocks: number) => automated.run(blocks) })),
+    ...routeCases().map((routed) => ({ id: routed.id, path: 'route' as const, type: routed.type, param: routed.param, modulated: routed.moving, unwired: false, run: (blocks: number) => routed.run(blocks) })),
   ]
   for (const timed of cases) timed.run(WARM_UP_BLOCKS)
   const blocks = cases.map((timed) => {
@@ -353,7 +420,7 @@ export const measureModulation = (): ModulationRow[] => {
   const floor = rows.find((row) => row.id === FLOOR_ID)?.median ?? 0
   return rows.map((row): ModulationRow => {
     if (!row.modulated) return row
-    const constant = rows.find((other) => other.path === row.path && other.type === row.type && other.unwired === row.unwired && !other.modulated)?.median
+    const constant = rows.find((other) => other.path === row.path && other.type === row.type && other.unwired === row.unwired && !other.modulated && (row.path !== 'route' || other.param === row.param))?.median
     if (constant === undefined) return row
     const ratio = row.median / constant
     const extra = row.median - constant

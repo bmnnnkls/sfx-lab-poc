@@ -28,8 +28,8 @@ const nodeOf = (stage: RunningStage, id: string) => stage.byId.get(id)!
 
 describe('the parameter frame', () => {
   const patch = noteGraphFrom(
-    [{ id: 'c', type: 'control', params: { value: 0.25 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'h', type: 'gain' }],
-    ['c.out>g.param:gain', 'l.out>h.param:gain'],
+    [{ id: 'c', type: 'control', params: { value: 0.25 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'h', type: 'gain' }, { id: 'q', type: 'pan' }],
+    ['c.out>g.param:gain', 'l.out>h.param:gain', 'l.out>q.param:pan'],
   )
 
   it('holds the stored value, or a bound socket’s last frame; a bound parameter ignores the stored one', () => {
@@ -77,15 +77,29 @@ describe('the parameter frame', () => {
     expect(nodeOf(stage, 'g').curveCount).toBe(0)
   })
 
-  it('after a block a bound parameter holds its source’s last frame, where the next block’s ramp starts', () => {
+  it('after a block a bound block-rate parameter holds its source’s last frame, where the next block’s ramp starts', () => {
     const { stage, output } = running(patch)
     runStage(stage)
-    const gain = nodeOf(stage, 'h')
-    expect(gain.values[0]).toBe(output('l')[FRAMES - 1])
-    expect(gain.buffers[0]![0]).toBe(output('l')[0]) // the graph's first block starts at its source's frame 0
+    const pan = nodeOf(stage, 'q')
+    expect(pan.values[0]).toBe(output('l')[FRAMES - 1])
+    expect(pan.buffers[0]![0]).toBe(output('l')[0]) // the graph's first block starts at its source's frame 0
+    expect(pan.buffers[0]!.byteOffset).not.toBe(output('l').byteOffset) // a ramp of its own, not the source
+    const end = pan.values[0]!
     runStage(stage)
-    expect(gain.values[0]).toBe(output('l')[FRAMES - 1])
-    expect(gain.buffers[0]![FRAMES - 1]).toBe(output('l')[FRAMES - 1])
+    expect(pan.values[0]).toBe(output('l')[FRAMES - 1])
+    expect(pan.buffers[0]![FRAMES - 1]).toBe(output('l')[FRAMES - 1])
+    expect(pan.buffers[0]![0]).toBeCloseTo(end + (pan.values[0]! - end) / FRAMES, 6) // the line from where the last block ended
+  })
+
+  it('a bound audio-rate parameter (a gain) reads its source’s own buffer, and holds its last frame after the block', () => {
+    const { stage, output } = running(patch)
+    for (let block = 0; block < 2; block++) {
+      runStage(stage)
+      const gain = nodeOf(stage, 'h')
+      // The LFO's own memory (the fixture's `output` makes a new view of it each call).
+      expect([gain.buffers[0]!.buffer, gain.buffers[0]!.byteOffset]).toEqual([output('l').buffer, output('l').byteOffset])
+      expect(gain.values[0]).toBe(output('l')[FRAMES - 1])
+    }
   })
 })
 

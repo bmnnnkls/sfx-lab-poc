@@ -42,7 +42,7 @@ interface DspNode {
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {
-  /** Each parameter's value at the block's start (in block mode at its end, the frame rendered), as a double: a stored value reaches the node exactly as saved. */
+  /** Each parameter's value at the block's start (in block mode at its end, the frame rendered), as a double: a stored value reaches the node exactly as saved. Under an audio-rate buffer it is the buffer's first frame, a float32. */
   readonly values: Float64Array
   /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant. */
   readonly buffers: ReadonlyArray<Float32Array | null>

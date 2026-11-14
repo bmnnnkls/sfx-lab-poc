@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_BLOCK_FRAMES, fromSlider, requireNodeDefinition, snapToStep, toSlider } from '../dsp'
+import { MAX_BLOCK_FRAMES, fromSlider, requireNodeDefinition, scaleCurve, snapToStep, toSlider } from '../dsp'
 import { type Patch, type PatchConnection, type PatchNode, canConnect } from '../patch'
 import { SampleBank } from '../sample'
 import { type RunningNode, type RunningStage, Automation, instantiateStage, runStage, setStageParam, stageContext } from './executor'
@@ -35,6 +35,9 @@ const plain = (id: string, value: number) => node(id, 'control', { value, min: 0
 
 const GAIN = requireNodeDefinition('gain').params[0]!
 const CUTOFF = requireNodeDefinition('filter').params.find((spec) => spec.id === 'cutoff')!
+/** Block-rate parameters, for the block's rules since the gain, the cutoff and the detune are audio rate: a pan (linear, 0.01 a step) and a resonance (logarithmic). */
+const PAN = requireNodeDefinition('pan').params[0]!
+const RESONANCE = requireNodeDefinition('filter').params.find((spec) => spec.id === 'resonance')!
 /** Whether the engine snaps a parameter (ADR-0004 "The value of a parameter" rule 6): options, a boolean, a stepped count. */
 const means = (spec: typeof GAIN) => spec.options !== undefined || (spec.step !== undefined && spec.smoothMs === 0) || (spec.step === 1 && spec.min === 0 && spec.max === 1)
 /** The formula of ADR-0004 for one parameter, through `param-scale.ts`'s own functions. */
@@ -166,18 +169,31 @@ describe('the value of a parameter with routes (ADR-0004)', () => {
     expect(detune.node('o').values[2]).toBe(Math.fround(3.3)) // nor snapped to the detune's step
   })
 
-  it('does not snap a step that is the knob’s resolution: a routed detune (1 cent) ramps through fractions', () => {
-    const detune = requireNodeDefinition('oscillator').params[2]!
-    const graph = running({ nodes: [node('o', 'oscillator'), plain('a', 1)], connections: [wire('r', 'a.out', 'o.param:detune', { depth: 0.0123 })] })
+  it('does not snap a step that is the knob’s resolution: a routed pan (0.01, block rate) ramps through fractions of it', () => {
+    const offStep = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) > 1e-3
+    const graph = running({ nodes: [node('p', 'pan'), plain('a', 1)], connections: [wire('r', 'a.out', 'p.param:pan', { depth: 0.0123 })] })
     graph.run()
-    const osc = graph.node('o')
-    expect(osc.values[2]).toBe(formula(detune, 0, 0.0123 * 1))
-    expect(Number.isInteger(osc.values[2])).toBe(false)
+    const pan = graph.node('p')
+    expect(pan.values[0]).toBe(formula(PAN, 0, 0.0123 * 1))
+    expect(offStep(pan.values[0]!)).toBe(true)
     setStageParam(graph.stage, 'a', 'value', 7)
     graph.run()
-    const ramp = Array.from(osc.buffers[2]!)
-    expect(ramp[FRAMES - 1]).toBe(Math.fround(formula(detune, 0, 0.0123 * 7)))
-    expect(ramp.filter((frame) => !Number.isInteger(frame)).length).toBeGreaterThan(FRAMES / 2)
+    const ramp = Array.from(pan.buffers[0]!)
+    expect(ramp[FRAMES - 1]).toBe(Math.fround(formula(PAN, 0, 0.0123 * 7)))
+    expect(ramp.filter(offStep).length).toBeGreaterThan(FRAMES / 2)
+  })
+
+  it('nor at audio rate: a routed detune (1 cent) is the formula at every frame, through fractions of a cent', () => {
+    const detune = requireNodeDefinition('oscillator').params[2]!
+    expect(detune.rate).toBe('audio')
+    const graph = running({ nodes: [node('o', 'oscillator'), node('k', 'trackIn')], connections: [wire('r', 'k.out', 'o.param:detune', { depth: 0.0123 })] })
+    const signal = Float32Array.from({ length: FRAMES }, (_, i) => Math.sin(i / 9))
+    graph.stage.context.input = [signal]
+    graph.run()
+    const frames = Array.from(graph.node('o').buffers[2]!)
+    // A linear knob through the lanes is `param-scale.ts`'s block arithmetic, bit for bit.
+    for (let i = 0; i < FRAMES; i++) expect(frames[i], `frame ${i}`).toBe(Math.fround(formula(detune, 0, 0.0123 * signal[i]!)))
+    expect(frames.filter((frame) => !Number.isInteger(frame)).length).toBeGreaterThan(FRAMES / 2)
   })
 
   it('snaps a stepped count, bound or routed: its target and every frame of its ramp are whole', () => {
@@ -240,35 +256,46 @@ describe('the value of a parameter with routes (ADR-0004)', () => {
     expect(bound.stage.nodes.find((candidate) => candidate.id === 'add')!.tables.map((table) => table.bindings.length)).toEqual([1])
   })
 
-  it('a routed parameter keeps setParam: a set changes its base, and the next block ramps to the new target', () => {
+  it('a routed parameter keeps setParam: a set changes its base, and at block rate the next block ramps to the new target', () => {
+    const graph = running({ nodes: [node('p', 'pan', { pan: 0 }), uni('u', 0.5)], connections: [wire('r', 'u.out', 'p.param:pan', { depth: 0.2 })] })
+    graph.run()
+    const pan = graph.node('p')
+    expect(pan.values[0]).toBe(formula(PAN, 0, 0.1))
+    setStageParam(graph.stage, 'p', 'pan', -0.5)
+    graph.run()
+    expect(pan.buffers[0]![0]).toBeCloseTo(formula(PAN, 0, 0.1) + (formula(PAN, -0.5, 0.1) - formula(PAN, 0, 0.1)) / FRAMES, 6)
+    expect(pan.values[0]).toBe(formula(PAN, -0.5, 0.1))
+  })
+
+  it('and at audio rate the next block is the new formula from its first frame: a gain whose sources hold still takes it with no buffer (smoothing a set is step 6’s)', () => {
     const graph = running({ nodes: [node('g', 'gain', { gain: 1 }), uni('u', 0.5)], connections: [wire('r', 'u.out', 'g.param:gain', { depth: 0.2 })] })
     graph.run()
     const gain = graph.node('g')
-    expect(gain.values[0]).toBe(formula(GAIN, 1, 0.1))
+    expect([gain.values[0], gain.buffers[0]]).toEqual([formula(GAIN, 1, 0.1), null])
     setStageParam(graph.stage, 'g', 'gain', 0.5)
     graph.run()
-    expect(gain.buffers[0]![0]).toBeCloseTo(formula(GAIN, 1, 0.1) + (formula(GAIN, 0.5, 0.1) - formula(GAIN, 1, 0.1)) / FRAMES, 6)
-    expect(gain.values[0]).toBe(formula(GAIN, 0.5, 0.1))
+    expect([gain.values[0], gain.buffers[0]]).toEqual([formula(GAIN, 0.5, 0.1), null])
   })
 
-  it('a curve on a routed parameter is its base frame by frame, and the routes’ sum ramps across the block (I2 decision 7)', () => {
-    const graph = running({ nodes: [node('f', 'filter', { cutoff: 1000 }), uni('u', 0.2)], connections: [wire('r', 'u.out', 'f.param:cutoff', { depth: 0.5 })] })
+  it('a curve on a routed block-rate parameter is its base frame by frame, and the routes’ sum ramps across the block (I2 decision 7)', () => {
+    expect(scaleCurve(RESONANCE)).toBe('log')
+    const graph = running({ nodes: [node('f', 'filter', { resonance: 2 }), uni('u', 0.2)], connections: [wire('r', 'u.out', 'f.param:resonance', { depth: 0.5 })] })
     graph.run()
     setStageParam(graph.stage, 'u', 'value', 0.6)
-    const curve = Float64Array.from({ length: FRAMES }, (_, i) => 500 + 10 * i)
-    graph.automation.set('f', 'cutoff', curve)
+    const curve = Float64Array.from({ length: FRAMES }, (_, i) => 0.5 + 0.01 * i)
+    graph.automation.set('f', 'resonance', curve)
     graph.run()
-    const buffer = graph.node('f').buffers[1]!
+    const buffer = graph.node('f').buffers[2]!
     const [from, to] = [0.5 * Math.fround(0.2), 0.5 * Math.fround(0.6)]
     for (const i of [0, 1, 63, FRAMES - 1]) {
       const sum = from + ((to - from) * (i + 1)) / FRAMES
-      expect(buffer[i], `frame ${i}`).toBe(Math.fround(formula(CUTOFF, curve[i]!, sum)))
+      expect(buffer[i], `frame ${i}`).toBe(Math.fround(formula(RESONANCE, curve[i]!, sum)))
     }
-    expect(graph.node('f').values[1]).toBe(formula(CUTOFF, curve[FRAMES - 1]!, to))
+    expect(graph.node('f').values[2]).toBe(formula(RESONANCE, curve[FRAMES - 1]!, to))
     // Once the curve ends, its last frame is the base.
     graph.automation.clear()
     graph.run()
     graph.run()
-    expect(graph.node('f').values[1]).toBe(formula(CUTOFF, Math.fround(curve[FRAMES - 1]!), to))
+    expect(graph.node('f').values[2]).toBe(formula(RESONANCE, Math.fround(curve[FRAMES - 1]!), to))
   })
 })

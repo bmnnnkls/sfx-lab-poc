@@ -6,8 +6,9 @@ import { takeReport } from '../harness/report'
 /*
  * The modulated-parameter runner (ADR-0005 rule 3): µs per 128-frame block of every node type with each numeric parameter
  * under a curve, against the same node with none (`tests/harness/cpu-modulation.ts` says how), the math types again with no
- * input wired, and the four executor rows kept from the earlier runner. The target is 1.2×; every row above it is listed
- * with its reason in docs/measurements/engine-pi-i2/derives/README.md.
+ * input wired, the four executor rows kept from the earlier runner, and the four audio-rate parameters under a route. The
+ * target is 1.2×; every row above it is listed with its reason in docs/measurements/engine-pi-i2/derives/README.md, and the
+ * route rows in docs/measurements/engine-pi-i2/audio-rate/README.md.
  *
  * Run: npm run measure -- tests/measure/engine-modulation.measure.test.ts
  * Prints one JSON object { environment, loadBefore, loadAfter, baseline, modulation, unmodulated }: `modulation` the rows

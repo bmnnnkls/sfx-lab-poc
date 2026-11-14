@@ -78,7 +78,9 @@ The mechanics are ADR-0005's.
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
    oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own. Until I3 gives the
    oscillator its `pitch`, its `frequency` and `detune` are the audio-rate ones (`detune` is what a played oscillator
-   can be modulated on, since a wired `freq` input overrides `frequency`).
+   can be modulated on, since a wired `freq` input overrides `frequency`). When every source holds still through the
+   block (each frame the same, bit for bit), the formula is worked out once, as at block rate, and the node gets no
+   buffer (ADR-0005's `ParamFrame`), so a parameter bound to a knob that isn't turned sounds and runs as an unwired one.
 3. **Automation** curves feed the same buffers. The per-frame re-runs of an automated node go away. A curve is the
    parameter's base, frame by frame; routes on an automated parameter are read at the parameter's rate, and at block
    rate their sum ramps across the block, so automation stays sample-accurate when a route is added.
@@ -86,7 +88,9 @@ The mechanics are ADR-0005's.
    (from the UI, presets, morphs, snapshots and MIDI mappings), and a control node's own value (so a panel binding is
    smoothed for free). It ramps over the parameter's `smoothMs`, 10 ms by default and 0 for enums and switches
    (ADR-0005). A set from outside is a command, an override (touch, a MIDI mapping, armed recall) or a lane handing
-   its value back. The mixer's volume, pan and send levels are not node parameters and ramp the same way.
+   its value back. The mixer's volume, pan and send levels are not node parameters and ramp the same way. So does a
+   route's depth set by command (`setRouteDepth`): the route's contribution ramps to the new depth over the parameter's
+   `smoothMs`, at block rate as at audio rate.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
    decisions 152 and 159 say (once per block, unsmoothed); a parameter it reaches no longer steps, because of the ramp.
 6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such
@@ -131,7 +135,7 @@ The mechanics are ADR-0005's.
   (ADR-0005).
 * A macro (ADR-0015) is a 0..1 control node with one route to each target, each with its own depth.
 * Cost: parameter evaluation moves into the engine. At block rate about 2 multiply-adds per route per block, plus a
-  ramp over the block for each parameter that changed. At audio rate that per frame, plus a `pow` per frame on a
+  ramp over the block for each parameter that changed. At audio rate that per frame, plus a fast `log2` or `exp2` (`fast-math.ts`, ADR-0005 rule 7) per frame on a
   logarithmic scale. Both are cheaper than today's per-frame re-run.
 * Work: the engine half is I2, with a coarse UI proposal in its plan; the first UI slice (the route list and rings)
   is I6, followed by the UI review.

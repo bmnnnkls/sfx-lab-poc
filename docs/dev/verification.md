@@ -120,7 +120,7 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type with a stereo toggle, `hasStereoToggle`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord |
 | `engine-alloc` | bytes allocated per block by nine scenes (six of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
-| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, and the four executor rows (`automation/...`), kept from the earlier runner (the modulated-parameter runner, below) |
+| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the four audio-rate parameters under a route (`route/...`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -151,9 +151,14 @@ wired (`modulation/<type>/unwired`, and `.../<operand>/unwired` with the operand
 curve is the signal. A row's `ratio` is its median over the constant row's of the same wiring, `extra` the difference in
 µs; the target is 1.2×. Seven trials of at least 20 ms each, interleaved. The four executor rows (`automation/...`, an
 insert graph with the empty graph as the floor), kept from the earlier runner, include what the executor does per curve.
-The JSON is `{ environment, loadBefore, loadAfter, baseline, modulation, unmodulated }`, `unmodulated` naming the types
-with no numeric parameter; a run takes about 45 s. The step that applied rule 3 to every node has its tables in
-[measurements/engine-pi-i2/derives](../measurements/engine-pi-i2/derives/README.md).
+The audio-rate rows (`route/<type>/<param>`, after every other row) put each `rate: 'audio'` parameter under a route in the
+same insert graph: an LFO beside the node (sine, 1 Hz, bipolar) routed into it at depth 0.1, so it swings a fifth of the
+knob's travel as the curves do, against the same graph with the route drawn from a bipolar knob at 0 instead (`.../constant`:
+the source holds still, so the node gets no buffer); they include the parameter table's per-frame formula. The JSON is `{ environment, loadBefore,
+loadAfter, baseline, modulation, unmodulated }`, `unmodulated` naming the types with no numeric parameter; a run takes about
+45 s. The step that applied rule 3 to every node has its tables in
+[measurements/engine-pi-i2/derives](../measurements/engine-pi-i2/derives/README.md), the step that made the four parameters
+audio rate the route rows in [measurements/engine-pi-i2/audio-rate](../measurements/engine-pi-i2/audio-rate/README.md).
 
 **The worklet.** `scripts/review-benchmark/worklet-capacity.ts` traces the production bundle in Chromium, not Node:
 `CAPACITY_CAMPAIGN=pi-i0` writes the report to `docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/` with the
@@ -204,8 +209,11 @@ remove them). Those four must read 0.
   queued, an instrument holding a note.
 * *Routed* is an instrument holding a chord whose patch routes an LFO and a Perlin into a filter's cutoff (with a lane on it in
   a session clip that has no notes: a curve as the base under routes), a gain and an oscillator's detune, and whose insert
-  graph routes and binds LFOs and a Perlin into a filter, a gain and a pan: every routed parameter ramps every block (engine
-  PI I2 step 4). It runs last of all, so every earlier row keeps its place.
+  graph routes and binds LFOs and a Perlin into a filter, a gain and a pan: every routed parameter ramps every block (I2 step
+  4), except the cutoffs, gains and detune, which are audio rate and evaluated at every frame (step 5); the insert graph also
+  has each audio-rate path (a gain bound to one LFO, its buffer handed over; a filter bound to an LFO through a Map
+  range with a route on top, `log2` per frame; a gain bound to the knob with a route on top). It runs last of all, so every
+  earlier row keeps its place.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
   sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
 

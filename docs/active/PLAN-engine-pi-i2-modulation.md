@@ -37,7 +37,8 @@ Exit criteria (the report's I2 row): socket-wired projects sound the same except
 settled and stochastic mode against I0's references, every failing render explained and listened to before the
 retake); the route tests (order independence, clamp, polarity by meaning, rounding, newest voice across voice →
 shared); O1's zipper test (energy at multiples of 375 Hz below −80 dBFS on a slow cutoff sweep, and the same on a
-block-rate parameter); every shipped graph within 1e-6 with block mode on and off; the allocation probe as I1 left it
+block-rate parameter; on the cutoff, the multiples of 3000 Hz are the filter's 16-frame redesign, decision 5, and are
+measured against a filter fed the same sweep directly instead, until I5, BACKLOG X8: the owner, 2026-11-14); every shipped graph within 1e-6 with block mode on and off; the allocation probe as I1 left it
 (every node row 0, *no-notes* 0) with a routed scene and a stream of sets added.
 
 Not I2's work: `pitch` as a parameter and the CV inputs' removal, per-voice expression (I3b); what an inactive source
@@ -190,7 +191,9 @@ Per block the executor fills the `ParamFrame`:
 * **Audio rate** (`rate: 'audio'`), whenever a wire feeds it: every frame is the formula at that frame. One binding
   and no routes is the source's own buffer, uncopied. With routes, `norm(base)` is worked out once when the base is
   the stored value, and per frame through `fast-math`'s `log2` when it is a signal; `denorm` on a log scale goes
-  through `exp2`.
+  through `exp2`. When every source holds still through the block (bit for bit), the formula is worked out once with
+  the block functions and the node gets no buffer, so a knob binding sounds and runs as before (amended in step 5, the
+  owner, 2026-11-14).
 * **A curve** is the base, frame by frame, as in I1. Routes on top are read at the parameter's rate, and at block
   rate their sum in normalized space ramps across the block (decision 7).
 * **No ramp from before.** A voice's first block after it starts, and a graph's first block, ramp from the formula at
@@ -218,6 +221,9 @@ into the parameter's buffer once per block for every voice. A set during a ramp 
 set under a curve or a binding only stores. Nothing is smoothed when a graph is built. A control node needs nothing of
 its own: its `value` is such a parameter, so it writes the ramp into its output and a panel binding is smoothed for
 free (ADR-0003, ADR-0004). The mixer's volume, pan and send levels get the same ramp in `ChannelStrip` (decision 10).
+A route's depth set by `setRouteDepth` ramps the same way, over the parameter's `smoothMs`, at block rate as at audio
+rate, where it would otherwise step at the next block (added in step 5, the owner, 2026-11-14; ADR-0004 "Rates and
+smoothing" rule 4).
 
 ### Block mode
 
@@ -318,12 +324,14 @@ beside steps 5 to 8 once step 4 has landed (different files; `executor.ts` is st
    through step 3's rule before the step is committed.
 5. **Audio-rate parameters.** `rate: 'audio'` on the four; per-frame evaluation; `log2` in `fast-math.ts` and the
    scales through it; the runner gains the audio-rate parameters under a route.
-   *Check:* `log2` within a thousandth of a cent over its range; O1's zipper test on a cutoff route; a route on
-   `frequency` against a reference sweep; without a buffer every node bit for bit as before (equivalence); the
-   runner's ratios for the four recorded.
-6. **Smoothing.** The smoother, the two paths in, the control nodes, the strip (decision 10).
+   *Check:* `log2` within a thousandth of a cent over its range; O1's zipper test on a cutoff route (the 3000 Hz
+   multiples against a directly fed filter, as O1 says); a route on `frequency` against a reference sweep; without a
+   buffer every node bit for bit as before (equivalence); the runner's ratios for the four recorded.
+6. **Smoothing.** The smoother, the two paths in, the control nodes, the strip (decision 10), a route's depth set by
+   command (added in step 5, the owner, 2026-11-14).
    *Check:* a gain set 0 to 1 by command is a 10 ms line with no step above its slope; an enum and a latched parameter
-   jump; a set during a ramp; a set under a curve and under a binding; a control's ramp reaching a bound parameter; a
+   jump; a set during a ramp; a set under a curve and under a binding; a depth set by command on an audio-rate and on a
+   block-rate route is a 10 ms ramp of the route's contribution; a control's ramp reaching a bound parameter; a
    preset recall of every parameter of a graph allocates nothing; nothing ramps in a graph's first block; the audio
    specs.
 7. **Block mode.** The plan's rule and the buffers' lengths, `ctx.hop` in the executor and the nodes, `blockMode`
@@ -359,10 +367,12 @@ beside steps 5 to 8 once step 4 has landed (different files; `executor.ts` is st
 Files are v16; a project file or autosave below 16 is refused. Four outputs are called `out`, so a library entry made
 before that loses its wires from them (the catalog stays at version 2 until I6). A parameter fed by a moving signal
 ramps across the block instead of stepping, and reads its source at the block's end, not its start: audible on the
-eleven signal-fed sockets of the examples. An automation lane on a panel knob bound to a block-rate parameter is
+eleven signal-fed sockets of the examples. The oscillator's frequency and detune, the filter's cutoff and the gain
+follow a moving source frame by frame instead (audio rate, step 5): the random-fed cutoffs of *Ticks* and Glass Rain's
+*Garden* and *Storm* change again. An automation lane on a panel knob bound to a block-rate parameter is
 followed at block rate too, a hold step becoming a line over the block, where I1 passed it per frame (found in step 4;
 no reference render holds automation). Knob turns, preset recall, morphs, MIDI-mapped controls and mixer faders
-ramp over 10 ms. An automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
+ramp over 10 ms, and so does a route's depth set by command. An automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
 voice signal wired to a shared node's socket reads the newest voice, not the sum. Smooth, Sample and hold and the
 stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
 nothing shipped uses one until I6.
@@ -640,3 +650,79 @@ changes: a lane on a panel knob bound to a block-rate parameter is now followed 
 * Typecheck clean; 4351 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
 Commit `6636737`.
+
+**Step 5: audio-rate parameters** (senior; one engineer, two rework rounds, the owner's rulings in between). The
+oscillator's `frequency` and `detune`, the filter's `cutoff` and the gain's `gain` declare `rate: 'audio'`; no node's code
+changed. `fast-math.ts` has `log2`: the exponent read from the double's bits, the mantissa through atanh's series, within
+1.02e-9 (1.2e-6 cent) from 2^-1022 to the largest double, monotone across the √2 seam, exact on powers of two.
+`param-scale.ts` has the per-frame lanes, `normLane` (`log2`) and `denormLane` (`exp2`, into the float32 buffer); block
+rate's functions are untouched, and a lane is within one float32 ULP of them.
+
+*Evaluation* (`RunningTable.runAudio` in `param-table.ts`). When every source holds still through the block (each frame's
+bits the first's, compared as int32 without a branch), the formula is worked out once with the block functions and the node
+gets no buffer, so a knob binding sounds and runs as before. One moving binding without routes is handed over uncopied;
+several are summed per frame, raw. With routes, `norm(base)` is worked out once when the base holds still and per frame
+through `log2` when it moves, then the routes' sum, clamped once, and `denormLane`; a curve is the base frame by frame
+(decision 7). A non-finite frame holds the frame before. There is no ramp, so a first block is the formula at frame 0.
+`values[p]` under the buffer is its float32 frame 0, and the last frame after the block. A stepped count snaps on every path,
+so its moving single binding is copied, not handed over. Options and booleans stay block-valued.
+
+*Decided by the owner (2026-11-14):*
+* **O1 exempts the filter's cadence lines.** The cutoff route reads −179 dBFS or lower at every multiple of 375 Hz, except
+  the multiples of 3000 Hz: −80.4 dBFS at ±2 octaves and −77.9 at ±4 (0.5 Hz LFO, 1 kHz, 12 dB). They come from the
+  filter's design every 16 frames (decision 5): HEAD gives the same lines, and so does the filter fed the sweep directly.
+  The exit criteria and the check now measure them against that directly fed filter; BACKLOG X8 sends them to I5.
+* **Step 6 ramps route depths.** A depth set by command now steps at the next block's frame 0 on an audio-rate route; step
+  6 ramps it over `smoothMs` at both rates. ADR-0004 "Rates and smoothing" rule 4, and the plan's Smoothing, step 6 and
+  Behavior changes, edited.
+* **The ADRs say what a still source does.** ADR-0004 "Rates and smoothing" rule 2 gains the still-source clause, and its
+  Consequences now say `exp2`/`log2` where they said `pow`. ADR-0005's `ParamFrame.values` note covers an audio-rate
+  buffer. The plan's Design is amended to match.
+* **The stillness scan's cost is accepted.** BACKLOG X9 proposes a stillness fact from the producer (an ADR-0005
+  addition) for step 7.
+
+*Found:*
+* Only Glass Rain *Garden* and *Storm* and *ticks* changed against HEAD (review-dsp, byte for byte: 58 of 61 identical);
+  their `random → cutoff` is now followed per frame. The brief's guess that the `mapRange → cutoff` and `invert → detune`
+  scenes would move was wrong: knobs feed them, and they hold still.
+* Several bindings without a route first went through the knob's mapping. The gain's exact 0..2 round trip hid it (a
+  `gotchas.md` entry).
+* An LFO at depth 0 outputs −0 on its negative half, so blocks holding both zeros count as moving. The runner's
+  `/constant` route rows route a knob at 0 instead, and were measured again.
+* The step's tests had moved four step-4 tests onto audio-rate `gain`, where they passed by construction: with
+  `restartStage` deleted every instrument test passed (review-correctness). The stolen-voice and bound-envelope cases, the
+  executor's ramp, `param-feed` and an Engine-level lane on a bound knob are back on block-rate parameters (pan,
+  `constant.value`), with gain variants kept; the mutation fails two tests again.
+
+*Kept findings:* the narrowed zipper test (review-correctness, review-dsp; ruled above), the stolen-voice tests passing by
+construction, stepped counts unsnapped on the binding paths (latent), stale executor comments on a depth set, the weak
+bound-envelope test, and the README's figures (review-docs).
+
+*Left:*
+* A knob turn on any of the four steps at the block until step 6 smooths it, where step 4 ramped it.
+* `runAudio` is 440 bytes of bytecode against V8's inlining limit of 460 (review-performance). Run the allocation probe
+  again after step 6 touches it.
+* The routed gain's three passes over the block cost about 0.25 µs that a fused pass would save.
+* `holdsStill` assumes a full-length source; step 7's one-frame buffers must ask about frame 0 only (a comment says so).
+* The `route/filter/cutoff` runner row is 10.9 to 11.1% over HEAD's block ramp (the per-frame `exp2`).
+* `graphs-and-nodes.md`'s `ParamFrame` sentence doesn't mention the audio-rate buffer (for I6).
+
+*Check:*
+* `log2` 1.2e-6 cent, against a thousandth.
+* Zipper on a cutoff route: as above. On the four routes the sidebands at multiples of 375 Hz read −183 dBFS
+  (`frequency`) and −192 (`detune`) per frame, where HEAD's block ramp read −157 to −159 (review-dsp).
+* A route on `frequency` against a phase integral in doubles: the largest error is 0.30 of a per-frame float32 plus
+  fast-math bound; `detune` 0.27. A block ramp would be 7339 and 315 times the bound.
+* Equivalence: 389 tests, 1799 curve runs bit for bit, 953 left out (unchanged).
+* The runner's ratios, mean of two quiet runs (load 2.4 to 3.9), constant → routed: `gain` 1.12, `cutoff` 1.12,
+  `frequency` 1.22, `detune` 1.41. Audio rate costs 0.20 to 0.44 µs a block more than step 4's block ramp did
+  ([measurements](../measurements/engine-pi-i2/audio-rate/README.md)).
+* Scenes against HEAD, four interleaved pairs at load 2.1 to 2.7: 1.0% slower on the geometric mean, Low Light 1.0 to
+  4.4% (*Build*), Glass Rain 0.9 to 3.0%.
+* Golden: the same 12 out of exact mode as step 4; with `GOLDEN_EXACT=0`, 61 of 61.
+* Allocation probe: routed 0 (the scene now runs every audio-rate path), every node row 0 (78 plain, 62 under a curve);
+  Drop 1160.6, steal 79.4, automation 35.8, no-notes 0, arrangement 95.5, session-audio 32.0, count-in 0, arp 140.6.
+* `old-projects` and `sampler.node.test.ts` hashes unchanged.
+* Typecheck clean; 4397 unit tests; every smoke group (265) and the audio specs (36); link check clean.
+
+Commit `PENDING`.
