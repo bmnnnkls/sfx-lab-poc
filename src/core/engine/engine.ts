@@ -5,7 +5,7 @@ import { FxGraph, MAX_BLOCK_FRAMES, createNonFiniteCount } from '../instrument'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
-import type { BeatSpan, LauncherStatus, NoteScope } from '../session'
+import { type BeatSpan, BeatSpanRecord, type LauncherStatus, type NoteScope } from '../session'
 import { Transport } from '../transport'
 import { AudioBoard } from './audio-board'
 import { AudioTaps } from './audio-taps'
@@ -123,11 +123,11 @@ export class Engine {
   /** The range every `schedule` call covers, filled in before it (see `ScheduleRange`). */
   private readonly scheduleRange: ScheduleRange = { from: Number.NaN, to: Number.NaN, playing: false, transportFrom: Number.NaN, transportTo: Number.NaN }
   /** The beats an automation tick, or a horizon's note-owner check, covers (see `BeatSpan`). */
-  private readonly tickSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly tickSpan: BeatSpan = new BeatSpanRecord()
   /** The transport's beats per sample for the block being rendered, read once by `render` (the tempo can't change in a block). */
   private beatsPerSample = Number.NaN
   /** Where the transport's events of a stretch fall (`Transport.eventsInto`). */
-  private readonly eventsSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly eventsSpan: BeatSpan = new BeatSpanRecord()
   /** Where a block starts, for the metronome. */
   private readonly clickClock: MetronomeClock = { running: false, beat: Number.NaN, beatsPerSample: Number.NaN }
   /** Where a horizon starts, for the audio tracks' one-shot ends. */

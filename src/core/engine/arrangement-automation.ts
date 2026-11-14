@@ -1,5 +1,5 @@
 import type { PlaybackLane, TimelineAutomation, TimelineRegionLanes } from '../automation'
-import type { BeatSpan } from '../session'
+import { type BeatSpan, BeatSpanRecord } from '../session'
 import { controlTargetKey } from '../control'
 
 const EPSILON = 1e-10
@@ -28,7 +28,7 @@ export class ArrangementAutomation {
   private from = Infinity
   private to = -Infinity
   /** The beats the calls with plain numbers hand on (tests, tools). */
-  private readonly beats: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly beats: BeatSpan = new BeatSpanRecord()
 
   configure(timeline: TimelineAutomation | undefined): void {
     this.owners = timeline?.owners.flatMap((entry) => entry.lanes) ?? []
@@ -105,7 +105,7 @@ export class ArrangementAutomation {
    * or a region starts or ends inside it, which changes the source on that track.
    */
   lanesIn(from: number, to: number, visit: (lane: PlaybackLane, range: readonly [number, number] | null) => void): void {
-    const range: BeatSpan = { from: Number.NaN, to: Number.NaN }
+    const range: BeatSpan = new BeatSpanRecord()
     this.beats.from = from
     this.beats.to = to
     this.visitLanesInRange(this.beats, range, (lane, ranged) => visit(lane, ranged ? [range.from, range.to] : null))

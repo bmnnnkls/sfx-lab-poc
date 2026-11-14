@@ -1,6 +1,6 @@
 import { arrangementLoopEnd, isAudioContent } from '../project'
 import type { ArrangementClip, AudioClip, Clip } from '../project'
-import type { AudioEvent, BeatSpan, NoteEvent, NoteIdentity } from '../session'
+import { type AudioEvent, type BeatSpan, BeatSpanRecord, type NoteEvent, type NoteIdentity } from '../session'
 import { clipSettings } from './audio-clip-playback'
 
 const KIND_PRIORITY: Record<NoteEvent['kind'], number> = { allOff: 0, noteOff: 1, noteOn: 2 }
@@ -77,7 +77,7 @@ const regionNotes = (clip: Clip): RegionNotes => {
 /** Note events of a track's arrangement, derived from the transport range. */
 export class ArrangementNotes extends ArrangementPlayer {
   /** `collectEvents`'s range, kept here rather than passed (see `BeatSpan`). */
-  private readonly span: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly span: BeatSpan = new BeatSpanRecord()
 
   constructor(private readonly source: string) {
     super()
@@ -198,7 +198,7 @@ export class ArrangementAudio extends ArrangementPlayer {
   /** The events of the latest `collect`: the first `count`, in records reused by the next call. */
   private records: AudioEventRecord[] = []
   private count = 0
-  private readonly span: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly span: BeatSpan = new BeatSpanRecord()
 
   setRegions(regions: readonly ArrangementClip[]): void {
     super.setRegions(regions)

@@ -1,6 +1,6 @@
 import type { AudioClip } from '../project'
 import { LaunchQueue } from './launch-queue'
-import type { AudioEvent, BeatSpan, LauncherStatus } from './types'
+import { type AudioEvent, type BeatSpan, BeatSpanRecord, type LauncherStatus } from './types'
 
 /** No events. Shared, so nothing may add to it. */
 const NO_EVENTS: AudioEvent[] = []
@@ -13,7 +13,7 @@ const NO_EVENTS: AudioEvent[] = []
 export class AudioClipLauncher {
   private readonly queue = new LaunchQueue<AudioClip>()
   /** `collectEvents`'s range, kept here rather than passed (see `BeatSpan`). */
-  private readonly span: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly span: BeatSpan = new BeatSpanRecord()
 
   /** The beats between the boundaries a launch or a stop waits for: a bar. */
   setQuantize(beats: number): void {

@@ -26,11 +26,21 @@ export type AudioEvent =
 
 /**
  * A half-open beat range [from, to) in a record its owner reuses: the audio thread hands ranges on this way, since a
- * double passed to a call that isn't inlined is boxed (an allocation per call).
+ * double passed to a call that isn't inlined is boxed (an allocation per call). The engine's own records are
+ * `BeatSpanRecord` instances, not literals: V8 gives object literals with the same number of properties, beginning
+ * with `from`, `to`, one map tree within a realm, so a two-property `{ from, to }` literal elsewhere that stores an
+ * object there (`parseWire`'s wire ends in `examples/builder.ts`) makes the fields tagged, and every double then stored
+ * in such a literal record is boxed. A class instance's map hangs off its constructor.
  */
 export interface BeatSpan {
   from: number
   to: number
+}
+
+/** The `BeatSpan` an owner reuses, its fields doubles from the start (see `BeatSpan`). */
+export class BeatSpanRecord implements BeatSpan {
+  from = Number.NaN
+  to = Number.NaN
 }
 
 /** What the UI needs to draw a track's launch state. */

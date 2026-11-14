@@ -7,7 +7,7 @@ import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam } from '../patch'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
-import { type BeatSpan, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
+import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
 import { ArrangementNotes } from './arrangement-player'
 import type { PlaybackMode } from './playable-track'
 import { LiveNotes, clipSource, type LiveNoteAddress } from './live-notes'
@@ -67,7 +67,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
   /** The transport's range handed to the clips, and the render clock's to the note graph, reused (see `BeatSpan`). */
-  private readonly clipSpan: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly clipSpan: BeatSpan = new BeatSpanRecord()
   private readonly graphSpan: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)

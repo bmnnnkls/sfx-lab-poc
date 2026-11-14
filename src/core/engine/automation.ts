@@ -1,7 +1,7 @@
 import { type LaneTable, automationOwnerKey, laneTable, tablePositionAt, tableValueAt, type AutomationClip, type AutomationTrack, type PlaybackLane, type TimelineAutomation } from '../automation'
 import { controlTargetKey, type ControlOwner, type ControlTarget, type ControlValue } from '../control'
 import type { ScaleValue } from '../dsp'
-import { type BeatSpan, LaunchQueue, type LauncherStatus } from '../session'
+import { type BeatSpan, BeatSpanRecord, LaunchQueue, type LauncherStatus } from '../session'
 import { ArrangementAutomation } from './arrangement-automation'
 
 /** A lane's value as the latest tick evaluated it, in `value[0]` (an element is never boxed). Each lane owns its entry. */
@@ -53,7 +53,7 @@ export class EngineAutomation {
   /** The beat a lane is evaluated at, and its value, handed to the evaluator in place (see `ScaleValue`). */
   private readonly sample: ScaleValue = new Float64Array(1)
   /** The range `constantPosition` checks. */
-  private readonly range: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly range: BeatSpan = new BeatSpanRecord()
   /** The record every write goes out in. */
   private readonly out: AutomationWrite = new Float64Array(2)
   /** While the arrangement plays, its lanes play instead of the launch queues'. */

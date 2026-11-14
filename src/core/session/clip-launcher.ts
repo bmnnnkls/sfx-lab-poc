@@ -1,7 +1,7 @@
 import type { Clip } from '../project'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { LaunchQueue } from './launch-queue'
-import type { BeatSpan, LauncherStatus, NoteEvent, NoteIdentity } from './types'
+import { type BeatSpan, BeatSpanRecord, type LauncherStatus, type NoteEvent, type NoteIdentity } from './types'
 
 /** A note that has started sounding and not yet ended, as it was when it started. */
 interface HeldNote {
@@ -57,7 +57,7 @@ export class ClipLauncher {
   /** End of the last range handed out: the current play position. */
   private cursorBeat = 0
   /** `collectEvents`'s range, and the stretch `clipEvents` scans: kept here rather than passed (see `BeatSpan`). */
-  private readonly span: BeatSpan = { from: Number.NaN, to: Number.NaN }
+  private readonly span: BeatSpan = new BeatSpanRecord()
   private scanFrom = Number.NaN
   private scanTo = Number.NaN
   /** The playing clip's note times, made again when another clip object plays. */
