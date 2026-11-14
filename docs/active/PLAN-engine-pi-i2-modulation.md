@@ -509,3 +509,30 @@ oscillator's and sampler's ratios through a cast; architecture docs and STATUS a
 1.10, gain 1.92 → 1.26; every row above 1.2× with its reason); `exp2` 4.4e-6 cent; equivalence 389 tests, 1799 curve
 runs bit for bit, 953 left out; golden 61 of 61 exact; probe node rows 0, 78 plain and 62 under a curve; typecheck
 clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `87c0bf7`.
+
+**Between steps 3 and 4: the scene allocation** (senior; three agents found the cause in parallel worktrees, one fixed it,
+one rework round). The cause is step 2's `ends` in `parseWire` (`examples/builder.ts`), `{ from: {…}, to: {…} }`. V8
+gives object literals with the same number of properties and the same first keys one map tree within a realm, so this
+literal, the first of its kind in the probe's process, created the fields holding objects. The engine's
+`{ from: Number.NaN, to: Number.NaN }` span records then generalised them to tagged, not double, and every double stored
+into a span boxed: per frame in `renderBlock`'s ticks, and per block in `schedule`, `collectEvents` and `noteOwners`.
+Evidence: `--trace-generalization` reads `from: v->d` at `EngineAutomation` at `34322ce` and `h{Class}->t{Any}` at HEAD.
+The heap profiler puts 4137 of 4272 B a block of *automation* on `renderBlock`. Reverting `builder.ts` alone, or swapping
+the literal's keys, gives every scene I1's figure back, and planting the literal at `34322ce` reproduces every scene's
+delta within 1 B. The fix: `BeatSpanRecord` (`session/types.ts`), a class whose map hangs off its constructor, for the
+ten reused `BeatSpan` records (`engine.ts`, `automation.ts`, `track-runtime.ts`, `arrangement-player.ts`,
+`arrangement-automation.ts`, both clip launchers). `builder.ts` is unchanged, so the rows prove the fix with the trigger
+in place. The first version also made `GraphSpan` and `ScheduleRange` classes; both reviewers showed their 3- and
+5-property literals were never widened (a probe with them as literals read the same), so the rework took them back out.
+*Scene rows* (B a block), before → after, against I1: Drop 1990 → 1161 (1161), steal 143 → 79 (79), automation 4260 → 36
+(36), no-notes 10704 → 0 (0), arrangement 12540 → 95 (95), session-audio 4352 → 32 (32), count-in 32 → 0 (0), arp 205 →
+141 (141).
+*Left:* no unit or architecture test keeps a two-property `{ from, to }` literal record off the audio path; only the
+probe sees one. The other literal records the audio thread writes doubles into (`mixTiming`, `horizonTiming`,
+`clickClock` in `engine.ts`, records in `audio-track-runtime.ts`) are safe only while every other literal of their size
+and first keys holds numbers. *arp*'s first trial reads 355 against 141 in the others (also at `87c0bf7`: 417, 205, 205),
+likely the scene still tiering up after step 3; the median is unaffected. The first unit run of the gate failed one test,
+not identified; the four runs after it passed. `gotchas.md` doesn't yet record the shared literal tree.
+*Check:* probe node rows 0, 78 plain and 62 under a curve; golden 61 of 61 exact; equivalence 389 tests, 1799 curve runs
+bit for bit, 953 left out; `engine-cpu` interleaved with HEAD, every scene within 0.93 to 1.03× (load 2 to 6); typecheck
+clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `f67a2e2`.
