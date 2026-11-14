@@ -1,14 +1,17 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
 import type { EngineCommand } from '../engine'
-import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch, routeTail } from '../patch'
+import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch, routeDepth, routeTail } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, mixRouting, panOf, trackBendRange } from '../project'
 
-/** Identity of a patch's wiring, ignoring params and canvas positions. */
+/**
+ * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions. A route's id is part of it, since
+ * `setRouteDepth` finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
+ */
 const structureOf = (patch: Patch): string =>
   JSON.stringify([
     patch.nodes.map((node) => [node.id, node.type, node.stereo ?? false, node.trackId ?? null]),
-    patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
+    patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
 
 /**
@@ -39,8 +42,16 @@ const diffPatch = (
     ]
   }
 
-  // Same wiring: push only what changed so knobs and pickers work without rebuilding the voice.
+  // Same wiring: push only what changed so knobs, pickers and routes' depths work without rebuilding the voice.
   const commands: EngineCommand[] = []
+  const depths = new Map(prev.connections.map((wire) => [wire.id, wire.depth]))
+  for (const wire of next.connections) {
+    if (wire.role !== 'route' || depths.get(wire.id) === wire.depth) continue
+    const depth = routeDepth(wire.depth)
+    commands.push(
+      slot === 'master' ? { type: 'master/setRouteDepth', wireId: wire.id, depth } : { type: 'track/setRouteDepth', graph: slot, trackId, wireId: wire.id, depth },
+    )
+  }
   for (const node of next.nodes) {
     const before = prev.nodes.find((candidate) => candidate.id === node.id)
     for (const [paramId, value] of Object.entries(node.params)) {

@@ -119,7 +119,7 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type with a stereo toggle, `hasStereoToggle`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord |
-| `engine-alloc` | bytes allocated per block by eight scenes (five of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by nine scenes (six of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, and the four executor rows (`automation/...`), kept from the earlier runner (the modulated-parameter runner, below) |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
@@ -176,7 +176,7 @@ The cases, in their order: three scenes (Low Light's *Drop*; *steal*, a pool of 
 note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes, then every node type
 with a numeric parameter again with every numeric parameter under a curve at once (`node/<type>/curve`, the
 modulated-parameter runner's curves, so a node's per-frame and sampled paths both run; they must read 0 as the plain node
-rows do). The late
+rows do), then *routed* (below), which must read 0. The late
 scenes and the curves run after the nodes so that every earlier row stays comparable with runs made before they existed,
 and every late scene but the last has no note event in any window: the check that nothing but the note events allocates
 (the `NoteEvent` objects, their identities and the arrays that carry them, until pooled events and numeric identities
@@ -202,13 +202,17 @@ remove them). Those four must read 0.
   block; the metronome; a sample preview looping.
 * *Count-in* is a count-in longer than any run: the transport stopped, the clicks, a scene with an audio clip and a lane
   queued, an instrument holding a note.
+* *Routed* is an instrument holding a chord whose patch routes an LFO and a Perlin into a filter's cutoff (with a lane on it in
+  a session clip that has no notes: a curve as the base under routes), a gain and an oscillator's detune, and whose insert
+  graph routes and binds LFOs and a Perlin into a filter, a gain and a pan: every routed parameter ramps every block (engine
+  PI I2 step 4). It runs last of all, so every earlier row keeps its place.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
   sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, and a command for each block (the keyboard's), always the same objects.
 
-`ALLOC_SITES=1` samples the eight scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the nine scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.
@@ -227,6 +231,10 @@ the test reads nothing; with it, a missing manifest fails. The check takes about
 | exact | no frame differs by more than 1e-6 (the shorter render padded with zeros) | a change that must leave the sound as it was | needs the WAV; any change of sound fails it |
 | settled | no band of the fingerprint differs by more than 1 dB | a sound that is allowed to change a little | passes a +1e-4 cent detune and a 1-sample shift; a small release change can pass |
 | stochastic | the whole render's average spectrum per band within 6 dB | the renders with seeded random sources (33 of 61) | coarse: misses a muted bass or hat in a scene; a reseed moves it up to 6 dB |
+
+`GOLDEN_EXACT=0 npm run golden` leaves exact mode out: every render is checked in settled or stochastic mode only, and a
+WAV that is present still lines a settled render up. It is for changes that alter the sound on purpose before the
+references are retaken.
 
 The fingerprint is the energy in 28 third-octave bands from 40 Hz to 20 kHz per STFT frame (4096 Hann, hop 2048), kept
 in git (`fingerprints/<id>.json`). *Settled* averages power over 8 frames, floors each cell at max(−80 dBFS, the

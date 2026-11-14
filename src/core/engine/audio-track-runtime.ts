@@ -141,6 +141,11 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx.setParam(nodeId, paramId, value)
   }
 
+  /** An audio track has only its insert graph. */
+  setRouteDepth(wireId: string, depth: number): void {
+    this.fx.setRouteDepth(wireId, depth)
+  }
+
   setSample(nodeId: string, sampleId: string | null): void {
     this.fx.setSample(nodeId, sampleId)
   }

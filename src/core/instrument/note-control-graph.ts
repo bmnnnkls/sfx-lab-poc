@@ -22,7 +22,7 @@ export class NoteControlGraph {
     // One frame per call, no note, no tempo of its own (the default).
     const context = stageContext(sampleRate, NO_SAMPLES)
     context.frames = 1
-    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, new Uint8Array(plan.buffers.length), context)
+    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, context)
     const feeds = new Map<string, { nodeId: string; paramId: string; sources: Float32Array[]; valid: boolean }>()
     for (const wire of patch.connections) {
       const paramId = paramOfPort(wire.to.port)

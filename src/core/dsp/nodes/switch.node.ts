@@ -102,7 +102,7 @@ export const switchNode: NodeDefinition = {
   type: 'switch',
   label: 'Switch',
   inputs: [],
-  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) is derived from it where used.
+  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) comes from its off and on values (`instanceMeaning`).
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'value', channels: 1 }],
   params: PARAMS,
   global: true,

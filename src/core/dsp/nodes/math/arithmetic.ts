@@ -69,8 +69,9 @@ export const clampNode = mathNode({
   pure: true,
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [
-    { id: 'min', label: 'Min', min: -100000, max: 100000, default: 0 },
-    { id: 'max', label: 'Max', min: -100000, max: 100000, default: 1 },
+    // Wide bounds, no real knob range: bindings only (ADR-0004 "The value of a parameter" rule 7).
+    { id: 'min', label: 'Min', min: -100000, max: 100000, default: 0, bindingsOnly: true },
+    { id: 'max', label: 'Max', min: -100000, max: 100000, default: 1, bindingsOnly: true },
   ],
   // Reversed limits are swapped rather than refused, so a typo cannot make the output jump.
   make: ({ held, indexOf, lanes: { a, out } }) => {
@@ -151,7 +152,8 @@ export const constantNode = mathNode({
   label: 'Constant',
   pure: true,
   operands: [],
-  extra: [{ id: 'value', label: 'Value', min: -100000, max: 100000, default: 1 }],
+  // Wide bounds, no real knob range: bindings only (ADR-0004 "The value of a parameter" rule 7).
+  extra: [{ id: 'value', label: 'Value', min: -100000, max: 100000, default: 1, bindingsOnly: true }],
   make: ({ held, indexOf, lanes: { out } }) => {
     const input = indexOf('value')
     const value = new Float64Array(1)

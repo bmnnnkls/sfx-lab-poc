@@ -82,6 +82,8 @@ export interface PlayableTrack {
   setFx(fx: Patch): void
   /** Changes a parameter in the named graph. Legacy commands without a graph visit both. */
   setParam(nodeId: string, paramId: string, value: number, graph?: 'patch' | 'fx' | 'notes'): void
+  /** Changes a route's depth in the named graph, by its wire's id, without a rebuild (`track/setRouteDepth`). */
+  setRouteDepth(wireId: string, depth: number, graph: 'patch' | 'fx'): void
   clearAutomation(): void
   setAutomationCurve(nodeId: string, paramId: string, values: Float64Array, graph: 'patch' | 'fx' | 'notes'): void
   setAutomationParam?(nodeId: string, paramId: string, value: number, graph: 'patch' | 'fx' | 'notes'): void

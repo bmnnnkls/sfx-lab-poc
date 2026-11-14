@@ -38,7 +38,7 @@ export const controlNode: NodeDefinition = {
   type: 'control',
   label: 'Control',
   inputs: [],
-  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) is derived from it where used.
+  // `value` whatever the range: the instance's meaning (unipolar for 0..1, bipolar for −1..1; ADR-0003) comes from its stored range (`instanceMeaning`).
   // One signal in a lifted node, as a v1 `control` port was (`channels: 1`), though the node is mono anyway.
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'value', channels: 1 }],
   params: PARAMS,

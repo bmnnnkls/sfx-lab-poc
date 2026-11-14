@@ -12,6 +12,7 @@ import {
   requireNodeDefinition,
 } from '../dsp'
 import type { SampleLookup } from '../sample'
+import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 
@@ -19,15 +20,16 @@ import type { BufferPool, PlanBuffer } from './pool'
  * Runs a plan (`plan.ts`) over a buffer pool (ADR-0005): `instantiateStage` creates every node and resolves every buffer
  * index to its views once; `runStage` is then a flat loop over the nodes with no closures and no allocation.
  *
- * Per node and block, as `processStage` did, so the sound does not change (I1 is sound-neutral):
+ * Per node and block:
  *
  * 1. Sums: several wires into one input are added into the input's own buffer (a mono source heard in every channel).
- * 2. Parameters (`ParamFrame`): a stored value, or the sum of a wired socket's sources' first frame, as a constant for
- *    the block; a socket whose source varies (an automation curve upstream) as the per-frame sum; an automation curve as
- *    its buffer. After a block with a buffer the parameter's value is the one the node was left holding (the last
- *    finite frame of the buffer it received, float32), until something sets it again.
+ * 2. Parameters (`ParamFrame`): a stored value, as a constant for the block; an automation curve as its buffer; a
+ *    parameter that a wire moves through its table (`param-table.ts`, ADR-0004): its target worked out once per block from
+ *    the last frame of each source, and a ramp to it from the value the last block ended on. A voice's first block after it
+ *    starts (`restartStage`) and a graph's first block ramp from the formula at each source's frame 0, never from the previous
+ *    block's value. After a block under a curve the parameter's value is the one the node was left holding (the last
+ *    finite frame of the buffer it received, float32), until something sets it again; after a block of a table, its target.
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
- * 4. Its outputs vary when it ran under a buffer or a varying input did: a flag per buffer, by index.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count in
@@ -54,20 +56,9 @@ export const stageContext = (sampleRate: number, samples: SampleLookup, expressi
 })
 
 interface RunningSum {
-  readonly targetFlag: number
-  readonly sourceFlags: Int32Array
   /** One view per channel of the target, and for each the source views added into it. */
   readonly targets: readonly Float32Array[]
   readonly sources: ReadonlyArray<readonly Float32Array[]>
-}
-
-interface RunningFeed {
-  readonly param: number
-  /** The first channel of each source (a socket is one signal). */
-  readonly sources: readonly Float32Array[]
-  readonly sourceFlags: Int32Array
-  /** Where several sources are added per frame when one varies; null for one source, handed over as it is. */
-  readonly scratch: Float32Array | null
 }
 
 /** A node of a running stage: its instances, their views, and its parameters. */
@@ -78,8 +69,12 @@ export interface RunningNode {
   /** Parameter index by id. */
   readonly params: ReadonlyMap<string, number>
   readonly paramIds: readonly string[]
-  /** 1 for a parameter a wire drives: its stored value is ignored. Shared by the node's instances in every voice. */
-  readonly driven: Uint8Array
+  /** 1 for a parameter with a binding: its stored value is ignored (ADR-0004 "The value of a parameter" rule 1). Shared by the node's instances in every voice. */
+  readonly bound: Uint8Array
+  /** Per parameter, its index in `tables`, -1 for none. Shared like `bound`. */
+  readonly tableOf: Int16Array
+  /** The parameters a wire moves, this instance's own state. */
+  readonly tables: readonly RunningTable[]
   /** `frame.values`, `frame.buffers` and `frame.latched`, writable. */
   readonly values: Float64Array
   readonly buffers: Array<Float32Array | null>
@@ -92,18 +87,23 @@ export interface RunningNode {
   /** The automation curve under each parameter this block, as the engine gave it (doubles); null for none. Counts `curveCount`; the node reads the float32 buffer. */
   readonly curves: Array<Float64Array | null>
   curveCount: number
-  readonly outputFlags: Int32Array
-  readonly varyingFrom: Int32Array
   readonly sums: readonly RunningSum[]
-  readonly feeds: readonly RunningFeed[]
+}
+
+/** Where `setStageRouteDepth` finds a route: its table and its place there. */
+interface RouteRef {
+  readonly table: RunningTable
+  readonly index: number
 }
 
 export interface RunningStage {
   readonly nodes: readonly RunningNode[]
   readonly byId: ReadonlyMap<string, RunningNode>
   readonly context: StageContext
-  /** Whether each buffer varies inside the block, by flag index; shared by every stage of a graph. */
-  readonly flags: Uint8Array
+  /** The routes of every node of the stage, by wire id. */
+  readonly routes: ReadonlyMap<string, RouteRef>
+  /** The next block is the stage's first, or its voice's first since it started: parameters ramp from their sources' frame 0, not from their last value. */
+  fresh: boolean
 }
 
 /** A definition's parameter indices by id, its ids and its latches, shared by every node of the type. */
@@ -128,25 +128,28 @@ const paramTable = (definition: NodeDefinition): ParamTable => {
   return table
 }
 
-/** Which parameters of a plan node a wire drives, shared by its instances in every voice. */
-const drivenTables = new WeakMap<PlanNode, Uint8Array>()
-
-const drivenOf = (node: PlanNode, count: number): Uint8Array => {
-  let driven = drivenTables.get(node)
-  if (!driven) {
-    driven = new Uint8Array(count)
-    for (const feed of node.feeds) driven[feed.param] = 1
-    drivenTables.set(node, driven)
-  }
-  return driven
+/** Which parameters of a plan node are bound, and each one's table, shared by its instances in every voice. */
+interface WiredParams {
+  readonly bound: Uint8Array
+  readonly tableOf: Int16Array
 }
 
-/**
- * The flag of a buffer: its index for a graph buffer, and one more `buffers.length` per voice for a voice buffer, so one
- * array holds every voice's flags and the stages share the global ones (`flags` is `buffers.length × (voices + 1)` long).
- */
-const flagIndex = (buffers: readonly PlanBuffer[], index: number, voice: number): number =>
-  buffers[index]?.region === 'voice' ? buffers.length * (voice + 1) + index : index
+const wiredTables = new WeakMap<PlanNode, WiredParams>()
+
+const wiredOf = (node: PlanNode, count: number): WiredParams => {
+  let wired = wiredTables.get(node)
+  if (!wired) {
+    const bound = new Uint8Array(count)
+    const tableOf = new Int16Array(count).fill(-1)
+    node.tables.forEach((table, index) => {
+      tableOf[table.param] = index
+      if (table.bindings.length > 0) bound[table.param] = 1
+    })
+    wired = { bound, tableOf }
+    wiredTables.set(node, wired)
+  }
+  return wired
+}
 
 /**
  * Creates every node of `plan` and resolves its buffers to views of `pool`: `voice` is the voice instantiated (its slot is
@@ -157,7 +160,6 @@ export const instantiateStage = (
   plan: PlanStage,
   buffers: readonly PlanBuffer[],
   pool: BufferPool,
-  flags: Uint8Array,
   context: StageContext,
   voice = -1,
 ): RunningStage => {
@@ -174,7 +176,8 @@ export const instantiateStage = (
     return found
   }
   const views = (index: number): Float32Array[] => Array.from({ length: at(index).channels }, (_, channel) => view(index, channel))
-  const flag = (index: number) => flagIndex(buffers, index, voice)
+  const first = (index: number): Float32Array => view(index, 0)
+  const routes = new Map<string, RouteRef>()
 
   const nodes = plan.nodes.map((node): RunningNode => {
     const definition = requireNodeDefinition(node.type)
@@ -196,13 +199,18 @@ export const instantiateStage = (
     const paramBuffers: Array<Float32Array | null> = Array.from({ length: count }, () => null)
     const latched = Uint16Array.from(node.latched)
     const { params, ids, latches } = paramTable(definition)
+    const { bound, tableOf } = wiredOf(node, count)
+    const tables = node.tables.map((table) => new RunningTable(table, values[table.param] as number, first))
+    for (const table of tables) table.ids.forEach((id, index) => routes.set(id, { table, index }))
     return {
       id: node.id,
       runs,
       ios,
       params,
       paramIds: ids,
-      driven: drivenOf(node, count),
+      bound,
+      tableOf,
+      tables,
       values,
       buffers: paramBuffers,
       latched,
@@ -211,35 +219,26 @@ export const instantiateStage = (
       latchPending: latched.some((count) => count > 0),
       curves: Array.from({ length: count }, () => null),
       curveCount: 0,
-      outputFlags: Int32Array.from(node.outputs, flag),
-      varyingFrom: Int32Array.from(node.varyingFrom, flag),
       sums: node.sums.map((sum) => {
         const targets = views(sum.target)
         return {
-          targetFlag: flag(sum.target),
-          sourceFlags: Int32Array.from(sum.sources, flag),
           targets,
           // A mono source is heard in every channel; a stereo one reaching a mono input gives its first channel.
           sources: targets.map((_, channel) => sum.sources.map((source) => view(source, channel))),
         }
       }),
-      feeds: node.feeds.map((feed) => ({
-        param: feed.param,
-        sources: feed.sources.map((source) => view(source, 0)),
-        sourceFlags: Int32Array.from(feed.sources, flag),
-        scratch: feed.scratch < 0 ? null : view(feed.scratch, 0),
-      })),
     }
   })
-  return { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context, flags }
+  return { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context, routes, fresh: true }
 }
 
-/** Adds the sources into the target, channel by channel, and flags the target when a source varies. */
-const runSum = (sum: RunningSum, flags: Uint8Array, frames: number): void => {
-  const sourceFlags = sum.sourceFlags
-  let varying = 0
-  for (let k = 0; k < sourceFlags.length; k++) varying |= flags[sourceFlags[k] as number] as number
-  flags[sum.targetFlag] = varying
+/** A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004 "Rates and smoothing" rule 1). */
+export const restartStage = (stage: RunningStage): void => {
+  stage.fresh = true
+}
+
+/** Adds the sources into the target, channel by channel. */
+const runSum = (sum: RunningSum, frames: number): void => {
   const targets = sum.targets
   for (let c = 0; c < targets.length; c++) {
     const target = targets[c] as Float32Array
@@ -253,46 +252,14 @@ const runSum = (sum: RunningSum, flags: Uint8Array, frames: number): void => {
 }
 
 /**
- * Fills a wired parameter: the sum of the sources' first frame as its value (a non-finite sum keeps the last good one),
- * and, when a source varies, the per-frame sum as its buffer. Returns whether it did.
+ * After a block under a curve: each curved parameter without a table holds what the node last received from its buffer, the
+ * last finite frame (a curve's float32 value, not the engine's double), so nothing is delivered again on the next block.
  */
-const runFeed = (feed: RunningFeed, node: RunningNode, flags: Uint8Array, frames: number): boolean => {
-  const sources = feed.sources
-  const sourceFlags = feed.sourceFlags
-  let value = 0
-  let varying = 0
-  for (let k = 0; k < sources.length; k++) {
-    value += (sources[k] as Float32Array)[0] as number
-    varying |= flags[sourceFlags[k] as number] as number
-  }
-  if (Number.isFinite(value)) node.values[feed.param] = value
-  if (varying === 0) {
-    node.buffers[feed.param] = null
-    return false
-  }
-  const scratch = feed.scratch
-  if (scratch === null) {
-    node.buffers[feed.param] = sources[0] as Float32Array
-    return true
-  }
-  for (let i = 0; i < frames; i++) {
-    let sum = 0
-    for (let k = 0; k < sources.length; k++) sum += (sources[k] as Float32Array)[i] as number
-    scratch[i] = sum
-  }
-  node.buffers[feed.param] = scratch
-  return true
-}
-
-/**
- * After a block with buffers: each such parameter's value is what the node last received from its buffer, the last
- * finite frame (a curve's float32 value, not the engine's double), so nothing is delivered again on the next block.
- */
-const holdLastFrames = (node: RunningNode, frames: number): void => {
-  const { buffers, values } = node
-  for (let p = 0; p < buffers.length; p++) {
+const holdCurveEnds = (node: RunningNode, frames: number): void => {
+  const { curves, buffers, values, tableOf } = node
+  for (let p = 0; p < curves.length; p++) {
     const buffer = buffers[p]
-    if (!buffer) continue
+    if (curves[p] === null || !buffer || (tableOf[p] as number) >= 0) continue
     for (let i = frames - 1; i >= 0; i--) {
       const last = buffer[i] as number
       if (Number.isFinite(last)) {
@@ -305,17 +272,18 @@ const holdLastFrames = (node: RunningNode, frames: number): void => {
 
 /** Runs every node of a stage for `stage.context.frames` frames. Allocates nothing. */
 export const runStage = (stage: RunningStage): void => {
-  const { nodes, context, flags } = stage
+  const { nodes, context } = stage
   const frames = context.frames
+  const fresh = stage.fresh
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
-    const outputFlags = node.outputFlags
-    for (let k = 0; k < outputFlags.length; k++) flags[outputFlags[k] as number] = 0
     const sums = node.sums
-    for (let k = 0; k < sums.length; k++) runSum(sums[k] as RunningSum, flags, frames)
-    let varying = node.curveCount > 0
-    const feeds = node.feeds
-    for (let k = 0; k < feeds.length; k++) if (runFeed(feeds[k] as RunningFeed, node, flags, frames)) varying = true
+    for (let k = 0; k < sums.length; k++) runSum(sums[k] as RunningSum, frames)
+    const tables = node.tables
+    for (let k = 0; k < tables.length; k++) {
+      const table = tables[k] as RunningTable
+      table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? null : null, frames, fresh)
+    }
 
     const runs = node.runs
     const ios = node.ios
@@ -326,36 +294,41 @@ export const runStage = (stage: RunningStage): void => {
       node.latchPending = false
     }
 
-    if (varying) holdLastFrames(node, frames)
-    else {
-      const from = node.varyingFrom
-      for (let k = 0; k < from.length; k++) {
-        if (flags[from[k] as number] === 1) {
-          varying = true
-          break
-        }
-      }
-    }
-    if (varying) for (let k = 0; k < outputFlags.length; k++) flags[outputFlags[k] as number] = 1
+    for (let k = 0; k < tables.length; k++) (tables[k] as RunningTable).commit(node.values)
+    if (node.curveCount > 0) holdCurveEnds(node, frames)
   }
+  stage.fresh = false
 }
 
 /**
  * Changes a parameter of a node of the stage, for every instance: the value of its next blocks. A latched parameter
  * counts the set (`dsp/latch.ts`) against the value it had, which is what the node shows in its next block, so two sets
- * between blocks both reach it (a trigger switch pressed and released). A parameter with a wire
- * into its socket is left alone: the wire wins. A value that is not a finite number is ignored.
+ * between blocks both reach it (a trigger switch pressed and released). A parameter with a binding is left alone: the
+ * binding is its base (ADR-0004 "The value of a parameter" rule 1). A parameter with routes and no binding takes the value as its base, and its next
+ * block ramps to the new target (rule 8). A value that is not a finite number is ignored.
  */
 export const setStageParam = (stage: RunningStage, nodeId: string, paramId: string, value: number): void => {
   const node = stage.byId.get(nodeId)
   const param = node?.params.get(paramId)
-  if (!node || param === undefined || node.driven[param] === 1 || !Number.isFinite(value)) return
+  if (!node || param === undefined || node.bound[param] === 1 || !Number.isFinite(value)) return
   if (latchEvents(node.latches[param], node.values[param] as number, value) === 1) {
     const count = node.latched[param] as number
     if (count < MAX_LATCHED) node.latched[param] = count + 1
     node.latchPending = true
   }
-  node.values[param] = value
+  const table = node.tableOf[param] as number
+  if (table >= 0) (node.tables[table] as RunningTable).setBase(value)
+  else node.values[param] = value
+}
+
+/**
+ * Changes a route's depth in place, by its wire's id (`track/setRouteDepth`, I2 decision 9): read from the next block on,
+ * which ramps to the new target. Clamped to −1..1; a value that is not a finite number is ignored, as is an unknown wire.
+ */
+export const setStageRouteDepth = (stage: RunningStage, wireId: string, depth: number): void => {
+  const route = stage.routes.get(wireId)
+  if (!route || !Number.isFinite(depth)) return
+  route.table.depths[route.index] = Math.min(1, Math.max(-1, depth))
 }
 
 export const setStageSample = (stage: RunningStage, nodeId: string, sampleId: string | null): void => {
@@ -376,18 +349,26 @@ export const stageReadouts = (stage: RunningStage, into: Record<string, number>)
   }
 }
 
-/** A parameter's automation: one float32 buffer for every instance of its node (one per voice), written once per curve. */
+/**
+ * A parameter's automation: one float32 buffer for every instance of its node (one per voice), written once per curve and
+ * handed to the node (`copies`); empty for a routed parameter, whose table reads the curve as its base (`RunningNode.curves`)
+ * and writes the parameter's buffer itself.
+ */
 interface AutomationTarget {
   readonly param: number
   readonly buffer: Float32Array
+  readonly copies: boolean
   readonly nodes: readonly RunningNode[]
   active: boolean
 }
 
+/** The buffer of a target that copies nothing. */
+const NO_BUFFER = new Float32Array(0)
+
 /**
  * The automation curves of a graph (ADR-0005: automation writes parameter buffers). `set` copies a curve into its
- * parameter's buffer and hands it to the node until `clear`; a wired parameter takes none, as before. Lookups are by
- * id through nested maps, so neither call allocates.
+ * parameter's buffer and hands it to the node until `clear`; a bound parameter takes none (ADR-0004 "The value of a parameter" rule 1), and a routed
+ * one hands its curve to its table. Lookups are by id through nested maps, so neither call allocates.
  */
 export class Automation {
   private readonly targets = new Map<string, Map<string, AutomationTarget>>()
@@ -401,12 +382,15 @@ export class Automation {
         const instances = running.map((stage) => stage.nodes[index] as RunningNode)
         const first = instances[0]
         if (!first) return
-        node.automation.forEach((slot, param) => {
-          if (slot < 0) return
+        const add = (param: number, buffer: Float32Array, copies: boolean) => {
           const byParam = this.targets.get(node.id) ?? new Map<string, AutomationTarget>()
-          byParam.set(first.paramIds[param] as string, { param, buffer: pool.channel(buffers[slot] as PlanBuffer, 0), nodes: instances, active: false })
+          byParam.set(first.paramIds[param] as string, { param, buffer, copies, nodes: instances, active: false })
           this.targets.set(node.id, byParam)
+        }
+        node.automation.forEach((slot, param) => {
+          if (slot >= 0) add(param, pool.channel(buffers[slot] as PlanBuffer, 0), true)
         })
+        for (const table of node.tables) if (table.curve) add(table.param, NO_BUFFER, false)
       })
     }
     // Room for every target at once, so `set` never grows the list.
@@ -416,14 +400,14 @@ export class Automation {
   set(nodeId: string, paramId: string, values: Float64Array): void {
     const target = this.targets.get(nodeId)?.get(paramId)
     if (!target) return
-    const { buffer, param, nodes } = target
+    const { buffer, param, nodes, copies } = target
     const count = Math.min(values.length, buffer.length)
     for (let i = 0; i < count; i++) buffer[i] = values[i] as number
     for (let n = 0; n < nodes.length; n++) {
       const node = nodes[n] as RunningNode
       if (node.curves[param] === null) node.curveCount++
       node.curves[param] = values
-      node.buffers[param] = buffer
+      if (copies) node.buffers[param] = buffer
     }
     if (!target.active) {
       target.active = true
@@ -434,12 +418,12 @@ export class Automation {
   clear(): void {
     for (let t = 0; t < this.activeCount; t++) {
       const target = this.active[t] as AutomationTarget
-      const { param, nodes } = target
+      const { param, nodes, copies } = target
       for (let n = 0; n < nodes.length; n++) {
         const node = nodes[n] as RunningNode
         if (node.curves[param] !== null) node.curveCount--
         node.curves[param] = null
-        node.buffers[param] = null
+        if (copies) node.buffers[param] = null
       }
       target.active = false
     }

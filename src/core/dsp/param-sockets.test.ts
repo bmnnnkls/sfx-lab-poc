@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { liveSpec, nodeDefinitions, paramOfPort, paramPortId, paramSockets, requireNodeDefinition } from '.'
 
 describe('parameter sockets', () => {
+  it('a socketed parameter without a real knob range (the ±100000 bounds, or 0 to 100000) takes bindings only (ADR-0004 "The value of a parameter" rule 7)', () => {
+    const BOUND = 100000
+    const wide = nodeDefinitions.flatMap((definition) =>
+      paramSockets(definition)
+        .map((port) => definition.params.find((spec) => spec.id === port.param)!)
+        .filter((spec) => (spec.min === -BOUND || spec.min === 0) && spec.max === BOUND)
+        .map((spec) => ({ id: `${definition.type}.${spec.id}`, bindingsOnly: spec.bindingsOnly === true })),
+    )
+    expect(wide.length).toBeGreaterThan(20)
+    expect(wide.filter((entry) => !entry.bindingsOnly).map((entry) => entry.id)).toEqual([])
+  })
+
   it('a socket is named param:<id> and the name round-trips', () => {
     expect(paramPortId('cutoff')).toBe('param:cutoff')
     expect(paramOfPort('param:cutoff')).toBe('cutoff')

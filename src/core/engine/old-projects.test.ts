@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { findExampleProject } from '../examples'
 import { createSamplerPatch } from '../patch'
 import {
   type Project,
@@ -20,14 +19,12 @@ import { encodeBounce, renderProject } from './bounce'
 /**
  * Old projects sound the same, bit for bit (round 11a). The hashes below were taken before samples became stereo
  * (`be367c6`'s engine): every change since must leave them as they are. A stereo file then was averaged once at decode;
- * now the engine holds both channels and an old project's track reads their average where it read the mix.
+ * now the engine holds both channels and an old project's track reads their average where it read the mix. The shipped
+ * examples' hashes went with the block ramps (engine PI I2 step 4, decision 3): their signal-fed sockets now ramp, and the
+ * golden check covers them.
  */
 
 const SLOW = 120_000
-/** The scene in which the most clips play (as the examples' own tests pick it). */
-const busiestScene = (project: Project): number =>
-  Array.from({ length: project.sceneCount }, (_, scene) => scene).reduce((best, scene) => (clipsIn(project, scene) > clipsIn(project, best) ? scene : best), 0)
-const clipsIn = (project: Project, scene: number) => project.tracks.filter((track) => track.kind === 'instrument' && track.clips[scene]).length
 const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 /** What the loader hands the engine for a file with these channels (before 11a: their average, `toMono`). */
@@ -77,19 +74,6 @@ const stereoFileProject = (): Project => {
 }
 
 describe('old projects, bit for bit', () => {
-  it('the shipped examples bounce to the same bytes', { timeout: SLOW }, () => {
-    const hashes: Record<string, string> = {}
-    for (const id of ['low-light', 'glass-rain']) {
-      const project = findExampleProject(id)!.create()
-      const result = renderProject(project, [], { scope: { kind: 'scene', scene: busiestScene(project) }, bars: 1, maxTail: 0, bitDepth: 32 })
-      hashes[id] = hashOf(encodeBounce(result))
-    }
-    expect(hashes).toEqual({
-      'low-light': '9bef2ff8b9c372715d8f5351ef4c08d9bc2aac0c5b0b1f371093920dfc6c8837',
-      'glass-rain': '0492048e3ca5387fb80cb6489c0d49295724e4284892e24d0a54f52e9d0fb000',
-    })
-  })
-
   it('a project with a stereo file bounces to the same bytes', { timeout: SLOW }, () => {
     const project = stereoFileProject()
     const result = renderProject(project, [STEREO, MONO], { scope: { kind: 'scene', scene: 0 }, bars: 4, maxTail: 1, bitDepth: 32 })

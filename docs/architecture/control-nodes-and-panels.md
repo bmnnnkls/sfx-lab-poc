@@ -119,23 +119,29 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **Binding or route** (ADR-0004). A wire into a socket is a *binding*, as above, unless it has `role: 'route'`; a route also has a
   `depth` (-1 to 1) and may have a `polarity` (`unipolar` or `bipolar`), and adds to the parameter's base instead of replacing it. `boundParams(patch,
   nodeId)` says which parameters have a binding, and everything that asked "has the socket a wire" asks it: a parameter with only
-  routes keeps its knob, automation, `setParam` and place in Randomize in the model, and `resolveParams` sums bindings only. (Until the engine reads routes, the wire
-  still feeds the parameter as a binding and the engine ignores `setParam` on it; step 4 of the I2 plan removes this sentence.) `canConnect(…, { role: 'route' })`
+  routes keeps its knob, automation, `setParam` and place in Randomize in the model and in the engine (a `setParam` on it sets its base, a curve on it is its
+  base frame by frame), and `resolveParams` sums bindings only. `canConnect(…, { role: 'route' })`
   accepts a route only into a socket (a module use's input counts when the socket inside it does), not into a `bindingsOnly` parameter and not
   in a note graph (the caller says which graph it is: `domain: 'notes'`; a module definition is domain-free and keeps a route, which `engineNoteGraph`
   reads as no wire, and pasting nodes into a note graph or unlinking a module use there leaves a route behind, `withoutRoutes`); the sanitizer drops a route that fails this, as it drops a wire to an unknown port, and never keeps it as a binding.
   `rewire` copies a wire to new ends with its fields (flattening, paste, library copies); a route's `role` and `polarity` are part of a
   graph's structure in `diffProject` and in the preset, link and library-lane signatures (a tuple gains `'route'` and the polarity; a
-  binding's stays four), its `depth` is a value and is in none of them. **The engine does not read the fields yet**: a route plays as a
-  binding does, summed into the parameter (`plan.ts`, the executor's `driven`).
-* **Block rate.** The plan (`instrument/plan.ts`) lists every wired socket as a feed of its node; the executor reads the
-  first sample of each source once per 128-frame block (sources summed) and puts it in the node's `ParamFrame` as the
-  block's value, which a node reads from `ParamFrame.values` (and works out anything derived from it again only when it
-  changed, ADR-0005 rule 3). A non-finite value is ignored. When a source varies
-  inside the block (an automation curve upstream) the socket gets the per-frame sum as a buffer instead. Audio-rate
-  modulation keeps using the audio-rate ports. A parameter with a feed takes no automation, and `setStageParam` leaves it
-  alone, so a slider on the stored value cannot fight the wire (the engine side of "a driven parameter's `track/setParam`
-  is ignored"; `diffProject` still sends it). A feed is any wire, a route included, until step 4.
+  binding's stays four; `diffProject`'s also gains the route's id, by which the engine finds it), its `depth` is a value and is in none of them: a change of
+  depth alone is a `track/setRouteDepth` (`master/setRouteDepth`) command by wire id, which writes the engine's route table in place, without a rebuild.
+* **Block rate** (ADR-0004 "Rates and smoothing" rule 1). The plan (`instrument/plan.ts`) gives every parameter that a wire moves a
+  table (`PlanTable`: its bindings, its routes with their depth and shape, the knob's scale and snap, a buffer in the node's own region); the
+  executor (`instrument/param-table.ts`) works out its target once per block from the **last** frame of each source,
+  `snap(denorm(clamp01(norm(base) + Σ depth × shape(source))))` on `param-scale.ts`'s arithmetic (with no routes the bindings' sum as it is), and
+  ramps linearly from the value the last block ended on to the target, which the buffer's last frame holds; a node reads the start from
+  `ParamFrame.values` and the ramp from `ParamFrame.buffers` (and works out anything derived from it at most every 16 frames, ADR-0005 rule 3).
+  Only a parameter that means whole steps is snapped, bound or routed: options and booleans are rounded to an index and never ramp, and a
+  stepped count (a `step` with `smoothMs: 0`) snaps its target and each frame of its ramp; any other `step` (a pan's 0.01, a detune's cent)
+  is the knob's resolution and the engine leaves it alone. A voice's first block after it starts and a graph's first block ramp from the
+  formula at each source's frame 0, which frame 0 holds, to the target: a note never glides in from where the last one left a parameter,
+  and a bound envelope starts where it starts. A non-finite target is ignored. Audio-rate parameters (`rate: 'audio'`) are not read yet;
+  audio-rate modulation uses the audio-rate ports. A bound parameter takes no automation, and `setStageParam`
+  leaves it alone, so a slider on the stored value cannot fight the binding (the engine side of "a driven parameter's `track/setParam` is
+  ignored"; `diffProject` still sends it).
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a

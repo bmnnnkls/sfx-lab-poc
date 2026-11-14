@@ -63,7 +63,7 @@ describe('an insert graph’s plan', () => {
     // And the instances are told apart where they are made: each is handed its own channel of the two-channel buffers, and
     // both the one-channel modulation input.
     const pool = new BufferPool(plan.graphFrames, 0, 0)
-    const running = instantiateStage(plan.stage, plan.buffers, pool, new Uint8Array(plan.buffers.length), stageContext(48000, new SampleBank())).byId.get('f')!
+    const running = instantiateStage(plan.stage, plan.buffers, pool, stageContext(48000, new SampleBank())).byId.get('f')!
     const [left, right] = running.ios
     const input = plan.buffers[filter.inputs[0]!]!
     expect(left!.inputs[0]![0]!.byteOffset).toBe(pool.channel(input, 0).byteOffset)
@@ -82,22 +82,30 @@ describe('an insert graph’s plan', () => {
     const trackIn = plan.outputs.get(bufferKey('in', 'out'))!
     expect(filter.sums).toEqual([{ target: filter.inputs[0], sources: [trackIn] }])
     expect(filter.inputs[1]).toBe(plan.outputs.get(bufferKey('l', 'out')))
-    // Only the one-channel input of a lifted node passes its varying on (the executor never marks the channel views it hands over).
-    expect(filter.varyingFrom).toEqual([filter.inputs[1]])
-    expect(nodeOf(plan.stage.nodes, 'g').varyingFrom).toEqual([trackIn])
+    expect(nodeOf(plan.stage.nodes, 'g').inputs).toEqual([trackIn, -1])
   })
 
-  it('a wired socket is a feed of every wire into it, takes no automation, and two wires get a scratch buffer for their per-frame sum', () => {
+  it('a bound socket is a table of every binding into it, in the patch’s order, with a buffer of its own; it takes no automation', () => {
     const filter = nodeOf(plan.stage.nodes, 'f')
     const resonance = 2 // filter params: mode, cutoff, resonance, ...
-    expect(filter.feeds).toEqual([
-      { param: resonance, sources: [plan.outputs.get(bufferKey('c', 'out')), plan.outputs.get(bufferKey('k', 'out'))], scratch: expect.any(Number) },
+    expect(filter.tables).toEqual([
+      {
+        param: resonance,
+        bindings: [plan.outputs.get(bufferKey('c', 'out')), plan.outputs.get(bufferKey('k', 'out'))],
+        routes: [],
+        scale: { curve: 'log', min: 0.1, max: 20, step: 0 }, // a wide positive range: logarithmic, as its knob
+        whole: false,
+        rate: 'block',
+        smoothMs: 10,
+        curve: false,
+        buffer: expect.any(Number),
+      },
     ])
-    expect(filter.feeds[0]!.scratch).toBeGreaterThanOrEqual(0)
+    expect(plan.buffers[filter.tables[0]!.buffer]).toMatchObject({ region: 'graph', channels: 1 })
     expect(filter.automation[resonance]).toBe(-1)
     expect(filter.automation.filter((slot) => slot >= 0)).toHaveLength(filter.automation.length - 1)
     const gain = nodeOf(plan.stage.nodes, 'g')
-    expect(gain.feeds).toEqual([{ param: 0, sources: [plan.outputs.get(bufferKey('l', 'out'))], scratch: -1 }])
+    expect(gain.tables.map(({ param, bindings }) => [param, bindings])).toEqual([[0, [plan.outputs.get(bufferKey('l', 'out'))]]])
   })
 
   it('records the stored values, the sinks and the track output as a sanitizing point', () => {
@@ -127,7 +135,8 @@ describe('an instrument’s plan', () => {
 
   it('a voice reads the global buffers; the shared stage reads the boundary sum, a mono graph buffer', () => {
     const gain = nodeOf(plan.voice.nodes, 'g')
-    expect(gain.feeds[0]!.sources).toEqual([plan.outputs.get(bufferKey('c', 'out'))])
+    expect(gain.tables[0]!.bindings).toEqual([plan.outputs.get(bufferKey('c', 'out'))])
+    expect(plan.buffers[gain.tables[0]!.buffer]!.region).toBe('voice') // the ramp is each voice's own
     expect(plan.boundaries).toEqual([{ key: bufferKey('g', 'out'), source: gain.outputs[0], target: expect.any(Number) }])
     const boundary = plan.boundaries[0]!
     expect(plan.buffers[boundary.target]).toMatchObject({ region: 'graph', channels: 1 })

@@ -26,7 +26,7 @@ note graph and tempo-synced delay timing.
 * **The node contract** ([ADR-0005](../decisions/adr/0005-node-contract.md)). A node is `process(ctx, io, params)` and
   `reset()`. `params` is a `ParamFrame` filled by the executor: each parameter by its index in the definition, as a
   double in `values`, with a `Float32Array` in `buffers` when it varies inside the block (an automation curve, or a
-  wired socket whose source does), and in `latched` the count of sets from outside since the last block for a
+  ramp to a new target for a parameter a wire moves), and in `latched` the count of sets from outside since the last block for a
   parameter that declares a latch (a switch's press, a reseed). `io` is one planar view per channel per port. A node
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),

@@ -57,7 +57,7 @@ const silence = new Float32Array(FRAMES)
 const running = (patch: Patch) => {
   const plan = compileGraphPlan(patch, { sampleRate: RATE })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
-  const stage = instantiateStage(plan.stage, plan.buffers, pool, new Uint8Array(plan.buffers.length), stageContext(RATE, new SampleBank()))
+  const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   stage.context.frames = FRAMES
   return { stage, automation: new Automation([[plan.stage, [stage]]], plan.buffers, pool) }
 }

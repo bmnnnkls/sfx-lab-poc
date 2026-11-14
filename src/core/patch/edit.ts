@@ -209,6 +209,12 @@ export const rewire = (wire: PatchConnection, ends: { readonly id?: string; read
   ...routeFields(wire),
 })
 
+/** The patch with a route's depth changed, by its wire's id (`track/setRouteDepth`); a binding or an unknown id leaves it as it is. */
+export const withRouteDepth = (patch: Patch, wireId: string, depth: number): Patch => ({
+  ...patch,
+  connections: patch.connections.map((wire) => (wire.id === wireId && wire.role === 'route' ? { ...wire, depth: routeDepth(depth) } : wire)),
+})
+
 /**
  * What a wire adds to a signature's tuple of `[from, port, to, port]`: nothing for a binding, so a graph without routes
  * has the signature it always had, and `'route', polarity` (`null` for the source's own) for a route. Depth is a value,

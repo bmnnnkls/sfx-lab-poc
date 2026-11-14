@@ -51,8 +51,11 @@ value = snap( denorm( clamp01( norm(base) + Σ route.depth × shape(route.source
    quarter of its range.
 5. **Sum, then clamp.** Routes add up in normalized space and are clamped once, to 0..1. The order of routes never
    matters. A bipolar route on a knob at its top loses half its swing, as in the flagships.
-6. **`snap`** rounds to the parameter's `step`, or to an option index. A parameter with `options`, or a boolean, is
-   evaluated once per block from the block's last frame and never ramps. Any other `step` snaps each frame of the ramp.
+6. **`snap`** rounds a parameter that means whole steps to its `step`, or to an option index, on a binding as on a
+   route. A parameter with `options`, or a boolean, is evaluated once per block from the block's last frame and never
+   ramps. A stepped count (a `step` with `smoothMs: 0`: a selector's index, a counter's limit) snaps each frame of the
+   ramp. Any other `step` is the knob's resolution, and the engine does not snap it: a routed pan or detune would
+   otherwise move in a staircase.
 7. **Parameters without a real knob range** (math operands, a control's own range: the ±100000 bounds, and every
    `active` switch, ADR-0008) take **bindings only**, declared `bindingsOnly` (ADR-0005). To modulate them, wire into
    the node's input port.
@@ -70,7 +73,8 @@ The mechanics are ADR-0005's.
 1. **Block rate is the default.** The engine evaluates each parameter once per block, from the **last frame** of each
    source in the block, and ramps linearly from the previous block's value to the new one. The ramp then follows a
    source exactly at block edges, with no zipper and no lag. A voice's first block after it starts, and a graph's
-   first block, take their values without a ramp: a note never glides in from where the last one left a parameter.
+   first block, ramp from the value at each source's first frame to the target, not from the previous block's value:
+   a note never glides in from where the last one left a parameter, and a bound envelope starts where it starts.
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
    oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own. Until I3 gives the
    oscillator its `pitch`, its `frequency` and `detune` are the audio-rate ones (`detune` is what a played oscillator

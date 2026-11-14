@@ -65,6 +65,7 @@ export {
   rewire,
   routeDepth,
   routeTail,
+  withRouteDepth,
   withoutRoutes,
   createNode,
   disconnect,

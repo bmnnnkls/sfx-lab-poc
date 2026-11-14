@@ -241,6 +241,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   at 8 509 bytes a block, where the scene alone read 176); reads moved into a small function of their own with a
   typed-array input and output (`readBetween`, `readRegionAt`) held. A site report taken after the debugger toggle can
   miss such a state, since the toggle reoptimises; sample without it to see it. *(engine PI I1, steps 3 to 9)*
+* **Setup code can make a per-frame helper allocate.** A function's feedback is shared by all its callers: when the plan
+  compiler called `isLogarithmic` on the specs of every node, the lanes that call it every frame (`fromSliderAt`) saw many
+  shapes of spec and boxed a double per frame (2 048 bytes a block per lane, seen in *Drop* only; the scene without the compiler's call read clean).
+  Code that runs once over many shapes doesn't share a helper with a hot path; it gets its own copy of the rule, held equal
+  by a test (`scaleCurve`). *(engine PI I2, step 4)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a

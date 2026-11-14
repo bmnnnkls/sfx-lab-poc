@@ -213,6 +213,11 @@ Things that shipped without the check their plan asked for.
     records;
   * a delay's declared tail for a synced time assumes 40 BPM, and the filter's assumes its cutoff signal within ±1;
     `NonFiniteCount.frames` counts samples.
+- **X7 A declared flag for parameters that mean whole steps.** Since I2 step 4 the engine snaps a ramp each frame only
+  on options, booleans and stepped counts, and it knows a count by `step` with `smoothMs: 0` (ADR-0004 "The value of a
+  parameter" rule 6), which borrows the smoothing field for a second meaning: a count that should smooth, or a setting
+  with `smoothMs: 0` that isn't a count, can't be said. Reconsider an explicit `ParamSpec` field (`discrete: true`, ADR-0005's
+  table) with I3b's parameter work or when a node needs it (the owner, 2026-11-14).
 
 ## Effects and audio editing
 

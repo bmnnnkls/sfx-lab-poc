@@ -10,8 +10,10 @@ const owner = (trackId: string): ControlOwner => ({ kind: 'track', trackId })
 const graphTarget = (owner: ControlOwner, domain: 'patch' | 'fx' | 'notes', nodeId: string, nodeType = 'control'): ControlTarget => ({ kind: 'graph', owner, domain, path: [], nodeId, nodeType, paramId: nodeType === 'transpose' ? 'semitones' : 'value' })
 const mixer = (owner: ControlOwner, control: 'volume' | 'pan' | 'send'): ControlTarget => control === 'send' ? { kind: 'mixer', owner, control, returnId: 'r' } : { kind: 'mixer', owner, control }
 const lane = (id: string, target: ControlTarget, a: number, b: number): AutomationLane => ({ id, target, enabled: true, points: [{ id: 'a', beat: 0, value: a, interpolation: 'linear' }, { id: 'b', beat: 1, value: b, interpolation: 'linear' }] })
+// The insert graphs' `level` reaches its gain through the audio-rate `cv` input, so the slicing is checked per frame; a
+// parameter socket is block rate since I2 (ramped from block to block, `automation.test.ts`).
 const fx = (input: string) => {
-  const graph = noteGraphFrom([{ id: 'in', type: input }, { id: 'level', type: 'control', params: { value: .5 } }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'level.out>gain.param:gain', 'gain.out>out.in'])
+  const graph = noteGraphFrom([{ id: 'in', type: input }, { id: 'level', type: 'control', params: { value: .5 } }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'level.out>gain.cv', 'gain.out>out.in'])
   return { ...graph, nodes: graph.nodes.map(n => n.id === 'gain' && input === 'masterIn' ? { ...n, stereo: true } : n) }
 }
 for (const rate of [44100, 48000, 96000]) for (const bpm of [40, 120, 240]) for (const chunk of [1, 97, 128, 173, 4096]) {

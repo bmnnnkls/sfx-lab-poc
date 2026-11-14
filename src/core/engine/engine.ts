@@ -319,6 +319,9 @@ export class Engine {
       case 'master/setParam':
         this.master.setParam(command.nodeId, command.paramId, command.value)
         break
+      case 'master/setRouteDepth':
+        this.master.setRouteDepth(command.wireId, command.depth)
+        break
       case 'master/setSample':
         this.master.setSample(command.nodeId, command.sampleId)
         break
@@ -377,6 +380,9 @@ export class Engine {
         break
       case 'track/setParam':
         this.tracks.get(command.trackId)?.setParam(command.nodeId, command.paramId, command.value, command.graph)
+        break
+      case 'track/setRouteDepth':
+        this.tracks.get(command.trackId)?.setRouteDepth(command.wireId, command.depth, command.graph)
         break
       case 'track/setSample':
         this.tracks.get(command.trackId)?.setSample(command.nodeId, command.sampleId)

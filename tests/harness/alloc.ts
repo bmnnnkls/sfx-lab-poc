@@ -842,6 +842,63 @@ export const arpScene = (): SceneRun => {
  */
 export const lateProbeScenes = (): SceneRun[] => [noNotesScene(), arrangementScene(), sessionAudioScene(), countInScene(), arpScene()]
 
+/**
+ * Routes and block ramps (engine PI I2 step 4), probed last so every earlier row keeps its place: an instrument holding a chord,
+ * whose patch routes an LFO and a Perlin into a filter's cutoff (a lane on that cutoff in the session clip, which has no notes:
+ * a curve as the base under routes), the LFO's unipolar output into a gain as a bipolar route (`2s − 1`) and the Perlin into
+ * the oscillator's detune (its 1-cent step is the knob's resolution: not snapped), and the LFO into the filter's slope, an
+ * option (taken from the block's last frame, never ramped: no socket offers it, so the wire is added as the patcher would
+ * not); its insert graph routes another LFO into a filter's cutoff and a pan (not snapped either), binds a third LFO and a
+ * knob to a gain (two bindings), binds a Perlin times the knob to the pan under the route, and routes the third LFO into a
+ * counter's limit, a stepped count, which snaps each frame of its ramp. Every routed parameter ramps every block. No note
+ * event in a window: must read 0.
+ */
+export const routedScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'lfo', type: 'lfo', params: { rate: 0.7 } },
+      { id: 'drift', type: 'perlin', params: { rate: 0.5 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.5 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.15 } },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'lfo.out>filt.param:cutoff@0.3', 'drift.out>filt.param:cutoff@0.1', 'lfo.uni>amp.param:gain@0.05b', 'drift.out>osc.param:detune@0.01',
+    ],
+    { prefix: 'rt_' },
+  )
+  const slope = { id: 'rt_slope', from: { node: 'rt_lfo', port: 'out' }, to: { node: 'rt_filt', port: 'param:slope' }, role: 'route' as const, depth: 0.5 }
+  const routedPatch: Patch = { ...patch, connections: [...patch.connections, slope] }
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'filt', type: 'filter', params: { cutoff: 2000 } },
+      { id: 'gain', type: 'gain' },
+      { id: 'pan', type: 'pan' },
+      { id: 'lfo', type: 'lfo', params: { rate: 1.3 } },
+      { id: 'slow', type: 'lfo', params: { rate: 0.4 } },
+      { id: 'drift', type: 'perlin', params: { rate: 0.8 } },
+      { id: 'knob', type: 'control', params: { value: 0.5 } },
+      { id: 'mul', type: 'multiply' },
+      { id: 'count', type: 'counter' },
+      { id: 'out', type: 'trackOut' },
+    ],
+    [
+      'in.out>filt.in', 'filt.out>gain.in', 'gain.out>pan.in', 'pan.out>out.in',
+      'lfo.out>filt.param:cutoff@-0.4', 'slow.uni>gain.param:gain', 'knob.out>gain.param:gain', 'drift.out>mul.a', 'knob.out>mul.b', 'mul.out>pan.param:pan', 'lfo.uni>pan.param:pan@0.2u', 'slow.uni>count.param:limit@0.5',
+    ],
+    { prefix: 'rt_fx_' },
+  )
+  const lane = rampLane('rt-cutoff', { kind: 'graph', owner: { kind: 'track', trackId: 'routed' }, domain: 'patch', path: [], nodeId: 'rt_filt', nodeType: 'filter', paramId: 'cutoff' }, SESSION_LOOP_BEATS, 6)
+  const clip = { ...createClip('routes', SESSION_LOOP_BEATS), id: 'routed-clip', automation: [lane] }
+  const track = instrumentTrack({ id: 'routed', name: 'Routed', patch: routedPatch, fx, voices: 4, clips: { 0: clip } }, base.sceneCount)
+  return new SceneRun('scene/routed', { ...base, tracks: [track] }, 0, [held('routed', 48), held('routed', 55), held('routed', 60)])
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1107,8 +1164,11 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const curved = curvedCases()
   const curvedRows = await measureNodeAllocations(curved)
   rows.push(...curvedRows)
+  // The routed scene after everything, so every row above keeps its place.
+  const routed = routedScene()
+  rows.push(await measureSceneAllocation(routed))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
     for (const id of worstNodes([...nodeRows, ...curvedRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase

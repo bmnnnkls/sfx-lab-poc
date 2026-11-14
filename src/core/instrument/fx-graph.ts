@@ -1,7 +1,7 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
-import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
+import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageRouteDepth, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
@@ -40,7 +40,7 @@ export class FxGraph {
     const plan = compileGraphPlan(patch, { sampleRate })
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
-    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, new Uint8Array(plan.buffers.length), stageContext(sampleRate, samples))
+    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))
     this.automation = new Automation([[plan.stage, [this.stage]]], plan.buffers, buffers)
     this.out = buffers.channels(at(plan.out))
     this.left = buffers.channel(at(plan.out), 0)
@@ -59,6 +59,11 @@ export class FxGraph {
 
   setParam(nodeId: string, paramId: string, value: number): void {
     setStageParam(this.stage, nodeId, paramId, value)
+  }
+
+  /** A route's depth, by its wire's id (`track/setRouteDepth`, `master/setRouteDepth`). */
+  setRouteDepth(wireId: string, depth: number): void {
+    setStageRouteDepth(this.stage, wireId, depth)
   }
 
   /** What the graph's indicators show right now, by node id. */

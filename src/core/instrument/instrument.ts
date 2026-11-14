@@ -3,7 +3,7 @@ import { type Channels, DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { Patch } from '../patch'
 import type { SampleLookup } from '../sample'
-import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageSample, stageContext, stageReadouts } from './executor'
+import { Automation, type RunningStage, instantiateStage, runStage, setStageParam, setStageRouteDepth, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
@@ -55,15 +55,14 @@ export class Instrument {
     const plan = compileInstrumentPlan(patch, { sampleRate })
     const voices = Math.max(1, Math.floor(voiceCount))
     const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
-    const flags = new Uint8Array(plan.buffers.length * (voices + 1))
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
 
     // The global stage first: its buffers are what the other two stages read, shared by all voices.
-    this.global = instantiateStage(plan.global, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression))
-    this.shared = instantiateStage(plan.shared, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression))
+    this.global = instantiateStage(plan.global, plan.buffers, buffers, stageContext(sampleRate, samples, expression))
+    this.shared = instantiateStage(plan.shared, plan.buffers, buffers, stageContext(sampleRate, samples, expression))
     // The slot is the voice's salt: it depends only on the order of the notes, so a render is still the same every time.
     const voiceStages = Array.from({ length: voices }, (_, slot) =>
-      instantiateStage(plan.voice, plan.buffers, buffers, flags, stageContext(sampleRate, samples, expression), slot),
+      instantiateStage(plan.voice, plan.buffers, buffers, stageContext(sampleRate, samples, expression), slot),
     )
     const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
     this.pool = new VoicePool(
@@ -125,6 +124,13 @@ export class Instrument {
     for (const voice of this.pool.voices) voice.setParam(nodeId, paramId, value)
     setStageParam(this.global, nodeId, paramId, value)
     setStageParam(this.shared, nodeId, paramId, value)
+  }
+
+  /** A route's depth, by its wire's id (`track/setRouteDepth`), in every stage and voice that has it. */
+  setRouteDepth(wireId: string, depth: number): void {
+    for (const voice of this.pool.voices) voice.setRouteDepth(wireId, depth)
+    setStageRouteDepth(this.global, wireId, depth)
+    setStageRouteDepth(this.shared, wireId, depth)
   }
 
   setSample(nodeId: string, sampleId: string | null): void {

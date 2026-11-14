@@ -111,6 +111,8 @@ export type EngineCommand =
   | { readonly type: 'master/setFx'; readonly graph: Patch }
   | { readonly type: 'master/setParam'; readonly nodeId: string; readonly paramId: string; readonly value: number }
   | { readonly type: 'master/setSample'; readonly nodeId: string; readonly sampleId: string | null }
+  /** A route's depth in the master graph, by its wire's id: written into its table in place, no rebuild (I2 decision 9). */
+  | { readonly type: 'master/setRouteDepth'; readonly wireId: string; readonly depth: number }
   | { readonly type: 'track/setNoteGraph'; readonly trackId: string; readonly graph: Patch }
   | { readonly type: 'track/setVoices'; readonly trackId: string; readonly voices: number }
   | { readonly type: 'track/setBendRange'; readonly trackId: string; readonly bendRange: number }
@@ -130,6 +132,8 @@ export type EngineCommand =
       readonly paramId: string
       readonly value: number
     }
+  /** A route's depth in a track's patch or insert graph, by its wire's id: written into its table in place, no rebuild (I2 decision 9). */
+  | { readonly type: 'track/setRouteDepth'; readonly graph: 'patch' | 'fx'; readonly trackId: string; readonly wireId: string; readonly depth: number }
   | {
       readonly type: 'track/setSample'
       readonly trackId: string

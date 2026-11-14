@@ -60,8 +60,25 @@ describe('diffProject', () => {
     expect(rebuilt(routeTo({}), route)).toEqual(['track/setPatch'])
     expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5, polarity: 'bipolar' }))).toEqual(['track/setPatch'])
     expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5 }))).toEqual(['track/setPatch'])
-    // Its depth is a value: the engine does not read it yet, so nothing is sent.
-    expect(rebuilt(route, routeTo({ role: 'route', depth: -0.2, polarity: 'unipolar' }))).toEqual([])
+    // Its depth is a value: a command by the wire's id writes it in place, without a rebuild (I2 decision 9).
+    expect(diffProject(route, routeTo({ role: 'route', depth: -0.2, polarity: 'unipolar' }))).toEqual([
+      { type: 'track/setRouteDepth', graph: 'patch', trackId: track.id, wireId: 'route', depth: -0.2 },
+    ])
+    // The same route drawn again under another id is new structure: the engine finds a route by its id.
+    const redrawn = setTrackPatch(project, track.id, connect(withLfo, { node: lfo.id, port: 'out' }, { node: osc.id, port: 'param:detune' }, { id: 'again', role: 'route', depth: 0.5, polarity: 'unipolar' }))
+    expect(rebuilt(route, redrawn)).toEqual(['track/setPatch'])
+  })
+
+  it('sends a depth change in an insert graph and in the master graph as their own commands', () => {
+    const fx = createDefaultFxGraph()
+    const lfo = { ...createNode('lfo', 0, 0), id: 'fx-lfo' }
+    const gain = { ...createNode('gain', 0, 0), id: 'fx-gain' }
+    const graph = addNode(addNode(fx, lfo), gain)
+    const routed = (depth: number) => connect(graph, { node: lfo.id, port: 'out' }, { node: gain.id, port: 'param:gain' }, { id: 'fx-route', role: 'route', depth })
+    const withFx = (depth: number): Project => ({ ...project, tracks: project.tracks.map((candidate) => (candidate.id === track.id ? { ...candidate, fx: routed(depth) } : candidate)) })
+    expect(diffProject(withFx(0.3), withFx(0.7))).toEqual([{ type: 'track/setRouteDepth', graph: 'fx', trackId: track.id, wireId: 'fx-route', depth: 0.7 }])
+    const withMaster = (depth: number): Project => ({ ...project, master: { ...project.master, fx: routed(depth) } })
+    expect(diffProject(withMaster(0.3), withMaster(-0.4))).toEqual([{ type: 'master/setRouteDepth', wireId: 'fx-route', depth: -0.4 }])
   })
 
   it('ignores canvas position changes', () => {

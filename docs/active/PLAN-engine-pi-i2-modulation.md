@@ -185,15 +185,17 @@ Per block the executor fills the `ParamFrame`:
   routes the target is the binding sum, with no conversion. When the target differs from the value the last block
   ended on, the buffer is the line between them, ending on the target at the last frame; `values[p]` holds the start,
   and after the block the target. A parameter with `options` or a boolean takes the target as its value and never
-  ramps; any other `step` snaps each frame.
+  ramps; a stepped count (a `step` with `smoothMs: 0`) snaps its target and each frame, on a binding as on a route;
+  any other `step` is the knob's resolution and is not snapped (amended in step 4, the owner, 2026-11-14).
 * **Audio rate** (`rate: 'audio'`), whenever a wire feeds it: every frame is the formula at that frame. One binding
   and no routes is the source's own buffer, uncopied. With routes, `norm(base)` is worked out once when the base is
   the stored value, and per frame through `fast-math`'s `log2` when it is a signal; `denorm` on a log scale goes
   through `exp2`.
 * **A curve** is the base, frame by frame, as in I1. Routes on top are read at the parameter's rate, and at block
   rate their sum in normalized space ramps across the block (decision 7).
-* **No ramp from before.** A voice's first block after it starts, and a graph's first block, take their targets as
-  values: a note never glides in from where the last one left a parameter.
+* **No ramp from before.** A voice's first block after it starts, and a graph's first block, ramp from the formula at
+  each source's first frame to the target: a note never glides in from where the last one left a parameter, and a
+  bound envelope starts where it starts (amended in step 4, the owner, 2026-11-14).
 
 Block rate uses `param-scale.ts`'s own arithmetic, so a knob and the engine agree bit for bit; audio rate uses
 `src/core/dsp/fast-math.ts` (`exp2`, `log2`; ADR-0005 rule 7's file, started here with its accuracy tests, extended in
@@ -309,7 +311,7 @@ beside steps 5 to 8 once step 4 has landed (different files; `executor.ts` is st
    *Check:* the route tests (order independence; the clamp, a bipolar route on a knob at its top losing half its
    swing; polarity by each meaning and by override; `pitch` and `value` raw; snap per frame; an enum taking the last
    frame, never ramping; `bindingsOnly` refusing); a ramp ends on its target and the next starts there, at blocks of
-   128, 100 and 7; a voice's first block doesn't ramp; a depth set by command equals a rebuild with it; the zipper
+   128, 100 and 7; a voice's first block ramps from its sources' first frame, not from before; a depth set by command equals a rebuild with it; the zipper
    test on a block-rate parameter; golden settled and stochastic against I0, the renders that left exact mode listed
    (the eleven wires' scenes expected); allocation 0 over a routed scene; **the scene harness against I1's baseline**
    (two runs in a quiet window, decision 192): no scene more than 10% slower, or the node responsible goes back
@@ -357,7 +359,9 @@ beside steps 5 to 8 once step 4 has landed (different files; `executor.ts` is st
 Files are v16; a project file or autosave below 16 is refused. Four outputs are called `out`, so a library entry made
 before that loses its wires from them (the catalog stays at version 2 until I6). A parameter fed by a moving signal
 ramps across the block instead of stepping, and reads its source at the block's end, not its start: audible on the
-eleven signal-fed sockets of the examples. Knob turns, preset recall, morphs, MIDI-mapped controls and mixer faders
+eleven signal-fed sockets of the examples. An automation lane on a panel knob bound to a block-rate parameter is
+followed at block rate too, a hold step becoming a line over the block, where I1 passed it per frame (found in step 4;
+no reference render holds automation). Knob turns, preset recall, morphs, MIDI-mapped controls and mixer faders
 ramp over 10 ms. An automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
 voice signal wired to a shared node's socket reads the newest voice, not the sum. Smooth, Sample and hold and the
 stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
@@ -536,3 +540,103 @@ not identified; the four runs after it passed. `gotchas.md` doesn't yet record t
 *Check:* probe node rows 0, 78 plain and 62 under a curve; golden 61 of 61 exact; equivalence 389 tests, 1799 curve runs
 bit for bit, 953 left out; `engine-cpu` interleaved with HEAD, every scene within 0.93 to 1.03× (load 2 to 6); typecheck
 clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `f67a2e2`.
+
+**Step 4: parameter tables, block-rate evaluation, ramps** (senior; one engineer, one rework round with the owner's
+rulings folded in, and a small delta). `PlanFeed`, `varyingFrom` and the `flags` array are gone. Each node has a
+`PlanTable` per parameter a wire moves (`plan.ts`; run by `RunningTable` in `param-table.ts`). A table holds its bindings,
+its routes, its scale, its snap step, its rate (recorded, read in step 5), its `smoothMs` (recorded, read in step 6), and a
+ramp buffer in the node's region. Each route has a wire id, a source, a clamped depth, and a shape from the source's meaning
+against its polarity (`port-meaning.ts`: a control's, an xyPad's and a switch's meaning from its stored range, every other
+port's from `carries`). Routes are sorted by source key and wire id, so their sum is the same bit for bit in any patch
+order. An unwired parameter keeps I1's graph-region automation buffer. The scale arithmetic (`scaleTable`, `normAt`,
+`denormAt`, `snapAt` in `param-scale.ts`) is tested bit for bit against `toSlider`, `fromSlider` and `snapToStep` over the
+registry.
+
+*Evaluation.* Each block, the target is read from each source's last frame. Bindings alone give their raw sum. With routes
+the target is the formula, and a log-scale base at or below 0 goes to the knob's bottom. The buffer is the line from where
+the last block ended to the target, which it reaches at the last frame. `values[p]` holds the line's start, then the target.
+Options and booleans take a rounded target and never ramp. A curve on a routed parameter is the base frame by frame, with
+the routes' sum ramping across the block (decision 7). `RunningStage.fresh` is set at instantiation and by
+`restartStage`, which `Voice.start` calls.
+
+*Bound, not wired.* `driven` became `bound`: a binding makes a parameter bound, and `setStageParam` ignores it. On a
+routed parameter `setStageParam` sets the table's base; on an unmoved one it still steps (smoothing is step 6).
+
+*`setRouteDepth`.* `track/setRouteDepth` (`graph: 'patch' | 'fx'`) and `master/setRouteDepth` write a route's depth in
+place, by wire id. `TrackRuntime` keeps it in its patch (`withRouteDepth`), so a rebuild for a new voice count plays it.
+`diffProject` emits the command when only depths changed, and its `structureOf` now holds a route's id: a route redrawn
+under a new id rebuilds. Signatures are unchanged.
+
+*Declarations.* `smoothMs: 0` on the counter's `limit`, the divider's `by`, and the selector's `index` and `count`.
+`bindingsOnly` on every socketed parameter with ±100000 or 0..100000 bounds (ADR-0004 rule 7): mapRange's four, clamp's
+two, quantize's `step` and `offset`, constant `value`, smooth `rate`, and the indicators' thresholds and limits. A registry
+scan in `param-sockets.test.ts` keeps it so.
+
+*Tests.* `old-projects.test.ts` lost its two example hashes (decision 3); its stereo-file and twin-channel hashes still
+match. The golden test reads `GOLDEN_EXACT=0` to leave exact mode out, from here to step 11. `param-feed`, `executor`,
+`plan` and `automation` tests now pin the new rules. `automation-mixed-timeline` reaches its gain through the `cv` input,
+so its check of per-frame curve slicing stays per frame.
+
+*Decided by the owner (2026-11-14), ADR-0004 and ADR-0005 edited:*
+* **Snap: counts only.** Snapping each frame applied to every `step` turned a routed pan or detune into a staircase:
+  −65 dBFS at the block-rate multiples, against the −80 limit. Now only options, booleans and stepped counts snap (a
+  stepped count is a `step` with `smoothMs: 0`), on a binding as on a route. Any other `step` is the knob's resolution.
+  BACKLOG X7 asks whether a declared `discrete` flag should replace `smoothMs: 0` as the mark.
+* **First block: a line from frame 0.** Holding the target from frame 0 started a bound envelope at its value 127 frames
+  on. A voice's or graph's first block now ramps from the formula at each source's frame 0.
+
+*Ruled by the orchestrator:* the plan's Design and step 4's check amended to these rulings. A note added to Behavior
+changes: a lane on a panel knob bound to a block-rate parameter is now followed at block rate, where I1 passed it per frame
+(review-dsp; no reference render holds automation).
+
+*Found:*
+* A setup-time call to `isLogarithmic` with every node's spec shapes made `fromSliderAt` box a double per frame in the lane
+  path: 2048 B a block per lane, in *Drop* only. `scaleCurve` writes the rule out, a test holds it equal to `isLogarithmic`,
+  and `gotchas.md` records it.
+* A `meaningFrom` field on `PortSpec` was tried and abandoned: it is a contract addition no ADR names.
+* The engine still splits insert graphs at note events, so a ramp's "block" is a render piece (I4).
+
+*Kept findings:*
+* A log-scale NaN froze a routed parameter (review-correctness).
+* The ±100000 parameters lacked `bindingsOnly` (review-dsp).
+* Four stale doc sentences (review-docs).
+* The routed probe scene lacked a polarity conversion, an option, a second binding and a stepped count (review-performance,
+  review-correctness).
+
+*Left:*
+* Questions for the ADR's wording (the engineer's): what a polarity override on a `pitch` or `value` source means (read raw
+  today), and that a binding alone gets no clamp or knob mapping.
+* A hand-written patch can route into a knob's `value` or an xyPad's `x`/`y`. They have no socket, and the plan scales them
+  over ±100000.
+* `runCurve` takes `norm` per frame per voice of a curve shared by every voice.
+* Option and boolean tables keep an unused ramp buffer.
+* `withRouteDepth` rebuilds the connections array on the audio thread for each depth command, as `setParam` does.
+* No reachable boolean has a table, so the `isBoolean` branch is untested.
+* `perlin.octaves` is a count without `smoothMs: 0` (the node rounds it).
+* A varying single binding now writes a 128-frame ramp where it handed its source's buffer over; step 5 restores that for
+  audio rate.
+* The listening list for ticks and glass-rain 4 and 5 means something only after step 5, when the cutoff turns audio rate.
+* `zipper.test.ts` and route-depth-equals-rebuild as verification techniques, at landing.
+* `dev/common-changes.md` on `bindingsOnly` and ramps, at step 11.
+
+*Check:*
+* Route tests: order, clamp once, the bipolar half swing at the top, polarity by meaning and override, raw `pitch` and
+  `value`, counts snapped per frame, an option rounded and never ramped, `bindingsOnly` refused.
+* Ramps end on their target and the next starts there, at blocks of 128, 100, 7 and 1. The first block runs from the
+  sources' frame 0, and a stolen voice doesn't glide.
+* A depth set by command renders like a rebuild with it.
+* Zipper at the 375 Hz multiples on a 0.5 Hz LFO: −121 dBFS bound to a gain, −117 routed, −123 on a routed pan, against
+  −63.5 held per block.
+* Golden: exact on, 12 renders out, all explained by review-dsp, the other 49 bit-identical with HEAD: Low Light 1, 5, 6
+  and 8, Glass Rain 1 to 6 and wander (a Perlin × knob into pans, at most 1.05e-4), and Glass Rain 4 and 5 and ticks
+  (`random(clock) > filter.cutoff`, now read at the block's end and ramped, up to 0.72). With `GOLDEN_EXACT=0`, 61 of 61
+  settled and stochastic.
+* Allocation probe: the routed scene 0. Drop 1160.6, steal 79.3, automation 35.8, no-notes 0, arrangement 95.5,
+  session-audio 32.0, count-in 0, arp 140.6. Every node row 0, 78 plain and 62 under a curve.
+* The scene harness against I1's baseline, two runs at load 3.3 to 3.5 that agree within 5.2%: no scene more than 10%
+  slower. Most scenes are 3 to 6% slower, the largest Low Light *Outro* at 8.9% and Glass Rain *Fog* at 7.7%
+  ([measurements](../measurements/engine-pi-i2/tables/README.md)).
+* The modulation runner under load: no row worse in ratio than step 3's.
+* Typecheck clean; 4351 unit tests; every smoke group (265) and the audio specs (36); link check clean.
+
+Commit `HASH`.

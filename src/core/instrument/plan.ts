@@ -1,5 +1,17 @@
-import { type NodeDefinition, type NodeSetup, type PortSpec, initialLatchEvents, paramOfPort, requireNodeDefinition } from '../dsp'
-import { type Patch, topologicalOrder } from '../patch'
+import {
+  type NodeDefinition,
+  type NodeSetup,
+  type ParamSpec,
+  type PortSpec,
+  type ScaleCurve,
+  initialLatchEvents,
+  instanceMeaning,
+  meaningPolarity,
+  paramOfPort,
+  requireNodeDefinition,
+  scaleCurve,
+} from '../dsp'
+import { type Patch, type PatchConnection, routeDepth, topologicalOrder } from '../patch'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -10,8 +22,8 @@ import { bufferKey, planStages } from './stages'
  *
  * A wire's channels come from `PatchNode.stereo`, as `hasStereoToggle` and the ports' `channels` decide them (one or two,
  * ADR-0006 rule 6 in its I1 form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
- * input's own (a mono source heard in every channel); a wired parameter socket replaces the stored value and takes no
- * automation; the voice→shared boundaries are mono sums. In I1 the plan is still computed where the graph is built; I4
+ * input's own (a mono source heard in every channel); a parameter that a wire moves has a table (`PlanTable`: its bindings,
+ * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono sums. In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
  */
 
@@ -21,12 +33,48 @@ export interface PlanSum {
   readonly sources: readonly number[]
 }
 
-/** A wired parameter socket: the sum of its sources' first frame is the parameter's value, or their sum per frame when one varies. */
-export interface PlanFeed {
+/** How a route reads its source (ADR-0004 "The value of a parameter" rule 3): as it is, or converted to the route's polarity (`2s − 1`, `(s + 1) / 2`). */
+export type RouteShape = 'as-is' | 'to-bipolar' | 'to-unipolar'
+
+/** A modulation route into a parameter (ADR-0004 "The value of a parameter" rule 2): its source, its depth in the knob's travel, and its shape. */
+export interface PlanRoute {
+  /** The wire's id, by which `track/setRouteDepth` finds it. */
+  readonly id: string
+  /** The source's buffer; its first channel is read. */
+  readonly source: number
+  /** −1 to 1, in units of the knob's full travel. */
+  readonly depth: number
+  /** The route's polarity against its source's meaning: `as-is` when they agree, and for a `pitch` or `value` source, which is read raw. */
+  readonly shape: RouteShape
+}
+
+/**
+ * A parameter that a wire moves (ADR-0004 "The value of a parameter"): its base is its bindings' sum, else its stored value
+ * (or a curve on it), and its routes add to the base on the knob's scale. The executor evaluates it once per block from
+ * the last frame of each source and ramps to it in `buffer`. A structural or latched parameter has none.
+ */
+export interface PlanTable {
   readonly param: number
-  readonly sources: readonly number[]
-  /** A buffer for the per-frame sum of several sources; -1 for one source, whose own buffer is read. */
-  readonly scratch: number
+  /** The bindings' buffers (their first channel), whose last frames add up to the base; empty when the base is the stored value. */
+  readonly bindings: readonly number[]
+  /** In a fixed order whatever the patch's order (by source, then wire id), so their sum is the same bit for bit. */
+  readonly routes: readonly PlanRoute[]
+  /**
+   * The knob's mapping (`param-scale.ts`) and the snap (ADR-0004 "The value of a parameter" rule 6): `step` is what the
+   * engine rounds to, for a parameter that means whole steps only: an option's or a boolean's step (1 when it names none),
+   * a stepped count's (a `step` with `smoothMs: 0`); 0 for any other, whose `step` is only the knob's resolution.
+   */
+  readonly scale: { readonly curve: ScaleCurve; readonly min: number; readonly max: number; readonly step: number }
+  /** Options or a boolean: the value is the block's last frame's, rounded to an index, never ramped (ADR-0004 "The value of a parameter" rule 6). */
+  readonly whole: boolean
+  /** `ParamSpec.rate`, not read yet: every table is evaluated at block rate. */
+  readonly rate: 'block' | 'audio'
+  /** `ParamSpec.smoothMs`, for values set from outside (I2 step 6); 10 when the spec says nothing. */
+  readonly smoothMs: number
+  /** Whether an automation curve is the base: a parameter with routes and no binding (ADR-0004 "The value of a parameter" rule 8). */
+  readonly curve: boolean
+  /** Where the ramp is written: in the node's own region, so each voice has its own. */
+  readonly buffer: number
 }
 
 export interface PlanNode {
@@ -42,7 +90,8 @@ export interface PlanNode {
   readonly inputs: readonly number[]
   readonly outputs: readonly number[]
   readonly sums: readonly PlanSum[]
-  readonly feeds: readonly PlanFeed[]
+  /** The parameters a wire moves, in parameter order. */
+  readonly tables: readonly PlanTable[]
   /** Every parameter's value before anything sets it: the stored one, else the default. */
   readonly values: readonly number[]
   /**
@@ -50,14 +99,11 @@ export interface PlanNode {
    * as one set from outside (a switch stored on pulses once). 0 elsewhere.
    */
   readonly latched: readonly number[]
-  /** Per parameter, the graph-region buffer an automation curve is written to; -1 for a wired or structural one, which takes none. */
-  readonly automation: readonly number[]
   /**
-   * The input buffers whose varying makes the outputs vary (feeding a wired socket downstream per frame): every input of
-   * a node that is not lifted, and only the one-channel inputs of a lifted one, whose channel inputs are views the
-   * executor never marks.
+   * Per parameter, the graph-region buffer an automation curve is written to; -1 for a structural one, which takes none,
+   * and for one with a table: a bound parameter takes no curve, and a routed one reads its curve as its base (`PlanTable.curve`).
    */
-  readonly varyingFrom: readonly number[]
+  readonly automation: readonly number[]
   /** For a sink (`Output`, `Track out`): the buffer of its first input, which the graph's output adds up; -1 otherwise. */
   readonly sink: number
 }
@@ -126,6 +172,26 @@ const portChannels = (port: PortSpec, wide: boolean): 1 | 2 => {
   return port.channels ?? (wide ? 2 : 1)
 }
 
+/** The default smoothing of a value set from outside, in ms (ADR-0004 "Rates and smoothing" rule 4). */
+const DEFAULT_SMOOTH_MS = 10
+
+/** A boolean parameter: a stepped 0 or 1 without options. It never ramps, like an option (ADR-0004 "The value of a parameter" rule 6). */
+const isBoolean = (spec: ParamSpec): boolean => spec.step === 1 && spec.min === 0 && spec.max === 1
+
+/** What the engine rounds a parameter to: an option's or a boolean's step, a stepped count's (`smoothMs: 0`), else nothing. */
+const snapStep = (spec: ParamSpec, whole: boolean): number => {
+  if (whole) return spec.step ?? 1
+  return spec.step !== undefined && spec.smoothMs === 0 ? spec.step : 0
+}
+
+/** How a route reads a source of this meaning (ADR-0004 "The value of a parameter" rules 2 and 3): its own polarity, or the source's when it names none. */
+const routeShape = (meaning: ReturnType<typeof meaningPolarity>, polarity: PatchConnection['polarity']): RouteShape => {
+  if (meaning === null) return 'as-is'
+  const wanted = polarity ?? meaning
+  if (wanted === meaning) return 'as-is'
+  return wanted === 'bipolar' ? 'to-bipolar' : 'to-unipolar'
+}
+
 /** `NodeSetup.structural`: the structural parameters' values at their index, 0 elsewhere. */
 const structuralValues = (definition: NodeDefinition, values: readonly number[]): Float64Array =>
   Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
@@ -163,7 +229,6 @@ const compileStage = (
     })
 
     const sums: PlanSum[] = []
-    const varyingFrom: number[] = []
     const inputSlots = definition.inputs.map((port) => {
       const sources = patch.connections
         .filter((connection) => connection.to.node === id && connection.to.port === port.id)
@@ -174,29 +239,56 @@ const compileStage = (
       const single = sources.length === 1 && table.buffers[sources[0] as number]?.channels === channels
       const input = single ? (sources[0] as number) : table.add(region, channels)
       if (!single) sums.push({ target: input, sources })
-      if (!lifted || channels === 1) varyingFrom.push(input)
       return input
     })
 
-    // Parameter sockets, in the order their first wire appears: each wired parameter is read from its wires every block.
-    const wired = new Map<number, number[]>()
+    // The wires into parameter sockets: bindings in the patch's order (they add up as before), routes sorted. A structural or
+    // latched parameter takes neither, and a `bindingsOnly` one no route (ADR-0004 "The value of a parameter" rule 7).
+    const bindings = new Map<number, number[]>()
+    const routes = new Map<number, Array<PlanRoute & { readonly key: string }>>()
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
-      const source = paramId === undefined ? undefined : outputs.get(bufferKey(connection.from.node, connection.from.port))
+      const key = bufferKey(connection.from.node, connection.from.port)
+      const source = paramId === undefined ? undefined : outputs.get(key)
       const param = paramId === undefined ? -1 : definition.params.findIndex((spec) => spec.id === paramId)
-      if (source === undefined || param < 0) continue
-      wired.set(param, [...(wired.get(param) ?? []), source])
+      const spec = definition.params[param]
+      if (source === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
+      if (connection.role !== 'route') {
+        bindings.set(param, [...(bindings.get(param) ?? []), source])
+        continue
+      }
+      if (spec.bindingsOnly === true) continue
+      const from = nodesById.get(connection.from.node)
+      const fromDefinition = from && requireNodeDefinition(from.type)
+      const port = fromDefinition?.outputs.find((candidate) => candidate.id === connection.from.port)
+      const meaning = from && fromDefinition && port ? instanceMeaning(fromDefinition, port, from.params) : 'value'
+      const route = { id: connection.id, source, depth: routeDepth(connection.depth), shape: routeShape(meaningPolarity(meaning), connection.polarity), key }
+      routes.set(param, [...(routes.get(param) ?? []), route])
     }
-    const feeds: PlanFeed[] = [...wired].map(([param, sources]) => ({
-      param,
-      sources,
-      scratch: sources.length > 1 ? table.add(region, 1) : -1,
-    }))
+    const tables: PlanTable[] = []
+    definition.params.forEach((spec, param) => {
+      const bound = bindings.get(param) ?? []
+      const routed = (routes.get(param) ?? []).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      if (bound.length === 0 && routed.length === 0) return
+      const whole = spec.options !== undefined || isBoolean(spec)
+      tables.push({
+        param,
+        bindings: bound,
+        routes: routed.map(({ key: _, ...route }) => route),
+        scale: { curve: scaleCurve(spec), min: spec.min, max: spec.max, step: snapStep(spec, whole) },
+        whole,
+        rate: spec.rate ?? 'block',
+        smoothMs: spec.smoothMs ?? DEFAULT_SMOOTH_MS,
+        curve: bound.length === 0,
+        buffer: table.add(region, 1),
+      })
+    })
 
     const values = definition.params.map((spec) => node.params[spec.id] ?? spec.default)
     const latched = definition.params.map((spec) => initialLatchEvents(spec, node.params[spec.id]))
     // Curves land in the graph region, once for every voice.
-    const automation = definition.params.map((spec, index) => (wired.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
+    const moved = new Set(tables.map((entry) => entry.param))
+    const automation = definition.params.map((spec, index) => (moved.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
     const structural = structuralValues(definition, values)
     const stereoNode = !lifted && [...definition.inputs, ...definition.outputs].some((port) => portChannels(port, wide) === 2)
     const setups: NodeSetup[] = Array.from({ length: lifted ? 2 : 1 }, () => ({
@@ -218,11 +310,10 @@ const compileStage = (
       inputs: inputSlots,
       outputs: outputSlots,
       sums,
-      feeds,
+      tables,
       values,
       latched,
       automation,
-      varyingFrom,
       sink: definition.sink === true ? (inputSlots[0] ?? -1) : -1,
     })
   }

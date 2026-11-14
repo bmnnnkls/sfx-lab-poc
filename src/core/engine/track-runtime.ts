@@ -4,7 +4,7 @@ import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpressi
 import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
-import { type Patch, audioSources, sendTargets, setNodeParam } from '../patch'
+import { type Patch, audioSources, sendTargets, setNodeParam, withRouteDepth } from '../patch'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
 import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
@@ -262,6 +262,16 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       this.instrument.setParam(nodeId, paramId, value)
     }
     if (graph !== 'patch') this.fx.setParam(nodeId, paramId, value)
+  }
+
+  setRouteDepth(wireId: string, depth: number, graph: 'patch' | 'fx'): void {
+    if (graph === 'fx') {
+      this.fx.setRouteDepth(wireId, depth)
+      return
+    }
+    // Kept in the patch too, so a rebuild for another voice count plays the same depth.
+    this.patch = withRouteDepth(this.patch, wireId, depth)
+    this.instrument.setRouteDepth(wireId, depth)
   }
 
   readouts(): Readonly<Record<string, number>> {

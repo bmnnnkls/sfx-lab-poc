@@ -30,7 +30,22 @@ export type {
 export type { Layout } from './layout'
 export { initialLatchEvents, latchEvents, MAX_LATCHED } from './latch'
 export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets } from './param-sockets'
-export { type ScaleValue, fromSlider, fromSliderAt, isLogarithmic, snapToStep, toSlider } from './param-scale'
+export {
+  type ScaleCurve,
+  type ScaleTable,
+  type ScaleValue,
+  denormAt,
+  fromSlider,
+  fromSliderAt,
+  isLogarithmic,
+  normAt,
+  scaleCurve,
+  scaleTable,
+  snapAt,
+  snapToStep,
+  toSlider,
+} from './param-scale'
+export { instanceMeaning, meaningPolarity } from './port-meaning'
 export { createRng, type Rng } from './random'
 export { MAX_BLOCK_FRAMES } from './block'
 export { NodeProbe, type ProbeBuffer, type ProbeContext, type ProbeSetup, probeOf } from './probe'

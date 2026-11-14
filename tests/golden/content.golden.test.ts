@@ -15,6 +15,10 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  *     renders are compared as they come, so their timing must be identical.
  * A failure names the render, channel, time and band that moved most. A difference in length is reported, and fails only exact mode.
  *
+ * GOLDEN_EXACT=0 leaves exact mode out (the WAV, when present, still lines a settled render up): for the steps of the engine PI's
+ * I2 that change the sound on purpose (step 4's block ramps to step 11's retake), whose renders are held to settled and
+ * stochastic mode against I0's references: `GOLDEN_EXACT=0 npm run golden`.
+ *
  * Armed by hand with GOLDEN=1 (`npm run golden`) until I2 arms it by default. Without the manifest `docs/measurements/engine-pi-i0/
  * references.json` (step 6 makes it) there is nothing to check, and the run fails saying so.
  * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
@@ -23,6 +27,8 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  */
 
 const armed = Boolean(process.env.GOLDEN)
+/** Exact mode against the WAVs, unless `GOLDEN_EXACT=0`. */
+const exactMode = process.env.GOLDEN_EXACT !== '0'
 
 describe.runIf(armed)('golden renders', () => {
   // A skipped suite still runs this function to collect its tests: read nothing unless the run is armed.
@@ -43,7 +49,8 @@ describe.runIf(armed)('golden renders', () => {
 
   afterAll(() => {
     if (manifest.dirty) console.log(`WARNING: the manifest was rendered from a dirty tree (${manifest.commit}): a try-out, not the reference set.`)
-    console.log(`Golden: ${manifest.renders.length} renders at ${manifest.commit}; exact mode against the WAVs in ${root}/${manifest.commit} for ${exactChecked.length}, settled or stochastic mode for all.`)
+    const exact = exactMode ? `exact mode against the WAVs in ${root}/${manifest.commit} for ${exactChecked.length}` : 'exact mode left out (GOLDEN_EXACT=0)'
+    console.log(`Golden: ${manifest.renders.length} renders at ${manifest.commit}; ${exact}, settled or stochastic mode for all.`)
     for (const note of notes) console.log(note)
   })
 
@@ -75,7 +82,7 @@ describe.runIf(armed)('golden renders', () => {
       const settled = entry.stochastic ? checkStochastic(entry.id, reading, print) : checkSettled(entry.id, reading, print, undefined, lag)
       if (!settled.pass) failures.push(settled.message)
 
-      if (bytes && reference) {
+      if (exactMode && bytes && reference) {
         exactChecked.push(entry.id)
         if (sha256(bytes) !== entry.sha256) failures.push(`${entry.id}: the WAV in the renders folder is not the one the manifest records (sha256 differs)`)
         const exact = checkExact(entry.id, reference, fresh, result.sampleRate)

@@ -103,7 +103,7 @@ it('automates upstream controls in note graphs before note events, retaining wir
   expect(compileAutomation(project)[0]?.clips[0]?.lanes).toHaveLength(1)
 })
 
-it('applies automated upstream control buffers smoothly through parameter sockets across instrument stages', () => {
+it('applies automated upstream control buffers through parameter sockets across instrument stages, at block rate along the line', () => {
   const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
   const upstream: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'patch', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
   const project = { ...p, tracks: [{ ...t,
@@ -111,6 +111,8 @@ it('applies automated upstream control buffers smoothly through parameter socket
     clips: [{ ...c, automation: [{ id: 'lane', enabled: true, target: upstream, points: [point(0, 0), point(2, 1)] }] }],
   }] }
   const signal = render(setup(project), BEAT + 128, 137)
+  // The voice's first block ramps from the control's frame 0 to its last, and every later block from the last block's last
+  // frame to its own: a line is followed exactly (ADR-0004 "Rates and smoothing" rule 1).
   for (const i of [11, 127, BEAT, BEAT + 10]) expect(signal[i]).toBeCloseTo(Math.tanh(i / (BEAT * 2) * 0.2), 4)
   const driven: ControlTarget = { ...upstream, nodeId: 'gain', nodeType: 'gain', paramId: 'gain' }
   expect(resolveControlTarget(project, driven)).toMatchObject({ status: 'available', automatable: false })

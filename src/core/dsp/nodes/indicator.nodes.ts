@@ -1,7 +1,7 @@
 import { SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamSpec, PortSpec, ProcessContext } from '../types'
 
-/** Wide bounds: an indicator may show a frequency, a decibel level or a note number alike. */
+/** Wide bounds: an indicator may show a frequency, a decibel level or a note number alike. Thresholds within them have no knob range: bindings only (ADR-0004 "The value of a parameter" rule 7). */
 const BOUND = 100000
 
 /**
@@ -38,9 +38,9 @@ export const LED_COLOURS = ['green', 'red', 'amber', 'blue'] as const
 
 const LED_PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: LED_MODES.length - 1, default: 0, step: 1, options: LED_MODES, smoothMs: 0 },
-  { id: 'threshold', label: 'Threshold', min: -BOUND, max: BOUND, default: 0.5 },
-  { id: 'low', label: 'Dark at', min: -BOUND, max: BOUND, default: 0 },
-  { id: 'high', label: 'Bright at', min: -BOUND, max: BOUND, default: 1 },
+  { id: 'threshold', label: 'Threshold', min: -BOUND, max: BOUND, default: 0.5, bindingsOnly: true },
+  { id: 'low', label: 'Dark at', min: -BOUND, max: BOUND, default: 0, bindingsOnly: true },
+  { id: 'high', label: 'Bright at', min: -BOUND, max: BOUND, default: 1, bindingsOnly: true },
   { id: 'colour', label: 'Colour', min: 0, max: LED_COLOURS.length - 1, default: 0, step: 1, options: LED_COLOURS, smoothMs: 0 },
 ]
 
@@ -82,8 +82,8 @@ export const displayNode: NodeDefinition = {
 }
 
 const BAR_PARAMS: readonly ParamSpec[] = [
-  { id: 'min', label: 'Empty at', min: -BOUND, max: BOUND, default: 0 },
-  { id: 'max', label: 'Full at', min: -BOUND, max: BOUND, default: 1 },
+  { id: 'min', label: 'Empty at', min: -BOUND, max: BOUND, default: 0, bindingsOnly: true },
+  { id: 'max', label: 'Full at', min: -BOUND, max: BOUND, default: 1, bindingsOnly: true },
 ]
 
 export const barNode: NodeDefinition = {

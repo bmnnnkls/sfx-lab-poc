@@ -138,7 +138,7 @@ export const counterNode = mathNode({
     { id: 'trigger', label: 'Trigger', default: 0, carries: 'trigger' },
     { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
-  extra: [{ id: 'limit', label: 'Limit', min: 0, max: 1000, default: 0, step: 1 }],
+  extra: [{ id: 'limit', label: 'Limit', min: 0, max: 1000, default: 0, step: 1, smoothMs: 0 }],
   make: ({ held, indexOf, lanes: { a, b, out } }) => {
     const limitAt = indexOf('limit')
     let count = 0
@@ -235,7 +235,7 @@ export const dividerNode = mathNode({
     { id: 'in', label: 'In', default: 0, carries: 'gate' },
     { id: 'reset', label: 'Reset', default: 0, carries: 'trigger' },
   ],
-  extra: [{ id: 'by', label: 'Divide by', min: 1, max: 64, default: 2, step: 1 }],
+  extra: [{ id: 'by', label: 'Divide by', min: 1, max: 64, default: 2, step: 1, smoothMs: 0 }],
   make: ({ held, indexOf, lanes: { a, b, out } }) => {
     const byAt = indexOf('by')
     let count = -1

@@ -314,9 +314,9 @@ order, while the wheel or pressure holds a fraction; it reads 0 alone; I3b decid
 
 ## Bit-for-bit references
 
-`core/engine/old-projects.test.ts` holds bounce hashes taken before round 11a's engine changes: both examples' busiest
-scene and a project with stereo files on old audio tracks and a sampler. They must not change unless a decision says
-old projects may sound different.
+`core/engine/old-projects.test.ts` holds bounce hashes taken before round 11a's engine changes: a project with stereo
+files on old audio tracks and a sampler, and twin channels against mono. They must not change unless a decision says
+old projects may sound different. The examples' sound is held by the golden test ([verification](../dev/verification.md#golden-renders)).
 
 ## Bundle
 

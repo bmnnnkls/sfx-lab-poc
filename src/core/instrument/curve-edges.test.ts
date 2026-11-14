@@ -20,7 +20,7 @@ const running = () => {
   const patch = noteGraphFrom([{ id: 'k', type: 'control', params: { value: 0.5 } }], [])
   const plan = compileGraphPlan(patch, { sampleRate: RATE })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
-  const stage = instantiateStage(plan.stage, plan.buffers, pool, new Uint8Array(plan.buffers.length), stageContext(RATE, new SampleBank()))
+  const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   const automation = new Automation([[plan.stage, [stage]]], plan.buffers, pool)
   const output = pool.channel(plan.buffers[plan.outputs.get(bufferKey('k', 'out'))!] as PlanBuffer, 0)
   const node = stage.byId.get('k')!

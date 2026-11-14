@@ -62,6 +62,11 @@ export abstract class StereoBus implements PlayableTrack {
     this.fx.setParam(nodeId, paramId, value)
   }
 
+  /** A bus has only its insert graph. */
+  setRouteDepth(wireId: string, depth: number): void {
+    this.fx.setRouteDepth(wireId, depth)
+  }
+
   setSample(nodeId: string, sampleId: string | null): void {
     this.fx.setSample(nodeId, sampleId)
   }

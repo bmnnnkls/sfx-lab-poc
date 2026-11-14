@@ -2,8 +2,9 @@ import type { ParamSpec } from '../../types'
 import { CURVE_OPTIONS } from '../control-value'
 import { mathNode } from './math-node'
 
+/** Wide bounds: no real knob range, so bindings only (ADR-0004 "The value of a parameter" rule 7). */
 const BOUND = 100000
-const range = (id: string, label: string, initial: number): ParamSpec => ({ id, label, min: -BOUND, max: BOUND, default: initial })
+const range = (id: string, label: string, initial: number): ParamSpec => ({ id, label, min: -BOUND, max: BOUND, default: initial, bindingsOnly: true })
 
 /** How far the `exp` curve bends: 0 is straight, larger starts slower and ends faster. */
 const BEND = 3
@@ -62,7 +63,7 @@ export const quantizeNode = mathNode({
   pure: true,
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [
-    { id: 'step', label: 'Step', min: 0, max: BOUND, default: 1 },
+    { id: 'step', label: 'Step', min: 0, max: BOUND, default: 1, bindingsOnly: true },
     range('offset', 'Offset', 0),
   ],
   // A step of 0 means no steps: the signal passes.

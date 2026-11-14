@@ -17,12 +17,11 @@ const FRAMES = MAX_BLOCK_FRAMES
 const running = (patch: Patch) => {
   const plan = compileGraphPlan(patch, { sampleRate: RATE })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
-  const stage = instantiateStage(plan.stage, plan.buffers, pool, new Uint8Array(plan.buffers.length), stageContext(RATE, new SampleBank()))
+  const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   stage.context.frames = FRAMES
   const automation = new Automation([[plan.stage, [stage]]], plan.buffers, pool)
   const output = (node: string, port = 'out') => pool.channel(plan.buffers[plan.outputs.get(bufferKey(node, port))!] as PlanBuffer, 0)
-  const flag = (node: string, port = 'out') => stage.flags[plan.outputs.get(bufferKey(node, port))!]
-  return { stage, automation, output, flag }
+  return { stage, automation, output }
 }
 
 const nodeOf = (stage: RunningStage, id: string) => stage.byId.get(id)!
@@ -33,7 +32,7 @@ describe('the parameter frame', () => {
     ['c.out>g.param:gain', 'l.out>h.param:gain'],
   )
 
-  it('holds the stored value, or a wired socket’s first frame; a driven parameter ignores the stored one', () => {
+  it('holds the stored value, or a bound socket’s last frame; a bound parameter ignores the stored one', () => {
     const { stage } = running(patch)
     const gain = nodeOf(stage, 'g')
     expect(gain.values[0]).toBe(0.5)
@@ -56,7 +55,7 @@ describe('the parameter frame', () => {
   })
 
   it('a curve is the buffer until cleared; afterwards the value is what the node last received from it, the float32 frame', () => {
-    const { stage, automation, output, flag } = running(patch)
+    const { stage, automation } = running(patch)
     const curve = Float64Array.from({ length: FRAMES }, (_, i) => 0.1 + i * 0.0012345678901)
     automation.set('l', 'rate', curve)
     runStage(stage)
@@ -64,16 +63,10 @@ describe('the parameter frame', () => {
     expect(Array.from(lfo.buffers[1]!)).toEqual(Array.from(Float32Array.from(curve)))
     expect(lfo.values[1]).toBe(Math.fround(curve[FRAMES - 1]!))
     expect(lfo.values[1]).not.toBe(curve[FRAMES - 1]) // not the engine's double, which the node never received
-    expect(flag('l')).toBe(1) // its output varies: a socket it feeds is read per frame
-    // The LFO's output drives the second gain's socket: one wire, so the source buffer itself is the parameter's buffer.
-    const handed = nodeOf(stage, 'h').buffers[0]!
-    expect([handed.buffer, handed.byteOffset, handed.length]).toEqual([output('l').buffer, output('l').byteOffset, FRAMES])
     automation.clear()
     runStage(stage)
     expect(lfo.buffers[1]).toBeNull()
     expect(lfo.values[1]).toBe(Math.fround(curve[FRAMES - 1]!))
-    expect(flag('l')).toBe(0)
-    expect(nodeOf(stage, 'h').buffers[0]).toBeNull()
   })
 
   it('a wired parameter takes no curve', () => {
@@ -84,14 +77,15 @@ describe('the parameter frame', () => {
     expect(nodeOf(stage, 'g').curveCount).toBe(0)
   })
 
-  it('after a varying socket the value is the last finite frame the node was given', () => {
-    const { stage, automation, output } = running(patch)
-    automation.set('l', 'rate', new Float64Array(FRAMES).fill(5))
+  it('after a block a bound parameter holds its source’s last frame, where the next block’s ramp starts', () => {
+    const { stage, output } = running(patch)
     runStage(stage)
-    const source = output('l')
-    let last = FRAMES - 1
-    while (!Number.isFinite(source[last]!)) last--
-    expect(nodeOf(stage, 'h').values[0]).toBe(source[last])
+    const gain = nodeOf(stage, 'h')
+    expect(gain.values[0]).toBe(output('l')[FRAMES - 1])
+    expect(gain.buffers[0]![0]).toBe(output('l')[0]) // the graph's first block starts at its source's frame 0
+    runStage(stage)
+    expect(gain.values[0]).toBe(output('l')[FRAMES - 1])
+    expect(gain.buffers[0]![FRAMES - 1]).toBe(output('l')[FRAMES - 1])
   })
 })
 

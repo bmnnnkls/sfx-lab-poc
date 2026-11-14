@@ -10,7 +10,8 @@ export const smoothNode = mathNode({
   extra: [
     { id: 'mode', label: 'Mode', min: 0, max: 1, default: 0, step: 1, options: ['smooth', 'slew'] },
     { id: 'time', label: 'Time', min: 0, max: 20, default: 0.05, unit: 's' },
-    { id: 'rate', label: 'Rate', min: 0, max: 100000, default: 1, unit: '/s' },
+    // Wide bounds, no real knob range: bindings only (ADR-0004 "The value of a parameter" rule 7).
+    { id: 'rate', label: 'Rate', min: 0, max: 100000, default: 1, unit: '/s', bindingsOnly: true },
   ],
   // Time makes the coefficient through an `exp`: sampled under a buffer (ADR-0005 rule 3). Mode and Rate are read per frame.
   sampled: ['time'],
