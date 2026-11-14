@@ -833,4 +833,4 @@ row, the plan's Smoothing and Behavior changes and BACKLOG X7 edited:*
   to HEAD.
 * Equivalence 389. Typecheck clean; 4447 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
-Commit pending.
+Commit `6ea8c4d`.
