@@ -508,4 +508,4 @@ oscillator's and sampler's ratios through a cast; architecture docs and STATUS a
 164 wired node rows: above 1.2× 151 → 117, above 2× 119 → 62, geometric mean 3.85 → 2.30; executor rows filter 3.74 →
 1.10, gain 1.92 → 1.26; every row above 1.2× with its reason); `exp2` 4.4e-6 cent; equivalence 389 tests, 1799 curve
 runs bit for bit, 953 left out; golden 61 of 61 exact; probe node rows 0, 78 plain and 62 under a curve; typecheck
-clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `<hash>`.
+clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `87c0bf7`.
