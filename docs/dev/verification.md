@@ -50,7 +50,10 @@ cases (every mode, odd speeds, release, retrigger), hash the floats, check the o
 it in the test (`sampler.node.test.ts`). A whole batch of nodes is compared with the old code itself: `tests/harness/equivalence.ts`
 extracts `src/core` at a commit with `git archive` into a scratch folder, imports its registry and drives the old node
 and the new one alike (every wiring, every parameter at its ends, inside and past them, a change mid-run, curves,
-blocks of 128, 100 and 7), bit for bit; a mutant (a changed constant, a removed clamp) must fail it. It needs the
+blocks of 128, 100 and 7), bit for bit; a mutant (a changed constant, a removed clamp) must fail it. A curve run on a
+parameter whose handling under a buffer was changed on purpose (sampled once per 16 frames, or converted through
+`fast-math.ts`) is left out of the comparison: `CHANGED_UNDER_A_CURVE` in `equivalence.ts` lists them, and each suite
+counts them as `curvesLeftOut`. It needs the
 commit, so it skips with its reason in a shallow clone, as CI's is. These suites pin the sound of the engine PI's I0
 and go when I2 has changed it. Browser tests that need a position the UI doesn't print (the cursor's frame)
 put a marker there and read the saved project (`wave-marks.smoke.spec.ts`). A measuring script that drives the
@@ -106,7 +109,7 @@ dependency caching and smaller individual chunks, not lazy loading. The default 
 
 `npm run measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`: every file under `tests/measure/` runs,
 one at a time and each in its own process, so the cost of one measurement does not leak into the next. Pass a file to run
-one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the four
+one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the five
 engine runners prints one JSON object (the environment, the load average before and after, whether the run is a
 baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
 `timeline-automation` prints a JSON object of its own, without those fields, and ignores `MEASURE_OUT_DIR`.
@@ -116,7 +119,8 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type with a stereo toggle, `hasStereoToggle`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord |
-| `engine-alloc` | bytes allocated per block by eight scenes (five of them after the nodes) and by each node type alone ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by eight scenes (five of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
+| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, and the four executor rows (`automation/...`), kept from the earlier runner (the modulated-parameter runner, below) |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -138,6 +142,19 @@ inlining, and on no rows. A baseline is two runs with no flagged row. The figure
 [baselines](../reference/baselines.md#engine-pi-i0) and the campaign's
 [README](../measurements/engine-pi-i0/README.md).
 
+**The modulated-parameter runner** (`tests/harness/cpu-modulation.ts`, ADR-0005 rule 3). Each node type with a numeric
+parameter runs alone on the node runner's inputs (`cpu-nodes.ts`), once with every parameter at its default and once per
+numeric parameter (not an enum, a structural or a latched one) with that parameter under a curve: a buffer per block, as
+the executor hands an automation curve, a triangle over a second across a fifth of the knob's travel around the default,
+the value after the block the curve's last frame. The fixture wires every input, so the math types run again with no input
+wired (`modulation/<type>/unwired`, and `.../<operand>/unwired` with the operand under a curve), where an operand under a
+curve is the signal. A row's `ratio` is its median over the constant row's of the same wiring, `extra` the difference in
+µs; the target is 1.2×. Seven trials of at least 20 ms each, interleaved. The four executor rows (`automation/...`, an
+insert graph with the empty graph as the floor), kept from the earlier runner, include what the executor does per curve.
+The JSON is `{ environment, loadBefore, loadAfter, baseline, modulation, unmodulated }`, `unmodulated` naming the types
+with no numeric parameter; a run takes about 45 s. The step that applied rule 3 to every node has its tables in
+[measurements/engine-pi-i2/derives](../measurements/engine-pi-i2/derives/README.md).
+
 **The worklet.** `scripts/review-benchmark/worklet-capacity.ts` traces the production bundle in Chromium, not Node:
 `CAPACITY_CAMPAIGN=pi-i0` writes the report to `docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/` with the
 gzipped trace beside it (gitignored), and `CAPACITY_SCENE` picks the scene by number or name
@@ -156,10 +173,14 @@ an engine, and a row depends on what ran before it in the process, so compare ru
 Allocation does not depend on load.
 
 The cases, in their order: three scenes (Low Light's *Drop*; *steal*, a pool of four voices that steals on every
-note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes. The late scenes run
-after the nodes so that every earlier row stays comparable with runs made before they existed, and every one but the last
-has no note event in any window: the check that nothing but the note events allocates (the `NoteEvent` objects, their
-identities and the arrays that carry them, until pooled events and numeric identities remove them). Those four must read 0.
+note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes, then every node type
+with a numeric parameter again with every numeric parameter under a curve at once (`node/<type>/curve`, the
+modulated-parameter runner's curves, so a node's per-frame and sampled paths both run; they must read 0 as the plain node
+rows do). The late
+scenes and the curves run after the nodes so that every earlier row stays comparable with runs made before they existed,
+and every late scene but the last has no note event in any window: the check that nothing but the note events allocates
+(the `NoteEvent` objects, their identities and the arrays that carry them, until pooled events and numeric identities
+remove them). Those four must read 0.
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
@@ -187,10 +208,10 @@ identities and the arrays that carry them, until pooled events and numeric ident
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, and a command for each block (the keyboard's), always the same objects.
 
-`ALLOC_SITES=1` samples the eight scenes and the five worst nodes once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the eight scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
-*Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 160 s.
+*Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.
 
 ## Golden renders
 

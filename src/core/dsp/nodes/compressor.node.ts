@@ -1,8 +1,11 @@
-import { SILENT_BLOCK } from '../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { FOLLOW_MODES } from './analysis/follower'
 import { FLOOR_DB } from './analysis/level.node'
 import { HeldParams } from './held-params'
+
+/** A stretch's first frame is one where `i & STRETCH_MASK` is 0 (`MODULATION_BLOCK`, as this module's own constant for the loop). */
+const STRETCH_MASK = MODULATION_BLOCK - 1
 
 const PARAMS: readonly ParamSpec[] = [
   { id: 'threshold', label: 'Threshold', min: -60, max: 0, default: -18, unit: 'dB' },
@@ -49,12 +52,15 @@ export const reductionDb = (over: number, slope: number, knee: number): number =
  *
  * Node API v2 (ADR-0005): lifted (one instance per channel, each with its own detector); a linked stereo detector is ADR-0006's `layout`
  * form, for I3a. Handed two channels in one instance (no engine path does that; its unit test does), it compresses both with
- * the gain of their average. The attack and release coefficients are worked out when their time or the rate differs (rule 3), and every
- * setting is read per frame under a parameter buffer. Silent input gives silent output, so there is no tail; the gain it
- * holds recovers over the release on its own.
+ * the gain of their average. The attack and release coefficients are worked out when their time or the rate differs (rule 3);
+ * under a parameter buffer Attack and Release are sampled once per stretch of 16 frames, at its last frame (an `exp` each,
+ * at most every 16 frames, rule 3; I1 worked them out every frame), and every other setting, which enters the gain
+ * directly, is read per frame. Silent input gives silent output, so there is no tail; the gain it holds recovers over the
+ * release on its own.
  */
 class Compressor implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The settings that enter the gain computation directly; Attack and Release make the coefficients and are sampled. */
+  private readonly held = new HeldParams(PARAMS, ['threshold', 'ratio', 'knee', 'makeup', 'mix', 'detector'])
   /** `Follower`'s state: the detector's level (its power, in `rms`), followed with the attack and release. */
   private state = 0
   private attack = 0
@@ -118,19 +124,26 @@ class Compressor implements DspNode {
     let mix = current[MIX] as number
     let rms = Math.round(current[DETECTOR] as number) === 1
     let state = this.state
+    const sampled = held.sampled !== 0
+    const framed = held.framed !== 0
 
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
-        held.frame(i)
-        this.derive()
-        attack = this.attack
-        release = this.release
-        threshold = current[THRESHOLD] as number
-        slope = 1 - 1 / (current[RATIO] as number)
-        knee = current[KNEE] as number
-        makeup = current[MAKEUP] as number
-        mix = current[MIX] as number
-        rms = Math.round(current[DETECTOR] as number) === 1
+        if (sampled && (i & STRETCH_MASK) === 0) {
+          held.sample(stretchEnd(i, frames))
+          this.derive()
+          attack = this.attack
+          release = this.release
+        }
+        if (framed) {
+          held.frame(i)
+          threshold = current[THRESHOLD] as number
+          slope = 1 - 1 / (current[RATIO] as number)
+          knee = current[KNEE] as number
+          makeup = current[MAKEUP] as number
+          mix = current[MIX] as number
+          rms = Math.round(current[DETECTOR] as number) === 1
+        }
       }
       const dry = dryLeft[i] as number
       const detected = detectRight ? ((detectLeft[i] as number) + (detectRight[i] as number)) * 0.5 : (detectLeft[i] as number)

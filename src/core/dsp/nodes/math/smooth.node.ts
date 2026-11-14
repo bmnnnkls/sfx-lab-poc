@@ -12,6 +12,8 @@ export const smoothNode = mathNode({
     { id: 'time', label: 'Time', min: 0, max: 20, default: 0.05, unit: 's' },
     { id: 'rate', label: 'Rate', min: 0, max: 100000, default: 1, unit: '/s' },
   ],
+  // Time makes the coefficient through an `exp`: sampled under a buffer (ADR-0005 rule 3). Mode and Rate are read per frame.
+  sampled: ['time'],
   // `smooth` is a one-pole lowpass with the given time constant; `slew` moves at most `rate` units per second.
   // The first sample is taken as it is, so a node does not glide up from zero when it starts.
   make: ({ held, indexOf, sampleRate, lanes: { a, out } }) => {

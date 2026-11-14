@@ -1,7 +1,7 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS, ReverbTank, STEREO_SPREAD, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
 
 const SIZE = 0
@@ -18,7 +18,8 @@ const MIX = 3
  * until I3a), reading and writing the planar channel views; otherwise as the mono reverb, in three passes.
  */
 class StereoReverb implements DspNode {
-  private readonly held = new HeldParams(REVERB_PARAMS)
+  /** Every setting is a multiply-add, a rounding or the mix: read per frame, nothing to sample (ADR-0005 rule 3). */
+  private readonly held = new HeldParams(REVERB_PARAMS, everyParam(REVERB_PARAMS))
   private readonly left: ReverbTank
   private readonly right: ReverbTank
   private readonly predelay: Float32Array

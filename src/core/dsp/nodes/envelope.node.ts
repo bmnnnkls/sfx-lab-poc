@@ -1,7 +1,7 @@
-import { SILENT_BLOCK } from '../block'
+import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import { clamp } from '../../shared'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 import { cappedTail } from './tail'
 
 const PARAMS: readonly ParamSpec[] = [
@@ -16,6 +16,12 @@ const DECAY = 1
 const SUSTAIN = 2
 const RELEASE = 3
 
+/** Scratch for buffered parameters' frames (`HeldParams.lane`), shared by every node of the type: no `process` runs inside another. */
+const ATTACKS = new Float64Array(MAX_BLOCK_FRAMES)
+const DECAYS = new Float64Array(MAX_BLOCK_FRAMES)
+const SUSTAINS = new Float64Array(MAX_BLOCK_FRAMES)
+const RELEASES = new Float64Array(MAX_BLOCK_FRAMES)
+
 /** The stages, as numbers. */
 const IDLE = 0
 const ATTACKING = 1
@@ -26,12 +32,14 @@ const RELEASING = 4
 /**
  * Linear ADSR driven by a gate signal. Retriggers from the current level (no clicks).
  *
- * The steps per sample are worked out at the block's start from the parameters held, and per frame under a buffer.
+ * The steps per sample are worked out at the block's start from the parameters held, and per frame under a buffer, from
+ * lanes taken in one loop each (`HeldParams.lane`).
  * Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
  * (`blockMode`, used from I2) would advance the level by `ctx.hop` steps per rendered frame; I1 ignores `hop`.
  */
 class Envelope implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting enters a step or the level directly, through a division: nothing costs enough to sample (ADR-0005 rule 3). */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private stage = IDLE
   private level = 0
   private gateWasOn = false
@@ -56,14 +64,19 @@ class Envelope implements DspNode {
     let releaseStep = 1 / ((current[RELEASE] as number) * sampleRate)
     let sustain = current[SUSTAIN] as number
     let { stage, level, gateWasOn } = this
+    if (varying !== 0) {
+      held.lane(ATTACK, ATTACKS, frames)
+      held.lane(DECAY, DECAYS, frames)
+      held.lane(SUSTAIN, SUSTAINS, frames)
+      held.lane(RELEASE, RELEASES, frames)
+    }
 
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
-        held.frame(i)
-        attackStep = 1 / ((current[ATTACK] as number) * sampleRate)
-        decayStep = (1 - (current[SUSTAIN] as number)) / ((current[DECAY] as number) * sampleRate)
-        releaseStep = 1 / ((current[RELEASE] as number) * sampleRate)
-        sustain = current[SUSTAIN] as number
+        attackStep = 1 / ((ATTACKS[i] as number) * sampleRate)
+        decayStep = (1 - (SUSTAINS[i] as number)) / ((DECAYS[i] as number) * sampleRate)
+        releaseStep = 1 / ((RELEASES[i] as number) * sampleRate)
+        sustain = SUSTAINS[i] as number
       }
       const gateOn = (gateIn[i] as number) > 0.5
       if (gateOn && !gateWasOn) stage = ATTACKING

@@ -1,17 +1,22 @@
-import { SILENT_BLOCK } from '../block'
+import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const PARAMS: readonly ParamSpec[] = [{ id: 'gain', label: 'Gain', min: 0, max: 2, default: 1 }]
+
+/** Scratch for a buffered parameter's frames (`HeldParams.lane`), shared by every node of the type: no `process` runs inside another. */
+const GAINS = new Float64Array(MAX_BLOCK_FRAMES)
 
 /**
  * Multiplies the signal by the Gain parameter and, when connected, the `cv` input.
  *
- * Node API v2 (ADR-0005): Gain is read once per block, or per frame under its buffer; the product keeps v1's order
- * (input × gain × cv), so the output is the same to the bit.
+ * Node API v2 (ADR-0005): Gain is read once per block, or per frame under its buffer, taken into a lane in one loop
+ * (`HeldParams.lane`) so the frame loop only multiplies; the product keeps v1's order (input × gain × cv), so the output is
+ * the same to the bit.
  */
 class Gain implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Gain enters the signal directly. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
 
   reset(): void {
     this.held.reset()
@@ -30,10 +35,10 @@ class Gain implements DspNode {
       else for (let i = 0; i < frames; i++) out[i] = (input[i] as number) * gain
       return
     }
-    for (let i = 0; i < frames; i++) {
-      held.frame(i)
-      out[i] = (input[i] as number) * (current[0] as number) * (cv ? (cv[i] as number) : 1)
-    }
+    held.lane(0, GAINS, frames)
+    // Times 1 without a `cv` is exact, so the plain product is the same number.
+    if (cv) for (let i = 0; i < frames; i++) out[i] = (input[i] as number) * (GAINS[i] as number) * (cv[i] as number)
+    else for (let i = 0; i < frames; i++) out[i] = (input[i] as number) * (GAINS[i] as number)
   }
 }
 

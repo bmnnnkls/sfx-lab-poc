@@ -9,6 +9,7 @@ import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
 import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
+import { type CurvedCase, curvedCases } from './cpu-modulation'
 import { type NodeCase, RING_BLOCKS, nodeCases } from './cpu-nodes'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
@@ -897,8 +898,9 @@ export interface AllocNodeRow extends AllocRow {
  * `process` has seen every type; then, in that order again, each is settled and measured: three windows of ten rings.
  * The order is fixed and the JSON lists it: the math nodes share one `process`, whose inline caches depend on which types ran
  * before (`clamp` read 3 138 bytes a block after `constant` and 3 074 without it), so a row is a figure for this order.
+ * The same for the nodes under a curve (`curvedCases`), which run after the late scenes.
  */
-export const measureNodeAllocations = async (cases: readonly NodeCase[] = nodeCases()): Promise<AllocNodeRow[]> => {
+export const measureNodeAllocations = async (cases: ReadonlyArray<NodeCase | CurvedCase> = nodeCases()): Promise<AllocNodeRow[]> => {
   for (const nodeCase of cases) nodeCase.run(MIN_WARM_UP_BLOCKS)
   const rows: AllocNodeRow[] = []
   for (const nodeCase of cases) {
@@ -1101,12 +1103,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(...nodeRows)
   const late = lateProbeScenes()
   for (const scene of late) rows.push(await measureSceneAllocation(scene))
+  // Every node type again with each numeric parameter under a curve, last, so every row above keeps its place.
+  const curved = curvedCases()
+  const curvedRows = await measureNodeAllocations(curved)
+  rows.push(...curvedRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    for (const id of worstNodes(nodeRows)) {
-      const nodeCase = cases.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase
+    const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
+    for (const id of worstNodes([...nodeRows, ...curvedRows])) {
+      const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: cases.map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved].map((nodeCase) => nodeCase.id), inlining }
 }

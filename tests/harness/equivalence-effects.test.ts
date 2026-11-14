@@ -4,7 +4,7 @@ import type { NodeDefinition, PortSpec } from '../../src/core/dsp'
 import { compileGraphPlan } from '../../src/core/instrument/plan'
 import { type V1Definition, adaptV1 } from './v1-adapter'
 import { noteGraphFrom, CONTROL_PORTS } from '../../src/core/patch'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
+import { CHANGED_UNDER_A_CURVE, I0_COMMIT, STEP1_COMMIT, commitAvailable, keepsCurves, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { type EffectsScenario, compareEffects, compareEffectsReset } from './equivalence-effects'
 
 /*
@@ -150,12 +150,16 @@ describe.skipIf(!available)(`part B's ports against the nodes of the I0 commit $
     it.each(shapes)('renders what the I0 node did: bit for bit, and within 1e-6 under a curve (stereo $stereo, voice $voice, $sampleRate Hz)', (options) => {
       const outcome = compareEffects(referenceOf(i0!, type), candidateOf(type), options)
       const skipped = outcome.divergent.reduce((sum, line) => sum + Number(/: (\d+) frames skipped/.exec(line)?.[1] ?? 0), 0)
-      console.log(`${type}${options.stereo ? ' in stereo' : ''}${options.voice ? ' with a voice' : ''} at ${options.sampleRate} Hz: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too); ${outcome.nonFiniteInputs} with frames in that aren't finite; ${outcome.divergent.length} runs with ${skipped} frames skipped where the I0 output isn't finite`)
+      console.log(`${type}${options.stereo ? ' in stereo' : ''}${options.voice ? ' with a voice' : ''} at ${options.sampleRate} Hz: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.curvesLeftOut} under a changed curve left out; ${outcome.nonFiniteInputs} with frames in that aren't finite; ${outcome.divergent.length} runs with ${skipped} frames skipped where the I0 output isn't finite`)
       expect(outcome.failures).toEqual([])
       // The runs with frames in that aren't finite are there, and compared at every frame the I0 node rendered finite.
       expect(outcome.nonFiniteInputs).toBeGreaterThan(0)
       expect(outcome.cases).toBeGreaterThan(5)
-      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+      // Every curve run is compared, or left out when it moves a parameter in `CHANGED_UNDER_A_CURVE` (ADR-0005 rules 3 and 7). The
+      // runs at 44.1 kHz are the combinations, which move every parameter at once, so only the full fixture keeps the others.
+      expect(outcome.curves + outcome.curvesLeftOut > 0).toBe(candidateOf(type).params.length > 0)
+      if (options.only === undefined) expect(outcome.curves > 0).toBe(keepsCurves(candidateOf(type)))
+      expect(outcome.curvesLeftOut > 0).toBe(CHANGED_UNDER_A_CURVE[type] !== undefined)
     }, SLOW)
 
     it.each(shapes)('after reset() renders what a new node renders, bit for bit (stereo $stereo, voice $voice, $sampleRate Hz)', (options) => {

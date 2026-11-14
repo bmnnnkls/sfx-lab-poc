@@ -1,5 +1,6 @@
+import { exp2 } from '../fast-math'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const WAVEFORMS = ['sine', 'saw', 'square', 'triangle'] as const
 
@@ -33,18 +34,23 @@ const waveAt = (shape: number, phase: number): number => {
  *
  * Parameters are held inside their ranges, as v1's storage held them, and a value that is not a finite number keeps the
  * last one (`HeldParams`). The detune ratio is worked out again only when Detune differs from the last value seen
- * (ADR-0005 rule 3), per frame under a buffer.
+ * (ADR-0005 rule 3): once per block with `2 **` without a buffer, and per frame under one through the shared fast `exp2`
+ * (rule 7: within a thousandth of a cent; `2 **` per frame was I1's), back to `2 **` at the first block without one.
  */
 class Oscillator implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every parameter enters the frequency or the wave directly: read per frame under a buffer. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private phase = 0
   private ratio = 1
   private seenDetune = NaN
+  /** `ratio` came from `exp2`, under a buffer: the next block without one works it out with `2 **` again. */
+  private fastRatio = false
 
   reset(): void {
     this.held.reset()
     this.phase = 0
     this.seenDetune = NaN
+    this.fastRatio = false
   }
 
   /**
@@ -53,9 +59,20 @@ class Oscillator implements DspNode {
    */
   private derive(): void {
     const detune = this.held.current[DETUNE] as number
+    if (detune !== this.seenDetune || this.fastRatio) {
+      this.seenDetune = detune
+      this.fastRatio = false
+      this.ratio = 2 ** (detune / 1200)
+    }
+  }
+
+  /** `derive` for a frame under a buffer: through `exp2` (rule 7). */
+  private deriveFast(): void {
+    const detune = this.held.current[DETUNE] as number
     if (detune !== this.seenDetune) {
       this.seenDetune = detune
-      this.ratio = 2 ** (detune / 1200)
+      this.fastRatio = true
+      this.ratio = exp2(detune / 1200)
     }
   }
 
@@ -78,12 +95,12 @@ class Oscillator implements DspNode {
       if (varying !== 0) {
         held.frame(i)
         shape = Math.round(current[WAVEFORM] as number)
-        this.derive()
+        this.deriveFast()
         ratio = this.ratio
         baseFrequency = current[FREQUENCY] as number
         semitones = current[PITCH_AMOUNT] as number
       }
-      // ADR-0005 rule 7 (a shared fast exp2) is later work: I1 keeps v1's arithmetic, so the port is bit for bit.
+      // The `pitch` input keeps v1's arithmetic, so a played oscillator sounds as before; it goes in I3b, for a `pitch` parameter.
       const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
       const frequency = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
       out[i] = waveAt(shape, phase)

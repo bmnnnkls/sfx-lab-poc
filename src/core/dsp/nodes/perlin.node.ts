@@ -1,7 +1,10 @@
-import { MAX_BLOCK_FRAMES } from '../block'
+import { MAX_BLOCK_FRAMES, MODULATION_BLOCK, stretchEnd } from '../block'
 import { hashSigned, voiceSeed, voicesDiffer, voicesParam } from '../random'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
+
+/** A stretch's first frame is one where `i & STRETCH_MASK` is 0 (`MODULATION_BLOCK`, as this module's own constant for the loop). */
+const STRETCH_MASK = MODULATION_BLOCK - 1
 
 const MAX_OCTAVES = 6
 
@@ -60,11 +63,14 @@ export const fractalNoise = (x: number, seed: number, octaves: number, persisten
  * wanders the same way. Seeded: the same seed is the same wander, in every voice of a chord (`voices` same) or a path of its own for each (`differ`).
  *
  * Everything is worked out at the block's start from the parameters held and the voice's salt, and per frame under a
- * buffer (the voice's seed only when the seed or the voices choice differs from the last seen, ADR-0005 rule 3). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
+ * buffer (the voice's seed only when the seed or the voices choice differs from the last seen, ADR-0005 rule 3); under a
+ * buffer the seed and the voices choice are sampled once per stretch of 16 frames, at its last frame, since a new seed is a
+ * hash (rule 3; I1 took them every frame). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
  * (`blockMode`, used from I2) would advance the position by `ctx.hop` increments per rendered frame; I1 ignores `hop`.
  */
 class Perlin implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** What enters the noise directly; the seed and the voices choice make a hash, sampled. */
+  private readonly held = new HeldParams(PARAMS, ['rate', 'octaves', 'persistence', 'depth'])
   /** Position along the noise, in whole noise cells (one per 1/rate seconds). */
   private position = 0
   private previousGate = 0
@@ -115,8 +121,11 @@ class Perlin implements DspNode {
    */
   private deriveFrames(frames: number, sampleRate: number): void {
     const held = this.held
+    const sampled = held.sampled !== 0
+    const framed = held.framed !== 0
     for (let i = 0; i < frames; i++) {
-      held.frame(i)
+      if (sampled && (i & STRETCH_MASK) === 0) held.sample(stretchEnd(i, frames))
+      if (framed) held.frame(i)
       this.derive(sampleRate)
       this.increments[i] = this.increment
       this.octaveCounts[i] = this.octaves

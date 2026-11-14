@@ -3,7 +3,7 @@ import { nodeDefinitions } from '../../src/core/dsp'
 import type { NodeDefinition } from '../../src/core/dsp'
 import { CONTROL_PORTS } from '../../src/core/patch'
 import { type V1Definition, adaptV1 } from './v1-adapter'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, compare, compareReset, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
+import { CHANGED_UNDER_A_CURVE, I0_COMMIT, STEP1_COMMIT, commitAvailable, keepsCurves, compare, compareReset, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 
 /*
  * Batch 1 of the engine PI's I1 (step 3): the math, logic, conversion, sample-and-hold and smooth nodes, 31 types, against
@@ -64,11 +64,13 @@ describe.skipIf(!available)(`batch 1 against the nodes of the I0 commit ${I0_COM
     it('renders what the I0 node rendered: bit for bit, and within 1e-6 under a curve', () => {
       const outcome = compare(referenceOf(i0!, type), candidateOf(type))
       // Shown by the verbose reporter: how much was compared, and how many of the curve runs were exact although 1e-6 was allowed.
-      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too)`)
+      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.curvesLeftOut} under a changed curve left out`)
       expect(outcome.failures).toEqual([])
-      // The fixture is not empty: every node has plain runs, and a node with a parameter has curves.
+      // The fixture is not empty: every node has plain runs, and a node with a parameter outside `CHANGED_UNDER_A_CURVE` has curves.
       expect(outcome.cases).toBeGreaterThan(10)
-      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+      expect(outcome.curves > 0).toBe(keepsCurves(candidateOf(type)))
+      // A curve on a parameter in `CHANGED_UNDER_A_CURVE` (ADR-0005 rules 3 and 7) is left out; the others are still compared.
+      expect(outcome.curvesLeftOut > 0).toBe(CHANGED_UNDER_A_CURVE[type] !== undefined)
     }, SLOW)
 
     it('after reset() renders what a new node renders, bit for bit', () => {

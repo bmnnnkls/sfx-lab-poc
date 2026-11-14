@@ -1,7 +1,7 @@
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext, VoiceState } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
-import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
+import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, curveChanged, valuesOf } from './equivalence'
 
 /*
  * Equivalence for the filters and effects of the engine PI's I1 step 5 (part B): filter, comb, delay, reverb, stereoReverb,
@@ -421,6 +421,9 @@ export const compareEffects = (reference: NodeDefinition, candidate: NodeDefinit
   let nonFiniteInputs = 0
   let curves = 0
   let curvesExact = 0
+  let curvesLeftOut = 0
+  // Every run's world is seeded by its place in the fixture, a run left out included, so the others keep theirs.
+  let seed = 0
   const shape = shapeOf(candidate, options.stereo === true)
   const voice = options.voice === true
   const sampleRate = options.sampleRate ?? SAMPLE_RATE
@@ -429,9 +432,15 @@ export const compareEffects = (reference: NodeDefinition, candidate: NodeDefinit
     const length = scenario.tail ? { ...run, blocks: TAIL_BLOCKS } : run
     // The tempo is held steady in every run, and varied block by block as well in the combinations.
     const runs = scenario.frames.flatMap((frames) => (scenario.frames.length > 1 ? [{ frames, varying: false }, { frames, varying: true }] : [{ frames, varying: false }]))
+    const leftOut = curveChanged(candidate, scenario.curved)
     for (const { frames, varying } of runs) {
+      seed++
+      if (leftOut) {
+        curvesLeftOut++
+        continue
+      }
       cases++
-      const world = new World(shape.inputs, cases, valuePorts(candidate))
+      const world = new World(shape.inputs, seed, valuePorts(candidate))
       const a = new Instance(reference, scenario, world, shape, sampleRate)
       const b = new Instance(candidate, scenario, world, shape, sampleRate)
       let exact = true
@@ -467,7 +476,7 @@ export const compareEffects = (reference: NodeDefinition, candidate: NodeDefinit
       }
     }
   }
-  return { cases, failures, curves, curvesExact, divergent, nonFiniteInputs }
+  return { cases, failures, curves, curvesExact, curvesLeftOut, divergent, nonFiniteInputs }
 }
 
 /**
@@ -506,5 +515,5 @@ export const compareEffectsReset = (candidate: NodeDefinition, options: EffectsO
     }
     if (failure !== undefined) failures.push(failure)
   }
-  return { cases, failures, curves: 0, curvesExact: 0 }
+  return { cases, failures, curves: 0, curvesExact: 0, curvesLeftOut: 0 }
 }

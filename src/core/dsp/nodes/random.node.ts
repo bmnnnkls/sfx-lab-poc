@@ -1,7 +1,7 @@
-import { SILENT_BLOCK } from '../block'
+import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import { SeededRng, voiceSeed, voicesDiffer, voicesParam } from '../random'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const BOUND = 100000
 
@@ -22,6 +22,11 @@ const MAX = 1
 const STEP = 2
 const SEED = 3
 const VOICES = 4
+
+/** Scratch for buffered parameters' frames (`HeldParams.lane`), shared by every node of the type: no `process` runs inside another. */
+const MINS = new Float64Array(MAX_BLOCK_FRAMES)
+const MAXS = new Float64Array(MAX_BLOCK_FRAMES)
+const STEPS = new Float64Array(MAX_BLOCK_FRAMES)
 
 /** A random value between `min` and `max` (either way round), on the step when there is one. Never NaN. */
 export const rollBetween = (unit: number, min: number, max: number, step: number): number => {
@@ -46,7 +51,8 @@ export const rollBetween = (unit: number, min: number, max: number, step: number
  * that is not a finite number keeps the last one.
  */
 class RandomValue implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Min, Max and Step place the value directly; the seeds are read at a block's start only. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly rng = new SeededRng(1)
   /**
    * The roll as a position between Min and Max (0 to 1), so turning Min, Max or Step moves the value without a new roll. In
@@ -86,11 +92,14 @@ class RandomValue implements DspNode {
     // Worked out again only on a roll or under a buffer: one call site, so the call is inlined and its double never boxed.
     let value = 0
     let stale = true
+    if (varying !== 0) {
+      // Min, Max and Step frame by frame, taken into lanes in one loop each (`HeldParams.lane`).
+      held.lane(MIN, MINS, frames)
+      held.lane(MAX, MAXS, frames)
+      held.lane(STEP, STEPS, frames)
+    }
     for (let i = 0; i < frames; i++) {
-      if (varying !== 0) {
-        held.frame(i)
-        stale = true
-      }
+      if (varying !== 0) stale = true
       const now = (roll[i] as number) > 0.5
       if (now && !high) {
         rng.nextInto(unitState, 0)
@@ -99,7 +108,10 @@ class RandomValue implements DspNode {
       }
       high = now
       if (stale) {
-        value = rollBetween(unit, current[MIN] as number, current[MAX] as number, current[STEP] as number)
+        const lowest = varying !== 0 ? (MINS[i] as number) : (current[MIN] as number)
+        const highest = varying !== 0 ? (MAXS[i] as number) : (current[MAX] as number)
+        const step = varying !== 0 ? (STEPS[i] as number) : (current[STEP] as number)
+        value = rollBetween(unit, lowest, highest, step)
         stale = false
       }
       out[i] = value

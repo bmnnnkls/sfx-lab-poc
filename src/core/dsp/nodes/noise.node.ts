@@ -1,6 +1,7 @@
+import { MAX_BLOCK_FRAMES } from '../block'
 import { SeededRng, voiceSeed, voicesDiffer, voicesParam } from '../random'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const COLOURS = ['white', 'pink', 'brown'] as const
 
@@ -17,6 +18,10 @@ const COLOUR = 0
 const LEVEL = 1
 const SEED = 2
 const VOICES = 3
+
+/** Scratch for buffered parameters' frames (`HeldParams.lane`), shared by every node of the type: no `process` runs inside another. */
+const COLOUR_LANE = new Float64Array(MAX_BLOCK_FRAMES)
+const LEVEL_LANE = new Float64Array(MAX_BLOCK_FRAMES)
 
 /** Pink noise from the three filters peaks near 2.1 at a gain of 0.25 (measured over 20 million samples); this keeps it under 1. */
 const PINK_GAIN = 0.11
@@ -38,7 +43,8 @@ const BROWN_GAIN = 1.2
  * nothing (ADR-0005). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one.
  */
 class Noise implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Level and Colour enter the signal directly; the seeds are read at a block's start only. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly rng = new SeededRng(1)
   /** The generator takes the seed held at the next block's start. */
   private reseedPending = true
@@ -74,11 +80,15 @@ class Noise implements DspNode {
     let colour = Math.round(current[COLOUR] as number)
     let level = current[LEVEL] as number
     let { b0, b1, b2, brown } = this
+    if (varying !== 0) {
+      // Colour and Level frame by frame, taken into lanes in one loop each (`HeldParams.lane`).
+      held.lane(COLOUR, COLOUR_LANE, frames)
+      held.lane(LEVEL, LEVEL_LANE, frames)
+    }
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
-        held.frame(i)
-        colour = Math.round(current[COLOUR] as number)
-        level = current[LEVEL] as number
+        colour = Math.round(COLOUR_LANE[i] as number)
+        level = LEVEL_LANE[i] as number
       }
       const white = rng.next() * 2 - 1
       let sample = white

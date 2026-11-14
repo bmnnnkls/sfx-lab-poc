@@ -12,7 +12,9 @@ import { takeReportAsync } from '../harness/report'
  * scenes: Drop with no note event in its windows (`noNotesScene`), the arrangement, session audio clips and a count-in, each
  * with no note event in its windows. The count-in reads 0. The arrangement and the session audio clips carry the Note node's known remainder:
  * about 32 B per held voice per block in probe order, while the pitch wheel or pressure holds a fraction (they read 0 alone); I3b decides
- * on `VoiceState`. And a clocked arpeggiator holding a chord, whose steps are note events.
+ * on `VoiceState`. And a clocked arpeggiator holding a chord, whose steps are note events. Last, every node type again with every
+ * numeric parameter under a curve at once (`node/<type>/curve`, `cpu-modulation.ts`'s `curvedCases`), which must read 0 as the
+ * plain node rows do. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.

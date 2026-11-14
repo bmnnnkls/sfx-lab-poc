@@ -3,8 +3,11 @@ import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec,
 import { timeSyncParam } from './time-sync'
 import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, delayTailSeconds, longestDelaySeconds } from './delay-timing'
 import { scrubNonFinite } from './guard'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 import { heldValue } from './tail'
+
+/** `MAX_DELAY_SECONDS` as this module's own constant, for the loop that reads it (an imported one is a load each time). */
+const LONGEST = MAX_DELAY_SECONDS
 
 const PARAMS: readonly ParamSpec[] = [
   // In seconds, or in beats when Sync is `beat`; so no fixed unit is shown.
@@ -31,10 +34,11 @@ const timeOf = (values: Float64Array): number =>
  *
  * Node API v2 (ADR-0005): a `layout` node with two fixed channels in and out (the temporary form of v1's stereo ports until
  * I3a); the two lines are as long as the longest time (`MAX_DELAY_SECONDS`), allocated in `create`; the time is worked out
- * once per block, or per frame under a parameter buffer, as in the mono delay.
+ * once per block, or per frame under a buffer on it, with Feedback and Mix read per frame, as in the mono delay.
  */
 class PingPong implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting enters the loop or the read heads directly: read per frame under a buffer. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly left: Float32Array
   private readonly right: Float32Array
   private writeIndex = 0
@@ -78,15 +82,24 @@ class PingPong implements DspNode {
     let writeIndex = this.writeIndex
     /** NaN once an input frame or a sample read back was not finite (x · 0 is 0 only for a finite x). */
     let poison = 0
+    // Under a buffer on the time: worked out per frame, the unsynced case written out with `delaySecondsInto`'s arithmetic
+    // (the call per frame cost more than the rest of the frame's work); unbuffered, the time stays the block's.
+    const timeMoves = varying !== 0 && (held.isBuffered(TIME) || held.isBuffered(SYNC) || held.isBuffered(DIVISION))
 
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
         held.frame(i)
-        delaySecondsInto(seconds, 0, current, TIME, SYNC, DIVISION, ctx)
-        delaySamples = (seconds[0] as number) * sampleRate
+        if (timeMoves) {
+          if (Math.round(current[SYNC] as number) !== 1) delaySamples = Math.min(LONGEST, Math.min(2, Math.max(0.001, current[TIME] as number))) * sampleRate
+          else {
+            delaySecondsInto(seconds, 0, current, TIME, SYNC, DIVISION, ctx)
+            delaySamples = (seconds[0] as number) * sampleRate
+          }
+        }
         feedback = current[FEEDBACK] as number
         mix = current[MIX] as number
       }
+
       tap.prepare(delaySamples)
       const echoLeft = tap.read(left, writeIndex)
       const echoRight = tap.read(right, writeIndex)

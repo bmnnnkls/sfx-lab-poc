@@ -462,3 +462,50 @@ a preset target); test fixtures in a shipped index (nit); a comment in `nodes.te
 the same one (nit).
 *Check:* typecheck clean; 4266 unit tests; golden 61 of 61 exact; every smoke group (265); link check clean. Commit
 `f75fbd2`.
+
+**Step 3: derives under buffers** (senior; one engineer, two rework rounds). `block.ts` has `MODULATION_BLOCK` (16) and
+`stretchEnd`; `HeldParams(specs, perFrame)` takes per frame only the parameters a node names (`frame(i)`, or `lane`
+into a scratch array), and the others once per stretch at its last frame (`sample(stretchEnd(…))`). `fast-math.ts`'s
+`exp2` (a degree-6 polynomial and a table of exact powers of two) is within 2.57e-9 relative, 4.4e-6 cent, over
+[−126, 126]. The math node takes its settings a frame at a time under a buffer, as before, unless every varying
+setting is named in the rule's `sampled`; only Smooth's `time` is. The modulated-parameter runner
+(`tests/harness/cpu-modulation.ts`, replacing `cpu-automation.ts`) times every numeric parameter of every node under a
+curve, wired and unwired, and the allocation probe has a `node/<type>/curve` row per node.
+*What changes under a buffer* (without one, nothing, bit for bit): the filter's settings sampled per stretch, one design each, and with the `cutoff`
+input modulating, the design at the input's first frame of the stretch (I1 redesigned every frame); the EQ's, three designs a stretch; the
+compressor's and the follower's attack and release, the level's time, the geiger's decay, the perlin's seed and
+voices, Smooth's time, sampled per stretch; the pan's law at each stretch end with both gains ramped between (0.04 dB dip
+on a ramp, up to 3 dB mid-stretch on a jump); the Send scales each frame into its copy and adds once a block (the product
+rounded to float32 before the add); the oscillator's detune, the comb's pitch and the sampler's root and tune through
+`exp2` per frame while they move, back to `2 **` at the next block without a buffer. Gain, width, noise, envelope,
+random (through lanes), delay, ping-pong, reverb, the controls, the indicators, every math operand and every math setting not named
+`sampled` are unchanged bit for bit. `CHANGED_UNDER_A_CURVE` leaves those curve runs out of equivalence.
+*Ruled by the orchestrator:* the step text's "the math rules' `block` on the 16-frame cadence" covers costly derives only, as the Design and rule 3
+say: a setting that enters the output directly stays per frame (the first version stepped clamp, mapRange, quantize, constant and
+the rest, and hzToMidi's tuning, a multiply, until the second round); `exp2` in the comb and the sampler as well as the
+oscillator (rule 7); the stretch's last frame as the sampling point, the Send's pre-multiply, the pan's ramp.
+*Found:* the delay's 0.7 µs under a time buffer was the per-frame `delaySecondsInto` call, now written out for the
+unsynced case, with time per frame as before; two copies of an inlined hot loop in one `process` cost more than the branch they save
+(the math node's constant rows +5 to 29%, the ping-pong's buffered rows up to 1.5 µs), so a buffered path goes in its
+own method or keeps one loop; a stored double in a hot path boxed (the follower's coefficient, 512 B a block, written
+out). Tests: `block.test.ts`, `held-params.test.ts`, `derives.test.ts` (each stretch loop against the node fed one
+stretch or one frame at a time, the Send's single add, the return to `2 **`, the direct math settings with hzToMidi's
+tuning; four mutants caught). The `hzToMidi/tuning` row after is from one later run, printed and not saved (the README
+says so).
+*Found, not caused by this step:* the probe's scene rows read Drop 1990, steal 143, automation 4260, no-notes 10704,
+arrangement 12540, session-audio 4352, count-in 32, arp 205 B a block, against I1's 1161, 79, 36, 0, 95, 32, 0, 141.
+Bisected: `34322ce` reads I1's figures, `f75fbd2` and this tree the new ones; step 2 touched nothing under
+`src/core/engine` or `src/core/instrument` (a shape or inlining change, likely at `tick` or `renderBlock`). It blocks step
+4's routed scene at 0 and the Verification's *no-notes* and *count-in* at 0; the owner's.
+*Left:* the direct math settings at 5 to 68× under a curve (`constant/value` 68×; a lane form of the rules would
+cheapen them); unwired math operands 1.2 to 27× (the no-buffer path fills the block with one value); the switch at 27×
+(step 7); `comb/pitch` +5 to 7% over HEAD (`exp2`); the filter's higher peaks on fast resonant 24 dB sweeps; probe rows
+with only some parameters curved; smooth's `time` and perlin's `voices` excluded though the fixture's runs happen to
+match (its middle mode is slew; `derives.test.ts` pins smooth); a wired and buffered math operand leaves its held value
+at the block's start (shows only if unwired later with a non-finite value); the tests read the filter's `seen` and the
+oscillator's and sampler's ratios through a cast; architecture docs and STATUS at landing.
+*Check:* the runner's table before and after in `docs/measurements/engine-pi-i2/derives/` (two runs each, load under 3;
+164 wired node rows: above 1.2× 151 → 117, above 2× 119 → 62, geometric mean 3.85 → 2.30; executor rows filter 3.74 →
+1.10, gain 1.92 → 1.26; every row above 1.2× with its reason); `exp2` 4.4e-6 cent; equivalence 389 tests, 1799 curve
+runs bit for bit, 953 left out; golden 61 of 61 exact; probe node rows 0, 78 plain and 62 under a curve; typecheck
+clean; 4307 unit tests; every smoke group (265) and the audio specs (36); link check clean. Commit `<hash>`.

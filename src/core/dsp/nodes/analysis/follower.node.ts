@@ -1,7 +1,10 @@
-import { SILENT_BLOCK } from '../../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
 import { HeldParams } from '../held-params'
-import { FOLLOW_MODES, Follower, smoothingCoefficient } from './follower'
+import { FOLLOW_MODES, Follower } from './follower'
+
+/** A stretch's first frame is one where `i & STRETCH_MASK` is 0 (`MODULATION_BLOCK`, as this module's own constant for the loop). */
+const STRETCH_MASK = MODULATION_BLOCK - 1
 
 const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FOLLOW_MODES.length - 1, default: 0, step: 1, options: FOLLOW_MODES, smoothMs: 0 },
@@ -9,9 +12,16 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'release', label: 'Release', min: 1, max: 5000, default: 120, unit: 'ms' },
 ]
 
-/** Listens to a sound and outputs how loud it is as a control: wire it to a cutoff for an auto-wah, to a gain for ducking, to an LED. */
+/**
+ * Listens to a sound and outputs how loud it is as a control: wire it to a cutoff for an auto-wah, to a gain for ducking, to an LED.
+ *
+ * The coefficients are worked out when a time or the rate differs (ADR-0005 rule 3); under a buffer Attack and Release are
+ * sampled once per stretch of 16 frames, at its last frame (an `exp` each, at most every 16 frames; I1 took them every
+ * frame), and the mode is read per frame.
+ */
 class EnvelopeFollower implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The mode enters the level directly; Attack and Release make the coefficients and are sampled. */
+  private readonly held = new HeldParams(PARAMS, ['mode'])
   private readonly follower = new Follower()
   private attack = 0
   private release = 0
@@ -33,13 +43,15 @@ class EnvelopeFollower implements DspNode {
       this.seenAttack = NaN
       this.seenRelease = NaN
     }
+    // `smoothingCoefficient` written out, with its arithmetic: a call that isn't inlined boxes the double it returns (rule 1),
+    // and under a buffer this runs once per stretch.
     if (current[1] !== this.seenAttack) {
       this.seenAttack = current[1] as number
-      this.attack = smoothingCoefficient(this.seenAttack, rate)
+      this.attack = 1 - Math.exp(-1 / (Math.max(0.0001, this.seenAttack) * 0.001 * rate))
     }
     if (current[2] !== this.seenRelease) {
       this.seenRelease = current[2] as number
-      this.release = smoothingCoefficient(this.seenRelease, rate)
+      this.release = 1 - Math.exp(-1 / (Math.max(0.0001, this.seenRelease) * 0.001 * rate))
     }
   }
 
@@ -57,10 +69,24 @@ class EnvelopeFollower implements DspNode {
       for (let i = 0; i < frames; i++) out[i] = follower.next(input[i] as number, attack, release, rms)
       return
     }
+    this.derive(sampleRate)
+    let attack = this.attack
+    let release = this.release
+    let rms = Math.round(current[0] as number) === 1
+    const sampled = held.sampled !== 0
+    const framed = held.framed !== 0
     for (let i = 0; i < frames; i++) {
-      held.frame(i)
-      this.derive(sampleRate)
-      out[i] = follower.next(input[i] as number, this.attack, this.release, Math.round(current[0] as number) === 1)
+      if (sampled && (i & STRETCH_MASK) === 0) {
+        held.sample(stretchEnd(i, frames))
+        this.derive(sampleRate)
+        attack = this.attack
+        release = this.release
+      }
+      if (framed) {
+        held.frame(i)
+        rms = Math.round(current[0] as number) === 1
+      }
+      out[i] = follower.next(input[i] as number, attack, release, rms)
     }
   }
 }

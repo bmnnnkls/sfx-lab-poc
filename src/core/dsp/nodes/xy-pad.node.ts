@@ -1,12 +1,13 @@
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../types'
 import { AXIS_SIZE, axisParams, axisValue } from './control-value'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const PARAMS = [...axisParams('x', 'X', 0.5), ...axisParams('y', 'Y', 0.5)]
 
 /** Two controls in one: the pad's x and y positions, each with its own range. */
 class XYPad implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The values and their ranges are the outputs, directly. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
 
   reset(): void {
     this.held.reset()

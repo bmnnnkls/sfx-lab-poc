@@ -1,7 +1,10 @@
-import { SILENT_BLOCK } from '../../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
 import { HeldParams } from '../held-params'
-import { FOLLOW_MODES, smoothingCoefficient } from './follower'
+import { FOLLOW_MODES } from './follower'
+
+/** A stretch's first frame is one where `i & STRETCH_MASK` is 0 (`MODULATION_BLOCK`, as this module's own constant for the loop). */
+const STRETCH_MASK = MODULATION_BLOCK - 1
 
 /** The quietest level reported: below this a signal is silence (also the answer for 0, where a logarithm has none). */
 export const FLOOR_DB = -120
@@ -22,9 +25,16 @@ export const toDecibels = (level: number): number => (level > QUIET ? Math.max(F
 /** The follower's state below this is 0: `Follower`'s guard (ADR-0005 rule 4), which reaches no output bit through the decibels. */
 const NEGLIGIBLE = 1e-300
 
-/** How loud a sound is in decibels (0 dB is full scale), averaged over Time: a level readout to look at, or to wire into a threshold. */
+/**
+ * How loud a sound is in decibels (0 dB is full scale), averaged over Time: a level readout to look at, or to wire into a threshold.
+ *
+ * The coefficient is worked out when Time or the rate differs (ADR-0005 rule 3); under a buffer Time is sampled once per
+ * stretch of 16 frames, at its last frame (an `exp`, at most every 16 frames; I1 took it every frame), and the mode is read
+ * per frame.
+ */
 class LevelMeter implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The mode enters the level directly; Time makes the coefficient and is sampled. */
+  private readonly held = new HeldParams(PARAMS, ['mode'])
   /** `Follower`'s state: the level (its power, in `rms`), followed with the coefficient. */
   private state = 0
   private coefficient = 0
@@ -43,7 +53,8 @@ class LevelMeter implements DspNode {
     if (time === this.seenTime && rate === this.seenRate) return
     this.seenTime = time
     this.seenRate = rate
-    this.coefficient = smoothingCoefficient(time, rate)
+    // `smoothingCoefficient` written out, with its arithmetic: a call that isn't inlined boxes the double it returns (rule 1).
+    this.coefficient = 1 - Math.exp(-1 / (Math.max(0.0001, time) * 0.001 * rate))
   }
 
   process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
@@ -53,17 +64,24 @@ class LevelMeter implements DspNode {
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
     const held = this.held
     const current = held.current
-    const varying = held.begin(params) !== 0
+    const varying = held.begin(params)
     this.derive(sampleRate)
     let coefficient = this.coefficient
     let rms = Math.round(current[0] as number) === 1
     let state = this.state
+    const sampled = held.sampled !== 0
+    const framed = held.framed !== 0
     for (let i = 0; i < frames; i++) {
-      if (varying) {
-        held.frame(i)
-        this.derive(sampleRate)
-        coefficient = this.coefficient
-        rms = Math.round(current[0] as number) === 1
+      if (varying !== 0) {
+        if (sampled && (i & STRETCH_MASK) === 0) {
+          held.sample(stretchEnd(i, frames))
+          this.derive(sampleRate)
+          coefficient = this.coefficient
+        }
+        if (framed) {
+          held.frame(i)
+          rms = Math.round(current[0] as number) === 1
+        }
       }
       // `Follower.next` (attack and release both the coefficient) and `toDecibels` written out, with their arithmetic: calls
       // with doubles that aren't inlined box them (ADR-0005 rule 1).

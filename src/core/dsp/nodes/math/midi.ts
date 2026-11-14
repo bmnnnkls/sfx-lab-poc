@@ -29,6 +29,9 @@ export const midiToHzNode = mathNode({
   },
 })
 
+/** Note 0's frequency over A4's, worked out once: Tuning enters the output directly, and its `block` is one multiply by this. */
+const NOTE_ZERO = 2 ** (-A4 / 12)
+
 export const hzToMidiNode = mathNode({
   type: 'hzToMidi',
   label: 'Hz to MIDI',
@@ -40,12 +43,12 @@ export const hzToMidiNode = mathNode({
   make: ({ held, indexOf, lanes: { a, out } }) => {
     const input = indexOf('tuning')
     /** The tuning, and the frequency of note 0 under it. */
-    const settings = Float64Array.of(440, 440 * 2 ** (-A4 / 12))
+    const settings = Float64Array.of(440, 440 * NOTE_ZERO)
     return {
       block: () => {
         const tuning = held[input] as number
         settings[0] = tuning
-        settings[1] = tuning * 2 ** (-A4 / 12)
+        settings[1] = tuning * NOTE_ZERO
       },
       run: (from, to) => {
         const tuning = settings[0] as number

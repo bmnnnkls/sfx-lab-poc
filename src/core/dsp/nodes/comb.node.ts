@@ -1,7 +1,8 @@
 import { SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
+import { exp2 } from '../fast-math'
 import { scrubNonFinite } from './guard'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 import { feedbackTailSeconds, heldValue } from './tail'
 
 /** The lowest pitch the comb can ring at; its delay line is made for this. */
@@ -32,18 +33,26 @@ const MIX = 5
  * there is no note: a shared or insert stage). Negative feedback rings an octave lower with only the odd harmonics, hollow
  * like a clarinet. Damp darkens each round trip, so the highs die first, like a real string.
  *
- * Node API v2 (ADR-0005): the period is worked out once per block from the settings and the note, or per frame under a
- * parameter buffer, as the frame-at-a-time re-run did (the pitch is converted with v1's arithmetic, rule 7 is left for a
- * later step). No denormal flush and no NaN guard on the loop: either could change output bits against I0.
+ * Node API v2 (ADR-0005): the period is worked out once per block from the settings and the note, with v1's arithmetic,
+ * or per frame under a parameter buffer, every setting entering the period or the loop directly; Pitch's ratio then only
+ * when Pitch differs from the last value seen (rule 3), through the shared fast `exp2` (rule 7; `2 **` per frame was I1's).
+ * No denormal flush and no NaN guard on the loop: either could change output bits against I0.
  */
 class Comb implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting enters the period or the loop directly: read per frame under a buffer. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly line: Float32Array
   private writeIndex = 0
   /** The one-pole lowpass inside the loop. */
   private low = 0
   /** Set by `derive` for the frames that follow it. */
   private period = 0
+  /** Pitch as a frequency ratio and the Pitch it is for, under a buffer (`deriveFrame`). */
+  private pitchRatio = 1
+  private seenPitch = Number.NaN
+  /** The block's note and rate, for `derive` and `deriveFrame`, which take no arguments (a double passed to a call that isn't inlined is boxed, rule 1). */
+  private noteFrequency = 0
+  private sampleRate = 0
 
   constructor(sampleRate: number) {
     this.line = new Float32Array(Math.ceil(sampleRate / MIN_FREQUENCY) + 2)
@@ -54,13 +63,37 @@ class Comb implements DspNode {
     this.line.fill(0)
     this.writeIndex = 0
     this.low = 0
+    this.seenPitch = Number.NaN
   }
 
-  /** The period in samples for the settings and the note, as v1 worked it out at the start of each call. */
-  private derive(noteFrequency: number, sampleRate: number): void {
+  /**
+   * The period in samples for the settings and the note, as v1 worked it out at the start of each call. It also leaves
+   * the Pitch's ratio for `deriveFrame`, `2 **` as v1's, so a block under a buffer converts nothing while Pitch holds still.
+   */
+  private derive(): void {
+    const { noteFrequency, sampleRate } = this
     const current = this.held.current
+    const pitch = current[PITCH] as number
+    const ratio = 2 ** (pitch / 12)
+    this.seenPitch = pitch
+    this.pitchRatio = ratio
     const followsNote = Math.round(current[FOLLOW] as number) === 0 && noteFrequency > 0
-    const base = followsNote ? noteFrequency * 2 ** ((current[PITCH] as number) / 12) : (current[FREQUENCY] as number)
+    const base = followsNote ? noteFrequency * ratio : (current[FREQUENCY] as number)
+    const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, base))
+    this.period = Math.min(this.line.length - 2, sampleRate / frequency)
+  }
+
+  /** `derive` for a frame under a buffer: Pitch's ratio through `exp2` (rule 7), and only when Pitch moved. */
+  private deriveFrame(): void {
+    const { noteFrequency, sampleRate } = this
+    const current = this.held.current
+    const pitch = current[PITCH] as number
+    if (pitch !== this.seenPitch) {
+      this.seenPitch = pitch
+      this.pitchRatio = exp2(pitch / 12)
+    }
+    const followsNote = Math.round(current[FOLLOW] as number) === 0 && noteFrequency > 0
+    const base = followsNote ? noteFrequency * this.pitchRatio : (current[FREQUENCY] as number)
     const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, base))
     this.period = Math.min(this.line.length - 2, sampleRate / frequency)
   }
@@ -75,7 +108,9 @@ class Comb implements DspNode {
     const current = held.current
     const size = line.length
     const varying = held.begin(params)
-    if (varying === 0) this.derive(noteFrequency, sampleRate)
+    this.noteFrequency = noteFrequency
+    this.sampleRate = sampleRate
+    this.derive()
     let period = this.period
     let feedback = current[FEEDBACK] as number
     let damping = current[DAMPING] as number
@@ -85,26 +120,45 @@ class Comb implements DspNode {
     /** NaN once an input frame was not finite (x · 0 is 0 only for a finite x). */
     let poison = 0
 
-    for (let i = 0; i < frames; i++) {
-      if (varying !== 0) {
+    if (varying === 0) {
+      // Without a buffer: the frame's work alone, no branch for the parameters.
+      for (let i = 0; i < frames; i++) {
+        const readPosition = (writeIndex - period + size) % size
+        const index = Math.floor(readPosition)
+        const fraction = readPosition - index
+        const delayed = (line[index] as number) * (1 - fraction) + (line[(index + 1) % size] as number) * fraction
+        low = delayed * (1 - damping) + low * damping
+        const x = input[i] as number
+        poison += x * 0
+        const y = x + low * feedback
+        line[writeIndex] = y
+        writeIndex = (writeIndex + 1) % size
+        out[i] = x * (1 - mix) + y * mix
+      }
+    } else {
+      // The period only when what makes it is under a buffer (Feedback, Damp or Mix alone leave it the block's).
+      const periodMoves = held.isBuffered(PITCH) || held.isBuffered(FREQUENCY) || held.isBuffered(FOLLOW)
+      for (let i = 0; i < frames; i++) {
         held.frame(i)
-        this.derive(noteFrequency, sampleRate)
-        period = this.period
+        if (periodMoves) {
+          this.deriveFrame()
+          period = this.period
+        }
         feedback = current[FEEDBACK] as number
         damping = current[DAMPING] as number
         mix = current[MIX] as number
+        const readPosition = (writeIndex - period + size) % size
+        const index = Math.floor(readPosition)
+        const fraction = readPosition - index
+        const delayed = (line[index] as number) * (1 - fraction) + (line[(index + 1) % size] as number) * fraction
+        low = delayed * (1 - damping) + low * damping
+        const x = input[i] as number
+        poison += x * 0
+        const y = x + low * feedback
+        line[writeIndex] = y
+        writeIndex = (writeIndex + 1) % size
+        out[i] = x * (1 - mix) + y * mix
       }
-      const readPosition = (writeIndex - period + size) % size
-      const index = Math.floor(readPosition)
-      const fraction = readPosition - index
-      const delayed = (line[index] as number) * (1 - fraction) + (line[(index + 1) % size] as number) * fraction
-      low = delayed * (1 - damping) + low * damping
-      const x = input[i] as number
-      poison += x * 0
-      const y = x + low * feedback
-      line[writeIndex] = y
-      writeIndex = (writeIndex + 1) % size
-      out[i] = x * (1 - mix) + y * mix
     }
     this.writeIndex = writeIndex
     // Rule 4: after an input frame or a state that isn't finite, what of the loop isn't finite goes back to 0.

@@ -1,7 +1,7 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS as PARAMS, ReverbTank, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
 
 const SIZE = 0
@@ -20,7 +20,8 @@ const MIX = 3
  * re-run did. One channel (`mono`): the plan never lifts it, whatever `PatchNode.stereo` says.
  */
 class Reverb implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting is a multiply-add, a rounding or the mix: read per frame, nothing to sample (ADR-0005 rule 3). */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly tank: ReverbTank
   private readonly predelay: Float32Array
   private predelayIndex = 0

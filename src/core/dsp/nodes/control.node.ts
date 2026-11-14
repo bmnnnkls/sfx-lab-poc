@@ -1,6 +1,6 @@
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../types'
 import { axisParams, axisValue } from './control-value'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const PARAMS = axisParams('', '', 0.5)
 
@@ -9,7 +9,8 @@ const PARAMS = axisParams('', '', 0.5)
  * buffer on the value or on its range or step it follows frame by frame.
  */
 class Control implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The value and its range are the output, directly. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
 
   reset(): void {
     this.held.reset()

@@ -1,4 +1,4 @@
-import { SILENT_BLOCK } from '../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams } from './held-params'
 
@@ -9,11 +9,16 @@ const PARAMS: readonly ParamSpec[] = [{ id: 'pan', label: 'Pan', min: -1, max: 1
  * sits, so it does not get louder or quieter as it moves. Centre is -3 dB in each channel.
  *
  * Node API v2 (ADR-0005): a `layout` node, one channel in and two out, both declared (ADR-0006 calls Pan a converter), so
- * the plan is the same whatever `PatchNode.stereo` says. The law's two gains are worked out once per block, or per
- * frame under Pan's buffer.
+ * the plan is the same whatever `PatchNode.stereo` says. The law's two gains are worked out once per block. Under Pan's
+ * buffer they are worked out (a `cos` and a `sin`) at the last frame of each stretch of 16 frames and ramped linearly to
+ * it from the stretch before, the first from the value held before the block: rule 3's cadence for a derive that costs,
+ * and no step in the gains (I1 worked the law out every frame). Between stretch ends the two gains are a chord of the
+ * law's arc, so the power dips a little where the pan moves fast: 0.04 dB at most for a ramp from end to end within one
+ * block, but up to 3 dB mid-stretch for a buffer that jumps from end to end inside a stretch; none at the stretch ends.
  */
 class Pan implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Pan makes the law's gains (a `cos` and a `sin`): sampled, the gains ramped between stretches. */
+  private readonly held = new HeldParams(PARAMS, [])
 
   reset(): void {
     this.held.reset()
@@ -31,16 +36,36 @@ class Pan implements DspNode {
     let angle = (((current[0] as number) + 1) * Math.PI) / 4
     let left = Math.cos(angle)
     let right = Math.sin(angle)
-    for (let i = 0; i < frames; i++) {
-      if (varying !== 0) {
-        held.frame(i)
-        angle = (((current[0] as number) + 1) * Math.PI) / 4
-        left = Math.cos(angle)
-        right = Math.sin(angle)
+    if (varying === 0) {
+      for (let i = 0; i < frames; i++) {
+        const x = input[i] as number
+        outLeft[i] = x * left
+        outRight[i] = x * right
       }
-      const x = input[i] as number
-      outLeft[i] = x * left
-      outRight[i] = x * right
+      return
+    }
+    for (let start = 0; start < frames; start += MODULATION_BLOCK) {
+      const end = stretchEnd(start, frames)
+      held.sample(end)
+      angle = (((current[0] as number) + 1) * Math.PI) / 4
+      const toLeft = Math.cos(angle)
+      const toRight = Math.sin(angle)
+      const span = end - start + 1
+      const stepLeft = (toLeft - left) / span
+      const stepRight = (toRight - right) / span
+      for (let i = start; i < end; i++) {
+        left += stepLeft
+        right += stepRight
+        const x = input[i] as number
+        outLeft[i] = x * left
+        outRight[i] = x * right
+      }
+      // The stretch's last frame on the law itself, so the ramp never drifts from it.
+      left = toLeft
+      right = toRight
+      const x = input[end] as number
+      outLeft[end] = x * left
+      outRight[end] = x * right
     }
   }
 }

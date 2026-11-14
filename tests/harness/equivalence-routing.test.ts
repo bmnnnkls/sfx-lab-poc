@@ -3,7 +3,7 @@ import { nodeDefinitions } from '../../src/core/dsp'
 import type { NodeDefinition } from '../../src/core/dsp'
 import { CONTROL_PORTS } from '../../src/core/patch'
 import { type V1Definition, adaptV1 } from './v1-adapter'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
+import { CHANGED_UNDER_A_CURVE, I0_COMMIT, STEP1_COMMIT, commitAvailable, keepsCurves, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { type RoutingScenario, compareRouting, compareRoutingReset } from './equivalence-routing'
 
 /*
@@ -86,10 +86,12 @@ describe.skipIf(!available)(`step 4's ports against the nodes of the I0 commit $
     it.each(STEREO.has(type) ? [false, true] : [false])('renders and sends what the I0 node did: bit for bit, and within 1e-6 under a curve (stereo %s)', (stereo) => {
       const skip = skipFor(type)
       const outcome = compareRouting(referenceOf(i0!, type), candidateOf(type), { stereo, ...(skip === undefined ? {} : { skip }) })
-      console.log(`${type}${stereo ? ' in stereo' : ''}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.skipped.length} left out`)
+      console.log(`${type}${stereo ? ' in stereo' : ''}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.curvesLeftOut} under a changed curve left out, ${outcome.skipped.length} left out`)
       expect(outcome.failures).toEqual([])
       expect(outcome.cases).toBeGreaterThan(5)
-      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+      expect(outcome.curves > 0).toBe(keepsCurves(candidateOf(type)))
+      // A curve on a parameter in `CHANGED_UNDER_A_CURVE` (ADR-0005 rules 3 and 7) is left out; the others are still compared.
+      expect(outcome.curvesLeftOut > 0).toBe(CHANGED_UNDER_A_CURVE[type] !== undefined)
       // Only the switch has runs the ADR makes differ, and most of its curve runs are still compared.
       if (type === 'switch') {
         expect(outcome.skipped.length).toBeGreaterThan(0)

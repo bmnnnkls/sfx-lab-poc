@@ -1,4 +1,4 @@
-import { SILENT_BLOCK } from '../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
 import { HeldParams } from './held-params'
@@ -31,22 +31,25 @@ const KEY_TRACK_CENTRE = 261.6256
  * octave brighter), in between partway. Outside a voice (a shared or insert stage) there is no note, so nothing moves.
  */
 
-/** How many samples share one set of coefficients while the cutoff is being modulated. */
-const MODULATION_BLOCK = 16
-
 /**
  * The `cutoff` input moves the cutoff exponentially: a CV of +1 raises it by CV amount octaves, −1 lowers it
  * by the same. Coefficients are redesigned every few samples, which is smooth enough to sound continuous.
  * At 24 dB two identical biquads run in a row, with their own state, on the same coefficients.
  *
  * Node API v2 (ADR-0005): the coefficients are redesigned when a setting, the key-tracking ratio or the slope differs from
- * what they were made for (rule 3), into a typed array of the node (rule 1), and every 16 frames from the block's start while the
- * `cutoff` input modulates them, as before. Under a parameter buffer every frame takes its own values and, with the input
- * modulating, its own coefficients, as the frame-at-a-time re-run of an automated node did; the filter's state lives in
- * locals inside the loop. No denormal flush and no NaN guard on the state: either could change output bits against I0.
+ * what they were made for (rule 3), into a typed array of the node (rule 1), and every 16 frames from the block's start
+ * (`MODULATION_BLOCK`) while the `cutoff` input modulates them, as before. Under a parameter buffer every setting is a
+ * coefficient's, so none is read per frame: each stretch of 16 frames takes the buffers' values at its last frame
+ * (`stretchEnd`) and is designed once, with the input's value at its first frame when the input modulates, as without a
+ * buffer (rule 3: the filter and the EQ redesign every 16 frames under a parameter buffer as under the input; I1 redesigned
+ * every frame). The two sampling points differ on purpose: the input keeps its first frame so its output bits stay as they
+ * were, the settings take the last so a block ends on the value held after it; they meet when the input becomes a route
+ * on `cutoff` (I3b). Move neither alone. The filter's state lives in locals inside the loop. No denormal flush and no NaN guard on the state: either
+ * could change output bits against I0.
  */
 class Filter implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting makes the coefficients: sampled once per stretch under a buffer, none per frame. */
+  private readonly held = new HeldParams(PARAMS, [])
   /** The settings the coefficients were last checked against: a difference makes them stale (v1 dropped them on `setParam`). */
   private readonly seen = new Float64Array(PARAMS.length)
   /** The design's settings and the coefficients (`biquad.ts`'s indices): typed arrays, so nothing is boxed in the loop. */
@@ -85,6 +88,16 @@ class Filter implements DspNode {
 
   /** What v1 worked out at the start of each call: what the settings, the note and the wiring say, and a design if stale. */
   private prepare(): void {
+    this.settle()
+    if (!this.valid) {
+      this.args[DESIGN_CUTOFF] = this.cutoff
+      designBiquadInto(this.coefficients, this.args)
+      this.valid = true
+    }
+  }
+
+  /** `prepare` without the design: the settings read, `valid` cleared when the coefficients no longer match them. */
+  private settle(): void {
     const current = this.held.current
     const seen = this.seen
     for (let p = 0; p < seen.length; p++) {
@@ -114,11 +127,6 @@ class Filter implements DspNode {
     args[DESIGN_Q] = current[RESONANCE] as number
     args[DESIGN_GAIN] = current[GAIN] as number
     args[DESIGN_RATE] = this.sampleRate
-    if (!this.valid) {
-      args[DESIGN_CUTOFF] = this.cutoff
-      designBiquadInto(this.coefficients, args)
-      this.valid = true
-    }
   }
 
   process({ frames, sampleRate, voice }: ProcessContext, io: NodeIO, params: ParamFrame): void {
@@ -131,10 +139,11 @@ class Filter implements DspNode {
     this.noteFrequency = voice !== undefined ? voice.frequency : 0
     this.sampleRate = sampleRate
     const { held, coefficients: c, args } = this
-    const varying = held.begin(params)
-    if (varying === 0) this.prepare()
-    // A frame at a time under a buffer, each frame's coefficients redesigned with the input's value (cadence 1), as v1's re-run did.
-    const cadence = varying === 0 ? MODULATION_BLOCK : 1
+    if (held.begin(params) !== 0) {
+      this.processSampled(frames, input, cv, out)
+      return
+    }
+    this.prepare()
     let b0 = c[B0] as number
     let b1 = c[B1] as number
     let b2 = c[B2] as number
@@ -142,16 +151,7 @@ class Filter implements DspNode {
     let a2 = c[A2] as number
     let { z1, z2, z3, z4 } = this
     for (let i = 0; i < frames; i++) {
-      if (varying !== 0) {
-        held.frame(i)
-        this.prepare()
-        b0 = c[B0] as number
-        b1 = c[B1] as number
-        b2 = c[B2] as number
-        a1 = c[A1] as number
-        a2 = c[A2] as number
-      }
-      if (this.modulated && i % cadence === 0) {
+      if (this.modulated && i % CADENCE === 0) {
         args[DESIGN_CUTOFF] = this.cutoff * 2 ** ((cv[i] as number) * this.octaves)
         designBiquadInto(c, args)
         b0 = c[B0] as number
@@ -173,7 +173,70 @@ class Filter implements DspNode {
       out[i] = y
     }
     // Rule 4: a state or a design that is not finite (a NaN in, an unstable modulation overflowing) goes back to 0 or is
-    // designed again; finite ones are untouched (x − x is 0 only for a finite x).
+    // designed again; finite ones are untouched (x − x is 0 only for a finite x). Written out here, not a call (`guard`):
+    // the no-buffer path measured 10% slower with the call.
+    this.z1 = z1 - z1 === 0 ? z1 : 0
+    this.z2 = z2 - z2 === 0 ? z2 : 0
+    this.z3 = z3 - z3 === 0 ? z3 : 0
+    this.z4 = z4 - z4 === 0 ? z4 : 0
+    if ((c[B0] as number) - (c[B0] as number) !== 0 || (c[B1] as number) - (c[B1] as number) !== 0 || (c[B2] as number) - (c[B2] as number) !== 0 || (c[A1] as number) - (c[A1] as number) !== 0 || (c[A2] as number) - (c[A2] as number) !== 0) this.valid = false
+  }
+
+  /**
+   * A block under a parameter buffer: stretches of `MODULATION_BLOCK` frames, each with the settings of its last frame and
+   * one design (the input's at its first frame when it modulates, the settings' own otherwise, and none when nothing
+   * changed), the biquads run over the stretch on locals.
+   */
+  private processSampled(frames: number, input: Float32Array, cv: Float32Array, out: Float32Array): void {
+    const { held, coefficients: c, args } = this
+    let { z1, z2, z3, z4 } = this
+    for (let start = 0; start < frames; start += MODULATION_BLOCK) {
+      const end = stretchEnd(start, frames)
+      held.sample(end)
+      this.settle()
+      if (this.modulated) {
+        args[DESIGN_CUTOFF] = this.cutoff * 2 ** ((cv[start] as number) * this.octaves)
+        designBiquadInto(c, args)
+        this.valid = true
+      } else if (!this.valid) {
+        args[DESIGN_CUTOFF] = this.cutoff
+        designBiquadInto(c, args)
+        this.valid = true
+      }
+      const b0 = c[B0] as number
+      const b1 = c[B1] as number
+      const b2 = c[B2] as number
+      const a1 = c[A1] as number
+      const a2 = c[A2] as number
+      // The slope is a setting too: read after `settle`, as each stretch's design is.
+      const twice = this.slope24
+      for (let i = start; i <= end; i++) {
+        const x = input[i] as number
+        let y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        if (twice) {
+          const w = b0 * y + z3
+          z3 = b1 * y - a1 * w + z4
+          z4 = b2 * y - a2 * w
+          y = w
+        }
+        out[i] = y
+      }
+    }
+    this.z1 = z1
+    this.z2 = z2
+    this.z3 = z3
+    this.z4 = z4
+    this.guard()
+  }
+
+  /**
+   * After a block under a buffer, `process`'s rule-4 guard: it reads the fields, so no double crosses the call (rule 1).
+   */
+  private guard(): void {
+    const c = this.coefficients
+    const { z1, z2, z3, z4 } = this
     this.z1 = z1 - z1 === 0 ? z1 : 0
     this.z2 = z2 - z2 === 0 ? z2 : 0
     this.z3 = z3 - z3 === 0 ? z3 : 0
@@ -181,6 +244,9 @@ class Filter implements DspNode {
     if ((c[B0] as number) - (c[B0] as number) !== 0 || (c[B1] as number) - (c[B1] as number) !== 0 || (c[B2] as number) - (c[B2] as number) !== 0 || (c[A1] as number) - (c[A1] as number) !== 0 || (c[A2] as number) - (c[A2] as number) !== 0) this.valid = false
   }
 }
+
+/** `MODULATION_BLOCK` as this module's own constant, for the loop that reads it every frame (an imported one is a load each time). */
+const CADENCE = MODULATION_BLOCK
 
 /** How far down key tracking can move the cutoff, per unit of Key track: from middle C to the lowest note (MIDI 0, 8.2 Hz), 5 octaves. */
 const KEY_TRACK_OCTAVES_DOWN = Math.log2(KEY_TRACK_CENTRE / midiToFrequency(0))

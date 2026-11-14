@@ -1,5 +1,5 @@
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 /** The most positions a selector can have: more than this is a number, not a choice. */
 export const MAX_POSITIONS = 16
@@ -18,7 +18,8 @@ export const selectedIndex = (index: number, count: number): number => {
 
 /** A row of buttons as a node: it outputs the number of the chosen one (0 for the first), constant over the block. */
 class Selector implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** The position and the count are the output, directly. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
 
   reset(): void {
     this.held.reset()

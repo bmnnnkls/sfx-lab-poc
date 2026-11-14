@@ -1,4 +1,4 @@
-import { SILENT_BLOCK } from '../block'
+import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
 import { HeldParams } from './held-params'
@@ -38,12 +38,15 @@ const STATE_PER_CHANNEL = 6
  * Both channels of a stereo buffer share the coefficients and keep their own filter state.
  *
  * Node API v2 (ADR-0005): the three designs are worked out again when any setting differs from what they were made for
- * (rule 3), into objects made in `create`; under a parameter buffer per frame, as the
- * frame-at-a-time re-run did. Lifted, one instance per channel; handed two channels in one instance
- * (no engine path does that; its unit test does) it filters both with their own state. No denormal flush on the state: it could change output bits against I0.
+ * (rule 3), into typed arrays made in `create`. Every setting is a coefficient's, so under a parameter buffer none is read
+ * per frame: each stretch of 16 frames (`MODULATION_BLOCK`) takes the buffers' values at its last frame (`stretchEnd`) and
+ * is designed once, as the filter is (rule 3; I1 designed every frame). Lifted, one instance per channel; handed two
+ * channels in one instance (no engine path does that; its unit test does) it filters both with their own state. No
+ * denormal flush on the state: it could change output bits against I0.
  */
 class Eq implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting makes the coefficients: sampled once per stretch under a buffer, none per frame. */
+  private readonly held = new HeldParams(PARAMS, [])
   private readonly seen = new Float64Array(PARAMS.length)
   /** The three bands' coefficients, five each (`biquad.ts`'s order), and a design's settings: typed arrays, nothing boxed. */
   private readonly low = new Float64Array(5)
@@ -111,18 +114,18 @@ class Eq implements DspNode {
     const inRight = inputs?.[1] ?? SILENT_BLOCK
     this.sampleRate = sampleRate
     const { held } = this
-    const varying = held.begin(params)
-    this.design()
-    if (varying === 0) {
+    if (held.begin(params) === 0) {
+      this.design()
       this.run(inLeft, outLeft, 0, 0, frames)
       if (outRight) this.run(inRight, outRight, STATE_PER_CHANNEL, 0, frames)
       return
     }
-    for (let i = 0; i < frames; i++) {
-      held.frame(i)
+    for (let start = 0; start < frames; start += MODULATION_BLOCK) {
+      const end = stretchEnd(start, frames)
+      held.sample(end)
       this.design()
-      this.run(inLeft, outLeft, 0, i, i + 1)
-      if (outRight) this.run(inRight, outRight, STATE_PER_CHANNEL, i, i + 1)
+      this.run(inLeft, outLeft, 0, start, end + 1)
+      if (outRight) this.run(inRight, outRight, STATE_PER_CHANNEL, start, end + 1)
     }
   }
 

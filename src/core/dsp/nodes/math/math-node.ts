@@ -1,4 +1,4 @@
-import { MAX_BLOCK_FRAMES } from '../../block'
+import { MAX_BLOCK_FRAMES, MODULATION_BLOCK, stretchEnd } from '../../block'
 import { type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamSpec, type PortMeaning, type ProcessContext, tempoOf } from '../../types'
 
 /** Wide bounds for an operand: math nodes work on frequencies, notes, gains and times alike. */
@@ -38,8 +38,9 @@ export interface MathLanes {
  * ADR-0005 rule 1). A double the rule keeps from frame to frame lives in a typed array, since a closure's variable boxes
  * each double written to it. `block` reads the settings (and works out anything from them, such as a coefficient), so
  * `run` does no lookups; the node calls it before the first block and again whenever a setting or the tempo differs
- * from the one it last saw (ADR-0005 rule 3), frame by frame while a setting has a buffer (then `run` covers one frame at
- * a time), so the output follows an automated setting. `reset` puts the state `run` keeps back to what it was when the
+ * from the one it last saw (ADR-0005 rule 3), and, while a setting has a buffer, once per stretch of 16 frames
+ * (`MODULATION_BLOCK`) with the settings of the stretch's last frame (then `run` covers one stretch at a time), so the
+ * output follows an automated setting at rule 3's cadence. `reset` puts the state `run` keeps back to what it was when the
  * rule was made, without allocating.
  */
 export interface MathRule {
@@ -77,6 +78,13 @@ export interface MathSpec {
    * parameter under a buffer, the rule then runs once per block instead of once per sample.
    */
   readonly pure?: true
+  /**
+   * The settings (by id) whose `block` works out something that costs from them: an `exp`, a `pow`, a `log`, a table.
+   * Under a buffer on those alone, `block` runs once per stretch of `MODULATION_BLOCK` frames, with their values at its last
+   * frame (ADR-0005 rule 3). Every other setting enters the output directly or through cheap arithmetic, and under a buffer
+   * the rule takes it frame by frame, `block` before each.
+   */
+  readonly sampled?: readonly string[]
   /** Builds the rule for one instance. */
   readonly make: (setup: MathSetup) => MathRule
 }
@@ -94,9 +102,11 @@ const EMPTY = new Float32Array(0)
  *
  * Parameters arrive in the `ParamFrame` by index, operands first and then the extras in the order of the spec. The node
  * holds them inside their ranges and keeps a parameter's last finite value
- * when it is handed one that isn't. A parameter under a buffer takes that frame's value, so the node then runs frame by
- * frame; with none it reads each value once per block. The operands of the block are gathered into the lanes and the
- * rule runs over all of them at once, or frame by frame while a setting has a buffer.
+ * when it is handed one that isn't. With no buffer it reads each value once per block. An operand under a buffer takes
+ * every frame's value (it is the signal). A setting under a buffer is read frame by frame too, `block` and the rule run a
+ * frame at a time, unless every setting under a buffer is one the spec names `sampled` (a costly derive): then `block` runs
+ * once per stretch of 16 frames with their values at its last frame, and the rule over the stretch (rule 3). The operands of
+ * the block are gathered into the lanes and the rule runs over all of them at once when no setting varies.
  */
 class MathNode implements DspNode {
   private readonly run: (from: number, to: number) => void
@@ -117,9 +127,14 @@ class MathNode implements DspNode {
   private readonly tempo = new Float64Array(2)
   /** `derive` must run before the next sample: nothing has run yet, or the node was reset. */
   private stale = true
-  /** The parameters under a buffer in this block, and their buffers: refilled every call, `varying` of them. */
+  /** The operands under a buffer in this block, and their buffers: refilled every call. */
   private readonly active: Int32Array
   private readonly activeBuffers: Float32Array[]
+  /** The same for the settings (the parameters after the operands). */
+  private readonly settings: Int32Array
+  private readonly settingBuffers: Float32Array[]
+  /** 1 for a setting the spec names `sampled`, by parameter index. */
+  private readonly sampledSettings: Uint8Array
 
   constructor(spec: MathSpec, params: readonly ParamSpec[], setup: NodeSetup) {
     const at = new Map(params.map((param, index) => [param.id, index]))
@@ -143,6 +158,10 @@ class MathNode implements DspNode {
     this.seen = new Float64Array(params.length)
     this.active = new Int32Array(params.length)
     this.activeBuffers = params.map(() => EMPTY)
+    this.settings = new Int32Array(params.length)
+    this.settingBuffers = params.map(() => EMPTY)
+    for (const id of spec.sampled ?? []) if (!(spec.extra ?? []).some((param) => param.id === id)) throw new Error(`${spec.type}: no setting ${id} to sample`)
+    this.sampledSettings = Uint8Array.from(params, (param, index) => (index >= spec.operands.length && (spec.sampled ?? []).includes(param.id) ? 1 : 0))
   }
 
   reset(): void {
@@ -197,15 +216,19 @@ class MathNode implements DspNode {
     const { frames } = ctx
     this.tempo[0] = tempoOf(ctx)
     const { values, buffers } = params
-    const { current, low, high, active, activeBuffers, operands, lanes } = this
+    const { current, low, high, active, activeBuffers, settings, settingBuffers, operands, lanes } = this
     let varying = 0
-    let settingsVary = false
+    let settingsVary = 0
     for (let i = 0; i < current.length; i++) {
       const buffer = buffers[i]
       if (buffer) {
-        active[varying] = i
-        activeBuffers[varying++] = buffer
-        if (i >= operands) settingsVary = true
+        if (i < operands) {
+          active[varying] = i
+          activeBuffers[varying++] = buffer
+        } else {
+          settings[settingsVary] = i
+          settingBuffers[settingsVary++] = buffer
+        }
       }
       // Whatever is not a finite number leaves the held value, as a feed or a curve that gave none did.
       const value = values[i] as number
@@ -218,7 +241,7 @@ class MathNode implements DspNode {
     const inC = io.inputs[2]?.[0] ?? null
     const { a, b, c } = lanes
 
-    if (varying === 0) {
+    if (varying === 0 && settingsVary === 0) {
       if (this.pure && !inA && !inB && !inC) {
         // Nothing wired and no state: every sample of the block would be the same.
         a[0] = operands > 0 ? (current[0] as number) : 0
@@ -240,25 +263,80 @@ class MathNode implements DspNode {
       return
     }
 
-    const lengthA = inA ? inA.length : 0
-    const lengthB = inB ? inB.length : 0
-    const lengthC = inC ? inC.length : 0
-    for (let i = 0; i < frames; i++) {
-      for (let k = 0; k < varying; k++) {
-        const value = (activeBuffers[k] as Float32Array)[i] as number
+    this.processVarying(out, inA, inB, inC, frames, varying, settingsVary)
+  }
+
+  /**
+   * A block with a parameter under a buffer, apart from `process` so that its no-buffer path stays as it was for the
+   * optimiser (one `process` serves every rule). The operands, frame by frame: a wired input as it is, an operand under a
+   * buffer from it, the held value otherwise; then the rule over the block when no setting varies, a stretch at a time when
+   * only `sampled` settings do, and a frame at a time otherwise.
+   */
+  private processVarying(out: Float32Array, inA: Float32Array | null, inB: Float32Array | null, inC: Float32Array | null, frames: number, varying: number, settingsVary: number): void {
+    const { current, low, high, active, activeBuffers, settings, settingBuffers, lanes } = this
+    const { a, b, c } = lanes
+    this.gather(a, inA, 0, frames)
+    this.gather(b, inB, 1, frames)
+    this.gather(c, inC, 2, frames)
+    for (let k = 0; k < varying; k++) {
+      const p = active[k] as number
+      // A wired input wins over its parameter, buffer or not.
+      if ((p === 0 && inA) || (p === 1 && inB) || (p === 2 && inC)) continue
+      this.follow(p === 0 ? a : p === 1 ? b : c, activeBuffers[k] as Float32Array, p, frames)
+    }
+    if (settingsVary === 0) {
+      this.run(0, frames)
+      this.emit(out, frames)
+      return
+    }
+    const sampledSettings = this.sampledSettings
+    let direct = false
+    for (let k = 0; k < settingsVary; k++) if (sampledSettings[settings[k] as number] === 0) direct = true
+    if (direct) {
+      // A setting that enters the output directly: `block` and the rule a frame at a time, each frame with its own settings.
+      for (let i = 0; i < frames; i++) {
+        for (let k = 0; k < settingsVary; k++) {
+          const value = (settingBuffers[k] as Float32Array)[i] as number
+          if (!Number.isFinite(value)) continue
+          const p = settings[k] as number
+          current[p] = Math.min(high[p] as number, Math.max(low[p] as number, value))
+        }
+        this.refresh()
+        this.run(i, i + 1)
+      }
+      this.emit(out, frames)
+      return
+    }
+    // Only costly settings under a buffer: `block` once per stretch, with the settings of its last frame, and the rule over the stretch.
+    for (let start = 0; start < frames; start += MODULATION_BLOCK) {
+      const end = stretchEnd(start, frames)
+      for (let k = 0; k < settingsVary; k++) {
+        const value = (settingBuffers[k] as Float32Array)[end] as number
         if (!Number.isFinite(value)) continue
-        const p = active[k] as number
+        const p = settings[k] as number
         current[p] = Math.min(high[p] as number, Math.max(low[p] as number, value))
       }
-      if (settingsVary) this.refresh()
-      a[i] = inA ? (i < lengthA ? (inA[i] as number) : 0) : operands > 0 ? (current[0] as number) : 0
-      b[i] = inB ? (i < lengthB ? (inB[i] as number) : 0) : operands > 1 ? (current[1] as number) : 0
-      c[i] = inC ? (i < lengthC ? (inC[i] as number) : 0) : operands > 2 ? (current[2] as number) : 0
-      // A setting under a buffer may have changed what `block` worked out, so the rule takes this frame alone.
-      if (settingsVary) this.run(i, i + 1)
+      this.refresh()
+      this.run(start, end + 1)
     }
-    if (!settingsVary) this.run(0, frames)
     this.emit(out, frames)
+  }
+
+  /**
+   * Fills an unwired operand's lane from its buffer, frame by frame: each finite frame held inside the range, a frame that
+   * isn't leaving the value before it. The operand holds the last one after the block.
+   */
+  private follow(lane: Float64Array, buffer: Float32Array, p: number, frames: number): void {
+    const current = this.current
+    const lowest = this.low[p] as number
+    const highest = this.high[p] as number
+    let value = current[p] as number
+    for (let i = 0; i < frames; i++) {
+      const frame = buffer[i] as number
+      if (Number.isFinite(frame)) value = Math.min(highest, Math.max(lowest, frame))
+      lane[i] = value
+    }
+    current[p] = value
   }
 }
 

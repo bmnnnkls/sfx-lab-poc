@@ -1,6 +1,6 @@
 import { SILENT_BLOCK } from '../../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../../types'
-import { HeldParams } from '../held-params'
+import { HeldParams, everyParam } from '../held-params'
 import { analysePitch, createPitchWork } from './yin'
 
 /** The rate the analysis runs at: high enough for a kHz fundamental, low enough to be cheap (the input is averaged down to it). */
@@ -20,7 +20,8 @@ const PARAMS: readonly ParamSpec[] = [
  * pause or a noisy moment does not make it jump to 0; it is 0 until the first one. It lags the sound by roughly 50 ms.
  */
 class PitchDetector implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Read per frame as before: the analysis reads them only now and then, so nothing is worked out per frame. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private readonly ring = new Float32Array(WINDOW)
   private readonly frame = new Float32Array(WINDOW)
   private readonly work = createPitchWork(this.frame)

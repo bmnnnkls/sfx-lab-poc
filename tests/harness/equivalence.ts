@@ -39,6 +39,42 @@ export const I0_COMMIT = 'be9bfe9'
 /** What the plan allows a ported node to differ by under a curve (decision 2), relative to the larger of 1 and the values. */
 export const CURVE_TOLERANCE = 1e-6
 
+/**
+ * The parameters whose handling under a buffer changed when ADR-0005 rules 3 and 7 were applied to every node, by node
+ * type: sampled once per stretch of 16 frames where a derive costs (a coefficient, an `exp`, a `sin`, a hash), converted
+ * through the fast `exp2` where a pitch moves per frame, a Send's frames added in one call. Under a curve on one of them the
+ * node renders otherwise than the I0 node did, during the curve and after it (its state differs), so the comparisons with
+ * I0 leave those runs out (the I2 plan's decision 3: the suites lose the curve cases of the nodes a change reaches). A curve on any other
+ * parameter, and every run without a curve, is compared bit for bit as before; the reset checks, which compare a node
+ * with itself, keep every run.
+ */
+export const CHANGED_UNDER_A_CURVE: Readonly<Record<string, readonly string[]>> = {
+  filter: ['mode', 'cutoff', 'resonance', 'cvAmount', 'keyTrack', 'gain', 'slope'],
+  eq: ['lowFreq', 'lowGain', 'midFreq', 'midGain', 'midQ', 'highFreq', 'highGain'],
+  compressor: ['attack', 'release'],
+  follower: ['attack', 'release'],
+  level: ['time'],
+  pan: ['pan'],
+  send: ['amount'],
+  oscillator: ['detune'],
+  comb: ['pitch'],
+  sampler: ['root', 'tune'],
+  geiger: ['decay'],
+  perlin: ['seed', 'voices'],
+  // The math settings a rule names `sampled` (a costly derive in its `block`); the others stay per frame, as before.
+  smooth: ['time'],
+}
+
+/** Whether a run with these parameters (by index) under a curve is left out of the comparison with I0 (`CHANGED_UNDER_A_CURVE`). */
+export const curveChanged = (definition: NodeDefinition, curved: readonly number[]): boolean => {
+  const changed = CHANGED_UNDER_A_CURVE[definition.type]
+  return changed !== undefined && curved.some((p) => changed.includes(definition.params[p]?.id ?? ''))
+}
+
+/** Whether some curve on a parameter of the type is still compared with I0: one of its parameters is not in `CHANGED_UNDER_A_CURVE`. */
+export const keepsCurves = (definition: NodeDefinition): boolean =>
+  definition.params.some((spec) => !(CHANGED_UNDER_A_CURVE[definition.type] ?? []).includes(spec.id))
+
 const ROOT = resolve(import.meta.dirname, '../..')
 
 /**
@@ -463,6 +499,8 @@ export interface Outcome {
   /** How many of the runs under a curve were equal bit for bit although the tolerance allowed less. */
   readonly curvesExact: number
   readonly curves: number
+  /** How many runs under a curve were left out, the curve being on a parameter I2's step 3 changed (`CHANGED_UNDER_A_CURVE`). */
+  readonly curvesLeftOut: number
 }
 
 /**
@@ -474,6 +512,9 @@ export const compare = (reference: NodeDefinition, candidate: NodeDefinition, ru
   let cases = 0
   let curves = 0
   let curvesExact = 0
+  let curvesLeftOut = 0
+  // Every run's signals are seeded by its place in the fixture, a run left out included, so the others keep theirs.
+  let seed = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))
   const buffers: Array<Float32Array | null> = candidate.params.map(() => null)
   for (const scenario of scenariosFor(candidate, options)) {
@@ -481,10 +522,16 @@ export const compare = (reference: NodeDefinition, candidate: NodeDefinition, ru
     const runs = (scenario.frames.length === 0 ? [MAX_BLOCK_FRAMES] : scenario.frames).flatMap((frames) =>
       scenario.frames.length > 1 ? [{ frames, varying: false }, { frames, varying: true }] : [{ frames, varying: false }],
     )
+    const leftOut = curveChanged(candidate, scenario.curved)
     for (const { frames, varying } of runs) {
+      seed++
+      if (leftOut) {
+        curvesLeftOut++
+        continue
+      }
       cases++
       const signals = new Signals(candidate.inputs.map((port) => port.carries), options)
-      signals.reseed(cases)
+      signals.reseed(seed)
       const a = new Instance(reference, scenario, signals)
       const b = new Instance(candidate, scenario, signals)
       const curved = scenario.curved.length > 0
@@ -520,7 +567,7 @@ export const compare = (reference: NodeDefinition, candidate: NodeDefinition, ru
       }
     }
   }
-  return { cases, failures, curves, curvesExact }
+  return { cases, failures, curves, curvesExact, curvesLeftOut }
 }
 
 /**
@@ -569,5 +616,5 @@ export const compareReset = (candidate: NodeDefinition, run: RunLength = RUN, op
     }
     if (failure !== undefined) failures.push(failure)
   }
-  return { cases, failures, curves: 0, curvesExact: 0 }
+  return { cases, failures, curves: 0, curvesExact: 0, curvesLeftOut: 0 }
 }

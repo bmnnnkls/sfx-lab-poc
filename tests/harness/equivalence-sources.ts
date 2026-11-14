@@ -3,7 +3,7 @@ import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { initialLatchEvents, latchEvents } from '../../src/core/dsp/latch'
 import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
 import { SampleBank } from '../../src/core/sample'
-import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
+import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, curveChanged, valuesOf } from './equivalence'
 
 /*
  * Equivalence for the sources and modulators of the engine PI's I1 step 5 (part A): oscillator, noise, geiger, sampler,
@@ -415,6 +415,9 @@ export const compareSources = (reference: NodeDefinition, candidate: NodeDefinit
   let cases = 0
   let curves = 0
   let curvesExact = 0
+  let curvesLeftOut = 0
+  // Every run's signals are seeded by its place in the fixture, a run left out for a changed curve included, so the others keep theirs.
+  let seed = 0
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))
   for (const scenario of sourceScenariosFor(candidate)) {
     const reason = options.skip?.(scenario, candidate)
@@ -422,9 +425,15 @@ export const compareSources = (reference: NodeDefinition, candidate: NodeDefinit
       skipped.push(`${scenario.name}: ${reason}`)
       continue
     }
+    const leftOut = curveChanged(candidate, scenario.curved)
     for (const frames of scenario.frames) {
+      seed++
+      if (leftOut) {
+        curvesLeftOut++
+        continue
+      }
       cases++
-      const signals = new Signals(candidate.inputs.map((port) => port.carries), cases, scenario.nonFinite)
+      const signals = new Signals(candidate.inputs.map((port) => port.carries), seed, scenario.nonFinite)
       const bank = bankOf()
       const a = new Instance(reference, scenario, signals, false)
       const b = new Instance(candidate, scenario, signals, true)
@@ -449,7 +458,7 @@ export const compareSources = (reference: NodeDefinition, candidate: NodeDefinit
       }
     }
   }
-  return { cases, failures, curves, curvesExact, skipped }
+  return { cases, failures, curves, curvesExact, curvesLeftOut, skipped }
 }
 
 /**
@@ -487,5 +496,5 @@ export const compareSourcesReset = (candidate: NodeDefinition, creationLatch: bo
     }
     if (failure !== undefined) failures.push(failure)
   }
-  return { cases, failures, curves: 0, curvesExact: 0, skipped: [] }
+  return { cases, failures, curves: 0, curvesExact: 0, curvesLeftOut: 0, skipped: [] }
 }

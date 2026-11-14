@@ -2,7 +2,7 @@ import type { Channels, DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, 
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { initialLatchEvents, latchEvents } from '../../src/core/dsp/latch'
 import { type LegacyNodeSetup, isAdapted } from './v1-adapter'
-import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, valuesOf } from './equivalence'
+import { CURVE_TOLERANCE, type Outcome, RUN, type RunLength, curveChanged, valuesOf } from './equivalence'
 
 /*
  * Equivalence for the nodes of the engine PI's I1 step 4 that `equivalence.ts` cannot drive: the ends and routing nodes,
@@ -412,6 +412,9 @@ export const compareRouting = (reference: NodeDefinition, candidate: NodeDefinit
   let cases = 0
   let curves = 0
   let curvesExact = 0
+  let curvesLeftOut = 0
+  // Every run's world is seeded by its place in the fixture, a run left out for a changed curve included, so the others keep theirs.
+  let seed = 0
   const channels = shapeOf(candidate, options.stereo === true)
   const order = storedOrder(candidate)
   const store = candidate.params.map(() => new Float32Array(MAX_BLOCK_FRAMES))
@@ -421,9 +424,15 @@ export const compareRouting = (reference: NodeDefinition, candidate: NodeDefinit
       skipped.push(`${scenario.name}: ${reason}`)
       continue
     }
+    const leftOut = curveChanged(candidate, scenario.curved)
     for (const frames of scenario.frames) {
+      seed++
+      if (leftOut) {
+        curvesLeftOut++
+        continue
+      }
       cases++
-      const world = new World(channels.inputs, cases)
+      const world = new World(channels.inputs, seed)
       const a = new Instance(reference, scenario, world, channels, false, order)
       const b = new Instance(candidate, scenario, world, channels, true, order)
       const curved = scenario.curved.length > 0
@@ -475,7 +484,7 @@ export const compareRouting = (reference: NodeDefinition, candidate: NodeDefinit
       }
     }
   }
-  return { cases, failures, curves, curvesExact, skipped }
+  return { cases, failures, curves, curvesExact, curvesLeftOut, skipped }
 }
 
 /**
@@ -530,5 +539,5 @@ export const compareRoutingReset = (candidate: NodeDefinition, options: Pick<Rou
     }
     if (failure !== undefined) failures.push(failure)
   }
-  return { cases, failures, curves: 0, curvesExact: 0, skipped: [] }
+  return { cases, failures, curves: 0, curvesExact: 0, curvesLeftOut: 0, skipped: [] }
 }

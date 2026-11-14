@@ -6,7 +6,7 @@ import { Instrument } from '../../src/core/instrument/instrument'
 import { type V1Definition, adaptV1 } from './v1-adapter'
 import { type Patch, addNode, connect, createNode, setNodeParam, CONTROL_PORTS } from '../../src/core/patch'
 import { SampleBank } from '../../src/core/sample'
-import { I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
+import { CHANGED_UNDER_A_CURVE, I0_COMMIT, STEP1_COMMIT, commitAvailable, loadDefinitionsAt, loadI0Definitions, referenceOf, patcherShape, v1Metadata, v1PatcherShape } from './equivalence'
 import { OTHER_SAMPLE_RATE, compareSources, compareSourcesReset, curveOnLatched, sourceScenariosFor } from './equivalence-sources'
 import { TAIL_LEVEL } from '../../src/core/dsp/nodes/tail'
 
@@ -184,10 +184,12 @@ describe.skipIf(!available)(`step 5's sources and modulators against the nodes o
     it('renders what the I0 node did: bit for bit, and within 1e-6 under a curve', () => {
       const candidate = candidateOf(type)
       const outcome = compareSources(referenceOf(i0!, type), candidate, { skip: curveOnLatched })
-      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.skipped.length} left out`)
+      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.curvesLeftOut} under a changed curve left out, ${outcome.skipped.length} left out`)
       expect(outcome.failures).toEqual([])
       expect(outcome.cases).toBeGreaterThan(50)
       expect(outcome.curves).toBeGreaterThan(0)
+      // A curve on a parameter in `CHANGED_UNDER_A_CURVE` (ADR-0005 rules 3 and 7) is left out; the others are still compared.
+      expect(outcome.curvesLeftOut > 0).toBe(CHANGED_UNDER_A_CURVE[type] !== undefined)
       // Only the latched types have runs the ADR makes differ, and most of their curve runs are still compared.
       if (candidate.params.some((spec) => spec.latch !== undefined)) {
         expect(outcome.skipped.length).toBeGreaterThan(0)

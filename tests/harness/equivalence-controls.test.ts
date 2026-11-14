@@ -6,11 +6,13 @@ import { type V1Definition, adaptV1 } from './v1-adapter'
 import {
   type CompareOptions,
   type Scenario,
+  CHANGED_UNDER_A_CURVE,
   I0_COMMIT,
   STEP1_COMMIT,
   commitAvailable,
   compare,
   compareReset,
+  keepsCurves,
   loadDefinitionsAt,
   loadI0Definitions,
   referenceOf,
@@ -142,17 +144,19 @@ describe.skipIf(!available)(`batch 2a against the nodes of the I0 commit ${I0_CO
   describe.each(BATCH)('%s', (type) => {
     it('renders what the I0 node rendered: bit for bit, and within 1e-6 under a curve', () => {
       const outcome = compare(referenceOf(i0!, type), candidateOf(type), undefined, optionsOf(type))
-      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too)`)
+      console.log(`${type}: ${outcome.cases} runs compared against I0, ${outcome.curves} under a curve (${outcome.curvesExact} bit for bit too), ${outcome.curvesLeftOut} under a changed curve left out`)
       expect(outcome.failures).toEqual([])
       expect(outcome.cases).toBeGreaterThan(10)
-      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+      expect(outcome.curves > 0).toBe(keepsCurves(candidateOf(type)))
+      // A curve on a parameter in `CHANGED_UNDER_A_CURVE` (ADR-0005 rules 3 and 7) is left out; the others are still compared.
+      expect(outcome.curvesLeftOut > 0).toBe(CHANGED_UNDER_A_CURVE[type] !== undefined)
     }, SLOW)
 
     // A wire or a route can drive a parameter past its range; v1 held it inside (`Params.set`), so the node must.
     it('holds a curve that swings past both ends of the range inside it, as v1 did', () => {
       const outcome = compare(referenceOf(i0!, type), candidateOf(type), undefined, { ...optionsOf(type), overshoot: true })
       expect(outcome.failures).toEqual([])
-      expect(outcome.curves > 0).toBe(candidateOf(type).params.length > 0)
+      expect(outcome.curves > 0).toBe(keepsCurves(candidateOf(type)))
     }, SLOW)
 
     it('after reset() renders what a new node renders, bit for bit', () => {

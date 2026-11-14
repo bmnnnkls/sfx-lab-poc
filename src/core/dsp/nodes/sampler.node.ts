@@ -1,8 +1,9 @@
 import { type SampleData, type SampleLookup, frameCount, monoAt } from '../../sample'
 import { centsToRatio, midiToFrequency } from '../../shared'
 import { SILENT_BLOCK } from '../block'
+import { exp2 } from '../fast-math'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const MODES = ['one-shot', 'hold', 'loop'] as const
 /** Indices of `MODES`. */
@@ -32,11 +33,14 @@ const TUNE = 3
  *
  * The sample is a typed setting (`setSample`, ADR-0005), kept by `reset`. Its settings for a block (the mode, where the
  * loop runs, the speed) are worked out at the block's start, and per frame under a parameter buffer; the root's frequency
- * and the tune's ratio only when Root or Tune differs from the last value seen (ADR-0005 rule 3). Parameters are held
- * inside their ranges, and a value that is not a finite number keeps the last one.
+ * and the tune's ratio only when Root or Tune differs from the last value seen (ADR-0005 rule 3), with v1's arithmetic once
+ * per block and through the shared fast `exp2` per frame (rule 7; v1's `Math.pow` per frame was I1's), and the sample's
+ * loop only when the mode differs. Parameters are held inside their ranges, and a value that is not a finite number keeps
+ * the last one.
  */
 class Sampler implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Every setting enters the speed or the playback directly: read per frame under a buffer. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private sampleId: string | null = null
   private position = 0
   private playing = false
@@ -47,6 +51,10 @@ class Sampler implements DspNode {
   private seenRoot = NaN
   private tune = 1
   private seenTune = NaN
+  /** `rootFrequency` or `tune` came from `exp2`, under a buffer: the next block without one works both out with v1's arithmetic. */
+  private fast = false
+  /** The mode the loop (`hasLoop`, `loopFrom`, `loopTo`) was looked up for, under a buffer. */
+  private loopMode = -1
   // What `derive` works out, for the block (or the frame, under a buffer).
   private mode = ONE_SHOT
   private loopStart = 0
@@ -68,33 +76,66 @@ class Sampler implements DspNode {
     this.gateWasOn = false
     this.seenRoot = NaN
     this.seenTune = NaN
+    this.fast = false
   }
 
   /** The block's settings from the parameters held now, as v1 worked them out at the start of each call. */
   private derive(sample: SampleData | undefined, length: number, samples: SampleLookup, sampleRate: number): void {
     const current = this.held.current
     const index = Math.round(current[MODE] as number)
-    const mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
-    this.mode = mode
+    this.mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
+    const fast = this.fast
+    this.fast = false
     const root = current[ROOT] as number
-    if (root !== this.seenRoot) {
+    if (root !== this.seenRoot || fast) {
       this.seenRoot = root
       this.rootFrequency = midiToFrequency(root)
     }
     const tune = current[TUNE] as number
-    if (tune !== this.seenTune) {
+    if (tune !== this.seenTune || fast) {
       this.seenTune = tune
       this.tune = centsToRatio(tune)
     }
     this.loopStart = Math.floor((current[START] as number) * length)
     this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
-    // The sample's loop, inside the audio, in *loop* mode only. Without one, everything below is as it always was.
+    this.findLoop(length, samples)
+  }
+
+  /** The sample's loop, inside the audio, in *loop* mode only. Without one, everything below is as it always was. */
+  private findLoop(length: number, samples: SampleLookup): void {
+    const mode = this.mode
+    this.loopMode = mode
     const saved = mode === LOOP && this.sampleId !== null && length > 0 ? samples.loopOf(this.sampleId) : undefined
     const loopTo = saved ? Math.min(saved.to, length) : 0
     const loopFrom = saved ? Math.min(saved.from, loopTo - 1) : 0
     this.loopTo = loopTo
     this.loopFrom = loopFrom
     this.hasLoop = saved !== undefined && loopFrom >= 0 && loopTo > loopFrom
+  }
+
+  /**
+   * `derive` for a frame under a buffer: Root's frequency and Tune's ratio through `exp2` (rule 7), each only when it moved,
+   * and the loop only when the mode did (the sample and its loop don't change inside a block).
+   */
+  private deriveFrame(sample: SampleData | undefined, length: number, samples: SampleLookup, sampleRate: number): void {
+    const current = this.held.current
+    const index = Math.round(current[MODE] as number)
+    this.mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
+    const root = current[ROOT] as number
+    if (root !== this.seenRoot) {
+      this.seenRoot = root
+      this.fast = true
+      this.rootFrequency = 440 * exp2((root - 69) / 12)
+    }
+    const tune = current[TUNE] as number
+    if (tune !== this.seenTune) {
+      this.seenTune = tune
+      this.fast = true
+      this.tune = exp2(tune / 1200)
+    }
+    this.loopStart = Math.floor((current[START] as number) * length)
+    this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
+    if (this.mode !== this.loopMode) this.findLoop(length, samples)
   }
 
   process({ frames, sampleRate, samples }: ProcessContext, io: NodeIO, params: ParamFrame): void {
@@ -115,7 +156,7 @@ class Sampler implements DspNode {
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
         held.frame(i)
-        this.derive(sample, length, samples, sampleRate)
+        this.deriveFrame(sample, length, samples, sampleRate)
         ;({ mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this)
       }
       const gateOn = (gateIn[i] as number) > 0.5

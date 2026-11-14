@@ -1,5 +1,5 @@
 import { type DspNode, type NodeDefinition, type NodeIO, type ParamFrame, type ParamSpec, type ProcessContext, tempoOf } from '../types'
-import { HeldParams } from './held-params'
+import { HeldParams, everyParam } from './held-params'
 
 const SHAPES = ['sine', 'triangle', 'saw', 'square', 'random'] as const
 const SYNCS = ['off', 'beat'] as const
@@ -37,7 +37,8 @@ const FIRST_STATE = 0x9e3779b9
  * mode (`blockMode`, used from I2) would add `ctx.hop` increments per rendered frame; I1 ignores `hop`.
  */
 class Lfo implements DspNode {
-  private readonly held = new HeldParams(PARAMS)
+  /** Rate, Depth, Shape and Sync enter the increment and the wave directly, at the cost of a multiply. */
+  private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private phase = 0
   /**
    * The sample-and-hold generator's state and the value it holds, in typed arrays rather than locals or fields: a 32-bit

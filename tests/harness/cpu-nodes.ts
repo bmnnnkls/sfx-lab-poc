@@ -181,7 +181,7 @@ const RETURN_ID = 'harness-return'
 const TRACK_ID = 'harness-track'
 
 /** The engine's pieces nodes reach through the context. They do nothing, or answer with a buffer: the engine's side of the work is not measured. */
-const context = (): ProcessContext => {
+export const nodeContext = (): ProcessContext => {
   const sample = syntheticSample()
   const tap = boundaryOf(noiseBuffer(2 * MAX_BLOCK_FRAMES))
   return {
@@ -202,13 +202,13 @@ const context = (): ProcessContext => {
 const NEEDS_ENGINE: ReadonlySet<string> = new Set([SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, RETURN_IN_TYPE, MASTER_IN_TYPE, GROUP_IN_TYPE])
 
 /** An input that changes from block to block: where it goes in the inputs list and the ring of channel views that feeds it. */
-interface Moving {
+export interface Moving {
   readonly index: number
   readonly ring: ReadonlyArray<readonly Float32Array[]>
 }
 
 /** One processor with its buffers: a node, or one channel's copy of a node running in stereo. */
-interface Copy {
+export interface Copy {
   readonly dsp: DspNode
   readonly io: { readonly inputs: Array<readonly Float32Array[] | null>; readonly outputs: ReadonlyArray<readonly Float32Array[]> }
   readonly frame: ParamFrame
@@ -242,8 +242,9 @@ export class NodeCase {
   constructor(
     readonly row: NodeFacts,
     readonly id: string,
-    private readonly ctx: ProcessContext,
-    private readonly copies: readonly Copy[],
+    /** Read by the modulated-parameter runner (`cpu-modulation.ts`), which drives the same copies with its own loop. */
+    readonly ctx: ProcessContext,
+    readonly copies: readonly Copy[],
   ) {}
 
   /** `blocks` calls of `process` on every copy, the moving inputs swapped for the next block's before each. */
@@ -290,7 +291,8 @@ const makeDsp = (definition: NodeDefinition, channels: 1 | 2): DspNode => {
   return dsp
 }
 
-const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext): NodeCase => {
+/** A case for one type, mono or as it runs under `PatchNode.stereo`, sharing the context `nodeContext` made. */
+export const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext): NodeCase => {
   const policy = definition.channels ?? 'lift'
   const lifted = stereo && policy === 'lift'
   const wide = lifted || (stereo && policy === 'layout')
@@ -337,7 +339,7 @@ const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext
 
 /** A case for every registered type, and one more for every one that can run in stereo (right after its mono case). */
 export const nodeCases = (): NodeCase[] => {
-  const ctx = context()
+  const ctx = nodeContext()
   return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasStereoToggle(definition) ? [caseOf(definition, true, ctx)] : [])])
 }
 

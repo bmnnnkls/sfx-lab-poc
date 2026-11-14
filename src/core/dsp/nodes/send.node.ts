@@ -5,6 +5,9 @@ import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, 
 export const SEND_TYPE = 'send'
 
 const AMOUNT: ParamSpec = { id: 'amount', label: 'Amount', min: 0, max: 1, default: 1, step: 0.01 }
+/** Amount's range as plain numbers of this module, for the loop under a buffer (a field read from a record there would box). */
+const LOWEST = 0
+const HIGHEST = 1
 
 /**
  * Adds the signal, times Amount, to a return track, and ends here: nothing continues from a Send, so put it beside the
@@ -14,16 +17,17 @@ const AMOUNT: ParamSpec = { id: 'amount', label: 'Amount', min: 0, max: 1, defau
  * The board (`SendSink.add`) takes the signal's channels in a list. The node copies its two channel views into buffers of
  * its own, listed in `create`, with `set` (block copies, no allocation), and hands that list over: a list of the engine's
  * own views could only be made once the views are known, in `process`, which must not allocate (ADR-0005 rule 1). Under a
- * curve on Amount it adds a frame at a time, each with its own amount, as the frame-at-a-time re-run did. Amount is held inside its range, and a value that
- * is not a finite number keeps the last one.
+ * buffer on Amount each frame is scaled by its own amount into those buffers, and they are added in one call with an
+ * amount of 1 (one `add` per block, where it added a frame at a time; the product is now rounded to float32 once before the
+ * add). A frame whose amount is 0 is written as 0, not as the input times 0, so a sample that isn't finite there reaches the
+ * board as 0, as the per-frame call left it out. Amount is held inside its range, and a value that is not a finite number
+ * keeps the last one.
  */
 class Send implements DspNode {
   private amount = AMOUNT.default
   private trackId: string | null = null
-  /** The channels handed to the board: both channels of the input, copied every block. */
+  /** The channels handed to the board: both channels of the input, copied every block (scaled frame by frame under a buffer). */
   private readonly copy: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
-  /** One frame of each channel, for the frame-at-a-time adds. */
-  private readonly frame: Channels = [new Float32Array(1), new Float32Array(1)]
 
   reset(): void {
     this.amount = AMOUNT.default
@@ -54,15 +58,18 @@ class Send implements DspNode {
       sends.add(trackId, copy, this.amount, frames)
       return
     }
-    const frame = this.frame
-    const frameLeft = frame[0] as Float32Array, frameRight = frame[1] as Float32Array
+    const copy = this.copy
+    const copyLeft = copy[0] as Float32Array, copyRight = copy[1] as Float32Array
+    let amount = this.amount
     for (let i = 0; i < frames; i++) {
       const at = buffer[i] as number
-      if (Number.isFinite(at)) this.amount = clamp(at, AMOUNT.min, AMOUNT.max)
-      frameLeft[0] = left[i] as number
-      frameRight[0] = right[i] as number
-      sends.add(trackId, frame, this.amount, 1, i)
+      // `clamp` written out, with the bounds as this module's own numbers: a call with doubles that isn't inlined boxes them.
+      if (Number.isFinite(at)) amount = at < LOWEST ? LOWEST : at > HIGHEST ? HIGHEST : at
+      copyLeft[i] = amount === 0 ? 0 : (left[i] as number) * amount
+      copyRight[i] = amount === 0 ? 0 : (right[i] as number) * amount
     }
+    this.amount = amount
+    sends.add(trackId, copy, 1, frames)
   }
 
   /** Takes a curve's last finite frame when nothing is sent, so the amount is where it would have been. */
