@@ -725,4 +725,4 @@ bound-envelope test, and the README's figures (review-docs).
 * `old-projects` and `sampler.node.test.ts` hashes unchanged.
 * Typecheck clean; 4397 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
-Commit `PENDING`.
+Commit `cfcb1ed`.
