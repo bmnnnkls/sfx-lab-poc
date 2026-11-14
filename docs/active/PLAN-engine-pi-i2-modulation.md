@@ -639,4 +639,4 @@ changes: a lane on a panel knob bound to a block-rate parameter is now followed 
 * The modulation runner under load: no row worse in ratio than step 3's.
 * Typecheck clean; 4351 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
-Commit `HASH`.
+Commit `6636737`.
