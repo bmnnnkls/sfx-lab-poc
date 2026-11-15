@@ -1103,3 +1103,5 @@ and two wordings (the delta's review).
 * Every smoke group (266) and the audio specs (36), run before the last round, which changed tests and comments only.
 * The engine is untouched (`src/core/instrument`, `engine`, `dsp`, `src/audio`: no diff). Golden: the same 12 out of
   exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Typecheck clean; 4730 unit tests; link check clean.
+
+Commit `46087cf`.
