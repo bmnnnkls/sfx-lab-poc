@@ -415,4 +415,4 @@ strip's four `mixInto` paths with HEAD, 123,800 samples byte-identical. Typechec
 `layout.test.ts`); golden 62 of 62 (61 renders exact); the allocation probe's 152 rows as at HEAD (*no-notes*,
 `node/pan` and `node/pan/curve` 0); every smoke group (266) and the audio specs (36); link check clean. The CPU
 harness at load 2.4 to 4.1: the pan rows within ±4% of HEAD either way, the scenes' geometric mean 1.024 with the
-excess in one noisy run. Commit (next entry's commit names it).
+excess in one noisy run. Commit `593604f`.
