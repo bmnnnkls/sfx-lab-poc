@@ -14,7 +14,8 @@ import type { PlanTable } from './plan'
  * (rule 6): options and booleans are rounded to their index and never ramp, and a stepped count (a `step` with
  * `smoothMs: 0`) snaps its target and each frame of its ramp; any other `step` is the knob's resolution and is not snapped.
  * A voice's first block and a graph's first block (`fresh`) ramp from the formula at each source's first frame, which that
- * frame holds, to the target, never from the previous block's value. A curve on a routed parameter is its base frame by
+ * frame holds, to the target, never from the previous block's value. A source in block mode holds its one frame at the block's
+ * last place, where this reads it, and renders the whole block in a first block (`executor.ts`). A curve on a routed parameter is its base frame by
  * frame, and the routes' sum ramps across the block in normalized space (I2 decision 7). A target that is not finite keeps
  * the last one.
  *
@@ -48,7 +49,8 @@ const SUMS = new Float64Array(MAX_BLOCK_FRAMES)
  * bound to a knob asks this of every block, in every voice. (A 0 and a −0 differ, so such a block counts as moving, which
  * only costs it the per-frame path; NaNs with the same bits are still, and their value is not finite, so the parameter keeps
  * the one before, as a NaN frame does on the per-frame path.) It reads frames 0 to `frames − 1`, so it assumes a source
- * rendered for the whole block: a source rendered as one frame (block mode, I2 step 7) must be asked about frame 0 only.
+ * rendered for the whole block, which every source of an audio-rate parameter is: an audio-rate reader keeps its source out of
+ * block mode (`plan.ts`'s `blockModeNodes`, ADR-0005).
  */
 const holdsStill = (bits: Int32Array, frames: number): boolean => {
   const first = bits[0] as number

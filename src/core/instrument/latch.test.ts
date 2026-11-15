@@ -55,8 +55,9 @@ const RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
 const silence = new Float32Array(FRAMES)
 
+/** Block mode off: the tests read every frame a node renders into an output nothing reads, which block mode would render as one frame (ADR-0005). */
 const running = (patch: Patch) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE })
+  const plan = compileGraphPlan(patch, { sampleRate: RATE, blockMode: false })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   stage.context.frames = FRAMES

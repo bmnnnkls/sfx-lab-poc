@@ -65,8 +65,9 @@ export const fractalNoise = (x: number, seed: number, octaves: number, persisten
  * Everything is worked out at the block's start from the parameters held and the voice's salt, and per frame under a
  * buffer (the voice's seed only when the seed or the voices choice differs from the last seen, ADR-0005 rule 3); under a
  * buffer the seed and the voices choice are sampled once per stretch of 16 frames, at its last frame, since a new seed is a
- * hash (rule 3; I1 took them every frame). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
- * (`blockMode`, used from I2) would advance the position by `ctx.hop` increments per rendered frame; I1 ignores `hop`.
+ * hash (rule 3; I1 took them every frame). Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. In block
+ * mode (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames: the position moves on by the increments of the
+ * frames it stands for (`renderHops`).
  */
 class Perlin implements DspNode {
   /** What enters the noise directly; the seed and the voices choice make a hash, sampled. */
@@ -135,13 +136,26 @@ class Perlin implements DspNode {
     }
   }
 
-  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
+  process({ frames, hop, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     const uni = io.outputs[1]?.[0]
     const gate = io.inputs[0]?.[0] ?? null
     const varying = this.held.begin(params)
     this.derive(sampleRate)
+    if (hop > 1) {
+      this.renderHops(out, uni, frames, hop)
+      return
+    }
     if (varying !== 0) this.deriveFrames(frames, sampleRate)
+    this.renderFrames(out, uni, gate, frames, varying)
+  }
+
+  /**
+   * The full render's loop, in a method of its own: with it in `process` beside the call to `renderHops`, V8 re-optimised
+   * `process` once a block-mode Perlin had run and stopped inlining `gradientNoise` here (6 full-rate Perlins 16.5 → 24.3 µs a
+   * block).
+   */
+  private renderFrames(out: Float32Array | undefined, uni: Float32Array | undefined, gate: Float32Array | null, frames: number, varying: number): void {
     const { increments, octaveCounts, persistences, depths, seeds } = this
     let { increment, octaves, persistence, depth, seed, position, previousGate } = this
     for (let i = 0; i < frames; i++) {
@@ -164,6 +178,25 @@ class Perlin implements DspNode {
     }
     this.position = position
     this.previousGate = previousGate
+  }
+
+  /**
+   * Block mode: each rendered frame is the last of the `hop` frames it stands for, bit for bit the full render's: the position
+   * moves on by the `hop − 1` increments before it, the frame is made, then one increment more. The executor hands a node in
+   * block mode no buffer and no gate (a wired gate keeps it at full rate, ADR-0005), so the block's settings (`derive`) hold
+   * and the gate is not read. Kept out of `process`, whose loop stays as it is.
+   */
+  private renderHops(out: Float32Array | undefined, uni: Float32Array | undefined, frames: number, hop: number): void {
+    const { increment, octaves, persistence, depth, seed } = this
+    let position = this.position
+    for (let i = 0; i < frames; i++) {
+      for (let k = 1; k < hop; k++) position += increment
+      const value = fractalNoise(position, seed, octaves, persistence) * depth
+      if (out) out[i] = value
+      if (uni) uni[i] = (value + depth) / 2
+      position += increment
+    }
+    this.position = position
   }
 }
 

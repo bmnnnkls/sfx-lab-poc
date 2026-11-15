@@ -42,9 +42,9 @@ interface DspNode {
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {
-  /** Each parameter's value at the block's start (in block mode at its end, the frame rendered), as a double: a stored value reaches the node exactly as saved. Under an audio-rate buffer it is the buffer's first frame, a float32. */
+  /** Each parameter's value at the block's start (in block mode, `ctx.hop` above 1, at its end: the frame rendered), as a double: a stored value reaches the node exactly as saved. Under an audio-rate buffer it is the buffer's first frame, a float32. */
   readonly values: Float64Array
-  /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant. */
+  /** A parameter's per-frame values when it changes inside this block (ramps, routes, automation); null when constant, and always null in block mode. */
   readonly buffers: ReadonlyArray<Float32Array | null>
   /** Per parameter, how many latch events (`latch` below) were set from outside since the last block; 0 otherwise. */
   readonly latched: Uint16Array
@@ -99,7 +99,7 @@ interface NodeSetup {
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
 | `fadeMs` | The crossfade when `active` changes, 0 to 20 ms (5 by default; ADR-0008) |
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
-| `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames (an LFO adds `hop` increments; an envelope advances its level in closed form; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
+| `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames exactly as the full render would, bit for bit (an LFO adds `hop` increments with the same wraps and draws; an envelope takes its `hop` steps; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 
 `active` and `whenInactive` are not declared: the engine generates `active` for every node and module use, as it
@@ -145,10 +145,15 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   `ctx.hop` the block's frames) when every consumer of every output reads block rate: a `block` parameter's binding or
   route (both read the last rendered frame, ADR-0004), or another node in block mode. One audio-rate consumer anywhere
   and it renders the full block; so does a node with a wire into one of its own inputs that carries `gate` or
-  `trigger`, since an edge inside a block can't be told from one frame. Block mode never changes the sound: the plan
-  can be compiled with it off, and the two renders agree within 1e-6. The plan computes this per node from its consumers and records each buffer's rendered length; the user
-  never chooses a rate, and no conversion at a wire is needed, since block-mode output only ever reaches readers of one
-  value per block. Controls, the math on them and the modulators that only feed knobs then cost one frame per block.
+  `trigger`, since an edge inside a block can't be told from one frame, and a voice node read across into the shared
+  stage. Block mode never changes the sound: the plan can be compiled with it off, and the two renders agree within
+  1e-6. The plan computes this per node from its consumers and marks it; the executor writes the one frame at the
+  block's last index, where every reader takes it, and renders the whole block wherever one frame would not be exact:
+  in a stage's first block and a voice's first (and an instrument's global stage while a voice starts, since a fresh
+  voice reads its global sources' frame 0), and, for a node with no wired input, while one of its parameters moves inside the
+  block. A node with a wired input keeps no state (only the pure math rules), so a parameter that moves reaches it as
+  its value at the block's last frame. The user never chooses a rate, and no conversion at a wire is needed, since
+  block-mode output only ever reaches readers of one value per block. Controls, the math on them and the modulators that only feed knobs then cost one frame per block.
   Built in I2, measured by the harness; a block-mode render equals the last frame of the full render within 1e-6.
 * **Blocks and events.** The mix renders whole 128-frame blocks. A note event carries its frame offset inside the
   block, and only the instrument whose event it is splits its **voice stage** at that frame; its shared stage, the

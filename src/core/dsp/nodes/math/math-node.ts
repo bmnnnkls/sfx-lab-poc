@@ -75,7 +75,8 @@ export interface MathSpec {
   readonly inNotes?: false
   /**
    * `true`: the output depends only on the operands and the parameters, with no state. With nothing wired into it and no
-   * parameter under a buffer, the rule then runs once per block instead of once per sample.
+   * parameter under a buffer, the rule then runs once per block instead of once per sample; and the node can render in block
+   * mode (`blockMode`, ADR-0005), which a rule with state can't.
    */
   readonly pure?: true
   /**
@@ -362,7 +363,10 @@ export const mathNode = (spec: MathSpec): NodeDefinition => {
     global: true,
     ...(spec.inNotes === false ? {} : { inNotes: true as const }),
     channels: 'mono',
-    blockMode: true,
+    // A rule with state (a smoother, a sample and hold, the stateful logic) keeps it from its inputs: one frame can't stand for
+    // the frames it skipped, so only a pure rule renders in block mode (ADR-0005), and it needs nothing for it: its frame is the
+    // rule on its operands' and settings' last frames.
+    ...(spec.pure === true ? { blockMode: true as const } : {}),
     create: (setup) => new MathNode(spec, params, setup),
   }
 }

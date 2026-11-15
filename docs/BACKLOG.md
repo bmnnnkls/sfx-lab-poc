@@ -229,7 +229,8 @@ Things that shipped without the check their plan asked for.
   buffer, and the engine knows it by comparing every frame of the block (I2 step 5): about 1.6 to 2% of a scene, Low
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
   `control.node.ts`; a pure node whose inputs and parameters didn't move) could say so, an ADR-0005 addition, and the scan
-  would go. Look at it with I2 step 7's block mode, which records a buffer's rendered length (the owner, 2026-11-14).
+  would go. Look at it alongside I2 step 7's block mode, which already marks the nodes that render one frame (the owner,
+  2026-11-14).
 - **X10 A send level as its own command.** `track/setSends` carries the levels as a record keyed by return id, and
   reading a level out of it boxes a double: since I2 step 6 a set that only moves levels changes them in place, 16 B a
   level on the command path (about 2.3 KB a set before). A `track/setSendLevel { trackId, returnId, level }` command

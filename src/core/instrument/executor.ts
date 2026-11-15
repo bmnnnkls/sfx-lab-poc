@@ -34,6 +34,20 @@ import type { BufferPool, PlanBuffer } from './pool'
  *    received, float32), until something sets it again; after a block of a table, its target (at audio rate, its last frame).
  * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
  *
+ * Block mode (ADR-0005 "Rates are decided by the executor, not by the wire"; `PlanNode.blockMode`): a node whose outputs only
+ * block-rate readers take renders one frame with `ctx.hop` the block's frames (`runOneFrame`): its inputs are their last frames,
+ * copied into a frame of its own, and its frame is copied to the block's last place, which every reader takes (a block-rate
+ * table reads its sources' last frames; a block-mode reader's input is that frame). Block mode never changes the sound: the
+ * frame is the full render's last, bit for bit, and where one frame would not be exact the node renders the whole block:
+ * - in the stage's first block, or its voice's first since it started (`fresh`), whose parameters ramp from their sources'
+ *   frame 0; and in a block the stage's owner marks `fullRate` (an instrument's global stage while a voice starts);
+ * - when one of its parameters moves inside the block (a ramp, a curve, a set's ramp: a buffer) and no wire reaches its inputs:
+ *   a modulator integrates its parameters over the block (an LFO's phase its rate), and one frame holds only their end. A node
+ *   in block mode with a wired input is a stateless rule (of the types that declare `blockMode`, only the pure math rules have
+ *   an input that carries neither gate nor trigger; `dsp/nodes/block-mode.test.ts` keeps it so), so it takes each moving
+ *   parameter at the block's last frame, as its last frame reads it; it couldn't render the whole block anyway, since the
+ *   producers of its inputs may have rendered one frame.
+ *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
  * in `ParamFrame.latched` in its next block, and only then: it is cleared once the node has run. A curve counts nothing.
@@ -95,6 +109,20 @@ export interface RunningNode {
   readonly curves: Array<Float64Array | null>
   curveCount: number
   readonly sums: readonly RunningSum[]
+  /** Renders one frame per block (`PlanNode.blockMode`), unless `runOneFrame` finds it must render the block. */
+  readonly blockMode: boolean
+  /** A wire reaches one of its inputs. */
+  readonly wired: boolean
+  /** In block mode, each instance's `NodeIO`: every wired input a frame of its own (`frameInputs`), the outputs as in `ios`. */
+  readonly frameIos: readonly NodeIO[]
+  /** The input views whose last frame is copied into the frame at the same index of `frameInputs` before a block-mode frame. */
+  readonly frameSources: readonly Float32Array[]
+  readonly frameInputs: readonly Float32Array[]
+  /** Every output view, whose frame 0 is copied to the block's last frame after a block-mode frame. */
+  readonly frameOutputs: readonly Float32Array[]
+  /** The frame a block-mode node with a wired input gets while a parameter moves: each value at the block's last frame (`lastValues`), no buffer. */
+  readonly lastFrame: ParamFrame
+  readonly lastValues: Float64Array
 }
 
 /** Where `setStageRouteDepth` finds a route: its table and its place there. */
@@ -111,6 +139,16 @@ export interface RunningStage {
   readonly routes: ReadonlyMap<string, RouteRef>
   /** The next block is the stage's first, or its voice's first since it started: parameters ramp from their sources' frame 0, not from their last value. */
   fresh: boolean
+  /** How many of its nodes are in block mode (`PlanNode.blockMode`). */
+  readonly blockNodes: number
+  /** A block-mode node's context: one frame (`frames` 1) standing for the block (`hop`), everything else as `context` says. */
+  readonly frameContext: StageContext
+  /**
+   * Set by the stage's owner for the next block: every node renders the whole block, block mode or not (an instrument's global
+   * stage while a voice starts, since that voice's parameters ramp from frame 0 of the global sources they read). Cleared by
+   * `runStage`.
+   */
+  fullRate: boolean
 }
 
 /** A definition's parameter indices by id, its ids and its latches, shared by every node of the type. */
@@ -185,6 +223,8 @@ export const instantiateStage = (
   const views = (index: number): Float32Array[] => Array.from({ length: at(index).channels }, (_, channel) => view(index, channel))
   const first = (index: number): Float32Array => view(index, 0)
   const routes = new Map<string, RouteRef>()
+  const frameContext = stageContext(context.sampleRate, context.samples, context.expression)
+  frameContext.frames = 1
 
   const nodes = plan.nodes.map((node): RunningNode => {
     const definition = requireNodeDefinition(node.type)
@@ -209,6 +249,26 @@ export const instantiateStage = (
     const { bound, tableOf } = wiredOf(node, count)
     const tables = node.tables.map((table) => new RunningTable(table, values[table.param] as number, first))
     for (const table of tables) table.ids.forEach((id, index) => routes.set(id, { table, index }))
+    // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
+    const frameSources: Float32Array[] = []
+    const frameInputs: Float32Array[] = []
+    const frameIos = node.blockMode
+      ? ios.map((io): NodeIO => ({
+          inputs: io.inputs.map((channels) =>
+            channels === null
+              ? null
+              : channels.map((source) => {
+                  const input = new Float32Array(1)
+                  frameSources.push(source)
+                  frameInputs.push(input)
+                  return input
+                }),
+          ),
+          outputs: io.outputs,
+        }))
+      : NO_IOS
+    const frameOutputs = node.blockMode ? [...new Set(ios.flatMap((io) => io.outputs.flat()))] : NO_VIEWS
+    const lastValues = node.blockMode ? new Float64Array(count) : NO_VALUES
     return {
       id: node.id,
       runs,
@@ -234,10 +294,25 @@ export const instantiateStage = (
           sources: targets.map((_, channel) => sum.sources.map((source) => view(source, channel))),
         }
       }),
+      blockMode: node.blockMode,
+      wired: node.inputs.some((index) => index >= 0),
+      frameIos,
+      frameSources,
+      frameInputs,
+      frameOutputs,
+      lastFrame: node.blockMode ? { values: lastValues, buffers: Array.from({ length: count }, () => null), latched } : NO_FRAME,
+      lastValues,
     }
   })
-  return { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context, routes, fresh: true }
+  const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
+  return { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context, routes, fresh: true, blockNodes, frameContext, fullRate: false }
 }
+
+/** What a node not in block mode holds in place of block mode's views, so every running node has one shape. */
+const NO_IOS: readonly NodeIO[] = []
+const NO_VIEWS: readonly Float32Array[] = []
+const NO_VALUES = new Float64Array(0)
+const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint16Array(0) }
 
 /** A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004 "Rates and smoothing" rule 1). */
 export const restartStage = (stage: RunningStage): void => {
@@ -277,13 +352,31 @@ const holdCurveEnds = (node: RunningNode, frames: number): void => {
   }
 }
 
-/** Runs every node of a stage for `stage.context.frames` frames. Allocates nothing. */
+/**
+ * Runs every node of a stage for `stage.context.frames` frames: a node in block mode one frame standing for them, unless the
+ * block must be whole (the stage's first, its voice's first, or one its owner marks `fullRate`). Allocates nothing.
+ */
 export const runStage = (stage: RunningStage): void => {
   const { nodes, context } = stage
   const frames = context.frames
   const fresh = stage.fresh
+  const oneFrame = stage.blockNodes > 0 && frames > 1 && !fresh && !stage.fullRate
+  if (oneFrame) {
+    const frameContext = stage.frameContext
+    frameContext.hop = frames
+    frameContext.tempo = context.tempo
+    frameContext.voice = context.voice
+    frameContext.expression = context.expression
+    frameContext.input = context.input
+    frameContext.sends = context.sends
+    frameContext.taps = context.taps
+  }
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
+    if (oneFrame && node.blockMode) {
+      runOneFrame(node, context, stage.frameContext, frames)
+      continue
+    }
     const sums = node.sums
     for (let k = 0; k < sums.length; k++) runSum(sums[k] as RunningSum, frames)
     const tables = node.tables
@@ -306,6 +399,82 @@ export const runStage = (stage: RunningStage): void => {
     if (node.curveCount > 0) holdCurveEnds(node, frames)
   }
   stage.fresh = false
+  stage.fullRate = false
+}
+
+/** A sum's last frame only, added as `runSum` adds every frame (each partial sum a float32), for a block-mode reader. */
+const sumLastFrame = (sum: RunningSum, last: number): void => {
+  const targets = sum.targets
+  for (let c = 0; c < targets.length; c++) {
+    const target = targets[c] as Float32Array
+    const sources = sum.sources[c] as readonly Float32Array[]
+    target[last] = 0
+    for (let k = 0; k < sources.length; k++) target[last] = (target[last] as number) + ((sources[k] as Float32Array)[last] as number)
+  }
+}
+
+/**
+ * A block-mode node's block (see the header): its parameters as at full rate (a table's target from its sources' last frames);
+ * then, when one moves inside the block and no wire reaches the node's inputs, the whole block; otherwise one frame standing for
+ * the block, from its inputs' last frames and, for a moving parameter, the value its last frame holds (the buffer's last finite
+ * frame, as a node takes a buffer frame by frame), copied to the last place of each output.
+ */
+const runOneFrame = (node: RunningNode, context: StageContext, frameContext: StageContext, frames: number): void => {
+  const last = frames - 1
+  const sums = node.sums
+  for (let k = 0; k < sums.length; k++) sumLastFrame(sums[k] as RunningSum, last)
+  const tables = node.tables
+  for (let k = 0; k < tables.length; k++) {
+    const table = tables[k] as RunningTable
+    table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? table.ramp : null, frames, false)
+  }
+  const buffers = node.buffers
+  let moving = false
+  for (let p = 0; p < buffers.length; p++) {
+    if (buffers[p] !== null) {
+      moving = true
+      break
+    }
+  }
+  const runs = node.runs
+  if (moving && !node.wired) {
+    const ios = node.ios
+    for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
+  } else {
+    let frame = node.frame
+    if (moving) {
+      const values = node.lastValues
+      values.set(node.values)
+      for (let p = 0; p < buffers.length; p++) {
+        const buffer = buffers[p]
+        if (buffer === null || buffer === undefined) continue
+        for (let i = last; i >= 0; i--) {
+          const value = buffer[i] as number
+          if (value - value === 0) {
+            values[p] = value
+            break
+          }
+        }
+      }
+      frame = node.lastFrame
+    }
+    const sources = node.frameSources
+    const inputs = node.frameInputs
+    for (let k = 0; k < sources.length; k++) (inputs[k] as Float32Array)[0] = (sources[k] as Float32Array)[last] as number
+    const ios = node.frameIos
+    for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(frameContext, ios[r] as NodeIO, frame)
+    const outputs = node.frameOutputs
+    for (let k = 0; k < outputs.length; k++) {
+      const output = outputs[k] as Float32Array
+      output[last] = output[0] as number
+    }
+  }
+  if (node.latchPending) {
+    node.latched.fill(0)
+    node.latchPending = false
+  }
+  for (let k = 0; k < tables.length; k++) (tables[k] as RunningTable).commit(node.values)
+  if (node.curveCount > 0) holdCurveEnds(node, frames)
 }
 
 /**

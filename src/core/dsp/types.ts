@@ -167,9 +167,12 @@ export interface ProcessContext {
 
 /** Filled in place by the engine every block, indexed by the order of `params` in the definition. */
 export interface ParamFrame {
-  /** Each parameter's value at the block's start. Doubles, so a stored value reaches the node unrounded. */
+  /**
+   * Each parameter's value at the block's start (in block mode at its end, the frame rendered; ADR-0005). Doubles, so a stored
+   * value reaches the node unrounded.
+   */
   readonly values: Float64Array
-  /** A parameter's per-frame values when it changes inside this block; null when constant. */
+  /** A parameter's per-frame values when it changes inside this block; null when constant, and always in block mode (`ProcessContext.hop` above 1). */
   readonly buffers: ReadonlyArray<Float32Array | null>
   /** Per parameter, how many latch events (`ParamSpec.latch`) were set from outside since the last block; 0 otherwise. */
   readonly latched: Uint16Array

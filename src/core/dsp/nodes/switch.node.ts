@@ -36,7 +36,8 @@ const PULSE = 4
  * read the pulse at the moment of the press. A curve on `on` moves the state frame by frame and presses nothing.
  *
  * Parameters are held inside their ranges, as v1's storage held them, and a value that is not a finite number keeps the
- * last one.
+ * last one. In block mode (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames: a pulse runs through all of
+ * them, and the rendered frame is on while the pulse covers the last.
  */
 class Switch implements DspNode {
   /** The held value of each parameter, by index. */
@@ -55,7 +56,7 @@ class Switch implements DspNode {
     if (Number.isFinite(value)) this.current[p] = clamp(value, spec.min, spec.max)
   }
 
-  process({ frames }: ProcessContext, io: NodeIO, { values, buffers, latched }: ParamFrame): void {
+  process({ frames, hop }: ProcessContext, io: NodeIO, { values, buffers, latched }: ParamFrame): void {
     const current = this.current
     // A press since the last block: the pulse runs from this block's start, timed by the pulse held until now.
     if ((latched[ON] as number) > 0) this.pulseLeft = Math.max(1, Math.round((current[PULSE] as number) * this.sampleRate))
@@ -70,6 +71,13 @@ class Switch implements DspNode {
     const off = current[OFF_VALUE] as number
     const on = current[ON_VALUE] as number
     if (Math.round(current[MODE] as number) === TRIGGER) {
+      if (hop > 1) {
+        // Each rendered frame is the last of its `hop` (the executor hands block mode no buffer, so the mode holds).
+        const high = Math.min(frames * hop, this.pulseLeft)
+        for (let i = 0; i < frames; i++) out[i] = (i + 1) * hop <= high ? on : off
+        this.pulseLeft -= high
+        return
+      }
       const high = Math.min(frames, this.pulseLeft)
       out.fill(on, 0, high)
       out.fill(off, high, frames)

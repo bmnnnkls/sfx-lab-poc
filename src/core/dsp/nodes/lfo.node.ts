@@ -33,8 +33,9 @@ const FIRST_STATE = 0x9e3779b9
  * keeps time when the tempo changes.
  *
  * The increment is worked out at the block's start from the parameters held and the tempo, and per frame under a
- * buffer. Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block
- * mode (`blockMode`, used from I2) would add `ctx.hop` increments per rendered frame; I1 ignores `hop`.
+ * buffer. Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. In block
+ * mode (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames: the phase moves on by the increments of the
+ * frames it stands for, wrapping and drawing as the full render does (`renderHops`).
  */
 class Lfo implements DspNode {
   /** Rate, Depth, Shape and Sync enter the increment and the wave directly, at the cost of a multiply. */
@@ -72,14 +73,23 @@ class Lfo implements DspNode {
   }
 
   process(context: ProcessContext, io: NodeIO, params: ParamFrame): void {
-    const { frames, sampleRate } = context
-    const tempo = tempoOf(context)
     const out = io.outputs[0]?.[0]
     const uni = io.outputs[1]?.[0]
-    const gate = io.inputs[0]?.[0] ?? null
+    const varying = this.held.begin(params)
+    if (context.hop > 1) this.renderHops(context, out, uni)
+    else this.renderFrames(context, out, uni, io.inputs[0]?.[0] ?? null, varying)
+  }
+
+  /**
+   * The full render, in a method of its own beside `renderHops`: sharing `process` with the block-mode call, its loop ran a
+   * third slower than before block mode in a process where no LFO had rendered in block mode (V8 optimised the two paths
+   * together; the Perlin's loop lost an inline the same way).
+   */
+  private renderFrames(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined, gate: Float32Array | null, varying: number): void {
+    const { frames, sampleRate } = context
+    const tempo = tempoOf(context)
     const held = this.held
     const current = held.current
-    const varying = held.begin(params)
     let shape = Math.round(current[SHAPE] as number)
     let increment = ((current[RATE] as number) * (Math.round(current[SYNC] as number) === 1 ? tempo / 60 : 1)) / sampleRate
     let depth = current[DEPTH] as number
@@ -126,6 +136,51 @@ class Lfo implements DspNode {
     }
     this.phase = phase
     this.previousGate = previousGate
+  }
+
+  /**
+   * Block mode: each rendered frame is the last of the `hop` frames it stands for, bit for bit the full render's: the phase moves
+   * on by the `hop − 1` increments before it, wrapping and drawing as the full render would, then the frame is made, then one
+   * increment more. The executor hands a node in block mode no buffer and no gate (a wired gate keeps it at full rate,
+   * ADR-0005), so the held parameters hold for the block and the gate is not read. Kept out of `process`, whose loop stays as it
+   * is; the settings are read here again, not passed in (a double passed to a call is boxed).
+   */
+  private renderHops(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined): void {
+    const { frames, hop, sampleRate } = context
+    const current = this.held.current
+    const shape = Math.round(current[SHAPE] as number)
+    const increment = ((current[RATE] as number) * (Math.round(current[SYNC] as number) === 1 ? tempoOf(context) / 60 : 1)) / sampleRate
+    const depth = current[DEPTH] as number
+    const { heldValue, seed } = this
+    let phase = this.phase
+    for (let i = 0; i < frames; i++) {
+      for (let k = 1; k < hop; k++) {
+        phase += increment
+        if (phase >= 1) {
+          phase -= Math.floor(phase)
+          const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
+          seed[0] = next
+          heldValue[0] = (next / 0x100000000) * 2 - 1
+        }
+      }
+      let wave: number
+      if (shape === TRIANGLE) wave = 4 * Math.abs(phase - 0.5) - 1
+      else if (shape === SAW) wave = 2 * phase - 1
+      else if (shape === SQUARE) wave = phase < 0.5 ? 1 : -1
+      else if (shape === RANDOM) wave = heldValue[0] as number
+      else wave = Math.sin(2 * Math.PI * phase)
+      const value = wave * depth
+      if (out) out[i] = value
+      if (uni) uni[i] = (value + depth) / 2
+      phase += increment
+      if (phase >= 1) {
+        phase -= Math.floor(phase)
+        const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
+        seed[0] = next
+        heldValue[0] = (next / 0x100000000) * 2 - 1
+      }
+    }
+    this.phase = phase
   }
 }
 

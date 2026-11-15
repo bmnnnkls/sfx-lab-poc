@@ -48,7 +48,8 @@ export const rollBetween = (unit: number, min: number, max: number, step: number
  * The first value is drawn at the first block after the node is made or reset, from the seed and voices it then holds,
  * and again at the start of every block that follows a set of either (`ParamFrame.latched`), as v1 drew it at the call
  * after each `setParam`. A curve on either draws nothing (ADR-0005). Parameters are held inside their ranges, and a value
- * that is not a finite number keeps the last one.
+ * that is not a finite number keeps the last one. In block mode (`ctx.hop` above 1, ADR-0005: only with `Roll` unwired, which a
+ * trigger wire keeps at full rate) nothing is drawn between frames, so a rendered frame needs nothing of the frames it stands for.
  */
 class RandomValue implements DspNode {
   /** Min, Max and Step place the value directly; the seeds are read at a block's start only. */

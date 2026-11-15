@@ -4,6 +4,7 @@ import {
   type ParamSpec,
   type PortSpec,
   type ScaleCurve,
+  findNodeDefinition,
   initialLatchEvents,
   instanceMeaning,
   meaningPolarity,
@@ -23,7 +24,8 @@ import { bufferKey, planStages } from './stages'
  * A wire's channels come from `PatchNode.stereo`, as `hasStereoToggle` and the ports' `channels` decide them (one or two,
  * ADR-0006 rule 6 in its I1 form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
  * input's own (a mono source heard in every channel); a parameter that a wire moves has a table (`PlanTable`: its bindings,
- * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono sums. In I1 the plan is still computed where the graph is built; I4
+ * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono sums; a node whose outputs
+ * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
  */
 
@@ -115,6 +117,12 @@ export interface PlanNode {
   readonly automation: readonly number[]
   /** For a sink (`Output`, `Track out`): the buffer of its first input, which the graph's output adds up; -1 otherwise. */
   readonly sink: number
+  /**
+   * Block mode (ADR-0005 "Rates are decided by the executor, not by the wire"; `blockModeNodes`): the node renders one frame that
+   * stands for the block (`ctx.hop` its frames), written at the block's last index, where every reader takes it; false, the
+   * block's frames. The executor still renders the whole block where one frame would not be exact (`executor.ts`).
+   */
+  readonly blockMode: boolean
 }
 
 export interface PlanStage {
@@ -170,6 +178,21 @@ export interface GraphPlan extends PlanBase {
 
 export interface PlanSettings {
   readonly sampleRate: number
+  /**
+   * Block mode (ADR-0005): `false` renders every node's whole block, for the tests and the harness that compare the two renders
+   * (they agree within 1e-6); absent, the process's default (`setBlockModeDefault`), on.
+   */
+  readonly blockMode?: boolean
+}
+
+let blockModeDefault = true
+
+/**
+ * Block mode for every plan compiled without `PlanSettings.blockMode`: on, unless a test or the harness turns it off to render
+ * the same content both ways (the engine builds its graphs without settings of its own).
+ */
+export const setBlockModeDefault = (on: boolean): void => {
+  blockModeDefault = on
 }
 
 /**
@@ -211,6 +234,54 @@ const routeShape = (meaning: ReturnType<typeof meaningPolarity>, polarity: Patch
   return wanted === 'bipolar' ? 'to-bipolar' : 'to-unipolar'
 }
 
+/**
+ * The nodes that render in block mode (ADR-0005 "Rates are decided by the executor, not by the wire"; the plan's "Block mode"):
+ * those whose definition declares `blockMode`, with no wire into an input of their own that carries `gate` or `trigger` (an
+ * edge inside a block can't be told from one frame), and whose every output is read at block rate only: by a parameter's
+ * binding or route that has a block-rate table (`rate: 'block'`, or options and booleans, block-valued at any rate), or by an
+ * input of a node in block mode itself. Anything else that reads an output keeps the node at full rate: an audio-rate
+ * parameter, an input of a node at full rate (a sink among them), a voice output read across into the shared stage
+ * (`crosses`: the boundary adds the whole block up, and a voice's silence is judged on it). A wire nothing reads (into a
+ * structural or latched parameter, a route into a `bindingsOnly` one, a port the reader doesn't have) counts for nothing, as
+ * `compileStage` ignores it. Worked out from the last node back: whether a node is in block mode depends on its readers.
+ */
+const blockModeNodes = (patch: Patch, order: readonly string[], crosses: (from: string, to: string) => boolean): ReadonlySet<string> => {
+  const nodesById = new Map(patch.nodes.map((node) => [node.id, node]))
+  const found = new Set<string>()
+  for (let k = order.length - 1; k >= 0; k--) {
+    const id = order[k] as string
+    const node = nodesById.get(id)
+    const definition = node && findNodeDefinition(node.type)
+    if (!definition || definition.blockMode !== true) continue
+    let full = false
+    for (const connection of patch.connections) {
+      if (full) break
+      if (connection.to.node === id && nodesById.has(connection.from.node)) {
+        const port = definition.inputs.find((candidate) => candidate.id === connection.to.port)
+        if (port && (port.carries === 'gate' || port.carries === 'trigger')) full = true
+      }
+      if (connection.from.node !== id || !definition.outputs.some((port) => port.id === connection.from.port)) continue
+      const reader = nodesById.get(connection.to.node)
+      const readerDefinition = reader && findNodeDefinition(reader.type)
+      if (!readerDefinition) continue
+      const paramId = paramOfPort(connection.to.port)
+      if (paramId !== undefined) {
+        const spec = readerDefinition.params.find((candidate) => candidate.id === paramId)
+        if (!spec || spec.structural === true || spec.latch !== undefined || (connection.role === 'route' && spec.bindingsOnly === true)) continue
+        const whole = spec.options !== undefined || isBoolean(spec)
+        if ((spec.rate === 'audio' && !whole) || crosses(id, connection.to.node)) full = true
+      } else if (readerDefinition.inputs.some((port) => port.id === connection.to.port)) {
+        if (!found.has(connection.to.node) || crosses(id, connection.to.node)) full = true
+      }
+    }
+    if (!full) found.add(id)
+  }
+  return found
+}
+
+/** No node in block mode: a plan compiled with it off. */
+const NO_BLOCK_MODE: ReadonlySet<string> = new Set()
+
 /** `NodeSetup.structural`: the structural parameters' values at their index, 0 elsewhere. */
 const structuralValues = (definition: NodeDefinition, values: readonly number[]): Float64Array =>
   Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
@@ -226,6 +297,7 @@ const compileStage = (
   table: BufferTable,
   outputs: Map<string, number>,
   settings: PlanSettings,
+  blockMode: ReadonlySet<string>,
 ): PlanStage => {
   const nodesById = new Map(patch.nodes.map((node) => [node.id, node]))
   const nodes: PlanNode[] = []
@@ -335,6 +407,7 @@ const compileStage = (
       smoothMs: definition.params.map(smoothMsOf),
       automation,
       sink: definition.sink === true ? (inputSlots[0] ?? -1) : -1,
+      blockMode: blockMode.has(id),
     })
   }
   return { nodes }
@@ -347,16 +420,19 @@ const compileStage = (
  */
 export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): InstrumentPlan => {
   const stages = planStages(patch)
+  const blockMode = (settings.blockMode ?? blockModeDefault)
+    ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], (from, to) => stages.stages.get(from) === 'voice' && stages.stages.get(to) === 'shared')
+    : NO_BLOCK_MODE
   const table = new BufferTable()
   const globalOutputs = new Map<string, number>()
-  const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings)
+  const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode)
 
   const targets = stages.boundaries.map((key) => [key, table.add('graph', 1)] as const)
   const sharedOutputs = new Map([...globalOutputs, ...targets])
-  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings)
+  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode)
 
   const voiceOutputs = new Map(globalOutputs)
-  const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings)
+  const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode)
   const boundaries = targets.map(([key, target]) => ({ key, source: voiceOutputs.get(key) ?? -1, target }))
   const voiceSum = table.add('graph', 1)
   const mix = table.add('graph', 1)
@@ -380,7 +456,9 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
 export const compileGraphPlan = (patch: Patch, settings: PlanSettings): GraphPlan => {
   const table = new BufferTable()
   const outputs = new Map<string, number>()
-  const stage = compileStage(patch, topologicalOrder(patch) ?? [], 'graph', table, outputs, settings)
+  const order = topologicalOrder(patch) ?? []
+  const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
+  const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode)
   const out = table.add('graph', 2)
   return {
     buffers: table.buffers,

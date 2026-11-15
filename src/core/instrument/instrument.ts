@@ -179,7 +179,13 @@ export class Instrument {
 
     // The ramps of values set from outside, once for every voice, before anything reads them.
     this.automation.run(frames)
-    // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills.
+    // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills. A voice's first block
+    // ramps its parameters from frame 0 of the sources it reads (ADR-0004 "Rates and smoothing" rule 1), so while one starts the
+    // global stage renders every node's whole block, block mode or not.
+    if (this.pool.started) {
+      this.global.fullRate = true
+      this.pool.started = false
+    }
     const global = this.global.context
     global.frames = frames
     global.tempo = this.tempo

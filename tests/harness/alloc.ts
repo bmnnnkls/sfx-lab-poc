@@ -855,8 +855,11 @@ export const lateProbeScenes = (): SceneRun[] => [noNotesScene(), arrangementSce
  * every block. Since I2 step 5 the cutoffs, the gains and the detune are audio rate, the formula at every frame, and the
  * insert graph has every path of it: a gain bound to the third LFO alone (its own buffer handed over), a filter bound to that
  * LFO through a Map range with the Perlin routed on top (a moving base through `log2` per frame), and a gain bound to the
- * knob with the first LFO routed on top (a base that holds still); the two bindings of the first gain add per frame. No note
- * event in a window: must read 0.
+ * knob with the first LFO routed on top (a base that holds still); the two bindings of the first gain add per frame. Since I2
+ * step 7 the multiply and an Add are in block mode (ADR-0005: they feed only block-rate parameters), one frame a block: the
+ * multiply's inputs are their last frames, and the Add, whose operand the slow LFO binds (a ramp every block), takes that
+ * operand at the block's last frame; the sets scene's insert-graph LFO is in block mode too. No note event in a window: must
+ * read 0.
  */
 export const routedScene = (): SceneRun => {
   const base = emptyBase()
@@ -894,12 +897,14 @@ export const routedScene = (): SceneRun => {
       { id: 'hz', type: 'mapRange', params: { inMin: -1, inMax: 1, outMin: 400, outMax: 4000 } },
       { id: 'tone', type: 'filter', params: { cutoff: 3000 } },
       { id: 'body', type: 'gain' },
+      { id: 'bias', type: 'add' },
       { id: 'out', type: 'trackOut' },
     ],
     [
       'in.out>filt.in', 'filt.out>trim.in', 'trim.out>tone.in', 'tone.out>body.in', 'body.out>gain.in', 'gain.out>pan.in', 'pan.out>out.in',
       'lfo.out>filt.param:cutoff@-0.4', 'slow.uni>gain.param:gain', 'knob.out>gain.param:gain', 'drift.out>mul.a', 'knob.out>mul.b', 'mul.out>pan.param:pan', 'lfo.uni>pan.param:pan@0.2u', 'slow.uni>count.param:limit@0.5',
       'slow.uni>trim.param:gain', 'slow.out>hz.in', 'hz.out>tone.param:cutoff', 'drift.out>tone.param:cutoff@0.1', 'knob.out>body.param:gain', 'lfo.out>body.param:gain@0.1',
+      'drift.out>bias.a', 'slow.uni>bias.param:b', 'bias.out>pan.param:pan@0.1',
     ],
     { prefix: 'rt_fx_' },
   )

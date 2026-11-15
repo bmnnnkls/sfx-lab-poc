@@ -4,6 +4,8 @@ import type { Voice } from './voice'
 /** Hands notes to voices: a free voice if there is one, otherwise steal. Scans the voices; allocates nothing. */
 export class VoicePool {
   private clock = 0
+  /** A note started since the last render: that voice's first block is the next one (`Instrument.render` reads and clears it). */
+  started = false
   /** The identity of the note each voice plays, by the voice's index; undefined for a legacy caller's note. */
   private readonly owners: (NoteIdentity | undefined)[]
 
@@ -21,6 +23,7 @@ export class VoicePool {
     const index = this.allocate()
     this.owners[index] = identity
     ;(this.voices[index] as Voice).start(pitch, velocity, this.clock++)
+    this.started = true
   }
 
   /**

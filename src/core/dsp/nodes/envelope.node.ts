@@ -34,8 +34,8 @@ const RELEASING = 4
  *
  * The steps per sample are worked out at the block's start from the parameters held, and per frame under a buffer, from
  * lanes taken in one loop each (`HeldParams.lane`).
- * Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. Block mode
- * (`blockMode`, used from I2) would advance the level by `ctx.hop` steps per rendered frame; I1 ignores `hop`.
+ * Parameters are held inside their ranges, and a value that is not a finite number keeps the last one. In block mode
+ * (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames and the level takes their steps (`renderHops`).
  */
 class Envelope implements DspNode {
   /** Every setting enters a step or the level directly, through a division: nothing costs enough to sample (ADR-0005 rule 3). */
@@ -51,7 +51,8 @@ class Envelope implements DspNode {
     this.gateWasOn = false
   }
 
-  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
+  process(context: ProcessContext, io: NodeIO, params: ParamFrame): void {
+    const { frames, sampleRate } = context
     const out = io.outputs[0]?.[0]
     if (!out) return
     // An unconnected gate is silence, read through a block of it (a value past its end compares as 0 does).
@@ -59,6 +60,10 @@ class Envelope implements DspNode {
     const held = this.held
     const current = held.current
     const varying = held.begin(params)
+    if (context.hop > 1) {
+      this.renderHops(context, out, gateIn)
+      return
+    }
     let attackStep = 1 / ((current[ATTACK] as number) * sampleRate)
     let decayStep = (1 - (current[SUSTAIN] as number)) / ((current[DECAY] as number) * sampleRate)
     let releaseStep = 1 / ((current[RELEASE] as number) * sampleRate)
@@ -102,6 +107,58 @@ class Envelope implements DspNode {
         if (level <= 0) {
           level = 0
           stage = IDLE
+        }
+      }
+      out[i] = level
+    }
+    this.stage = stage
+    this.level = level
+    this.gateWasOn = gateWasOn
+  }
+
+  /**
+   * Block mode: each rendered frame is the last of the `hop` frames it stands for, bit for bit the full render's: the level takes
+   * the steps of every one of them, with the gate the rendered frame reads, then the frame holds it. The executor hands a node in
+   * block mode no buffer and no gate (a wired gate keeps it at full rate, ADR-0005), so the steps hold for the block, and an idle
+   * envelope with its gate low stays where it is without walking the frames. Kept out of `process`, whose loop stays as it is;
+   * the settings are read here again, not passed in (a double passed to a call is boxed).
+   */
+  private renderHops(context: ProcessContext, out: Float32Array, gateIn: Float32Array): void {
+    const { frames, hop, sampleRate } = context
+    const current = this.held.current
+    const attackStep = 1 / ((current[ATTACK] as number) * sampleRate)
+    const decayStep = (1 - (current[SUSTAIN] as number)) / ((current[DECAY] as number) * sampleRate)
+    const releaseStep = 1 / ((current[RELEASE] as number) * sampleRate)
+    const sustain = current[SUSTAIN] as number
+    let { stage, level, gateWasOn } = this
+    for (let i = 0; i < frames; i++) {
+      const gateOn = (gateIn[i] as number) > 0.5
+      for (let k = 0; k < hop; k++) {
+        // Idle with the gate low: nothing moves for the rest of the frames.
+        if (stage === IDLE && !gateOn && !gateWasOn) break
+        if (gateOn && !gateWasOn) stage = ATTACKING
+        if (!gateOn && gateWasOn) stage = RELEASING
+        gateWasOn = gateOn
+        if (stage === ATTACKING) {
+          level += attackStep
+          if (level >= 1) {
+            level = 1
+            stage = DECAYING
+          }
+        } else if (stage === DECAYING) {
+          level -= decayStep
+          if (level <= sustain) {
+            level = sustain
+            stage = SUSTAINING
+          }
+        } else if (stage === SUSTAINING) {
+          level = sustain
+        } else if (stage === RELEASING) {
+          level -= releaseStep
+          if (level <= 0) {
+            level = 0
+            stage = IDLE
+          }
         }
       }
       out[i] = level

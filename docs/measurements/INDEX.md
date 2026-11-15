@@ -6,6 +6,7 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i2/block-mode](engine-pi-i2/block-mode/README.md) | 2026-11-15 | I2 step 7, block mode: the per-preset harness with it on and off (what it saves per preset: the idle rows and Glass Rain), the scenes against HEAD, the Perlin's and the LFO's full render warm in both modes, the modulated-parameter runner against step 3's table, and the allocation probe with block-mode nodes in the routed scene |
 | [engine-pi-i2/audio-rate](engine-pi-i2/audio-rate/README.md) | 2026-11-14 | I2 step 5, the four audio-rate parameters: the modulated-parameter runner's route rows against the source holding still and against the block ramp, the rows above 1.2× with their reasons, the scenes against HEAD (a knob bound to one of the four), and the cutoff zipper's figures |
 | [engine-pi-i2/tables](engine-pi-i2/tables/README.md) | 2026-11-14 | I2 step 4, parameter tables and block ramps: the scene runner twice against I1's baseline, no scene more than 10% slower |
 | [engine-pi-i2/derives](engine-pi-i2/derives/README.md) | 2026-11-14 | I2 step 3, ADR-0005 rule 3 over every node: the modulated-parameter runner's table (every node type, each numeric parameter under a curve against a constant) before and after, and the rows still above 1.2× with their reasons |

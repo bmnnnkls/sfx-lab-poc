@@ -228,18 +228,20 @@ smoothing" rule 4).
 
 ### Block mode
 
-The plan marks a node for block mode when all of this holds, and records each buffer's rendered length (1 or the
-block):
+The plan marks a node for block mode when all of this holds:
 
 1. its definition declares `blockMode`;
 2. every consumer of every output reads block rate: a block-rate parameter's binding or route, or an input of a node
-   in block mode;
+   in block mode (a voice node read across into the shared stage is not);
 3. no input of its own that carries `gate` or `trigger` is wired (an edge inside a block can't be told from one
    frame).
 
-Such a node renders one frame with `ctx.hop` = the block's frames; its parameters arrive as their targets, without
-buffers; readers take frame 0. The lfo, the envelope, perlin and random advance by `hop` in closed form (random draws
-as often as it would have); the controls, the switch, the selector and the stateless math, logic and conversion rules
+Such a node renders one frame with `ctx.hop` = the block's frames, written at the block's last index, where readers
+take it; its parameters arrive as their values at the block's last frame, without buffers. Where one frame would not be
+exact it renders the whole block: in a stage's or a voice's first block, in an instrument's global stage while a voice
+starts (a fresh voice reads its global sources at frame 0), and, for a node with no wired input, while one of its parameters moves (step 7). The lfo, the envelope and
+perlin advance by their `hop` frames bit for bit as at full rate (a closed form can move a wrap by a frame); random
+draws nothing between frames with Roll unwired; the controls, the switch, the selector and the stateless math, logic and conversion rules
 need nothing. A rule that keeps state from a signal input (smooth, controlDelay, sampleHold, schmitt, edge, flipFlop,
 counter, divider, clock) stops declaring `blockMode`: one frame can't stand for 128 of them, and a chain through one
 runs at full rate as today (decision 6). So block mode never changes the sound: a `PlanSettings.blockMode: false`
@@ -834,3 +836,85 @@ row, the plan's Smoothing and Behavior changes and BACKLOG X7 edited:*
 * Equivalence 389. Typecheck clean; 4447 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
 Commit `6ea8c4d`.
+
+**Step 7: block mode** (senior; one engineer, one rework round, the owner's ruling on ADR-0005 in between). `plan.ts`
+`blockModeNodes` walks the patch from the last node back and marks a node (`PlanNode.blockMode`) when its definition
+declares `blockMode`, no wire reaches one of its own `gate` or `trigger` inputs, and every reader of every output is a
+block-rate table (a `block` parameter, or an option or boolean at any rate) or an input of a node in block mode. A wire
+nothing reads (a route into a `bindingsOnly` parameter, a wire into a structural or latched parameter, a missing port)
+counts for nothing, as in `compileStage`; a voice node read across into the shared stage stays at full rate.
+`PlanSettings.blockMode` and `setBlockModeDefault` (a module-level switch for the tests and harnesses, since the engine
+builds its graphs without settings) turn it off. The executor (`runStage` → `runOneFrame`) renders a marked node's one
+frame with a second context (`frames` 1, `hop` the block's frames) and writes it at the block's last index, where every
+reader already looks; a block-mode reader gets its inputs from their producers' last frame. It renders the whole block
+in a stage's first block and a voice's first (including the piece from a note's offset), in the instrument's global
+stage while a voice starts (`VoicePool.started`), and for a node with no wired input while any of its parameters has a
+buffer; a node with a wired input (only the pure math rules, pinned by `dsp/nodes/block-mode.test.ts`) takes a moving
+parameter at its last finite frame. The lfo and perlin advance their `hop` frames bit for bit, with the same wraps and
+draws, without evaluating the shape; the envelope takes every step; the switch's trigger pulse is counted in frames;
+random draws nothing with Roll unwired. The math rules declare `blockMode` only when `pure`, which drops the nine the
+plan names. In shipped content 147 of 335 controls, 15 of 177 multiplies, 8 of 18 Perlins, 2 of 8 xy pads, 1 of 5
+switches and 1 of 5 mixes render one frame; no LFO, envelope or Random does.
+
+*Decided by the owner (2026-11-15):* ADR-0005 is edited to describe the code. The `blockMode` row says bit for bit and
+`hop` steps, where it said "closed form"; "Rates are decided by the executor" says the plan marks nodes and the frame is
+written at the block's last index, where it said "records each buffer's rendered length", and names the full-block
+cases, the voice → shared boundary and a wired node keeping no state; the `ParamFrame` notes define block mode as
+`ctx.hop` above 1, with `buffers` always null there. The plan's Design "Block mode" and BACKLOG X9 are amended to match.
+
+*Found:*
+* The plan's Design was wrong in four places: readers take the block's last frame, not frame 0; parameters arrive as
+  their values at the block's last frame, not their targets, and a node with no input renders whole while one moves
+  (step 4's ramps and step 6's sets move an LFO's rate inside a block); the modulators step bit for bit, since a closed
+  form drifts by about 1e-10 and can move a square's or saw's wrap by a frame (a full-scale jump); and the global stage
+  must render whole while a voice starts.
+* A block-mode Perlin made V8 re-optimise `process` so the full-rate loop lost an inline (+47%, review-performance), and
+  the LFO had the reverse (27.4 against 19.1–20.2 µs for six nodes); both full-rate loops are now their own method
+  (`renderFrames`), back to HEAD's figures.
+* `curve-edges.test.ts` and `latch.test.ts` read every frame of an output nothing reads, which block mode renders as one
+  frame; their helpers compile with `blockMode: false`, assertions unchanged.
+
+*Kept findings (all fixed):* the Perlin and LFO re-optimisation (review-performance); no plan test for the structural and
+latched branch (review-correctness); no reference render putting an lfo, switch, random, selector or envelope in block
+mode (review-dsp; `block-mode-graphs.test.ts`, 17 tests on and off bit for bit, and a gated-envelope node test for
+`renderHops`'s unreachable stages); the plan's and ADR-0005's wording; `common-changes.md`, `gotchas.md`,
+`verification.md` and the measurements README (review-docs; its held, chord and pattern savings didn't reproduce and are
+now called noise); `engine-presets.measure.test.ts` restoring the switch; the per-block loop over voices.
+
+*Left:*
+* `block-mode-graphs.test.ts` doesn't count one-frame renders; the mutants (LFO hop, switch comparison, no fallback) fail
+  12 of 16 cases, so the paths run, but a silent fallback to whole blocks for a node would pass (review-correctness).
+* `runStage` is 492 bytes of bytecode, past V8's 460, and no longer inlined into `FxGraph.process` or `Voice`; the scenes
+  got faster anyway (review-performance).
+* The hop loops cost about 80 ns a node a block against 5 for a closed form; bit-exactness kept.
+* An LFO or Perlin whose rate a moving source drives renders the whole block every block (a ramp-mean closed form is
+  exact only to about 1e-9 of phase).
+* `runOneFrame` still fills a moving table's ramp buffer for a wired node that needs only its last frame.
+* `blockModeNodes` is O(nodes × wires) a compile (1.31 ms against 1.21 for the 22 examples).
+* The routed probe scene gained an Add (`bias`), so its figures don't line up with earlier runs; still 0.
+* `holdsStill`'s full-length assumption (step 5) holds: an audio-rate reader keeps its source out of block mode.
+* `docs/decisions/README.md` row 214 still says math, logic and conversions declare `blockMode` (now the pure ones).
+* `graphs-and-nodes.md` and `control-nodes-and-panels.md` don't mention block mode (for I6).
+
+*Check:*
+* Per `blockMode` node (lfo, envelope, perlin, random, control, xyPad, switch, selector and 22 math rules), over 2000
+  blocks at 128, 100, 7 and mixed lengths: largest difference 0. Executor graphs: 0 for every block-mode node's last
+  frame and every output frame.
+* One audio-rate reader, a wired gate, or a voice → shared read makes a node full rate (the plan tests).
+* Every shipped graph with block mode on and off: the 61 references 61 of 61 identical, and sha256-identical to HEAD
+  both ways (`GOLDEN_BLOCK_MODE=1`); review-dsp's 120 probe cases also differ by 0, at 44.1 and 48 kHz.
+* Per-preset harness, on over off, three pairs: idle 0.943 to 0.957, Glass Rain 0.924 to 0.931; held, chord, pattern
+  and per-voice within noise; no row more than 10% slower.
+* Scenes against HEAD (review-performance, four interleaved pairs, load 3.75 to 4.97): 0.965 on the geometric mean,
+  worst *Break* 1.036 (inside HEAD's own spread), Glass Rain 0.87 to 0.94.
+* The runner against step 3's after runs: geometric mean 1.007; only `hzToMidi/tuning` reads more than 10% worse
+  (step 3's files hold its sampled version; against its table figure, +2.1%). No row worse than after step 3
+  ([measurements](../measurements/engine-pi-i2/block-mode/README.md)).
+* Allocation probe: Drop 1160.6, steal 79.3, automation 35.8, no-notes 0, arrangement 96.4, session-audio 32,
+  count-in 0, arp 140.6, routed 0 (its Add renders one frame with a moving operand), sets 0 (its LFO renders one frame,
+  and whole while a recall ramps its parameters), every node row 0 (140).
+* Golden: the same 12 out of exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Equivalence 389; `old-projects` and sampler
+  hashes unchanged.
+* Typecheck clean; 4604 unit tests; every smoke group (265) and the audio specs (36); link check clean.
+
+Commit pending.

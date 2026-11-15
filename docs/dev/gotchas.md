@@ -210,6 +210,13 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   engine writes a curve's last frame into a strip's `volume` and a send's level, and `automationSends` takes the value handed
   back). Compare 128-frame blocks with calls of 1, 97, 128 and odd splits whenever a curve meets a ramp
   (`engine/smoothing.test.ts`). *(engine PI I2, step 6)*
+* **A node whose output nothing reads renders one frame a block.** Block mode (ADR-0005) takes every `blockMode` node whose
+  outputs only block-rate readers take, and a node with no reader at all is one: an LFO, a control or a math node alone in a
+  test graph writes its frame at index 0 and copies it to the block's last index, and the frames between keep what they held.
+  A test that reads every frame of such an output compiles its plan with `blockMode: false` (`curve-edges.test.ts`,
+  `latch.test.ts`) or wires the output into something that renders the block. The opposite holds too: a block-mode node with
+  no wired input renders the whole block in any block where one of its parameters moves (a set's ramp, a curve, a source
+  that moved), so a test that counts one-frame blocks, or times block mode, holds its parameters still. *(engine PI I2, step 7)*
 * **Old projects must stay bit for bit the same.** Engine changes that touch mixing or decoding are checked against
   bounce hashes taken before the change (`core/engine/old-projects.test.ts`). `monoAt` rounds exactly as the old
   `toMono` did, through a `Float32Array`. *(round 11a)*
