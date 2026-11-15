@@ -42,7 +42,8 @@ legacy unscoped commands retain their behavior. Runtime instrument parameters ar
 change atomically. Explicit begin/end boundaries use a unique merge key with no duration cutoff: long drags undo once,
 and consecutive gestures do not merge accidentally. Wheel bursts use an 800 ms inactivity boundary. Pointer cancellation ends the gesture and keeps its latest value;
 undo restores its starting value. Shared-definition panels keep the graph editor's authoring path. Panel, property and mixer
-`EffectiveValue` outputs show active Read/override values, show the base in a tooltip and provide re-enable/release. The pure
+`EffectiveValue` outputs show active Read/override values, show the base in a tooltip and provide re-enable/release, and a parameter a wire moves
+shows what the engine holds for it as *Modulated: x* while a graph editor of its owner is open ([control nodes and panels](control-nodes-and-panels.md)). The pure
 `effectiveControlReadouts` helper returns only active compatible overrides rather than every parameter on every frame.
 
 **A group as an owner.** A group's bus has a fader, pan, sends and an insert graph in domain `fx`; they resolve,

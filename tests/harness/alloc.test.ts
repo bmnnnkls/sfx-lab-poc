@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { AudioTrackRuntime } from '../../src/core/engine/audio-track-runtime'
 import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene } from './alloc'
+import { effectiveParamKey } from '../../src/core/patch'
+import type { Engine } from '../../src/core/engine/engine'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -201,5 +203,26 @@ describe('allocation probe', () => {
     const window = windowOf(newestScene())
     expect(window).toMatchObject({ notes: 0, audio: 0 })
     expect(window.loudest).toBeGreaterThan(0.01)
+  })
+
+  it('reports the telemetry scene\'s shared and voice parameters, every one with a value, and schedules no note event in its window', () => {
+    const scene = telemetryScene()
+    const window = windowOf(scene)
+    expect(window).toMatchObject({ notes: 0, audio: 0 })
+    expect(window.loudest).toBeGreaterThan(0.01)
+    const report = (scene as unknown as { engine: Engine }).engine.effective()!
+    // The patch's global and shared stages (the delay makes the filter and the gain shared), then its voice stage, then the insert graph's.
+    expect(report.owner).toBe('telemetry')
+    const keys = [
+      ['patch', 'tm_filt', 'cutoff'], ['patch', 'tm_filt', 'resonance'], ['patch', 'tm_amp', 'gain'], ['patch', 'tm_osc', 'detune'], ['patch', 'tm_osc', 'pitchAmount'],
+      ['fx', 'tm_fx_filt', 'cutoff'], ['fx', 'tm_fx_gain', 'gain'],
+    ] as const
+    // The keys were sent in the first report, which the scene's blocks have read; ask again for them by rebuilding the report.
+    expect(report.values).toHaveLength(keys.length)
+    expect([...report.values].every((value) => Number.isFinite(value))).toBe(true)
+    const engine = (scene as unknown as { engine: Engine }).engine
+    engine.apply({ type: 'engine/watchParams', owner: null })
+    engine.apply({ type: 'engine/watchParams', owner: 'telemetry' })
+    expect(engine.effective()?.keys).toEqual(keys.map(([domain, node, param]) => effectiveParamKey(domain, node, param)))
   })
 })

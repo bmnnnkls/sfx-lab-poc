@@ -112,8 +112,9 @@ The mechanics are ADR-0005's.
   still move), a stolen voice from its restart. While no voice sounds the
   source holds its last frame, on a binding and on a route alike (unlike an inactive part, ADR-0008); before any voice
   has sounded it reads 0.
-* **Visibility.** The engine reports, per instrument, the current *effective* value of every modulated parameter of
-  the selected track's graphs, at status rate (30 Hz), for the newest sounding voice, only while a view shows them.
+* **Visibility.** The engine reports the current *effective* value of every modulated parameter of the watched
+  owner's graphs (a track's, a group bus's or the master's), at status rate (30 Hz), for the newest sounding voice,
+  only while a view shows them (the graph editor asks for its owner).
   The UI draws rings and modulation indicators from it.
 
 ### In the patcher

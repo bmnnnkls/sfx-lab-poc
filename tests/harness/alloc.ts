@@ -345,6 +345,8 @@ export interface SceneScript {
   readonly warmUpBlocks?: number
   /** Commands to apply before block `block` (counted from the first), or none: always the same objects, as a keyboard's would be made outside the engine. */
   readonly everyBlock?: (block: number) => EngineCommand | readonly EngineCommand[] | undefined
+  /** Called with the engine after every block rendered, as the worklet reads its status after each quantum (the telemetry scene reads the effective values). */
+  readonly afterBlock?: (engine: Engine) => void
 }
 
 /**
@@ -374,6 +376,7 @@ export class SceneRun {
 
   run(blocks: number): void {
     const everyBlock = this.script.everyBlock
+    const afterBlock = this.script.afterBlock
     for (let i = 0; i < blocks; i++) {
       if (everyBlock) {
         const command = everyBlock(this.rendered + i)
@@ -381,6 +384,7 @@ export class SceneRun {
         else if (command) this.engine.apply(command as EngineCommand)
       }
       this.engine.render(this.left, this.right)
+      if (afterBlock) afterBlock(this.engine)
     }
     this.rendered += blocks
   }
@@ -1036,6 +1040,62 @@ export const newestScene = (): SceneRun => {
   return new SceneRun('scene/newest', { ...base, tracks: [playing, idle] }, 0, [held('newest', 48), held('newest', 55), held('newest', 60)])
 }
 
+/** The telemetry scene's owner: the track whose graphs the engine reports. */
+export const TELEMETRY_OWNER = 'telemetry'
+
+/**
+ * Effective-value telemetry (engine PI I2 step 9), probed after the newest scene so every earlier row keeps its place: an instrument
+ * holding a chord, watched (`engine/watchParams`), whose engine reads its effective values after every block, which is more often
+ * than the worklet's 30 a second. Its patch has a voice envelope through a Map range bound to a shared filter's cutoff (audio rate,
+ * newest voice) and routed into its resonance (block rate), a knob bound to a shared gain, and in the voice stage an LFO routed into
+ * the oscillator's detune (audio rate) and the envelope into its pitch amount (block rate), so the report holds shared and voice
+ * parameters of both rates; its insert graph routes an LFO into a filter's cutoff and binds a knob to a gain. The report is the same
+ * record every block and its values are written in place: must read 0. A rebuild of a graph or another owner is a change that
+ * works its keys out again, once (the tests). No note event in a window.
+ */
+export const telemetryScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'env', type: 'envelope', params: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.4 } },
+      { id: 'lfo', type: 'lfo', params: { rate: 0.8 } },
+      { id: 'hz', type: 'mapRange', params: { inMin: 0, inMax: 1, outMin: 300, outMax: 3000 } },
+      { id: 'delay', type: 'delay', params: { time: 0.09, feedback: 0.2, mix: 0.3 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.2 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'knob', type: 'control', params: { value: 0.2, min: 0, max: 0.5 } },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'knob.out>amp.param:gain',
+      'lfo.out>osc.param:detune@0.01', 'env.out>osc.param:pitchAmount@0.1',
+    ],
+    { prefix: 'tm_' },
+  )
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'filt', type: 'filter', params: { cutoff: 2000 } },
+      { id: 'gain', type: 'gain' },
+      { id: 'lfo', type: 'lfo', params: { rate: 1.1 } },
+      { id: 'knob', type: 'control', params: { value: 0.5 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>filt.in', 'filt.out>gain.in', 'gain.out>out.in', 'lfo.out>filt.param:cutoff@0.3', 'knob.out>gain.param:gain'],
+    { prefix: 'tm_fx_' },
+  )
+  const track = instrumentTrack({ id: TELEMETRY_OWNER, name: 'Telemetry', patch, fx, voices: 4, clips: {} }, base.sceneCount)
+  const watch: EngineCommand = { type: 'engine/watchParams', owner: TELEMETRY_OWNER }
+  return new SceneRun('scene/telemetry', { ...base, tracks: [track] }, 0, [watch, held(TELEMETRY_OWNER, 48), held(TELEMETRY_OWNER, 55), held(TELEMETRY_OWNER, 60)], {
+    afterBlock: (engine) => {
+      engine.effective()
+    },
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1301,15 +1361,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const curved = curvedCases()
   const curvedRows = await measureNodeAllocations(curved)
   rows.push(...curvedRows)
-  // The routed scene after everything, so every row above keeps its place; then the sets scene, and the newest scene after that.
+  // The routed scene after everything, so every row above keeps its place; then the sets scene, the newest scene and the telemetry scene after that.
   const routed = routedScene()
   rows.push(await measureSceneAllocation(routed))
   const sets = setsScene()
   rows.push(await measureSceneAllocation(sets))
   const newest = newestScene()
   rows.push(await measureSceneAllocation(newest))
+  const telemetry = telemetryScene()
+  rows.push(await measureSceneAllocation(telemetry))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
     for (const id of worstNodes([...nodeRows, ...curvedRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase

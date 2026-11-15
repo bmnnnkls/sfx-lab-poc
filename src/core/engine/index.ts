@@ -2,6 +2,7 @@ export { Engine } from './engine'
 export { METRONOME_DEFAULT_DB, METRONOME_MAX_DB, METRONOME_MIN_DB } from './metronome'
 export type { CountInStart, EngineCommand } from './commands'
 export type { CountInStatus, EngineStatus, PreviewStatus } from './status'
+export type { EffectiveStatus } from './effective-report'
 export { ArrangementPlayer, ArrangementNotes, ArrangementAudio } from './arrangement-player'
 export { heardNotes, type HeardNote } from './heard-notes'
 export {

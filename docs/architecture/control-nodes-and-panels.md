@@ -261,6 +261,19 @@ plain cards; the property editor, the panel built from control nodes and the nod
   card (in the picture area; `nodeHeight` reserves it) and on the front panel (`PanelKind` led / display / bar, so they are arranged, sized
   and hidden like controls); inside a module's own editor there is no track to read from, so the faces stay idle (a module used in a track reports as
   `<use>/<inner>`, which is also the id of its stand-in on that track's panel). Values reach the UI at the status rate (about 30 a second).
+* **Effective values of a modulated parameter** (`engine/effective-report.ts`, `instrument/effective.ts`). A view that shows a parameter a wire moves
+  (a binding or a route) asks for its owner: `engine/watchParams { owner }` (a track's, a group bus's or `master`'s id; null for none) is a runtime
+  command, not part of the project, which `app/project-sync` sends for the owner `state/watched-params` holds. A graph editor registers its owner
+  while it is open (`useWatchParams`; the note graph registers none), and of several open the last wins. While an owner is watched `EngineStatus.effective`
+  is `{ owner, revision, keys?, values }`: one `Float32Array`, a float for each parameter of its graphs (the instrument's patch, then the insert graph) that
+  has a binding or a route, read from `ParamFrame.values` after the block (a block-rate parameter's target, an audio-rate one's last frame), in the
+  order global stage, shared stage, voice stage. A voice-stage parameter is the newest sounding voice's (`VoicePool.newest`), NaN while none sounds; a
+  shared one holds what its source held, as it does for the node. `keys` (`effectiveParamKey`: the graph, the flattened node id and the parameter, as JSON; `effectiveKeyOf`
+  makes one from a control target) are in the first report of a `revision` only; the revision goes up when the watched owner changes or one of its
+  graphs is rebuilt (an edit that rebuilds it, a new voice count). The engine reuses one record for every report, and one array for each revision, so a
+  report allocates nothing per parameter and the status carries `values.length × 4` bytes more; the worklet's post copies it. Nothing is in the status while nothing is
+  watched. `state/status-store` keeps the reading by key (`effectiveValueOf`; a NaN is no value), and `EffectiveValue` shows *Modulated: x* in the parameter's
+  format beside the property editor's and the panel's controls, apart from any override or read value.
 * **Example modules** (`patch/example-modules.ts`; the picker's last category, *Examples*). Modules that ship with the app: *Overtone oscillator*
   (eight sine partials at 1x to 8x the pitch, level 1/k, one level knob each) and *Drawbar organ* (nine drawbars at the footages 16', 5 1/3', 8',
   4', 2 2/3', 2', 1 3/5', 1 1/3', 1', registered 16' / 5 1/3' / 8'), both built by one `additive` builder from a list of partials: a pitch

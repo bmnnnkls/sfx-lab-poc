@@ -34,7 +34,7 @@ import {
   canPin,
   isPinned,
 } from '@core'
-import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore } from '@state'
+import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useControlGesture } from '../controls/use-control-gesture'
 import { PanelView } from '../panel/PanelView'
@@ -121,6 +121,8 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const controlOwner: ControlOwner = track ? { kind: 'track', trackId: track.id } : group ? { kind: 'group', groupId: group.id } : { kind: 'master' }
   const ownerTarget: PatchTarget = track ? { trackId: track.id, graph } : group ? { groupId: group.id } : { master: true }
   const domain = graph === 'notes' ? 'notes' : 'audio'
+  // The engine reports this owner's modulated parameters while the editor is open (the note graph has no routes).
+  useWatchParams(graph === 'notes' ? null : ownerId)
   const modules = useProjectStore((state) => state.project.modules)
   const store = useProjectStore.getState
   const setTrackVoices = useProjectStore((state) => state.setTrackVoices)

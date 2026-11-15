@@ -325,6 +325,14 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return { ...this.instrument.readouts(), ...this.fx.readouts() }
   }
 
+  effectivePatch(): Instrument {
+    return this.instrument
+  }
+
+  effectiveFx(): FxGraph {
+    return this.fx
+  }
+
   setSample(nodeId: string, sampleId: string | null): void {
     this.instrument.setSample(nodeId, sampleId)
     this.fx.setSample(nodeId, sampleId)

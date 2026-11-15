@@ -1,9 +1,10 @@
 import type { NoteIdentity, NoteScope } from '../session'
 import { type Channels, DEFAULT_TEMPO, type TrackExpression } from '../dsp'
 import { createTrackExpression } from '../midi'
-import type { Patch } from '../patch'
+import type { EffectiveDomain, Patch } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
+import { type EffectiveSource, fillNoVoice, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
@@ -21,7 +22,7 @@ import { VoicePool } from './voice-pool'
  * The patch is compiled to a plan (`plan.ts`) and run by the executor (`executor.ts`) over one buffer pool: the global
  * and shared stages' buffers, then one region per voice.
  */
-export class Instrument {
+export class Instrument implements EffectiveSource {
   private readonly pool: VoicePool
   private readonly global: RunningStage
   private readonly shared: RunningStage
@@ -185,6 +186,26 @@ export class Instrument {
     const newest = this.pool.newest()
     if (newest >= 0) (this.pool.voices[newest] as Voice).readouts(found)
     return found
+  }
+
+  /** The keys of the parameters a wire moves: the global stage's, the shared stage's, then the voice stage's. */
+  effectiveKeys(domain: EffectiveDomain, into: string[]): void {
+    stageEffectiveKeys(this.global, domain, into)
+    stageEffectiveKeys(this.shared, domain, into)
+    ;(this.pool.voices[0] as Voice).effectiveKeys(domain, into)
+  }
+
+  /**
+   * Those parameters as the last block left them (`effective.ts`); the voice stage's from the newest sounding voice
+   * (`VoicePool.newest`, ADR-0004 "Voices and visibility"), NaN while none sounds. Allocates nothing.
+   */
+  readEffective(into: Float32Array, offset: number): number {
+    let at = readStageEffective(this.global, into, offset)
+    at = readStageEffective(this.shared, into, at)
+    const newest = this.pool.newest()
+    const voices = this.pool.voices
+    if (newest >= 0) return (voices[newest] as Voice).readEffective(into, at)
+    return fillNoVoice(into, at, (voices[0] as Voice).effectiveCount())
   }
 
   /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the shared mono buffer. */

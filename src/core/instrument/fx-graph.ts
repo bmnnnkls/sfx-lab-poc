@@ -1,7 +1,8 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
-import type { Patch } from '../patch'
+import type { EffectiveDomain, Patch } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
+import { type EffectiveSource, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
@@ -14,7 +15,7 @@ import { type NonFiniteCount, sanitizeFrames } from './sanitize'
  * instrument it keeps one copy of every node (no voices), so reverb tails and filter state carry on from block to
  * block, and a knob change keeps them.
  */
-export class FxGraph {
+export class FxGraph implements EffectiveSource {
   private readonly stage: RunningStage
   private readonly automation: Automation
   /** The graph's two output channels, in the list `process` returns. */
@@ -97,6 +98,15 @@ export class FxGraph {
 
   setSample(nodeId: string, sampleId: string | null): void {
     setStageSample(this.stage, nodeId, sampleId)
+  }
+
+  effectiveKeys(domain: EffectiveDomain, into: string[]): void {
+    stageEffectiveKeys(this.stage, domain, into)
+  }
+
+  /** The parameters a wire moves, as the last block left them (`effective.ts`). */
+  readEffective(into: Float32Array, offset: number): number {
+    return readStageEffective(this.stage, into, offset)
   }
 
   /**

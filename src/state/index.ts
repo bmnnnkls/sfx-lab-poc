@@ -20,7 +20,8 @@ export {
   type LayoutSnapshot,
 } from './layout-store'
 export * from './navigation'
-export { useStatusStore } from './status-store'
+export { type EffectiveReading, effectiveValueOf, nextEffective, useStatusStore } from './status-store'
+export { useWatchParams, useWatchStore, watchOwner, watchedOwner } from './watched-params'
 export {
   usePersistenceStore,
   type Notice,

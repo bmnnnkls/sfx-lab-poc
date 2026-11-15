@@ -1,5 +1,7 @@
 import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
 import { bentFrequencyAt } from '../midi'
+import type { EffectiveDomain } from '../patch'
+import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './effective'
 import { type RunningStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
 
 /** Below this peak level (about -80 dB) of its audio a released voice counts as silent. */
@@ -55,6 +57,20 @@ export class Voice {
   /** The latest value of this voice's indicators. */
   readouts(into: Record<string, number>): void {
     stageReadouts(this.stage, into)
+  }
+
+  /** How many parameters of this voice's stage a wire moves (`effective.ts`). */
+  effectiveCount(): number {
+    return stageEffectiveCount(this.stage)
+  }
+
+  effectiveKeys(domain: EffectiveDomain, into: string[]): void {
+    stageEffectiveKeys(this.stage, domain, into)
+  }
+
+  /** This voice's moved parameters after its last block, written into `into` from `offset`; returns the offset after them. */
+  readEffective(into: Float32Array, offset: number): number {
+    return readStageEffective(this.stage, into, offset)
   }
 
   start(pitch: number, velocity: number, startedAt: number): void {

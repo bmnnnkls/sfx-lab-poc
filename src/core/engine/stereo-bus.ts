@@ -41,6 +41,14 @@ export abstract class StereoBus implements PlayableTrack {
     return this.fx.readouts()
   }
 
+  effectivePatch(): null {
+    return null
+  }
+
+  effectiveFx(): FxGraph {
+    return this.fx
+  }
+
   /** A bus has no clips to launch, so the bar length means nothing to it. */
   setBeatsPerBar(): void {}
 

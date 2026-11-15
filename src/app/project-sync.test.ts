@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { AudioHost } from '@audio'
-import { useControlStore, usePersistenceStore, useStatusStore } from '@state'
+import { useControlStore, usePersistenceStore, useStatusStore, watchOwner } from '@state'
 import { connectEngine } from './project-sync'
 
 let disconnect: (() => void) | undefined
@@ -34,4 +34,21 @@ it('keeps startup failure visible in app state and unsubscribes on disconnect', 
   useStatusStore.getState().setAudioFailure('')
   for (const listener of failureListeners) listener(new Error('late failure'))
   expect(useStatusStore.getState().audioFailure).toBe('')
+})
+
+it('asks the engine for the watched owner\'s modulated parameters while a view shows them, and for none after', () => {
+  const host = { send: vi.fn(), recordingPosition: () => undefined, onStatus: () => () => {}, onFailure: () => () => {} } as unknown as AudioHost
+  const asked = () => vi.mocked(host.send).mock.calls.map(([command]) => command).filter((command) => command.type === 'engine/watchParams')
+  const early = watchOwner('a')
+  disconnect = connectEngine(host)
+  expect(asked()).toEqual([{ type: 'engine/watchParams', owner: 'a' }]) // a view open before the engine connects
+  const later = watchOwner('b')
+  later()
+  early()
+  expect(asked()).toEqual([
+    { type: 'engine/watchParams', owner: 'a' },
+    { type: 'engine/watchParams', owner: 'b' },
+    { type: 'engine/watchParams', owner: 'a' },
+    { type: 'engine/watchParams', owner: null },
+  ])
 })

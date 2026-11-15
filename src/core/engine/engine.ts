@@ -10,6 +10,7 @@ import { Transport } from '../transport'
 import { AudioBoard } from './audio-board'
 import { AudioTaps } from './audio-taps'
 import { AudioTrackRuntime } from './audio-track-runtime'
+import { EffectiveReport, type EffectiveStatus } from './effective-report'
 import type { CountInStart, EngineCommand } from './commands'
 import { GroupBusRuntime } from './group-bus-runtime'
 import { type MixChannel, mixState } from './mix-state'
@@ -198,6 +199,9 @@ export class Engine {
    * master's input.
    */
   private readonly nonFinite = createNonFiniteCount()
+  /** The owner whose modulated parameters the status reports (`engine/watchParams`): a track's or a bus's id, or `master`; null for none. */
+  private watched: string | null = null
+  private readonly effectiveReport = new EffectiveReport()
 
   constructor(private readonly sampleRate: number) {
     this.transport = new Transport(sampleRate)
@@ -255,6 +259,10 @@ export class Engine {
         for (const [id, track] of this.tracks) if (track instanceof TrackRuntime) track.setAutomationNoteGraph(command.tracks.find((t) => t.trackId === id)?.noteGraph ?? command.timeline?.noteGraphs?.[id])
         break
       case 'automation/overrides': this.automation.setOverrides(command.values, command.revision); break
+      case 'engine/watchParams':
+        this.watched = command.owner
+        if (command.owner === null) this.effectiveReport.clear()
+        break
       case 'track/noteOn':
         this.instrument(command.trackId)?.noteOn(command.note, command.pitch, command.velocity)
         break
@@ -573,6 +581,19 @@ export class Engine {
     return { barsLeft: Math.max(1, Math.ceil(this.counting.left / this.transport.beatsPerBar - 1e-9)), beat: -this.counting.left }
   }
 
+  /**
+   * The effective values of the watched owner's graphs as the last block left them (`engine/watchParams`), or undefined while
+   * nothing is watched or the owner is gone. Allocates nothing once the owner's graphs are known (see `EffectiveReport`); the record
+   * is the same object every call.
+   */
+  effective(): EffectiveStatus | undefined {
+    const watched = this.watched
+    if (watched === null) return undefined
+    if (watched === 'master') return this.effectiveReport.read(watched, null, this.master)
+    const track = this.tracks.get(watched)
+    return track === undefined ? undefined : this.effectiveReport.read(watched, track.effectivePatch(), track.effectiveFx())
+  }
+
   /** Snapshot for display. Reading it also resets the output-level peak. */
   status(): EngineStatus {
     const tracks: Record<string, LauncherStatus> = {}
@@ -590,7 +611,8 @@ export class Engine {
     if (Object.keys(masterReadouts).length > 0) readouts.master = masterReadouts
     const preview = this.preview.position()
     const countIn = this.countInStatus()
-    return { ...(countIn && { countIn }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, nonFinite: this.nonFinite.frames, readouts, tracks, ...(preview && { preview }) }
+    const effective = this.effective()
+    return { ...(countIn && { countIn }), ...(effective && { effective }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, nonFinite: this.nonFinite.frames, readouts, tracks, ...(preview && { preview }) }
   }
 
   /** Structural edits cancel the affected track and every transitive note reader, without touching unrelated tracks. */

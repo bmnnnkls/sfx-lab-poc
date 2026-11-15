@@ -15,6 +15,7 @@ export { createBlankControl, createControlFor, createXyFor, type ControlForOptio
 export { nodeTitles } from './titles'
 export { resolveParams } from './resolve'
 export { boundParams } from './bound-params'
+export { type EffectiveDomain, effectiveParamKey } from './effective-key'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
   MODULE_NODE_TYPE,

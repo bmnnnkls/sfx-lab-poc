@@ -1,5 +1,6 @@
 import type { ControlValue } from '../control'
 import type { LauncherStatus } from '../session'
+import type { EffectiveStatus } from './effective-report'
 import type { PlaybackMode } from './playable-track'
 
 export interface CountInStatus {
@@ -49,6 +50,13 @@ export interface EngineStatus {
    * in a voice while no voice sounds, are absent. Unlike peaks, reading does not reset anything: it is the latest value.
    */
   readonly readouts: Readonly<Record<string, Readonly<Record<string, number>>>>
+  /**
+   * While an owner is watched (`engine/watchParams`): the effective value of each of its graphs' parameters that has a binding or a
+   * route, as one float array under keys the first report of each revision carries (ADR-0004 "Voices and visibility"). Absent
+   * while nothing is watched. The engine hands over the same record every time, so a reader that keeps one copies it; the
+   * worklet's post does.
+   */
+  readonly effective?: EffectiveStatus
   readonly tracks: Readonly<Record<string, LauncherStatus>>
   /** The sample being auditioned and the frame it has reached; absent while nothing is. */
   readonly preview?: PreviewStatus

@@ -1001,3 +1001,53 @@ in `graphs-and-nodes.md`, the `nonFinite` comments, a step number in `verificati
 * Typecheck clean; 4632 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
 Commit `b6dec83`.
+
+**Step 9: telemetry** (junior; one engineer, one rework round, the owner's ruling on ADR-0004 in between).
+`engine/watchParams { owner }` (a track's id, a group's id, `'master'`, or `null`) is a runtime command. While an owner
+is watched, `EngineStatus.effective` is `{ owner, revision, keys?, values }`: one reused record (`EffectiveReport`) with
+one `Float32Array` per revision, the watched graphs' parameters with a binding or a route in the order global, shared,
+voice stage, then the insert graph, read from `values[p]` after the block; a voice-stage entry reads
+`VoicePool.newest()`, `NaN` while none sounds. `keys` (`effectiveParamKey`, the same as `effectiveKeyOf` makes from a
+`ControlTarget`) come only in a revision's first report; a new owner or graph object (a patch, voice count or insert
+change) bumps the revision, a `setParam` or depth change doesn't. The worklet's post structured-clones the status, so the
+store always gets a fresh array. `status-store.ts` keeps the reading by key and gives null for a report whose keys never
+arrived; `useWatchParams` keeps one entry per view (the last opened wins, each closing only its own); the graph editor
+watches its owner, and none for the note graph; `project-sync.ts` sends the owner on change and at connect.
+`EffectiveValue` shows "Modulated: x" in the parameter's format, for a bound row too.
+
+*Decided by the owner (2026-11-15):* ADR-0004's Visibility bullet says the watched owner's graphs (a track's, a group
+bus's or the master's), as the plan's Design has it, where it said the selected track's per instrument.
+
+*Found:* a group bus's and the master's insert graphs have routes and bindings like any other and report; an LFO is a
+voice node, so a shared parameter bound to one reads the newest voice and holds 0 before any note.
+
+*Kept findings (all fixed):* a closing view removed another view's watch (a, b, a; review-correctness); the depth test
+sent a wire id that did nothing; no test for a module-flattened key or a group-bus owner; `EffectiveValue` resolving a
+target for rows with no key; three docs points, one an unmeasured claim (review-docs, review-performance).
+
+*Left:*
+* `status()` builds a throwaway object for the `effective` spread: +25 B a report while watched, however many
+  parameters (as the `countIn` and `preview` spreads do).
+* Pending `keys` are cleared by any `status()` or `effective()` call; only the worklet calls it while watched.
+* `EffectiveReport.rebuild` allocates once per revision on the audio thread (the keys, their strings, the array).
+* A caller keeping two statuses must copy the reused record (`status.ts` says so).
+* With two graph editors for different owners open, only the later one shows modulated values; pinned panels show none.
+* The `EffectiveValue` test renders with `renderToStaticMarkup` and writes zustand's initial state (no DOM in the repo);
+  no smoke spec checks the "Modulated" text.
+
+*Check:*
+* Nothing in the status while nothing is watched (`status()` byte-identical to HEAD, 1772 B in review-performance's
+  project).
+* Values equal the engine's `values[p]` after the block; a voice-stage parameter shows the newest voice over a chord, a
+  steal and a release, and `NaN` when none sounds.
+* `keys` only in a revision's first report; a real depth change and a `setParam` move a value and keep the revision.
+* The status path allocates nothing per parameter: the *telemetry* probe scene (a held chord, `effective()` after every
+  block) reads 0; a watched report costs +0.2 µs at 60 parameters and +1.1 µs at 172, and the post about 2 µs more at
+  30 Hz (0.02%). Render untouched.
+* Allocation probe: telemetry 0, newest 0, sets 0, routed 0; Drop 1160.6, steal 79.3, automation 35.8, no-notes 0,
+  arrangement 96.4, session-audio 32, count-in 0, arp 140.6; every node row 0 (140).
+* `pulse` and `workbench` among every smoke group (265); the audio specs (36).
+* Golden: the same 12 out of exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Equivalence 389. Typecheck clean; 4662 unit
+  tests; link check clean.
+
+Commit pending.

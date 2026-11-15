@@ -28,6 +28,11 @@ export type EngineCommand =
   | { readonly type: 'notes/releaseSource'; readonly sourceId: string; readonly channel?: number }
   /** Releases voices and cancels pending note events, retaining effect/envelope tails and clip playback. */
   | { readonly type: 'notes/panic' }
+  /**
+   * Which owner's modulated parameters the status reports (`EngineStatus.effective`): a track's, a group bus's or `master`'s,
+   * or null for none. Not part of the project: a view that shows them asks while it is open.
+   */
+  | { readonly type: 'engine/watchParams'; readonly owner: string | null }
   | { readonly type: 'transport/play' }
   | { readonly type: 'transport/stop' }
   | { readonly type: 'transport/setTempo'; readonly bpm: number }

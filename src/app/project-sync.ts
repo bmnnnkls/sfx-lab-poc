@@ -1,6 +1,6 @@
 import type { AudioHost } from '@audio'
 import { type Project, controlTargetKey, compileAutomation, compileTimelineAutomation, diffProject, projectWithControlValues, resolveControlTarget } from '@core'
-import { useControlStore, useProjectStore, useRecordSettings, useStatusStore, setTouchClock, reconcileTouches, cancelTouches, setRecordClock, reconcileRecords, cancelRecords } from '@state'
+import { useControlStore, useProjectStore, useRecordSettings, useStatusStore, useWatchStore, watchedOwner, setTouchClock, reconcileTouches, cancelTouches, setRecordClock, reconcileRecords, cancelRecords } from '@state'
 
 /** Keeps the engine mirroring the project document and feeds engine status back to the UI. */
 export const connectEngine = (host: AudioHost): (() => void) => {
@@ -11,6 +11,12 @@ export const connectEngine = (host: AudioHost): (() => void) => {
   metronome(useRecordSettings.getState())
   const stopMetronome = useRecordSettings.subscribe((state, previous) => {
     if (state.metronome !== previous.metronome || state.metronomeLevel !== previous.metronomeLevel) metronome(state)
+  })
+  // The owner a view shows modulated parameters of, asked for while the view is open; not part of the project either.
+  if (watchedOwner(useWatchStore.getState()) !== null) host.send({ type: 'engine/watchParams', owner: watchedOwner(useWatchStore.getState()) })
+  const stopWatching = useWatchStore.subscribe((state, previous) => {
+    const owner = watchedOwner(state)
+    if (owner !== watchedOwner(previous)) host.send({ type: 'engine/watchParams', owner })
   })
   const sendDiff = (prev: Parameters<typeof diffProject>[0], next: Parameters<typeof diffProject>[1]) => {
     for (const command of diffProject(prev, next, false)) host.send(command)
@@ -72,6 +78,8 @@ export const connectEngine = (host: AudioHost): (() => void) => {
     cancelTouches(); setTouchClock()
     cancelRecords(); setRecordClock()
     stopMetronome()
+    stopWatching()
+    host.send({ type: 'engine/watchParams', owner: null })
     host.send({ type: 'notes/panic' })
     stopProject()
     stopControls()

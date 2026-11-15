@@ -99,6 +99,14 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return this.fx.readouts()
   }
 
+  effectivePatch(): null {
+    return null
+  }
+
+  effectiveFx(): FxGraph {
+    return this.fx
+  }
+
   setBeatsPerBar(beats: number): void {
     this.launcher.setQuantize(beats)
   }
