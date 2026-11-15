@@ -235,8 +235,9 @@ track idle, divided by the voices sounding at the chord, so a track costs its id
 | Flagship reference voice (3 saws, 24 dB filter, 2 envelopes, 2 LFOs, six modulation chains; 24 nodes) | 3.95 / 3.95 | 112.6 / 116.8 | **27.2 / 28.2** |
 | 7-saw unison through two filters | 3.95 / 3.96 | 43.8 / 46.7 | **10.0 / 10.7** |
 
-ADR-0015 budgets 40 µs per voice for the flagship, which I2 measures on the same patch with routes in place of the chains.
-Its sixth chain modulates saw 2's detune where a pulse width would be, since today's oscillator has none. Across the 54
+ADR-0015 budgets 40 µs per voice for the flagship; [I2](#engine-pi-i2) measures it with routes in place of the chains, set to
+the chains' swings (its render differs from theirs in the cutoff, for the two reasons given there).
+Its sixth chain modulates saw 2's detune where a pulse width would be, since the oscillator has none. Across the 54
 instrument cases (the Factory's 26, the examples' 21, the Starters' 5 and the two reference patches), the most expensive per voice are the Factory bells at 43.3
 (the Glass Rain bells 43.1 to 43.4) and the cheapest the Starters' basic-synth at 4.5 to 4.6; an idle track costs 3.9 to 14.1 µs per block.
 
@@ -312,11 +313,98 @@ order, while the wheel or pressure holds a fraction; it reads 0 alone; I3b decid
 *automation* and *arp* allocate only where a note event is made (`clipEvents`, `qualify`, `childIdentity`, the events' arrays).
 **All 78 node cases read 0 and are clean** (I0: 13 clean, 65 allocating up to 12 288). I1's exit criterion is met.
 
+## Engine PI, I2
+
+What a block costs and allocates after the modulation work (the engine PI's I2: bindings and routes, block-rate ramps,
+audio-rate parameters, smoothing, block mode, the newest voice, telemetry), against [I1](#engine-pi-i1). Taken on 2026-11-15
+on the same Apple M3 Pro (12 cores), Node v24.22.1, darwin arm64, 48 kHz, 128-frame blocks, through `npm run measure` (the
+native runner), at HEAD `f8dd018` with the uncommitted tree of I2's step 11 (the commit that follows holds that tree).
+All nine runs are baselines: the 1-minute load was 1.90 to 4.94 before and after (below 6). Two runs back to back of the
+scenes, nodes, presets and modulated-parameter runners and one of the allocation probe; `compare-runs.ts` flags no row between
+them in scenes (19) or presets (309), five of 78 in nodes (`smooth`, `follower`, `controlDelay`, `compare` and `schmitt`, the
+0.5 to 1 µs rows that jump between two figures from process to process) and two of 318 in the modulated-parameter runner
+(`send/constant`, `mapRange/unwired`). Full tables and the commands are in
+[measurements/engine-pi-i2/final](../measurements/engine-pi-i2/final/README.md).
+
+**Scenes** (ms per block, mean of two runs, against I1's mean). No scene is more than 10% slower; the geometric mean of the 19
+ratios is 1.020:
+
+| Scene | I2 | I1 | Ratio |
+|---|---|---|---|
+| Low Light 6 Build | 0.222 | 0.215 | 1.03 |
+| Low Light 7 Drop | 0.198 | 0.191 | 1.04 |
+| Glass Rain 5 Storm | 0.178 | 0.178 | 1.01 |
+| Glass Rain 4 Garden | 0.172 | 0.171 | 1.01 |
+| Low Light 4 Hook | 0.182 | 0.174 | 1.05 |
+| Demo 2 | 0.024 | 0.023 | 1.07 |
+
+**Presets** (µs per voice per block, run 1 / run 2): 309 rows, geometric mean of the ratios 1.039, **19 more than 10% slower
+than I1's** and one more than 20% (Low Light's dust per voice, 2.33 to 2.82), in the parts that have a voice sounding (held
+1.038, chord 1.049, pattern 1.039, per voice 1.066; idle 1.003); the chord total of the 54 instrument cases is 4.7% over I1's.
+The causes:
+
+* A node whose `process` holds its buffered branch inside the frame loop is compiled with that branch live once any instance
+  in the process runs under a parameter buffer, and its no-buffer path slows. I1's preset population never put a node under a
+  buffer; the flagship's routes and the examples' buffered parameters do, in the same process as every preset. The oscillator
+  runs its buffered loop in a method of its own (`processVarying`); with the loop inline, the same tree read 1.070, 108 rows
+  more than 10% slower, the chord total 9.0% over I1's, and the 7-saw unison (no parameter table at all) 6.9 µs per voice.
+  The other nodes of that shape are BACKLOG X13. So a preset's figure depends on which presets share the process: a property
+  of the comparison, not of the preset alone.
+* Each audio-rate parameter bound to a knob costs a voice about 0.1 µs a block (a fit over 45 presets: 0.103 µs per audio-rate
+  bound table per voice, 0.013 per block-rate table, R² 0.92): `RunningTable.runAudio` scans the knob's global buffer for
+  stillness (`holdsStill`, 128 frames, 42 ns) every block in every voice, plus its call chain. A hat or shaker voice (three
+  audio-rate and three block-rate tables, all single knob bindings) pays about 0.3 µs: 5.96 to 6.29 and 5.94 to 6.28 µs per
+  voice (BACKLOG X9). No shipped preset has a route or a newest boundary.
+* The idle rows' 1.003 hides about 0.15 to 0.3 µs per idle track block of non-finite scans (`sanitizeFrames` over the master
+  input and the return and group boards), per engine, not per voice; block mode's saving offsets it on the heavy idle tracks.
+
+| Patch | Idle | Chord | **Per voice** | I1 per voice | I0 per voice |
+|---|---|---|---|---|---|
+| Flagship reference voice (3 saws, 24 dB filter, 2 envelopes, 2 LFOs, nine routes; 12 nodes) | 3.65 / 3.65 | 56.2 / 56.1 | **13.2 / 13.1** | 13.9 / 13.7 | 27.2 / 28.2 |
+| 7-saw unison through two filters | 3.69 / 3.66 | 28.7 / 28.6 | **6.3 / 6.2** | 6.0 / 5.9 | 10.0 / 10.7 |
+
+Against ADR-0015's 40 µs budget the flagship, with routes in place of its six chains, has 27 µs spare, and costs 5% less than
+with the chains at I1. Its routes are set to the chains' swings, and its render differs from theirs in the cutoff only (peak
+0.175 at 4.045 s, rms of the difference −46.5 dBFS; the level, pitch and pulse-width routes match the chains at −160 to −169
+dBFS), for two designed reasons: a route clamps the cutoff at the parameter's 20 kHz top, where the chains' `cutoff` input
+reached about 38 kHz at note onsets and the biquad held it at 0.45 × fs (the chains against the chains clamped at 20 kHz:
+−48.4 dBFS, peak 0.176 at 4.045 s); and the filter reads its `cutoff` input at a 16-frame stretch's first frame but a parameter
+buffer at its last, a 15-frame lead heard in the 5 ms attack (the clamped chains against the routes: −51.0 dBFS, peak 0.12)
+([changed-renders](../measurements/engine-pi-i2/changed-renders.md)). The most expensive per voice are the bells at 19.3 and
+the Low Light stab at 18.4; the cheapest the dust and the noise sweep at 2.8; an idle track costs 3.7 to 8.0 µs per block.
+
+**Nodes** (µs per block, mean of two runs): 78 rows, geometric mean of the ratios against I1 1.035. Seven rows are more than
+10% slower: `follower`, `smooth`, `compare` and `controlDelay` (1.17 to 1.38, the rows that jump between two figures, flagged
+between the two runs themselves), `perlin` (2.03 to 2.24), and `filter` (0.795 to 0.957) and `filter/stereo` (1.604 to 1.922).
+The filter row is not the audio-rate flag on its cutoff (the node runner hands it no parameter table); it switches between a
+fast mode (about 0.80 to 0.83 µs) and slower ones (about 0.90 and 0.98) from process to process, I1's own tree reading 0.885 to
+0.977 in six runs on the same day; the cause is not understood (BACKLOG X8). `oscillator` 2.00 / 2.01 (I1 1.97), `gain` 0.12.
+
+**A modulated parameter** (the modulated-parameter runner, constant against a parameter under a curve, mean of two runs): of
+164 node rows 117 are above 1.2× and 62 above 2×, the geometric mean of the ratios 2.29, the same as after step 3's derives
+and block mode. A node with a costly derive is close to what it costs under a constant (the filter 0.92 to 1.00, the compressor's
+times 1.04 to 1.05, `reverb` 1.13 to 1.18, `stereoReverb` 1.07 to 1.09, `lfo` 1.16 to 1.21); a parameter that enters the signal
+is read per frame, so a gain reads 1.93, the EQ 2.2 to 2.5, `delay/time` 2.5, `pan` 2.5, and the nodes that cost 0.05 to 0.3 µs
+alone (`constant`, `control`, `xyPad`, `switch`, the math operands) 7 to 68. The four audio-rate parameters under an LFO route,
+µs per block against the same route from a knob at 0 (`constant`, which renders one frame since step 7): gain 3.80 / 1.13, filter
+cutoff 4.63 / 1.83, oscillator frequency 5.63 / 2.18, detune 6.24 / 2.15. What block mode saves per preset is in
+[measurements/engine-pi-i2/block-mode](../measurements/engine-pi-i2/block-mode/README.md): the idle rows 0.94, Glass Rain 0.92 to
+0.93, held, chord, pattern and per voice within noise.
+
+**Allocation** (bytes per block after warm-up): Low Light *Drop* **1 161**, *steal* **79** (with the flagship's routes, as with
+its chains), *automation* **36**, *arrangement* **96**, *session-audio* **32**, *arp* **141**; *no-notes*, *count-in*, *routed*, *sets*,
+*newest* and *telemetry* read **0**, no collection in any window, and **all 140 node rows** (78 plain, 62 under a curve) read 0. They
+are I1's figures; the scenes that allocate do it where a note event is made, apart from *arrangement* and *session-audio* (the
+Note node's known remainder).
+
 ## Bit-for-bit references
 
-`core/engine/old-projects.test.ts` holds bounce hashes taken before round 11a's engine changes: a project with stereo
-files on old audio tracks and a sampler, and twin channels against mono. They must not change unless a decision says
-old projects may sound different. The examples' sound is held by the golden test ([verification](../dev/verification.md#golden-renders)).
+The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's, the
+Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
+([verification](../dev/verification.md#golden-renders)). I2's set is in
+[measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md); I0's stays in
+[measurements/engine-pi-i0](../measurements/engine-pi-i0/README.md#the-reference-set-step-6), for I6's listening pass. The
+sampler's output is held by the two hashes in `sampler.node.test.ts`.
 
 ## Bundle
 
@@ -360,3 +448,5 @@ The main development machine (12 logical cores), on `feat/library-improvements`:
 * **`npm test` with the engine harness's tests** (2026-11-07, `a62635c`, Node 24): 3548 tests took 26 to 28 s before the
   engine PI's I0 and 3640 take 19 to 22 s after it (21.4 s on Node 22); the machine's load moved the figure more than
   the harness's tests, which take about 3 s of test time in parallel. `npm run golden` takes about 80 s.
+* **`npm test` after I2** (2026-11-15, `f8dd018` with step 11): 346 files and 4325 tests (7 skipped) in 17 s; the equivalence suites, the v1
+  adapter and `old-projects.test.ts` (406 tests in 7 files) are gone. `npm run golden` takes 27 to 36 s (62 tests, exact mode with the WAVs).

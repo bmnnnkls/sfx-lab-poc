@@ -10,7 +10,7 @@ import { withPhrase } from './phrase'
 /*
  * The reference renders of ADR-0012 rules 6-8: which renders there are (`referenceRenders`), how each is made, and the files
  * around them. The audio is 32-bit float WAV, kept outside git under `$SFX_RENDERS_DIR/<commit>/<id>.wav`; what goes into git,
- * under docs/measurements/engine-pi-i0/, is the manifest (`references.json`: the options, frame count, peak, sha256 of the WAV
+ * under `MEASUREMENTS_CAMPAIGN` (docs/measurements/engine-pi-i2/; I0's set, docs/measurements/engine-pi-i0/, stays as it was taken), is the manifest (`references.json`: the options, frame count, peak, sha256 of the WAV
  * bytes and the fingerprint file of every render) and the fingerprints (`fingerprints/<id>.json`). Pure data and file helpers,
  * no test and no script: the script that renders the set is step 6's, the check over it `tests/golden/content.golden.test.ts`.
  *
@@ -240,8 +240,13 @@ export const sha256 = (bytes: Uint8Array): string => createHash('sha256').update
 
 /** The folder of the repository, from this file. */
 const REPO_ROOT = resolve(import.meta.dirname, '../..')
-/** The committed side of the set: the manifest, the fingerprints and (step 6) the README. */
-export const MEASUREMENTS_DIR = join(REPO_ROOT, 'docs', 'measurements', 'engine-pi-i0')
+/**
+ * The folder, from the repository root, of the committed side of the set: the manifest, the fingerprints and `changed-renders.md`,
+ * which describes the set and the renders that changed at the retake. I2's retake (step 11) moved it here from
+ * `docs/measurements/engine-pi-i0`, whose set stays in git as I0 took it (described in that folder's README), for I6's listening pass.
+ */
+export const MEASUREMENTS_CAMPAIGN = 'docs/measurements/engine-pi-i2'
+export const MEASUREMENTS_DIR = join(REPO_ROOT, MEASUREMENTS_CAMPAIGN)
 export const MANIFEST_FILE = join(MEASUREMENTS_DIR, 'references.json')
 
 /** `$SFX_RENDERS_DIR`, or `renders/` in the repository (gitignored; a worktree has its own): where the WAVs live, outside git. */

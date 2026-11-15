@@ -72,9 +72,7 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   bit for bit as it did; **stereo**, a two-channel scratch, the read position, fade and level worked out once
   per frame and both channels read there (`readRegionAt(sample, channel, …)`). The track's tap 0 stays one signal, the
   average of the two channels. **New audio tracks start in stereo** (`NEW_AUDIO_TRACK_STEREO` in `core/project`, the one place
-  that decides); instrument tracks keep a mono `Track in`. `engine/old-projects.test.ts` holds the bounce hashes of
-  a project with a stereo file and of twin channels against mono, taken before 11a changed the engine; the examples' sound
-  is held by the golden test.
+  that decides); instrument tracks keep a mono `Track in`. The examples' sound is held by the golden test.
 
 ## Return tracks and sends
 

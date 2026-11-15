@@ -457,7 +457,8 @@ describe('the harness checks itself on one short render', () => {
     expect(more.pass).toBe(false)
     expect(more.value).toBeGreaterThanOrEqual(1.4)
     expect(more.value).toBeLessThanOrEqual(1.6)
-    expect(more.message).toMatch(/channel \d moved most, at \d\.\d+ s in band [\d.]+ k?Hz/)
+    // The band is one of the third-octave bands, or the lowest group the comparison merges (`40–100 Hz`): a gain change moves every band alike, so the first of equals is named.
+    expect(more.message).toMatch(/channel \d moved most, at \d\.\d+ s in band [\d.]+(\u2013[\d.]+)? k?Hz/)
   })
 
   it('a 1e-7 perturbation passes exact and fails nothing else', () => {

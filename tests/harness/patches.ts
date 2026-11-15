@@ -2,54 +2,53 @@ import type { Patch } from '../../src/core'
 import { patchOf } from '../../src/core/examples/builder'
 
 /*
- * The two reference patches of the CPU harness, instrument patches built from today's nodes. Each is a stand-in for a
+ * The two reference patches of the CPU harness, instrument patches built from the registry's nodes. Each is a stand-in for a
  * number the engine PI quotes, so it must not drift: change one and the figure it anchors is a different figure.
  */
 
 /**
  * The flagship reference voice (Decision 9): 3 saws through a 24 dB filter, 2 envelopes, 2 LFOs and six modulation chains
- * made of *Map range* and *Add* nodes, onto cutoff, level, pitch and pulse width. It is O7's starting point: the harness
- * measures its µs per voice per block with today's chains, and O7's target of 40 µs measures the same voice after I2 has
- * replaced the chains with routes. ADR-0013 puts a 3-oscillator, 24 dB voice at about 11 µs per block before any chains.
+ * of routes (ADR-0004), onto cutoff, level, pitch and pulse width. It is O7's starting point: the harness measures its µs
+ * per voice per block, and ADR-0015 budgets 40 µs for it. ADR-0013 puts a 3-oscillator, 24 dB voice at about 11 µs per block
+ * before any modulation.
  *
- * The oscillator has no pulse width (a square is fixed at 50%), so the pulse-width chain drives the closest thing it has:
- * the second saw's `detune` socket (`param:detune`), a slow sweep of ±12 cents that makes the three saws beat against each
- * other, the supersaw's own timbre movement. It is a chain of the same shape (LFO, *Map range*, *Add*, one wire onto a
- * parameter), so its cost is the cost O7's route replaces. The chains:
+ * Each chain is one route per source (`source>node.param:id@depth`), a depth in units of the parameter's full travel
+ * (ADR-0004: value = denorm(clamp01(norm(base) + depth × shape(source)))). Pitch is routed on `detune`, since `pitch` is not
+ * a parameter yet (I3b). The oscillator has no pulse width (a square is fixed at 50%), so the pulse-width chain drives the
+ * closest thing it has: the second saw's `detune`, a slow sweep of ±12 cents that makes the three saws beat against each
+ * other, the supersaw's own timbre movement. The chains, with their arithmetic:
  *
- *   1. cutoff: LFO 1 -> Map range -> Add (plus the filter envelope) -> Cutoff
- *   2. cutoff: LFO 2 -> Map range -> Add (plus the note's velocity) -> Cutoff
- *   3. level:  LFO 1 (0..1) -> Map range -> Add -> Level's CV
- *   4. pitch:  LFO 1 -> Map range -> Add -> Pitch of saws 1 and 2 (vibrato)
- *   5. pitch:  LFO 2 -> Map range -> Add -> Pitch of saw 3 (a slow wander)
- *   6. "pulse width": LFO 2 (0..1) -> Map range -> Add -> Detune of saw 2
+ *   1. cutoff: LFO 1 (±1) and the filter envelope (0..1). The knob spans log2(20000 / 20) = 9.966 octaves, so 3 octaves
+ *      (the envelope's full reach) are 3 / 9.966 = 0.301 of its travel and ±1.2 octaves (the LFO's) are 0.1204.
+ *   2. cutoff: LFO 2 (0..1) and the note's velocity (0..1): the LFO sweeps 1.2 octaves upward (0.1204 unipolar), velocity
+ *      opens up to 3 octaves (0.301 unipolar).
+ *      The knob rests at 170.5 Hz, the cutoff with the envelope, velocity and both LFOs at 0.
+ *   3. level:  LFO 1 (0..1) onto Level's `gain` (linear 0..2, so a depth of 0.0125 is a gain of 0.025): 0.075 at the
+ *      LFO's bottom, 0.1 at its top.
+ *   4. pitch:  LFO 1 (±1) onto Saw 1's and Saw 2's `detune` (±1200 cents, a travel of 2400): ±12 cents is a depth of 0.005.
+ *   5. pitch:  LFO 2 (±1) onto Saw 3's `detune`: ±6 cents is 0.0025.
+ *   6. "pulse width": LFO 2 (0..1) onto Saw 2's `detune`, a swing of 24 cents (0.01 unipolar) from the knob's -12 up to +12.
+ *
+ * Its render differs from the chains' (peak 0.175 at 4.045 s, rms of the difference -46.5 dBFS) only in the cutoff; the level,
+ * pitch and pulse-width routes match the chains to -160 dBFS and below. Two designed differences: the route clamps the cutoff
+ * at the parameter's 20 kHz top, where the chains' `cutoff` input reached about 38 kHz at note onsets and the biquad held it
+ * at 0.45 × fs (about -48 dBFS of the difference); and the filter reads its `cutoff` input at a 16-frame stretch's first frame
+ * but a parameter buffer at its last, a 15-frame lead heard in the 5 ms attack (about -51 dBFS).
  */
 export const flagshipPatch = (): Patch =>
   patchOf(
     [
       { id: 'note', type: 'note' },
       { id: 'osc1', type: 'oscillator', name: 'Saw 1', params: { waveform: 1, detune: -9 } },
-      { id: 'osc2', type: 'oscillator', name: 'Saw 2', params: { waveform: 1, detune: 0 } },
+      { id: 'osc2', type: 'oscillator', name: 'Saw 2', params: { waveform: 1, detune: -12 } },
       { id: 'osc3', type: 'oscillator', name: 'Saw 3', params: { waveform: 1, detune: 9 } },
-      { id: 'filt', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 900, resonance: 2, cvAmount: 3 } },
+      { id: 'filt', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 170.5, resonance: 2 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.3, release: 0.3 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.7, release: 0.3 } },
       { id: 'lfo1', type: 'lfo', name: 'LFO 1', params: { shape: 0, rate: 5.5 } },
       { id: 'lfo2', type: 'lfo', name: 'LFO 2', params: { shape: 1, rate: 0.4 } },
-      { id: 'cutMap1', type: 'mapRange', name: 'Cutoff 1: range', params: { inMin: -1, inMax: 1, outMin: -0.4, outMax: 0.4 } },
-      { id: 'cutAdd1', type: 'add', name: 'Cutoff 1: plus envelope' },
-      { id: 'cutMap2', type: 'mapRange', name: 'Cutoff 2: range', params: { inMin: 0, inMax: 1, outMin: -0.8, outMax: -0.4 } },
-      { id: 'cutAdd2', type: 'add', name: 'Cutoff 2: plus velocity' },
-      { id: 'levMap', type: 'mapRange', name: 'Level: range', params: { inMin: 0, inMax: 1, outMin: 0.75, outMax: 1 } },
-      { id: 'levAdd', type: 'add', name: 'Level: offset' },
-      { id: 'pitMap1', type: 'mapRange', name: 'Pitch 1: range', params: { inMin: -1, inMax: 1, outMin: -0.06, outMax: 0.06 } },
-      { id: 'pitAdd1', type: 'add', name: 'Pitch 1: offset' },
-      { id: 'pitMap2', type: 'mapRange', name: 'Pitch 2: range', params: { inMin: -1, inMax: 1, outMin: -0.03, outMax: 0.03 } },
-      { id: 'pitAdd2', type: 'add', name: 'Pitch 2: offset' },
-      { id: 'pwMap', type: 'mapRange', name: 'Pulse width stand-in: range', params: { inMin: 0, inMax: 1, outMin: -12, outMax: 12 } },
-      { id: 'pwAdd', type: 'add', name: 'Pulse width stand-in: offset' },
       { id: 'amp', type: 'gain', name: 'Note shape' },
-      { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.1 } },
+      { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.075 } },
       { id: 'out', type: 'output' },
     ],
     [
@@ -59,30 +58,18 @@ export const flagshipPatch = (): Patch =>
       'note.gate>filtEnv.gate',
       'note.gate>ampEnv.gate',
       // 1 and 2: cutoff
-      'lfo1.out>cutMap1.in',
-      'cutMap1.out>cutAdd1.a',
-      'filtEnv.out>cutAdd1.b',
-      'cutAdd1.out>filt.cutoff',
-      'lfo2.uni>cutMap2.in',
-      'cutMap2.out>cutAdd2.a',
-      'note.velocity>cutAdd2.b',
-      'cutAdd2.out>filt.cutoff',
+      'lfo1.out>filt.param:cutoff@0.1204',
+      'filtEnv.out>filt.param:cutoff@0.301',
+      'lfo2.uni>filt.param:cutoff@0.1204',
+      'note.velocity>filt.param:cutoff@0.301',
       // 3: level
-      'lfo1.uni>levMap.in',
-      'levMap.out>levAdd.a',
-      'levAdd.out>level.cv',
+      'lfo1.uni>level.param:gain@0.0125',
       // 4 and 5: pitch
-      'lfo1.out>pitMap1.in',
-      'pitMap1.out>pitAdd1.a',
-      'pitAdd1.out>osc1.pitch',
-      'pitAdd1.out>osc2.pitch',
-      'lfo2.out>pitMap2.in',
-      'pitMap2.out>pitAdd2.a',
-      'pitAdd2.out>osc3.pitch',
+      'lfo1.out>osc1.param:detune@0.005',
+      'lfo1.out>osc2.param:detune@0.005',
+      'lfo2.out>osc3.param:detune@0.0025',
       // 6: pulse width, as detune
-      'lfo2.uni>pwMap.in',
-      'pwMap.out>pwAdd.a',
-      'pwAdd.out>osc2.param:detune',
+      'lfo2.uni>osc2.param:detune@0.01',
       // the voice
       'osc1.out>filt.in',
       'osc2.out>filt.in',

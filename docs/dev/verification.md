@@ -47,15 +47,7 @@ When to run what:
 
 A change that must leave a DSP node's output as it was is checked against a hash taken from the old code: render many
 cases (every mode, odd speeds, release, retrigger), hash the floats, check the old file out to read the hash, and keep
-it in the test (`sampler.node.test.ts`). A whole batch of nodes is compared with the old code itself: `tests/harness/equivalence.ts`
-extracts `src/core` at a commit with `git archive` into a scratch folder, imports its registry and drives the old node
-and the new one alike (every wiring, every parameter at its ends, inside and past them, a change mid-run, curves,
-blocks of 128, 100 and 7), bit for bit; a mutant (a changed constant, a removed clamp) must fail it. A curve run on a
-parameter whose handling under a buffer was changed on purpose (sampled once per 16 frames, or converted through
-`fast-math.ts`) is left out of the comparison: `CHANGED_UNDER_A_CURVE` in `equivalence.ts` lists them, and each suite
-counts them as `curvesLeftOut`. It needs the
-commit, so it skips with its reason in a shallow clone, as CI's is. These suites pin the sound of the engine PI's I0
-and go when I2 has changed it. Browser tests that need a position the UI doesn't print (the cursor's frame)
+it in the test (`sampler.node.test.ts`). Browser tests that need a position the UI doesn't print (the cursor's frame)
 put a marker there and read the saved project (`wave-marks.smoke.spec.ts`). A measuring script that drives the
 stores itself on the dev server's page stubs the app's entry (`page.route` on `/src/main.tsx`, a regex since Vite adds
 `?t=`), so the app's own services don't answer the same stores (`scripts/measure-second-pane.cjs`). What a canvas
@@ -89,7 +81,7 @@ a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails
 Unit tests sit beside the code; `core/examples/route-fixture.ts` holds the shared modulation-route fixtures (exported from `examples/index.ts`) for tests of anything that copies or compares a wire. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
 (no `ui` component selects the whole transport status). The sanitizer and the refusal of files below the current format version are tested against the committed fixtures
-in `core/persistence/fixtures/` (saved at the current version; there are no migrations), and old projects' bounce hashes in `core/engine/old-projects.test.ts`
+in `core/persistence/fixtures/` (saved at the current version; there are no migrations); what the examples sound like is held by the golden renders
 ([baselines](../reference/baselines.md#bit-for-bit-references)).
 
 The Pages workflow runs unit/architecture, build/typecheck and smoke checks on PRs and main. PRs get read-only
@@ -252,10 +244,14 @@ what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with in
 
 A render of the shipped content, stored as audio, answers "did the sound change?" when no one can listen. The reference set
 is 61 renders (both examples' scenes, the demo project's, the Starters' tracks and the Factory's items), described in the
-[campaign README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). `npm run golden` is
-`GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it with the reference
-in the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8). Without `GOLDEN`
-the test reads nothing; with it, a missing manifest fails. The check takes about 80 s.
+first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after a
+listening check of the renders that changed: the manifest, the fingerprints and the list of what changed are in
+[measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md) (`references.json`, `fingerprints/`;
+`MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder). The set the engine work started from stays in
+git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
+`npm run golden` is `GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it
+with the reference in the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8).
+Without `GOLDEN` the test reads nothing; with it, a missing manifest fails. The check takes 27 to 36 s on an Apple M3 Pro.
 
 | Mode | Passes when | For | Limit |
 |---|---|---|---|
@@ -276,9 +272,9 @@ band that moved most.
 
 The WAVs are not in git. They live in `renders/<commit>/<id>.wav` at the repository root (gitignored, so each checkout
 and worktree has its own; `SFX_RENDERS_DIR` points elsewhere). With them the check runs *exact* as well as the
-fingerprint modes; without them (CI) only the fingerprints, which need nothing outside git.
-`scripts/engine-harness/render-references.ts` writes the set, and refuses a dirty tree and a render that is not finite
-or not audible; `--verify` renders again and compares every sha256 with the manifest (it writes nothing):
+fingerprint modes; without them (a fresh checkout) only the fingerprints, which need nothing outside git.
+`scripts/engine-harness/render-references.ts` writes the set, and refuses a dirty tree unless `--allow-dirty`, and a
+render that is not finite or not audible; `--verify` renders again and compares every sha256 with the manifest (it writes nothing):
 
 ```bash
 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts
@@ -286,6 +282,8 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
 ```
 
 At the manifest's commit a second render reproduces every hash; at a later one a mismatch means the engine's output
-changed. The check runs only with `GOLDEN=1`, never in `npm test`. The references are retaken on purpose, after a
+changed. The check runs only with `GOLDEN=1`, by hand: it is not in `npm test`, which it would lengthen by 27 to 36 s,
+and not in CI. It is part of the gate for a change to an engine path (`core/engine`, `core/dsp`, `core/instrument`,
+`audio/`: run `npm run golden` beside the audio specs). The references are retaken on purpose, after a
 listening check, when a change is meant to alter the sound ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8); a
-reseed moves the *stochastic* renders the same way. `core/engine/old-projects.test.ts` keeps its own hashes in `npm test`.
+reseed moves the *stochastic* renders the same way.

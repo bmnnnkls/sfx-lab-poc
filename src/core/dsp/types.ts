@@ -67,13 +67,17 @@ export interface ParamSpec {
   readonly curve?: 'linear' | 'log' | 'exp'
   /** `false`: no socket for this parameter although it is numeric (a setting, or a value the panel owns, such as a switch's state). */
   readonly socket?: false
-  /** `'block'` (the default): one value per block, ramped by the engine. `'audio'`: a per-frame buffer whenever anything feeds it. */
+  /** `'block'` (the default): one value per block, ramped by the engine. `'audio'`: a per-frame buffer whenever a source, a curve or a ramp moves it inside the block, none while all of them hold still. */
   readonly rate?: 'block' | 'audio'
   /** Read in `create`, no socket, never ramped; a change rebuilds the node (ADR-0010). */
   readonly structural?: boolean
-  /** Ramp time for values set from outside the graph, in ms (10 by default, 0 for enums and switches). */
+  /**
+   * Ramp time for values set from outside the graph, in ms: 10 when absent. An option, a boolean, a latched and a structural
+   * parameter never ramp, whatever it says (`smoothMsOf` in `instrument/plan.ts`); a `step` with `smoothMs: 0` is a stepped
+   * count, snapped each frame of a ramp (`snapStep`), where any other `step` is only the knob's resolution.
+   */
   readonly smoothMs?: number
-  /** No real knob range (math operands, a control's own range, `active`): takes bindings, no routes. */
+  /** No real knob range (math operands, a control's own range, a threshold): takes bindings, no routes. */
   readonly bindingsOnly?: boolean
   /**
    * The node acts on each set from outside, not only on the value at the block's start (ADR-0005 `latch`): `'rise'` counts

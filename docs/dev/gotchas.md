@@ -217,9 +217,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   `latch.test.ts`) or wires the output into something that renders the block. The opposite holds too: a block-mode node with
   no wired input renders the whole block in any block where one of its parameters moves (a set's ramp, a curve, a source
   that moved), so a test that counts one-frame blocks, or times block mode, holds its parameters still. *(engine PI I2, step 7)*
-* **Old projects must stay bit for bit the same.** Engine changes that touch mixing or decoding are checked against
-  bounce hashes taken before the change (`core/engine/old-projects.test.ts`). `monoAt` rounds exactly as the old
-  `toMono` did, through a `Float32Array`. *(round 11a)*
+* **The content's sound is held by the golden renders, not by hashes.** An engine change that must leave the shipped
+  content as it was passes `npm run golden` in exact mode; one that changes the sound on purpose retakes the references after
+  a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps
+  hashes of its own (`sampler.node.test.ts`); the golden set plays no sample. `monoAt` rounds through a `Float32Array`, as the
+  mono mix of a stereo sample always has. *(round 11a, engine PI I2)*
 
 ## Measuring
 

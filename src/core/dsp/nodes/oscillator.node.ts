@@ -76,31 +76,57 @@ class Oscillator implements DspNode {
     }
   }
 
+  /**
+   * One branch before the loop (rule 2): without a buffer the loop below runs on values read once, inline in `process`;
+   * under one, `processVarying`. With both loops in `process`, V8 compiled the buffered branch into the constant path of
+   * every oscillator in the process once any ran under a buffer, and the constant path slowed.
+   */
   process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const frequencyIn = io.inputs[0]?.[0] ?? null
     const pitchCv = io.inputs[1]?.[0] ?? null
     const held = this.held
+    if (held.begin(params) !== 0) {
+      this.processVarying(frames, sampleRate, frequencyIn, pitchCv, out)
+      return
+    }
     const current = held.current
-    const varying = held.begin(params)
-    let shape = Math.round(current[WAVEFORM] as number)
+    const shape = Math.round(current[WAVEFORM] as number)
     this.derive()
-    let ratio = this.ratio
-    let baseFrequency = current[FREQUENCY] as number
-    let semitones = current[PITCH_AMOUNT] as number
+    const ratio = this.ratio
+    const baseFrequency = current[FREQUENCY] as number
+    const semitones = current[PITCH_AMOUNT] as number
     let phase = this.phase
 
     for (let i = 0; i < frames; i++) {
-      if (varying !== 0) {
-        held.frame(i)
-        shape = Math.round(current[WAVEFORM] as number)
-        this.deriveFast()
-        ratio = this.ratio
-        baseFrequency = current[FREQUENCY] as number
-        semitones = current[PITCH_AMOUNT] as number
-      }
       // The `pitch` input keeps v1's arithmetic, so a played oscillator sounds as before; it goes in I3b, for a `pitch` parameter.
+      const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
+      const frequency = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      out[i] = waveAt(shape, phase)
+      phase += frequency / sampleRate
+      if (phase >= 1) phase -= Math.floor(phase)
+    }
+    this.phase = phase
+  }
+
+  /**
+   * A block under a parameter buffer: every parameter taken per frame, the ratio through `deriveFast` (rule 7), the
+   * arithmetic `process`'s. `derive` runs first, as it does without a buffer, so a detune that holds the value it had
+   * keeps its `2 **` ratio. `frames` and `sampleRate` are whole numbers, so passing them boxes nothing (rule 1).
+   */
+  private processVarying(frames: number, sampleRate: number, frequencyIn: Float32Array | null, pitchCv: Float32Array | null, out: Float32Array): void {
+    const held = this.held
+    const current = held.current
+    this.derive()
+    let phase = this.phase
+    for (let i = 0; i < frames; i++) {
+      held.frame(i)
+      const shape = Math.round(current[WAVEFORM] as number)
+      this.deriveFast()
+      const ratio = this.ratio
+      const baseFrequency = current[FREQUENCY] as number
+      const semitones = current[PITCH_AMOUNT] as number
       const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
       const frequency = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
       out[i] = waveAt(shape, phase)

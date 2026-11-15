@@ -11,16 +11,17 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  *     A reseed is met by retaking those goldens after listening (ADR-0012 rule 8).
  *   * Exact mode, when the reference WAV is in the renders folder (`$SFX_RENDERS_DIR/<commit>/`, default `renders/` in the repository, gitignored): the
  *     fresh samples against the WAV, no frame more than 1e-6 apart, and the WAV's sha256 against the manifest. With the WAV the
- *     settled check first lines the fresh render up with it (the global lag within one block, reported); without it (CI) the
- *     renders are compared as they come, so their timing must be identical.
+ *     settled check first lines the fresh render up with it (the global lag within one block, reported); without it (a fresh
+ *     checkout) the renders are compared as they come, so their timing must be identical.
  * A failure names the render, channel, time and band that moved most. A difference in length is reported, and fails only exact mode.
  *
- * GOLDEN_EXACT=0 leaves exact mode out (the WAV, when present, still lines a settled render up): for the steps of the engine PI's
- * I2 that change the sound on purpose (step 4's block ramps to step 11's retake), whose renders are held to settled and
- * stochastic mode against I0's references: `GOLDEN_EXACT=0 npm run golden`.
+ * GOLDEN_EXACT=0 leaves exact mode out (the WAV, when present, still lines a settled render up): for a change that alters the
+ * sound on purpose before the references are retaken, whose renders are held to settled and stochastic mode against the
+ * committed set's fingerprints: `GOLDEN_EXACT=0 npm run golden`.
  *
- * Armed by hand with GOLDEN=1 (`npm run golden`) until I2 arms it by default. Without the manifest `docs/measurements/engine-pi-i0/
- * references.json` (step 6 makes it) there is nothing to check, and the run fails saying so.
+ * Armed by hand with GOLDEN=1 (`npm run golden`): part of the gate for a change to an engine path, not in `npm test` and not in
+ * CI. Without the manifest `docs/measurements/engine-pi-i2/references.json` (`MEASUREMENTS_CAMPAIGN`; I0's set stays beside it,
+ * in `engine-pi-i0/`) there is nothing to check, and the run fails saying so.
  * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *
  * Run: npm run golden

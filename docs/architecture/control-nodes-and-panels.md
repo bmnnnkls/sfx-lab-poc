@@ -104,9 +104,7 @@ A front panel can be played from the Pinned view while the editors show somethin
 
 ## Control nodes, parameter sockets and the global stage
 
-A knob is a node you wire, and any numeric parameter can be driven by a wire. (Built so far: the engine, the model and the
-plain cards; the property editor, the panel built from control nodes and the node pictures follow, see
-[the control-nodes handoff](../archive/handoffs/HANDOFF-control-nodes.md).)
+A knob is a node you wire, and any numeric parameter can be driven by a wire.
 
 * **Parameter sockets** (`dsp/param-sockets.ts`, `describeNode`). Every numeric, non-enum parameter `p` of a **sound** node also
   appears as an input socket `param:p` of kind `control` (`PortSpec.param` names the parameter). They are generated, not written
@@ -190,8 +188,21 @@ plain cards; the property editor, the panel built from control nodes and the nod
   units): at block rate the depth at each block's end, at audio rate frame by frame (`RunningTable.depthLanes`). `setStageParam`
   itself is the jump; a note graph's helpers (`NoteControlGraph`) use it, since note-graph parameters are outside ADR-0005. The
   mixer's fader, pan and send levels and the master fader ramp the same way (`ChannelStrip`, `SendKnobs`; mixing-and-routing).
+* **Block mode** (ADR-0005 "Rates are decided by the executor", `blockModeNodes` in `instrument/plan.ts`). A modulator, control or pure
+  math node (a definition with `blockMode: true`) whose outputs are read only by block-rate parameters (a binding or a route into a
+  `block` parameter, or an option or boolean at any rate) or by other nodes in block mode is marked `PlanNode.blockMode`, and the executor
+  renders **one frame** for it, with `ctx.hop` the block's frames, and writes it at the block's last index, where every reader already
+  looks. The sound is the same as with the whole block (bit for bit: an LFO or Perlin advances its `hop` frames with the same wraps and
+  draws, an envelope takes every step; a block-mode node's `ParamFrame.buffers` are always null), so only the cost changes: it is
+  measured per preset in the harness. A node renders the whole block when anything reads it at audio rate or across a voice → shared
+  boundary, when one of its own inputs that carries a `gate` or a `trigger` is wired, in a stage's first block and a voice's first, in
+  the global stage while a voice starts, and, for a node with no wired input, while one of its parameters moves inside the block.
+  A node that keeps state from a signal input (a smoother, a counter, a sample and hold) does not declare `blockMode`, since one frame
+  cannot stand for the frames it skipped. `setBlockModeDefault(false)` and `PlanSettings.blockMode` turn it off for the tests and the
+  harnesses: `BLOCK_MODE=0` runs the per-preset runner with it off, and `GOLDEN_BLOCK_MODE=1` arms
+  `tests/golden/block-mode.golden.test.ts`, which renders every reference with it on and off and holds the two within 1e-6.
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
-  `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
+  `control` (read from the source's last frame once per block at block rate, every frame at audio rate, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
   stereo node declares `channels: 1` (sockets are mono either way).
   Wires from a control output are drawn dashed green; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
@@ -219,9 +230,10 @@ plain cards; the property editor, the panel built from control nodes and the nod
   wired into its port, or, unwired, the parameter of the same id (which has its own socket); the result is never NaN or
   infinite (rounded to float32 first, so a product that overflows the buffer is 0, not Infinity). *Hz to MIDI* gives 0, the
   lowest note, for 0 or less; fractional notes work. Math nodes are global-capable.
-  **Parameters are read once per block**, not per sample: a rule with settings returns a `MathRule` (`block` reads the parameters, and
-  anything worked out from them such as a smoothing coefficient or a clock's step, into its closure; `sample` does no lookups), so a
-  change lands at the next block, which is when a set from outside and the sockets deliver it anyway. A rule marked `pure` (no state: arithmetic,
+  **Parameters are read once per block** when nothing moves them inside it, not per sample: a rule with settings returns a `MathRule`
+  (`block` reads the parameters, and anything worked out from them such as a smoothing coefficient or a clock's step, into its closure;
+  `sample` does no lookups). Under a parameter buffer (a ramp to a new target, a route, a curve) `block` runs again for each frame, or
+  once per stretch of 16 for the settings the spec names `sampled` (a costly derive), so a moving setting follows its source. A rule marked `pure` (no state: arithmetic,
   conversions, Map range, Quantize, Mix, MIDI to Hz) with nothing wired into it runs once per block and fills the buffer. Together about
   2.4 times cheaper per audio-rate math node (2.7 % to 1.1 % of real time each in the test container), with output identical to the bit.
 * **Sources of sound and chance** (`dsp/random.ts`, `dsp/nodes/{noise,perlin,geiger,random}.node.ts`). Everything random is **seeded**
@@ -261,7 +273,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   finishes its phase at the new speed) with no command to the node. Only *Clock* and the *LFO* use it so far; delays, stutter and the
   rest are still in seconds.
 * **Analysis** (`dsp/nodes/analysis/`, category *Analysis*; audio in, control out). They read a sound, so they are voice or shared
-  nodes (never global), and their `control` outputs can feed a parameter socket (read once per block) or any signal input. *Envelope
+  nodes (never global), and their `control` outputs can feed a parameter socket (read at the parameter's rate, above) or any signal input. *Envelope
   follower* (`Follower`: a one-pole with its own attack and release, peak or RMS; RMS of a sine reads 0.707 of its peak). *Level (dB)*
   (the same follower, symmetric, then `20 log10`, floor -120 dB, 0 dB is full scale). *Pitch detector* (`yin.ts`: the YIN method on the
   input averaged down to about 12 kHz, a 1024-sample window looked at every 256, parabolic interpolation; outputs `out` (the frequency), which holds the

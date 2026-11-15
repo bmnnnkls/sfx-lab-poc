@@ -108,8 +108,8 @@ describe('as the stage loop did it', () => {
   const fx = (patch: Patch) => new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
 
   it('a lifted node has two channels on a lifted channel port and one on a modulation input or a control port', () => {
-    // The widths I0's `stereoPorts` gave each port of a node run in stereo, written out (the equivalence suites check the
-    // patcher's shape against I0's definitions), so a change to how channels are declared or counted fails here.
+    // The widths I0's `stereoPorts` gave each port of a node run in stereo, written out, so a change to how channels
+    // are declared or counted fails here.
     const widths: Record<string, { inputs: number[]; outputs: number[] }> = {
       gain: { inputs: [2, 1], outputs: [2] },
       filter: { inputs: [2, 1], outputs: [2] },

@@ -42,7 +42,9 @@ note graph and tempo-synced delay timing.
   parameter that declares a latch (a switch's press, a reseed). `io` is one planar view per channel per port. A node
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
-  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `blockMode`, and on its ports
+  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `blockMode` (one frame can stand for a block of it,
+  [control nodes](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)), on each parameter its `rate` (`block`, a ramp
+  from the last frame of the sources, or `audio`, every frame), `smoothMs` and `bindingsOnly`, and on its ports
   `carries`, what the numbers mean ([ADR-0003](../decisions/adr/0003-signal-conventions.md)). The registry test
   (`instrument/registry.test.ts`) holds the port order, names and meanings; an architecture test bans `Math.random`
   in `core/dsp`, `core/instrument` and `core/engine`.
@@ -73,8 +75,12 @@ An instrument track's patch hears what the keyboard does besides notes ([midi](m
   name, `format: 'midiCC'`, no socket) and one output, *Value*, the track's value of that CC from 0 to 1, from
   `ProcessContext.expression`; 0 outside an instrument's patch. Being global it reads the same in every voice. An
   output fed only by it still sounds only while a note does, since the Output node runs per voice.
-* These values change once per block; a patch that steps audibly (a filter swept by a 7-bit CC) puts a *Smooth* node
-  after them.
+* These values change once per block. A block-rate parameter they reach reads them at the block's end and ramps across that
+  block from the value the previous block ended on (ADR-0004), so a 7-bit CC does not step it at the block's edge. An audio-rate
+  parameter (a filter's `cutoff`, an oscillator's `frequency` or `detune`, a gain's `gain`) gets no buffer from a source that
+  holds still through the block, so it takes the new value at the block's start and steps (`RunningTable.runAudio`): a cutoff
+  swept by a 7-bit CC steps at each new value. A patch where that steps audibly, or that wants a longer glide, puts a *Smooth*
+  node after them.
 
 ## Modulation and effects nodes
 

@@ -170,6 +170,17 @@ Things that shipped without the check their plan asked for.
   `Math['random']`; the harness's `schmitt`, `smooth` and `quantize` rows jump between two values from run to run
   (flagged by `compare-runs.ts`); the allocation probe's *arrangement* row needs 60 000 warm-up blocks for the
   region-boundary path to optimise.
+- **T12 The golden check in CI.** I2's decision 12 put `npm run golden` in CI from the committed fingerprints; the owner
+  kept it out on 2026-11-15, because the fingerprints are made on darwin arm64 and CI runs Linux x64. Run the check on
+  Linux first (fingerprint mode, no WAVs), then add `npm run golden` to `.github/workflows/deploy-pages.yml`.
+- **T13 The golden test reads one set.** `MANIFEST_FILE` in `tests/harness/references.ts` is fixed to
+  `docs/measurements/engine-pi-i2/`, so the listening pass that compares the content with the set the engine work started
+  from (`docs/measurements/engine-pi-i0/`) cannot point the test at it. Add a way to choose the folder (an environment
+  variable), or compare the WAVs directly.
+- **T14 Nothing pins the sound of sample playback.** Since `old-projects.test.ts` went (I2 step 11), no test holds the
+  absolute sound of audio clips playing a 44.1 kHz stereo file (loops, trims, fades, re-pitch), of a sampler playing it, or
+  "a stereo sample with equal channels renders like mono"; the golden set plays no sample (`references.ts`), and
+  `sampler.node.test.ts` holds the node alone. Add a render that plays a sample to the set, or a behaviour test.
 
 ## Engine
 
@@ -234,7 +245,12 @@ Things that shipped without the check their plan asked for.
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
   `control.node.ts`; a pure node whose inputs and parameters didn't move) could say so, an ADR-0005 addition, and the scan
   would go. Look at it alongside I2 step 7's block mode, which already marks the nodes that render one frame (the owner,
-  2026-11-14).
+  2026-11-14). The scan also runs per voice: `RunningTable.runAudio` (`instrument/param-table.ts`) calls `holdsStill` every
+  block in every voice, so a knob in the global stage bound to an audio-rate parameter is scanned once per voice (128
+  frames, about 42 ns) plus the call chain `table.run` → `runAudio` → `commit`; a fit over 45 presets gives 0.103 µs per
+  audio-rate bound table per voice a block and 0.013 per block-rate table (R² 0.92), about +0.3 µs on a hat or shaker voice.
+  Scan a global-stage source once per block for every voice, or let the producer say it holds still: about 0.25 µs per drum
+  voice at most, about 4%.
 - **X10 A send level as its own command.** `track/setSends` carries the levels as a record keyed by return id, and
   reading a level out of it boxes a double: since I2 step 6 a set that only moves levels changes them in place, 16 B a
   level on the command path (about 2.3 KB a set before). A `track/setSendLevel { trackId, returnId, level }` command
@@ -249,6 +265,15 @@ Things that shipped without the check their plan asked for.
   module of controls and math used in a sound graph can gain a note node (opened from a note graph, or from a file):
   it then counts as a note module, its routes are listed as "Not applied here", and the sound use still plays them.
   Refuse the node where a use forbids it, or say what a mixed module is (ADR-0004 rule 8, I2 step 10).
+- **X13 The buffered loop out of `process` in the other nodes.** A node whose `process` holds its buffered branch
+  (`held.frame(i)` per frame) inside the frame loop is compiled with that branch live once any instance in the process
+  runs under a parameter buffer, and its no-buffer path slows: I2 moved the oscillator's buffered loop into a method of its
+  own, branched once before the loop, with the no-buffer loop left inline (the filter's `processSampled` pattern), and the
+  chord total of the 54 instrument presets went from 9.0% over I1's to 4.7%, the rows more than 10% slower from 108 to 19
+  (`docs/measurements/engine-pi-i2/final/`). The same shape is in
+  `comb`, `control`, `compressor`, `delay`, `geiger`, `lfo`, `pingPong`, `perlin`, `reverb`, `sampler`, `selector`,
+  `stereoReverb`, `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
+  `npm run golden` in exact mode.
 
 ## Effects and audio editing
 

@@ -37,9 +37,29 @@ describe('the reference patches', () => {
     expect(count('oscillator')).toBe(3)
     expect(count('envelope')).toBe(2)
     expect(count('lfo')).toBe(2)
-    expect(count('mapRange')).toBe(6)
-    expect(count('add')).toBe(6)
+    expect(count('mapRange')).toBe(0)
+    expect(count('add')).toBe(0)
     expect(flagshipPatch().nodes.find((node) => node.type === 'filter')?.params.slope).toBe(1)
+  })
+
+  it('the flagship voice has six chains of nine routes and no binding', () => {
+    const connections = flagshipPatch().connections
+    const routes = connections.filter((wire) => wire.role === 'route')
+    const target = (wire: (typeof routes)[number]) => `${wire.to.node}.${wire.to.port}`
+    expect(routes.map((wire) => `${wire.from.node}.${wire.from.port}>${target(wire)}@${wire.depth}`).sort()).toEqual(
+      [
+        'n_filtEnv.out>n_filt.param:cutoff@0.301',
+        'n_lfo1.out>n_filt.param:cutoff@0.1204',
+        'n_lfo1.out>n_osc1.param:detune@0.005',
+        'n_lfo1.out>n_osc2.param:detune@0.005',
+        'n_lfo1.uni>n_level.param:gain@0.0125',
+        'n_lfo2.out>n_osc3.param:detune@0.0025',
+        'n_lfo2.uni>n_filt.param:cutoff@0.1204',
+        'n_lfo2.uni>n_osc2.param:detune@0.01',
+        'n_note.velocity>n_filt.param:cutoff@0.301',
+      ].sort(),
+    )
+    expect(connections.filter((wire) => wire.to.port.startsWith('param:') && wire.role !== 'route')).toEqual([])
   })
 
   it('the unison stack has seven saws and two 24 dB filters', () => {

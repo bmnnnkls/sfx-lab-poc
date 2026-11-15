@@ -417,7 +417,7 @@ starts at 0.5, the gesture's rule, the status as transport) are not repeated.
 | 9 | A change of a route's depth | A `setRouteDepth` command, no rebuild (I6's list and rings need it; a rebuild cuts the voices) | Structural until I6 |
 | 10 | The mixer's volume, pan and send levels | Smoothed in step 6 with the same 10 ms ramp (EG4's complaint is the same there) | BACKLOG; ADR-0004 speaks of parameters only |
 | 11 | I1 step 6's gap: a non-finite frame from an instrument's shared sinks or a Send reaches another graph's input unsanitized | Two more points (the instrument's mix, the send boards), ADR-0003 extended, in step 8 | BACKLOG; the receiving nodes' guards and its output's point catch it a block later |
-| 12 | The golden test after the retake (decision 200: armed by hand "until I2"), and the *settled* mode's two edges (basic-synth's release × 0.8 passes at 0.69 dB against 1 dB; a +1e-3 cent detune fails at 1.3 to 1.9 dB) | Part of the gate for engine paths (`dev/verification.md`) and of CI, from the committed fingerprints; not in `npm test`, which it would lengthen by about 80 s; the two edges accepted as they are | In `npm test` |
+| 12 | The golden test after the retake (decision 200: armed by hand "until I2"), and the *settled* mode's two edges (basic-synth's release × 0.8 passes at 0.69 dB against 1 dB; a +1e-3 cent detune fails at 1.3 to 1.9 dB) | Part of the gate for engine paths (`dev/verification.md`) and of CI, from the committed fingerprints; not in `npm test`, which it would lengthen by about 80 s; the two edges accepted as they are. *Amended by the owner, 2026-11-15: not in CI for now (fingerprints from darwin arm64, CI on Linux x64; BACKLOG T12)* | In `npm test` |
 | 13 | The patcher in I2 | The minimal affordance of step 10, so a route can be made by hand; the list and rings in I6 | DSL and tests only until I6 |
 
 The rows that add a rule are in the ADRs, edited in place at sign-off: ADR-0004 (rows 4, 7, 8, 9, 10; no ramp into
@@ -1105,3 +1105,109 @@ and two wordings (the delta's review).
   exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Typecheck clean; 4730 unit tests; link check clean.
 
 Commit `46087cf`.
+
+**Step 11: goldens, baselines, the old checks out** (junior for parts A to D, run out of one session; one review
+round, the owner's rulings, two rework rounds by the senior, each followed by a review of its delta; two commits: the step,
+then the retake).
+Deleted: `old-projects.test.ts`, the four equivalence helpers and five suites, `v1-adapter.ts` and its test (406
+tests; nothing else imported them; I0's `git archive` cache lived only in `equivalence.ts`). The flagship reference
+voice (`tests/harness/patches.ts`) is nine routes in place of its six *Map range* and *Add* chains, 12 nodes from 24,
+each route at its chain's swing (cutoff knob 900 Hz with `cvAmount` 3 → 170.5 Hz, level 0.1 → 0.075, the second saw's
+detune 0 → −12, the arithmetic in the comment). The reference set's folder is `MEASUREMENTS_CAMPAIGN`
+(`docs/measurements/engine-pi-i2/`, `tests/harness/references.ts`); I0's set stays where it was.
+`dev/verification.md`, `dev/common-changes.md` (a recipe for `rate`, `smoothMs`, `bindingsOnly`, `blockMode`),
+`dev/setup.md`, `dev/gotchas.md`, `reference/formats-and-versions.md`, `reference/baselines.md` (an I2 section) and
+the architecture docs' modulation and control sections follow; the harness rerun is
+`docs/measurements/engine-pi-i2/final/`, the changed renders `docs/measurements/engine-pi-i2/changed-renders.md`.
+
+*Decided by the owner (2026-11-15):*
+* The listening check passed for Glass Rain *Garden* and *Storm* and `factory/generative/ticks`; the other nine
+  changed renders are 94 dB or more below full scale and need none. The flagship voice is not in the reference set
+  and does not hold the retake.
+* The golden check stays out of CI for now (decision 12 said "and of CI"): the fingerprints are made on darwin arm64
+  and CI runs Linux x64. The docs say it runs by hand, in the gate for engine paths; BACKLOG T12.
+* Presets against I1: the oscillator's buffered loop moves out of `process` in this step, the rest is accepted with
+  this note (below). The `filter` node row is accepted with a note.
+
+*Found:*
+* **The preset slowdown** (review-performance; 108 of 309 rows more than 10% slower than I1 before the rework, the
+  geometric mean 1.070, per voice 1.116, idle 1.003). Two causes. (A) An audio-rate parameter bound to a knob costs a
+  voice about 0.1 µs a block (0.013 µs at block rate; fit over 45 presets, R² 0.92): `RunningTable.runAudio` calls
+  `holdsStill` in every voice every block, a 128-frame scan of the knob's shared buffer (42 ns), plus the call chain;
+  about +0.3 µs on a hat or shaker voice. Every table in shipped content is a single knob binding; no preset has a
+  route or a `newest` boundary. (B) The larger part: I2's flagship and several example patches run nodes under
+  parameter buffers, which I1's measured population never did, and V8 then compiles a node's in-loop buffered branch
+  into the constant path of every instance in the process (the oscillator's `process` 45% slower in the profile; the
+  unison stack, with no table at all, 5.98 → 6.92 µs per voice). So a preset's row depends on which presets share the
+  process. The oscillator now branches once before its loop (`processVarying`, the filter's `processSampled`
+  pattern), bit for bit (`oscillator.node.test.ts`, new: the buffered loop against the inline one handed each frame,
+  with the `pitch` and `freq` inputs wired and across a change of path; it fails on a `bend = 1` mutant): presets 1.070 → **1.039**, rows more than 10% slower 108 → **19** (9 Factory, 6 Low Light,
+  4 Glass Rain), one above 20% (`low-light/dust/per-voice` 1.209, 2.33 → 2.82 µs); per part held 1.038, chord 1.049,
+  pattern 1.039, per voice 1.066, idle 1.003; the oscillator node row unchanged (an interleaved A/B, 2.00 against
+  1.99). **Accepted** (the owner): the 19 rows, the stillness scan per voice (BACKLOG X9, extended) and the other
+  sixteen nodes with the same loop shape (BACKLOG X13). The idle rows' 1.003 hides about +0.15 to +0.3 µs per idle
+  track block from step 8's non-finite scans of the master, return and group boards, per engine, offset by block
+  mode on heavy idle tracks. An interleaved bisect (files not kept) put the arrival at steps 4, 5 and 8.
+* **The `filter` node row** 0.795 → 0.957 (1.20×), `filter/stereo` 1.20×: not the audio-rate flag (the node runner
+  never reads `rate`; step 5 changed only the flag in `filter.node.ts`). The row switches between a fast mode (about
+  0.80) and slow ones (about 0.90 and 0.98) from process to process; I1's own tree read 0.885 to 0.977 in six runs on
+  2026-11-15. Cause not understood; **accepted** (the owner), left to BACKLOG X8's filter work. The other node rows
+  above 1.1× (`follower`, `smooth`, `compare`, `controlDelay`, `perlin` 1.11) are the math rows that jump between two
+  figures between runs, as I1's README records.
+* **The flagship's render against the chains** differs by 0.175 at most (rms −46.5 dBFS), all of it the cutoff
+  (review-correctness, hybrid patches: the level, pitch and pulse-width routes match the chains at −160 to −169 dBFS),
+  for two designed reasons: the route clamps the cutoff at the parameter's 20 kHz top where the old CV input reached
+  about 38 kHz at note onsets (old chains clamped at 20 kHz: −48.4 dBFS, the same peak), and the filter reads a
+  parameter buffer at a 16-frame stretch's last frame and its `cutoff` input at the first (−51.0 dBFS; a filter fed a
+  buffer led by 15 frames matches the input's path to −144 dB). In `patches.ts`, `changed-renders.md` and the
+  baselines. The listening pair is `renders/flagship-listening/` (gitignored).
+* The golden test can only read `docs/measurements/engine-pi-i2/` (`MANIFEST_FILE` is fixed): the listening pass
+  against I0's set needs a switch or compares the WAVs directly. BACKLOG T13.
+* Nothing pins the absolute sound of sample playback any more (an audio clip of a 44.1 kHz stereo file with loops,
+  trims, fades and re-pitch, a sampler playing it, equal channels rendering like mono went with
+  `old-projects.test.ts`); the golden set plays no sample. BACKLOG T14.
+* `golden.test.ts`'s "1.5 dB fails settled" message test accepts the merged lowest band (`40–100 Hz`), which the new
+  flagship names as the first of equals; the assertion is otherwise the same.
+
+*Kept findings (fixed in the rework):* the docs said CI runs the golden check (verification.md, the golden test's
+header); `setup.md` and `formats-and-versions.md` pointed at I0's manifest; "about 80 s" for a golden run that takes
+27 to 36 s; a `smoothMs` line in common-changes contradicting the new recipe, and an `active` parameter that does not
+exist; `GOLDEN_BLOCK_MODE=1` described as turning block mode off; "ramps across the next block"; the gotcha on old
+projects' hashes, which nothing backs now; the measurements README blaming the filter row on the audio-rate flag and
+the voice cost on the tables alone; round numbers in a `dev/` paragraph; `types.ts`' comments on `rate`, `smoothMs` and
+`bindingsOnly`. Round 2 (the delta's review): the architecture docs said a CC reaching a parameter ramps across the block,
+true at block rate only: an audio-rate parameter fed by a source that holds still through a block takes no buffer and
+steps, so a cutoff swept by a 7-bit CC still steps (`runAudio`); a test the oscillator's split lacked (above); the
+measurements INDEX row and four figures of the README.
+
+*Left:*
+* `docs/decisions/README.md` rows 196 and 200 (the flagship as chains; `old-projects.test.ts` guarding I1),
+  ADR-0005's two mentions of the deleted tests, and `.claude/agents/senior-engineer.md`'s "equivalence" checks: for
+  the landing review, edited in place.
+* A gotcha or common-changes line for X13's trap (keep a node's buffered loop out of `process`), the senior's
+  proposal: for the landing review.
+* ADR-0004 rule 5 says a parameter expression reaches "no longer steps, because of the ramp": true at block rate;
+  an audio-rate parameter (cutoff, frequency, detune, gain) fed by a CC steps at the block's start (`runAudio`, as
+  the plan's Goal and decision 4 have it; `graphs-and-nodes.md` now says so). The rule is the owner's to amend, or a
+  still source's change on an audio-rate parameter to ramp.
+* `oscillator.node.test.ts` checks the buffered loop against the inline one run a frame at a time; a fault in the
+  inline loop that depends on the frame index is left to the golden renders and the other node tests.
+* Nits in the measurements README: I1's executor ratios quoted from its run 1 against two-run means here
+  (1.91, 3.96, 1.41, 1.18 on the mean); `follower` 1.37, not 1.38.
+
+*Check:*
+* Golden settled and stochastic against I0: the trial's fingerprints against I0's, 61 of 61 (49 sha256-identical);
+  the 12 changed renders listed for the owner's listening check (`changed-renders.md`).
+* Typecheck clean; `npm test` 347 files, 4328 passed, 7 skipped (4730 − 406 deleted + 4 new); link check clean;
+  `npm run golden` 62 of 62 exact against the trial, `GOLDEN_EXACT=0` 62 of 62, block mode 61 of 61, after the
+  rework.
+* The allocation probe after the rework: *Drop* 1160.6, *steal* 79.3, *automation* 35.8, *no-notes* 0,
+  *arrangement* 96.4, *session-audio* 32.0, *count-in* 0, *arp* 140.6, *routed* 0, *sets* 0, *newest* 0,
+  *telemetry* 0, all 140 node rows 0, no collection.
+* The harness against I1 (two runs, load 1.9 to 4.9 before and after each): scenes 1.020, none more than 10% slower;
+  nodes 1.035; presets as above; the flagship 13.15 / 13.11 µs per voice a block, 27 µs under ADR-0015's 40; the
+  modulated-parameter table as after step 3 (117 of 164 rows above 1.2×). What block mode saves per preset is step 7's
+  (`docs/measurements/engine-pi-i2/block-mode/`).
+* Every smoke group (266) and the audio specs (36), after the rework.
+
+Commit `<step>`; the retake: commit `<retake>`.

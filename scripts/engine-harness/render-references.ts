@@ -6,15 +6,15 @@
  *
  * Without flags it writes, for every render:
  *   * the WAV (32-bit float) to `$SFX_RENDERS_DIR/<commit>/<id>.wav` (default `renders/` in the repository, gitignored), outside git;
- *   * its fingerprint to docs/measurements/engine-pi-i0/fingerprints/<id>.json;
- * and the manifest docs/measurements/engine-pi-i0/references.json (commit, options, frames, peak, sha256 of the WAV bytes,
+ *   * its fingerprint to `MEASUREMENTS_CAMPAIGN`/fingerprints/<id>.json (docs/measurements/engine-pi-i2/);
+ * and the manifest `MEASUREMENTS_CAMPAIGN`/references.json (commit, options, frames, peak, sha256 of the WAV bytes,
  * fingerprint path and `stochastic` per render, and what the set leaves out). It then prints the count, the bytes written,
  * the time and any render that is not finite or not audible; such a render makes the exit code 1, and then the manifest and the
  * fingerprints are not written (the WAVs, outside git, are), so a committed set stays as it was. After a good run, the
  * fingerprint files of ids that are no longer in the set are removed (WAVs of older commits stay).
  *
  * It refuses to run on a dirty tree, so the commit in the manifest is true. Only this script's own outputs do not count:
- * references.json, fingerprints/ and the campaign's README. `--allow-dirty` is for trying it out: the WAVs go to `<commit>-dirty/`, so a
+ * references.json, fingerprints/, the campaign's README and changed-renders.md. `--allow-dirty` is for trying it out: the WAVs go to `<commit>-dirty/`, so a
  * set rendered at the clean commit is not overwritten, and the manifest says `"dirty": true` and records that folder as its commit.
  *
  * `--verify` writes nothing: it renders the whole set again with the code as it is and compares every sha256 with the manifest
@@ -31,6 +31,7 @@ import { readEnvironment } from '../../tests/harness/environment.ts'
 import {
   type Manifest,
   type ManifestEntry,
+  MEASUREMENTS_CAMPAIGN,
   MEASUREMENTS_DIR,
   fingerprintPath,
   fingerprintToJson,
@@ -59,9 +60,10 @@ const verify = flags.includes('--verify')
 const allowDirty = flags.includes('--allow-dirty')
 
 const environment = readEnvironment(48000, 128)
-/** What the render writes, and the README: not code that could change a render. Anything else under the folder (run-*, a rename) counts. */
-const campaign = 'docs/measurements/engine-pi-i0'
-const ownOutput = (path: string): boolean => path === `${campaign}/references.json` || path === `${campaign}/README.md` || path.startsWith(`${campaign}/fingerprints/`)
+/** What the render writes, and the README and the list of changed renders: not code that could change a render. Anything else under the folder (the other measurements, a rename) counts. */
+const campaign = MEASUREMENTS_CAMPAIGN
+const ownOutput = (path: string): boolean =>
+  path === `${campaign}/references.json` || path === `${campaign}/README.md` || path === `${campaign}/changed-renders.md` || path.startsWith(`${campaign}/fingerprints/`)
 const outside = (environment.dirtyFiles ?? []).filter((line) => !ownOutput(line.slice(3)))
 const dirty = environment.dirtyFiles === null || outside.length > 0
 
