@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-15
-note: "Iteration 3a of the engine PI (BACKLOG X1): channels and layouts. A full plan, written and signed off on 2026-11-15, after I2 landed."
+note: "Iteration 3a of the engine PI (BACKLOG X1): channels and layouts. A full plan, written, reviewed and signed off on 2026-11-15, after I2 landed."
 ---
 # Plan: engine PI, I3a, channels and layouts
 
@@ -145,18 +145,24 @@ the rest (Web Audio's discrete rule). Stereo into mono is `0.5 · (L + R)`, comp
 compute it today, so the rewrite of those two is bit for bit. **The pan curve**, θ = (pan + 1)·π/4: `placeGains`
 (cos θ, sin θ: a mono source placed at constant power, −3 dB per side at centre) and `balanceGains` (√2·cos θ, √2·sin θ,
 exactly 1 at pan 0: a stereo source balanced), written so that the Pan node and the strip give their current bits.
-Only mono and stereo are reachable from the UI; the other layouts are types, tables and tests.
+**A wire carries a count, not a layout.** `layoutOf(n)` is the layout a bare count stands for: `mono` at 1, `stereo` at
+2, `discrete(n)` above (four channels are not taken for quad: they could as well be first-order ambisonics), until a
+spatial node declares another. Only mono and stereo are reachable from the UI; the other layouts are types, tables and
+tests.
 
 ### Channels per wire (`plan.ts`, `executor.ts`, `pool.ts`)
 
-One pure function, `channelCounts(patch, definitions, ends)` (in `src/core/patch/`, used by the plan and by the
+One pure function, `channelCounts(patch, definitions, ends, samples)` (in `src/core/patch/`, used by the plan and by the
 patcher), works out every output port's N from the sources forward: a source makes what its definition says (1 for the
-mono sources; the sampler, the sample's count, below); a `lift` node makes the widest of what reaches its audio inputs;
-a `mono` node makes 1; a `layout` node makes what it declares, its undeclared ports following its input; a node's
-`channels` override fixes its count. An input that hears several sources hears the widest. N is capped at 16.
+mono sources; the sampler, its sample's played count, below); a `lift` node makes the widest of what reaches its audio
+inputs; a `mono` node makes 1; a `layout` node makes what it declares, its undeclared ports following its input; a
+node's `channels` override fixes its count. An input that hears several sources hears the widest. N is capped at 16.
+`samples` is the project's `SampleInfo` by id: `PlanSettings` carries it to the two compilers, and the patcher passes
+the project's.
 
 * **Wider into narrower** inside a graph (a stereo output into a `mono` node, or a node fixed at 1): the plan's
-  `PlanSum` for that input is the table's downmix instead of today's first channel, and the patcher marks the wire.
+  `PlanSum` for that input is the table's downmix from `layoutOf` the count, instead of today's first channel: the
+  average for stereo, the first channels for a count above 2 (the discrete rule). The patcher marks the wire.
   **Narrower into wider**: mono is heard in every channel, as now. A layout change other than these two goes through a
   converter node.
 * `PatchNode.channels` absent is auto; 1 downmixes the node's inputs and runs it mono; a number above the input's width
@@ -164,6 +170,8 @@ a `mono` node makes 1; a `layout` node makes what it declares, its undeclared po
 * The pool's buffers take any N from 1 to 16; the executor makes N instances for a lifted node and gives each its
   channel's view; a port a definition declares as 1 channel stays shared across the instances (the filter's `cutoff`,
   the gain's `cv`). The view cache keys by `index * 16 + channel`. Parameter tables stay one channel.
+* `NodeSetup` gains `channel`, the instance's index in a lifted node (0 everywhere else), so that a lifted node can
+  differ per channel (`spread`, below). ADR-0005's listing of `NodeSetup` takes the field with step 2.
 * The `stereo` wire kind goes: an audio output connects to any audio input, and `canConnect` no longer refuses by
   width. `soundShape` caches by type and N.
 
@@ -172,11 +180,12 @@ a `mono` node makes 1; a `layout` node makes what it declares, its undeclared po
 `PatchNode.channels?: number`, an integer 1 to 16, sanitized (dropped when not an integer in range, or on a node whose
 definition fixes every port). Every site that reads, writes, copies or shows `stereo` takes it: `setNodeChannels`
 replaces `setNodeStereo` (no wire is dropped any more: widths always connect), `createDefaultFxGraph(channels)`,
-`trackInChannels`. The examples' `stereo: true` becomes `channels: 2`, which is the same graph: no stereo signal can reach
+`trackInChannels` (these two until step 4, where decision 12 takes them out). The examples' `stereo: true` becomes `channels: 2`, which is the same graph: no stereo signal can reach
 a node without the flag today, so auto gives every unflagged node the 1 it has now. **Signatures** keep their shape for
 the values that exist today (decision 7): `assetSignature` and `graphShape` write `stereo: channels === 2` in the old
 key and slot, and add the count only when it is something else (1, or above 2), so every signature, link and bundle of
-today's content stays as it is.
+today's content stays as it is. The two shapes last until I6's catalog and bundle bump, which signs `channels` under
+its own key.
 
 ### Instruments output what their patch makes
 
@@ -184,8 +193,10 @@ today's content stays as it is.
 kind `sum` carry the width of their source (summed per channel); a `newest` boundary feeds a parameter table and stays
 one channel, a wider voice output reaching it downmixed by the table. `voiceSum` and `mix` take the width of the widest
 voice sink and shared sink, so `Instrument.render` returns `Channels` of length N (1 for every shipped patch). *Track
-in* is a `layout` node whose output is what reaches it, or its override (a stereo audio track's *Track in* is
-`channels: 2`, as its `stereo` flag was). `FxGraph` takes an N-channel input. The twelve `insertOnly` types become seven
+in* is a `layout` node whose output is what reaches it, or its override. An audio track hands its *Track in* two
+channels, a mono clip heard in both (decision 12): on Auto the track is stereo, and `channels: 1` on *Track in* is the
+average, today's mono path. `NEW_AUDIO_TRACK_STEREO`, `createDefaultFxGraph`'s argument and `trackInChannels` go: the
+scratch is always two channels. `FxGraph` takes an N-channel input. The twelve `insertOnly` types become seven
 (*Send*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in*, *Track audio*): *Pan*, *Width*, *Ping-pong*,
 *Reverb* and *Downmix* are allowed in instruments, where *Width* and *Ping-pong* hear a mono input in both channels.
 
@@ -206,28 +217,40 @@ widened or downmixed to the return's layout. The meters stay one peak per strip.
 * **Reverb**: `lift`, with `spread` (0 to 1, default 0; decision 2). Channel k's tank lengthens every line by
   `round(k · spread · 23)` samples at 44.1 kHz, so at `spread` 1 a stereo reverb's right tank is *Stereo reverb*'s. It
   differs from *Stereo reverb* in one way: each tank hears its own channel, where *Stereo reverb* fed both the mono sum
-  (decision 6). `tailSeconds` takes the widest channel's spread. *Stereo reverb* is removed (ADR-0014); BACKLOG E5
-  closes.
-* **Delay**: `spread` (0 to 1, default 0): channel k's time is `time · (1 + k · spread · 0.1)` (decision 2), the tap
-  crossfade unchanged; `gapSeconds` and `tailSeconds` from the longest channel. *Ping-pong* stays a `layout` node.
+  (decision 6). An instance reads its k from `NodeSetup.channel`. `spread` is a `structural` parameter (ADR-0005: a
+  tank's line lengths are set when it is built), so it has no socket and a change rebuilds the node (ADR-0010).
+  `tailSeconds` takes the widest channel's spread. *Stereo reverb* is removed (ADR-0014); BACKLOG E5 closes.
+* **Delay**: `spread` (0 to 1, default 0): channel k's time is `time · (1 + k · spread · 0.1)` (decision 2), a plain
+  parameter: a change moves the channel's time through the tap's crossfade, which is unchanged. It widens at low
+  values; towards 1 the channels' repeats drift apart and a synced delay's later channels leave the grid, which the
+  node's doc says. `gapSeconds` and `tailSeconds` from the longest channel. *Ping-pong* stays a `layout` node.
 * **Downmix** (type `downmix`, *Mono sum*'s place in the picker): a `layout` node with an undeclared input and a
   `layout` setting for its output (mono or stereo in the PI), applying the table. At stereo → mono it gives *Mono sum*'s
   bits. *Mono sum* is removed.
 * **Pan**: its input becomes undeclared. A mono input is placed (`placeGains`, unchanged bits); a stereo input is
   balanced (`balanceGains`), the curve the strip uses.
-* **Compressor**: a `layout` node with a linked detector: the detector hears the table's downmix of `in` (or of
-  `sidechain` when wired), the average for stereo as its two-channel path computes today, and the same gain goes to
-  every channel; `gr` is one channel (decision 8).
-* **Sampler**: a `layout` source whose output has the sample's channel count, read when the plan is compiled (the
-  sample's metadata is in the project); a stereo sample plays `channelAt(…, 0)` and `channelAt(…, 1)`, a mono one stays
-  mono, and a change of the node's sample to one of another width rebuilds (decision 9). Its two `sha256` tests change
-  (they render a stereo bank).
+* **Compressor**: a `layout` node with a linked detector: one detector reads every channel of `in` (or of `sidechain`
+  when wired) and the same gain goes to every channel; `gr` is one channel. The detector's one number is the largest
+  magnitude across the channels (decision 8), which then goes through the peak or RMS follower as now: one channel
+  gives today's bits, and anti-phase or hard-panned sound is read at its full level, where the average its
+  two-channel path computes today would cancel it or read it 6 dB low.
+* **Sampler**: a `layout` source whose output has the sample's played count, worked out when the plan is compiled:
+  `min(SampleInfo.channels, 2)` from `PlanSettings.samples` (the field is the imported file's count; the engine plays
+  one or two), and 1 for a node without a sample or with one the project doesn't list. A stereo sample plays
+  `channelAt(…, 0)` and `channelAt(…, 1)`, a mono one stays mono. A change of the node's sample stays today's live
+  `setSample` command when the played count is the same; where it differs, `diff-project` rebuilds the graph instead
+  (decision 9). Its two `sha256` tests change (they render a stereo bank).
 
 ### Device and bounce
 
-The worklet node asks for `channelsOf(outputLayout)` outputs (two in the PI) with `channelCountMode: 'explicit'` and
-`channelInterpretation: 'discrete'`, after reading `destination.maxChannelCount`; below the request it asks for two
-and the status says so (`outputDownmix`). The bounce writes stereo, as now.
+The worklet node is built with `outputChannelCount: [channelsOf(outputLayout)]` (two in the PI). The request to the
+device is made on `context.destination`, after reading its `maxChannelCount`: `channelCount` set to the layout's count,
+`channelCountMode: 'explicit'` and `channelInterpretation: 'discrete'`. Those three attributes govern how a node mixes
+what arrives at its input, so on the worklet node, which has nothing wired in, they would change nothing, and a
+destination left at its default would fold a wider output to stereo by the "speakers" rules. Where `maxChannelCount` is
+below the request, the engine downmixes to two, the destination stays at two and the status says so (`outputDownmix`).
+ADR-0006 rule 5 names the worklet for the three attributes; step 6 corrects that sentence. The bounce writes stereo, as
+now.
 
 ### Coarse UI proposal
 
@@ -240,7 +263,7 @@ disabled, "later"); the master's shows Stereo only. No project-settings view is 
 ## Steps
 
 Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Exact mode holds through
-step 3 and from step 5 on for every render but the three returns step 4 changes.
+step 4 and from step 6 on for every render but the three returns step 5 changes.
 
 1. **The layout module.** `layout.ts` with the types, `channelsOf`, `channelOrder`, the downmix table, `placeGains` and
    `balanceGains`; the Pan node and the strip read their gains from it; `architecture/mixing-and-routing.md` gains the
@@ -249,42 +272,54 @@ step 3 and from step 5 on for every render but the three returns step 4 changes.
    extension's for 7.1 and 7.1.4, each preserving a full-scale signal within its documented gain; stereo → mono bit for
    bit with `(L + R) · 0.5`; the two curves bit for bit with today's Pan node and strip over a sweep of `pan`; golden 61
    of 61 exact; hashes unchanged.
-2. **Channels per wire and the override.** `channelCounts`; the pool, plan and executor at any N; wider into narrower
-   by the table; `PatchNode.channels` in place of `stereo` at every site the Inventory lists, the sanitizer, the
+2. **Channels per wire.** `channelCounts`; the pool, plan and executor at any N; `NodeSetup.channel`; wider into
+   narrower by the table. The field is still `PatchNode.stereo`, read as an override of 2 through one accessor, and the
+   patcher still refuses a stereo output into a mono input, so the step is the engine alone.
+   *Check:* a lifted filter, delay and gain at N = 4 (a four-channel test source ahead of them) equal four mono runs
+   bit for bit, each instance's setup carrying its `channel`; at the plan's level, a stereo output into a `mono` node
+   is heard as `0.5 · (L + R)` and a four-channel one as its first channel; every shipped graph compiles to the
+   channel counts it had; golden 61 of 61 exact; the allocation probe's node rows 0 at N = 1, 2 and 4.
+3. **The override.** `PatchNode.channels` in place of `stereo` at every site the Inventory lists, the sanitizer, the
    signatures (decision 7), the DSL and the examples; the `stereo` wire kind gone; the Channels select replacing the
    checkbox.
-   *Check:* a lifted filter, delay and gain at N = 4 equal four mono runs bit for bit; a stereo output into a `mono`
-   node is heard as `0.5 · (L + R)`; a node fixed at 1 downmixes, at 2 widens a mono input; signatures of every shipped
-   graph equal their value before the step, and a graph with a 1 or 4 override signs differently; the sanitizer's
-   cases (a count out of range, on a fixed node); a channel change rebuilds; golden 61 of 61 exact; the allocation
-   probe's node rows 0 at N = 1, 2 and 4; every smoke group.
-3. **Instruments output what their patch makes.** *Output* and *Track in* as `layout` nodes, the boundaries and the mix
+   *Check:* a node fixed at 1 downmixes, at 2 widens a mono input; signatures of every shipped graph equal their value
+   before the step, and a graph with a 1 or 4 override signs differently; the sanitizer's cases (a count out of range,
+   on a fixed node); a channel change rebuilds; a stereo output wires into a mono input in the patcher; golden 61 of
+   61 exact; every smoke group.
+4. **Instruments output what their patch makes.** *Output* and *Track in* as `layout` nodes, the boundaries and the mix
    at N, `Instrument.render` returning `Channels`, `FxGraph` taking N, `insertOnly` off *Pan*, *Width*, *Ping-pong*;
    the instrument picker showing them.
    *Check:* every shipped patch renders one channel out of the instrument and both channels identical at the track
    (golden 61 of 61 exact); a voice with a *Pan* inside plays stereo through the track, each voice's placement summed
    per channel at the boundary; a stereo voice output into a shared parameter is downmixed into the `newest` table;
-   the audio track's mono and stereo paths as before (`stereo-audio-track.test.ts`); the allocation probe (every scene
-   at I2's figures, a stereo-voice scene at 0); the scene harness against I2's baseline (two runs in a quiet window):
-   no scene more than 10% slower.
-4. **The nodes.** *Reverb* lifted with `spread`, *Stereo reverb* removed; the delay's `spread`; *Downmix* in place of
+   an audio track on Auto plays a stereo clip's two channels and a mono clip identically in both, and with *Track in*
+   at `channels: 1` gives the average, bit for bit with today's mono path (`stereo-audio-track.test.ts`); the
+   allocation probe (every scene at I2's figures, a stereo-voice scene at 0); the scene harness against I2's baseline (two runs in a quiet
+   window): no scene more than 10% slower.
+5. **The nodes.** *Reverb* lifted with `spread`, *Stereo reverb* removed; the delay's `spread`; *Downmix* in place of
    *Mono sum*; *Pan* on a stereo input; the compressor's linked detector; the sampler in stereo; the registry, node docs,
    previews; the examples' three returns on *Reverb* at `spread` 1 and the three *Mono sum* on *Downmix*.
    *Check:* *Reverb* at `spread` 0 on two channels gives identical channels, at 1 bit for bit with *Stereo reverb* when both
-   channels carry the same signal (its mono sum is then exact), its tails within the declared one; the delay's channels at
-   `spread` 1 a tenth apart in time; *Downmix* bit for bit with *Mono sum*; *Pan* on a stereo input equals the strip's
-   balance; the compressor's channels share one gain from the averaged detector, `gr` one channel; a stereo sample plays
-   its two channels (`channelAt`), a mono one identical to before; golden: the renders that change are those with the
-   three returns, listed for the owner's listening check with their before and after, every other render exact.
-5. **Layouts at the ends.** The fields and their sanitizing; *Track out*, *Return in*'s graph, the strip, the boards
-   and the buses at the layout's width; the strip as the converter slot; the device request and its fallback; the
-   bounce.
+   channels carry the same signal (its mono sum is then exact), its tails within the declared one, and a change of its
+   `spread` rebuilds that node alone; the delay's channels at `spread` 1 a tenth apart in time; *Downmix* bit for bit with
+   *Mono sum*; *Pan* on a stereo input equals the strip's balance; the compressor's channels share one gain from the
+   loudest channel: two anti-phase channels and a hard-panned sound are compressed as the one channel alone is, one
+   channel through it is identical to before, `gr` one channel; a stereo sample plays its
+   two channels (`channelAt`), a mono one identical to before, a file of more than two channels plays two, a sample
+   change of the same played count sends `setSample` and one of another count rebuilds; golden: the renders that change
+   are those with the three returns, listed for the owner's listening check with their before and after, every other
+   render exact.
+6. **Layouts at the ends.** The fields and their sanitizing; *Track out*, *Return in*'s graph, the strip, the boards
+   and the buses at the layout's width; the strip as the converter slot; the device request on the destination and its
+   fallback, ADR-0006 rule 5's sentence corrected; the bounce.
    *Check:* a mono track at centre is bit for bit what a stereo track with the same mono patch gives; a stereo patch on
    a mono track is downmixed at *Track out* and marked; a send into a mono return downmixes; a layout change rebuilds
-   the graph; the sanitizer keeps mono and stereo and drops the rest; the status reports a fallback when
-   `maxChannelCount` is below the request (a unit test on the host's choice); golden exact for the default layouts;
-   every smoke group and the audio specs.
-6. **The UI, the docs, the baselines, the references.** The Layout select and the wire marks; `architecture/`
+   the graph; the sanitizer keeps mono and stereo and drops the rest; the device request read against the Web Audio
+   spec's `AudioDestinationNode` and channel-mixing sections before it is written; the host sets the destination's
+   `channelCount`, mode and interpretation and gives the worklet node `outputChannelCount` only, and the status reports
+   a fallback when `maxChannelCount` is below the request (unit tests on the host's choice); golden exact for the
+   default layouts; every smoke group and the audio specs.
+7. **The UI, the docs, the baselines, the references.** The Layout select and the wire marks; `architecture/`
    (`mixing-and-routing.md`'s "Instruments are mono" section rewritten, `graphs-and-nodes.md`'s channels),
    `dev/common-changes.md` (declaring a node's `channels`), `reference/baselines.md` (the harness after I3a), the old
    channel tests rewritten for the layout model; the references retaken into `docs/measurements/engine-pi-i3a/` after
@@ -298,15 +333,16 @@ mono input is downmixed (its average) where it gave its left channel, and the pa
 stereo inside, and *Pan*, *Width*, *Ping-pong*, *Reverb* and *Downmix* can be placed in them; a mono patch sounds as
 before. *Stereo reverb* and *Mono sum* are gone: *Reverb* with `spread` and *Downmix* take their place, and the shipped
 returns that used *Stereo reverb* sound slightly different, each channel's tank hearing its own side. The delay gains
-`spread`. *Pan* on a stereo signal balances it. The compressor's detector is linked across channels where each channel
-had its own. The sampler plays a stereo sample in stereo, where it played the average. Tracks, returns and groups have a
-layout (mono or stereo); a mono track pans like a mono patch on a stereo track does today. Nothing else changes in a
-shipped project.
+`spread`. *Pan* on a stereo signal balances it. The compressor's detector is linked across channels, on the loudest,
+where each channel had its own. The sampler plays a stereo sample in stereo, where it played the average. Tracks, returns and groups have a
+layout (mono or stereo); a mono track pans like a mono patch on a stereo track does today. An audio track plays its
+clips in stereo unless its *Track in* is set to 1, as a new audio track already did; one whose *Track in* was left mono
+was the average. Nothing else changes in a shipped project.
 
 ## Verification
 
 * The exit criteria above.
-* The harness after step 6 against I2's baseline ([final](../measurements/engine-pi-i2/final/README.md)): no scene and
+* The harness after step 7 against I2's baseline ([final](../measurements/engine-pi-i2/final/README.md)): no scene and
   no preset more than 10% slower without a note in "Changes made while implementing"; the node rows at N = 1 and 2.
 * The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I2's figures, a stereo-voice scene
   at 0.
@@ -317,7 +353,11 @@ shipped project.
 
 ## Decisions to sign off
 
-Signed off on 2026-11-15, every row as recommended. Row 5 adds a sentence to ADR-0006 rule 5, edited in place.
+Signed off on 2026-11-15, every row as recommended. Row 5 adds a sentence to ADR-0006 rule 5, edited in place. Rows 8
+and 12 come from a review the same day, after the first sign-off: 8 had been the average and was signed off again as
+the loudest channel, and 12 is new. The review also wrote into the Design, without a row, what a bare count stands for
+(`layoutOf`), `NodeSetup.channel`, the reverb's `spread` as a structural parameter, the sampler's width from
+`SampleInfo` through `PlanSettings`, the device request on the destination, and the split of step 2 into steps 2 and 3.
 ADR-0006's own choices (N channels with a layout, the three policies, one pan curve
 and one downmix table, instruments outputting what they make, layouts at three levels, mono staying cheap, one
 channel-order module) are not repeated.
@@ -331,10 +371,11 @@ channel-order module) are not repeated.
 | 5 | A mono track's strip at centre | Unity in both channels (the strip's curve), so a mono track sounds like a mono patch on a stereo track today | Constant power, −3 dB per side (the Pan node's placement): a mono track would be 3 dB quieter than today |
 | 6 | The shipped returns on *Stereo reverb* (Low Light's Room and Hall, Glass Rain's Hall) | *Reverb* at `spread` 1, each tank hearing its own channel; the three returns' renders change and go to the listening check | A *Downmix* before a `channels: 2` *Reverb* to keep *Stereo reverb*'s mono-summed input (closer to today's sound, a node more per return) |
 | 7 | Library signatures | Keep today's shape for the values that exist (`stereo: channels === 2` in the old key and slot), the count added only for other values: every signature, link and bundle of today's content holds | Sign `channels` under a new key: every library link reports "This sound has changed" and every stored bundle fails its import check until I6's bump |
-| 8 | The compressor's detector | Linked, the table's downmix of `in` or `sidechain` (the average for stereo, as its two-channel path computes now), one gain for every channel | Linked on the loudest channel (max of abs); or left per channel (lifted) |
+| 8 | The compressor's detector | Linked on the loudest channel: the largest magnitude across the channels of `in` or `sidechain`, one gain for every channel. One channel gives today's bits, and no shipped graph uses the compressor, so nothing in golden moves | Linked on the table's downmix (the average, as its two-channel path computes now): the signal is averaged before it is rectified, so anti-phase content cancels in the detector and a hard-panned sound reads 6 dB low, which *Width*, *Ping-pong* and `spread` now produce. Or left per channel (lifted) |
 | 9 | The sampler's width | The sample's channel count at compile time; a change of the node's sample to another width rebuilds | Always stereo when a stereo sample might be loaded (costs every mono sampler two channels) |
 | 10 | `outputLayout` in the PI | Stereo only, as ADR-0006 rule 5 says; the field exists and is sanitized to stereo; no picker | Mono selectable too (a mono master needs a mono device path and bounce) |
 | 11 | Wires' width in the patcher | Shown on the wire (thin for mono, double for wider) with a downmix marker; the `stereo` wire kind and its refusal go | Keep refusing a wider output into a narrower input inside a graph |
+| 12 | What an audio track hands a *Track in* on Auto | Two channels, a mono clip heard in both: Auto is stereo, as "what reaches it" says, and `channels: 1` is today's average. `NEW_AUDIO_TRACK_STEREO` and `createDefaultFxGraph`'s argument go. No shipped content has an audio track, so golden holds; a track of mono clips runs its lifted inserts twice until it is set to 1, as a new audio track does today (clips change while playing, so their width can't be compiled in) | Today's rule: one channel (the average) unless the override is 2, so Auto means mono under a stereo clip, and a new audio track is made with `channels: 2` |
 
 ## Changes made while implementing
 
