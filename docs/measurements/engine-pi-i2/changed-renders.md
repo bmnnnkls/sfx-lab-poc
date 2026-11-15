@@ -12,15 +12,19 @@ Every other check the golden test makes passes: with `GOLDEN_EXACT=0`, settled a
 fingerprints, 62 of 62. Machine: Apple M3 Pro, Node v24.22.1, 48 kHz, 128-frame blocks.
 
 **How to listen.** For each render the two WAVs are, from the repository root, I0's at
-`renders/9521e6f7ba256a24b17af3a3849596827821ebaf/<id>.wav` and the trial's at
-`renders/f8dd0184153b1c1aa2808df04cda00e5a5f43d35-dirty/<id>.wav` (`<id>` is the first column, for instance
+`renders/9521e6f7ba256a24b17af3a3849596827821ebaf/<id>.wav` and the retake's at
+`renders/318c7ed08b29d0b08ae4180a32b85ef3a3559d0f/<id>.wav` (`<id>` is the first column, for instance
 `renders/9521e6f7ba256a24b17af3a3849596827821ebaf/factory/generative/ticks.wav` against
-`renders/f8dd0184153b1c1aa2808df04cda00e5a5f43d35-dirty/factory/generative/ticks.wav`). The folders are gitignored: they
+`renders/318c7ed08b29d0b08ae4180a32b85ef3a3559d0f/factory/generative/ticks.wav`). The folders are gitignored: they
 exist in this checkout only. Only three renders can differ audibly on the numbers: Glass Rain *Garden* and *Storm* (the
 difference is 59 and 56 dB below full scale) and `factory/generative/ticks` (41 dB below). The other nine move no sample by more than
-1.05e-4 of full scale, and the rms of their difference is 94 dB or more below it. The trial folder is a
-placeholder: the retake renders the set again on a clean tree after the listening and replaces it, together with the
-manifest and fingerprints beside this file.
+1.05e-4 of full scale, and the rms of their difference is 94 dB or more below it.
+
+**The retake.** The owner passed the listening check on 2026-11-15 (*Garden*, *Storm* and *ticks*; the other nine need
+none at that level). The set was then rendered on a clean tree at `318c7ed` (`render-references.ts`), into the manifest
+and fingerprints beside this file: 61 renders (the empty `demo/scene-4` left out, as in I0's), every WAV byte-identical
+to the trial's the owner heard (`renders/f8dd0184153b1c1aa2808df04cda00e5a5f43d35-dirty/`), `--verify` 61 of 61, `npm run
+golden` 62 of 62.
 
 **Result.** All 12 are stochastic renders (a seeded random source or a Perlin in a patch); no render in settled mode
 changed. "Largest difference" is the sample that moved most (channel, time, frame); "residual" is the level of the rms of the

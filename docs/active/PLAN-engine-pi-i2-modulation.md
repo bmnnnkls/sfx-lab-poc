@@ -1210,4 +1210,4 @@ measurements INDEX row and four figures of the README.
   (`docs/measurements/engine-pi-i2/block-mode/`).
 * Every smoke group (266) and the audio specs (36), after the rework.
 
-Commit `<step>`; the retake: commit `<retake>`.
+Commit `318c7ed`; the retake (the manifest and fingerprints at `318c7ed`, `--verify` 61 of 61, every WAV byte-identical to the trial's, golden 62 of 62) and this hash in the commit after it.
