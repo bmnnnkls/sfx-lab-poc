@@ -47,8 +47,8 @@ deciders: project owner
      `downmix`, replacing *Mono sum*), and later *Encode* and *Decode*.
    * **One pan curve, two normalizations**, as now: placing a mono source (the *Pan* node) is constant power at −3 dB
      per side at centre; a balance (the strip's pan, and *Pan* on a stereo input) is the same cos/sin curve scaled to
-     unity at centre. **One downmix table** (Web Audio's "speakers" rules for mono, stereo, quad and 5.1, extended in
-     the spec for 7.1 and 7.1.4). Both are documented in `architecture/`; changing them later changes existing mixes.
+     unity at centre. **One downmix table** (Web Audio's "speakers" rules for mono, stereo, quad and 5.1, extended by
+     this project for 7.1 and 7.1.4, which Web Audio doesn't define). Both are documented in `architecture/`; changing them later changes existing mixes.
 4. **Instruments output the track's layout**, like any other graph.
    * **A layout is the width a graph's end must have**: *Track out*, the channel strip, the master. Wires inside a
      graph carry what their sources make. Mono passes through the instrument's `Output` and the insert graph's *Track
