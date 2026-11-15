@@ -464,8 +464,8 @@ Each objective is measurable at the PI's end.
 | **I6** | Hardening and release (IP) | format bump, examples, docs, the modulation UI's first slice | **Format v16** finished: the v16 fixture, the library catalog and bundle versions bumped (project files below v16 are refused and the old migrations gone since I2, ADR-0002); Low Light, Glass Rain, the Starters, the demo project and the Factory rebuilt in the DSL; listening pass against I0's reference renders; the preset gate's structural checks (ADR-0015); goldens made permanent (ADR-0012); the library catalog and bundle versions bumped if their graphs change shape; `architecture/` rewritten, STATUS, decisions rows; the modulation UI's first slice: the route list in the property editor (add, depth, polarity, remove) and rings on knobs from I2's telemetry | O6 and O7; all smoke groups and audio specs green; merge to `main` | L |
 
 Plans: [I0](../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md) (done), [I1](../archive/engine-pi/PLAN-engine-pi-i1-node-contract.md) (done),
-[I2](../archive/engine-pi/PLAN-engine-pi-i2-modulation.md) (done), [I3a](PLAN-engine-pi-i3a-channels.md) and
-[I3b](PLAN-engine-pi-i3b-voices-pitch-tuning.md) (outlines; I3 is planned as two halves, channels then voices),
+[I2](../archive/engine-pi/PLAN-engine-pi-i2-modulation.md) (done), [I3a](PLAN-engine-pi-i3a-channels.md) (full, signed off) and
+[I3b](PLAN-engine-pi-i3b-voices-pitch-tuning.md) (an outline; I3 is planned as two halves, channels then voices),
 [I4](PLAN-engine-pi-i4-life-cycle.md), [I5](PLAN-engine-pi-i5-dsp-kit.md) and [I6](PLAN-engine-pi-i6-release.md)
 (draft outlines). Each is completed when its predecessor lands. The UI is not specified in advance: each plan carries
 a coarse proposal, and a UI review with refinements follows the engine work, in I6.

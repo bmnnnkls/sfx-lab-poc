@@ -70,7 +70,8 @@ deciders: project owner
    * **Where layouts meet** (a track into a bus or the master, a send into a return), the channel strip's panner is
      the converter: same layout, a pan or balance; mono or stereo into a speaker layout, a surround pan; into
      ambisonics, an encode; wider into narrower, the documented downmix. It is chosen from the two layouts, shown on
-     the strip, and its position is automatable like today's pan.
+     the strip, and its position is automatable like today's pan. A mono track into a stereo destination is panned on
+     the strip's curve, unity in both channels at centre, as a mono patch on a stereo track always sounded.
 6. **Mono stays cheap.** Channel counts are worked out per wire when the graph is compiled, from the sources forward. A
    node runs with N channels only when an N-channel signal reaches it, or the user sets it; a mono chain inside a
    stereo or 7.1.4 track stays mono. Buffers are allocated at the compiled N, not at 16.

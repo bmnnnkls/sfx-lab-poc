@@ -202,7 +202,7 @@ Things that shipped without the check their plan asked for.
   (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, and I2, the modulation model's engine
   half, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
   [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md));
-  I3a, channels and layouts, is next, its full plan the next thing to write; I3b to I6 are outlines. Open: what I5 drops if time runs short, decided
+  I3a, channels and layouts, is next (full plan signed off 2026-11-15); I3b to I6 are outlines. Open: what I5 drops if time runs short, decided
   before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI

@@ -93,8 +93,8 @@ routes in shipped content and the route list (I6); a held source's change on an 
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I3a**, channels and layouts ([outline](active/PLAN-engine-pi-i3a-channels.md)), whose full plan is
-   the next thing to write, for sign-off before it starts. I3b to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
+   `main`. **Now: I3a**, channels and layouts ([plan](active/PLAN-engine-pi-i3a-channels.md), signed off 2026-11-15): N channels
+   with a layout through the engine, stereo instruments, *Downmix*, *Reverb* with `spread`, and layout fields. I3b to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
