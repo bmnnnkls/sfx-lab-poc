@@ -917,4 +917,4 @@ now called noise); `engine-presets.measure.test.ts` restoring the switch; the pe
   hashes unchanged.
 * Typecheck clean; 4604 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
-Commit pending.
+Commit `f8ba2d6`.
