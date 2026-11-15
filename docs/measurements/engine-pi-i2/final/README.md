@@ -109,7 +109,7 @@ before the oscillator's split).
 
 78 rows, the geometric mean of the ratios 1.035 (1.012 before the oscillator's split). Seven are more than 10% slower:
 
-* `follower` 1.38, `smooth` 1.34, `compare` 1.19 and `controlDelay` 1.17: 0.5 to 0.8 µs rows that jump between two figures
+* `follower` 1.37, `smooth` 1.34, `compare` 1.19 and `controlDelay` 1.17: 0.5 to 0.8 µs rows that jump between two figures
   from process to process (run 1 read 0.72 to 0.85 where run 2 read 0.52 to 0.62, and `compare-runs.ts` flags them between the
   two runs); before the split they were within 10%.
 * `filter` (0.795 to 0.957, 1.20) and `filter/stereo` (1.604 to 1.922, 1.20). Not the audio-rate flag on `cutoff`: the node
@@ -145,7 +145,7 @@ constant graph is cheaper than at step 5 because its source now renders one fram
 6.52) to within 5%.
 
 **The executor rows** (an insert graph with the empty graph as the floor, constant / automated): gain 0.85 / 1.09, filter 1.50
-/ 1.65, oscillator 1.87 / 2.64, LFO 3.20 / 3.81 (I1: 1.91, 3.85, 1.40, 1.19 as ratios; now 1.29, 1.10, 1.41, 1.19).
+/ 1.65, oscillator 1.87 / 2.64, LFO 3.20 / 3.81 (I1: 1.91, 3.96, 1.41, 1.18 as ratios, the mean of its two runs; now 1.29, 1.10, 1.41, 1.19).
 
 ## Allocation
 

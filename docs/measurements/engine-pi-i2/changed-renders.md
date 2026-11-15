@@ -2,7 +2,7 @@
 
 **Question.** Which of the 61 reference renders sound different after I2 than they did under I0, by how much, and why? The
 owner listens to those before the references are retaken ([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the
-plan's [Verification](../../active/PLAN-engine-pi-i2-modulation.md): "the owner's listening check of the renders that
+plan's [Verification](../../archive/engine-pi/PLAN-engine-pi-i2-modulation.md): "the owner's listening check of the renders that
 changed, before the retake").
 
 **Method.** The reference set (`referenceRenders()` in `tests/harness/references.ts`) rendered at `f8dd018` with the step's

@@ -219,7 +219,7 @@ a later one a mismatch means the engine's output changed.
 again and compares it with the reference: settled mode for the non-stochastic renders and the 6 dB stochastic guard for the
 33 stochastic ones (both against the fingerprints, which are in git), and exact mode for every render whose WAV is in
 `renders/<commit>/`. It prints a warning when the set was rendered from a dirty tree. Without `GOLDEN` the test reads nothing, and with it a missing
-manifest fails. Armed by hand until I2 turns it on by default (the hash test of `old-projects.test.ts` guards I1).
+manifest fails. Armed by hand (`npm run golden`), part of the gate for engine paths; since I2 the test reads [I2's set](../engine-pi-i2/changed-renders.md), and this one stays for the listening pass against where the engine work started.
 
 **The three modes and their limits** ([ADR-0012](../../decisions/adr/0012-determinism.md) rules 6 to 8):
 

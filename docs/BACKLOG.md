@@ -181,16 +181,28 @@ Things that shipped without the check their plan asked for.
   absolute sound of audio clips playing a 44.1 kHz stereo file (loops, trims, fades, re-pitch), of a sampler playing it, or
   "a stereo sample with equal channels renders like mono"; the golden set plays no sample (`references.ts`), and
   `sampler.node.test.ts` holds the node alone. Add a render that plays a sample to the set, or a behaviour test.
+- **T15 Test gaps I2 left.** `block-mode-graphs.test.ts` doesn't count one-frame renders, so a silent fallback to
+  whole blocks for a node would pass; no unit or architecture test keeps a two-property `{ from, to }` literal record off
+  the audio path (only the probe sees one; gotchas), and the other literal records the audio thread writes doubles into
+  (`mixTiming`, `horizonTiming`, `clickClock`, records in `audio-track-runtime.ts`) are safe only while every literal of
+  their size and first keys holds numbers; no test fails when `withoutRoutes` is taken out of `engineNoteGraph`;
+  `oscillator.node.test.ts` checks the buffered loop against the inline one run a frame at a time, so a frame-index fault
+  in the inline loop is left to the golden renders; no smoke spec checks the "Modulated" readout, and the
+  `EffectiveValue` test renders static markup; the *newest* probe scene has no voice without audio, and the routed scene
+  gained an Add, so its figures don't line up with step 4's; the plan's `isBoolean` branch is untested (no reachable
+  boolean has a table); duplicate's `domain` argument is pinned by no test; in `bounce-tails` the long delay's and the
+  ping-pong's 2 s cases pass with the decision forced off; one unit test failed once in a gate at `f67a2e2`, not
+  identified, and four runs after it passed.
 
 ## Engine
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
-  (2026-11-07); I0, the safety net, and I1, the node contract and the plan executor, are done
-  ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md));
-  I2, the modulation model, is next ([plan](active/PLAN-engine-pi-i2-modulation.md), signed off 2026-11-13); I3a to I6 are
-  outlines. Open: what I5 drops if time runs short, decided
+  (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, and I2, the modulation model's engine
+  half, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
+  [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md));
+  I3a, channels and layouts, is next, its full plan the next thing to write; I3b to I6 are outlines. Open: what I5 drops if time runs short, decided
   before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
@@ -216,7 +228,7 @@ Things that shipped without the check their plan asked for.
     end per block; clip settings are cached by object identity (clips are immutable today);
   * the Send copies both 128-frame channels every block; `FxGraph` clears 128 frames, not `frames`, and sanitizes both
     channels of a mono graph; `Automation.set` copies 128 values per stretch; every unwired parameter has a 512-byte
-    automation buffer (I2's parameter tables and I4's sizing change this);
+    automation buffer (I4's sizing changes this);
   * behaviour that differs from before I1: a curve on a Switch's `on` presses nothing, and a `pulse` set before `on`
     between two blocks times that press by the old length; the pitch detector reads a non-finite input as 0; the
     follower's state drops to 0 below 1e-300; a Sample and hold keeps a non-finite input until its next trigger and a
@@ -239,7 +251,9 @@ Things that shipped without the check their plan asked for.
   a voice envelope on a shared filter's cutoff steps at each note-on (the newest voice switches), and the direct-form
   biquad thumps on a large downward step (output peaks 2.9 to 4.2 against 2.0 to 2.5 before, in a random-notes probe; a
   TPT state-variable filter stays at the input's level). Signals stay unsmoothed (ADR-0004 rule 5; the owner,
-  2026-11-15).
+  2026-11-15). Two more effects of the 16-frame redesign: the filter peaks higher on fast resonant 24 dB sweeps, and since every
+  cutoff set ramps for 10 ms, a render after a set depends on where it is split (ADR-0012), as one under a curve already
+  did.
 - **X9 Stillness as a fact of the producer.** An audio-rate parameter fed by a source that holds still hands its node no
   buffer, and the engine knows it by comparing every frame of the block (I2 step 5): about 1.6 to 2% of a scene, Low
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
@@ -274,6 +288,51 @@ Things that shipped without the check their plan asked for.
   `comb`, `control`, `compressor`, `delay`, `geiger`, `lfo`, `pingPong`, `perlin`, `reverb`, `sampler`, `selector`,
   `stereoReverb`, `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
   `npm run golden` in exact mode.
+- **X14 An audio-rate parameter steps when a held source changes.** A source that holds still through a block hands an
+  audio-rate parameter (`frequency`, `detune`, `cutoff`, `gain`) no buffer, so a new value from the MIDI CC node, the
+  Note node's pressure or bend, or a knob without smoothing lands as a step at the block's start, where a block-rate
+  parameter ramps across the block (ADR-0004 rule 5, amended at I2's landing: the owner, 2026-11-15). Ramp a held
+  source's change across the block on an audio-rate parameter, or keep the step and the advice to put a *Smooth* after
+  the source. Look at it with I3b, which brings per-voice expression and makes `pitch` audio rate.
+- **X15 Small things I2 left in the engine**, none reached by shipped content or measured as a real cost:
+  * allocation and cost: starting a ramp on a log knob boxes `log2`'s result (32 B a ramp start, about 3.4 B a block
+    with a set every few blocks; the *arrangement* row reads 96.4 against 95.5 for it, and `smoothing.ts` says nothing
+    allocates); `runAudio` is 440 bytes of bytecode against V8's inlining limit of 460, and `runStage` 492, past it; the
+    routed gain makes three passes over the block where a fused one would save about 0.25 µs; `runCurve` takes `norm`
+    per frame per voice of a curve every voice shares; option and boolean tables keep an unused ramp buffer;
+    `withRouteDepth` rebuilds the connections array on a rebuild; `runOneFrame` fills a moving table's ramp buffer that
+    a wired block-mode node reads only the last frame of; an LFO or Perlin whose rate a moving source drives renders the
+    whole block every block; the hop loops cost about 80 ns a node a block; `blockModeNodes` is O(nodes × wires) a
+    compile; `readFinite` scans a return's and a bus's board when nothing was sent to it; the direct math settings
+    read 5 to 68× under a curve (a lane form of the rules would cheapen them), unwired operands 1.2 to 27×, the switch
+    27×; `comb/pitch` +5 to 7% through `exp2`; per-frame pan trigonometry under a volume ramp; `status()` builds a throwaway object for the `effective` spread (+25 B a
+    report while watched), and `EffectiveReport.rebuild` allocates once per revision on the audio thread; in one
+    probe with a single held voice the math node's `emit` allocates about 4 KB a block on `Math.fround` (JIT type
+    feedback, not verified, no probe scene reaches it);
+  * behaviour: a released voice with no audio path keeps a shared parameter while its outputs still move bit for bit,
+    so a *Smooth* after its envelope pins a shared cutoff for 2.4 to 5.4 s while an older held voice waits (a
+    threshold on the change a frame, like the audio path's −80 dB, would fix it), and a control into a shared node's
+    input counts as audio; before the first note a shared socket reads 0, below a parameter's minimum, and a rebuild
+    while no voice sounds resets a held value to 0; a voice wire into a structural or latched socket, or a route into
+    a `bindingsOnly` one, gets a newest target copied every block and read by nothing; a hand-written patch can route
+    into a knob's `value` or an xyPad's axes, which have no socket; `perlin.octaves`, `display.decimals` and the
+    sampler's `root` have a `step` without `smoothMs: 0` and ramp, a control's `min`, `max`, `step` and `default`
+    ramp over 10 ms, and a delay's `time` set settles in 40 ms where it took 20; a curve frame beyond float32 range
+    leaves a ramp holding Infinity; non-finite volume, pan and master values, and a non-finite level for a send the track
+    doesn't have yet, are taken; a wired and buffered math operand leaves its held value at the block's start; `smooth.time`
+    and `perlin.voices` stay out of the sampled list though the fixture's runs match; touch recording
+    and `library/clips.ts`'s lane insertion take a `'set'`-latched parameter (a lane that does nothing); *Restore
+    previous* on a backup below v16 says "no previous project" instead of the version message, and an old
+    `sfxlab:pre-signature-v9` entry stays in localStorage unread; `saveProjectPreset` reuses a revision whose
+    signature matches, so a depth-only change keeps its old depth;
+  * the ADR's wording: what a polarity override on a `pitch` or `value` source means (read raw today), and that a
+    binding alone gets no clamp or knob mapping.
+- **X16 What the patcher's route rows leave for I6's route list.** Grouping a node whose route comes from outside the
+  selection leaves a route into the new use's input with no row; a route from a control (a macro, ADR-0015) can't be
+  drawn by hand, only made from a binding with the row's toggle; Paste, Duplicate and Unlink leave routes behind
+  without saying so; *Unwire* and *Disconnect* remove routes too; the "Ignored where this module is used in a note
+  graph" note shows whether or not a note graph uses the module; with two graph editors for different owners open,
+  only the later one shows modulated values, and pinned panels show none.
 
 ## Effects and audio editing
 

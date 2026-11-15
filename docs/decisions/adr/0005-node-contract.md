@@ -164,7 +164,7 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   built as a string, the lists the clip launchers and note effects return) are still made per event, and I4 pools them
   with numeric identities when events gain their frame offsets.
 * **I1 is sound-neutral**: the plan delivers each parameter as a constant for the block, at the moment v1's `setParam`
-  delivered it, and automation as buffers, so `old-projects.test.ts` checks the port (ADR-0002). Ramps and
+  delivered it, and automation as buffers, so hashes of the content check the port (ADR-0002). Ramps and
   smoothing come in I2.
 
 ## Options considered
@@ -182,8 +182,8 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 ## Consequences
 
 * **Every node is ported once**, about 70 node types (`src/core/dsp/registry.ts`). Most are mechanical (math, logic,
-  controls); about 15 sound nodes need care. The registry tests, the node-docs test, an equivalence test per node (old
-  output against new) and the example renders catch mistakes.
+  controls); about 15 sound nodes need care. The registry tests, the node-docs test, a comparison per node with its
+  old output while the port lasts, and the golden renders of the content catch mistakes.
 * The bounce's delay special case becomes `gapSeconds`. Latency reporting makes delay compensation possible later
   (the project has none).
 * The allocation test turns "no garbage on the audio thread" from a habit into a check.

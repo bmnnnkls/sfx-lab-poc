@@ -100,7 +100,10 @@ The mechanics are ADR-0005's.
    route's depth set by command (`setRouteDepth`): the route's contribution ramps to the new depth over the parameter's
    `smoothMs`, at block rate as at audio rate.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
-   decisions 152 and 159 say (once per block, unsmoothed); a parameter it reaches no longer steps, because of the ramp.
+   decisions 152 and 159 say (once per block, unsmoothed). A block-rate parameter it reaches doesn't step: it ramps
+   across the block. An audio-rate parameter steps at the block's start, since a source that holds still through a
+   block hands it no buffer (rule 2 of "Rates and smoothing"); a patch that wants a glide there puts a *Smooth* node
+   after the source.
 6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such
    nodes is rendered once per block by the executor (`blockMode`, ADR-0005). The value it delivers is the one the
    parameter would have read at the block's last frame, so the sound is the same; only the cost changes. Block mode

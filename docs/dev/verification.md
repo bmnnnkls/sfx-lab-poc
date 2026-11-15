@@ -74,6 +74,14 @@ checked after a reload against the bounce of the saved project, so the gesture's
 (`touch-arrangement.audio.spec.ts`); that it spanned loop passes is read from the saved lane (its first point on the
 brace's start, no guard before it).
 
+Engine rules that hold per frame are checked against a reference that takes the same values another way. A node's
+buffered path is compared bit for bit with the same node handed each frame as a block of one, or each 16-frame stretch
+as a block (`derives.test.ts`, `oscillator.node.test.ts`), across a change of path in both directions. A depth set by
+command renders like a rebuild with it. A block-mode render is compared with the full one at blocks of 128, 100, 7 and
+mixed lengths, and the golden set renders both ways (`GOLDEN_BLOCK_MODE=1`). Zipper is measured as the energy at the
+multiples of 375 Hz (the block rate) on a slow sweep, below −80 dBFS (`zipper.test.ts`); on the filter's cutoff the
+multiples of 3000 Hz are its 16-frame redesign and are measured against the filter fed the same sweep directly.
+
 The harness's own code is tested in `npm test` (`tests/harness/*.test.ts`), including the golden harness's self-checks:
 a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails *exact*, a 1.5 dB one fails *settled*, a
 1e-7 perturbation passes *exact*. The measurements and the golden check over the reference set run only when asked.

@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-13. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-15. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -14,8 +14,8 @@ Where the project stands, in one page. Updated 2026-11-13. Update it whenever a 
   `feat/round-12d-touch-arrangement`) and round 13a (the UI foundations: tokens, themes, icons, control states) on top
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
-  ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness and I1's node contract and plan
-  executor. It merges to `main` once,
+  ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
+  executor, and I2's modulation model (engine half, format v16). It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -72,16 +72,29 @@ zero non-finite samples and count them in the status; the bar length lives in on
 own garbage (I4), the Note node's 32 bytes per held voice under a bent wheel (I3b), an automated parameter at 1.2× an
 unautomated one (I2 and I5; today 1.2 to 4.1×).
 
+**I2, the modulation model's engine half, is done** (2026-11-15, landed the same day, on `feat/engine-pi`, not yet
+merged; [plan](archive/engine-pi/PLAN-engine-pi-i2-modulation.md)): a wire into a parameter's socket is a binding or a
+route (depth, polarity), saved in format v16, and files below 16 are refused. A parameter is worked out once per block
+from its sources' last frame and ramps across the block; the oscillator's frequency and detune, the filter's cutoff and
+the gain follow their sources frame by frame. Values set from outside (knobs, presets, morphs, MIDI, faders, a route's
+depth) ramp over 10 ms on the knob's scale. Modulators, controls and pure math render one frame a block where only
+block-rate readers take them, with the same sound. A voice signal into a shared node reads the newest voice. The graph
+editor shows the engine's modulated value of the owner it watches, and the patcher draws a route from anything but a
+control. 12 renders changed (Perlin-fed pans, random-fed cutoffs): the three audible ones passed a listening check, the other nine
+are under −94 dBFS, and the references were retaken. Scenes cost 1.02 of I1; presets 1.04 (19 of 309 rows more than 10% slower, accepted); the flagship voice,
+now with routes, 13.1 µs against the 40 µs budget; the allocation probe as I1 left it
+([baselines](reference/baselines.md#engine-pi-i2), [campaign](measurements/engine-pi-i2/final/README.md)). Not done:
+routes in shipped content and the route list (I6); a held source's change on an audio-rate parameter still steps
+(BACKLOG X14); the golden check in CI (T12); 117 of 164 modulated-parameter rows still above 1.2× (I5).
+
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I2**, the modulation model's engine half
-   ([plan](active/PLAN-engine-pi-i2-modulation.md), signed off 2026-11-13): bindings and routes on the wire, block
-   ramps and audio-rate parameters, smoothing, block mode, effective-value telemetry, and format v16 with older files
-   refused from its first step. I3a to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
+   `main`. **Now: I3a**, channels and layouts ([outline](active/PLAN-engine-pi-i3a-channels.md)), whose full plan is
+   the next thing to write, for sign-off before it starts. I3b to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).

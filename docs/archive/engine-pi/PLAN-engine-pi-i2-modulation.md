@@ -1,14 +1,15 @@
 ---
-status: active
-date: 2026-11-13
-note: "Iteration 2 of the engine PI (BACKLOG X1): the modulation model's engine half, block mode, v16. A full plan, signed off on 2026-11-13; I1 has landed."
+status: done
+date: 2026-11-15
+shipped_in: architecture/control-nodes-and-panels.md
+note: "Done 2026-11-15 on feat/engine-pi (last commit cb2ac67; landed 2026-11-15; not merged to main, which happens once at the PI's end). Iteration 2 of the engine PI (BACKLOG X1): the modulation model's engine half. Bindings and routes, block ramps, audio-rate parameters, smoothing, block mode, the newest voice, telemetry, the patcher's first route affordance, format v16 with older files refused. 12 renders changed (three listened to, nine under −94 dBFS) and the references retaken. Numbers in reference/baselines.md and measurements/engine-pi-i2/."
 ---
 # Plan: engine PI, I2, the modulation model (engine half)
 
-Builds [ADR-0004](../decisions/adr/0004-modulation-model.md) on I1's executor: bindings and additive routes, block
-ramps, audio-rate parameters, smoothing, block mode ([ADR-0005](../decisions/adr/0005-node-contract.md)),
+Builds [ADR-0004](../../decisions/adr/0004-modulation-model.md) on I1's executor: bindings and additive routes, block
+ramps, audio-rate parameters, smoothing, block mode ([ADR-0005](../../decisions/adr/0005-node-contract.md)),
 effective-value telemetry, and the first file-shape change of the PI, so the branch writes v16 from here
-([ADR-0002](../decisions/adr/0002-breaking-engine-changes.md)). The UI is not specified: this plan carries a coarse
+([ADR-0002](../../decisions/adr/0002-breaking-engine-changes.md)). The UI is not specified: this plan carries a coarse
 proposal, to be refined in the UI review after the engine work.
 
 ## Goal
@@ -31,7 +32,7 @@ When I2 is done:
 * The engine reports the effective values of the watched owner's modulated parameters at status rate.
 * The branch reads and writes v16 only. `old-projects.test.ts` and the tests that compare with I0's code are gone;
   the golden references are retaken after a listening check
-  ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8).
+  ([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8).
 
 Exit criteria (the report's I2 row): socket-wired projects sound the same except for the ramp (the golden check in
 settled and stochastic mode against I0's references, every failing render explained and listened to before the
@@ -653,7 +654,7 @@ changes: a lane on a panel knob bound to a block-rate parameter is now followed 
   session-audio 32.0, count-in 0, arp 140.6. Every node row 0, 78 plain and 62 under a curve.
 * The scene harness against I1's baseline, two runs at load 3.3 to 3.5 that agree within 5.2%: no scene more than 10%
   slower. Most scenes are 3 to 6% slower, the largest Low Light *Outro* at 8.9% and Glass Rain *Fog* at 7.7%
-  ([measurements](../measurements/engine-pi-i2/tables/README.md)).
+  ([measurements](../../measurements/engine-pi-i2/tables/README.md)).
 * The modulation runner under load: no row worse in ratio than step 3's.
 * Typecheck clean; 4351 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
@@ -724,7 +725,7 @@ bound-envelope test, and the README's figures (review-docs).
 * Equivalence: 389 tests, 1799 curve runs bit for bit, 953 left out (unchanged).
 * The runner's ratios, mean of two quiet runs (load 2.4 to 3.9), constant → routed: `gain` 1.12, `cutoff` 1.12,
   `frequency` 1.22, `detune` 1.41. Audio rate costs 0.20 to 0.44 µs a block more than step 4's block ramp did
-  ([measurements](../measurements/engine-pi-i2/audio-rate/README.md)).
+  ([measurements](../../measurements/engine-pi-i2/audio-rate/README.md)).
 * Scenes against HEAD, four interleaved pairs at load 2.1 to 2.7: 1.0% slower on the geometric mean, Low Light 1.0 to
   4.4% (*Build*), Glass Rain 0.9 to 3.0%.
 * Golden: the same 12 out of exact mode as step 4; with `GOLDEN_EXACT=0`, 61 of 61.
@@ -912,7 +913,7 @@ now called noise); `engine-presets.measure.test.ts` restoring the switch; the pe
   worst *Break* 1.036 (inside HEAD's own spread), Glass Rain 0.87 to 0.94.
 * The runner against step 3's after runs: geometric mean 1.007; only `hzToMidi/tuning` reads more than 10% worse
   (step 3's files hold its sampled version; against its table figure, +2.1%). No row worse than after step 3
-  ([measurements](../measurements/engine-pi-i2/block-mode/README.md)).
+  ([measurements](../../measurements/engine-pi-i2/block-mode/README.md)).
 * Allocation probe: Drop 1160.6, steal 79.3, automation 35.8, no-notes 0, arrangement 96.4, session-audio 32,
   count-in 0, arp 140.6, routed 0 (its Add renders one frame with a moving operand), sets 0 (its LFO renders one frame,
   and whole while a recall ramps its parameters), every node row 0 (140).
@@ -1188,8 +1189,8 @@ measurements INDEX row and four figures of the README.
   proposal: for the landing review.
 * ADR-0004 rule 5 says a parameter expression reaches "no longer steps, because of the ramp": true at block rate;
   an audio-rate parameter (cutoff, frequency, detune, gain) fed by a CC steps at the block's start (`runAudio`, as
-  the plan's Goal and decision 4 have it; `graphs-and-nodes.md` now says so). The rule is the owner's to amend, or a
-  still source's change on an audio-rate parameter to ramp.
+  the plan's Goal and decision 4 have it; `graphs-and-nodes.md` now says so). *Decided by the owner at landing
+  (2026-11-15):* the rule is amended to say so, and a ramp for it is BACKLOG X14, for I3b.
 * `oscillator.node.test.ts` checks the buffered loop against the inline one run a frame at a time; a fault in the
   inline loop that depends on the frame index is left to the golden renders and the other node tests.
 * Nits in the measurements README: I1's executor ratios quoted from its run 1 against two-run means here

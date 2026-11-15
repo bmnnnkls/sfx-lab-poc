@@ -217,6 +217,14 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   `latch.test.ts`) or wires the output into something that renders the block. The opposite holds too: a block-mode node with
   no wired input renders the whole block in any block where one of its parameters moves (a set's ramp, a curve, a source
   that moved), so a test that counts one-frame blocks, or times block mode, holds its parameters still. *(engine PI I2, step 7)*
+* **An LFO is a voice node.** A shared or insert-graph parameter bound to an LFO in an instrument's patch reads the
+  newest voice's LFO, so it holds 0 before the first note and holds its last frame after the last one ends (a node
+  can't be asked to run shared yet: BACKLOG X5). *(engine PI I2, step 9)*
+* **A rule of block-rate parameters passes by construction on an audio-rate one.** The four audio-rate parameters (the
+  oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain`) take no ramp and no first-block line:
+  their sources reach them frame by frame, or not at all while they hold still. Tests of ramps, of a voice's first block
+  or of a stolen voice moved onto `gain` kept passing with `restartStage` deleted. Test a block-rate rule on a block-rate
+  parameter (pan, `constant.value`), and keep the audio-rate variant beside it. *(engine PI I2, step 5)*
 * **The content's sound is held by the golden renders, not by hashes.** An engine change that must leave the shipped
   content as it was passes `npm run golden` in exact mode; one that changes the sound on purpose retakes the references after
   a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps
@@ -287,6 +295,24 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   project with a return track read 48 bytes a block at HEAD with no set at all (sites `renderBlock` and an out-of-line
   `Math.min`), though Drop's returns read 0 and the same project without the return read 0; the *sets* scene has no return. Not
   explained (BACKLOG X11); bisect a new scene's project before blaming the path it is meant to probe. *(engine PI I2, step 6)*
+* **Object literals with the same first keys share their field types.** V8 gives literals with the same number of
+  properties and the same first keys one map tree in a realm: a `{ from: {…}, to: {…} }` wire literal in the examples'
+  builder, made first in the probe's process, turned the engine's `{ from: Number.NaN, to: Number.NaN }` span records'
+  fields from double to tagged, and every double stored into a span boxed (up to 12.5 KB a block in the probe's scenes;
+  `--trace-generalization` reads `from: v->d` before and `h{Class}->t{Any}` after). A record the audio thread writes doubles into is a class
+  (`BeatSpanRecord`), whose map hangs off its constructor. *(engine PI I2, between steps 3 and 4)*
+* **A buffered branch inside a node's frame loop slows the constant path of every instance in the process.** Once any
+  instance runs under a parameter buffer, V8 compiles `process` with the branch live, and the loop's values turn
+  loop-variant for every instance: with I2's flagship in the process the oscillator's `process` ran 45% slower on
+  presets with no buffer, and a preset's figure moved with which presets shared the process. Branch once before the loop:
+  the no-buffer loop inline in `process` (a call there measured 10% slower in the filter), the buffered loop in a method
+  of its own (the filter's `processSampled`, the oscillator's `processVarying`; the LFO's and Perlin's `renderFrames` split
+  off block mode for the same reason and still carry the in-loop branch).
+  Two inlined copies of the same hot loop in one `process` cost more than the branch they save. Sixteen nodes still have
+  the in-loop shape (BACKLOG X13). *(engine PI I2, steps 3, 7 and 11)*
+* **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
+  zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
+  instead. *(engine PI I2, step 5)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a
