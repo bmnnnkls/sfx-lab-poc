@@ -1000,4 +1000,4 @@ in `graphs-and-nodes.md`, the `nonFinite` comments, a step number in `verificati
   reference WAVs sha256-identical to HEAD. Equivalence 389.
 * Typecheck clean; 4632 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
-Commit pending.
+Commit `b6dec83`.
