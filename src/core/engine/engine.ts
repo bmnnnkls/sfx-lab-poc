@@ -1,7 +1,7 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { type AutomationWrite, EngineAutomation } from './automation'
 import { type Channels, DEFAULT_TEMPO } from '../dsp'
-import { FxGraph, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, smoothingFrames } from '../instrument'
+import { FxGraph, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, sanitizeFrames, smoothingFrames } from '../instrument'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
@@ -192,7 +192,11 @@ export class Engine {
   /** The value a set carries (`track/setParam`, a fader, a route's depth), handed on in place: a stream of sets allocates nothing. */
   private readonly setValue = new Float64Array(1)
 
-  /** Frames replaced with 0 at the voice sums, the shared stages' inputs and the tracks' outputs since this engine was made. */
+  /**
+   * Frames replaced with 0 since this engine was made (ADR-0003 "Safety"): at the voice sums, the shared stages' inputs, the
+   * instruments' mixes, the tracks' outputs, the send boards and the group buses' boards as a return or bus reads them, and the
+   * master's input.
+   */
   private readonly nonFinite = createNonFiniteCount()
 
   constructor(private readonly sampleRate: number) {
@@ -657,6 +661,9 @@ export class Engine {
       inputLeft[i] = left[offset + i] ?? 0
       inputRight[i] = right[offset + i] ?? 0
     }
+    // The master's input board (ADR-0003 "Safety"): every track's output is finite, but faders and the sum can carry it past
+    // float32's range, so it is made finite and counted before the master graph reads it.
+    this.nonFinite.frames += sanitizeFrames(inputLeft, frames) + sanitizeFrames(inputRight, frames)
     const output = this.master.process(input, frames)
     const outputLeft = output[0] as Float32Array, outputRight = output[1] as Float32Array
     // A curve, or the ramp after a set from outside, or the value held; a curve ends a ramp.

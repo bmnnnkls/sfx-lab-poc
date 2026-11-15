@@ -1,4 +1,4 @@
-import { findNodeDefinition } from '../dsp'
+import { findNodeDefinition, paramOfPort } from '../dsp'
 import { type Patch, topologicalOrder } from '../patch'
 
 /** The key of a node's output port: `node:port`. */
@@ -15,8 +15,14 @@ export interface StagePlan {
   readonly globalOrder: readonly string[]
   readonly voiceOrder: readonly string[]
   readonly sharedOrder: readonly string[]
-  /** Voice outputs that feed shared nodes (`bufferKey`s); summed across voices at the boundary. */
+  /** Voice outputs wired to an input of a shared node (`bufferKey`s): summed across the sounding voices at the boundary (`sum`). */
   readonly boundaries: readonly string[]
+  /**
+   * Voice outputs wired to a parameter socket of a shared node, as a binding or a route (`bufferKey`s): the shared node reads the
+   * newest sounding voice's buffer, not the sum (`newest`; ADR-0004 "Voices and visibility"). An output wired to both an input and
+   * a socket is in both lists.
+   */
+  readonly newest: readonly string[]
 }
 
 /**
@@ -26,7 +32,7 @@ export interface StagePlan {
  *
  * Otherwise a node that may be global (a control, a math node) is global when everything wired into it is global too,
  * and a voice node when not. Global buffers are read-only seeds for the other two stages, not summed: a voice -> shared
- * boundary adds the voices up, so a control read across it would arrive as N times its value.
+ * boundary into an input adds the voices up, so a control read across it would arrive as N times its value.
  */
 export const planStages = (patch: Patch): StagePlan => {
   const order = topologicalOrder(patch)
@@ -45,9 +51,10 @@ export const planStages = (patch: Patch): StagePlan => {
   }
 
   const boundaries = new Set<string>()
+  const newest = new Set<string>()
   for (const { from, to } of patch.connections) {
     if (stages.get(from.node) === 'voice' && stages.get(to.node) === 'shared') {
-      boundaries.add(bufferKey(from.node, from.port))
+      ;(paramOfPort(to.port) === undefined ? boundaries : newest).add(bufferKey(from.node, from.port))
     }
   }
 
@@ -57,6 +64,7 @@ export const planStages = (patch: Patch): StagePlan => {
     voiceOrder: order.filter((id) => stages.get(id) === 'voice'),
     sharedOrder: order.filter((id) => stages.get(id) === 'shared'),
     boundaries: [...boundaries],
+    newest: [...newest],
   }
 }
 

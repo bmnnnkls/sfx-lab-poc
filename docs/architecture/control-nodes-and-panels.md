@@ -187,7 +187,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   wins (anything downstream of a shared node stays shared). The global stage is compiled once per `Instrument`, runs once per
   block **before the voices** (also when none is sounding, so a smoothing node keeps its state), and every voice's stage and
   the shared stage read its output buffers in place. They are read, never summed, which is the point:
-  a voice -> shared boundary adds the voices up, so a value read across it would arrive as N times itself (tested: a control
+  a voice -> shared boundary into an input adds the voices up, so a value read across it would arrive as N times itself (tested: a control
   driving a gain or a delay mix under a three-note chord sounds exactly like the value typed in). Insert graphs and the master
   graph (`FxGraph`) have one copy of every node, so they need no stages; they get feeds from the same executor.
 * **Nodes.** *Control* (`value`, `min`, `max`, `curve`, `step`, `default`; output `out`), *XY pad* (the same per axis, `x` / `xMin`
@@ -256,7 +256,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
   (`DspNode.readout()`, `NodeDefinition.indicator`). The engine reports them in `EngineStatus.readouts[trackId][nodeId]` (the master bus
   is `master`): `Instrument.readouts()` and `FxGraph.readouts()` collect them from the compiled stages (`stageReadouts`), `PlayableTrack.readouts()`
   merges a track's patch and insert graph, and tracks with none are left out. Global and shared indicators report every block; one in a
-  voice reports only while a voice sounds (the latest sounding voice wins), so it is **absent, not stale**, when nothing plays: the face shows
+  voice reports only while a voice sounds (the newest sounding voice's, `VoicePool.newest`: the active voice whose note started last), so it is **absent, not stale**, when nothing plays: the face shows
   a dash, a dark LED, an empty bar. Reading changes nothing (unlike `peaks`). The UI shows the same `IndicatorFace` (`ui/shared/indicators/`) on the
   card (in the picture area; `nodeHeight` reserves it) and on the front panel (`PanelKind` led / display / bar, so they are arranged, sized
   and hidden like controls); inside a module's own editor there is no track to read from, so the faces stay idle (a module used in a track reports as

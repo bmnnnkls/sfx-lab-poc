@@ -137,19 +137,20 @@ describe('an instrument’s plan', () => {
     const gain = nodeOf(plan.voice.nodes, 'g')
     expect(gain.tables[0]!.bindings).toEqual([plan.outputs.get(bufferKey('c', 'out'))])
     expect(plan.buffers[gain.tables[0]!.buffer]!.region).toBe('voice') // the ramp is each voice's own
-    expect(plan.boundaries).toEqual([{ key: bufferKey('g', 'out'), source: gain.outputs[0], target: expect.any(Number) }])
+    expect(plan.boundaries).toEqual([{ key: bufferKey('g', 'out'), kind: 'sum', source: gain.outputs[0], target: expect.any(Number) }])
     const boundary = plan.boundaries[0]!
     expect(plan.buffers[boundary.target]).toMatchObject({ region: 'graph', channels: 1 })
     expect(nodeOf(plan.shared.nodes, 'd').inputs).toEqual([boundary.target])
   })
 
-  it('automation of a voice node lands in the graph region, once for every voice; the sanitizing points are the voice sum and the shared input', () => {
+  it('automation of a voice node lands in the graph region, once for every voice; the sanitizing points are the voice sum, the shared input and the mix', () => {
     const slots = nodeOf(plan.voice.nodes, 'osc').automation.filter((slot) => slot >= 0)
     expect(slots.length).toBeGreaterThan(0)
     for (const slot of slots) expect(plan.buffers[slot]!.region).toBe('graph')
     expect(plan.sanitize).toEqual([
       { kind: 'voice-sum', buffer: plan.voiceSum },
       { kind: 'shared-input', buffer: plan.boundaries[0]!.target },
+      { kind: 'mix', buffer: plan.mix },
     ])
   })
 

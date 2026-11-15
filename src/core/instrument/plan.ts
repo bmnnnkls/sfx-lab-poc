@@ -24,7 +24,8 @@ import { bufferKey, planStages } from './stages'
  * A wire's channels come from `PatchNode.stereo`, as `hasStereoToggle` and the ports' `channels` decide them (one or two,
  * ADR-0006 rule 6 in its I1 form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
  * input's own (a mono source heard in every channel); a parameter that a wire moves has a table (`PlanTable`: its bindings,
- * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono sums; a node whose outputs
+ * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono, a sum of the voices into
+ * an input and the newest voice into a parameter socket (`PlanBoundary`); a node whose outputs
  * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
  */
@@ -131,18 +132,25 @@ export interface PlanStage {
 }
 
 /**
- * Where step 6 replaces non-finite frames with 0 and counts them, recorded here, not yet acted on: the voice sum (after
- * the voices, before the shared stage), each input of the shared stage (a boundary sum, after the voices), and the
- * track's output (an insert graph's out, after its stage).
+ * Where a graph replaces non-finite frames with 0 and counts them (ADR-0003 "Safety"): the voice sum (after the voices, before
+ * the shared stage), each input of the shared stage (a boundary's target, after the voices), the instrument's mix (after the
+ * shared stage's sinks are added, before the track's insert graph reads it), and the track's output (an insert graph's out,
+ * after its stage). The engine's send boards are the fifth point (`AudioBoard.readFinite`).
  */
 export interface SanitizePoint {
-  readonly kind: 'voice-sum' | 'shared-input' | 'track-output'
+  readonly kind: 'voice-sum' | 'shared-input' | 'mix' | 'track-output'
   readonly buffer: number
 }
 
-/** One voice output read by the shared stage: summed over the sounding voices into a mono graph buffer. */
+/**
+ * One voice output read by the shared stage, into a mono graph buffer (ADR-0004 "Voices and visibility"): `sum`, wired to an
+ * input, is added up over the sounding voices; `newest`, wired to a parameter socket (a binding or a route), is the newest
+ * sounding voice's buffer, copied, and while no voice sounds its last frame, held. An output wired to both has a boundary of
+ * each kind, each with its own target.
+ */
 export interface PlanBoundary {
   readonly key: string
+  readonly kind: 'sum' | 'newest'
   /** The voice-region buffer of the voice output; -1 when the port does not exist. */
   readonly source: number
   readonly target: number
@@ -153,7 +161,7 @@ interface PlanBase {
   readonly graphFrames: number
   readonly voiceFrames: number
   readonly sanitize: readonly SanitizePoint[]
-  /** Every node output's buffer by `bufferKey`, and the boundary sums under their voice output's key. */
+  /** Every node output's buffer by `bufferKey`, and the boundary sums under their voice output's key (a `newest` target is in `boundaries` only). */
   readonly outputs: ReadonlyMap<string, number>
 }
 
@@ -288,7 +296,8 @@ const structuralValues = (definition: NodeDefinition, values: readonly number[])
 
 /**
  * One stage: its nodes in `order`, their buffers in `region`. `outputs` holds the buffers of other stages this one reads
- * (the global stage's, the boundary sums) and gains this stage's.
+ * (the global stage's, the boundary sums) and gains this stage's. `sockets` holds what a parameter socket reads in place of an
+ * output of another stage: the shared stage's `newest` targets, under their voice output's key.
  */
 const compileStage = (
   patch: Patch,
@@ -298,6 +307,7 @@ const compileStage = (
   outputs: Map<string, number>,
   settings: PlanSettings,
   blockMode: ReadonlySet<string>,
+  sockets?: ReadonlyMap<string, number>,
 ): PlanStage => {
   const nodesById = new Map(patch.nodes.map((node) => [node.id, node]))
   const nodes: PlanNode[] = []
@@ -340,7 +350,7 @@ const compileStage = (
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
       const key = bufferKey(connection.from.node, connection.from.port)
-      const source = paramId === undefined ? undefined : outputs.get(key)
+      const source = paramId === undefined ? undefined : (sockets?.get(key) ?? outputs.get(key))
       const param = paramId === undefined ? -1 : definition.params.findIndex((spec) => spec.id === paramId)
       const spec = definition.params[param]
       if (source === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
@@ -415,8 +425,8 @@ const compileStage = (
 
 /**
  * An instrument's plan: the global stage first (its buffers are what the other two read, shared by all voices), then the
- * shared stage, fed by the global buffers and the boundary sums, then the voice stage, laid out once and instantiated
- * per voice. Throws for a cyclic patch, as `planStages` does.
+ * shared stage, fed by the global buffers and the boundaries' targets (its inputs the sums, its parameter sockets the newest
+ * voice's copies), then the voice stage, laid out once and instantiated per voice. Throws for a cyclic patch, as `planStages` does.
  */
 export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): InstrumentPlan => {
   const stages = planStages(patch)
@@ -427,13 +437,15 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const globalOutputs = new Map<string, number>()
   const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode)
 
-  const targets = stages.boundaries.map((key) => [key, table.add('graph', 1)] as const)
-  const sharedOutputs = new Map([...globalOutputs, ...targets])
-  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode)
+  const sums = stages.boundaries.map((key) => [key, table.add('graph', 1)] as const)
+  const newest = stages.newest.map((key) => [key, table.add('graph', 1)] as const)
+  const sharedOutputs = new Map([...globalOutputs, ...sums])
+  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode, new Map(newest))
 
   const voiceOutputs = new Map(globalOutputs)
   const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode)
-  const boundaries = targets.map(([key, target]) => ({ key, source: voiceOutputs.get(key) ?? -1, target }))
+  const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
+  const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
   const voiceSum = table.add('graph', 1)
   const mix = table.add('graph', 1)
 
@@ -447,7 +459,11 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
     boundaries,
     voiceSum,
     mix,
-    sanitize: [{ kind: 'voice-sum', buffer: voiceSum }, ...boundaries.map(({ target }) => ({ kind: 'shared-input' as const, buffer: target }))],
+    sanitize: [
+      { kind: 'voice-sum', buffer: voiceSum },
+      ...boundaries.map(({ target }) => ({ kind: 'shared-input' as const, buffer: target })),
+      { kind: 'mix', buffer: mix },
+    ],
     outputs: new Map([...voiceOutputs, ...sharedOutputs]),
   }
 }

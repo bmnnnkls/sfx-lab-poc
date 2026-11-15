@@ -21,8 +21,9 @@ export class ReturnTrackRuntime extends StereoBus {
     return false
   }
 
-  protected input(mix: MixContext): Channels | undefined {
-    return mix.sends.read(this.trackId)
+  /** What the other tracks sent, made finite and counted first (`AudioBoard.readFinite`, ADR-0003 "Safety"). */
+  protected input(mix: MixContext, frames: number): Channels | undefined {
+    return mix.sends.readFinite(this.trackId, frames, this.nonFinite)
   }
 
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {

@@ -19,6 +19,24 @@ export class VoicePool {
     return count
   }
 
+  /**
+   * The index of the newest sounding voice, -1 while none sounds: of the active voices (a releasing one counts until its audio
+   * falls silent and it is freed; its outputs into shared parameters don't keep it alive, unless it has no audio path at all and
+   * they still move, `Voice`), the one whose note started last, the largest `startedAt`. A stolen voice that restarts is the newest,
+   * its `startedAt` renewed. `startedAt` counts note-ons, and the engine splits a render at every note event, so the newest
+   * voice changes at the note's frame. What a `newest` boundary reads (ADR-0004 "Voices and visibility") and what the voices'
+   * indicators show.
+   */
+  newest(): number {
+    const voices = this.voices
+    let newest = -1
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as Voice
+      if (voice.active && (newest < 0 || voice.startedAt > (voices[newest] as Voice).startedAt)) newest = v
+    }
+    return newest
+  }
+
   noteOn(pitch: number, velocity: number, identity?: NoteIdentity): void {
     const index = this.allocate()
     this.owners[index] = identity

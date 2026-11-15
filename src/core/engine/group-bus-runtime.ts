@@ -36,8 +36,9 @@ export class GroupBusRuntime extends StereoBus {
     return [...new Set([...this.targets, ...this.sendKnobs.ids])]
   }
 
-  protected input(mix: MixContext): Channels | undefined {
-    return mix.outputs.read(this.trackId)
+  /** The members' sound, made finite and counted first (`AudioBoard.readFinite`, ADR-0003 "Safety"): a fader can scale a finite signal past float32's range. */
+  protected input(mix: MixContext, frames: number): Channels | undefined {
+    return mix.outputs.readFinite(this.trackId, frames, this.nonFinite)
   }
 
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {

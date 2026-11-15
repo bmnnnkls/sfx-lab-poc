@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, noteGraphFrom } from '../patch'
+import { FxGraph } from '../instrument'
+import type { AudioClip } from '../project'
 import { Engine } from './engine'
 
 const SAMPLE_RATE = 48000
@@ -32,6 +34,12 @@ const FIRST_VOICE_BLOCK = FRAMES - 1
 
 const overflowFx = () => noteGraphFrom([{ id: 'in', type: 'trackIn' }, ...overflow, { id: 'out', type: 'trackOut' }], [...overflowWires, 'g.out>out.in'])
 const infiniteVoicePatch = () => noteGraphFrom([...infiniteVoice, { id: 'out', type: 'output' }], [...infiniteVoiceWires, 'big.out>out.in'])
+/** An instrument whose shared stage overflows in no voice: 1e30 through a delay (shared), and a Gain after it (shared too) with a CV of 1e30, into the Output. */
+const sharedOverflowPatch = () =>
+  noteGraphFrom(
+    [...bigNumber, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
+    [...bigNumberWires, 'm3.out>d.in', 'd.out>g.in', 'm3.out>g.cv', 'g.out>out.in'],
+  )
 /** Both channels of an overflowing graph, for one block. */
 const BLOCK = 2 * FRAMES
 
@@ -87,19 +95,44 @@ describe('non-finite frames at the stage boundaries', () => {
     expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + FRAMES)
   })
 
-  it('a track without effects: an instrument whose output goes non-finite after the shared stage is zeroed where the track hands it on', () => {
-    // No voice crosses into the shared stage here, so only the track's output (both channels of the default pass-through graph) is left to catch it.
+  it('an instrument whose output goes non-finite after the shared stage is zeroed at its mix, one channel, before the track hands it on', () => {
+    // No voice crosses into the shared stage here, so the instrument's mix (mono) catches it, and the track's output, the default
+    // pass-through graph's two channels, finds nothing left (since I2 step 8; before it, the track's output counted both channels).
     // The delay is a shared node, and a Gain after it is shared too: 1e30 through the delay, times a CV of 1e30, in no voice.
-    const patch = noteGraphFrom(
-      [...bigNumber, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
-      [...bigNumberWires, 'm3.out>d.in', 'd.out>g.in', 'm3.out>g.cv', 'g.out>out.in'],
-    )
-    const engine = build(patch)
+    const engine = build(sharedOverflowPatch())
     const { left, right } = render(engine)
     expect(allZero(left) && allZero(right)).toBe(true)
-    expect(engine.status().nonFinite).toBe(2 * FRAMES)
+    expect(engine.status().nonFinite).toBe(FRAMES)
     render(engine)
-    expect(engine.status().nonFinite).toBe(4 * FRAMES)
+    expect(engine.status().nonFinite).toBe(2 * FRAMES)
+  })
+
+  it('the insert graph reads the zeroed mix: a Gain at 0 there renders 0, not Infinity times 0, and counts nothing more', () => {
+    // Infinity times 0 is NaN: had the mix reached the insert graph unsanitized, the track's output would count both channels as well.
+    const fx = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'mute', type: 'gain', params: { gain: 0 } }, { id: 'out', type: 'trackOut' }], ['in.out>mute.in', 'mute.out>out.in'])
+    const engine = build(sharedOverflowPatch(), fx)
+    const { left, right } = render(engine)
+    expect(allZero(left) && allZero(right)).toBe(true)
+    expect(engine.status().nonFinite).toBe(FRAMES)
+  })
+
+  it('a Send that adds non-finite frames to a return is zeroed and counted on the board, both channels, before the return reads it', () => {
+    // The instrument's own sound is finite; its insert graph sends 1e30 times 1e30 to the return. The return passes its input on,
+    // and an audio track takes the return's input (its tap before its effects) through Track audio: had the board not been made
+    // finite, the return's output and the reader's would each count both channels, twice the board's count.
+    const fx = noteGraphFrom(
+      [{ id: 'in', type: 'trackIn' }, ...overflow, { id: 'send', type: 'send', params: { amount: 1 }, trackId: 'r' }, { id: 'out', type: 'trackOut' }],
+      [...overflowWires, 'in.out>out.in', 'g.out>send.in'],
+    )
+    const engine = build(createDefaultPatch(), fx)
+    engine.apply({ type: 'track/add', kind: 'return', trackId: 'r', fx: noteGraphFrom([{ id: 'in', type: 'returnIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), volume: 1 })
+    const reader = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'ta', type: 'trackAudio', trackId: 'r', params: { tap: 0 } }, { id: 'out', type: 'trackOut' }], ['ta.out>out.in'])
+    engine.apply({ type: 'track/add', kind: 'audio', trackId: 'a', fx: reader, clips: [], volume: 1 })
+    const { left, right } = render(engine)
+    expect(allZero(left) && allZero(right)).toBe(true)
+    expect(engine.status().nonFinite).toBe(BLOCK)
+    render(engine)
+    expect(engine.status().nonFinite).toBe(2 * BLOCK)
   })
 
   it('an effects graph that overflows renders silence at the track output and counts both channels', () => {
@@ -119,6 +152,59 @@ describe('non-finite frames at the stage boundaries', () => {
     engine.apply({ type: 'track/remove', trackId: 't' })
     render(engine)
     expect(engine.status().nonFinite).toBe(4 * FRAMES)
+  })
+
+  describe('on the boards a bus reads', () => {
+    // Two audio tracks whose sample is 3e38 for the first 512 frames, then silence: each track's output is finite, their sum is not.
+    // Every insert graph's input is watched as the graph is handed it: none may hold a non-finite frame.
+    const SAMPLE = 'b'.repeat(64)
+    const muted = (input: string) =>
+      noteGraphFrom([{ id: 'in', type: input }, { id: 'm', type: 'gain', params: { gain: 0 } }, { id: 'out', type: 'trackOut' }], ['in.out>m.in', 'm.out>out.in'])
+    const loud = (output?: string) => {
+      const engine = new Engine(SAMPLE_RATE)
+      engine.apply({ type: 'transport/setTempo', bpm: 120 })
+      const channel = new Float32Array(4 * SAMPLE_RATE)
+      channel.fill(3e38, 0, FRAMES)
+      engine.apply({ type: 'sample/add', sample: { id: SAMPLE, sampleRate: SAMPLE_RATE, channels: [channel] } })
+      if (output) engine.apply({ type: 'track/add', kind: 'group', trackId: output, fx: muted('groupIn'), volume: 1 })
+      const clip: AudioClip = { id: 'clip', name: 'clip', sampleId: SAMPLE, lengthBeats: 8, loop: false, warp: 'repitch', gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0 }
+      for (const id of ['a', 'b']) {
+        engine.apply({ type: 'track/add', kind: 'audio', trackId: id, fx: createDefaultFxGraph(), clips: [clip], volume: 1, ...(output ? { output } : {}) })
+        engine.apply({ type: 'clip/launch', trackId: id, clipId: 'clip' })
+      }
+      return engine
+    }
+    /** Renders a block and returns how many non-finite frames the insert graphs (tracks', buses' and the master's) were handed. */
+    const handed = (engine: Engine) => {
+      let count = 0
+      const process = FxGraph.prototype.process
+      const spy = vi.spyOn(FxGraph.prototype, 'process').mockImplementation(function (this: FxGraph, input, frames, boards) {
+        for (const channel of input) for (let i = 0; i < frames; i++) if (!Number.isFinite(channel[i])) count++
+        return process.call(this, input, frames, boards)
+      })
+      const out = render(engine)
+      spy.mockRestore()
+      return { ...out, count }
+    }
+
+    it('a group bus: its members\' sum, past float32\'s range, is zeroed and counted before the bus\'s graph reads it', () => {
+      const engine = loud('g')
+      const first = handed(engine)
+      expect(first.count).toBe(0)
+      expect(allZero(first.left) && allZero(first.right)).toBe(true)
+      expect(engine.status().nonFinite).toBe(BLOCK)
+      expect(handed(engine).count).toBe(0)
+      expect(engine.status().nonFinite).toBe(BLOCK) // the sample is silent after its first 512 frames
+    })
+
+    it('the master: the tracks\' sum, past float32\'s range, is zeroed and counted before the master graph reads it', () => {
+      const engine = loud()
+      engine.apply({ type: 'master/setFx', graph: muted('trackIn') })
+      const first = handed(engine)
+      expect(first.count).toBe(0)
+      expect(allZero(first.left) && allZero(first.right)).toBe(true)
+      expect(engine.status().nonFinite).toBe(BLOCK)
+    })
   })
 
   describe('on every kind of track, and across rebuilds', () => {

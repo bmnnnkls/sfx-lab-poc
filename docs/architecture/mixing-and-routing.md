@@ -85,7 +85,9 @@ tracks; a return track *is* the bus, so there are no bus names.
 * **One primitive.** "Add this much of this signal to return track X" is `SendSink.add` (`dsp/types.ts`), implemented by the
   engine's `AudioBoard` (`engine/audio-board.ts`): one stereo buffer per return track, cleared before every stretch the
   engine mixes (`mixSegment`, so it follows the segments a block is split into), added to by senders, read by the return as its
-  input. The **Send** node uses it from anywhere in an insert graph (its `trackId` is the return, `amount` the level, its
+  input, made finite first (`AudioBoard.readFinite`: a non-finite sample a sender left is replaced with 0 and counted in
+  `EngineStatus.nonFinite`, [ADR-0003](../decisions/adr/0003-signal-conventions.md) "Safety"; a group bus reads its members'
+  board the same way, and the master's input is checked before the master graph). The **Send** node uses it from anywhere in an insert graph (its `trackId` is the return, `amount` the level, its
   input is stereo so a mono signal is accepted; where it sits is where the signal is taken, before or after other effects).
   The per-track send knobs use the same call, post-fader.
 * **Return in is stereo**, so mono effects on a return need the **L R** switch (or use *Stereo reverb*, *Ping-pong delay*,

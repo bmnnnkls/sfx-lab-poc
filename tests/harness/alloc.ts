@@ -998,6 +998,44 @@ export const setsScene = (): SceneRun => {
   return new SceneRun('scene/sets', project, 0, [held('sets', 48), held('sets', 55), held('sets', 60)], { everyBlock: (block) => cycle[block % SETS_CYCLE] })
 }
 
+/**
+ * The patch of the newest scene: a voice tone into a shared delay, filter and gain (a `sum` boundary), the voice envelope through a
+ * Map range bound to the filter's cutoff (audio rate, a `newest` boundary) and routed into its resonance (block rate), and the same
+ * envelope into the gain's CV (a sum) and bound to the delay's mix (block rate): one voice output feeding an input and a socket.
+ */
+export const newestPatch = (prefix: string): Patch =>
+  patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'env', type: 'envelope', params: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.4 } },
+      { id: 'hz', type: 'mapRange', params: { inMin: 0, inMax: 1, outMin: 300, outMax: 3000 } },
+      { id: 'delay', type: 'delay', params: { time: 0.09, feedback: 0.2, mix: 0.3 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.2 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'env.out>amp.cv', 'env.out>delay.param:mix',
+    ],
+    { prefix },
+  )
+
+/**
+ * The newest voice (engine PI I2 step 8), probed after the sets scene so every earlier row keeps its place: an instrument holding a
+ * chord whose patch (`newestPatch`) reads its voices into the shared stage both ways, the newest voice copied into the sockets every
+ * block, and a second instrument with the same patch and no note, whose sockets hold their last frame (0) every block. A steal or a
+ * release is a note event, which allocates until I4 pools them (the steal scene's figure), so this scene changes no voice in its
+ * windows; the newest-voice tests play the chord, the steal, the release and the hold. No note event in a window: must read 0.
+ */
+export const newestScene = (): SceneRun => {
+  const base = emptyBase()
+  const playing = instrumentTrack({ id: 'newest', name: 'Newest', patch: newestPatch('nw_'), voices: 4, clips: {} }, base.sceneCount)
+  const idle = instrumentTrack({ id: 'held', name: 'Held', patch: newestPatch('nh_'), voices: 4, clips: {} }, base.sceneCount)
+  return new SceneRun('scene/newest', { ...base, tracks: [playing, idle] }, 0, [held('newest', 48), held('newest', 55), held('newest', 60)])
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1263,13 +1301,15 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const curved = curvedCases()
   const curvedRows = await measureNodeAllocations(curved)
   rows.push(...curvedRows)
-  // The routed scene after everything, so every row above keeps its place; then the sets scene, after that.
+  // The routed scene after everything, so every row above keeps its place; then the sets scene, and the newest scene after that.
   const routed = routedScene()
   rows.push(await measureSceneAllocation(routed))
   const sets = setsScene()
   rows.push(await measureSceneAllocation(sets))
+  const newest = newestScene()
+  rows.push(await measureSceneAllocation(newest))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
     for (const id of worstNodes([...nodeRows, ...curvedRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase

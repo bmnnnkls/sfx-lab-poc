@@ -14,8 +14,20 @@ note graph and tempo-synced delay timing.
   clean cut: signals flow from voices into the shared stage, never back. The patcher tags shared nodes.
   Without this split, a delay would be copied into every voice and its echoes would be chopped off whenever a
   voice is reused.
-* **Freeing voices:** `Voice` is done once it has been released and its output stayed below −80 dB for 50 ms
-  (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet).
+* **Voice to shared** ([ADR-0004](../decisions/adr/0004-modulation-model.md) "Voices and visibility"). A voice output wired to
+  an input of a shared node is a `sum` boundary, added up over the sounding voices; one wired to a shared node's parameter
+  socket, as a binding or a route, is a `newest` boundary (`planStages`, `PlanBoundary`): `Instrument.render` copies the
+  **newest sounding voice**'s buffer into it, the active voice whose note started last (`VoicePool.newest`, the largest
+  `startedAt`; a releasing voice counts until it is freed, below, and a stolen voice that restarts is the
+  newest), and while no voice sounds the socket holds the last frame it read, through the whole block (0 before any voice has
+  sounded). An output wired
+  to both has a target of each kind. The engine splits a render at every note event, so the newest voice changes at the
+  note's frame. The voices' indicators show the same voice.
+* **Freeing voices:** `Voice` is done once it has been released and its audio stayed below −80 dB for 50 ms
+  (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet). Its audio is
+  its Output nodes' inputs and what it adds into the shared stage's inputs; its outputs into shared parameters don't count,
+  unless it has no audio path at all: then it lives while they still move, and is freed once they have all held still, bit for
+  bit, for 50 ms (a released envelope that only modulates runs to its end).
   Idle voices cost nothing: only active voices are rendered.
 * **Files:** `stages.ts` plans the split; `plan.ts` compiles a patch to a plan (pure data: every node's buffers,
   sums, parameter feeds and automation slots, ADR-0005); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
@@ -34,10 +46,14 @@ note graph and tempo-synced delay timing.
   `carries`, what the numbers mean ([ADR-0003](../decisions/adr/0003-signal-conventions.md)). The registry test
   (`instrument/registry.test.ts`) holds the port order, names and meanings; an architecture test bans `Math.random`
   in `core/dsp`, `core/instrument` and `core/engine`.
-* **Non-finite samples** are replaced with 0 at the stage boundaries (`instrument/sanitize.ts`): the voice sum and each
-  input of the shared stage in `Instrument.render`, and the output of every `FxGraph` (each track's, each bus's and the
-  master's). The engine counts them in one total, `EngineStatus.nonFinite`, in samples, kept across rebuilds and shown
-  nowhere yet. Nodes with feedback state clear it when it stops being finite.
+* **Non-finite samples** are replaced with 0 at the stage boundaries (`instrument/sanitize.ts`,
+  [ADR-0003](../decisions/adr/0003-signal-conventions.md) "Safety"; `plan.sanitize` lists a graph's): the voice sum, each
+  input of the shared stage (both kinds of boundary) and the instrument's mix in `Instrument.render`, the output of every
+  `FxGraph` (each track's, each bus's and the master's), each return track's slot on the send board and each group bus's on
+  the bus board before its graph reads it (`AudioBoard.readFinite`), and the master's input, so no signal reaches another graph
+  unchecked. A finite sample is never written. The
+  engine counts them in one total, `EngineStatus.nonFinite`, in samples, kept across rebuilds and shown nowhere yet. Nodes
+  with feedback state clear it when it stops being finite.
 * `voices` is saved in the project; older files without it load with the default and no warning (a new
   optional field with a safe default needs no format-version bump).
 * Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×

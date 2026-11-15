@@ -224,7 +224,11 @@ Things that shipped without the check their plan asked for.
   375 Hz: a cutoff swept ±4 octaves at 0.5 Hz leaves lines at the multiples of 3000 Hz up to −77.9 dBFS (−80.4 at ±2
   octaves), where every other multiple reads below −178. I2's zipper criterion (O1) leaves these lines out (the owner,
   2026-11-14; `docs/measurements/engine-pi-i2/audio-rate/`). Remove them with I5's filter work (the SVF, or coefficients
-  interpolated across a stretch), then hold O1 at every multiple.
+  interpolated across a stretch), then hold O1 at every multiple. The same work fixes a second artefact: since I2 step 8
+  a voice envelope on a shared filter's cutoff steps at each note-on (the newest voice switches), and the direct-form
+  biquad thumps on a large downward step (output peaks 2.9 to 4.2 against 2.0 to 2.5 before, in a random-notes probe; a
+  TPT state-variable filter stays at the input's level). Signals stay unsmoothed (ADR-0004 rule 5; the owner,
+  2026-11-15).
 - **X9 Stillness as a fact of the producer.** An audio-rate parameter fed by a source that holds still hands its node no
   buffer, and the engine knows it by comparing every frame of the block (I2 step 5): about 1.6 to 2% of a scene, Low
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,

@@ -119,7 +119,7 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type with a stereo toggle, `hasStereoToggle`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by ten scenes (seven of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by eleven scenes (eight of them after the nodes) and by each node type alone, plain and under a curve ([the allocation probe](#the-allocation-probe)) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the four audio-rate parameters under a route (`route/...`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
@@ -181,7 +181,7 @@ The cases, in their order: three scenes (Low Light's *Drop*; *steal*, a pool of 
 note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes, then every node type
 with a numeric parameter again with every numeric parameter under a curve at once (`node/<type>/curve`, the
 modulated-parameter runner's curves, so a node's per-frame and sampled paths both run; they must read 0 as the plain node
-rows do), then *routed* and *sets* (below), which must read 0. The late
+rows do), then *routed*, *sets* and *newest* (below), which must read 0. The late
 scenes and the curves run after the nodes so that every earlier row stays comparable with runs made before they existed,
 and every late scene but the last has no note event in any window: the check that nothing but the note events allocates
 (the `NoteEvent` objects, their identities and the arrays that carry them, until pooled events and numeric identities
@@ -214,22 +214,28 @@ remove them). Those four must read 0.
   has each audio-rate path (a gain bound to one LFO, its buffer handed over; a filter bound to an LFO through a Map
   range with a route on top, `log2` per frame; a gain bound to the knob with a route on top), and two nodes in block mode
   (step 7: a multiply whose inputs are their last frames, and an Add whose operand an LFO binds, taken at the block's last
-  frame). It runs after every row but *sets*, so every earlier row keeps its place.
+  frame). It runs after every row but *sets* and *newest*, so every earlier row keeps its place.
 * *Sets* sets values from outside every block, each a ramp: an instrument holding a chord, a knob bound to its gain
   set every block, the strip's volume and pan, the master fader and a master-graph gain every third block, a route's depth in
   the patch and in the insert graph every fifth, and twice in its 15-block cycle a preset recall of every parameter of the
   patch and of the insert graph (options and stepped counts jump, a bound parameter takes nothing, and a parameter the node
   doesn't have goes the way a structural one would; routed bases ramp at block and audio rate); its insert graph's LFO is in
   block mode, and renders the whole block while a recall ramps its parameters. The command objects are made once. It runs
-  last of all. Send levels are left out: `track/setSends` carries its levels in a record, and reading a double out of it by
+  after *routed*. Send levels are left out: `track/setSends` carries its levels in a record, and reading a double out of it by
   key boxes it (16 bytes a level a command; BACKLOG X10).
+* *Newest* reads voices into an instrument's shared stage both ways: a chord held on an instrument whose voice tone
+  feeds a shared delay, filter and gain (a sum), and whose voice envelope is bound to the filter's cutoff through a Map range
+  (audio rate), routed into its resonance and bound to the delay's mix (block rate), and wired to the gain's CV too (one output
+  feeding an input and a socket), so the newest voice is copied into the sockets every block; and a second instrument with the
+  same patch and no note, whose sockets hold their last frame. A steal or a release is a note event, so none happens in its
+  windows; the newest-voice tests (`instrument/newest.test.ts`) play them. It runs last of all.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
   sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, and a command for each block (the keyboard's), always the same objects.
 
-`ALLOC_SITES=1` samples the ten scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the eleven scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.

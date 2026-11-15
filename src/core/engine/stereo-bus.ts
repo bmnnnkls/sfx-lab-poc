@@ -29,7 +29,7 @@ export abstract class StereoBus implements PlayableTrack {
     volume: number,
     protected readonly sampleRate: number,
     private readonly samples: SampleLookup,
-    private readonly nonFinite: NonFiniteCount,
+    protected readonly nonFinite: NonFiniteCount,
   ) {
     this.strip = new ChannelStrip(volume, sampleRate)
     this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
@@ -118,12 +118,12 @@ export abstract class StereoBus implements PlayableTrack {
     return this.sources
   }
 
-  /** What was summed for this bus in the stretch being mixed, if anything. */
-  protected abstract input(mix: MixContext): Channels | undefined
+  /** What was summed for this bus in the `frames` of the stretch being mixed, if anything. */
+  protected abstract input(mix: MixContext, frames: number): Channels | undefined
 
   /** Runs the input through the graph, writing the taps before and after it, and returns the result (its two channels). */
   protected process(frames: number, mix: MixContext): Channels {
-    const input = this.input(mix) ?? this.silence
+    const input = this.input(mix, frames) ?? this.silence
     mix.taps.write(this.trackId, 0, input, frames)
     const boards = this.boards
     boards.sends = this.strip.sendsTo(mix.sends)

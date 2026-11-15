@@ -16,7 +16,8 @@ deciders: project owner
   parameter is dropped.
 * Three nodes have dedicated audio-rate modulation inputs, each in its own unit: the oscillator's `pitch` (semitones ×
   *Pitch CV*), the filter's `cutoff` (octaves × *CV amt*) and the gain's `cv` (a multiplier).
-* Voice outputs wired into a shared node's socket are summed across voices (`src/core/instrument/stages.ts`).
+* Voice outputs wired into a shared node are summed across voices (`src/core/instrument/stages.ts`), into a socket as
+  into an input.
 * Flagships (Serum, Vital, Phase Plant, Bitwig) apply modulation the same way: *source × depth*, added to the knob's
   position on the knob's own scale, clamped, and shown as a ring on the knob. Depth and polarity sit on the route. Our
   model can't express "the knob, plus an LFO, plus the mod wheel" without three helper nodes per parameter, and it
@@ -106,7 +107,11 @@ The mechanics are ADR-0005's.
 
 * **Voice to shared.** A binding or route from a voice source to a parameter of a shared node reads the **newest
   sounding voice**, not the sum of the voices (as Serum and Vital do). Audio wires across that boundary still sum.
-  While no voice sounds the parameter keeps the last value it read, on a binding and on a route alike.
+  The newest sounding voice is the active voice whose note started last: a releasing voice while its audio sounds (its
+  outputs into shared parameters don't keep it alive, unless it has no audio path at all: then it lives while they
+  still move), a stolen voice from its restart. While no voice sounds the
+  source holds its last frame, on a binding and on a route alike (unlike an inactive part, ADR-0008); before any voice
+  has sounded it reads 0.
 * **Visibility.** The engine reports, per instrument, the current *effective* value of every modulated parameter of
   the selected track's graphs, at status rate (30 Hz), for the newest sounding voice, only while a view shows them.
   The UI draws rings and modulation indicators from it.

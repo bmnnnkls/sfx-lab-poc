@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AudioTrackRuntime } from '../../src/core/engine/audio-track-runtime'
 import { TrackRuntime } from '../../src/core/engine/track-runtime'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, noNotesScene, sessionAudioScene, stealScene } from './alloc'
+import { planStages } from '../../src/core/instrument/stages'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -191,5 +192,14 @@ describe('allocation probe', () => {
       expect(fork.position).toBe(300)
       expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
     }
+  })
+
+  it('reads every voice of the newest scene into the shared stage both ways, and schedules no note event in its window', () => {
+    const stages = planStages(newestPatch('nw_'))
+    expect([...stages.boundaries].sort()).toEqual(['nw_env:out', 'nw_osc:out'])
+    expect([...stages.newest].sort()).toEqual(['nw_env:out', 'nw_hz:out'])
+    const window = windowOf(newestScene())
+    expect(window).toMatchObject({ notes: 0, audio: 0 })
+    expect(window.loudest).toBeGreaterThan(0.01)
   })
 })

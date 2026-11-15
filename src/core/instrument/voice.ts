@@ -2,9 +2,9 @@ import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
 import { bentFrequencyAt } from '../midi'
 import { type RunningStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
 
-/** Below this peak level (about -80 dB) a released voice counts as silent. */
+/** Below this peak level (about -80 dB) of its audio a released voice counts as silent. */
 const SILENCE_LEVEL = 1e-4
-/** A released voice must stay silent this long before it is given up. */
+/** A released voice must stay silent (or, with no audio path, its outputs into shared parameters still) this long before it is given up. */
 const SILENT_SECONDS = 0.05
 /** Safety net: free a released voice even if it never goes quiet (e.g. a patch with no envelope). */
 const MAX_RELEASE_SECONDS = 10
@@ -14,13 +14,19 @@ export class Voice {
   active = false
   released = false
   pitch = -1
-  /** Allocation order, used to steal the oldest voice. */
+  /** Allocation order (the pool's count of note-ons when this voice's note started), used to steal the oldest voice and to find the newest (`VoicePool.newest`). */
   startedAt = 0
 
   private readonly note: VoiceState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
   /** The pitch, the wheel and its range, then the frequency (`bentFrequencyAt`); and the pressure. */
   private readonly bent = new Float64Array(4)
+  /** Its audio: its Output nodes' inputs and its `sum` boundary sources. */
   private readonly sinks: readonly Float32Array[]
+  /** With no audio path, its `newestSources` as their bits, to tell when they stop moving; empty otherwise. */
+  private readonly moving: readonly Int32Array[]
+  /** Each of `moving`'s last frame in the last render, its bits. */
+  private readonly lastBits: Int32Array
+  /** Frames since the release that the voice was silent (with no audio path: its outputs held still). */
   private silentFrames = 0
   private releasedFrames = 0
 
@@ -28,13 +34,21 @@ export class Voice {
     private readonly stage: RunningStage,
     /** This voice's audible output: the input of each voice-stage Output node (its first channel). */
     readonly outputSources: readonly Float32Array[],
-    /** This voice's buffer of each voice→shared boundary signal, in the plan's order; null where the port does not exist. */
+    /** This voice's buffer of each `sum` voice→shared boundary, in the plan's order; null where the port does not exist. */
     readonly boundarySources: ReadonlyArray<Float32Array | null>,
+    /** This voice's buffer of each `newest` boundary (into a shared node's parameter socket), in the plan's order; null where the port does not exist. */
+    readonly newestSources: ReadonlyArray<Float32Array | null>,
     private readonly sampleRate: number,
     /** The track's wheel and pressure, read at every start and block: a held note follows the wheel. */
     private readonly expression?: Readonly<TrackExpression>,
   ) {
+    // Whether the voice still sounds is decided by its audio alone: its Output nodes' inputs and what it adds into the shared stage's
+    // inputs. Its outputs into shared parameters (`newestSources`) don't keep it alive (ADR-0004 "Voices and visibility"): an
+    // envelope through a Map range rests above 0 and would hold a released voice, the newest, for the safety net's 10 s. Unless it
+    // has no audio path at all: then it lives while they still move, so a released envelope that only modulates runs to its end.
     this.sinks = [...outputSources, ...boundarySources.filter((source): source is Float32Array => source !== null)]
+    this.moving = this.sinks.length > 0 ? [] : newestSources.filter((source): source is Float32Array => source !== null).map((source) => new Int32Array(source.buffer, source.byteOffset, source.length))
+    this.lastBits = new Int32Array(this.moving.length)
     stage.context.voice = this.note
   }
 
@@ -98,15 +112,39 @@ export class Voice {
     context.tempo = tempo
     runStage(this.stage)
     if (this.released) this.checkFinished(frames)
+    else if (this.moving.length > 0) this.stillFor(frames)
   }
 
   private checkFinished(frames: number): void {
     this.releasedFrames += frames
-    this.silentFrames = this.peak(frames) < SILENCE_LEVEL ? this.silentFrames + frames : 0
+    const quiet = this.sinks.length > 0 ? this.peak(frames) < SILENCE_LEVEL : this.stillFor(frames)
+    this.silentFrames = quiet ? this.silentFrames + frames : 0
 
     const silentLongEnough = this.silentFrames >= this.sampleRate * SILENT_SECONDS
     const releasedTooLong = this.releasedFrames >= this.sampleRate * MAX_RELEASE_SECONDS
     if (silentLongEnough || releasedTooLong) this.active = false
+  }
+
+  /**
+   * Whether every output into a shared parameter held still through the render, bit for bit, from the last render's last frame on;
+   * keeps each one's last frame for the next. Without frames, nothing moved.
+   */
+  private stillFor(frames: number): boolean {
+    if (frames <= 0) return true
+    const moving = this.moving
+    const lastBits = this.lastBits
+    let still = true
+    for (let s = 0; s < moving.length; s++) {
+      const bits = moving[s] as Int32Array
+      let previous = lastBits[s] as number
+      for (let i = 0; i < frames; i++) {
+        const current = bits[i] as number
+        if (current !== previous) still = false
+        previous = current
+      }
+      lastBits[s] = previous
+    }
+    return still
   }
 
   private peak(frames: number): number {

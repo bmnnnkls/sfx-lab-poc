@@ -378,7 +378,9 @@ no reference render holds automation). Knob turns, preset recall, morphs, MIDI-m
 ramp over 10 ms, and so does a route's depth set by command, and a lane handing its value back when it stops, inside a
 bar as at transport stop; a cutoff or a frequency glides on its knob's log scale, and a stepped control still jumps. An
 automated or modulated filter or EQ takes new coefficients every 16 frames, not every frame. A
-voice signal wired to a shared node's socket reads the newest voice, not the sum. Smooth, Sample and hold and the
+voice signal wired to a shared node's socket reads the newest voice, not the sum, and a released voice is freed once
+its audio falls silent, whatever it still feeds a shared parameter (a voice with no audio once those outputs hold
+still). Smooth, Sample and hold and the
 stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
 nothing shipped uses one until I6.
 
@@ -918,3 +920,84 @@ now called noise); `engine-presets.measure.test.ts` restoring the switch; the pe
 * Typecheck clean; 4604 unit tests; every smoke group (265) and the audio specs (36); link check clean.
 
 Commit `f8ba2d6`.
+
+**Step 8: the newest voice** (senior; one engineer, two rework rounds, the owner's rulings after the first review and
+after the first round). `planStages` gives `StagePlan.newest`: the voice outputs wired into a shared node's parameter
+socket (a binding or a route), beside `boundaries` (into inputs). `PlanBoundary.kind` is `'sum'` or `'newest'`; an output
+that feeds both gets one of each, each with its own buffer, and `compileStage`'s `sockets` map lets a socket read the
+newest target under the same voice key. `VoicePool.newest()` is the active voice with the largest `startedAt` (the
+pool's count of note-ons), read once a render before the voices run; since the engine splits a render at every note
+event, the newest voice changes at the note's frame. `Instrument.render` copies its frames into each newest target, and
+while no voice sounds fills the target with its last frame (held in a `Float32Array`, after sanitizing); a new
+instrument holds 0. `readouts()` uses `newest()` too: it took the last active slot, which differs after a steal. The
+sanitizing points: the voice sum, each shared input (both kinds), the instrument's mix after the shared sinks (skipped
+when the shared stage has none: the mix is then the clean voice sum), each return's board through
+`AudioBoard.readFinite` after every sender, each group bus's board and the master's input; each counts into
+`nonFinite` and leaves every finite bit.
+
+*Decided by the owner (2026-11-15); ADR-0004 "Voices and visibility" and its Context bullet, and BACKLOG X8, edited:*
+* **A voice sounds by its audio.** The silence check counted the voice's outputs into shared parameters, so a released
+  voice whose envelope rests above 0 (a Map range with a 200 Hz floor into a cutoff) stayed the newest for the 10 s
+  safety net and pinned the shared cutoff, which then jumped with no note event (review-dsp, blocker). A voice with an
+  audio path (Output inputs, `sum` sources) is now freed by its audio alone; the handover in the probe comes 69 ms after
+  the release, where it came 10 s later.
+* **A voice with no audio path lives while its outputs move** (a paraphonic patch: each voice's envelope on a shared
+  filter): after its release it is freed once its `newestSources` have held still, bit for bit, for 50 ms; a 300 ms
+  release runs to its end (350 ms to the free).
+* **The newest voice's switch on a shared biquad** (a note-on steps the cutoff; output peaks 2.9 to 4.2 against 2.0 to
+  2.5 before in a random-notes probe) goes to I5's filter work with X8; signals stay unsmoothed.
+* **The group bus's board and the master's input are checked** (two tracks at 3e38 reached the group's graph as
+  Infinity, review-correctness); ADR-0003's "No signal crosses from one graph into another unchecked" stays as written.
+
+*Found:*
+* No shipped content has a voice signal in a shared socket (100 instrument patches: 3 voice → shared wires, all into
+  inputs), so the step changes no sound; all 3466 voice frees across the 61 references happen at the same frames.
+* A shared sink was unchecked until the track's output; the mix point catches it in one channel before the insert
+  graph, so `non-finite.test.ts`'s first engine case now counts FRAMES where it counted 2 × FRAMES (retitled; a new test
+  shows the insert graph reads the zeroed mix).
+* The probe scene can't steal or release and still read 0 (note events allocate until I4); *newest* holds a chord, and
+  steals, releases and holds are unit tests.
+
+*Kept findings (all fixed):* the liveness blocker (review-dsp); the unchecked group bus board (review-correctness); the
+redundant mix scan, most of the step's +2% on scenes and +6 to 7% on idle rows (review-performance); four untested cases
+(a steal of a releasing voice, polyphony 1, a note on and off before one render, 7-frame pieces); the misplaced bullet
+in `graphs-and-nodes.md`, the `nonFinite` comments, a step number in `verification.md` (review-docs).
+
+*Left:*
+* A no-audio voice's stillness is bit for bit: a Smooth after its envelope takes about 100 time constants to reach 0, so
+  the released voice keeps the shared cutoff 2.4 to 5.4 s (10 s with a 0.2 s Smooth) while an older held voice waits
+  (review-dsp, round 2). A threshold on the change a frame, like the audio path's −80 dB, would fix it.
+* A control into a shared node's input (a `sum` boundary, e.g. `gain.cv`) counts as audio, so the same pinning comes in
+  through an input; as at HEAD (review-correctness).
+* In a probe with one held voice (a muted voice output, a voice Add bound to a shared gain) the tree allocates about
+  4 KB a block for good, all on `Math.fround` in the math node's `emit`, which the step didn't touch; HEAD, with three
+  voices still active in the same probe, allocates about 12 KB a block for a while and then 32 B. JIT type feedback,
+  not verified further (`/private/tmp/claude-502/rv8b/probe/p5.ts`, `AUDIO=1`). No probe scene reaches it.
+* The *newest* probe scene has no voice without audio, so the stillness path is in no allocation row (32 B a block in a
+  probe, HEAD's noise level).
+* A voice wire into a structural or latched socket, or a route into a `bindingsOnly` one, gets a newest target that is
+  copied every block and read by nothing.
+* Before the first note a socket reads 0, below a parameter's minimum (cutoff 0 Hz, resonance 0); as at HEAD.
+* A rebuild while no voice sounds resets a held value to 0, with the shared stage's state.
+* `readFinite` scans a return's and a bus's board when nothing was sent to it (2 × frames a piece).
+* CPU after the rework not timed; review-performance measured the first build at +2.0% on scenes (worst *Build* +5.6%),
+  most of it the mix scan since removed (idle rows back to +0.03% with the guard).
+
+*Check:*
+* An envelope bound to a shared filter's cutoff follows the newest voice bit for bit over a chord, a steal and a release
+  (60, 64, 67, 72, 67, then none, with events at offsets 0 and 37), and holds its last frame when the last voice ends;
+  likewise at audio rate (a shared gain) and block rate (an Add's `b`). Review-dsp: 0 mismatches over pools of 1 to 8
+  voices, blocks of 128, 37 and 1.
+* An audio wire across the boundary still sums; a voice output feeding both: the output is `fround(newest × sum)` at
+  every frame over 60 blocks.
+* A non-finite frame from a shared sink is zeroed and counted at the mix, and the insert graph reads the zeroed mix; from
+  a Send it is zeroed and counted on the return's board, both channels; from a group bus's members and at the master's
+  input likewise, a spy showing no graph is handed a non-finite frame. No finite bit changed (−0, denormals, the largest
+  float32).
+* Allocation probe: newest 0; Drop 1160.7, steal 79.3, automation 35.8, no-notes 0, arrangement 96.4, session-audio 32,
+  count-in 0, arp 140.6, routed 0, sets 0, every node row 0 (140).
+* Golden: the same 12 out of exact mode; 62 of 62 with `GOLDEN_EXACT=0`; `GOLDEN_BLOCK_MODE=1` 61 of 61; the 61
+  reference WAVs sha256-identical to HEAD. Equivalence 389.
+* Typecheck clean; 4632 unit tests; every smoke group (265) and the audio specs (36); link check clean.
+
+Commit pending.
