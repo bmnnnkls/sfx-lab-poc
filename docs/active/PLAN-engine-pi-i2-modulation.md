@@ -1050,4 +1050,4 @@ target for rows with no key; three docs points, one an unmeasured claim (review-
 * Golden: the same 12 out of exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Equivalence 389. Typecheck clean; 4662 unit
   tests; link check clean.
 
-Commit pending.
+Commit `4c518db`.
