@@ -1,12 +1,24 @@
-import { CC_NAMES } from '@core'
+import { CC_NAMES, type RoutePolarity } from '@core'
 import { Icon } from '../shared/icon'
 import { formatParam, fromSlider, snapToStep, toSlider } from '../shared/param-scale'
 import { paramTooltip } from '../shared/tooltip/tooltip-text'
 import { NumberField } from './NumberField'
 import { type PropertyRow, clampToSpec, showsSlider } from './property-rows'
+import { type WireRow, depthFromShown, depthUnit, shownDepth } from './route-rows'
 import styles from './PropertyEditor.module.css'
 
 const SLIDER_RESOLUTION = 1000
+
+/** What the list of a parameter's wires can do to one of them, by its id. */
+export interface WireActions {
+  /** A route (`true`) or a binding (`false`). */
+  onRoute(wireId: string, route: boolean): void
+  /** A route's depth in units of the parameter's travel, from -1 to 1. */
+  onDepth(wireId: string, depth: number): void
+  /** A route's polarity, or `undefined` for its source's own. */
+  onPolarity(wireId: string, polarity: RoutePolarity | undefined): void
+  onRemove(wireId: string): void
+}
 
 interface ParamRowProps {
   row: PropertyRow
@@ -14,10 +26,83 @@ interface ParamRowProps {
   onChange(value: number): void
   onCreateControl(display: 'knob' | 'slider'): void
   onUnwire(): void
+  onWire: WireActions
+}
+
+const POLARITY_LABELS: Record<RoutePolarity, string> = { unipolar: 'Unipolar', bipolar: 'Bipolar' }
+
+/** The wires into a routed parameter: each with its role, and for a route its depth in the parameter's unit and its polarity. */
+const WireList = ({ row, onWire }: { row: PropertyRow; onWire: WireActions }) => {
+  const { spec, wires } = row
+  const unit = depthUnit(spec)
+  return (
+    <ul className={styles.wireList} aria-label={`Wires into ${spec.label}`}>
+      {wires.map((wire: WireRow) => (
+        <li key={wire.id} className={styles.wireItem} data-wire={wire.id} data-wire-role={wire.route ? 'route' : 'binding'}>
+          <span className={styles.wireSource}>{wire.source}</span>
+          <label className={styles.wireRole} data-tooltip="A route adds to the parameter's value. Off, the wire sets it and the parameter's own value is ignored.">
+            <input
+              type="checkbox"
+              checked={wire.route}
+              disabled={!wire.routable && !wire.route}
+              aria-label={`Route from ${wire.source} into ${spec.label}`}
+              onChange={(event) => onWire.onRoute(wire.id, event.target.checked)}
+            />
+            Route
+          </label>
+          {wire.route && !wire.routable ? (
+            <span className={styles.wireWarning} role="note" data-tooltip="The parameters of a note graph and of a note module are set, not modulated: make this route a binding, or remove it.">
+              Not applied here: no routes in this graph
+            </span>
+          ) : wire.route ? (
+            <>
+              <NumberField
+                className={styles.number}
+                label={`Depth of ${wire.source} on ${spec.label}`}
+                value={shownDepth(spec, wire.depth)}
+                onChange={(shown) => onWire.onDepth(wire.id, depthFromShown(spec, shown))}
+              />
+              <span className={styles.unit} data-tooltip={unit.kind === 'octaves' ? 'Octaves: the parameter moves by this much when the source reaches its end.' : 'How far the parameter moves when the source reaches its end.'}>
+                {unit.label}
+              </span>
+              <select
+                className={styles.wirePolarity}
+                aria-label={`Polarity of ${wire.source} on ${spec.label}`}
+                value={wire.polarity ?? ''}
+                onChange={(event) => onWire.onPolarity(wire.id, event.target.value === '' ? undefined : (event.target.value as RoutePolarity))}
+              >
+                <option value="">{`Auto (${wire.autoPolarity ?? 'raw'})`}</option>
+                {(Object.keys(POLARITY_LABELS) as RoutePolarity[]).map((polarity) => (
+                  <option key={polarity} value={polarity}>
+                    {POLARITY_LABELS[polarity]}
+                  </option>
+                ))}
+              </select>
+              {wire.ignoredInNotes && (
+                <span className={styles.wireNote} role="note" data-tooltip="This route plays where the module is used in a sound graph, and a note graph that uses the module reads it as no wire.">
+                  Ignored where this module is used in a note graph
+                </span>
+              )}
+              {wire.pitchSource && (
+                <span className={styles.wireWarning} role="note" data-tooltip="A pitch is a note number, added raw. To follow the keyboard, use the parameter's key tracking.">
+                  Pitch source: added raw
+                </span>
+              )}
+            </>
+          ) : (
+            <span className={styles.unit}>Sets the value</span>
+          )}
+          <button type="button" onClick={() => onWire.onRemove(wire.id)} aria-label={`Remove wire from ${wire.source} into ${spec.label}`} data-tooltip="Remove this wire.">
+            Remove
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** One parameter in the property editor: its label, a field and a slider (or a choice), reset, and what drives it. */
-export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, canUnwire = true }: ParamRowProps) => {
+export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, canUnwire = true }: ParamRowProps) => {
   const { spec, value, drivenBy } = row
   const driven = drivenBy !== undefined
   return (
@@ -83,6 +168,7 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, canUnwire =
           </>
         )}
       </div>
+      {row.wires.length > 0 && <WireList row={row} onWire={onWire} />}
     </div>
   )
 }

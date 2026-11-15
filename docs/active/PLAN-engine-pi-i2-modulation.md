@@ -381,8 +381,9 @@ automated or modulated filter or EQ takes new coefficients every 16 frames, not 
 voice signal wired to a shared node's socket reads the newest voice, not the sum, and a released voice is freed once
 its audio falls silent, whatever it still feeds a shared parameter (a voice with no audio once those outputs hold
 still). Smooth, Sample and hold and the
-stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn;
-nothing shipped uses one until I6.
+stateful logic nodes behave as before. A latched parameter is no longer offered for automation. Routes can be drawn:
+a wire the patcher draws from anything but a control into a parameter's socket is a route at depth 0.5, where it was
+a binding (not into a `bindingsOnly` parameter, in a note graph or in a note module). Nothing shipped uses one until I6.
 
 ## Verification
 
@@ -1051,3 +1052,54 @@ target for rows with no key; three docs points, one an unmeasured claim (review-
   tests; link check clean.
 
 Commit `4c518db`.
+
+**Step 10: the patcher's minimal affordance** (junior, then senior after two gate failures; three review rounds, the
+owner's rulings in between, then one rework and a review of the delta).
+`drawWire` (`patch/draw-wire.ts`) makes the wire a drop draws: a route at depth 0.5 with the source's own polarity when
+it ends at a parameter's own socket that takes one and starts anywhere but at a control (`isControlSource`, looking
+through module outputs); a binding in every other case, never a refusal. `setWireRole` and `setRoutePolarity` change a
+wire in place. `wiringDomain` says whether a graph takes routes: not a note graph, not a note module (`moduleDomain`
+is `'notes'`); `takesRoutesAt` asks it for Paste, Duplicate and Unlink, which leave routes behind where none is taken
+(`withoutRoutes`). A route is dashed in `--signal-mod` with a depth tag at the socket (`WireLayer.tsx`). The property
+editor lists a parameter's wires (`route-rows.ts`, `ParamRow.tsx`): the source, a **Route** toggle, the depth in the
+parameter's unit and the polarity; a `pitch` source warns (ADR-0004 rule 2). `CONTROL_PORTS` stays a list: `carries`
+does not come out the same (a knob's `value` carries what the gain's `cv` does; `node-shape.ts` says so).
+
+*Decided by the owner (2026-11-15):* ADR-0004 rule 8 names where a drawn wire is a binding: from a control or a module
+knob (a module whose output comes from a control), into a `bindingsOnly` parameter, in a note graph and in a note
+module. The pitch warning lands now. A first ruling (a module that can be used in a note graph takes bindings only,
+so also one of controls and math) was withdrawn after the third review round: it turned on what a module might be
+used in, flipped as nodes came and went, and made Group, Paste, Duplicate and Unlink produce states it forbade while
+the engine played them correctly. Now a module of controls and math takes routes like a module of sound; they play
+where it is used in a sound graph, a note graph reads them as no wire (as since step 2), and the row says "Ignored
+where this module is used in a note graph".
+
+*Found:* the property editor wrote "Driven by Driven by…" for a parameter driven through a control (since `805bf49`);
+`withControlTarget` (`property-rows.ts`) fixes it. A route found where none is taken (from a file, or after a note
+node was added to a module holding one) is listed with "Not applied here: no routes in this graph" and can be made a
+binding or removed.
+
+*Kept findings (all fixed):* a duplicate `data-role` (gate); routes drawn in a note-domain definition and into a
+module use's input (round 1); Paste, Duplicate and Unlink bringing routes where none is taken (round 2); Group into
+module leaving a route the row called "Not applied here" while it played (round 3, settled by the ruling); a comment
+and two wordings (the delta's review).
+
+*Left:*
+* A note node can be added to a module that a sound graph uses (the gating is per graph, not per use), and
+  `moduleDomain` takes the first node that has a domain: there the stray note is false, the sound use plays the
+  route. BACKLOG X12.
+* Grouping a node whose route comes from outside the selection leaves a route into the new use's input, which the
+  editor has no row for: I6's route list.
+* A route from a control (a macro, ADR-0015) can't be drawn by hand: the toggle on the row makes one from a binding.
+* Paste, Duplicate and Unlink leave routes behind without saying so.
+* No test fails when `withoutRoutes` is taken out of `engineNoteGraph`: `resolveParams` skips routes and the bake
+  drops every `param:` wire. The tests pin that a route inside a module never changes what a note graph bakes, and
+  that a binding in the same place does.
+* The "Ignored where…" note shows whether or not a note graph uses the module.
+
+*Check:*
+* `tests/browser/pulse/modulation-routes.smoke.spec.ts`: a wire from an LFO into a cutoff is a route, its depth and
+  polarity are set, a wire from a knob is a binding, both survive a reload.
+* Every smoke group (266) and the audio specs (36), run before the last round, which changed tests and comments only.
+* The engine is untouched (`src/core/instrument`, `engine`, `dsp`, `src/audio`: no diff). Golden: the same 12 out of
+  exact mode; 62 of 62 with `GOLDEN_EXACT=0`. Typecheck clean; 4730 unit tests; link check clean.

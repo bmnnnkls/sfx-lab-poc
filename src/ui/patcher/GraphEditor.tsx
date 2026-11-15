@@ -9,6 +9,7 @@ import {
   TRACK_AUDIO_TYPE,
   TRACK_IN_TYPE,
   type ModuleLibrary,
+  type NodeDomain,
   type Patch,
   type PortRef,
   type PatchTarget,
@@ -16,13 +17,13 @@ import {
   type TrackGraph,
   addNode,
   boundParams,
-  connect,
   containsModule,
   createControlFor,
   createModuleUse,
   createNode,
   describeNode,
   disconnect,
+  drawWire,
   moduleDomain,
   moveNode,
   noteNodeDefinitions,
@@ -33,6 +34,8 @@ import {
   randomizeParams,
   canPin,
   isPinned,
+  routesIgnoredInNotes,
+  wiringDomain,
 } from '@core'
 import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
@@ -155,6 +158,10 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   // Indicators show live values reported per track (a bus by its group's id, the master bus as `master`); a module's
   // inside has no track of its own.
   const readoutTrack = definition ? undefined : ownerId
+  // The kind of graph a wire is drawn in, for the gesture, the property editor and the sockets' tooltips (ADR-0004 rule 8): a
+  // note module's inside is a note graph wherever it is used, so its sockets take bindings only, as the engine bakes them; a
+  // module of controls and math only takes routes like a module of sound.
+  const domainOf = (current: Patch, library: ModuleLibrary): NodeDomain | undefined => wiringDomain(current, library, domain, definition)
 
   const enter = (next: readonly string[]) => useGraphViewStore.getState().setPath(graphId, next)
   // Another level shows nothing selected; nodes an action removed (a menu's Delete, Group) drop out of the selection.
@@ -246,7 +253,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
       edit((current, library) => {
         const added = addNode(current, node)
         const input = from && targetInput(describeNode(node, library)!, droppedKind)
-        return from && input ? connect(added, from, { node: node.id, port: input.id }, { modules: library, domain: definition ? undefined : domain }) : added
+        return from && input ? drawWire(added, from, { node: node.id, port: input.id }, { modules: library, domain: domainOf(added, library) }) : added
       })
       setSelected(new Set([node.id]))
     }
@@ -263,11 +270,11 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
     edit(() => made.patch)
     setSelected(new Set([made.controlId]))
   }
-  /** Removes every wire into one port (a socket may have several). */
-  const disconnectPort = (nodeId: string, portId: string) =>
+  /** Removes the wires into one port (a socket may have several); `bindingsOnly` leaves the routes, which add to the parameter's own value. */
+  const disconnectPort = (nodeId: string, portId: string, bindingsOnly = false) =>
     edit((current) =>
       current.connections
-        .filter((connection) => connection.to.node === nodeId && connection.to.port === portId)
+        .filter((connection) => connection.to.node === nodeId && connection.to.port === portId && !(bindingsOnly && connection.role === 'route'))
         .reduce((next, connection) => disconnect(next, connection.id), current),
     )
   const inputMenu = (nodeId: string, portId: string): readonly MenuEntry[] => {
@@ -348,7 +355,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             </button>
           )}
           {view === 'graph' && (
-            <label className={styles.socketsToggle} title="Show a socket for every parameter, so a wire can drive it (the wire replaces the parameter's value)">
+            <label className={styles.socketsToggle} title="Show a socket for every parameter, so a wire can drive it (a control's wire sets the value; where the parameter takes routes, any other signal's adds to it)">
               <input type="checkbox" checked={showSockets} onChange={(event) => setShowSockets(event.target.checked)} />
               Sockets
             </label>
@@ -411,6 +418,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             selected={selected}
             showStages={graph === 'patch'}
             showSockets={showSockets}
+            routes={domainOf(patch, modules) !== 'notes'}
             readoutTrack={readoutTrack}
             onSelectionChange={setSelected}
             onSetNodeParams={(id, changes) => {
@@ -427,7 +435,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             }}
             onMoveNode={(id, x, y) => edit((current) => moveNode(current, id, x, y), `move:${scope}:${id}`)}
             inputMenu={inputMenu}
-            onConnect={(from, to) => edit((current, library) => connect(current, from, to, { modules: library, domain: definition ? undefined : domain }))}
+            onConnect={(from, to) => edit((current, library) => drawWire(current, from, to, { modules: library, domain: domainOf(current, library) }))}
             onDisconnect={(id) => edit((current) => disconnect(current, id))}
             onRequestAdd={({ anchor, at, from }) => setPicker({ anchor, at, fromButton: false, from })}
           />
@@ -440,12 +448,14 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
               modules={modules}
               selected={selected}
               scope={scope}
+              domain={domainOf(patch, modules)}
+              routesIgnoredInNotes={routesIgnoredInNotes(patch, modules, definition)}
               controlOwner={definition ? undefined : controlOwner}
               controlDomain={graph}
               ownerTrackId={track?.id ?? group?.id ?? ''}
               edit={edit}
               onCreateControl={createControl}
-              onUnwire={(nodeId, paramId) => disconnectPort(nodeId, `param:${paramId}`)}
+              onUnwire={(nodeId, paramId) => disconnectPort(nodeId, `param:${paramId}`, true)}
             />
             {definition && interfaceOpen && <ModuleInterface definition={definition} />}
           </div>

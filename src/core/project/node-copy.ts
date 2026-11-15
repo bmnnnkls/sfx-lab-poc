@@ -24,7 +24,7 @@ export const copyNodes = (patch: Patch, nodeIds: Iterable<string>): CopiedNodes 
 /**
  * Adds copied nodes to a patch with fresh node and wire ids, the group's top-left corner at `at` and the nodes where
  * they were relative to each other. The same patch (and no ids) when there is nothing to paste or the patch would
- * have more than the file format's 200 nodes. Into a note graph (`domain: 'notes'`) a route is left behind: its parameters are set, not modulated.
+ * have more than the file format's 200 nodes. Into a note graph or a note module (`domain: 'notes'`, the caller's to say, `takesRoutesAt`), a route is left behind: its parameters are set, not modulated.
  */
 export const pasteNodes = (patch: Patch, copiedNodes: CopiedNodes, at: { readonly x: number; readonly y: number }, domain?: NodeDomain): { patch: Patch; nodeIds: readonly string[] } => {
   const copied = domain === 'notes' ? withoutRoutes(copiedNodes) : copiedNodes

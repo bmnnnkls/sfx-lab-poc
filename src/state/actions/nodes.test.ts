@@ -1,4 +1,4 @@
-import { type InstrumentTrack, type ModuleDefinition, type PatchTarget, addNode, connect, createModuleUse, createNode, editPatchAt, parseProject, serializeProject } from '@core'
+import { type InstrumentTrack, type ModuleDefinition, type Patch, type PatchTarget, addNode, connect, createModuleUse, createNode, editPatchAt, parseProject, patchAt, serializeProject, takesRoutesAt } from '@core'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useGraphViewStore } from '../graph-view-store'
 import { useProjectStore } from '../project-store'
@@ -108,7 +108,7 @@ describe('nodes', () => {
 })
 
 describe('a route and a note graph', () => {
-  /** A module of a control routed into a Transpose: its definition is domain-free, so it may hold the route. */
+  /** A module of a control routed into a Transpose, as a file may hold it (the patcher draws a binding there: the module takes no route). */
   const routedModule = (): ModuleDefinition => {
     const patch = connect(
       [{ ...createNode('control', 0, 0), id: 'k' }, { ...createNode('transpose', 0, 0), id: 't' }].reduce(addNode, { nodes: [], connections: [] }),
@@ -154,9 +154,121 @@ describe('a route and a note graph', () => {
     expect(lead().noteGraph.connections.some((wire) => wire.role === 'route')).toBe(false)
     expect(noParams(lead().noteGraph)).toEqual([])
     reloads()
-    // Pasted into another module, which is domain-free, it keeps the route.
+    // Pasted into the module, a note module (it holds a Transpose) that takes no route either (ADR-0004 rule 8), it leaves the
+    // route behind too; the module keeps the one it had.
     runAction('canvas.paste', { kind: 'canvas', target: noteTarget(), path: ['routed'], at: { x: 10, y: 10 } }, fakeContext())
-    expect(project().modules[0]!.patch.connections.filter((wire) => wire.role === 'route')).toHaveLength(2)
+    expect(project().modules[0]!.patch.nodes).toHaveLength(4)
+    expect(project().modules[0]!.patch.connections.map((wire) => wire.id)).toEqual(['route'])
+  })
+
+  const empty: Patch = { nodes: [], connections: [] }
+  /** A multiply routed into a smooth's time, as the patcher draws it in a graph of sound: controls and math only. */
+  const routedMath = (patch: Patch) =>
+    connect(
+      [{ ...createNode('multiply', 0, 0), id: 'mul' }, { ...createNode('smooth', 0, 0), id: 'sm' }].reduce(addNode, patch),
+      { node: 'mul', port: 'out' },
+      { node: 'sm', port: 'param:time' },
+      { id: 'r', role: 'route', depth: 0.5 },
+    )
+  const constant = addNode(empty, { ...createNode('constant', 0, 0), id: 'c' })
+  /** A note module: a Transpose makes it one, whatever else it holds. */
+  const noteNodes = addNode(constant, { ...createNode('transpose', 0, 0), id: 't' })
+  const module = (id: string, patch: Patch): ModuleDefinition => ({ id, name: id, patch, inputs: [], outputs: [], knobs: [] })
+  const bass = (): PatchTarget => ({ trackId: track('Bass').id })
+  const routesIn = (patch: Patch) => patch.connections.filter((wire) => wire.role === 'route').map((wire) => wire.id)
+  const inside = (id: string) => patchAt(project(), { moduleId: id })!
+
+  describe('inside a module of controls and math only, which takes routes like a module of sound', () => {
+    it('a paste keeps the routes', () => {
+      useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [module('math', constant)] }, bass(), routedMath))
+      expect(takesRoutesAt(project(), { moduleId: 'math' }, inside('math'))).toBe(true)
+      runAction('nodes.copy', { kind: 'nodes', target: bass(), path: [], nodeIds: ['mul', 'sm'] }, fakeContext())
+      runAction('canvas.paste', { kind: 'canvas', target: bass(), path: ['math'], at: { x: 10, y: 10 } }, fakeContext())
+      expect(inside('math').nodes.map((node) => node.type).sort()).toEqual(['constant', 'multiply', 'smooth'])
+      expect(routesIn(inside('math'))).toHaveLength(1)
+    })
+
+    it('a duplicate inside it keeps the routes', () => {
+      useProjectStore.getState().resetProject({ ...project(), modules: [module('math', routedMath(constant))] })
+      runAction('nodes.duplicate', { kind: 'nodes', target: bass(), path: ['math'], nodeIds: ['mul', 'sm'] }, fakeContext())
+      expect(inside('math').nodes.filter((node) => node.type === 'smooth')).toHaveLength(2)
+      expect(routesIn(inside('math'))).toHaveLength(2)
+    })
+
+    it('unlinking a use inside it keeps the routes the copy brings, through a second level too', () => {
+      const inner = module('inner', routedMath(empty))
+      const innerUse = { ...createModuleUse(inner, 0, 0), id: 'innerUse' }
+      // A chain of its own route and a use of another module that holds one: unlinking brings the first level in, and the
+      // second stays a use, its route in its own definition.
+      const chain = module('chain', addNode(routedMath(empty), innerUse))
+      const outer = module('math', addNode(constant, { ...createModuleUse(chain, 0, 0), id: 'use' }))
+      useProjectStore.getState().resetProject({ ...project(), modules: [inner, chain, outer] })
+      runAction('nodes.unlink', { kind: 'nodes', target: bass(), path: ['math'], nodeIds: ['use'] }, fakeContext())
+      expect(inside('math').nodes.map((node) => node.type).sort()).toEqual(['constant', 'module', 'multiply', 'smooth'])
+      expect(routesIn(inside('math'))).toHaveLength(1)
+      expect(routesIn(inside('chain'))).toEqual(['r'])
+      // Unlinked again, the second level's route comes in as well.
+      const nested = inside('math').nodes.find((node) => node.type === 'module')!.id
+      runAction('nodes.unlink', { kind: 'nodes', target: bass(), path: ['math'], nodeIds: [nested] }, fakeContext())
+      expect(routesIn(inside('math'))).toHaveLength(2)
+      expect(routesIn(inside('inner'))).toEqual(['r'])
+    })
+  })
+
+  describe('inside a note module, which takes no route', () => {
+    it('a paste leaves the routes behind, and the nodes come in', () => {
+      useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [module('notes', noteNodes)] }, bass(), routedMath))
+      expect(takesRoutesAt(project(), { moduleId: 'notes' }, inside('notes'))).toBe(false)
+      runAction('nodes.copy', { kind: 'nodes', target: bass(), path: [], nodeIds: ['mul', 'sm'] }, fakeContext())
+      expect(nodeClipboard.get()?.copied.connections.map((wire) => wire.role)).toEqual(['route'])
+      runAction('canvas.paste', { kind: 'canvas', target: bass(), path: ['notes'], at: { x: 10, y: 10 } }, fakeContext())
+      expect(inside('notes').nodes.map((node) => node.type).sort()).toEqual(['constant', 'multiply', 'smooth', 'transpose'])
+      expect(routesIn(inside('notes'))).toEqual([])
+      // The same nodes pasted where routes are taken keep theirs.
+      runAction('canvas.paste', { kind: 'canvas', target: bass(), path: [], at: { x: 10, y: 10 } }, fakeContext())
+      expect(routesIn(track('Bass').patch)).toHaveLength(2)
+    })
+
+    it('a paste that brings a note node into a module of controls and math only leaves its routes behind: the module becomes a note module', () => {
+      useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [module('math', constant)] }, bass(), (patch) => addNode(routedMath(patch), { ...createNode('transpose', 0, 0), id: 't' })))
+      runAction('nodes.copy', { kind: 'nodes', target: bass(), path: [], nodeIds: ['mul', 'sm', 't'] }, fakeContext())
+      runAction('canvas.paste', { kind: 'canvas', target: bass(), path: ['math'], at: { x: 10, y: 10 } }, fakeContext())
+      expect(inside('math').nodes.map((node) => node.type).sort()).toEqual(['constant', 'multiply', 'smooth', 'transpose'])
+      expect(routesIn(inside('math'))).toEqual([])
+    })
+
+    it('a duplicate inside it leaves the routes behind; a route already there stays', () => {
+      useProjectStore.getState().resetProject({ ...project(), modules: [module('notes', routedMath(noteNodes))] })
+      runAction('nodes.duplicate', { kind: 'nodes', target: bass(), path: ['notes'], nodeIds: ['mul', 'sm'] }, fakeContext())
+      expect(inside('notes').nodes.filter((node) => node.type === 'smooth')).toHaveLength(2)
+      expect(routesIn(inside('notes'))).toEqual(['r'])
+    })
+
+    it('unlinking a use inside it leaves out the routes the copy brings; where routes are taken it keeps them', () => {
+      const chain = module('chain', routedMath(empty))
+      const use = { ...createModuleUse(chain, 0, 0), id: 'use' }
+      const outer = module('notes', addNode(noteNodes, use))
+      useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [chain, outer] }, bass(), (patch) => addNode(patch, { ...use, id: 'bassUse' })))
+      expect(takesRoutesAt(project(), { moduleId: 'notes' }, inside('notes'))).toBe(false)
+      runAction('nodes.unlink', { kind: 'nodes', target: bass(), path: ['notes'], nodeIds: ['use'] }, fakeContext())
+      expect(inside('notes').nodes.map((node) => node.type).sort()).toEqual(['constant', 'multiply', 'smooth', 'transpose'])
+      expect(routesIn(inside('notes'))).toEqual([])
+      expect(routesIn(inside('chain'))).toEqual(['r'])
+      runAction('nodes.unlink', { kind: 'nodes', target: bass(), path: [], nodeIds: ['bassUse'] }, fakeContext())
+      expect(routesIn(track('Bass').patch)).toHaveLength(1)
+    })
+  })
+
+  it('unlinking a module of controls and math only in a note graph leaves its routes behind, a second level\'s with its own definition', () => {
+    const inner = module('inner', routedMath(empty))
+    const chain = module('chain', addNode(routedMath(empty), { ...createModuleUse(inner, 0, 0), id: 'innerUse' }))
+    const use = { ...createModuleUse(chain, 0, 0), id: 'use' }
+    useProjectStore.getState().resetProject(editPatchAt({ ...project(), modules: [inner, chain] }, noteTarget(), (patch) => addNode(patch, use)))
+    runAction('nodes.unlink', { kind: 'nodes', target: noteTarget(), path: [], nodeIds: ['use'] }, fakeContext())
+    expect(lead().noteGraph.nodes.filter((node) => ['multiply', 'smooth', 'module'].includes(node.type))).toHaveLength(3)
+    expect(routesIn(lead().noteGraph)).toEqual([])
+    expect(routesIn(inside('chain'))).toEqual(['r'])
+    expect(routesIn(inside('inner'))).toEqual(['r'])
   })
 })
 

@@ -64,7 +64,11 @@ value = snap( denorm( clamp01( norm(base) + Σ route.depth × shape(route.source
    `polarity?: 'unipolar' | 'bipolar'`. A wire into a parameter socket without `role` is a binding, so the DSL and
    panels keep their meaning. `role` and `polarity` are structure; `depth` is a value, changed by a command without
    rebuilding the graph. A parameter with routes and no binding keeps its knob, its automation and `setParam`. When the patcher draws a wire into a socket, it is a **binding** when the source is a
-   control node (`panelKind`) or a module knob, and a **route** otherwise; the route's depth starts at 0.5. The
+   control node (`panelKind`) or a module knob (a module whose output comes from one), and a **route** otherwise,
+   except where the socket takes no route (a `bindingsOnly` parameter, a note graph's, or a note module's: one that
+   holds a note node), where it is a binding; the route's depth starts at 0.5. A module of controls and math only
+   takes routes like a module of sound: they play where it is used in a sound graph, a note graph reads them as no
+   wire, and the patcher says so on the route. The
    UI review after the engine work may refine the gesture, not the rule.
 
 ### Rates and smoothing

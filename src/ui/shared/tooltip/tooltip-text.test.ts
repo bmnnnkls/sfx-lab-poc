@@ -40,8 +40,21 @@ describe('tooltip text', () => {
     const free = portTooltip(socket, spec('filter', 'resonance')).split('\n')
     expect(free[0]).toBe(spec('filter', 'resonance').description)
     expect(free[1]).toMatch(/^Range /)
-    expect(free[2]).toMatch(/^Wire a control or a signal here to replace the value/)
+    expect(free[2]).toMatch(/^Wire a control here to set the value, or any other signal to add to it/)
     expect(portTooltip(socket, spec('filter', 'resonance'), 'LFO').split('\n').at(-1)).toBe('Driven by LFO: the wire replaces the stored value.')
+  })
+
+  it('a socket that takes no route promises no route: a bindings-only parameter, and every socket of a note graph', () => {
+    const operand = portTooltip(port('multiply', 'param:a'), spec('multiply', 'a')).split('\n').at(-1)
+    expect(spec('multiply', 'a').bindingsOnly).toBe(true)
+    expect(operand).toBe('Wire a control or a signal here to set the value.')
+    const transpose = describeNode(createNode('transpose', 0, 0))!
+    const semitones = transpose.params.find((candidate) => candidate.id === 'semitones')!
+    expect(semitones.bindingsOnly).not.toBe(true)
+    const inNotes = portTooltip(transpose.inputs.find((candidate) => candidate.param === 'semitones')!, semitones, undefined, false).split('\n').at(-1)
+    expect(inNotes).toBe('Wire a control or a signal here to set the value.')
+    // Driven, it says by what wherever it is.
+    expect(portTooltip(port('multiply', 'param:a'), spec('multiply', 'a'), 'LFO', false).split('\n').at(-1)).toBe('Driven by LFO: the wire replaces the stored value.')
   })
 
   it('an ordinary port says what it is for, and what it carries when that is not plain sound', () => {

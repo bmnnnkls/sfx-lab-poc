@@ -113,21 +113,34 @@ plain cards; the property editor, the panel built from control nodes and the nod
   per node, appended after the node's own inputs; a node can opt out with `NodeDefinition.paramSockets: false` (the control
   nodes: their range and step are settings, not signals). Note nodes have them too, for their numeric parameters (*Transpose*'s `semitones`, *Velocity*'s `scale`). A socket is an ordinary port to
   `canConnect`, `flattenPatch`, `diffProject`, modules and the sanitizer; a route (next bullet but one) adds the one rule they apply to it.
-* **A wire replaces the value.** Unwired, the node uses its stored parameter; wired, the wire's value is the parameter (several
-  wires add up). The stored value stays in the file and is used again when the wire goes. To add on top of a stored value use
-  an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
+* **A binding replaces the value.** Unwired, the node uses its stored parameter; bound, the wire's value is the parameter (several
+  bindings add up). The stored value stays in the file and is used again when the wire goes. To add on top of a stored value draw a route
+  (below), or use an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
 * **Binding or route** (ADR-0004). A wire into a socket is a *binding*, as above, unless it has `role: 'route'`; a route also has a
   `depth` (-1 to 1) and may have a `polarity` (`unipolar` or `bipolar`), and adds to the parameter's base instead of replacing it. `boundParams(patch,
   nodeId)` says which parameters have a binding, and everything that asked "has the socket a wire" asks it: a parameter with only
   routes keeps its knob, automation, `setParam` and place in Randomize in the model and in the engine (a `setParam` on it sets its base, a curve on it is its
   base frame by frame), and `resolveParams` sums bindings only. `canConnect(…, { role: 'route' })`
   accepts a route only into a socket (a module use's input counts when the socket inside it does), not into a `bindingsOnly` parameter and not
-  in a note graph (the caller says which graph it is: `domain: 'notes'`; a module definition is domain-free and keeps a route, which `engineNoteGraph`
-  reads as no wire, and pasting nodes into a note graph or unlinking a module use there leaves a route behind, `withoutRoutes`); the sanitizer drops a route that fails this, as it drops a wire to an unknown port, and never keeps it as a binding.
+  in a note graph (the caller says which graph it is: `domain: 'notes'`; the file format lets a module definition keep a route, which `engineNoteGraph`
+  reads as no wire where the module is used in a note graph). Pasting or duplicating nodes, or unlinking a module use, into a graph that takes no
+  route (a note graph, or a note module, `takesRoutesAt`) leaves the routes they bring behind, as `withoutRoutes` does; routes the
+  graph already held stay. The sanitizer drops a route that fails this, as it drops a wire to an unknown port, and never keeps it as a binding.
   `rewire` copies a wire to new ends with its fields (flattening, paste, library copies); a route's `role` and `polarity` are part of a
   graph's structure in `diffProject` and in the preset, link and library-lane signatures (a tuple gains `'route'` and the polarity; a
   binding's stays four; `diffProject`'s also gains the route's id, by which the engine finds it), its `depth` is a value and is in none of them: a change of
   depth alone is a `track/setRouteDepth` (`master/setRouteDepth`) command by wire id, which writes the engine's route table in place, without a rebuild.
+  **Drawing one** (`patch/draw-wire.ts`, used by the canvas's drop and by the picker that a wire dropped on empty canvas opens): `drawWire`
+  makes a wire into a parameter's socket a binding when its source is a control node (anything with a `panelKind`, or a module use whose
+  output comes from one, `isControlSource`) and a route, at depth 0.5 and the source's own polarity, from any other source. Where a socket takes
+  no route (a `bindingsOnly` parameter, a note graph's, an ordinary input, a module use's input) the same drop makes a binding, as it always did there: it is never
+  refused for want of a route. A module use's input is a port of the use, not a socket, even where it leads to a parameter inside. Inside a
+  module definition the patcher asks `wiringDomain`: a note module (one that holds a note node, `moduleDomain` `notes`) takes no route,
+  wherever it is used, so its sockets take bindings only; a module of sound takes routes, and so does a module of controls and math only
+  (`moduleDomain` undefined): its routes play where it is used in a sound graph, and a note graph that uses it reads them as no wire
+  (`routesIgnoredInNotes` says so for the property editor). `setWireRole` turns a wire into a route or back, under the same rules (a route made a binding loses its depth and polarity; a binding
+  made a route starts at 0.5), and `setRoutePolarity` names or clears a polarity. `sourcePolarity` says what the source's own comes to
+  (`null` for a source read raw), for the editor to show.
 * **Block rate** (ADR-0004 "Rates and smoothing" rule 1). The plan (`instrument/plan.ts`) gives every parameter that a wire moves a
   table (`PlanTable`: its bindings, its routes with their depth and shape, the knob's scale and snap, a buffer in the node's own region); the
   executor (`instrument/param-table.ts`) works out its target once per block from the **last** frame of each source,
@@ -181,7 +194,11 @@ plain cards; the property editor, the panel built from control nodes and the nod
   `control` (read once per block, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
   stereo node declares `channels: 1` (sockets are mono either way).
-  Wires from a control output are drawn dashed green.
+  Wires from a control output are drawn dashed green; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
+  with its depth as a signed percent of the travel at its socket; a route's hit path and its row in the editor's list say what it is.
+  `CONTROL_PORTS` is a list, not derived from the ports' meanings: the meanings (ADR-0003) do not separate a knob's or a meter's `value`
+  port from the gain's `cv` or the filter's `cutoff`, which carry the same, and the confidence of the pitch analyser and the MIDI CC node's output are
+  `unipolar` and still drawn as controls.
 * **The `global` stage** (`planStages`: `voice`, `shared`, `global`). A definition may say `global: true`; the node then runs
   globally when everything wired into it is global, and a node with nothing wired in (a control, a constant) always does. Shared
   wins (anything downstream of a shared node stays shared). The global stage is compiled once per `Instrument`, runs once per
@@ -312,7 +329,8 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **Tooltips** (`ui/shared/tooltip/`). Anything with a `data-tooltip` attribute gets the app's one tooltip (`TooltipLayer`, mounted
   in `Workspace`): the text is one string, a row per line (`tooltip-text.ts`: what it is, then `Range 20 Hz to 20000 Hz · default
   2000 Hz · logarithmic` or the options of an enum, then, if a wire is involved, `Driven by Control: the wire replaces this value.`
-  or how to wire a socket). It shows after the pointer rests 350 ms, at once on keyboard focus, hides on leaving, pressing,
+  or how to wire a socket: a control's wire sets the value, any other signal's adds to it where the socket takes routes, and a
+  `bindingsOnly` socket or one in a note graph says only that a wire sets the value). It shows after the pointer rests 350 ms, at once on keyboard focus, hides on leaving, pressing,
   scrolling and Escape, links its target with `aria-describedby` while shown, ignores touch, and is placed by a pure function
   (`tooltip-position.ts`: under the target, above if there is no room, kept inside the window). A control's range shown is its
   live one (`liveSpec`). Used on cards (node title, ports, sockets, parameter rows) and on the Add button.
@@ -374,7 +392,7 @@ plain cards; the property editor, the panel built from control nodes and the nod
 * **Dropping a wire on empty canvas** opens the same picker, limited to what can take it (`wire-drop.ts` `targetInput`: the first input that
   accepts what the wire carries, preferring a node's own inputs to parameter sockets; stereo, notes and sound only meet their own kind), headed
   "Can take <node> <port>"; picking one adds the node at the drop (to the right of the pointer, `freeSpot` finding the room), wires it in
-  and selects it, in one undo step. A module use is offered when one of its ports takes the wire.
+  as `drawWire` does (a binding from a control, else a route where the input is a socket that takes one) and selects it, in one undo step. A module use is offered when one of its ports takes the wire.
 * **Node pictures** (`ui/patcher/previews/`, `core/patch/resolve.ts`). A card shows a small SVG of what the node does with its settings, drawn from
   the numbers it is *working with*: `resolveParams(patch, nodeId)` takes the stored parameters and replaces each one that a wire drives by
   what the wire carries, worked out through controls, switches, XY pads and math nodes on them by running the **real DSP nodes for one
@@ -398,8 +416,24 @@ plain cards; the property editor, the panel built from control nodes and the nod
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where
   one is usable (`showsSlider`: not the wide bounds of a control's own range); **reset** goes to the spec's default, or for a control
-  to its own `default`. A parameter with a binding into its socket is greyed with **Driven by <name>** and an **Unwire** button; an
-  unwired one with a socket has **Knob** and **Slider** buttons (`Create knob for <label>`). Edits use the same `edit` and merge key as
+  to its own `default`. A parameter with a binding into its socket is greyed with **Driven by <name>**, the name of the wire's source even where the row stands for a control target
+  (the target's own "target the upstream control" is for the target pickers), and an **Unwire** button (it removes the bindings; the
+  routes stay, since they add to the parameter's own value); an
+  unwired one with a socket has **Knob** and **Slider** buttons (`Create knob for <label>`). A parameter with a route keeps its field, slider and
+  reset, and lists its wires under the row: for each, its source, a **Route**
+  toggle (on: it adds to the value; off: it is a binding and sets it), for a route its **depth** in the parameter's unit and its **polarity**
+  (*Auto*, saying what the source's own is, *Unipolar* or *Bipolar*), and **Remove**. A route from a source that carries a `pitch` says
+  so in words ("Pitch source: added raw"; key tracking is a parameter, ADR-0004 rule 2), and is not refused. The depth is stored in units of the knob's travel (-1 to 1) and
+  shown in the parameter's own unit across a linear range (cents on a detune), in octaves across a logarithmic one (a cutoff, a
+  frequency) and in percent of the travel on anything else (`depthUnit`); typing one sends one `setRouteDepth` per number, and one drag of the field is
+  one undo step (merge key `depth:<scope>:<wire>`). The toggle and the polarity are structure, so they rebuild the graph like any rewiring. The list is
+  there when the parameter has a route, or a binding from something that is not a control (a signal that replaces the value, which is where a route
+  switched off lands); a parameter bound only by controls, as a panel's, keeps its row as it was. A socket that takes no route (bindings only, a note graph's, a note module's) has no list, except for a route that is
+  there anyway (from a file, or in a module that a note node has since made a note module): it is listed with its **Route** toggle, says
+  "Not applied here: no routes in this graph" in place of its depth and polarity, and can be made a binding or removed. A route inside a
+  module of controls and math only has its depth and polarity like any other, and beside them the quieter note "Ignored where this module
+  is used in a note graph" (`WireRow.ignoredInNotes`).
+  There is no route list as its own section, no rings and no depth handles. Edits use the same `edit` and merge key as
   the cards' sliders did (`param:<scope>:<node>:<param>`), so a drag, or typing a number, is one undo step; switches and pickers are
   single steps. Parameter specs are the node's own (`resolveSpec`): a control's range, step, **curve** and **unit** are its settings
   (`liveSpec` for the first three, `PatchNode.unit` / `unitY` for the unit), and `param-scale` honours `ParamSpec.curve` (a control's

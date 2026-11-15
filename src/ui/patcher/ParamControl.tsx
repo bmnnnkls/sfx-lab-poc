@@ -6,7 +6,7 @@ import styles from './Patcher.module.css'
 interface ParamControlProps {
   spec: ParamSpec
   value: number
-  /** What is wired into the parameter's socket, if anything: the wire replaces the stored value, so there is nothing to set here. */
+  /** What is wired into the parameter's socket, if anything: a binding replaces the stored value, so there is nothing to set here. */
   drivenBy?: string
   onChange(value: number): void
 }

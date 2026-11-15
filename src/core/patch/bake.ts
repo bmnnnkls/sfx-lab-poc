@@ -14,7 +14,7 @@ import type { Patch } from './types'
  * change (the running graph keeps its state), not a rewire.
  *
  * A note graph's parameters are set, not modulated (docs/active/PLAN-engine-pi-i2-modulation.md, Wires): its editor and its
- * file refuse a route, but a module is domain-free and may hold one, and a use of it in a note graph brings it in. Such a
+ * file refuse a route, but a module's file may hold one (a module of controls and math only takes routes, which play where it is used in a sound graph, and a note module may keep one from a file), and a use of it in a note graph brings it in. Such a
  * route is read as no wire, here, before anything is worked out: only bindings reach the baked parameters. This restates the
  * rule and changes no result today (`resolveParams` skips routes and the last filter below drops every `param:` wire); it keeps
  * the rule in one visible place for the day the baking changes.

@@ -1,4 +1,4 @@
-import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, setNodeBypassed, setNodeSample } from '@core'
+import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, takesRoutesAt, setNodeBypassed, setNodeSample } from '@core'
 import { graphKey, useGraphViewStore } from '../graph-view-store'
 import { useProjectStore } from '../project-store'
 import { nodeClipboard } from './clipboards'
@@ -51,15 +51,18 @@ const canPaste = (subject: GraphSubject, graph: TrackGraph, nodes: readonly Patc
   return nodes.every((node) => node.type !== MODULE_NODE_TYPE || (!!node.moduleId && modules.some((module) => module.id === node.moduleId) && !(host && containsModule(modules, node.moduleId, host))))
 }
 
-/** `notes` when the nodes go into a track's note graph itself (a module open in it is domain-free), where a route is left behind. */
-const domainOf = (subject: GraphSubject): 'notes' | undefined => {
-  const target = editTargetOf(subject)
-  return 'trackId' in target && target.graph === 'notes' ? 'notes' : undefined
+/**
+ * `notes` where these nodes go into a graph that takes no route (a track's note graph, or a note module once they are in it,
+ * `takesRoutesAt`), so the routes among them are left behind, as they are pasted into a note graph.
+ */
+const domainOf = (subject: GraphSubject, nodes: readonly PatchNode[]): 'notes' | undefined => {
+  const patch = patchOf(subject)
+  return patch && !takesRoutesAt(project(), editTargetOf(subject), { ...patch, nodes: [...patch.nodes, ...nodes] }) ? 'notes' : undefined
 }
 
 const paste = (subject: GraphSubject, at: { x: number; y: number }) => {
   const copied = nodeClipboard.get()
-  if (copied) edit(subject, (patch) => pasteNodes(patch, copied.copied, at, domainOf(subject)).patch)
+  if (copied) edit(subject, (patch) => pasteNodes(patch, copied.copied, at, domainOf(subject, copied.copied.nodes)).patch)
 }
 
 /** The selected nodes of a graph, or the one right-clicked when it isn't selected. */
@@ -125,7 +128,7 @@ export const nodeActions: readonly Action<NodesSubject>[] = [
     run: (subject) => {
       const copied = copyNodes(patchOf(subject)!, subject.nodeIds)
       const at = { x: Math.min(...copied.nodes.map((node) => node.x)) + DUPLICATE_OFFSET, y: Math.min(...copied.nodes.map((node) => node.y)) + DUPLICATE_OFFSET }
-      edit(subject, (patch) => pasteNodes(patch, copied, at, domainOf(subject)).patch)
+      edit(subject, (patch) => pasteNodes(patch, copied, at, domainOf(subject, copied.nodes)).patch)
     },
   },
   {

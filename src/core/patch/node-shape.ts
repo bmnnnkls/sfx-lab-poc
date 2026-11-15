@@ -47,7 +47,9 @@ export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords
 /**
  * The ports the patcher draws as `control` and connects as one: a knob's or a pad's value, a modulator's output, an
  * indicator's input, a meter's reading. They are mono signals of one channel in the contract, which cannot say this; the
- * parameter sockets are `control` too (`socketPort`). The registry test names a port that does not exist.
+ * parameter sockets are `control` too (`socketPort`). The registry test names a port that does not exist. It is a list and not a
+ * rule over `carries` (ADR-0003): a knob's or a meter's `value` port carries the same as the gain's `cv` or the filter's
+ * `cutoff`, which are not controls, and the MIDI CC node's output and the pitch analyser's `confidence` carry `unipolar` and are.
  */
 export const CONTROL_PORTS: Readonly<Record<string, readonly string[]>> = {
   midiCC: ['out'],

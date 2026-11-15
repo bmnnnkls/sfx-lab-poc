@@ -192,8 +192,9 @@ const routeFields = (wire: RouteFields): RouteFields =>
 
 /**
  * The graph without its routes (the same object when it has none). A note graph's parameters are set, not modulated, so what
- * brings wires into one from elsewhere (pasting nodes, unlinking a module use, whose definition is domain-free and may hold a
- * route) leaves them behind, rather than carry what the file would drop on its next load.
+ * brings wires into one from elsewhere (pasting nodes copied from a graph of sound, unlinking a use of a module of controls and
+ * math only, whose routes play where it is used in a sound graph) leaves them behind, rather than carry what the file would drop
+ * on its next load; so does a note module, one that holds a note node (`takesRoutesAt`).
  */
 export const withoutRoutes = <T extends { readonly connections: readonly PatchConnection[] }>(graph: T): T =>
   graph.connections.some((wire) => wire.role === 'route') ? { ...graph, connections: graph.connections.filter((wire) => wire.role !== 'route') } : graph
@@ -224,7 +225,7 @@ export const routeTail = (wire: RouteFields): readonly [] | readonly ['route', R
   wire.role === 'route' ? ['route', validPolarity(wire.polarity) ? wire.polarity : null] : []
 
 /** The parameter a port of the patch is the socket of, looking through a module use's input to the node inside; undefined for any other port. */
-const socketParam = (patch: Patch, ref: PortRef, modules: ModuleLibrary, depth = 0): ParamSpec | undefined => {
+export const socketParam = (patch: Patch, ref: PortRef, modules: ModuleLibrary, depth = 0): ParamSpec | undefined => {
   const node = patch.nodes.find((candidate) => candidate.id === ref.node)
   if (!node || depth > 32) return undefined
   if (node.type === MODULE_NODE_TYPE) {
@@ -239,10 +240,10 @@ const socketParam = (patch: Patch, ref: PortRef, modules: ModuleLibrary, depth =
 
 /**
  * A route adds to a parameter's base, so it needs a socket that has one, in a graph of sound: a note graph's parameters are set,
- * not modulated. The graph's domain is the caller's to say (a track's note graph is one by where it is kept, not by its nodes: a
- * module of controls and math fits either, so a module definition is domain-free and takes routes).
+ * not modulated. The graph's domain is the caller's to say (a track's note graph is one by where it is kept, not by its nodes;
+ * inside a module definition the patcher asks `wiringDomain`, so a note-domain module's sockets take bindings only).
  */
-const takesRoute = (patch: Patch, to: PortRef, modules: ModuleLibrary, domain: NodeDomain | undefined): boolean => {
+export const takesRoute = (patch: Patch, to: PortRef, modules: ModuleLibrary, domain: NodeDomain | undefined): boolean => {
   const spec = socketParam(patch, to, modules)
   return domain !== 'notes' && spec !== undefined && spec.bindingsOnly !== true
 }

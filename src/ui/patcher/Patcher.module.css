@@ -398,6 +398,25 @@
   stroke-dasharray: 5 3;
 }
 
+/* A route (it adds to a parameter): the modulation colour, dashed longer than a control's wire so the two differ by more than colour. */
+.routeWire {
+  stroke: var(--signal-mod);
+  stroke-width: 1.5;
+  stroke-dasharray: 7 3;
+}
+
+/* Its depth, at the socket. The halo keeps it readable over a wire or a node. */
+.depthTag {
+  fill: var(--signal-mod);
+  font-size: 10px;
+  font-weight: 600;
+  text-anchor: end;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
 .controlPort .dot {
   background: var(--play);
 }

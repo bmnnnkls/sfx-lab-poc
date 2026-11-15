@@ -9,7 +9,7 @@ import {
   pruneModuleInterface,
   pruneModuleUses,
   expandModuleUse,
-  withoutRoutes,
+  wiringDomain,
 } from '../patch'
 import { mapMasterFx, mapModules, setTrackPatch, updateInstrument, updateTrack } from './edit'
 import { mapBusGraphs } from './group-membership'
@@ -38,6 +38,20 @@ export const patchAt = (project: Project, target: PatchTarget): Patch | undefine
     return target.graph === 'notes' ? track.noteGraph : track.patch
   }
   return project.modules.find((candidate) => candidate.id === target.moduleId)?.patch
+}
+
+/**
+ * Whether the patch at a target takes routes once it holds `patch`'s nodes (ADR-0004 rule 8): not a track's note graph, and
+ * not the inside of a note module, one that holds a note node (`wiringDomain`); a module of controls and math only takes them
+ * like a module of sound. Paste, Duplicate and Unlink leave the routes they bring out where it does not, as the gesture never
+ * draws one there.
+ */
+export const takesRoutesAt = (project: Project, target: PatchTarget, patch: Patch): boolean => {
+  if ('moduleId' in target) {
+    const definition = project.modules.find((candidate) => candidate.id === target.moduleId)
+    return definition !== undefined && wiringDomain(patch, project.modules, undefined, definition) !== 'notes'
+  }
+  return !('trackId' in target && target.graph === 'notes')
 }
 
 /** A patch with everything that pointed at a vanished module port, knob or node removed: wires and knob values. */
@@ -165,8 +179,13 @@ export const unlinkModuleNode = (project: Project, target: PatchTarget, nodeId: 
   })
   if (expanded === patch) return project
   const remapped = mapControlRoutesAt(project, target, (route) => route[0] === nodeId && route[1] && ids.has(route[1]) ? [ids.get(route[1]) as string, ...route.slice(2)] : undefined)
-  // A note graph takes no route (the module's definition may hold one): it stays in the definition and is left out of the copy.
-  return setPatchAt(remapped, target, 'trackId' in target && target.graph === 'notes' ? withoutRoutes(expanded) : expanded)
+  // A graph that takes no route (a note graph, a note module) gets none from the copy; the definition keeps its
+  // own, and so does the graph any it already held (from a file).
+  const before = new Set(patch.connections.map((wire) => wire.id))
+  const copy = takesRoutesAt(project, target, expanded)
+    ? expanded
+    : { ...expanded, connections: expanded.connections.filter((wire) => wire.role !== 'route' || before.has(wire.id)) }
+  return setPatchAt(remapped, target, copy)
 }
 
 /** Everything that uses a module directly: how many times, and in which tracks, buses and modules. */

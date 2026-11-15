@@ -1,5 +1,6 @@
 import type { NodeShape, Patch, PortRef } from '@core'
 import { type Point, portPosition, wirePath } from './geometry'
+import { depthTag } from './route-rows'
 import styles from './Patcher.module.css'
 
 interface WireLayerProps {
@@ -45,17 +46,25 @@ export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerPro
         const to = portPoint(patch, shapes, connection.to, 'inputs')
         if (!from || !to) return null
         const path = wirePath(from, to)
+        // A route adds to a parameter and is drawn as one, whatever its source carries: dashed in the modulation colour, its depth at the socket.
+        const route = connection.role === 'route'
         return (
           <g key={connection.id}>
-            <path d={path} className={`${styles.wire} ${wireClass(wireKind(shapes, connection.from))}`} />
+            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(wireKind(shapes, connection.from))}`} />
             <path
               d={path}
               className={styles.wireHit}
               onClick={() => onDisconnect(connection.id)}
               data-testid={`wire-${connection.id}`}
+              data-role={route ? 'route' : 'binding'}
             >
               <title>Click to disconnect</title>
             </path>
+            {route && (
+              <text className={styles.depthTag} x={to.x - 10} y={to.y - 6} data-testid={`depth-${connection.id}`}>
+                {depthTag(connection.depth)}
+              </text>
+            )}
           </g>
         )
       })}

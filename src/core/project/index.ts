@@ -135,6 +135,7 @@ export {
   patchAt,
   reconcileModules,
   removeModule,
+  takesRoutesAt,
   unlinkModuleNode,
   updateModule,
 } from './module-edit'

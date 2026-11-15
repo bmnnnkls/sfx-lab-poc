@@ -42,6 +42,8 @@ interface PatchCanvasProps {
   showStages: boolean
   /** Draw every parameter socket, not only the wired ones. */
   showSockets: boolean
+  /** Whether a socket here can take a route: not in a note graph or a note-domain module's inside (its tooltips say so). */
+  routes: boolean
   /** Where indicator cards get their live value (see `PanelView`). */
   readoutTrack?: string
   onSelectionChange(selected: ReadonlySet<string>): void
@@ -98,6 +100,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
   selected,
   showStages,
   showSockets,
+  routes,
   readoutTrack,
   onSetNodeParams,
   onSelectionChange,
@@ -383,6 +386,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
               readoutTrack={readoutTrack}
               onSetParams={(changes) => onSetNodeParams(node.id, changes)}
               driven={drivenParams(node.id, shapes.get(node.id)!, patch, (id) => titles.get(id) ?? '')}
+              routes={routes}
               inputMenu={(portId) => inputMenu(node.id, portId)}
               shared={isShared(node)}
               selected={selected.has(node.id)}

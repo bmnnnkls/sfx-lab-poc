@@ -26,7 +26,7 @@ load-sensitive, and `test:browser` runs them after the smoke groups, so the two 
 
 | Group | What it covers | Run it for changes in |
 |---|---|---|
-| `pulse` | Startup, saving and opening projects, commands and keys, graph navigation, linked selection, tempo, MIDI | Always, before every commit |
+| `pulse` | Startup, saving and opening projects, commands and keys, graph navigation, drawing routes in the patcher, linked selection, tempo, MIDI | Always, before every commit |
 | `workbench` | Docking and layout, every view at its minimum size, context menus, pinned panels, drag and drop between views | `ui/layout`, `ui/commands`, `ui/file-menu`, `ui/shared`, `ui/controls`, `ui/panel`, `ui/pinned`, any `.css` |
 | `timeline` | The arrangement and its marks, automation, the Tracks tree, group buses | `ui/arrangement`, the clip editors, `ui/automation`, `ui/tracks`, `ui/mixer`, `core/automation`, clips and groups in `core/project` |
 | `samples` | The wave editor, its marks, panes and spectrogram | `ui/wave-editor`, `ui/samples`, `state/wave-*`, `core/sample`, `core/spectrum`, `audio/spectrum*` |

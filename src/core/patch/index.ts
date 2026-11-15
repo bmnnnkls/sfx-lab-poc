@@ -15,6 +15,7 @@ export { createBlankControl, createControlFor, createXyFor, type ControlForOptio
 export { nodeTitles } from './titles'
 export { resolveParams } from './resolve'
 export { boundParams } from './bound-params'
+export { DRAWN_ROUTE_DEPTH, type DrawOptions, drawWire, drawnRole, isControlSource, setRoutePolarity, routesIgnoredInNotes, setWireRole, sourceMeaning, sourcePolarity, wiringDomain } from './draw-wire'
 export { type EffectiveDomain, effectiveParamKey } from './effective-key'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
@@ -65,6 +66,7 @@ export {
   connect,
   rewire,
   routeDepth,
+  takesRoute,
   routeTail,
   withRouteDepth,
   withoutRoutes,

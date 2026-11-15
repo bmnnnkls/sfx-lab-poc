@@ -35,16 +35,20 @@ const KIND_WORDS: Record<string, string> = {
 
 /**
  * A port or socket. A socket (`port.param`) shows its parameter's facts, taken from `spec` (the live spec, so a control's
- * own range shows) and says what wiring it does; an ordinary port says what it carries when that is not plain sound.
+ * own range shows) and says what wiring it does: a control's wire sets the value, and any other signal's adds to it where
+ * the socket takes routes (`routes`, false in a note graph; a `bindingsOnly` parameter takes none anywhere, ADR-0004 rules 7
+ * and 8). An ordinary port says what it carries when that is not plain sound.
  */
-export const portTooltip = (port: ShapePort, spec?: ParamSpec, drivenBy?: string): string => {
+export const portTooltip = (port: ShapePort, spec?: ParamSpec, drivenBy?: string, routes = true): string => {
   if (port.param !== undefined) {
     return rows(
       port.description ?? spec?.description,
       spec && paramFacts(spec),
-      drivenBy === undefined
-        ? 'Wire a control or a signal here to replace the value. It is read once per block, so a fast signal steps rather than glides.'
-        : `Driven by ${drivenBy}: the wire replaces the stored value.`,
+      drivenBy !== undefined
+        ? `Driven by ${drivenBy}: the wire replaces the stored value.`
+        : routes && spec?.bindingsOnly !== true
+          ? 'Wire a control here to set the value, or any other signal to add to it (a route, with a depth to set in the properties).'
+          : 'Wire a control or a signal here to set the value.',
     )
   }
   return rows(port.description, port.kind === undefined || port.kind === 'signal' ? undefined : KIND_WORDS[port.kind])

@@ -244,6 +244,11 @@ Things that shipped without the check their plan asked for.
   the probe's last scene, allocates 48 B a block (at I2 step 5's HEAD too); without the return it reads 0, and Drop's
   returns read 0 in their own place. Not explained; the sites are `renderBlock` and an out-of-line `Math.min`
   (`docs/dev/gotchas.md`). Bisect it with `ALLOC_SITES=1`.
+- **X12 A note node in a module that a sound graph uses.** Whether a node may be added is asked of the graph the
+  module was opened from, not of the module's uses, and `moduleDomain` takes the first node that has a domain. So a
+  module of controls and math used in a sound graph can gain a note node (opened from a note graph, or from a file):
+  it then counts as a note module, its routes are listed as "Not applied here", and the sound use still plays them.
+  Refuse the node where a use forbids it, or say what a mixed module is (ADR-0004 rule 8, I2 step 10).
 
 ## Effects and audio editing
 

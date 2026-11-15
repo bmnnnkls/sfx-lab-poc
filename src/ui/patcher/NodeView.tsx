@@ -21,6 +21,8 @@ interface NodeViewProps {
   title: string
   /** Parameters a wire is driving, with what drives each: their sockets show it. */
   driven: ReadonlyMap<string, string>
+  /** Whether its sockets can take a route (not in a note graph, nor inside a note module): their tooltips say what a wire does there. */
+  routes: boolean
   /** A picture of what the node does with its settings, when it has one (`previews/`); `moving` when a moving signal drives a setting. */
   picture?: { preview: Preview; moving: boolean }
   /** Sets values on the node: a control's widget on the card writes its own value, as it does on the panel and in the property editor. */
@@ -60,6 +62,7 @@ export const NodeView = ({
   shape,
   title,
   driven,
+  routes,
   picture,
   readoutTrack,
   onSetParams,
@@ -161,7 +164,7 @@ export const NodeView = ({
               className={`${styles.port} ${styles.inPort} ${input.kind === 'control' ? styles.controlPort : ''}`}
               data-port
               data-testid={`in-${node.id}-${input.id}`}
-              data-tooltip={portTooltip(input, paramSpecOf(input.param), input.param === undefined ? undefined : driven.get(input.param)) || undefined}
+              data-tooltip={portTooltip(input, paramSpecOf(input.param), input.param === undefined ? undefined : driven.get(input.param), routes) || undefined}
               onPointerUp={() => onWireEnd({ node: node.id, port: input.id })}
             >
               <i className={styles.dot} />

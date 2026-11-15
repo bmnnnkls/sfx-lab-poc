@@ -116,3 +116,70 @@
   color: var(--accent);
   font-size: 11px;
 }
+
+/* The wires into a routed parameter: one row each, the route's own colour on its edge (`--signal-mod`, as on the canvas). */
+.wireList {
+  display: grid;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wireItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 3px 0 3px 6px;
+  border-left: 2px solid var(--signal-mod);
+}
+
+.wireItem[data-wire-role='binding'] {
+  border-left-color: var(--border);
+}
+
+.wireSource {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.wireRole {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.wireItem .number {
+  width: 64px;
+}
+
+.wirePolarity {
+  min-width: 0;
+  max-width: 110px;
+}
+
+.wireWarning {
+  flex: 1 1 100%;
+  color: var(--warning);
+  font-size: 11px;
+}
+
+/* What a route is, said quietly: nothing to fix. */
+.wireNote {
+  flex: 1 1 100%;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.wireItem button {
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+}
