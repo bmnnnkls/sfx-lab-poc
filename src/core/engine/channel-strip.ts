@@ -1,4 +1,4 @@
-import { type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
+import { balanceGains, type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
 import { LinearRamp, MIXER_SMOOTH_MS, RAMP_TO, smoothingFrames } from '../instrument'
 import type { AudioBoard } from './audio-board'
 
@@ -208,6 +208,8 @@ export class ChannelStrip {
   private readonly panRamp: LinearRamp
   private readonly volumeLane = new Float64Array(MAX_BLOCK_FRAMES)
   private readonly panLane = new Float64Array(MAX_BLOCK_FRAMES)
+  /** The pan's two gains from `balanceGains`, written in place: a call that returned them as numbers would box them. */
+  private readonly panGains = new Float64Array(2)
   /** The block's volume frame by frame (a curve, or a ramp), or undefined while it holds: `mixInto` decides it, the sends read it. */
   private volumeFrames: Float64Array | undefined = undefined
   /** A block has been mixed: a set ramps from now on. */
@@ -321,9 +323,8 @@ export class ChannelStrip {
   }
 
   /**
-   * Adds the stereo `signal` (its two channels) to the buses, scaled by the fader and panned with a
-   * constant-power law: the same cos/sin curve as the Pan node, scaled by sqrt(2) so the centre passes at unity. A track
-   * that is not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
+   * Adds the stereo `signal` (its two channels) to the buses, scaled by the fader and balanced by the pan (`balanceGains` in
+   * `dsp/layout.ts` is the law). A track that is not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
    */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Channels): void {
     // The block's volume and pan, decided whether the track is heard or not, so a ramp runs on while it is muted: a curve, or
@@ -365,10 +366,12 @@ export class ChannelStrip {
     this.volumeFrames = volumeCurve
     this.started = true
     if (!this.audible) return
-    const angle = ((this.pan + 1) * Math.PI) / 4
-    // pan 0 is exactly 1/1, so a project that never touches pan sounds as it did before there was one.
-    const leftGain = this.volume * (this.pan === 0 ? 1 : Math.SQRT2 * Math.cos(angle))
-    const rightGain = this.volume * (this.pan === 0 ? 1 : Math.SQRT2 * Math.sin(angle))
+    // The balance curve is the layout module's (ADR-0006 rule 3): pan 0 is exactly 1/1, so a project that never touches
+    // pan sounds as it did before there was one.
+    const gains = this.panGains
+    balanceGains(this.pan, gains)
+    const leftGain = this.volume * (gains[0] as number)
+    const rightGain = this.volume * (gains[1] as number)
     let peak = this.peak
     // The curves and the knobs in locals, each frame's pan and volume picked without `?.`/`??`: a number that is either a
     // curve's element or a field would be boxed every frame.
@@ -376,8 +379,8 @@ export class ChannelStrip {
     const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
     if (panCurve === undefined && volumeCurve !== undefined) {
       // Only the fader moves: the pan's gains once, as the loop below works them out (the same arithmetic).
-      const panLeft = knobPan === 0 ? 1 : Math.SQRT2 * Math.cos(angle)
-      const panRight = knobPan === 0 ? 1 : Math.SQRT2 * Math.sin(angle)
+      const panLeft = gains[0] as number
+      const panRight = gains[1] as number
       for (let i = 0; i < frames; i++) {
         const volume = volumeCurve[i] as number
         const l = (signalLeft[i] as number) * (volume * panLeft)
@@ -393,9 +396,9 @@ export class ChannelStrip {
     for (let i = 0; i < frames; i++) {
       const pan = panCurve !== undefined ? (panCurve[i] as number) : knobPan
       const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
-      const theta = ((pan + 1) * Math.PI) / 4
-      const l = (signalLeft[i] as number) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.cos(theta)) : leftGain)
-      const r = (signalRight[i] as number) * (curved ? volume * (pan === 0 ? 1 : Math.SQRT2 * Math.sin(theta)) : rightGain)
+      if (curved) balanceGains(pan, gains)
+      const l = (signalLeft[i] as number) * (curved ? volume * (gains[0] as number) : leftGain)
+      const r = (signalRight[i] as number) * (curved ? volume * (gains[1] as number) : rightGain)
       left[offset + i] = (left[offset + i] ?? 0) + l
       right[offset + i] = (right[offset + i] ?? 0) + r
       peak = Math.max(peak, Math.abs(l), Math.abs(r))

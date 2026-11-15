@@ -27,7 +27,18 @@ export type {
   TrackExpression,
   VoiceState,
 } from './types'
-export type { Layout } from './layout'
+export {
+  type DownmixMatrix,
+  type Layout,
+  MAX_CHANNELS,
+  balanceGains,
+  channelOrder,
+  channelsOf,
+  downmixInto,
+  downmixMatrix,
+  layoutOf,
+  placeGains,
+} from './layout'
 export { initialLatchEvents, latchEvents, MAX_LATCHED } from './latch'
 export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets } from './param-sockets'
 export {

@@ -379,4 +379,40 @@ channel-order module) are not repeated.
 
 ## Changes made while implementing
 
-(none yet)
+**Step 1: the layout module** (junior; one engineer; two rework rounds). `src/core/dsp/layout.ts` holds `Layout` (the
+eight forms of ADR-0006 rule 1), `MAX_CHANNELS`, `channelsOf` (a `RangeError` for an unknown name, an ambix order above
+3, a discrete count outside 1 to 16), `channelOrder` (mono's channel is `M`, ambix `ACN0`…, discrete `1`…), `layoutOf`,
+the pan curve and the downmix table. The table holds downmix rows only (ADR-0006 rule 3 calls it one downmix table):
+Web Audio's "speakers" rules (§4.5, read from the spec: 2→1, 4→1, 5.1→1, 4→2, 5.1→2, 5.1→4, the LFE dropped) and this
+project's extension, which the spec doesn't define: 7.1 folds SBL and SBR into the sides at √½, 7.1.4 folds each height
+into its floor pair at √½, both then through the 5.1 rows. Two rows beyond the plan's "into the four", from the
+review: 7.1.4 → 7.1 (the height fold itself, so a height-only source doesn't vanish into 7.1 while it survives into
+5.1), and mono into any wider layout heard in every channel (ADR-0006 rule 3's first bullet; the discrete rule had put
+it left only). Every other pair follows the discrete rule. `downmixMatrix(from, to)` is looked up off the audio thread;
+`downmixInto` loops over the non-zero taps only (a NaN or Inf in a dropped channel never reaches the outputs), checks
+its channel counts before the loop, allocates nothing, and computes stereo → mono as `(L + R) * 0.5`, bit for bit with
+*Mono sum* and *Track in*. `architecture/mixing-and-routing.md` gains the layouts, the curve (the strip's pan balances;
+*Pan* places) and the table with each row's worst-case gain, from 1.71 (5.1 → quad) to 5.62 (7.1.4 → mono), saturated
+by the master's soft clip once a wider layout reaches it; the old pan-law sentence points there.
+
+The review's blocker: the strip first called scalar `balanceLeft`/`balanceRight`, and V8 boxed their double results,
+which took the allocation probe's *no-notes* scene from 0 to 48 bytes a block (verified). The Pan node and the strip
+now call `placeGains` and `balanceGains` into a caller-owned `Float64Array(2)`; the scalar forms stay inside the module
+and are no longer exported. **A non-inlined function that returns a double allocates on the audio thread**; one that
+fills a caller-owned typed array does not (for gotchas at landing).
+
+Kept for later: the general downmix path starts its sum at +0, so a −0 input comes out +0 (stereo → mono takes the
+exact path); mono into `ambix` fans out into every component, which is rule 3's letter but not an encode (rule 5), and
+`{ discrete: 1 }` into stereo follows the discrete rule; neither is reachable (`layoutOf(1)` is `mono`), for the owner
+before ambisonic nodes. ADR-0006 rule 3 says the table is "extended in the spec for 7.1 and 7.1.4", but Web Audio
+defines no 7.1 rule: the extension is this project's (for the owner; the ADR is not edited).
+
+*Check:* the table's rows against the spec's coefficients and the composed 7.1 and 7.1.4 rows; every row fed full scale
+under every sign pattern reaches exactly its documented worst-case gain; stereo → mono byte for byte with
+`(L + R) * 0.5` over 4096 random frames; `placeGains` and `balanceGains` bit for bit (`Object.is`) with the old
+expressions over 2001 points of `pan` plus 0, −0, ±1 and values near 0; the review also compared the Pan node and the
+strip's four `mixInto` paths with HEAD, 123,800 samples byte-identical. Typecheck clean; 4366 unit tests (38 in
+`layout.test.ts`); golden 62 of 62 (61 renders exact); the allocation probe's 152 rows as at HEAD (*no-notes*,
+`node/pan` and `node/pan/curve` 0); every smoke group (266) and the audio specs (36); link check clean. The CPU
+harness at load 2.4 to 4.1: the pan rows within ±4% of HEAD either way, the scenes' geometric mean 1.024 with the
+excess in one noisy run. Commit (next entry's commit names it).

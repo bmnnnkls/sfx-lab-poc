@@ -1,5 +1,6 @@
 import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
+import { placeGains } from '../layout'
 import { HeldParams } from './held-params'
 
 const PARAMS: readonly ParamSpec[] = [{ id: 'pan', label: 'Pan', min: -1, max: 1, default: 0, step: 0.01 }]
@@ -19,6 +20,8 @@ const PARAMS: readonly ParamSpec[] = [{ id: 'pan', label: 'Pan', min: -1, max: 1
 class Pan implements DspNode {
   /** Pan makes the law's gains (a `cos` and a `sin`): sampled, the gains ramped between stretches. */
   private readonly held = new HeldParams(PARAMS, [])
+  /** The law's left and right gains from `placeGains`, written in place: a call that returned them as numbers could box them. */
+  private readonly gains = new Float64Array(2)
 
   reset(): void {
     this.held.reset()
@@ -33,9 +36,11 @@ class Pan implements DspNode {
     const { held } = this
     const current = held.current
     const varying = held.begin(params)
-    let angle = (((current[0] as number) + 1) * Math.PI) / 4
-    let left = Math.cos(angle)
-    let right = Math.sin(angle)
+    // The law is `placeGains` in the layout module (ADR-0006 rule 3).
+    const { gains } = this
+    placeGains(current[0] as number, gains)
+    let left = gains[0] as number
+    let right = gains[1] as number
     if (varying === 0) {
       for (let i = 0; i < frames; i++) {
         const x = input[i] as number
@@ -47,9 +52,9 @@ class Pan implements DspNode {
     for (let start = 0; start < frames; start += MODULATION_BLOCK) {
       const end = stretchEnd(start, frames)
       held.sample(end)
-      angle = (((current[0] as number) + 1) * Math.PI) / 4
-      const toLeft = Math.cos(angle)
-      const toRight = Math.sin(angle)
+      placeGains(current[0] as number, gains)
+      const toLeft = gains[0] as number
+      const toRight = gains[1] as number
       const span = end - start + 1
       const stepLeft = (toLeft - left) / span
       const stepRight = (toRight - right) / span

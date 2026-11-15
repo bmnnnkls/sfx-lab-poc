@@ -28,6 +28,58 @@ work in it unchanged (a module whose ports are `signal` goes anywhere sound goes
 * **UI.** The **Effects** tab sits beside Instrument and Notes and works for every track. A track header shows **fx N**
   (sound effects, opens the Effects tab) and **notes N** (note-graph processing, opens the Notes tab).
 
+## Channel layouts, the pan curve and the downmix table
+
+`core/dsp/layout.ts` is the one place for them (ADR-0006 rules 1, 3 and 7). Changing a number here changes existing mixes.
+
+* **Layouts and order.** `mono`, `stereo`, `quad`, `5.1`, `7.1`, `7.1.4`, `ambix(order)` and `discrete(n)`, at most 16
+  channels (`channelsOf` throws a `RangeError` for more, and for a name it does not know). The internal order is L R; L R SL SR;
+  L R C LFE SL SR; 7.1 adds SBL SBR; 7.1.4 adds TFL TFR TBL TBR; ambix is in ACN order (`channelOrder`). A wire carries a
+  count; `layoutOf(n)` is the layout a bare count stands for (mono at 1, stereo at 2, `discrete(n)` above: four channels are
+  not taken for quad).
+* **The pan curve.** One curve, θ = (pan + 1) · π/4, two normalizations. *Placing* a mono source (the *Pan* node,
+  `placeGains`) is cos θ and sin θ: constant power, -3 dB per side at centre. A *balance* (the channel strip's pan,
+  `balanceGains`) is √2 · cos θ and √2 · sin θ, exactly 1 in both channels at pan 0, so a project that never touches pan
+  sounds as it did before there was one. The `Pan` node and the strip call the `...Gains` forms, which write into a
+  caller-owned `Float64Array(2)`, so the audio thread makes no object. The single-gain functions they are built from stay
+  inside the module.
+* **The downmix table.** Web Audio's "speakers" down-mix rules (section 4.5, *Down Mixing Speaker Layouts*) define rows for
+  1, 2, 4 and 6 channels only: 2 to 1, 4 to 1, 5.1 to 1, 4 to 2, 5.1 to 2 and 5.1 to 4, with the LFE dropped. The 7.1 and
+  7.1.4 rows are this project's extension, not the spec's: the back pair is folded into the sides at √½ (SBL into SL, SBR
+  into SR), the heights into their floor pair at √½ (TFL into L, TFR into R, TBL into SBL, TBR into SBR), then the row of
+  the narrower layout applies. `downmixMatrix(from, to)` returns the matrix (rows are output channels, columns input
+  channels in the internal order); `downmixInto` applies it to planar buffers without allocating, and reads only the
+  non-zero coefficients, so a dropped channel never reaches the output.
+
+  H = √½.
+
+  | Downmix | Output rows | Worst-case gain |
+  |---|---|---|
+  | stereo to mono | 0.5 L + 0.5 R | 1 |
+  | quad to mono | 0.25 (L + R + SL + SR) | 1 |
+  | quad to stereo | L = 0.5 (L + SL), R = 0.5 (R + SR) | 1 |
+  | 5.1 to mono | H (L + R) + C + 0.5 (SL + SR) | 2 + 2H = 3.41 |
+  | 5.1 to stereo | L = L + H (C + SL), R = R + H (C + SR) | 1 + 2H = 2.41 |
+  | 5.1 to quad | L = L + H C, R = R + H C, SL, SR | 1 + H = 1.71 (L, R), 1 (SL, SR) |
+  | 7.1 to 5.1 | L R C LFE as they are, SL + H SBL, SR + H SBR | 1 + H = 1.71 (SL, SR), else 1 |
+  | 7.1 to quad | 7.1 to 5.1, then 5.1 to quad | 1 + H = 1.71 |
+  | 7.1 to stereo | 7.1 to 5.1, then 5.1 to stereo | 1 + 2H + H² = 2.91 |
+  | 7.1 to mono | 7.1 to 5.1, then 5.1 to mono | 2 + 3H = 4.12 |
+  | 7.1.4 to 7.1 | L + H TFL, R + H TFR, SBL + H TBL, SBR + H TBR, the rest as they are | 1 + H = 1.71 (L, R, SBL, SBR), else 1 |
+  | 7.1.4 to 5.1 | each height into its floor pair, then 7.1 to 5.1 | 1 + H + H² = 2.21 (SL, SR), 1 + H (L, R), else 1 |
+  | 7.1.4 to quad | the same, then 5.1 to quad | 1 + 2H = 2.41 (L, R), 1 + H + H² = 2.21 (SL, SR) |
+  | 7.1.4 to stereo | the same, then 5.1 to stereo | 1 + 2H + H² + H + H³ = 3.97 |
+  | 7.1.4 to mono | the same, then 5.1 to mono | 2 + 3H + 3H² = 5.62 |
+
+  The worst case is the sum of the absolute coefficients of an output channel: the loudest it gets when every input is at
+  full scale with the signs that add up. The rows do not sum to unity (Web Audio's do not either), so a fold of a loud wide
+  mix can go above full scale. The master's soft clip (`Math.tanh`) saturates it, which is not transparent. This applies
+  once a wider layout reaches the master; nothing wider than stereo does today.
+* **Everything else is the discrete rule.** Any pair not in the table (the same layout, anything with `ambix` or
+  `discrete`, a narrower speaker layout into a wider one) copies the first min(in, out) channels and drops or zeroes the
+  rest. Mono into a wider input is the exception: it is heard in every channel (ADR-0006 rule 3). Any other up-mix goes
+  through a converter node.
+
 ## Stereo
 
 Instruments are mono; stereo starts in the insert graph, so a pan, a wide reverb or a ping-pong delay can sit on any
@@ -187,10 +239,7 @@ slider (the same `track.volume`) and gains no other control; its header only str
 * **Channel strip** (`engine/channel-strip.ts`). Every `PlayableTrack` has a `strip` holding fader, pan, mute, solo, the
   engine-decided `audible` flag, the send gate and the peak. A runtime runs its insert graph and writes its taps as before,
   then hands the stereo signal to `strip.mixInto`, which scales each channel by `volume` and the pan gains and adds them to the
-  buses. **Pan law**: the same cos/sin curve as the *Pan* node, times sqrt(2), so the **centre passes at unity** (the *Pan*
-  node itself puts a mono source at -3 dB in each channel; a track's default pan must leave old projects sounding the same,
-  so the strip is normalised and pan 0 is exactly 1/1). Hard left or right is +3 dB in one channel, and the power of a mono
-  source stays constant along the way. Pan is after the insert graph, next to the fader; **sends stay post-fader and are not
+  buses. **Pan law**: the balance curve of the layout section above, exactly 1 at pan 0 (`balanceGains`). Pan is after the insert graph, next to the fader; **sends stay post-fader and are not
   panned** (they carry the stereo signal to the return as before).
 * **Smoothing** (ADR-0004 "Rates and smoothing" rule 4). A fader, pan or send level set from outside (`track/setVolume`,
   `track/setPan`, `track/setSends`, an override, a lane handing its value back at a stop or inside a planning horizon) ramps over
