@@ -773,4 +773,4 @@ mono still bounces two finite channels. Typecheck clean; 4503 unit tests; golden
 10 renders step 5 changed, awaiting the retake); signatures unmoved; the allocation probe's 162 rows, every node and
 graph row 0, the scenes as at `241f59c`; the CPU harness, ABBA against `241f59c` at load 2.3 to 3.7: scenes geomean 1.005
 (none over 5%), presets 1.000 (none over 10% against I2), the graph ends' node rows within 0.002 µs; every smoke group
-(267) and the audio specs (36); link check clean.
+(267) and the audio specs (36); link check clean. Commit `fee7cae`.
