@@ -774,3 +774,24 @@ mono still bounces two finite channels. Typecheck clean; 4503 unit tests; golden
 graph row 0, the scenes as at `241f59c`; the CPU harness, ABBA against `241f59c` at load 2.3 to 3.7: scenes geomean 1.005
 (none over 5%), presets 1.000 (none over 10% against I2), the graph ends' node rows within 0.002 µs; every smoke group
 (267) and the audio specs (36); link check clean. Commit `fee7cae`.
+
+**The owner's calls before step 7** (2026-11-16), on the items steps 2 to 6 left "for the owner":
+
+* The ten renders step 5 changed (the Hall returns on *Reverb* at Spread 1) are accepted by ear; step 7 retakes the
+  references.
+* **A structural parameter is not an automation or mapping target** (Spread, Layout): it leaves the automation-target
+  and MIDI-mapping lists and stays in presets and snapshots, since a change rebuilds the graph. ADR-0005 gains the line.
+* **Into a mono group bus the strip ignores the pan** (the track is averaged), as ADR-0006 rule 5's "wider into
+  narrower, the documented downmix" implies; step 7 shows the pan inert there.
+* **The channel override** is on the `lift` nodes (*Reverb* among them), *Track in*, the sampler and the compressor, and
+  not on converters (*Pan*, *Downmix*), graph starts and ends, or `mono` nodes: *Pan* loses its Channels select (2 on a
+  mono input would balance where it places).
+* **A file of more than two channels** keeps playing its stored average, mono; folding it to stereo by the table at
+  import is a BACKLOG item (a decoder, stored-sample and wave-editor change).
+* Accepted as they are: the *arp* scene's figure (tier-dependent, re-baselined with I3b's `VoiceState` fix); *Track in*
+  at 1 on a stereo clip within the last bit; no ADR-0002 line for reading an old record's `stereo: true` (the formats
+  reference records it; the reader goes with I6's bump).
+* ADR-0006 is edited in place in step 7: rule 3 (a parameter socket hears the downmix; a narrower non-mono signal into a
+  wider input follows the table, stereo into four channels L, R, 0, 0), rule 4 (a `newest` voice→shared boundary is one
+  channel and hears the downmix), rule 6 (the override set above, and decision 7's interim signature shape until I6),
+  and its context's count of `insertOnly` nodes.
