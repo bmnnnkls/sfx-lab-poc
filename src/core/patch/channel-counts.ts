@@ -1,4 +1,4 @@
-import { DOWNMIX_TYPE, MAX_CHANNELS, type NodeDefinition, type PortSpec, TRACK_IN_TYPE, channelsOf, downmixLayout, hasChannelOverride } from '../dsp'
+import { DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_CHANNELS, type NodeDefinition, type PortSpec, RETURN_IN_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, channelsOf, downmixLayout, hasChannelOverride } from '../dsp'
 import { keptChannels } from '../sample'
 import { topologicalOrder } from './graph'
 import type { Patch, PatchConnection, PatchNode } from './types'
@@ -24,6 +24,9 @@ export const channelOverride = (node: Pick<PatchNode, 'channels'>): number | und
   return fixed !== undefined && Number.isFinite(fixed) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(fixed))) : undefined
 }
 
+/** The nodes that start a graph at its owner's board slot: their count is what the owner hands them, two when it hands none. */
+const GRAPH_STARTS: ReadonlySet<string> = new Set([RETURN_IN_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE])
+
 /** A node's channels: its own count and each port's, the ports in its definition's order. */
 export interface NodeChannels {
   /**
@@ -37,12 +40,17 @@ export interface NodeChannels {
 }
 
 /**
- * What reaches a graph from outside it (ADR-0006 rule 4): the channels its owner hands the graph's *Track in*, the track's sound
- * (an instrument's output, an audio track's clips). Nothing else of a graph is fixed from outside until I3a step 6's layouts.
+ * What is fixed from outside a graph (ADR-0006 rules 4 and 5): the channels its owner hands it, and the layout its end has.
  */
 export interface ChannelEnds {
-  /** The channels the graph's owner hands its *Track in*; undefined (one channel) for a graph that is handed none. */
+  /**
+   * The channels the graph's owner hands its *Track in* (the track's sound: an instrument's output, an audio track's clips), or
+   * its *Return in*, *Group in* or *Master in* (its board slot, at its layout); undefined for a graph that is handed none: one
+   * channel at a *Track in*, two at the others.
+   */
   readonly input?: number
+  /** The width of the graph's *Track out*, the owner's layout; undefined is two (a stereo owner). */
+  readonly output?: number
 }
 
 const NO_ENDS: ChannelEnds = {}
@@ -97,7 +105,9 @@ export const channelCounts = (
   }
   /** What reaches a *Track in* from the graph's owner: a whole count from 1 to `MAX_CHANNELS`, one when it is not a finite number. */
   const given = ends.input
-  const handed = given !== undefined && Number.isFinite(given) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(given))) : 1
+  const handed = given !== undefined && Number.isFinite(given) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(given))) : undefined
+  /** The width of a *Track out*, a whole count from 1 to `MAX_CHANNELS`; two when it is not given or is not a finite number. */
+  const end = ends.output !== undefined && Number.isFinite(ends.output) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(ends.output))) : 2
 
   for (const id of order) {
     const node = nodesById.get(id)
@@ -110,9 +120,18 @@ export const channelCounts = (
     let channels = 1
     if (policy !== 'mono') {
       const wired = definition.inputs.filter(followsChannels).reduce((widest, port) => Math.max(widest, reaching(port)), 1)
-      // A *Track in* has no input port: what reaches it is what the graph's owner hands it. A node that plays a sample makes
-      // the sample's played count.
-      const heard = node.type === TRACK_IN_TYPE ? Math.max(wired, handed) : definition.usesSample === true ? Math.max(wired, playedChannels(node.sampleId, samples)) : wired
+      // A *Track in* (and a *Return in*, *Group in*, *Master in*) has no input port: what reaches it is what the graph's owner hands
+      // it. A *Track out* has the owner's layout, whatever reaches it. A node that plays a sample makes the sample's played count.
+      const heard =
+        node.type === TRACK_IN_TYPE
+          ? Math.max(wired, handed ?? 1)
+          : GRAPH_STARTS.has(node.type)
+            ? handed ?? 2
+            : node.type === TRACK_OUT_TYPE
+              ? end
+              : definition.usesSample === true
+                ? Math.max(wired, playedChannels(node.sampleId, samples))
+                : wired
       // An override counts only on a node it applies to (`hasChannelOverride`), as the patcher's shape reads it.
       channels = (hasChannelOverride(definition) ? channelOverride(node) : undefined) ?? Math.min(MAX_CHANNELS, heard)
     }

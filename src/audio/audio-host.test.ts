@@ -3,7 +3,7 @@ import type { HostMessage, WorkletMessage } from './protocol'
 import { AudioHost, renderLead } from './audio-host'
 
 afterEach(() => vi.unstubAllGlobals())
-const fixture = ({ failResume = false }: { failResume?: boolean } = {}) => {
+const fixture = ({ failResume = false, maxChannelCount, throwingSetter = false }: { failResume?: boolean; maxChannelCount?: number; throwingSetter?: boolean } = {}) => {
   const order: string[] = []
   const sent: HostMessage[] = []
   let contexts = 0
@@ -15,7 +15,9 @@ const fixture = ({ failResume = false }: { failResume?: boolean } = {}) => {
     baseLatency = 0.005
     output: { contextTime: number; performanceTime: number } | undefined
     getOutputTimestamp() { return this.output ?? { contextTime: 0, performanceTime: 0 } }
-    destination = {}
+    destination: Record<string, unknown> = throwingSetter
+      ? Object.defineProperty({ maxChannelCount }, 'channelCount', { set() { throw new DOMException('too many', 'IndexSizeError') } })
+      : { maxChannelCount }
     audioWorklet = { addModule: async () => { order.push('module') } }
     async suspend() { order.push('suspend'); this.state = 'suspended' }
     async resume() { order.push('resume'); if (failResume) throw new Error('resume failed'); this.state = 'running' }
@@ -26,6 +28,7 @@ const fixture = ({ failResume = false }: { failResume?: boolean } = {}) => {
   // Keeps the context the host made, for a test to move its clocks.
   const Tracked = class extends Context { constructor() { super(); context = this } }
   class Node {
+    options: unknown
     onprocessorerror?: (event: Event) => void
     port = {
       onmessage: (_event: { data: WorkletMessage }) => {},
@@ -34,7 +37,7 @@ const fixture = ({ failResume = false }: { failResume?: boolean } = {}) => {
         sent.push(structuredClone(message, { transfer: transfer as ArrayBuffer[] }))
       },
     }
-    constructor() { node = this }
+    constructor(_context?: unknown, _name?: string, options?: unknown) { node = this; this.options = options }
     connect() { order.push('connect') }
   }
   vi.stubGlobal('AudioContext', Tracked); vi.stubGlobal('AudioWorkletNode', Node)
@@ -182,4 +185,55 @@ it('takes the render lead from the spread of readings, not an outlier', () => {
   expect(Math.abs(renderLead(readings) - 0.033)).toBeLessThan(0.001)
   expect(Math.abs(renderLead([...readings, 0.041]) - 0.033)).toBeLessThan(0.001)
   expect(renderLead([0.03, 0.031])).toBe(0.031)
+})
+
+it('asks the destination for two explicit, discrete channels and gives the worklet node its output channels only', async () => {
+  const f = fixture({ maxChannelCount: 8 }), host = new AudioHost()
+  const starting = host.start()
+  await vi.waitFor(() => expect(f.order).toContain('prepare'))
+  f.node.port.onmessage({ data: { kind: 'ready' } })
+  await starting
+  expect(f.node.options).toEqual({ outputChannelCount: [2] })
+  expect(f.context.destination).toMatchObject({ channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'discrete' })
+  const statuses: unknown[] = []
+  host.onStatus((status) => statuses.push(status))
+  f.node.port.onmessage({ data: { kind: 'status', status: { playing: false } as never } })
+  expect(statuses[0]).not.toHaveProperty('outputDownmix')
+})
+
+it('leaves the destination alone and reports outputDownmix when the device has fewer channels than the request', async () => {
+  const f = fixture({ maxChannelCount: 1 }), host = new AudioHost()
+  const starting = host.start()
+  await vi.waitFor(() => expect(f.order).toContain('prepare'))
+  f.node.port.onmessage({ data: { kind: 'ready' } })
+  await starting
+  expect(f.node.options).toEqual({ outputChannelCount: [2] })
+  expect(f.context.destination).not.toHaveProperty('channelCount')
+  const statuses: unknown[] = []
+  host.onStatus((status) => statuses.push(status))
+  f.node.port.onmessage({ data: { kind: 'status', status: { playing: false } as never } })
+  expect(statuses[0]).toMatchObject({ outputDownmix: true })
+})
+
+it('leaves the destination alone when it has no usable maxChannelCount', async () => {
+  const f = fixture({ maxChannelCount: 0 }), host = new AudioHost()
+  const starting = host.start()
+  await vi.waitFor(() => expect(f.order).toContain('prepare'))
+  f.node.port.onmessage({ data: { kind: 'ready' } })
+  await starting
+  expect(f.context.destination).not.toHaveProperty('channelCount')
+  expect(host.isRunning).toBe(true)
+})
+
+it('falls back to outputDownmix, and still starts, when the destination’s setter throws', async () => {
+  const f = fixture({ maxChannelCount: 8, throwingSetter: true }), host = new AudioHost()
+  const starting = host.start()
+  await vi.waitFor(() => expect(f.order).toContain('prepare'))
+  f.node.port.onmessage({ data: { kind: 'ready' } })
+  await starting
+  expect(host.isRunning).toBe(true)
+  const statuses: unknown[] = []
+  host.onStatus((status) => statuses.push(status))
+  f.node.port.onmessage({ data: { kind: 'status', status: { playing: false } as never } })
+  expect(statuses[0]).toMatchObject({ outputDownmix: true })
 })

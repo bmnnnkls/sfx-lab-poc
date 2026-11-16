@@ -1,6 +1,7 @@
 import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, type NonFiniteCount } from '../instrument'
 import { type Patch, audioSources, sendTargets } from '../patch'
+import { DEFAULT_END_LAYOUT, type EndLayout, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
 import { ChannelStrip } from './channel-strip'
@@ -8,20 +9,20 @@ import type { MixContext, PlayableTrack, PlaybackMode } from './playable-track'
 
 const IDLE: LauncherStatus = { playingClipId: null, startBeat: null, queued: null }
 
-/** What a bus hands its insert graph: two channels (its board slot, or `silence`), until I3a step 6's layouts. */
-const BUS_CHANNELS = 2
-
 /**
- * What a return track and a group bus share: no clips, a stereo input the engine sums for them, an insert graph on it,
- * its taps, and a strip. Each kind says where its input comes from and what its send knobs do.
+ * What a return track and a group bus share: no clips, an input the engine sums for them (as wide as the bus's layout: its
+ * board slot), an insert graph on it at that layout, its taps, and a strip. Each kind says where its input comes from and what
+ * its send knobs do.
  */
 export abstract class StereoBus implements PlayableTrack {
   readonly strip: ChannelStrip
   private fx: FxGraph
   protected targets: string[]
   private sources: string[]
-  /** Used when nothing was summed (no board slot): the graph then runs on silence and its tail rings out. */
+  /** Used when nothing was summed (no board slot): the graph then runs on silence and its tail rings out, at the bus's channels. */
   private readonly silence: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
+  private readonly silenceMono: Channels = [this.silence[0] as Float32Array]
+  private layout: EndLayout
   private tempo = DEFAULT_TEMPO
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
@@ -33,9 +34,11 @@ export abstract class StereoBus implements PlayableTrack {
     protected readonly sampleRate: number,
     private readonly samples: SampleLookup,
     protected readonly nonFinite: NonFiniteCount,
+    layout: EndLayout = DEFAULT_END_LAYOUT,
   ) {
+    this.layout = layout
     this.strip = new ChannelStrip(volume, sampleRate)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, BUS_CHANNELS)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.channels, this.channels)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }
@@ -61,9 +64,20 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, BUS_CHANNELS)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.channels, this.channels)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
+  }
+
+  /** The channels of the bus's layout: its board slot, its graph's input and output, and what its strip takes. */
+  get channels(): number {
+    return endChannelsOf(this.layout)
+  }
+
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, the graph as the project has it now. */
+  setLayout(layout: EndLayout, fx: Patch): void {
+    this.layout = layout
+    this.setFx(fx)
   }
 
   clearAutomation(): void { this.fx.clearAutomation() }
@@ -132,9 +146,9 @@ export abstract class StereoBus implements PlayableTrack {
   /** What was summed for this bus in the `frames` of the stretch being mixed, if anything. */
   protected abstract input(mix: MixContext, frames: number): Channels | undefined
 
-  /** Runs the input through the graph, writing the taps before and after it, and returns the result (its two channels). */
+  /** Runs the input through the graph, writing the taps before and after it, and returns the result (its layout's channels). */
   protected process(frames: number, mix: MixContext): Channels {
-    const input = this.input(mix, frames) ?? this.silence
+    const input = this.input(mix, frames) ?? (this.channels === 1 ? this.silenceMono : this.silence)
     mix.taps.write(this.trackId, 0, input, frames)
     const boards = this.boards
     boards.sends = this.strip.sendsTo(mix.sends)

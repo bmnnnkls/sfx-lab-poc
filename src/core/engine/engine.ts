@@ -1,6 +1,6 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { type AutomationWrite, EngineAutomation } from './automation'
-import { type Channels, DEFAULT_TEMPO } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, channelsOf } from '../dsp'
 import { FxGraph, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, sanitizeFrames, smoothingFrames } from '../instrument'
 import { createDefaultMasterGraph } from '../patch'
 import { SampleBank } from '../sample'
@@ -23,6 +23,12 @@ import { ScheduledEvents } from './scheduled-events'
 import type { EngineStatus } from './status'
 import { clipSource, liveSource } from './live-notes'
 import { TrackRuntime } from './track-runtime'
+
+/**
+ * The channels of the project's output layout (ADR-0006 rule 5): the master graph's input and output, and `masterInput`.
+ * Stereo is the only one in the PI (the I3a plan's decision 10), so `render` fills two channels and a bounce writes stereo.
+ */
+const OUTPUT_CHANNELS = channelsOf('stereo')
 
 /** A lane's values for one planning horizon, and what the mix needs to hand them on (worked out once, when the curve is made). */
 interface Curve {
@@ -207,8 +213,7 @@ export class Engine {
     this.transport = new Transport(sampleRate)
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
-    // The master's input is the two channels of the mix (`masterInput`), until I3a step 6's layouts.
-    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite, 2)
+    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite, OUTPUT_CHANNELS, OUTPUT_CHANNELS)
     this.mixContext = { timing: this.mixTiming, sends: this.sends, outputs: this.outputs, taps: this.audioTaps }
     this.masterValue[0] = this.masterVolume
     this.masterRamp = new LinearRamp(smoothingFrames(MIXER_SMOOTH_MS, sampleRate), this.masterValue, 0)
@@ -352,12 +357,17 @@ export class Engine {
         this.setRoute(command.trackId, command.output)
         this.invalidateOrder()
         break
+      case 'track/setLayout':
+        // The graph is built again at the new width, and the boards a return or a bus reads are made again at theirs.
+        this.tracks.get(command.trackId)?.setLayout(command.layout, command.graph)
+        this.invalidateOrder()
+        break
       case 'track/setPatch':
         this.cancelTrackNotes(command.trackId)
         this.instrument(command.trackId)?.setPatch(command.patch)
         break
       case 'master/setFx':
-        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite, 2)
+        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite, OUTPUT_CHANNELS, OUTPUT_CHANNELS)
         break
       case 'master/setParam':
         this.setValue[0] = command.value
@@ -958,7 +968,9 @@ export class Engine {
       const id = entry[0], track = entry[1]
       // A member of a bus adds to the bus's slot, at its start; everything else to the master, at the stretch.
       const bus = this.outputs.channels(this.routes.get(id) ?? '')
-      if (bus) track.mixInto(bus[0] as Float32Array, bus[1] as Float32Array, 0, frames, mix)
+      // A mono bus has one channel: the strip, the converter slot, folds the track into it (`ChannelStrip.monoDestination`).
+      track.strip.monoDestination = bus !== undefined && bus.length === 1
+      if (bus) track.mixInto(bus[0] as Float32Array, (bus[1] ?? bus[0]) as Float32Array, 0, frames, mix)
       else track.mixInto(left, right, blockOffset + cursor, frames, mix)
     }
     this.processMaster(left, right, blockOffset + cursor, frames)
@@ -1150,8 +1162,10 @@ export class Engine {
       for (const target of track.sendTargets()) if (target !== id) needs.get(target)?.push(id)
     }
     for (const [id, bus] of this.routes) needs.get(bus)?.push(id)
-    this.sends.sync([...this.tracks].filter(([, track]) => track instanceof ReturnTrackRuntime).map(([id]) => id))
-    this.outputs.sync([...this.tracks].filter(([, track]) => track instanceof GroupBusRuntime).map(([id]) => id))
+    // A slot is as wide as its return's or bus's layout.
+    const widthOf = (id: string): number => this.tracks.get(id)?.channels ?? 2
+    this.sends.sync([...this.tracks].filter(([, track]) => track instanceof ReturnTrackRuntime).map(([id]) => id), widthOf)
+    this.outputs.sync([...this.tracks].filter(([, track]) => track instanceof GroupBusRuntime).map(([id]) => id), widthOf)
     this.audioTaps.sync([...this.tracks.values()].flatMap((track) => track.audioSources()).filter((id) => this.tracks.has(id)))
     const ids = new Map([...this.tracks].map(([id, track]) => [track, id]))
     this.mixOrder = this.sorted(needs).map((track) => [ids.get(track)!, track] as const)
@@ -1195,14 +1209,14 @@ export class Engine {
   private buildTrack(command: Extract<EngineCommand, { type: 'track/add' }>): PlayableTrack {
     switch (command.kind) {
       case 'return':
-        return new ReturnTrackRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite)
+        return new ReturnTrackRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
       case 'group': {
-        const bus = new GroupBusRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite)
+        const bus = new GroupBusRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
         bus.setSends(command.sends ?? {})
         return bus
       }
       case 'audio': {
-        const track = new AudioTrackRuntime(command.trackId, command.fx, command.clips, command.volume, this.samples, this.sampleRate, this.nonFinite)
+        const track = new AudioTrackRuntime(command.trackId, command.fx, command.clips, command.volume, this.samples, this.sampleRate, this.nonFinite, command.layout)
         track.setSends(command.sends ?? {})
         return track
       }
@@ -1219,6 +1233,7 @@ export class Engine {
           this.samples,
           command.bendRange,
           this.nonFinite,
+          command.layout,
         )
         track.setSends(command.sends ?? {})
         return track

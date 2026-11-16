@@ -1,4 +1,4 @@
-import { DOWNMIX_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets } from '../dsp'
+import { DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets, RETURN_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
 import { channelOverride } from './channel-counts'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
@@ -178,6 +178,14 @@ const socketPort = (port: PortSpec): ShapePort => {
 }
 
 /**
+ * The ends of a graph take their owner's layout (ADR-0006 rule 5), which the compiler gets from the owner. Until the patcher knows
+ * the owner's layout (I3a step 7's marks) they are shown at the default one, stereo, as the wires out of and into them were drawn
+ * when their ports declared two channels.
+ */
+const END_SHAPE_CHANNELS = 2
+const GRAPH_ENDS: ReadonlySet<string> = new Set([TRACK_OUT_TYPE, RETURN_IN_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE])
+
+/**
  * A sound node's shape at its channel override (`channels`, undefined on auto): its own ports, then one socket per numeric
  * parameter. A node fixed at N has ports of N channels where they follow it; everything else about it is the same. Cached by
  * type and N, so the shape of a type is one object, as the definition was. An override is ignored on a node it does not apply to.
@@ -185,7 +193,7 @@ const socketPort = (port: PortSpec): ShapePort => {
  */
 const soundShape = (definition: NodeDefinition, channels: number | undefined, made?: number): NodeShape => {
   const override = hasChannelOverride(definition)
-  const fixed = override ? channels : undefined
+  const fixed = override ? channels : GRAPH_ENDS.has(definition.type) ? END_SHAPE_CHANNELS : undefined
   const key = `${definition.type}:${fixed ?? 'auto'}${made === undefined ? '' : `:${made}`}`
   const cached = soundShapes.get(key)
   if (cached) return cached

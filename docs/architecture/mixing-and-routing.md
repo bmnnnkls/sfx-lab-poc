@@ -260,7 +260,7 @@ slider (the same `track.volume`) and gains no other control; its header only str
   engine-decided `audible` flag, the send gate and the peak. A runtime runs its insert graph and writes its taps as before,
   then hands the stereo signal to `strip.mixInto`, which scales each channel by `volume` and the pan gains and adds them to the
   buses. **Pan law**: the balance curve of the layout section above, exactly 1 at pan 0 (`balanceGains`). Pan is after the insert graph, next to the fader; **sends stay post-fader and are not
-  panned** (they carry the stereo signal to the return as before).
+  panned** (they carry the stereo signal to the return as before). Into a mono destination (a mono group bus) the strip downmixes a stereo track by the table and passes a mono one, and the pan has no effect there.
 * **Smoothing** (ADR-0004 "Rates and smoothing" rule 4). A fader, pan or send level set from outside (`track/setVolume`,
   `track/setPan`, `track/setSends`, an override, a lane handing its value back at a stop or inside a planning horizon) ramps over
   10 ms from where it is (`strip.setVolumeAt`, `strip.setPanAt`, `SendKnobs.set`, with `instrument/smoothing.ts`'s ramp), as a

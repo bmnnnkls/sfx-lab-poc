@@ -11,8 +11,9 @@ class TrackOut implements DspNode {
 export const trackOutNode: NodeDefinition = {
   type: TRACK_OUT_TYPE,
   label: 'Track out',
-  // Two channels whatever reaches it (a mono signal heard in both), until I3a's layouts (ADR-0006).
-  inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],
+  // The graph's layout, whatever reaches it (`ChannelEnds.output`, two for a stereo track, return, group bus or master): a mono
+  // signal is heard in every channel and a wider one is downmixed by the table (ADR-0006 rules 3 and 5).
+  inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],
   outputs: [],
   params: [],
   sink: true,

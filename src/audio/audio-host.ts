@@ -1,4 +1,5 @@
-import type { ClockPosition, EngineCommand, EngineStatus } from '@core'
+import { type ClockPosition, type EngineCommand, type EngineStatus, channelsOf } from '@core'
+import { chooseDeviceOutput } from './device-output'
 import { type HostMessage, PROCESSOR_NAME, type WorkletMessage } from './protocol'
 import { RecordingClock } from './recording-clock'
 import workletUrl from './worklet/engine-processor.ts?worker&url'
@@ -43,6 +44,8 @@ export class AudioHost {
   private readonly queue: Array<{ command: EngineCommand; transfer: Transferable[] }> = []
   private readonly listeners = new Set<StatusListener>()
   private readonly failureListeners = new Set<FailureListener>()
+  /** The device could not take the output layout's channels: the engine plays two (`EngineStatus.outputDownmix`). */
+  private outputDownmix = false
 
   private readonly clock = new RecordingClock()
   /** Recent readings of how far `currentTime` was ahead of the output clock, and of the output clock's offset from `performance.now()`. */
@@ -156,7 +159,11 @@ export class AudioHost {
       // jointly prevent the audible engine's clocks from advancing during preparation.
       await context.suspend()
       await context.audioWorklet.addModule(workletUrl)
-      const node = new AudioWorkletNode(context, PROCESSOR_NAME, { outputChannelCount: [2] })
+      // The device request is made on the destination, after reading what it can take (`device-output.ts`); the worklet node, with
+      // nothing wired into it, is given its output channels only. The project's output layout is stereo in the PI.
+      const output = chooseDeviceOutput(channelsOf('stereo'), context.destination.maxChannelCount)
+      this.outputDownmix = output.outputDownmix
+      const node = new AudioWorkletNode(context, PROCESSOR_NAME, { outputChannelCount: [output.workletChannels] })
       let resolveReady!: () => void, rejectReady!: (error: Error) => void
       const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
       node.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
@@ -171,7 +178,8 @@ export class AudioHost {
           const latency = this.latencyNow()
           if (latency !== undefined) remember(this.latencies, latency)
         }
-        for (const listener of this.listeners) listener(event.data.status)
+        const status = this.outputDownmix ? { ...event.data.status, outputDownmix: true } : event.data.status
+        for (const listener of this.listeners) listener(status)
       }
       node.onprocessorerror = (event) => {
         console.error('Audio engine stopped unexpectedly', event)
@@ -189,6 +197,10 @@ export class AudioHost {
       this.context = context
       this.node = node
       for (const { command, transfer } of this.queue.splice(0)) this.send(command, transfer)
+      if (output.destination) {
+        // The setter throws above the device's real maximum: the fallback is two channels, not a failed start.
+        try { Object.assign(context.destination, output.destination) } catch { this.outputDownmix = true }
+      }
       node.connect(context.destination)
     } catch (error) {
       this.fail(error)

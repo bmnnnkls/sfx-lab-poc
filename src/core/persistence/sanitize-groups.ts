@@ -4,6 +4,7 @@ import { clamp } from '../shared'
 import { LIMITS } from './format'
 import { type Warn, asList, finiteNumber, isRecord, nonEmptyText } from './raw'
 import { sanitizePatch } from './sanitize-patch'
+import { sanitizeEndLayout } from './sanitize-layout'
 import { readSends } from './sanitize-sends'
 
 /** `value` without `key`. */
@@ -14,13 +15,15 @@ const without = <T extends object>(value: T, key: string): T => {
 
 /**
  * A group's bus from untrusted data: the fader clamped (anything else is 1), pan finite and clamped, the graph through
- * `sanitizePatch` (none: the default, silently, as a track's) and the sends through `readSends`. Unknown fields go.
+ * `sanitizePatch` (none: the default, silently, as a track's), the layout through `sanitizeEndLayout` and the sends through `readSends`. Unknown fields go.
  */
 const sanitizeBus = (raw: Record<string, unknown>, name: string, sampleIds: ReadonlySet<string>, modules: ModuleLibrary, warn: Warn): GroupBus => {
   const pan = clamp(finiteNumber(raw.pan, 0), -1, 1)
+  const layout = sanitizeEndLayout(raw.layout, `Group "${name}"`, warn)
   return {
     volume: clamp(finiteNumber(raw.volume, 1), 0, 1),
     ...(pan !== 0 && { pan }),
+    ...(layout !== undefined && { layout }),
     fx: isRecord(raw.fx) ? sanitizePatch(raw.fx, `Group "${name}" effects`, sampleIds, modules, warn) : createDefaultGroupGraph(),
     sends: readSends(raw.sends),
   }

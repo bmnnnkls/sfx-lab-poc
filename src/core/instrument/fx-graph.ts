@@ -10,18 +10,17 @@ import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
 /**
  * A track's insert graph, running: the track's sound goes in at `Track in` (what the track hands it: an instrument's channels,
- * one for a mono patch; an audio track's two), or a return track's stereo sum at `Return in`, through whatever is wired up, and
- * what reaches `Track out` comes back as two channels (a mono signal is heard in both). Unlike an
+ * one for a mono patch; an audio track's two), or a return track's sum at `Return in`, through whatever is wired up, and
+ * what reaches `Track out` comes back at its owner's layout (`output` channels, two for a stereo one: a mono signal is heard in
+ * both, a wider one is downmixed at `Track out`). Unlike an
  * instrument it keeps one copy of every node (no voices), so reverb tails and filter state carry on from block to
  * block, and a knob change keeps them.
  */
 export class FxGraph implements EffectiveSource {
   private readonly stage: RunningStage
   private readonly automation: Automation
-  /** The graph's two output channels, in the list `process` returns. */
+  /** The graph's output channels (the owner's layout), in the list `process` returns. */
   private readonly out: Channels
-  private readonly left: Float32Array
-  private readonly right: Float32Array
   /** Each sink's input, one view per channel. */
   private readonly sinks: ReadonlyArray<readonly Float32Array[]>
   /** The plan's sanitizing points, one view per channel (the track's output). */
@@ -39,22 +38,27 @@ export class FxGraph implements EffectiveSource {
     /**
      * The channels the graph's owner hands `process` (ADR-0006 rule 4): what its *Track in* gives out on auto, worked out when the
      * graph is compiled. A track rebuilds its graph when its instrument's width changes; an input of another width still plays,
-     * through *Track in*'s downmix or widening.
+     * through *Track in*'s downmix or widening. Absent: one channel at a *Track in*, and a *Return in*, *Group in* or *Master in* of two.
      */
-    readonly input = 1,
+    private readonly handed?: number,
+    /** The channels of the owner's layout: the graph's *Track out* and its output (ADR-0006 rule 5); two for a stereo owner. */
+    readonly output = 2,
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
-    const plan = compileGraphPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) }, input)
+    const plan = compileGraphPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) }, handed, output)
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))
     this.automation = new Automation([[plan.stage, [this.stage]]], plan.buffers, buffers)
     this.out = buffers.channels(at(plan.out))
-    this.left = buffers.channel(at(plan.out), 0)
-    this.right = buffers.channel(at(plan.out), 1)
     this.sanitizeAt = plan.sanitize.flatMap(({ buffer }) => buffers.channels(at(buffer)))
     this.sinks = plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => buffers.channels(at(node.sink)))
+  }
+
+  /** The channels the graph's owner hands `process`: one when it handed none. */
+  get input(): number {
+    return this.handed ?? 1
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
@@ -116,8 +120,8 @@ export class FxGraph implements EffectiveSource {
   }
 
   /**
-   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` (the graph's `input` channels) through the graph and returns its two shared
-   * output channels. Send nodes add to the return tracks through `boards.sends`, Track audio nodes read other tracks through `boards.taps`.
+   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` (the graph's `input` channels) through the graph and returns its shared
+   * output channels (`output` of them). Send nodes add to the return tracks through `boards.sends`, Track audio nodes read other tracks through `boards.taps`.
    */
   process(input: Channels, frames: number, boards?: { sends?: SendSink; taps?: SignalTaps }): Channels {
     const context = this.stage.context
@@ -129,17 +133,16 @@ export class FxGraph implements EffectiveSource {
     this.automation.run(frames)
     runStage(this.stage)
 
-    const { left, right, sinks } = this
-    left.fill(0)
-    right.fill(0)
-    // A mono sink is heard in both channels.
-    for (let s = 0; s < sinks.length; s++) {
-      const channels = sinks[s] as readonly Float32Array[]
-      const l = channels[0] as Float32Array
-      const r = (channels[1] ?? l) as Float32Array
-      for (let i = 0; i < frames; i++) {
-        left[i] = (left[i] as number) + (l[i] as number)
-        right[i] = (right[i] as number) + (r[i] as number)
+    const { out, sinks } = this
+    // Each sink added into each output channel, in the sinks' order (a mono sink is heard in every channel). A sink is the graph's
+    // *Track out*, which has the output's own count, so the channels meet one to one.
+    for (let c = 0; c < out.length; c++) {
+      const target = out[c] as Float32Array
+      target.fill(0)
+      for (let s = 0; s < sinks.length; s++) {
+        const channels = sinks[s] as readonly Float32Array[]
+        const from = (channels[c] ?? channels[0]) as Float32Array
+        for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (from[i] as number)
       }
     }
     // The track's output: what reaches the channel strip (or the next stage) is finite.

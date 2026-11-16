@@ -712,3 +712,65 @@ a README); the references are not retaken (step 7). Typecheck clean; 4471 unit t
 against 7.7 for two lifted ones; *Pan* 4 to 5% and the sampler 5% over `ef1394b` (7% over I2); no node row over 10% but
 the two that swing between two readings at HEAD and in I2 (`smooth`, `follower`). Every smoke group (267, with the new
 structural-parameter spec) and the audio specs (36); link check clean. Commit `91a7abb`.
+
+**Step 6: layouts at the ends** (junior; one engineer; two rework rounds, the second tests only, no blocker). `Track.layout`,
+`ReturnTrack.layout` and `GroupBus.layout` are `mono | stereo`, written only when mono, anything else dropped with a
+warning (`sanitize-layout.ts`); `Project.outputLayout` is sanitized to stereo and never written; the formats reference's
+v16 row records them (no bump, ADR-0002 rule 2). `ChannelEnds` gains `output`, the owner's layout width: *Track out*'s
+input takes it (default 2), and *Return in*, *Group in* and *Master in* are N-channel graph starts at `ends.input` (2
+when nothing is handed) that take no override (`GRAPH_STARTS` in `channel-override.ts`). `FxGraph` and
+`compileGraphPlan` take `output`. A stereo source into a mono end is the plan's `PlanSum.downmix` at *Track out*, which
+is what step 7's wire mark will read ("marked" in the step's check; no UI is built). **The strip is the converter
+slot**: a mono source is panned into a stereo destination on `balanceGains` (unity at centre), so a mono track is bit for
+bit a stereo track with the same mono patch; into a mono destination (`monoDestination`, set per track from its group
+bus's width) a stereo source is averaged and a mono one passes, at the fader's level. `AudioBoard` slots are as wide as
+their owner's layout; a mono source is widened, a stereo one downmixed into a mono slot (sends into a mono return). The
+board's and the strip's average is rounded to float32 before it is added, as `downmixInto` writes it, so a stereo track
+into a mono bus is bit for bit the same track set to mono. **A layout change is `track/setLayout`** (a new command
+carrying the flattened graph, emitted by `diffTrack` and `diffBus` before the graph's own commands; on load and in a
+bounce the layout rides on `track/add`), not a `structureOf` change, since the layout is not in the patch; the engine
+rebuilds the graph and remakes the board slots and the mix order. The master stays at two channels and the bounce
+writes stereo. The device: `chooseDeviceOutput(requested, maxChannelCount)` (`src/audio/device-output.ts`) gives the
+worklet `outputChannelCount` only and sets `channelCount`, `explicit` and `discrete` on `context.destination` when the
+maximum is a whole number at least the request; a maximum below it leaves the destination at its default and sets
+`EngineStatus.outputDownmix` (by the host); an unknown maximum (missing, NaN, 0) leaves it alone and claims nothing, and
+a throwing setter falls back to `outputDownmix` rather than failing the start (both reviews: before this step the host
+never wrote to the destination). Written after reading the Web Audio spec's `AudioDestinationNode` section and the
+`AudioNode` channel attributes and their enums (the "Channel up-mixing and down-mixing" section did not come through the
+fetch; `explicit` and `discrete` were taken from the enum descriptions). ADR-0006 rule 5's sentence is corrected in
+place. The patcher's shape shows the four graph ends at 2 channels, as before (their ports no longer declare a count);
+the CPU harness runs their node rows at 2, as I2 did. Node docs say the four ends follow the layout.
+
+Found and decided in the step:
+
+* **Into a mono group bus the strip ignores the pan** (its ramp and lanes run without effect): ADR-0006 rule 5's "wider
+  into narrower, the documented downmix", and for mono into mono there is nothing to move. Decision 4 and the Design say
+  nothing of it; `mixing-and-routing.md` says it now. For the owner, and for step 7's strip (the pan shown inert).
+* A stereo track into a mono bus and the same track set to mono agree bit for bit; a stereo send into a mono return is
+  the average of the stereo return's channels within 5.7e-8 (after the *Send* node, which still declares 2).
+
+Kept for later: the Layout select, the wire marks and `mixing-and-routing.md`'s stereo-only sentences (the "Instruments
+are mono" section, *Track out* a stereo sink, one stereo buffer per return, *Return in*, *Group in* and *Master in*
+stereo, the strip scaling each channel, the taps) for step 7, which should also state the layout-width rule once and
+where sends and the converter slot live; `reference/limits.md` has no layout line (the owner's call). A layout change
+while playing cuts the graph's tails, as `setFx` does (ADR-0010's duck is I4's). The browser check of a real mono device
+is not done (the Verification's "not verified"). From the performance review: no runner or scene has a mono
+layout, so "mono stays cheap" is unmeasured for the new paths (every number below is stereo-ended); `StereoBus.process`
+reads its width through `channelsOf` each block and the strip's `mixDown` tests `signalRight` per frame (no cost
+measured); the engine writes `monoDestination` per track per block.
+
+*Check:* a mono track at centre, at pans −1 to 1, under a pan ramp and per-frame curves, is bit for bit a stereo track
+with the same mono patch; a stereo patch on a mono track is `fround((L + R) · 0.5)` at *Track out*, a `PlanSum.downmix`
+there (a stereo end has none); a send into a mono return downmixes (the knobs, steady and curved, and the *Send* node),
+the slot bit for bit what a mono-layout track's send gives; a stereo track into a mono bus bit for bit the same track set
+to mono (each test fails with its `fround` removed); `track/setLayout` on a track, a return and a group bus rebuilds the
+graph and remakes the slots at the new width, mid-play with no NaN and no click beyond the tail cut; the sanitizer keeps
+mono and stereo and drops the rest, `outputLayout` to stereo; the host's choice in unit tests (maxima 0, NaN, missing,
+1, 2, 8, a request of 6, a throwing setter): the destination's `channelCount`, `explicit` and `discrete` set only when
+the maximum allows, the worklet given `outputChannelCount` only, `outputDownmix` on a fallback. The DSP review: all 61
+references and all 19 scenes in 128-frame and mixed blocks sha256-identical to `241f59c`; every shipped track set to
+mono still bounces two finite channels. Typecheck clean; 4503 unit tests; golden 62 with exact mode off, 52 with it (the
+10 renders step 5 changed, awaiting the retake); signatures unmoved; the allocation probe's 162 rows, every node and
+graph row 0, the scenes as at `241f59c`; the CPU harness, ABBA against `241f59c` at load 2.3 to 3.7: scenes geomean 1.005
+(none over 5%), presets 1.000 (none over 10% against I2), the graph ends' node rows within 0.002 µs; every smoke group
+(267) and the audio specs (36); link check clean.

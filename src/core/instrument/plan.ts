@@ -204,7 +204,7 @@ export interface InstrumentPlan extends PlanBase {
 /** A graph with one copy of every node, in topological order: an insert graph, or the helpers of a note graph. */
 export interface GraphPlan extends PlanBase {
   readonly stage: PlanStage
-  /** The graph's stereo output: its sinks added up, a mono one heard in both channels. */
+  /** The graph's output, at the owner's layout (two channels for a stereo one): its sinks added up, a narrower one heard in every channel. */
   readonly out: number
 }
 
@@ -538,17 +538,18 @@ const outputChannels = (patch: Patch, counts: ReadonlyMap<string, NodeChannels>,
 
 /**
  * A graph's plan: one stage of every node in topological order (none for a cyclic patch). `input` is the channels the graph's
- * owner hands its *Track in* (ADR-0006 rule 4: an instrument's output, an audio track's two, a bus's two); one when absent.
+ * owner hands its *Track in* (ADR-0006 rule 4: an instrument's output, an audio track's two, a bus's layout); one when absent (a *Return in*, *Group in* or *Master in* then has two).
+ * `output` is the owner's layout's channels, the width of its *Track out* and of the graph's output (ADR-0006 rule 5): two when absent.
  */
-export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input = 1): GraphPlan => {
+export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: number, output = 2): GraphPlan => {
   const table = new BufferTable()
   const outputs = new Map<string, number>()
   const order = topologicalOrder(patch) ?? []
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
   // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
-  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input }, settings.samples)
+  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input, output }, settings.samples)
   const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
-  const out = table.add('graph', 2)
+  const out = table.add('graph', output)
   return {
     buffers: table.buffers,
     graphFrames: table.graphFrames,

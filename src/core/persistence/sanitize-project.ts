@@ -3,6 +3,7 @@ import { sanitizePresetFields } from './sanitize-presets'
 import { sanitizeAutomationSlots } from './sanitize-automation-slots'
 import { sanitizeMidiMappings } from './sanitize-midi-mappings'
 import { sanitizeControlValues } from './sanitize-control-values'
+import { sanitizeEndLayout, sanitizeOutputLayout } from './sanitize-layout'
 import {
   DEFAULT_SCENE_COUNT,
   DEFAULT_VOICES,
@@ -57,8 +58,10 @@ const sanitizeTrack = (
   const volume = clamp(finiteNumber(raw.volume, 0.8), 0, 1)
   // Mix settings are saved only when they differ from the default, so files that never used them are unchanged.
   const pan = clamp(finiteNumber(raw.pan, 0), -1, 1)
+  const layout = sanitizeEndLayout(raw.layout, where, warn)
   const mix = {
     ...(pan !== 0 && { pan }),
+    ...(layout !== undefined && { layout }),
     ...(raw.muted === true && { muted: true }),
     ...(raw.soloed === true && { soloed: true }),
     // Checked against the groups by `sanitizeGroups`.
@@ -149,6 +152,7 @@ export const sanitizeProject = (raw: unknown, warn: Warn): Project | null => {
   )
 
   const sceneNames = sceneNamesOf(raw.sceneNames, sceneCount)
+  sanitizeOutputLayout(raw.outputLayout, warn)
 
   const rawTracks = asList(raw.tracks)
   if (rawTracks.length > LIMITS.tracks) warn(`Only the first ${LIMITS.tracks} tracks were kept`)

@@ -1,7 +1,7 @@
 import type { EffectiveSource } from '../instrument'
 import type { TapBoard } from '../notefx'
 import type { Patch } from '../patch'
-import type { ArrangementClip, SendLevels } from '../project'
+import type { ArrangementClip, EndLayout, SendLevels } from '../project'
 import type { LauncherStatus } from '../session'
 import type { AudioBoard } from './audio-board'
 import type { AudioTaps } from './audio-taps'
@@ -51,6 +51,10 @@ export type PlaybackMode = 'session' | 'arrangement'
 export interface PlayableTrack {
   /** Fader, pan, mute/solo and meter: everything between the insert graph and the output. */
   readonly strip: ChannelStrip
+  /** The channels of its layout (ADR-0006 rule 5): what its insert graph outputs, its strip takes and, for a return or a group bus, its board slot holds. */
+  readonly channels: number
+  /** A new layout, which rebuilds the insert graph (ADR-0010) from `fx`, the graph as the project has it now. */
+  setLayout(layout: EndLayout, fx: Patch): void
   launchClip(clipId: string): void
   /** Launches the clip in scene slot `scene`, or stops the track if that slot is empty. */
   launchScene(scene: number): void
@@ -119,7 +123,7 @@ export interface PlayableTrack {
    */
   setSendLevel(returnId: string, values: Float64Array, index: number): boolean
   /**
-   * Adds `frames` samples of this track, through its insert graph and through its channel strip, into the stereo buses, and
+   * Adds `frames` samples of this track, through its insert graph and through its channel strip, into the buses, and
    * leaves its sound on the boards of `mix` for the tracks that send to or take audio from it.
    */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void

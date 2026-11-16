@@ -62,8 +62,11 @@ deciders: project owner
 5. **Layouts at three levels**, all modelled in the PI, with only `mono` and `stereo` selectable until spatial nodes
    exist:
    * **Project `outputLayout`** (default `stereo`) is the master bus's layout and the device output's channel count.
-     The worklet asks for that many channels (`channelInterpretation: 'discrete'`, `channelCountMode: 'explicit'`) and
-     falls back to a stereo downmix when `destination.maxChannelCount` is lower; the status says so. In the PI only
+     The worklet node is built with that many output channels, and the request to the device is made on
+     `context.destination` (`channelCount` set to the layout's count, `channelCountMode: 'explicit'`,
+     `channelInterpretation: 'discrete'`: those attributes govern how a node mixes what arrives at its input, so they
+     belong on the destination, not on the worklet node); it falls back to a stereo downmix when
+     `destination.maxChannelCount` is lower, and the status says so. In the PI only
      stereo can be chosen, so the request asks for two channels and the bounce writes stereo, as today.
    * **Track `layout`** (default `stereo`, as in Reaper's per-track channel count) is the width of the track's insert
      graph, its *Track out* and its channel strip. Returns and group buses have one too.

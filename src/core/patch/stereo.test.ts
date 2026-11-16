@@ -40,11 +40,19 @@ describe('ports of two channels', () => {
     expect(canConnect(notes, ref('pan', 'out'), ref('t', 'in'))).toBe(false)
   })
 
-  it('the default insert graph is a mono signal wired into the stereo Track out', () => {
+  it('the default insert graph is a mono signal wired into Track out, which the editor shows at the default layout, stereo', () => {
     const fx = createDefaultFxGraph()
     const channels = fx.nodes.map((node) => describeNode(node)).map((shape) => [shape?.inputs[0]?.channels, shape?.outputs[0]?.channels])
     expect(channels).toEqual([[undefined, undefined], [2, undefined]])
     expect(fx.connections).toHaveLength(1)
+  })
+
+  it('the starts of the other graphs are shown stereo too, with no channel override offered', () => {
+    for (const type of ['returnIn', 'groupIn', 'masterIn']) {
+      const shape = describeNode({ id: 'x', type, x: 0, y: 0, params: {} })
+      expect(shape?.outputs[0]?.channels, type).toBe(2)
+      expect(shape?.hasChannelOverride, type).toBeUndefined()
+    }
   })
 
   it('only the nodes that leave a port to follow it take a channel override, and they say so', () => {

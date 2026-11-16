@@ -5,6 +5,7 @@ import type { ControlValue } from '../control'
 import type { ModuleDefinition, Patch } from '../patch'
 import type { SampleInfo } from '../sample'
 import type { ArrangementClip } from './arrangement-clip'
+import type { EndLayout } from './end-layout'
 
 export interface Note {
   /** Stable identity, so selections and held notes survive edits and undo. */
@@ -66,6 +67,11 @@ interface TrackBase {
    * insert graph, next to the fader.
    */
   readonly pan?: number
+  /**
+   * The width of the track's insert graph, its *Track out* and its channel strip (ADR-0006 rule 5); absent = `stereo`, saved
+   * only when `mono`. The strip pans a mono track into its stereo destination.
+   */
+  readonly layout?: EndLayout
   /** Silences the track everywhere it is heard, its sends included; absent = false. Its effects keep running. */
   readonly muted?: boolean
   /** Silences every track that is not soloed (see docs/architecture/mixing-and-routing.md, "Mixer"); absent = false. */
@@ -183,7 +189,9 @@ export interface GroupBus {
   readonly volume: number
   /** -1..1; absent = the centre. */
   readonly pan?: number
-  /** `Group in` -> effects -> `Track out`, in stereo. */
+  /** The width of the bus's graph, its *Track out* and its strip, as a track's `layout`; absent = `stereo`, saved only when `mono`. */
+  readonly layout?: EndLayout
+  /** `Group in` -> effects -> `Track out`, at the bus's layout. */
   readonly fx: Patch
   /** Post-fader, as a track's knobs. */
   readonly sends: SendLevels
@@ -208,6 +216,11 @@ export interface Project {
   /** Values of controls inside a particular nested module use; shared definitions stay unchanged. */
   readonly controlValues?: readonly ControlValue[]
   readonly name: string
+  /**
+   * The master bus's layout and the device output's channel count (ADR-0006 rule 5). Only `stereo`, the default, can be chosen
+   * in the PI, so it is never saved: the field is sanitized to it.
+   */
+  readonly outputLayout?: 'stereo'
   readonly tempo: number
   readonly sceneCount: number
   /**

@@ -17,6 +17,12 @@ export interface EngineStatus {
   readonly automation?: readonly ControlValue[]
   readonly playing: boolean
   /**
+   * Set by the audio host, not the engine: the output device has fewer channels than the project's output layout asks for
+   * (`maxChannelCount` is below the request, or the destination refused it), so the engine plays two channels and the destination
+   * is left at its default, where the browser folds them to what the device has (ADR-0006 rule 5). Absent when the device takes it.
+   */
+  readonly outputDownmix?: boolean
+  /**
    * While a count-in runs (the transport is stopped until it ends): the bars left to click, counting down (2, 1), and
    * where it is, from −(beats in a bar) × bars up to 0, which the recording clock runs on.
    */

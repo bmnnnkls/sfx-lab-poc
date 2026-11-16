@@ -6,7 +6,7 @@ import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notef
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
 import { PatchSets } from './patch-sets'
-import type { ArrangementClip, Clip, SendLevels } from '../project'
+import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
 import { ArrangementNotes } from './arrangement-player'
@@ -43,6 +43,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly graph = new NoteGraph()
   private noteControls?: NoteControlGraph
   readonly strip: ChannelStrip
+  private layout: EndLayout
   clips: readonly (Clip | null)[]
   private instrument: Instrument
   /** Compiled for the instrument's channels (`FxGraph.input`), so it is built again when an edit of the instrument changes them. */
@@ -100,7 +101,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     bendRange: number = BEND_RANGE.default,
     /** The engine's running total of frames replaced at the stage boundaries; every instrument and graph built here adds to it. */
     private readonly nonFinite: NonFiniteCount,
+    layout: EndLayout = DEFAULT_END_LAYOUT,
   ) {
+    this.layout = layout
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
@@ -108,7 +111,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.sets = new PatchSets(patch)
     this.fxPatch = fx
     this.fxSets = new PatchSets(fx)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.instrument.output.length)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.instrument.output.length, this.channels)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     this.clips = clips
@@ -204,9 +207,20 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   setFx(fx: Patch): void {
     this.fxPatch = fx
     this.fxSets = new PatchSets(fx)
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length, this.channels)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
+  }
+
+  /** The channels of the track's layout: its graph's output and what its strip takes. */
+  get channels(): number {
+    return endChannelsOf(this.layout)
+  }
+
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, the graph as the project has it now. */
+  setLayout(layout: EndLayout, fx: Patch): void {
+    this.layout = layout
+    this.setFx(fx)
   }
 
   /**
@@ -216,7 +230,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private matchFx(): void {
     if (this.fx.input === this.instrument.output.length) return
     this.fxPatch = this.fxSets.applyTo(this.fxPatch)
-    this.fx = new FxGraph(this.fxPatch, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length)
+    this.fx = new FxGraph(this.fxPatch, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length, this.channels)
   }
 
   setSends(sends: SendLevels): void {
@@ -482,7 +496,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     }
   }
 
-  /** Adds `frames` samples of this track, through its insert graph and through its channel strip, into the stereo buses. */
+  /** Adds `frames` samples of this track, through its insert graph and through its channel strip, into the buses (or the one a mono group bus is, at its width). */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
     const dry = this.instrument.render(frames)
     mix.taps.write(this.trackId, 0, dry, frames)

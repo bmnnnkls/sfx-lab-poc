@@ -3,7 +3,7 @@ import type { ControlValue } from '../control'
 import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { Patch } from '../patch'
-import type { ArrangementClip, AudioClip, Clip, SendLevels } from '../project'
+import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
 
 /** What a count-in starts when it ends. */
@@ -58,6 +58,8 @@ export type EngineCommand =
       readonly clips: readonly (Clip | null)[]
       readonly volume: number
       readonly pan?: number
+      /** The width of its graph's end, its strip and its board slot (ADR-0006 rule 5); absent is stereo. */
+      readonly layout?: EndLayout
       readonly muted?: boolean
       readonly soloed?: boolean
       readonly voices: number
@@ -78,6 +80,8 @@ export type EngineCommand =
       readonly clips: readonly (AudioClip | null)[]
       readonly volume: number
       readonly pan?: number
+      /** The width of its graph's end, its strip and its board slot (ADR-0006 rule 5); absent is stereo. */
+      readonly layout?: EndLayout
       readonly muted?: boolean
       readonly soloed?: boolean
       readonly output?: string
@@ -89,6 +93,8 @@ export type EngineCommand =
       readonly fx: Patch
       readonly volume: number
       readonly pan?: number
+      /** The width of its graph's end, its strip and its board slot (ADR-0006 rule 5); absent is stereo. */
+      readonly layout?: EndLayout
       readonly muted?: boolean
       readonly soloed?: boolean
       readonly output?: string
@@ -101,6 +107,8 @@ export type EngineCommand =
       readonly fx: Patch
       readonly volume: number
       readonly pan?: number
+      /** The width of its graph's end, its strip and its board slot (ADR-0006 rule 5); absent is stereo. */
+      readonly layout?: EndLayout
       readonly muted?: boolean
       readonly soloed?: boolean
       /** Absent means nothing is sent. */
@@ -113,6 +121,8 @@ export type EngineCommand =
   | { readonly type: 'track/setOutput'; readonly trackId: string; readonly output: string | null }
   | { readonly type: 'track/setPatch'; readonly trackId: string; readonly patch: Patch }
   | { readonly type: 'track/setFx'; readonly trackId: string; readonly graph: Patch }
+  /** A new layout for a track, a return or a group's bus: its insert graph is built again at the new width, from `graph` (its graph as the project has it now). */
+  | { readonly type: 'track/setLayout'; readonly trackId: string; readonly layout: EndLayout; readonly graph: Patch }
   | { readonly type: 'master/setFx'; readonly graph: Patch }
   | { readonly type: 'master/setParam'; readonly nodeId: string; readonly paramId: string; readonly value: number }
   | { readonly type: 'master/setSample'; readonly nodeId: string; readonly sampleId: string | null }

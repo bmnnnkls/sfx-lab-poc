@@ -3,7 +3,7 @@ import { projectWithControlValues } from '../control'
 import { findNodeDefinition } from '../dsp'
 import type { EngineCommand } from '../engine'
 import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
-import { type AudioTrack, type BusGroup, type ChannelRoute, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, mixRouting, panOf, trackBendRange } from '../project'
+import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, endLayoutOf, mixRouting, panOf, trackBendRange } from '../project'
 
 /**
  * What of a node is set when it is built, beside its type and channel override (ADR-0010 "What is a structural change"): the
@@ -146,6 +146,8 @@ const diffTrack = (prev: Track, next: Track, sides: Sides): EngineCommand[] => {
       : prev.kind === 'audio' && next.kind === 'audio'
         ? diffAudioTrack(prev, next)
         : []
+  // A new layout rebuilds the insert graph at the new width, from the graph as it is now (before the knobs, which then reach it).
+  if (endLayoutOf(prev) !== endLayoutOf(next)) commands.push({ type: 'track/setLayout', trackId: next.id, layout: endLayoutOf(next), graph: flattenPatch(next.fx, sides.after) })
   commands.push(...diffPatch('fx', next.id, prev.fx, next.fx, sides))
   if (prev.kind !== 'return' && next.kind !== 'return' && !sameSends(prev.sends, next.sends)) {
     commands.push({ type: 'track/setSends', trackId: next.id, sends: next.sends })
@@ -169,6 +171,9 @@ const diffRoute = (id: string, prev: ChannelRoute, next: ChannelRoute): EngineCo
   ...(prev.output !== next.output ? [{ type: 'track/setOutput' as const, trackId: id, output: next.output }] : []),
 ]
 
+/** A layout as the engine takes it: only a mono one is sent, stereo being what a command without one means. */
+const layoutField = (owner: { readonly layout?: EndLayout }) => (endLayoutOf(owner) === 'stereo' ? {} : { layout: endLayoutOf(owner) })
+
 const addBusCommand = (group: BusGroup, route: ChannelRoute, modules: ModuleLibrary): EngineCommand => ({
   type: 'track/add',
   kind: 'group',
@@ -176,13 +181,16 @@ const addBusCommand = (group: BusGroup, route: ChannelRoute, modules: ModuleLibr
   fx: flattenPatch(group.bus.fx, modules),
   volume: group.bus.volume,
   pan: group.bus.pan ?? 0,
+  ...layoutField(group.bus),
   sends: group.bus.sends,
   ...routeFields(route),
 })
 
 /** A bus's graph, fader, pan and sends, as a track's. */
 const diffBus = (prev: BusGroup, next: BusGroup, sides: Sides): EngineCommand[] => {
-  const commands = diffPatch('fx', next.id, prev.bus.fx, next.bus.fx, sides)
+  const commands: EngineCommand[] =
+    endLayoutOf(prev.bus) !== endLayoutOf(next.bus) ? [{ type: 'track/setLayout', trackId: next.id, layout: endLayoutOf(next.bus), graph: flattenPatch(next.bus.fx, sides.after) }] : []
+  commands.push(...diffPatch('fx', next.id, prev.bus.fx, next.bus.fx, sides))
   if (!sameSends(prev.bus.sends, next.bus.sends)) commands.push({ type: 'track/setSends', trackId: next.id, sends: next.bus.sends })
   if (prev.bus.volume !== next.bus.volume) commands.push({ type: 'track/setVolume', trackId: next.id, volume: next.bus.volume })
   if ((prev.bus.pan ?? 0) !== (next.bus.pan ?? 0)) commands.push({ type: 'track/setPan', trackId: next.id, pan: next.bus.pan ?? 0 })
@@ -191,7 +199,7 @@ const diffBus = (prev: BusGroup, next: BusGroup, sides: Sides): EngineCommand[] 
 
 const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibrary): EngineCommand => {
   const fx = flattenPatch(track.fx, modules)
-  const mix = { volume: track.volume, pan: panOf(track), ...routeFields(route) }
+  const mix = { volume: track.volume, pan: panOf(track), ...layoutField(track), ...routeFields(route) }
   switch (track.kind) {
     case 'return':
       return { type: 'track/add', kind: 'return', trackId: track.id, fx, ...mix }

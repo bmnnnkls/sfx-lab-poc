@@ -1,27 +1,38 @@
 import { type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
 import { type NonFiniteCount, sanitizeFrames } from '../instrument'
 
+/** The channels of a slot in a layout nobody named: a stereo owner's. */
+const STEREO = 2
+
 /**
- * Where the tracks leave sound for the return tracks (or, on a second board, for the group buses), two channels per return
- * track or bus. The engine clears it before every stretch of audio it mixes, tracks that send add to it (Send nodes, send
+ * Where the tracks leave sound for the return tracks (or, on a second board, for the group buses), one slot per return
+ * track or bus, as wide as its layout (two channels for a stereo one, one for a mono one). The engine clears it before every stretch of audio it mixes, tracks that send add to it (Send nodes, send
  * knobs; members their output), and a return track or bus reads its own channels as its input; the engine runs senders
  * before the returns they send to, so each slot is complete by then. A return reads its slot through `readFinite`, the send
- * board's sanitizing point (ADR-0003 "Safety").
+ * board's sanitizing point (ADR-0003 "Safety"). What is added to a slot of another width than the source's is made to fit
+ * (ADR-0006 rule 5, "where layouts meet"): a mono source is heard in both channels of a stereo slot, a stereo one is downmixed
+ * into a mono slot (`(L + R) · 0.5`, the table's row).
  */
 export class AudioBoard implements SendSink {
   private readonly slots = new Map<string, Channels>()
   /** Every channel of every slot, for `clear` to walk without an iterator. */
   private channelList: Float32Array[] = []
 
-  /** Keeps one pair of channels per id in `ids` (allocating here, not while rendering) and forgets the rest. */
-  sync(ids: Iterable<string>): void {
+  /**
+   * Keeps a slot per id in `ids`, of `channelsOf(id)` channels (two when absent), allocating here, not while rendering, and
+   * forgets the rest. A slot whose width changed is made again, empty.
+   */
+  sync(ids: Iterable<string>, channelsOf: (id: string) => number = () => STEREO): void {
     const wanted = new Set(ids)
     for (const id of this.slots.keys()) if (!wanted.has(id)) this.slots.delete(id)
-    for (const id of wanted) if (!this.slots.has(id)) this.slots.set(id, [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)])
+    for (const id of wanted) {
+      const width = channelsOf(id)
+      if (this.slots.get(id)?.length !== width) this.slots.set(id, Array.from({ length: width }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+    }
     this.channelList = [...this.slots.values()].flat()
   }
 
-  /** A slot's left and right channels, to mix into at offset 0; undefined when there is no such id. */
+  /** A slot's channels (left and right for a stereo one), to mix into at offset 0; undefined when there is no such id. */
   channels(id: string): Channels | undefined {
     return this.slots.get(id)
   }
@@ -32,7 +43,7 @@ export class AudioBoard implements SendSink {
     for (let i = 0; i < channels.length; i++) (channels[i] as Float32Array).fill(0, 0, frames)
   }
 
-  /** What has been sent to a return track so far (its two channels), or undefined when there is no such return. */
+  /** What has been sent to a return track so far (its channels), or undefined when there is no such return. */
   read(trackId: string): Channels | undefined {
     return this.slots.get(trackId)
   }
@@ -44,7 +55,7 @@ export class AudioBoard implements SendSink {
    */
   readFinite(trackId: string, frames: number, count: NonFiniteCount): Channels | undefined {
     const slot = this.slots.get(trackId)
-    if (slot) count.frames += sanitizeFrames(slot[0] as Float32Array, frames) + sanitizeFrames(slot[1] as Float32Array, frames)
+    if (slot) for (let c = 0; c < slot.length; c++) count.frames += sanitizeFrames(slot[c] as Float32Array, frames)
     return slot
   }
 
@@ -56,25 +67,34 @@ export class AudioBoard implements SendSink {
     const slot = this.slots.get(trackId)
     const scale = amount[0]!
     if (!slot || scale === 0) return
-    const left = slot[0] as Float32Array, right = slot[1] as Float32Array
-    // A mono source is added to both channels.
-    const sourceLeft = source[0] as Float32Array
-    const sourceRight = (source.length > 1 ? source[1] : sourceLeft) as Float32Array
-    for (let i = 0; i < frames; i++) {
-      left[i] = (left[i] as number) + (sourceLeft[i] as number) * scale
-      right[i] = (right[i] as number) + (sourceRight[i] as number) * scale
-    }
+    this.addInto(slot, source, scale, frames, 0)
   }
 
   add(trackId: string, source: Channels, amount: number, frames: number, offset = 0): void {
     const slot = this.slots.get(trackId)
     if (!slot || amount === 0) return
-    const left = slot[0] as Float32Array, right = slot[1] as Float32Array
+    this.addInto(slot, source, amount, frames, offset)
+  }
+
+  /** `source` times `scale` into `slot` from `offset`, widened or downmixed to the slot's channels (mono and stereo, the layouts a track has). */
+  private addInto(slot: Channels, source: Channels, scale: number, frames: number, offset: number): void {
     const sourceLeft = source[0] as Float32Array
+    if (slot.length === 1) {
+      const into = slot[0] as Float32Array
+      if (source.length > 1) {
+        const sourceRight = source[1] as Float32Array
+        for (let i = 0; i < frames; i++) into[offset + i] = (into[offset + i] as number) + Math.fround(((sourceLeft[i] as number) + (sourceRight[i] as number)) * 0.5) * scale
+      } else {
+        for (let i = 0; i < frames; i++) into[offset + i] = (into[offset + i] as number) + (sourceLeft[i] as number) * scale
+      }
+      return
+    }
+    const left = slot[0] as Float32Array, right = slot[1] as Float32Array
+    // A mono source is added to both channels.
     const sourceRight = (source.length > 1 ? source[1] : sourceLeft) as Float32Array
     for (let i = 0; i < frames; i++) {
-      left[offset + i] = (left[offset + i] as number) + (sourceLeft[i] as number) * amount
-      right[offset + i] = (right[offset + i] as number) + (sourceRight[i] as number) * amount
+      left[offset + i] = (left[offset + i] as number) + (sourceLeft[i] as number) * scale
+      right[offset + i] = (right[offset + i] as number) + (sourceRight[i] as number) * scale
     }
   }
 }

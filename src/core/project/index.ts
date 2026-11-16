@@ -15,6 +15,7 @@ export type {
   WarpMode,
   TimelineLanes,
 } from './types'
+export { DEFAULT_END_LAYOUT, END_LAYOUTS, endChannelsOf, endLayoutOf, type EndLayout } from './end-layout'
 export { isAudioTrack, isInstrumentTrack, isReturnTrack } from './track-kind'
 export {
   addArrangementClip,

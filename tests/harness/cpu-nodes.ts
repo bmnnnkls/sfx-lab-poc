@@ -295,13 +295,17 @@ const makeDsp = (definition: NodeDefinition, channels: number, channel = 0): Dsp
   return dsp
 }
 
+/** The graph's ends, whose width is their owner's layout. */
+const GRAPH_ENDS: ReadonlySet<string> = new Set(['trackOut', 'returnIn', 'groupIn', 'masterIn'])
+
 /**
  * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
  * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made.
  */
 export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext): NodeCase => {
   const policy = definition.channels ?? 'lift'
-  const count = stereo === true ? 2 : stereo === false ? 1 : stereo
+  // The ends of a graph run at two channels, the default layout, as their ports declared before I3a step 6 (I2's baseline rows), whatever the case's name says.
+  const count = stereo === true ? 2 : stereo === false ? (GRAPH_ENDS.has(definition.type) ? 2 : 1) : stereo
   const lifted = count > 1 && policy === 'lift'
   const wide = lifted || (count > 1 && policy === 'layout')
   const width = wide ? count : 1
@@ -336,13 +340,13 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
   return new NodeCase(
     {
       type: definition.type,
-      stereo: count === 2,
+      stereo: stereo === true,
       ...(count > 2 ? { channels: count } : {}),
       inputs: Object.fromEntries(definition.inputs.map((port, index) => [port.id, FILL_NAMES[fills[index] as Fill]])),
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    count > 2 ? `node/${definition.type}/${count}` : count === 2 ? `node/${definition.type}/stereo` : `node/${definition.type}`,
+    count > 2 ? `node/${definition.type}/${count}` : stereo === true ? `node/${definition.type}/stereo` : `node/${definition.type}`,
     ctx,
     copies,
   )

@@ -179,7 +179,13 @@ class SendGate implements SendSink {
 
 /**
  * A track's place in the mix, after its insert graph: fader, pan, mute/solo and the level meter. The same for every
- * kind of track, so each runtime just hands its stereo signal to `mixInto`.
+ * kind of track, so each runtime just hands its signal (its layout's channels) to `mixInto`.
+ *
+ * The strip is the converter slot between the track's layout and its destination's (ADR-0006 rule 5, the I3a plan's decision 4):
+ * into a stereo destination a mono signal is panned and a stereo one balanced, both on `balanceGains`' curve (unity at centre, so a
+ * mono track at centre is heard in both channels at the fader's level, as a mono patch on a stereo track is); into a mono
+ * destination (`monoDestination`) a stereo signal is downmixed by the table and a mono one passes, at the fader's level, and the
+ * pan, a position between two speakers, has nothing to move.
  *
  * A volume or pan set from outside (`setVolume`, `setPan`: a command, an override, a lane handing its value back) ramps over
  * 10 ms from where it is, as a parameter set from outside does (I2 decision 10, ADR-0004 "Rates and smoothing" rule 4), and is
@@ -201,6 +207,8 @@ export class ChannelStrip {
   soloed = false
   /** Whether the track is heard in the output. Decided by the engine from every track's mute and solo, not here. */
   audible = true
+  /** Whether the destination `mixInto` adds to is one channel (a mono group bus), set by the engine from the bus's layout before every mix. */
+  monoDestination = false
   private readonly gate = new SendGate()
   private peak = 0
   /** The fader's and the pan's ramps after a set from outside, and the block of each `mixInto` writes. */
@@ -323,8 +331,9 @@ export class ChannelStrip {
   }
 
   /**
-   * Adds the stereo `signal` (its two channels) to the buses, scaled by the fader and balanced by the pan (`balanceGains` in
-   * `dsp/layout.ts` is the law). A track that is not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
+   * Adds `signal` (its layout's channels: one or two) to the destination, scaled by the fader and panned or balanced by the pan
+   * (`balanceGains` in `dsp/layout.ts` is the law): `left` and `right`, or, into a mono destination, `left` alone. A track that is
+   * not audible adds nothing (and its meter reads zero), but the caller has already run its effects.
    */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Channels): void {
     // The block's volume and pan, decided whether the track is heard or not, so a ramp runs on while it is muted: a curve, or
@@ -366,6 +375,10 @@ export class ChannelStrip {
     this.volumeFrames = volumeCurve
     this.started = true
     if (!this.audible) return
+    if (this.monoDestination) {
+      this.mixDown(left, offset, frames, signal, volumeCurve)
+      return
+    }
     // The balance curve is the layout module's (ADR-0006 rule 3): pan 0 is exactly 1/1, so a project that never touches
     // pan sounds as it did before there was one.
     const gains = this.panGains
@@ -376,7 +389,8 @@ export class ChannelStrip {
     // The curves and the knobs in locals, each frame's pan and volume picked without `?.`/`??`: a number that is either a
     // curve's element or a field would be boxed every frame.
     const knobPan = this.pan, knobVolume = this.volume
-    const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
+    // A mono signal is heard in both channels, panned.
+    const signalLeft = signal[0] as Float32Array, signalRight = (signal[1] ?? signalLeft) as Float32Array
     if (panCurve === undefined && volumeCurve !== undefined) {
       // Only the fader moves: the pan's gains once, as the loop below works them out (the same arithmetic).
       const panLeft = gains[0] as number
@@ -402,6 +416,23 @@ export class ChannelStrip {
       left[offset + i] = (left[offset + i] ?? 0) + l
       right[offset + i] = (right[offset + i] ?? 0) + r
       peak = Math.max(peak, Math.abs(l), Math.abs(r))
+    }
+    this.peak = peak
+  }
+
+  /** `mixInto` into a mono destination: the signal's average (a mono one as it is) at the fader's level, the pan left out. */
+  private mixDown(into: Float32Array, offset: number, frames: number, signal: Channels, volumeCurve: Float64Array | undefined): void {
+    const knobVolume = this.volume
+    const signalLeft = signal[0] as Float32Array
+    const signalRight = signal[1]
+    let peak = this.peak
+    for (let i = 0; i < frames; i++) {
+      const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
+      // The average is rounded to float32 first, as a signal of one channel would be (`downmixInto`), so a stereo track into a mono bus equals the same track set to mono.
+      const heard = signalRight !== undefined ? Math.fround(((signalLeft[i] as number) + (signalRight[i] as number)) * 0.5) : (signalLeft[i] as number)
+      const l = heard * volume
+      into[offset + i] = (into[offset + i] as number) + l
+      peak = Math.max(peak, Math.abs(l))
     }
     this.peak = peak
   }
@@ -449,7 +480,7 @@ export class ChannelStrip {
     }
     const knobVolume = this.volume
     const knobLevel = level
-    const signalLeft = signal[0] as Float32Array, signalRight = signal[1] as Float32Array
+    const signalLeft = signal[0] as Float32Array, signalRight = (signal[1] ?? signalLeft) as Float32Array
     const scratchLeft = this.sendScratch[0] as Float32Array, scratchRight = this.sendScratch[1] as Float32Array
     for (let i = 0; i < frames; i++) {
       // Without `?.`/`??`, as in `mixInto`.
