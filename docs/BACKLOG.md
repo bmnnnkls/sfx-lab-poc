@@ -109,6 +109,9 @@ Things that shipped without the check their plan asked for.
   the master's lanes open, a fader lane with three points each, the arrangement playing), not run yet: it needs a dev
   server and a preview server from the round's checkout. Compare with 12b's `editor` 87 and `loop` 87 component renders
   a second; the lanes subscribe to the project, not the status, so they should add none.
+- **V17 What I3a did not verify**: a layout beyond stereo outside unit tests (no picker reaches one); the device
+  request on `context.destination` and its `outputDownmix` fallback on a real multichannel interface and on a mono
+  device; Firefox and Safari, once V3 is done.
 
 ## Performance
 
@@ -193,17 +196,22 @@ Things that shipped without the check their plan asked for.
   boolean has a table); duplicate's `domain` argument is pinned by no test; in `bounce-tails` the long delay's and the
   ping-pong's 2 s cases pass with the decision forced off; one unit test failed once in a gate at `f67a2e2`, not
   identified, and four runs after it passed.
+- **T16 Test gaps I3a left.** No test of the wave editor's channel count for a file of more than two channels before
+  its audio loads (`keptChannels`, which also sizes Insert silence); the structural parameter's smoke spec doesn't
+  exercise `pointercancel` or `blur` alone; nothing pins the frame at which a hard-panned voice is freed; the edited
+  `docs/browser-checks/` scripts (`properties`, `master`, `stereo`) pass `node --check` and were not run.
 
 ## Engine
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
-  (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, and I2, the modulation model's engine
-  half, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
-  [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md));
-  I3a, channels and layouts, is next (full plan signed off 2026-11-15); I3b to I6 are outlines. Open: what I5 drops if time runs short, decided
-  before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
+  (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
+  half, and I3a, channels and layouts, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
+  [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md),
+  [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)); I3b, voices, pitch and tuning, is next
+  ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4 to I6 are outlines. Open: what I5 drops if time runs
+  short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
@@ -344,6 +352,38 @@ Things that shipped without the check their plan asked for.
   generalises; the same scene run alone gave 140.58, 161.77 or 177.32 by its order in the process, at I2's commit as at I3a's
   ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation)). Fix it with `VoiceState`'s
   field types in I3b, and re-baseline the row then.
+- **X19 Small things I3a left in the engine and the patcher**, none reached by shipped content or measured as a real
+  cost:
+  * the layout module: the general downmix path starts its sum at +0, so a −0 input comes out +0 (stereo to mono takes
+    the exact path); mono into `ambix` fans out into every component, which is ADR-0006 rule 3's letter but not an
+    encode, and `{ discrete: 1 }` into stereo follows the discrete rule (`layoutOf(1)` is `mono`, so neither is
+    reachable; decide both before ambisonic nodes); above two channels *Pan* and *Downmix* read a bare count as
+    `discrete` and keep the first channels;
+  * cost: no check at registration of a declared port count; `downmixFrames` repeats `downmixInto`'s loop (held equal by
+    tests) and its taps loop branches per frame on the write; *Pan* and *Downmix* build their matrices at create (about
+    6.7 and 3.7 µs an instance); the compressor's mix pass re-reads a per-frame mix with Mix unbuffered; the lifted
+    *Reverb* pair repeats the predelay *Stereo reverb* shared (3% at the node); `pan/constant` reads 1.14 from the
+    mono/stereo dispatch (decision 254); `StereoBus.process` reads its width through `channelsOf` each block, the
+    strip's `mixDown` tests `signalRight` per frame and the engine writes `monoDestination` per track per block (no cost
+    measured); an audio track reads a mono sample's channel 1 as a second read of channel 0; `setParamAt` with no
+    insert graph records into `fxSets`; no runner and no probe scene has a mono layout, so "mono stays cheap" (ADR-0006
+    rule 6) is unmeasured at the ends;
+  * behaviour: a change of an instrument's width, of a layout or of a structural parameter rebuilds the whole graph and
+    cuts its tails ("that node alone" waits for I4's install and duck, ADR-0010); a live `track/setSample` on the
+    instrument's own sampler is not written into the track's patch, as the insert graph's is, so a change of the voice
+    count rebuilds it with the old sample (I3b's plan takes it with `track/setVoices`); a compressor with a mono `in` and a
+    stereo `sidechain` makes two identical channels (the widest of its inputs; ADR-0006 rule 6 says nothing of a
+    sidechain); a stereo send into a mono return is the average within 5.7e-8, not bit for bit (the *Send* node still
+    declares two channels); `ReadChannel 'mono'` and `valueAt`'s `monoAt` branch in `audio-clip-playback.ts` have no
+    engine caller; neither the sanitizer nor the graph editor checks `insertOnly` for a module's contents; `graphShape`
+    is exported through `@core` for its test; `StereoBus` keeps its name;
+  * the patcher: no width marks inside an open module (they need the use's context); a module exposing an inner
+    *Downmix*'s Layout as a knob shows its outside port at the stored layout; an armed recall of only structural
+    entries while stopped throws "Armed recall requires playback…" before anything is recorded; `snapshots.ts` admits a
+    structural parameter even when it is non-automatable for another reason (neither structural parameter has a socket
+    or a panel kind); an outside change arriving while the Spread slider is dragged can leave it showing its draft
+    until it loses focus (Chromium fires no `change` when a drag ends where it started), and the draft resets after
+    paint, not during render.
 
 ## Effects and audio editing
 

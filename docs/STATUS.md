@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-15. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-16. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -15,7 +15,7 @@ Where the project stands, in one page. Updated 2026-11-15. Update it whenever a 
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
-  executor, and I2's modulation model (engine half, format v16). It merges to `main` once,
+  executor, I2's modulation model (engine half, format v16) and I3a's channels and layouts. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -27,7 +27,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 | Session view, clip launcher, scenes | Shipped | [clips-and-arrangement](architecture/clips-and-arrangement.md) |
 | Instrument, effects and note graphs; modules; the DSP nodes (compressor, EQ and filter modes among them) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md) |
 | Control nodes, front panels, pinned panels | Shipped | [control-nodes-and-panels](architecture/control-nodes-and-panels.md) |
-| Stereo, sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
+| Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
 | Track groups, group buses, Tracks tree | Shipped (redesign rounds 7–8) | [tracks-and-groups](architecture/tracks-and-groups.md) |
 | Automation (clip, return and master, and on the arrangement's timeline for every owner, group buses included), touch recording into clips, slots and the timeline | Shipped (the timeline lanes in round 12c, touch into them in 12d) | [control-and-automation](architecture/control-and-automation.md) |
 | Browser MIDI input and learn; recording into Session slots and the Arrangement, overdub, count-in, the metronome; pitch bend, pressure and unmapped CCs played live, drawn as lanes and recorded with the notes | Shipped ([spec](archive/midi-expression/SPEC-midi-expression.md)); physical hardware not verified | [midi](architecture/midi.md) |
@@ -87,14 +87,30 @@ now with routes, 13.1 µs against the 40 µs budget; the allocation probe as I1 
 routes in shipped content and the route list (I6); a held source's change on an audio-rate parameter still steps
 (BACKLOG X14); the golden check in CI (T12); 117 of 164 modulated-parameter rows still above 1.2× (I5).
 
+**I3a, channels and layouts, is done** (2026-11-16, landed the same day, on `feat/engine-pi`, not yet merged;
+[plan](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)): a signal has 1 to 16 channels and a layout, counted per wire
+when a graph is compiled, so a mono chain stays mono and a lifted node runs once per channel. A node's Stereo switch is
+a Channels choice, widths always connect, and a wider signal into a narrower input, socket or end is downmixed by one
+documented table and marked in the patcher. Instruments output what their patch makes, so a voice can pan itself;
+tracks, returns and group buses have a layout (mono or stereo), and the strip converts between them. *Reverb* and the
+delay have `spread`, *Downmix* replaces *Mono sum*, *Stereo reverb* is gone, *Pan* balances a stereo input, the
+compressor's detector is linked, and the sampler plays a stereo sample in stereo. Ten renders changed (the Hall
+returns, now *Reverb* at spread 1), passed a listening check, and the references were retaken; every other render is
+bit for bit as at I2. Scenes cost 1.006 of I2 and presets 1.007; the allocation probe is as I2 left it but for the
+*arp* scene (BACKLOG X18) ([baselines](reference/baselines.md#engine-pi-i3a),
+[campaign](measurements/engine-pi-i3a/final/README.md)). Not done: layouts beyond stereo in the pickers, and the device
+request on a real multichannel interface (V17); a file of more than two channels plays mono (X17); a structural edit
+still cuts the graph's tails (I4).
+
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I3a**, channels and layouts ([plan](active/PLAN-engine-pi-i3a-channels.md), signed off 2026-11-15): N channels
-   with a layout through the engine, stereo instruments, *Downmix*, *Reverb* with `spread`, and layout fields. I3b to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
+   `main`. **Now: I3b**, voices, pitch and tuning ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md)): voice
+   settings (modes, glide, unison, stealing with a fade, 32 voices), pitch as a note number, and project and track
+   tuning. I4 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).

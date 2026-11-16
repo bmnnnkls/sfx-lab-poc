@@ -2,7 +2,7 @@
 
 **Question.** Which of the 61 reference renders sound different after I3a than they did after I2, by how much, and why? The
 owner listens to those before the references are retaken ([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the
-plan's [Verification](../../active/PLAN-engine-pi-i3a-channels.md): "every render exact against I2's references but the listed
+plan's [Verification](../../archive/engine-pi/PLAN-engine-pi-i3a-channels.md): "every render exact against I2's references but the listed
 ones, and those listened to before the retake").
 
 **Method.** The reference set (`referenceRenders()` in `tests/harness/references.ts`) rendered at `414d33a` with step 7's

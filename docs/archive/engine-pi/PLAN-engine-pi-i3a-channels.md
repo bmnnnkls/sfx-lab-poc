@@ -1,11 +1,12 @@
 ---
-status: active
-date: 2026-11-15
-note: "Iteration 3a of the engine PI (BACKLOG X1): channels and layouts. A full plan, written, reviewed and signed off on 2026-11-15, after I2 landed."
+status: done
+date: 2026-11-16
+shipped_in: architecture/mixing-and-routing.md
+note: "Done 2026-11-16 on feat/engine-pi (last commit 0abc57c; landed 2026-11-16; not merged to main, which happens once at the PI's end). Iteration 3a of the engine PI (BACKLOG X1): channels and layouts. N channels counted per wire, PatchNode.channels in place of stereo, instruments outputting what their patch makes, layouts on tracks, returns and group buses with the strip as the converter, Reverb and the delay with spread, Downmix, the linked compressor, the sampler in stereo. 10 renders changed (the Hall returns), accepted by ear, and the references retaken. Numbers in reference/baselines.md and measurements/engine-pi-i3a/."
 ---
 # Plan: engine PI, I3a, channels and layouts
 
-Builds [ADR-0006](../decisions/adr/0006-channels-and-layouts.md) on I1's buffer model and I2's executor: N channels
+Builds [ADR-0006](../../decisions/adr/0006-channels-and-layouts.md) on I1's buffer model and I2's executor: N channels
 with a channel layout everywhere, instruments that output what their patch makes, the conversions with one pan curve
 and one downmix table, the per-node channel override in place of `PatchNode.stereo`, the layout fields with mono and
 stereo selectable, and the nodes that follow (*Reverb* and the delay with `spread`, *Downmix*, *Pan* on a stereo input,
@@ -342,7 +343,7 @@ was the average. Nothing else changes in a shipped project.
 ## Verification
 
 * The exit criteria above.
-* The harness after step 7 against I2's baseline ([final](../measurements/engine-pi-i2/final/README.md)): no scene and
+* The harness after step 7 against I2's baseline ([final](../../measurements/engine-pi-i2/final/README.md)): no scene and
   no preset more than 10% slower without a note in "Changes made while implementing"; the node rows at N = 1 and 2.
 * The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I2's figures, a stereo-voice scene
   at 0.

@@ -230,6 +230,28 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps
   hashes of its own (`sampler.node.test.ts`); the golden set plays no sample. `monoAt` rounds through a `Float32Array`, as the
   mono mix of a stereo sample always has. *(round 11a, engine PI I2)*
+* **A renamed field needs a reader in front of the library's comparisons.** A bundle import compares each revision with
+  its sanitized form, whole, and refuses a difference, and a stored catalog is inserted without sanitizing. Keeping the
+  signatures' shape was not enough for `stereo` → `channels`: a record holding `stereo: true` failed its import and lost
+  its link until `readLegacyChannels` rewrote it before the comparison, in the catalog upgrade, the bundle migration and
+  the stored catalog's read. *(engine PI I3a, step 3)*
+* **`SampleInfo.channels` is the file's count, not what is stored.** The decoder keeps a file of more than two channels
+  as one averaged channel (`keepChannels`, `src/audio/decode-audio.ts`), so a rule written as
+  `min(SampleInfo.channels, 2)` played that one channel twice. Two channels are stored only for a file of exactly two
+  (`keptChannels`; BACKLOG X17). *(engine PI I3a, step 5)*
+* **A structural parameter's control commits on release.** Its change rebuilds the graph (`structureOf` carries its
+  value), and a slider that sent every move cut a reverb's tail up to a hundred times in a drag (`ReleaseSlider` in
+  `ParamRow.tsx`, `NumberField`'s `onRelease`). It is no automation or mapping target either. *(engine PI I3a, steps 5
+  and 7)*
+* **A downmix inside a sum is rounded to float32 before it is added.** `downmixInto` writes into a `Float32Array`, so a
+  sum that adds the double `(L + R) * 0.5` to other terms differs in the last bit from the same downmix done into a
+  buffer first. The executor's sums, the board and the strip round the term (`Math.fround`), which is what makes a stereo
+  track into a mono bus bit for bit the same track set to mono; each of those tests fails with the rounding taken
+  out. *(engine PI I3a, steps 2 and 6)*
+* **A `vi.mock` registry of test node definitions is built with `vi.hoisted`.** `core/patch/example-modules` calls
+  `findNodeDefinition` while the modules load, before a plain `const` registry in the test file exists; and a test that
+  mocks only `requireNodeDefinition` breaks as soon as the compiler looks a definition up another way. *(engine PI I3a,
+  step 2)*
 
 ## Measuring
 
@@ -310,6 +332,15 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   off block mode for the same reason and still carry the in-loop branch).
   Two inlined copies of the same hot loop in one `process` cost more than the branch they save. Sixteen nodes still have
   the in-loop shape (BACKLOG X13). *(engine PI I2, steps 3, 7 and 11)*
+* **A helper stops being inlined when its caller grows, and then its double boxes.** The strip called scalar
+  `balanceLeft` and `balanceRight`, and their results boxed: *no-notes* went from 0 to 48 B a block. The sampler's
+  `derive` called `midiToFrequency` and `centsToRatio` until `process` grew by the stereo path, and `node/sampler/curve`
+  read 64 B a block. What held: a function that fills a caller-owned `Float64Array` (`placeGains`, `balanceGains`), or
+  the arithmetic written out in the loop; `ALLOC_SITES=1` names the site. *(engine PI I3a, steps 1 and 5)*
+* **A probe row can follow V8's tiering, not the code under test.** The *arp* scene read 140.58, 161.77 or 177.32 B a
+  block at one commit by its place in the process: `express` on the note-on path is optimised again after a
+  `VoiceState` field generalises, and the row lands on whichever tier ran in the window. Before blaming a step for a
+  moved scene row, run the row alone and in another order at the commit before (BACKLOG X18). *(engine PI I3a, step 4)*
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*
