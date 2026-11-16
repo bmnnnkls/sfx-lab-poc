@@ -121,6 +121,8 @@ export interface RunningNode {
   readonly latches: ReadonlyArray<ParamLatch | undefined>
   /** Some count in `latched` is not 0: the node's next run shows it, then it is cleared. */
   latchPending: boolean
+  /** The latch counts the node was created with (`PlanNode.latched`), shown again after `resetStage`. */
+  readonly createdLatched: readonly number[]
   /** The automation curve under each parameter this block, as the engine gave it (doubles); null for none. Counts `curveCount`; the node reads the float32 buffer. */
   readonly curves: Array<Float64Array | null>
   curveCount: number
@@ -301,6 +303,7 @@ export const instantiateStage = (
       frame: { values, buffers: paramBuffers, latched },
       latches,
       latchPending: latched.some((count) => count > 0),
+      createdLatched: node.latched,
       curves: Array.from({ length: count }, () => null),
       curveCount: 0,
       sums: node.sums.map((sum): RunningSum => {
@@ -336,6 +339,29 @@ const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint
 
 /** A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004 "Rates and smoothing" rule 1). */
 export const restartStage = (stage: RunningStage): void => {
+  stage.fresh = true
+}
+
+/**
+ * A stolen voice's stage back to the just-created state, without reallocating (ADR-0005 `reset`, ADR-0007 rule 4): every instance
+ * of every node `reset()`, the latch counts it was created with shown again (a switch stored on pulses as in a new voice), and the
+ * next block a first one. The parameters keep their values: those are the patch's and what was set since, as a new voice gets them.
+ */
+export const resetStage = (stage: RunningStage): void => {
+  const nodes = stage.nodes
+  for (let n = 0; n < nodes.length; n++) {
+    const node = nodes[n] as RunningNode
+    const runs = node.runs
+    for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).reset()
+    // On top of any set from outside since the last block, which every voice is still to see.
+    const created = node.createdLatched
+    const latched = node.latched
+    for (let p = 0; p < latched.length; p++) {
+      const count = (latched[p] as number) + (created[p] as number)
+      latched[p] = count
+      if (count > 0) node.latchPending = true
+    }
+  }
   stage.fresh = true
 }
 

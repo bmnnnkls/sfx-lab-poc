@@ -177,7 +177,7 @@ describe('polyphonic Instrument', () => {
     expect(rms(render(instrument, 0.05))).toBeGreaterThan(0.05)
   })
 
-  it('a note that steals a still-held voice restarts the sampler', () => {
+  it('a note that steals a still-held voice plays the sample from its start, once the stolen voice has faded out; a mono note restarts it in place', () => {
     const bank = new SampleBank()
     bank.set({ id: 'ramp', sampleRate: SAMPLE_RATE, channels: [Float32Array.from({ length: 20000 }, (_, i) => i / 20000)] })
 
@@ -192,9 +192,18 @@ describe('polyphonic Instrument', () => {
     const instrument = new Instrument(patch, SAMPLE_RATE, 1, bank, undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60)
     render(instrument, 0.2) // well into the ramp (~0.48)
-    instrument.noteOn(60) // single voice, still held: stolen by the new note
+    instrument.noteOn(60) // single voice, still held: stolen by the new note, which starts in a spare while it fades out over 3 ms
 
     const restarted = render(instrument, 0.01)
-    expect(restarted[10]).toBeLessThan(0.05)
+    expect(restarted[10]).toBeGreaterThan(0.4) // the stolen voice, fading
+    expect(restarted[200]).toBeLessThan(0.05) // past the fade: the new note alone, near the sample's start
+
+    // In mono the same voice starts the new note: its gate dips for a frame and the sampler starts again.
+    const mono = new Instrument(patch, SAMPLE_RATE, 1, bank, undefined, undefined, createNonFiniteCount())
+    mono.setVoiceSettings({ mode: 'mono', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
+    mono.noteOn(60)
+    render(mono, 0.2)
+    mono.noteOn(60)
+    expect(render(mono, 0.01)[10]).toBeLessThan(0.05)
   })
 })

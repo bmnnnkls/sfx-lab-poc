@@ -24,7 +24,9 @@ for (const rate of [44100, 48000, 96000]) for (const bpm of [40, 120, 240]) for 
     const noteGraph = noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'tr', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['in.out>tr.in', 'tr.out>out.in'])
     const lanes = [lane('patch', graphTarget(owner('a'), 'patch', 'level'), .2, .8), lane('fx', graphTarget(owner('a'), 'fx', 'level'), .5, 1), lane('volume', mixer(owner('a'), 'volume'), .3, .9), lane('pan', mixer(owner('a'), 'pan'), .3, .7), lane('send', mixer(owner('a'), 'send'), .2, .7), lane('notes', graphTarget(owner('a'), 'notes', 'tr', 'transpose'), .5, .5)]
     const clip = { ...createClip('actions', 4, [createNote(60, 0, .004, 1), createNote(64, .005, .004, 1)]), automation: lanes }
-    let project: Project = { ...p, tempo: bpm, master: { ...p.master, fx: fx('masterIn') }, tracks: [{ ...t, id: 'a', voices: defaultVoiceSettings(1), patch, noteGraph, fx: fx('trackIn'), sends: { r: 0 }, clips: [clip] }, { ...createReturnTrack('R'), id: 'r' }] }
+    // One voice that the second note starts again in place (mono), so the sum is one voice throughout: a poly steal would fade the
+    // released voice out over 3 ms beside the new note (ADR-0007 rule 4).
+    let project: Project = { ...p, tempo: bpm, master: { ...p.master, fx: fx('masterIn') }, tracks: [{ ...t, id: 'a', voices: { ...defaultVoiceSettings(1), mode: 'mono' }, patch, noteGraph, fx: fx('trackIn'), sends: { r: 0 }, clips: [clip] }, { ...createReturnTrack('R'), id: 'r' }] }
     project = setAutomationSlot(project, owner('r'), 0, { id: 'return', name: 'R', lengthBeats: 4, automation: [lane('return-volume', mixer(owner('r'), 'volume'), .4, .8)] })
     project = setAutomationSlot(project, { kind: 'master' }, 0, { id: 'master', name: 'M', lengthBeats: 4, automation: [lane('master-fx', graphTarget({ kind: 'master' }, 'fx', 'level'), .5, 1), lane('master-volume', mixer({ kind: 'master' }, 'volume'), .8, .6)] })
     const e = new Engine(rate); diffProject(null, project).forEach(c => e.apply(c)); e.apply({ type: 'scene/launch', scene: 0 })

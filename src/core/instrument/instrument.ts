@@ -10,7 +10,8 @@ import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { Voice } from './voice'
-import { VoicePool } from './voice-pool'
+import { type PoolSettings, SPARE_VOICES, VoicePool } from './voice-pool'
+import { VoiceRun } from './voice-run'
 
 /**
  * A polyphonic synth built from a patch. The patch is split in three (see `planStages`):
@@ -24,7 +25,11 @@ import { VoicePool } from './voice-pool'
  * and shared stages' buffers, then one region per voice.
  */
 export class Instrument implements EffectiveSource {
-  private readonly pool: VoicePool
+  private readonly pool: VoicePool<Voice>
+  /** The voices, the pool's: `voiceCount` of them and `SPARE_VOICES` more. */
+  private readonly voices: readonly Voice[]
+  /** The track's run: its note-on counter and its last note's glide, moved on with every render. */
+  private readonly run: VoiceRun
   private readonly global: RunningStage
   private readonly shared: RunningStage
   private readonly automation: Automation
@@ -70,11 +75,18 @@ export class Instrument implements EffectiveSource {
     readonly expression: TrackExpression = createTrackExpression(),
     /** Where the frames replaced at the voice sum, the shared stage's inputs and the mix are counted; the engine passes its own, so a rebuilt instrument keeps counting into the same total. */
     nonFinite: NonFiniteCount,
+    /**
+     * The track's run (`VoiceRun`: the note-on counter and where the last note's pitch is). The engine owns it and hands the same
+     * one to every instrument it builds for the track, so a rebuild keeps them; `newRun()` puts them back.
+     */
+    run: VoiceRun = new VoiceRun(),
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
+    this.run = run
     const plan = compileInstrumentPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) })
-    const voices = Math.max(1, Math.floor(voiceCount))
+    // The count, and two spares a stolen voice fades out in while its stealer starts (ADR-0007 rule 4).
+    const voices = Math.max(1, Math.floor(voiceCount)) + SPARE_VOICES
     const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
 
@@ -101,20 +113,19 @@ export class Instrument implements EffectiveSource {
     const crossPairs = sums.flatMap(({ source, target }, boundary) =>
       source < 0 ? [] : pairs(at(source).channels, at(target).channels).map(([from, to]) => ({ boundary, from, to })),
     )
-    this.pool = new VoicePool(
-      voiceStages.map((stage, slot) => {
-        const sinkViews = sinks(plan.voice).map((buffer) => buffers.channels(buffer, slot))
-        const crossViews = sums.map(({ source }) => (source < 0 ? [] : buffers.channels(at(source), slot)))
-        return new Voice(
-          stage,
-          outputPairs.map(({ sink, source }) => (sinkViews[sink] as Float32Array[])[source] as Float32Array),
-          crossPairs.map(({ boundary, from }) => (crossViews[boundary] as Float32Array[])[from] as Float32Array),
-          newest.map(({ source }) => (source < 0 ? null : buffers.channels(at(source), slot))),
-          sampleRate,
-          expression,
-        )
-      }),
-    )
+    this.voices = voiceStages.map((stage, slot) => {
+      const sinkViews = sinks(plan.voice).map((buffer) => buffers.channels(buffer, slot))
+      const crossViews = sums.map(({ source }) => (source < 0 ? [] : buffers.channels(at(source), slot)))
+      return new Voice(
+        stage,
+        outputPairs.map(({ sink, source }) => (sinkViews[sink] as Float32Array[])[source] as Float32Array),
+        crossPairs.map(({ boundary, from }) => (crossViews[boundary] as Float32Array[])[from] as Float32Array),
+        newest.map(({ source }) => (source < 0 ? null : buffers.channels(at(source), slot))),
+        sampleRate,
+        expression,
+      )
+    })
+    this.pool = new VoicePool(this.voices, { spares: SPARE_VOICES, run, sampleRate })
     this.voiceTargets = outputPairs.map(({ target }) => voiceSum[target] as Float32Array)
     const crossTargets = sums.map(({ target }) => buffers.channels(at(target)))
     this.crossTargets = crossPairs.map(({ boundary, to }) => (crossTargets[boundary] as Float32Array[])[to] as Float32Array)
@@ -156,6 +167,16 @@ export class Instrument implements EffectiveSource {
 
   get activeVoiceCount(): number {
     return this.pool.activeCount
+  }
+
+  /** Mode, priority and glide (`VoiceSettings` but the count and the unison, which rebuild), heard from the next note or block. */
+  setVoiceSettings(settings: PoolSettings): void {
+    this.pool.configure(settings)
+  }
+
+  /** Each sounding voice's key, note number and slot, a fading one included (for tests and tools; allocates). */
+  voiceNotes(): Array<{ readonly slot: number; readonly pitch: number; readonly number: number; readonly fading: boolean; readonly released: boolean }> {
+    return this.voices.flatMap((voice, slot) => (voice.active ? [{ slot, pitch: voice.pitch, number: voice.number, fading: voice.fading, released: voice.released }] : []))
   }
 
   noteOn(pitch: number, velocity = 1, identity?: NoteIdentity): void {
@@ -209,7 +230,7 @@ export class Instrument implements EffectiveSource {
   }
 
   setSample(nodeId: string, sampleId: string | null): void {
-    for (const voice of this.pool.voices) voice.setSample(nodeId, sampleId)
+    for (const voice of this.voices) voice.setSample(nodeId, sampleId)
     setStageSample(this.shared, nodeId, sampleId)
   }
 
@@ -222,7 +243,7 @@ export class Instrument implements EffectiveSource {
     stageReadouts(this.global, found)
     stageReadouts(this.shared, found)
     const newest = this.pool.newest()
-    if (newest >= 0) (this.pool.voices[newest] as Voice).readouts(found)
+    if (newest >= 0) (this.voices[newest] as Voice).readouts(found)
     return found
   }
 
@@ -230,7 +251,7 @@ export class Instrument implements EffectiveSource {
   effectiveKeys(domain: EffectiveDomain, into: string[]): void {
     stageEffectiveKeys(this.global, domain, into)
     stageEffectiveKeys(this.shared, domain, into)
-    ;(this.pool.voices[0] as Voice).effectiveKeys(domain, into)
+    ;(this.voices[0] as Voice).effectiveKeys(domain, into)
   }
 
   /**
@@ -241,7 +262,7 @@ export class Instrument implements EffectiveSource {
     let at = readStageEffective(this.global, into, offset)
     at = readStageEffective(this.shared, into, at)
     const newest = this.pool.newest()
-    const voices = this.pool.voices
+    const voices = this.voices
     if (newest >= 0) return (voices[newest] as Voice).readEffective(into, at)
     return fillNoVoice(into, at, (voices[0] as Voice).effectiveCount())
   }
@@ -255,6 +276,8 @@ export class Instrument implements EffectiveSource {
 
     // The ramps of values set from outside, once for every voice, before anything reads them.
     this.automation.run(frames)
+    // The run's last note glides on as its voice does.
+    this.run.advance(frames)
     // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills. A voice's first block
     // ramps its parameters from frame 0 of the sources it reads (ADR-0004 "Rates and smoothing" rule 1), so while one starts the
     // global stage renders every node's whole block, block mode or not.
@@ -268,13 +291,19 @@ export class Instrument implements EffectiveSource {
     runStage(this.global)
     // The newest sounding voice among those that render now: no note starts inside a render (the engine splits at note events).
     const newest = this.pool.newest()
-    const voices = this.pool.voices
+    const voices = this.voices
     const voiceTargets = this.voiceTargets
     const crossTargets = this.crossTargets
     for (let v = 0; v < voices.length; v++) {
       const voice = voices[v] as Voice
       if (!voice.active) continue
       voice.render(frames, this.tempo)
+      // A stolen voice fading out: added through its ramp, a path of its own, so every other voice is added as it always was.
+      if (voice.fading) {
+        addFading(voice, voiceTargets, crossTargets, frames)
+        if (voice.fadeLeft === 0) this.pool.fadeEnded(v)
+        continue
+      }
       // Each voice's channels into the voice sum's and the boundaries' targets, channel by channel (ADR-0006 rule 4).
       const sources = voice.outputSources
       for (let s = 0; s < sources.length; s++) accumulate(voiceTargets[s] as Float32Array, sources[s] as Float32Array, frames)
@@ -317,6 +346,25 @@ export class Instrument implements EffectiveSource {
 
 const accumulate = (target: Float32Array, source: Float32Array, frames: number): void => {
   for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (source[i] as number)
+}
+
+/**
+ * A fading voice's channels added through a linear ramp to 0 (ADR-0007 rule 4): its gain is `left / fadeFrames` at the render's first
+ * frame, one step of `1 / fadeFrames` less each frame, and 0 from the fade's end on, which this render moves `fadeLeft` to.
+ */
+const addFading = (voice: Voice, voiceTargets: readonly Float32Array[], crossTargets: readonly Float32Array[], frames: number): void => {
+  const left = voice.fadeLeft
+  const end = frames < left ? frames : left
+  const sources = voice.outputSources
+  for (let s = 0; s < sources.length; s++) accumulateFading(voiceTargets[s] as Float32Array, sources[s] as Float32Array, end, left, voice.fadeFrames)
+  const crossing = voice.boundarySources
+  for (let b = 0; b < crossing.length; b++) accumulateFading(crossTargets[b] as Float32Array, crossing[b] as Float32Array, end, left, voice.fadeFrames)
+  voice.fadeLeft = left - end
+}
+
+const accumulateFading = (target: Float32Array, source: Float32Array, end: number, left: number, total: number): void => {
+  const step = 1 / total
+  for (let i = 0; i < end; i++) target[i] = (target[i] as number) + (source[i] as number) * ((left - i) * step)
 }
 
 /**

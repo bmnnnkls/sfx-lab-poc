@@ -370,9 +370,7 @@ Things that shipped without the check their plan asked for.
     insert graph records into `fxSets`; no runner and no probe scene has a mono layout, so "mono stays cheap" (ADR-0006
     rule 6) is unmeasured at the ends;
   * behaviour: a change of an instrument's width, of a layout or of a structural parameter rebuilds the whole graph and
-    cuts its tails ("that node alone" waits for I4's install and duck, ADR-0010); a live `track/setSample` on the
-    instrument's own sampler is not written into the track's patch, as the insert graph's is, so a change of the voice
-    count rebuilds it with the old sample (I3b's plan takes it with `track/setVoices`); a compressor with a mono `in` and a
+    cuts its tails ("that node alone" waits for I4's install and duck, ADR-0010); a compressor with a mono `in` and a
     stereo `sidechain` makes two identical channels (the widest of its inputs; ADR-0006 rule 6 says nothing of a
     sidechain); a stereo send into a mono return is the average within 5.7e-8, not bit for bit (the *Send* node still
     declares two channels); `ReadChannel 'mono'` and `valueAt`'s `monoAt` branch in `audio-clip-playback.ts` have no

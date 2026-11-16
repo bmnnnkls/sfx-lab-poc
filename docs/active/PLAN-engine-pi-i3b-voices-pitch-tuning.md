@@ -231,7 +231,9 @@ The Note node's outputs: `pitch` (first), `note`, `gate`, `velocity`, `pressure`
 `age`, and `frequency` (`pitch` in Hz, for math). `slide` is the track's CC74. `age` is written per frame where it is
 wired. **`pitch`, `bend`, `pressure` and `slide` ramp across the block** from the last block's value where they changed,
 and are a constant where they did not (decision 14): an audio-rate parameter reads its source per frame, so a constant
-per block would step it at each edge. A note's first block starts at its own values.
+per block would step it at each edge. A note's first block starts at its own values. `velocity` ramps the same way
+across a mono retrigger's block, from the sounding note's velocity to the new one's, since the envelope restarts from
+its level and does not hide the change (the owner's call after step 2's review).
 
 ### Pitch in the nodes
 
@@ -365,9 +367,11 @@ be neutral is shown so by rendering the reference set at its commit and at step 
    table; ADR-0004 rule 5's sentence (decision 14).
    *Check:* each output against the voice's values, a ramp's first and last frame meeting the blocks beside it at blocks
    of 128, 100 and 7 frames, within a float32 step of the pitch; a bend and a glide give `pitch` no step larger than the
-   ramp's slope; `random` identical for the same notes with 8 and with 32 voices, and after a transport restart; a new
+   ramp's slope; a mono retrigger to another velocity, with the velocity on a gain, no step beyond the ramp's slope
+   where step 2 stepped (−15 dBFS second difference); `random` identical for the same notes with 8 and with 32 voices, and after a transport restart; a new
    probe scene, a held chord and a note-on under a moving wheel and pressure, at 0 beyond its note events, and the *arp*
-   row at or under 140.58 in two orders of the run (BACKLOG X18 closes); the reference set sha256-identical to step 2's
+   row at or under 140.58 in two orders of the run (BACKLOG X18 closes), and *routed* at 0 and *arrangement* at
+   96.41 or below in every run (step 2's tier effects, its ledger entry); the reference set sha256-identical to step 2's
    commit; the node rows flat.
 4. **Pitch in the sampler and the comb, `fm`, the patcher's rule.** The sampler's `pitch` in place of `freq` (and
    `sampler-patch.ts`), the comb's `pitch` and `transpose`, the oscillator's `fm` input, a drawn or dropped wire from a
@@ -384,10 +388,10 @@ be neutral is shown so by rendering the reference set at its commit and at step 
    `pitchAmount`, `freq` and the `pitch` input; the filter without its `cutoff` input and `cvAmount`, key tracking from
    the pitch fact; the rewire table over the examples, the Starters, the demo project, the Factory, the example modules,
    the default patch, the harness's patches and feeding rule (decision 194 follows), the tests' fixtures; the Factory
-   presets that relied on a stolen voice carrying its envelope (step 2's list: *sub*, *rain*, *wind*, *riser*, and
-   *fm-bell* if its change is the same) given the voice settings that suit them (mono or legato, or more voices), judged
-   against I3a's references in the listening check; node docs; the registry test's exceptions resolved; ADR-0003's `fm`
-   sentence (decision 12); the signature and channel fixtures written again with the list of what moved and why.
+   presets that relied on a stolen voice carrying its envelope (step 2's list: *sub*, *rain*, *wind*, *riser*),
+   Glass Rain's *Pad*, which steals the same way, and *Organ stab*, whose chord changes now cut with a reset (more
+   voices), given the voice settings that suit them (mono or legato, or more voices), judged against I3a's references
+   in the listening check; node docs; the registry test's exceptions resolved; ADR-0003's `fm` sentence (decision 12); the signature and channel fixtures written again with the list of what moved and why.
    *Check:* an oscillator bound to `Note.pitch` against the commit before on `note.frequency>freq`, over the 128 keys:
    frequency within 1e-3 cent, a 4 s render within the phase that error allows; a bend and a glide across block edges of
    128, 100 and 7 frames leave no step in the oscillator's phase increment beyond the ramp's slope and a float32 step of
@@ -521,3 +525,53 @@ phrase's first velocity and number, and only mono goes to a returned-to note's o
 check say so); ADR-0007 rule 4's cut with no spare free is "reset and restarted in place", as the Design had it; the
 Factory presets that relied on a stolen voice carrying its envelope are given fitting voice settings in step 5, judged
 in its listening check, and Behavior changes names the quieter fast notes. Step 2's code is not in this commit.
+
+**Step 2: the pool** (senior; one engineer, resumed on a first build left in the tree; two rework rounds and a
+follow-up). The pool holds `count + 2` voices, the last two spares; a poly steal takes a released voice, the quietest
+first, else the oldest held one with the lowest and highest kept when more than two are held; the victim gives up its
+identity and fades over 3 ms on a path of its own in the instrument's add (`addFading`, `accumulateFading`) while the
+note starts in a spare, then is `reset()` (every node, `resetStage`) and becomes the spare; with both spares fading, or
+a victim that never rendered, it is cut, reset and restarted in place. "Quietest" is a peak window kept per sounding
+voice over its last block or more (`Voice.level`, `gather`, `measurePeak`), held or released, cleared at `start()` and
+`reset()`; the silence check still reads each render's own peak. Mono and legato run one voice with `NoteStack` (64
+entries, made once); mono restarts on a change of note at the new or returned-to note's velocity and number, legato
+keeps the phrase's. Glide (`glide.ts`) slews in semitones, constant per block through `frequency`, from the track's
+last started note. `VoiceRun` (`voice-run.ts`) holds the note-on counter and the last note's glide, owned by
+`TrackRuntime`, put back by `newRun()` and a new engine; the pool's `clock` still orders `startedAt`. `track/setVoices`
+rebuilds on a change of count, of lanes or of spread across 0, after writing a live sample into the patch (BACKLOG
+X19's gap), and sets every other field on the running pool. The LFO's random shape draws from `SeededRng(1)`. `noteSeed` and `noteRandom`
+(`dsp/random.ts`) are in for step 3. ADR-0012 rule 1 takes decision 16's order and names `VoiceRun.notes` as the
+counter; ADR-0007 rule 4 says "when more than two are held" (both the owner's calls). Rules read by the engineer:
+of equal-peak released voices the oldest goes; legato with no key held retriggers; a mode change to poly hands the
+sounding note over and forgets the stack; a note-off without identity in mono takes the oldest unidentified entry of
+its key; an arrangement seek restarts the counter. Expectations changed on purpose (each because a poly steal now
+fades and resets): `effective`, `newest`, `control-targets`, `instrument`, `ramp` and `automation-mixed-timeline`, the
+last two moving their "a voice keeps its state into a new note" case to mono.
+Review: the `sameNote` test deleted by the first build (correctness, *blocker*, restored); the steal measured a voice
+on its last render, 1 frame after a split (correctness and DSP, *should*, then the staggered note-off case as a
+*blocker* of round 2; fixed with the window over held voices too, each part pinned by a test that fails without it);
+the stack's overflow untested (*should*, tested); the note number of a returned-to note unasserted (*nit*, done);
+`measurePeak`'s gathering window and the silence check on the render's own peak unguarded (*should*, tested). Owner's
+calls from the review: *Organ stab*, whose later chord changes are cut and reset (−23.9 dBFS second difference where
+the reference read −34.4), and Glass Rain's *Pad* join step 5's list; velocity ramps across a mono retrigger in step 3
+(a −15 dBFS step on a velocity-scaled gain today); the probe's *routed* (1.152 B/block in about half the runs, 0 at
+HEAD) and *arrangement* (96.84 against 96.41) are recorded as tier effects of two more voices on the Note node's boxed
+reads (BACKLOG X18; HEAD's code with `count + 2` voices reads 96.84 too, and *routed* flips with code layout, no site
+found) and re-measured in step 3's check. Kept as *nits*: a note younger than a block is measured on its frames, so a
+loud one released within 4 frames of its start can read as the quietest; the glide is a block-rate staircase (0.32 st
+a block at 0.1 s an octave) until step 3; `count-steals.ts` names the step in its header; the stale steal order in
+`architecture/graphs-and-nodes.md` and `reference/limits.md` (step 8); Low Light *4-hook* and *5-break* 3.7% and 7.6%
+slower at a load of 6 to 9 (the spares' regions and the held voices' peak scan, about 1 to 3% of it), to measure again
+quietly before the I3b baseline; the build time and memory of `count + 2` stages, measured with the cap in step 6.
+Check: every item of the step's check has a test (`voice-pool`, `voice-modes`, `steal`, `engine/voice-run`,
+`held-notes`); the fade's largest second difference −62.9 dBFS at 48 kHz over 420 cuts and phases (−62.1 at 44.1 kHz),
+a cut −22.4; `count-steals.ts`: of 61 renders 26 hold a steal and changed, none plays an LFO on random, 35 are
+sha256-identical and none changed before its first steal. The 26, for the listening check (before in I3a's
+`renders/414d33ace873a54fe7bef709c10154417215a3d0-dirty/`, after in `renders/i3b-step2-after/`): Low Light *5-break*,
+Glass Rain's six scenes (the *Pad*, about 3 dB quieter after 10.4 s), *fm-bell* twice (about −0.5 dB), the Factory's
+*kick*, *hat*, *open-hat*, *shaker*, *knocks*, *crash*, *heart*, *bass*, *organ-stab*, *bells*, *drops*, *ticks*,
+*dust* (within 0.7 dB) and *sub*, *rain*, *wind*, *riser* (−3.2, −3.3, −2.8 and −4.0 dB from the first steal; their
+attacks of 0.35 to 3.8 s on two voices no longer carried over). Allocation probe: *steal* 79.81 (I3a 79.64; the one
+instrument site is `param-table.ts` `runAudio`, unchanged by the step), *arp* 140.58, every node, graph and zero row
+0. `voice-seed.test.ts` holds. Typecheck clean; 4606 unit tests; golden 26 failing, exactly the steal renders; smoke
+271, audio 36. Commit `<pending>`.

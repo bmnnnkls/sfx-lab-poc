@@ -148,7 +148,8 @@ describe('the newest voice', () => {
     expect(after(instrument, 2)).toBe(hz(64))
     instrument.noteOn(67)
     expect(after(instrument, 2)).toBe(hz(67))
-    // The pool is full: this note steals the oldest voice, which is the newest from its restart.
+    // The pool is full: this note steals the oldest held voice but the lowest and the highest, 64's, which fades out while the
+    // stealer, in a spare, is the newest from its first frame.
     instrument.noteOn(72)
     expect(after(instrument, 2)).toBe(hz(72))
     // A releasing voice sounds until its audio falls silent, so it is still the newest.
@@ -156,7 +157,7 @@ describe('the newest voice', () => {
     expect(after(instrument, 1)).toBe(hz(72))
     // Once it is freed the newest of the rest takes over, and a note released while others hold is not the newest.
     expect(after(instrument, 400)).toBe(hz(67))
-    instrument.noteOff(64)
+    instrument.noteOff(60)
     expect(after(instrument, 400)).toBe(hz(67))
     instrument.noteOff(67)
     expect(after(instrument, 400)).toBeNaN()

@@ -12,6 +12,12 @@ export interface Rng {
   reseed(seed: number): void
 }
 
+/**
+ * The generator's 32-bit state for `seed`, for a node that keeps the state in its own typed array and writes the draw out in its
+ * loop (`SeededRng`'s arithmetic, held equal by the node's test), where a call taken once in a while would run unoptimised and box.
+ */
+export const seedState = (seed: number): number => mix(seed)
+
 const mix = (seed: number): number => {
   const whole = Number.isFinite(seed) ? Math.trunc(seed) : 0
   // Spread small seeds (0, 1, 2, ...) over the state so neighbours do not start alike.
@@ -94,6 +100,24 @@ const VOICE_STRIDE = 10007
  */
 export const voiceSeed = (seed: number, salt: number, differ: boolean): number =>
   differ && Number.isFinite(salt) ? seed + Math.max(0, Math.trunc(salt)) * VOICE_STRIDE : seed
+
+/**
+ * The seed of a note's own randomness (ADR-0012 rule 1, ADR-0007 rule 6): its number from the instrument's note-on counter and the
+ * unison lane's index (0 without unison), never the voice's slot, so the same notes in the same order draw the same values however
+ * they are allocated. A whole number in [0, 2^32).
+ */
+export const noteSeed = (note: number, lane: number): number => (Math.imul((note | 0) ^ 0x2545f491, 0x9e3779b1) ^ Math.imul((lane | 0) + 1, 0x85ebca77)) >>> 0
+
+/**
+ * A note's value in [0, 1): the first draw of `noteSeed(note, lane)`'s sequence, as `new SeededRng(noteSeed(note, lane)).next()`
+ * gives it, worked out without a generator, so a voice draws it at note-on and allocates nothing.
+ */
+export const noteRandom = (note: number, lane: number): number => {
+  let t = (mix(noteSeed(note, lane)) + 0x6d2b79f5) >>> 0
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 0x100000000
+}
 
 /** The `voices` choice of a seeded source: index 0 is `differ`, 1 is `same`. `byDefault` is the index a new node starts with. */
 export const voicesParam = (byDefault: 0 | 1): ParamSpec => ({

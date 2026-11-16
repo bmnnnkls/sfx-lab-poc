@@ -391,7 +391,8 @@ export class Engine {
         }
         break
       case 'track/setVoices':
-        // Only a new count rebuilds the instrument and ends its notes; the other settings leave them sounding.
+        // A structural change (the count, the lanes, the spread across 0) rebuilds the instrument and ends its notes; the other
+        // settings are set on the running pool and leave them sounding.
         if (this.instrument(command.trackId)?.setVoices(command.voices)) this.cancelTrackNotes(command.trackId)
         break
       case 'track/setBendRange':
@@ -528,6 +529,8 @@ export class Engine {
     if (this.keepRun) return
     this.run++
     this.lap = 0
+    // Each instrument's note-on counter and last note start again (ADR-0012 rule 1), so a live run and a bounce start alike.
+    for (const track of this.tracks.values()) if (track instanceof TrackRuntime) track.newRun()
   }
 
   /** Fills `left`/`right` with audio, advancing the transport. Buffers may be any length. */
@@ -1228,7 +1231,7 @@ export class Engine {
           command.fx,
           command.clips,
           command.volume,
-          command.voices.count,
+          command.voices,
           this.sampleRate,
           this.samples,
           command.bendRange,

@@ -10,11 +10,16 @@ const setup = () => {
   engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: graph, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(1) })
   return engine
 }
+/**
+ * An audition's level, at the end of its second block: past the 3 ms fade (144 frames) of the audition before, which its note steals
+ * (ADR-0007 rule 4).
+ */
 const sound = (engine: Engine) => {
   engine.apply({ type: 'track/audition', trackId: 't', pitch: 60, velocity: 1 })
   const left = new Float32Array(128), right = new Float32Array(128)
   engine.render(left, right)
-  return Math.max(...left)
+  engine.render(left, right)
+  return left[127]!
 }
 
 describe('graph-scoped effective parameters', () => {

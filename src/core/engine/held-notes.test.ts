@@ -389,16 +389,23 @@ describe('track/setVoices and held notes', () => {
     return render(engine, 4096, 173)
   }
 
-  it('leaves a held note sounding through a change of any setting but the count', () => {
+  it('leaves a held note sounding through a change of any setting that is not structural (decision 8)', () => {
     const base = defaultVoiceSettings(8)
     const without = held()
     expect(peak(without)).toBeGreaterThan(0.05)
-    for (const voices of [{ ...base, mode: 'mono' as const }, { ...base, glide: { ...base.glide, mode: 'always' as const } }, { ...base, unison: { ...base.unison, lanes: 3 } }]) {
-      expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
-    }
+    const live = [
+      { ...base, mode: 'mono' as const },
+      { ...base, mode: 'legato' as const, priority: 'high' as const },
+      { ...base, glide: { mode: 'always' as const, time: 2, unit: 'perOctave' as const } },
+      { ...base, unison: { ...base.unison, detune: 60, blend: 0.2, spread: 0.9 } },
+    ]
+    for (const voices of live) expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
   })
 
-  it('still ends the track’s notes when the count changes', () => {
-    expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(4) }))).toBe(0)
+  it('ends the track’s notes when the count, the lanes or the spread across 0 change: those rebuild (ADR-0010)', () => {
+    const base = defaultVoiceSettings(8)
+    for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }, { ...base, unison: { ...base.unison, spread: 0 } }]) {
+      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }))).toBe(0)
+    }
   })
 })

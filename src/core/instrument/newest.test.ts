@@ -43,7 +43,7 @@ const frequencyOnAdd = (stored = 0): Patch =>
   )
 
 const instrumentOf = (patch: Patch, voices: number) => new Instrument(patch, SAMPLE_RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
-const poolOf = (instrument: Instrument) => (instrument as unknown as { pool: VoicePool }).pool
+const poolOf = (instrument: Instrument) => (instrument as unknown as { pool: VoicePool<Voice> }).pool
 
 type Action = { readonly frame: number; readonly on: boolean; readonly pitch: number }
 
@@ -102,14 +102,17 @@ const lastSounding = (pieces: readonly Piece[]): number => {
 /** The distinct runs of expected newest notes, in order. */
 const sequence = (pieces: readonly Piece[]) => pieces.map(({ expected }) => expected).filter((expected, i, all) => i === 0 || all[i - 1] !== expected)
 
-/** A chord on a pool of three, a fourth note stealing the oldest, the newest released first, then the others; `offset` moves every event inside its block. */
+/**
+ * A chord on a pool of three, a fourth note stealing the oldest held one but the lowest and the highest (64's, which fades out in a
+ * spare: ADR-0007 rule 4), the newest released first, then the two held; `offset` moves every event inside its block.
+ */
 const chordStealRelease = (offset: number): Action[] => [
   { frame: offset, on: true, pitch: 60 },
   { frame: 1000 + offset, on: true, pitch: 64 },
   { frame: 2000 + offset, on: true, pitch: 67 },
   { frame: 6000 + offset, on: true, pitch: 72 },
   { frame: 10000 + offset, on: false, pitch: 72 },
-  { frame: 20000 + offset, on: false, pitch: 64 },
+  { frame: 20000 + offset, on: false, pitch: 60 },
   { frame: 22000 + offset, on: false, pitch: 67 },
 ]
 
@@ -146,7 +149,7 @@ describe('the newest voice into a shared socket', () => {
     'an envelope bound to a shared parameter follows the newest voice frame by frame over a chord, a steal and a release, and holds when the last voice ends (events %i frames into their blocks)',
     (offset) => {
       const pieces = play(instrumentOf(envelopeOnGain(), 3), chordStealRelease(offset), 40000)
-      // Nothing before the first note (held at 0); 60, 64, 67 start; 72 steals 60's voice; 72 released, still the newest until the
+      // Nothing before the first note (held at 0); 60, 64, 67 start; 72 steals 64's voice; 72 released, still the newest until the
       // pool frees it (these voices have no audio, so 50 ms after the release); 67 the newest of the rest; then none.
       expect(sequence(pieces)).toEqual([...(offset > 0 ? [null] : []), 60, 64, 67, 72, 67, null])
       let held = 0
@@ -155,7 +158,7 @@ describe('the newest voice into a shared socket', () => {
         else expect([...piece.output], `piece ${index}, none sounding`).toEqual(new Array(piece.output.length).fill(held))
         held = piece.output[piece.output.length - 1] as number
       }
-      // The steal: the note that steals is the newest from its first frame, and its envelope starts from where the stolen voice's was.
+      // The steal: the note that steals is the newest from its first frame (the stolen voice, fading, never is).
       const steal = pieces.findIndex((piece) => piece.expected === 72)
       expect(pieces[steal - 1]!.expected).toBe(67)
     },
@@ -418,9 +421,10 @@ describe('the newest voice at the edges', () => {
     instrument.noteOff(60)
     instrument.render(100)
     const released = pool.voices.findIndex((voice) => voice.pitch === 60)
-    instrument.noteOn(67) // no voice free: takes the releasing one, 60's, before the older held one would be
-    expect(pool.newest()).toBe(released)
-    expect(pool.voices[released]!.pitch).toBe(67)
+    instrument.noteOn(67) // no voice free: steals the releasing one, 60's, before the older held one would be; 67 starts in a spare
+    expect(pool.voices[released]!.fading).toBe(true)
+    expect(pool.newest()).not.toBe(released)
+    expect(pool.voices[pool.newest()]!.pitch).toBe(67)
     for (let piece = 0; piece < 5; piece++) followsNewest(instrument, 7)
   })
 
@@ -429,7 +433,8 @@ describe('the newest voice at the edges', () => {
     instrument.noteOn(60)
     instrument.render(BLOCK)
     instrument.noteOn(64)
-    expect(poolOf(instrument).voices[0]!.pitch).toBe(64)
+    expect(poolOf(instrument).voices[0]!.fading).toBe(true)
+    expect(poolOf(instrument).voices[poolOf(instrument).newest()]!.pitch).toBe(64)
     followsNewest(instrument, BLOCK)
   })
 
@@ -455,18 +460,18 @@ describe('the newest sounding voice', () => {
     expect(pool.newest()).toBe(-1)
     for (const pitch of [60, 64, 67]) instrument.noteOn(pitch)
     expect(pool.voices[pool.newest()]!.pitch).toBe(67)
-    instrument.noteOn(72) // steals slot 0, 60's
-    expect(pool.newest()).toBe(0)
-    expect(pool.voices[0]!.pitch).toBe(72)
+    instrument.noteOn(72) // steals slot 1, 64's (the lowest and the highest are kept), cut in place: its note never rendered
+    expect(pool.newest()).toBe(1)
+    expect(pool.voices[1]!.pitch).toBe(72)
     instrument.noteOff(72) // releasing: still sounding, still the newest
     instrument.render(BLOCK)
-    expect(pool.newest()).toBe(0)
+    expect(pool.newest()).toBe(1)
   })
 
   it('is the voice whose indicators the readouts show, not the last active slot', () => {
     const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'show', type: 'display' }], ['note.frequency>show.in'])
     const instrument = instrumentOf(patch, 3)
-    for (const pitch of [60, 64, 67, 72]) instrument.noteOn(pitch) // 72 steals slot 0; slot 2 still plays 67
+    for (const pitch of [60, 64, 67, 72]) instrument.noteOn(pitch) // 72 steals slot 1, 64's; slot 2 still plays 67
     instrument.render(BLOCK)
     expect(instrument.readouts().show).toBeCloseTo(523.25, 1)
   })

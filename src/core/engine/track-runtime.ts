@@ -1,7 +1,7 @@
 import { NoteControlGraph } from '../instrument'
 import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
+import { FxGraph, Instrument, type NonFiniteCount, VoiceRun } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
@@ -67,6 +67,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
    */
   private readonly expression: TrackExpression
   private readonly expressionWriters = new Map<string, ExpressionWriter>()
+  /**
+   * The run's note-on counter and where its last note's pitch is (ADR-0012 rule 1, ADR-0007 rule 2), handed to every instrument
+   * built for the track as the expression is, so a rebuild keeps them; `newRun` puts them back.
+   */
+  private readonly run = new VoiceRun()
   /** `expressionKey` of each CC, made the first time the CC is set. */
   private readonly ccKeys: string[] = []
   /** The value `express` hands to `expressAt`. */
@@ -81,6 +86,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /**
    * What `setParam` and `setRouteDepth` gave the patch since it was built, written into it when the instrument is built again.
    * Until then `patch` lags them: only `setVoices` reads it, after `applyTo`; anything else that reads it must apply them first.
+   * A sample set since is written into `patch` itself (`setSample`).
    */
   private sets: PatchSets
   /** A value handed to `sets` (a double passed to a call is boxed). */
@@ -95,7 +101,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     fx: Patch,
     clips: readonly (Clip | null)[],
     volume: number,
-    private voices: number,
+    private voices: VoiceSettings,
     private readonly sampleRate: number,
     private readonly samples: SampleLookup,
     bendRange: number = BEND_RANGE.default,
@@ -107,7 +113,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
-    this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression, nonFinite)
+    this.instrument = this.buildInstrument(patch, DEFAULT_TEMPO)
     this.sets = new PatchSets(patch)
     this.fxPatch = fx
     this.fxSets = new PatchSets(fx)
@@ -257,29 +263,47 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return this.graph.tapSources()
   }
 
+  /** An instrument of the track's voice settings, its expression and its run. */
+  private buildInstrument(patch: Patch, tempo: number): Instrument {
+    const instrument = new Instrument(patch, this.sampleRate, this.voices.count, this.samples, tempo, this.expression, this.nonFinite, this.run)
+    instrument.setVoiceSettings(this.voices)
+    return instrument
+  }
+
   setPatch(patch: Patch): void {
     this.audition = null
     this.patch = patch
     this.sets = new PatchSets(patch)
-    this.instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite)
+    this.instrument = this.buildInstrument(patch, this.tempo)
     this.matchFx()
   }
 
   /**
-   * Only the count rebuilds the instrument in this step; the other settings (mode, glide, unison) change nothing the engine
-   * reads yet, so a change of one of them leaves the sounding notes alone. Returns whether it rebuilt, so the engine cancels the
-   * track's notes only then.
+   * A change of the count, of the unison's lanes, or of its spread across 0 is structural (ADR-0010; decision 8): it rebuilds the
+   * instrument, from the patch with the values and samples set since, and returns true, so the engine ends the track's notes. Any
+   * other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard from the next
+   * note or block, and the sounding voices go on.
    */
   setVoices(settings: VoiceSettings): boolean {
-    const voices = settings.count
-    if (voices === this.voices) return false
+    const before = this.voices
+    this.voices = settings
+    const rebuilds =
+      settings.count !== before.count || settings.unison.lanes !== before.unison.lanes || (settings.unison.spread > 0) !== (before.unison.spread > 0)
+    if (!rebuilds) {
+      this.instrument.setVoiceSettings(settings)
+      return false
+    }
     this.audition = null
-    this.voices = voices
     // The values set since the patch was given are played by the new instrument too.
     this.patch = this.sets.applyTo(this.patch)
-    this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression, this.nonFinite)
+    this.instrument = this.buildInstrument(this.patch, this.tempo)
     this.matchFx()
     return true
+  }
+
+  /** A new run of the transport (ADR-0012 rule 1): the note-on counter at 0, and no last note to glide from. */
+  newRun(): void {
+    this.run.restart()
   }
 
   setClips(clips: readonly (Clip | null)[]): void {
@@ -386,7 +410,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   setSample(nodeId: string, sampleId: string | null): void {
     this.instrument.setSample(nodeId, sampleId)
     this.fx.setSample(nodeId, sampleId)
-    // Written into the graph a rebuild for another instrument width starts from (a sample change is an edit, not a stream of sets).
+    // Written into the graphs a rebuild starts from (a sample change is an edit, not a stream of sets): the patch a voice-count
+    // change builds again (BACKLOG X19), and the insert graph a change of the instrument's width builds again.
+    if (this.patch.nodes.some((node) => node.id === nodeId)) this.patch = setNodeSample(this.patch, nodeId, sampleId)
     if (this.fxPatch.nodes.some((node) => node.id === nodeId)) this.fxPatch = setNodeSample(this.fxPatch, nodeId, sampleId)
   }
 

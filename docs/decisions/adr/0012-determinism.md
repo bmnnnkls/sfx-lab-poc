@@ -21,10 +21,11 @@ deciders: project owner
 ### Randomness
 
 1. **Every random source is seeded and stateless across renders**: the node's own seed parameter, the voice's salt,
-   and for per-note values the instrument's **note-on counter** (`VoicePool.clock` today, which already counts
-   note-ons), never the slot. The same notes in the same order give the same randomness, whatever the allocation does.
+   and for per-note values the track's **note-on counter** (`VoiceRun.notes`, in the run record the track's runtime
+   owns, so it outlives a rebuild; the pool's own `clock` only orders the voices' start times), never the slot. The
+   same notes in the same order give the same randomness, whatever the allocation does.
    * The counter resets at transport start, and the bounce starts at 0, so notes played before ▶ change nothing.
-   * Note-ons on the same frame are counted in the scheduler's fixed order (clip order, then pitch).
+   * Note-ons on the same frame are counted in the scheduler's fixed order (by track, then the clip's note order).
    * A unison lane's randomness derives from the note-on counter and the lane index (ADR-0007).
 2. **One generator.** `src/core/dsp/random.ts` (seeded, fast) is the only source. `Math.random()` is banned in
    `core/dsp`, `core/instrument` and `core/engine` by an architecture test.

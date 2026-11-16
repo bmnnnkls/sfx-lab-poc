@@ -1,81 +1,354 @@
 import { inNoteScope, sameNote, type NoteIdentity, type NoteScope } from '../session'
-import type { Voice } from './voice'
+import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET } from './glide'
+import { NoteStack, PRIORITY_HIGH, PRIORITY_LAST, PRIORITY_LOW } from './note-stack'
+import { RUN_HAS_LAST, VoiceRun } from './voice-run'
 
-/** Hands notes to voices: a free voice if there is one, otherwise steal. Scans the voices; allocates nothing. */
-export class VoicePool {
+/** The voices held back for a stolen voice's fade (ADR-0007 rule 4): the pool has the instrument's count and these. */
+export const SPARE_VOICES = 2
+
+/** How the pool plays its notes: `VoiceSettings` without the count and the unison, which rebuild the instrument (decision 8). */
+export interface PoolSettings {
+  readonly mode: 'poly' | 'mono' | 'legato'
+  readonly priority: 'last' | 'low' | 'high'
+  readonly glide: { readonly mode: 'off' | 'always' | 'legato'; readonly time: number; readonly unit: 'seconds' | 'perOctave' }
+}
+
+const POLY = 0
+const MONO = 1
+const LEGATO = 2
+const GLIDE_OFF = 0
+const GLIDE_ALWAYS = 1
+const GLIDE_LEGATO = 2
+
+/** What the pool reads and drives of a voice: `Voice` is one, and the pool's tests drive a fake. */
+export interface PoolVoice {
+  active: boolean
+  released: boolean
+  readonly fading: boolean
+  readonly pitch: number
+  startedAt: number
+  readonly rendered: boolean
+  readonly glide: Float64Array
+  readonly level: Float64Array
+  start(pitch: number, velocity: number, startedAt: number, number: number): void
+  legato(pitch: number): void
+  release(): void
+  fadeOut(): void
+  reset(): void
+  measurePeak(): void
+}
+
+export interface PoolOptions {
+  /** Voices of `voices` held back as spares, the last ones at first (`SPARE_VOICES` in an instrument; none by default). */
+  readonly spares?: number
+  /** The track's run (`VoiceRun`): the note-on counter and the last note's glide. Its own when not given. */
+  readonly run?: VoiceRun
+  /** For the glide's rate per frame. */
+  readonly sampleRate?: number
+}
+
+/**
+ * Hands notes to voices (ADR-0007 rules 1, 2 and 4). Scans its voices and moves a stack of held notes in place; allocates nothing.
+ *
+ * * **Poly**: a note takes the first free voice that is not a spare. With none free it steals, in order, a released voice, the
+ *   quietest first, else the oldest held one, leaving out the lowest and the highest held notes when more than two are held. The
+ *   stolen voice fades out (`Voice.fadeOut`) while the note starts in a spare, which it takes the place of when its fade ends and it
+ *   is reset (`fadeEnded`). With both spares fading, or a victim that has not rendered a frame since its note started (a chord on too
+ *   few voices: that note never sounded), the victim is cut: reset and restarted in place.
+ * * **Mono and legato** play one voice and a stack of held notes; the priority picks which sounds. Mono starts the voice again on
+ *   every change of note (the gate dips, the ramps start afresh), legato changes only the key while a key is held. No fade, no reset.
+ * * **Glide** slews from where the run's last started note is now (`VoiceRun`) to the new key; the run's first note does not glide.
+ */
+export class VoicePool<V extends PoolVoice = PoolVoice> {
+  /** Counts note starts for good (each voice's `startedAt`): the steal order and `newest()` must not see a restart. */
   private clock = 0
   /** A note started since the last render: that voice's first block is the next one (`Instrument.render` reads and clears it). */
   started = false
-  /** The identity of the note each voice plays, by the voice's index; undefined for a legacy caller's note. */
+  /** The identity of the note each voice plays, by the voice's index; undefined for a legacy caller's note, a fading voice and the mono voice. */
   private readonly owners: (NoteIdentity | undefined)[]
+  /** 1 for a voice held back as a spare. */
+  private readonly spare: Uint8Array
+  private readonly run: VoiceRun
+  private readonly sampleRate: number
+  private mode = POLY
+  private priority = PRIORITY_LAST
+  private glideMode = GLIDE_OFF
+  private perOctave = false
+  /** The glide's time in seconds. */
+  private readonly glideTime = new Float64Array(1)
+  private readonly stack = new NoteStack()
+  /** The voice mono and legato play, -1 until their first note. */
+  private monoVoice = -1
 
-  constructor(readonly voices: readonly Voice[]) {
+  constructor(readonly voices: readonly V[], options: PoolOptions = {}) {
     this.owners = voices.map(() => undefined)
+    this.spare = new Uint8Array(voices.length)
+    const spares = Math.min(Math.max(0, options.spares ?? 0), voices.length - 1)
+    for (let s = 0; s < spares; s++) this.spare[voices.length - 1 - s] = 1
+    this.run = options.run ?? new VoiceRun()
+    this.sampleRate = options.sampleRate ?? 48000
+  }
+
+  /**
+   * Mode, priority and glide, from the next note on (decision 8: they are values, not a rebuild). A mono note sounding when the
+   * mode turns to poly goes on as a poly note, its note-off releasing it; the other held notes of the stack are forgotten.
+   */
+  configure(settings: PoolSettings): void {
+    const mode = settings.mode === 'mono' ? MONO : settings.mode === 'legato' ? LEGATO : POLY
+    if (mode === POLY && this.mode !== POLY) {
+      const stack = this.stack
+      if (this.monoVoice >= 0 && stack.sounding >= 0) this.owners[this.monoVoice] = stack.identity(stack.sounding)
+      stack.clear()
+      this.monoVoice = -1
+    }
+    this.mode = mode
+    this.priority = settings.priority === 'low' ? PRIORITY_LOW : settings.priority === 'high' ? PRIORITY_HIGH : PRIORITY_LAST
+    this.glideMode = settings.glide.mode === 'always' ? GLIDE_ALWAYS : settings.glide.mode === 'legato' ? GLIDE_LEGATO : GLIDE_OFF
+    this.perOctave = settings.glide.unit === 'perOctave'
+    const time = settings.glide.time
+    this.glideTime[0] = Number.isFinite(time) && time > 0 ? time : 0
   }
 
   get activeCount(): number {
     let count = 0
-    for (let v = 0; v < this.voices.length; v++) if ((this.voices[v] as Voice).active) count++
+    for (let v = 0; v < this.voices.length; v++) if ((this.voices[v] as PoolVoice).active) count++
     return count
   }
 
   /**
    * The index of the newest sounding voice, -1 while none sounds: of the active voices (a releasing one counts until its audio
    * falls silent and it is freed; its outputs into shared parameters don't keep it alive, unless it has no audio path at all and
-   * they still move, `Voice`), the one whose note started last, the largest `startedAt`. A stolen voice that restarts is the newest,
-   * its `startedAt` renewed. `startedAt` counts note-ons, and the engine splits a render at every note event, so the newest
-   * voice changes at the note's frame. What a `newest` boundary reads (ADR-0004 "Voices and visibility") and what the voices'
-   * indicators show.
+   * they still move, `Voice`), the one whose note started last, the largest `startedAt`; never a fading one. The note that steals
+   * is the newest from its first frame. `startedAt` counts note-ons, and the engine splits a render at every note event, so the
+   * newest voice changes at the note's frame. What a `newest` boundary reads (ADR-0004 "Voices and visibility") and what the
+   * voices' indicators show.
    */
   newest(): number {
     const voices = this.voices
     let newest = -1
     for (let v = 0; v < voices.length; v++) {
-      const voice = voices[v] as Voice
-      if (voice.active && (newest < 0 || voice.startedAt > (voices[newest] as Voice).startedAt)) newest = v
+      const voice = voices[v] as PoolVoice
+      if (voice.active && !voice.fading && (newest < 0 || voice.startedAt > (voices[newest] as PoolVoice).startedAt)) newest = v
     }
     return newest
   }
 
   noteOn(pitch: number, velocity: number, identity?: NoteIdentity): void {
-    const index = this.allocate()
-    this.owners[index] = identity
-    ;(this.voices[index] as Voice).start(pitch, velocity, this.clock++)
-    this.started = true
+    // The note's number: the run's counter, in the order the notes arrive (ADR-0012 rule 1, decision 16).
+    const number = this.run.notes++
+    if (this.mode === POLY) {
+      const keyHeld = this.anyHeld()
+      const index = this.allocate()
+      this.owners[index] = identity
+      // The velocity handed on as it came: a number the caller holds, passed along, is not boxed again (a double read back from a
+      // typed array is, wherever the note-on path runs unoptimised, as it does in a scene with few notes).
+      this.startVoice(index, pitch, velocity, number, keyHeld)
+      return
+    }
+    const stack = this.stack
+    const keyHeld = stack.size > 0
+    stack.push(pitch, velocity, identity, number)
+    const pick = stack.pick(this.priority)
+    if (pick !== stack.sounding) this.sound(pick, keyHeld)
   }
 
   /**
    * Releases the matching identity; legacy unidentified callers release their oldest matching pitch. Of several matches,
-   * the oldest (and of equal ages the first), as a stable sort by age would put first.
+   * the oldest (and of equal ages the first), as a stable sort by age would put first. In mono and legato a held note leaves the
+   * stack, and the voice goes to the note the priority picks next, or is released when none is held.
    */
   noteOff(pitch: number, identity?: NoteIdentity): void {
-    let oldest: Voice | undefined
-    for (let v = 0; v < this.voices.length; v++) {
-      const voice = this.voices[v] as Voice
-      if (!voice.active || voice.released) continue
+    if (this.mode !== POLY) {
+      const index = this.stack.find(pitch, identity)
+      if (index >= 0) {
+        const sounding = index === this.stack.sounding
+        this.stack.remove(index)
+        if (sounding) this.afterSounding()
+        return
+      }
+    }
+    let oldest = -1
+    const voices = this.voices
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as PoolVoice
+      if (!voice.active || voice.released || v === this.monoVoice) continue
       const owner = this.owners[v]
       const matches = identity ? owner !== undefined && sameNote(owner, identity) : owner === undefined && voice.pitch === pitch
-      if (matches && (!oldest || voice.startedAt < oldest.startedAt)) oldest = voice
+      if (matches && (oldest < 0 || voice.startedAt < (voices[oldest] as PoolVoice).startedAt)) oldest = v
     }
-    oldest?.release()
+    if (oldest >= 0) (voices[oldest] as PoolVoice).release()
   }
 
   releaseAll(scope?: NoteScope): void {
-    for (let v = 0; v < this.voices.length; v++) if (inNoteScope(this.owners[v], scope)) (this.voices[v] as Voice).release()
+    if (this.mode !== POLY && this.stack.removeScope(scope)) this.afterSounding()
+    // The mono voice has no owner: only an unscoped call reaches it here, and its stack is empty by then.
+    for (let v = 0; v < this.voices.length; v++) if (inNoteScope(this.owners[v], scope)) (this.voices[v] as PoolVoice).release()
   }
 
-  /** The index of a free voice, else of the oldest released one, else of the oldest; of equal ages, the first. */
+  /** A fading voice has played its fade (`Instrument.render`): it is reset and becomes a spare, in place of the one its stealer took. */
+  fadeEnded(index: number): void {
+    ;(this.voices[index] as PoolVoice).reset()
+    this.spare[index] = 1
+  }
+
+  /** The note that sounded left the stack: the voice goes to the note the priority picks now, or is released. */
+  private afterSounding(): void {
+    const stack = this.stack
+    if (stack.size > 0) this.sound(stack.pick(this.priority), true)
+    else if (this.monoVoice >= 0) (this.voices[this.monoVoice] as PoolVoice).release()
+  }
+
+  /**
+   * Mono and legato: the voice plays the stack's entry `index`. `keyHeld` says whether a key was held as this note came: legato
+   * then changes the key alone, and a legato glide glides. A first note, or one after the voice has ended, takes a voice as poly does.
+   */
+  private sound(index: number, keyHeld: boolean): void {
+    const stack = this.stack
+    stack.sounding = index
+    const pitch = stack.keys[index] as number
+    const mono = this.monoVoice
+    const voice = mono >= 0 ? (this.voices[mono] as PoolVoice) : undefined
+    if (voice === undefined || !voice.active || voice.fading) {
+      const fresh = this.allocate()
+      this.monoVoice = fresh
+      this.owners[fresh] = undefined
+      this.startVoice(fresh, pitch, stack.velocities[index] as number, stack.numbers[index] as number, keyHeld)
+      return
+    }
+    if (this.mode === LEGATO && keyHeld && !voice.released) {
+      this.glideInto(voice.glide, pitch, true)
+      voice.legato(pitch)
+      return
+    }
+    this.startVoice(mono, pitch, stack.velocities[index] as number, stack.numbers[index] as number, keyHeld)
+  }
+
+  private startVoice(index: number, pitch: number, velocity: number, number: number, keyHeld: boolean): void {
+    const voice = this.voices[index] as PoolVoice
+    this.glideInto(voice.glide, pitch, keyHeld)
+    voice.start(pitch, velocity, this.clock++, number)
+    this.started = true
+  }
+
+  /**
+   * The glide of a note going to `pitch` (ADR-0007 rule 2), written into its voice's `glide`, and made the run's last note: from where
+   * the run's last started note is now, at a constant rate (by `time` the distance over the time, by `perOctave` 12 semitones over
+   * it); not for the run's first note, a glide that is off, a zero time, or a legato glide with no key held.
+   */
+  private glideInto(glide: Float64Array, pitch: number, keyHeld: boolean): void {
+    const last = this.run.last
+    const glides = this.glideMode === GLIDE_ALWAYS || (this.glideMode === GLIDE_LEGATO && keyHeld)
+    // Without a glide nothing fractional is read: a double read from a typed array is boxed where this runs unoptimised (a note-on
+    // is rare enough in most scenes), and a key is a small integer.
+    if (glides && last[RUN_HAS_LAST] === 1 && (this.glideTime[0] as number) > 0) {
+      const from = last[GLIDE_NOW] as number
+      const distance = pitch > from ? pitch - from : from - pitch
+      const rate = (this.perOctave ? 12 : distance) / ((this.glideTime[0] as number) * this.sampleRate)
+      glide[GLIDE_NOW] = from
+      glide[GLIDE_RATE] = rate
+      last[GLIDE_NOW] = from
+      last[GLIDE_RATE] = rate
+    } else {
+      glide[GLIDE_NOW] = pitch
+      glide[GLIDE_RATE] = 0
+      last[GLIDE_NOW] = pitch
+      last[GLIDE_RATE] = 0
+    }
+    glide[GLIDE_TARGET] = pitch
+    last[GLIDE_TARGET] = pitch
+    last[RUN_HAS_LAST] = 1
+  }
+
+  /** A key is held on a poly voice now (not released, not fading): a legato glide glides. */
+  private anyHeld(): boolean {
+    const voices = this.voices
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as PoolVoice
+      if (voice.active && !voice.released && !voice.fading) return true
+    }
+    return false
+  }
+
+  /** The voice a new note starts in: the first free one that is not a spare, else what a steal frees (`steal`). */
   private allocate(): number {
     const voices = this.voices
-    for (let v = 0; v < voices.length; v++) if (!(voices[v] as Voice).active) return v
+    const spare = this.spare
+    for (let v = 0; v < voices.length; v++) if (!(voices[v] as PoolVoice).active && spare[v] === 0) return v
+    return this.steal(this.victim())
+  }
 
-    // Prefer stealing a voice that is already fading out, then the oldest held one.
-    let released = -1, oldest = 0
+  /**
+   * ADR-0007 rule 4's order: a released voice, the quietest first (`Voice.measurePeak`: the peak of its note's last block or more,
+   * held or released, the window spanning the release; of equal peaks the oldest, then the first); otherwise the oldest held voice,
+   * leaving out the lowest and the highest held notes when more than two are held (of equal keys the newest is the one kept). A fading
+   * voice is never stolen again.
+   */
+  private victim(): number {
+    const voices = this.voices
+    let quietest = -1
     for (let v = 0; v < voices.length; v++) {
-      const voice = voices[v] as Voice
-      if (voice.released && (released < 0 || voice.startedAt < (voices[released] as Voice).startedAt)) released = v
-      if (voice.startedAt < (voices[oldest] as Voice).startedAt) oldest = v
+      const voice = voices[v] as PoolVoice
+      if (!voice.active || !voice.released || voice.fading) continue
+      voice.measurePeak()
+      if (quietest < 0) {
+        quietest = v
+        continue
+      }
+      const best = voices[quietest] as PoolVoice
+      const level = voice.level[0] as number
+      const bestLevel = best.level[0] as number
+      if (level < bestLevel || (level === bestLevel && voice.startedAt < best.startedAt)) quietest = v
     }
-    return released >= 0 ? released : oldest
+    if (quietest >= 0) return quietest
+
+    let held = 0
+    let lowest = -1
+    let highest = -1
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as PoolVoice
+      if (!voice.active || voice.released || voice.fading) continue
+      held++
+      if (lowest < 0) {
+        lowest = v
+        highest = v
+        continue
+      }
+      const low = voices[lowest] as PoolVoice
+      const high = voices[highest] as PoolVoice
+      if (voice.pitch < low.pitch || (voice.pitch === low.pitch && voice.startedAt > low.startedAt)) lowest = v
+      if (voice.pitch > high.pitch || (voice.pitch === high.pitch && voice.startedAt > high.startedAt)) highest = v
+    }
+    let oldest = -1
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as PoolVoice
+      if (!voice.active || voice.released || voice.fading) continue
+      if (held > 2 && (v === lowest || v === highest)) continue
+      if (oldest < 0 || voice.startedAt < (voices[oldest] as PoolVoice).startedAt) oldest = v
+    }
+    return oldest
+  }
+
+  /**
+   * Steals `victim` for a new note and returns where the note starts: in a spare while the victim fades out, or in the victim's own
+   * place, reset, when it never rendered a frame of its note or no spare is free. The victim's identity is given up either way.
+   */
+  private steal(victim: number): number {
+    const voice = this.voices[victim] as PoolVoice
+    this.owners[victim] = undefined
+    if (this.monoVoice === victim) this.monoVoice = -1
+    const spare = voice.rendered ? this.freeSpare() : -1
+    if (spare < 0) {
+      voice.reset()
+      return victim
+    }
+    voice.fadeOut()
+    this.spare[spare] = 0
+    return spare
+  }
+
+  private freeSpare(): number {
+    const spare = this.spare
+    for (let v = 0; v < spare.length; v++) if (spare[v] === 1) return v
+    return -1
   }
 }

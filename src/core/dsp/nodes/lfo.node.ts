@@ -1,3 +1,4 @@
+import { seedState } from '../random'
 import { type DspNode, type NodeDefinition, type NodeIO, type ParamFrame, type ParamSpec, type ProcessContext, tempoOf } from '../types'
 import { HeldParams, everyParam } from './held-params'
 
@@ -23,8 +24,11 @@ const SAW = 2
 const SQUARE = 3
 const RANDOM = 4
 
-/** Where the sample-and-hold sequence starts, after creation and after `reset`. */
-const FIRST_STATE = 0x9e3779b9
+/**
+ * The sample-and-hold sequence's seed, after creation and after `reset`: fixed, so every voice draws the same sequence, as it
+ * always has (ADR-0012 rule 2: `dsp/random.ts` is the only generator). A seed parameter and a Voices option come with I5's LFO.
+ */
+const RANDOM_SEED = 1
 
 /**
  * Low-frequency oscillator for modulating other nodes. `out` swings both ways around zero (for pitch,
@@ -42,8 +46,10 @@ class Lfo implements DspNode {
   private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private phase = 0
   /**
-   * The sample-and-hold generator's state and the value it holds, in typed arrays rather than locals or fields: a 32-bit
-   * unsigned state is no small integer, and carried through the loop it made the loop box a number every frame (rule 1).
+   * The sample-and-hold generator's state and the value it holds, in typed arrays rather than locals or fields: a 32-bit unsigned
+   * state is no small integer, and carried through the loop it made the loop box a number every frame (rule 1). The generator is
+   * `dsp/random.ts`'s (`SeededRng`), its draw written out where it is taken: a call made once a cycle can stay unoptimised and box
+   * its state (the routed scene of the allocation probe read about a byte a block with `SeededRng.nextInto` called there).
    */
   private readonly seed = new Uint32Array(1)
   private readonly heldValue = new Float64Array(1)
@@ -56,20 +62,20 @@ class Lfo implements DspNode {
   reset(): void {
     this.held.reset()
     this.phase = 0
-    this.seed[0] = FIRST_STATE
+    this.seed[0] = seedState(RANDOM_SEED)
     this.draw()
     this.previousGate = 0
   }
 
-  /**
-   * The next value of the sample-and-hold sequence, from a small deterministic generator (a 32-bit LCG), so the sequence
-   * is reproducible, mapped to -1..1. `process` has it written out where it draws: this is called now and then, so it
-   * may run unoptimised, where its 32-bit state is a boxed number (rule 1).
-   */
+  /** The next value of the sample-and-hold sequence (`SeededRng.next()`'s arithmetic), mapped to -1..1. `process` has it written out where it draws. */
   private draw(): void {
-    const seed = (Math.imul(this.seed[0] as number, 1664525) + 1013904223) >>> 0
-    this.seed[0] = seed
-    this.heldValue[0] = (seed / 0x100000000) * 2 - 1
+    const seed = this.seed
+    const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
+    seed[0] = state
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    this.heldValue[0] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
   }
 
   process(context: ProcessContext, io: NodeIO, params: ParamFrame): void {
@@ -107,10 +113,13 @@ class Lfo implements DspNode {
         const level = gate[i] as number
         if (level > 0.5 && previousGate <= 0.5) {
           phase = 0
-          // `draw()`, written out (see there).
-          const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
-          seed[0] = next
-          heldValue[0] = (next / 0x100000000) * 2 - 1
+          // `draw()`, written out.
+          const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
+          seed[0] = state
+          let t = state
+          t = Math.imul(t ^ (t >>> 15), t | 1)
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+          heldValue[0] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
         }
         previousGate = level
       }
@@ -129,9 +138,12 @@ class Lfo implements DspNode {
       phase += increment
       if (phase >= 1) {
         phase -= Math.floor(phase)
-        const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
-        seed[0] = next
-        heldValue[0] = (next / 0x100000000) * 2 - 1
+        const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
+        seed[0] = state
+        let t = state
+        t = Math.imul(t ^ (t >>> 15), t | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        heldValue[0] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
       }
     }
     this.phase = phase
@@ -158,9 +170,12 @@ class Lfo implements DspNode {
         phase += increment
         if (phase >= 1) {
           phase -= Math.floor(phase)
-          const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
-          seed[0] = next
-          heldValue[0] = (next / 0x100000000) * 2 - 1
+          const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
+          seed[0] = state
+          let t = state
+          t = Math.imul(t ^ (t >>> 15), t | 1)
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+          heldValue[0] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
         }
       }
       let wave: number
@@ -175,9 +190,12 @@ class Lfo implements DspNode {
       phase += increment
       if (phase >= 1) {
         phase -= Math.floor(phase)
-        const next = (Math.imul(seed[0] as number, 1664525) + 1013904223) >>> 0
-        seed[0] = next
-        heldValue[0] = (next / 0x100000000) * 2 - 1
+        const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
+        seed[0] = state
+        let t = state
+        t = Math.imul(t ^ (t >>> 15), t | 1)
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+        heldValue[0] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
       }
     }
     this.phase = phase

@@ -1,4 +1,6 @@
 export { Instrument } from './instrument'
+export { type PoolSettings, SPARE_VOICES } from './voice-pool'
+export { VoiceRun } from './voice-run'
 export { MAX_BLOCK_FRAMES } from '../dsp'
 export { classifyStages, type Stage } from './stages'
 export { FxGraph } from './fx-graph'

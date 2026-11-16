@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
+import { SeededRng } from '../random'
 
 const SAMPLE_RATE = 48000
 
@@ -107,6 +108,15 @@ describe('lfo', () => {
     const first = render('lfo', { shape: 4, rate: 12 }, [null], 8192)[0]!
     const second = render('lfo', { shape: 4, rate: 12 }, [null], 8192)[0]!
     expect(Array.from(first)).toEqual(Array.from(second))
+  })
+
+  it('random draws from dsp/random.ts with a fixed seed: its held values are SeededRng(1)’s, mapped to -1..1 (ADR-0012 rule 2)', () => {
+    const [out] = render('lfo', { shape: 4, rate: 10 }, [null], ONE_SECOND)
+    const held: number[] = [out![0]!]
+    for (let i = 1; i < out!.length; i++) if (out![i] !== out![i - 1]) held.push(out![i]!)
+    const rng = new SeededRng(1)
+    expect(held).toEqual(held.map(() => Math.fround(rng.next() * 2 - 1)))
+    expect(held.length).toBeGreaterThanOrEqual(9)
   })
 
   it('a rising edge on the retrigger input restarts the cycle', () => {

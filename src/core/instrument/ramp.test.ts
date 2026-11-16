@@ -113,13 +113,16 @@ describe('no ramp from before', () => {
 
   for (const [type, rate] of [['pan', 'block rate: through `restartStage`'], ['gain', 'audio rate: no ramp at all']] as const) {
     for (const route of [false, true]) {
-      it(`a voice’s first block starts where its sources start: a stolen voice does not glide from the last note’s value (${route ? 'a route' : 'a binding'} on a ${type}, ${rate})`, () => {
+      // A poly steal fades the stolen voice out and starts the note in a spare (ADR-0007 rule 4), so the voice that keeps its state
+      // into a new note is a mono one: it starts again on every note, its nodes as they were.
+      it(`a voice’s first block starts where its sources start: a mono voice starting a new note does not glide from the last note’s value (${route ? 'a route' : 'a binding'} on a ${type}, ${rate})`, () => {
         const instrument = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        instrument.setVoiceSettings({ mode: 'mono', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
         const fresh = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.noteOn(60, 1)
         for (let block = 0; block < 3; block++) instrument.render(FRAMES)
         const loud = instrument.render(FRAMES)[0]![FRAMES - 1]!
-        instrument.noteOn(62, 0.25) // steals the one voice
+        instrument.noteOn(62, 0.25) // the one voice starts the new note
         fresh.noteOn(62, 0.25)
         const stolen = Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
         expect(new Set(stolen).size).toBe(1) // one value for the whole block: no ramp from the loud note
