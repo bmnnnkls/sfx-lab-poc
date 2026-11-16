@@ -610,4 +610,4 @@ tests; golden 62 of 62 (61 renders exact); the allocation probe's 161 rows, ever
 now through a two-channel `sum`, a lifted shared *Delay*, a `newest` downmix and an insert graph compiled for 2; the
 scenes as at `f496ecc` but *arp* (above). The scene harness, ABBA against `f496ecc` (load 3.2 to 3.7): every scene
 −2.4% to +0.8%; against I2's baseline the worst scene 1.072, as `f496ecc`'s own; none over 10%. Every smoke group (266)
-and the audio specs (36); link check clean.
+and the audio specs (36); link check clean. Commit `b22c01a`.
