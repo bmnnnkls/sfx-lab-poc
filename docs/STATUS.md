@@ -108,8 +108,7 @@ still cuts the graph's tails (I4).
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I3b**, voices, pitch and tuning ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md), the full plan,
-   awaiting the sign-off of its sixteen decisions): voice
+   `main`. **Now: I3b**, voices, pitch and tuning ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md), signed off 2026-11-16): voice
    settings (modes, glide, unison, stealing with a fade, 32 voices), pitch as a note number, and project and track
    tuning. I4 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and

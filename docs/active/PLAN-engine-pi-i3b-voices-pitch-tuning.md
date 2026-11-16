@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-16
-note: "Iteration 3b of the engine PI (BACKLOG X1): voices, pitch and tuning. A full plan, written on 2026-11-16 after I3a landed; its decisions table awaits the owner's sign-off."
+note: "Iteration 3b of the engine PI (BACKLOG X1): voices, pitch and tuning. A full plan, written, reviewed and signed off on 2026-11-16, after I3a landed."
 ---
 # Plan: engine PI, I3b, voices, pitch and tuning
 
@@ -454,14 +454,14 @@ track can be tuned. The shipped content sounds the same to the ear; every pitche
 
 ## Decisions to sign off
 
-Open until the owner signs them off. Rows 1 to 10 are the outline's, as reviewed on 2026-11-15; rows 11 to 16 came with
-the full plan and its review. Rows 6, 7, 8, 12, 14, 15 and 16 each change a sentence of an ADR, named in the row and
-edited in place by the step that builds it (steps 6, 6, 6, 5, 3, 4 and 2). Written into the Design without a row:
-`reset()` on a poly steal only, so a render without a steal stays exact; the spares as two more voices, and a victim
-that never rendered cut without one; mono and legato on one voice with a stack of 64; the run's record (the counter and
-the last pitch) owned by the track's runtime; lanes ordered from the centre; `NodeSetup.lane`, the lane in the salt and
-`unisonScope` (ADR-0005's listing, as `NodeSetup.channel` in I3a); key tracking still read from the voice; the comb's
-`transpose`; the LFO's random shape on a fixed seed until I5; the node changes in two steps.
+Signed off on 2026-11-16, every row as recommended. Rows 1 to 10 are the outline's, as reviewed on 2026-11-15; rows 11
+to 16 came with the full plan and its review. Rows 6, 7, 8, 12, 14, 15 and 16 each change a sentence of an ADR, named in
+the row and edited in place by the step that builds it (steps 6, 6, 6, 5, 3, 4 and 2). Written into the Design without a
+row: `reset()` on a poly steal only, so a render without a steal stays exact; the spares as two more voices, and a
+victim that never rendered cut without one; mono and legato on one voice with a stack of 64; the run's record (the
+counter and the last pitch) owned by the track's runtime; lanes ordered from the centre; `NodeSetup.lane`, the lane in
+the salt and `unisonScope` (ADR-0005's listing, as `NodeSetup.channel` in I3a); key tracking still read from the voice;
+the comb's `transpose`; the LFO's random shape on a fixed seed until I5; the node changes in two steps.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|

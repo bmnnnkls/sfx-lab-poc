@@ -465,7 +465,7 @@ Each objective is measurable at the PI's end.
 
 Plans: [I0](../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md) (done), [I1](../archive/engine-pi/PLAN-engine-pi-i1-node-contract.md) (done),
 [I2](../archive/engine-pi/PLAN-engine-pi-i2-modulation.md) (done), [I3a](../archive/engine-pi/PLAN-engine-pi-i3a-channels.md) (done) and
-[I3b](PLAN-engine-pi-i3b-voices-pitch-tuning.md) (the full plan, awaiting its sign-off; I3 is planned as two halves, channels then voices),
+[I3b](PLAN-engine-pi-i3b-voices-pitch-tuning.md) (full, signed off; I3 is planned as two halves, channels then voices),
 [I4](PLAN-engine-pi-i4-life-cycle.md), [I5](PLAN-engine-pi-i5-dsp-kit.md) and [I6](PLAN-engine-pi-i6-release.md)
 (draft outlines). Each is completed when its predecessor lands. The UI is not specified in advance: each plan carries
 a coarse proposal, and a UI review with refinements follows the engine work, in I6.
