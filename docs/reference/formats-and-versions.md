@@ -77,8 +77,8 @@ Neither is migrated: a change of shape bumps the version and the references are 
 
 | What | Version | Where it's checked | Where it's kept |
 |---|---:|---|---|
-| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i2/` |
-| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i2/fingerprints/` |
+| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i3a/` |
+| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i3a/fingerprints/` |
 
 ## Size limits
 

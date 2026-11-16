@@ -1,4 +1,4 @@
-import { type NodeShape, type Patch, addNode, createNode, describeNode, drawWire, withRouteDepth } from '@core'
+import { type NodeShape, type Patch, addNode, createNode, describeNode, drawWire, wireWidths, withRouteDepth } from '@core'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
@@ -39,5 +39,38 @@ describe('wires in the layer', () => {
     expect(binding).not.toContain('routeWire')
     expect(hit).toContain('data-role="binding"')
     expect(html.match(/<text/g)).toHaveLength(1)
+  })
+})
+
+/* A sound wire is drawn by the channels the patch's counts give it, and a downmix is marked where it ends. */
+describe('wires by width', () => {
+  const sound = ['oscillator', 'pan', 'filter', 'trackOut'].reduce(
+    (patch, type, index) => addNode(patch, { ...createNode(type, index * 200, 0), id: type }),
+    { nodes: [], connections: [] } as Patch,
+  )
+  const wired = drawWire(drawWire(drawWire(sound, { node: 'oscillator', port: 'out' }, { node: 'pan', port: 'in' }), { node: 'pan', port: 'out' }, { node: 'filter', port: 'in' }), { node: 'filter', port: 'out' }, { node: 'trackOut', port: 'in' })
+  const soundShapes = new Map<string, NodeShape>(wired.nodes.map((node) => [node.id, describeNode(node)!]))
+  const draw = (patch: Patch, widths?: ReturnType<typeof wireWidths>) =>
+    renderToStaticMarkup(createElement(WireLayer, { patch, shapes: soundShapes, widths, pending: null, onDisconnect: () => undefined }))
+  const intoEnd = wired.connections[2]
+
+  it('draws a wire from an auto node carrying two channels wide, which its shape alone says is one', () => {
+    expect(describeNode(wired.nodes.find((node) => node.id === 'filter')!)?.outputs[0]?.channels).toBeUndefined()
+    const html = draw(wired, wireWidths(wired, [], { input: 1, output: 2 }))
+    // The oscillator's wire is thin; the Pan's, and the filter's after it, are wide.
+    const drawn = paths(html).filter((path) => !path.includes('wireHit'))
+    expect(drawn.map((path) => path.includes('wideWire'))).toEqual([false, true, true])
+  })
+
+  it('without widths it keeps the old rule, the output’s declared count', () => {
+    expect(draw(wired).match(/wideWire/g)).toHaveLength(1)
+  })
+
+  it('marks a downmix at the input it reaches, with the channels in its tooltip, and nowhere else', () => {
+    const html = draw(wired, wireWidths(wired, [], { input: 1, output: 1 }))
+    expect(html.match(/data-testid="downmix-/g)).toHaveLength(1)
+    expect(html).toContain(`data-testid="downmix-${intoEnd!.id}"`)
+    expect(html).toContain('Downmixed: 2 channels into 1')
+    expect(draw(wired, wireWidths(wired, [], { input: 1, output: 2 }))).not.toContain('downmix-')
   })
 })

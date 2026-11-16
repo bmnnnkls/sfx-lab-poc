@@ -14,7 +14,7 @@ selectors/toggles switch at 0.5. The UI's common gesture records morphs through 
 Asset payloads contain instrument+note graphs and voices, or an audio/note effect graph, their transitive modules and
 sample IDs. Graph nodes embed panel presentation. Opaque revision IDs are distinct from canonical structural signatures;
 compatibility ignores sound values, samples, labels and positions, while graph topology, module interfaces, control
-configuration, stereo/bypass and voice settings participate. A preset stores control/sample state referencing a compatible
+configuration, channel override (signed as `stereo` for Auto and 2, with the count only for another value) and bypass, and voice settings participate. A preset stores control/sample state referencing a compatible
 revision and can recall into another owner with identical graph identities. External track-routing nodes are refused;
 clips, mixer routing and hardware mappings never enter assets/presets. Catalog insertion/remapping ships in slice 5 below; bundle exchange ships in slice 6 below. `projectSampleDependencies` includes saved presets/revisions separately from playback `usedSampleIds`.
 

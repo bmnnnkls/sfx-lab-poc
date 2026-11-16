@@ -21,8 +21,9 @@ note graph and tempo-synced delay timing.
   `startedAt`; a releasing voice counts until it is freed, below, and a stolen voice that restarts is the
   newest), and while no voice sounds the socket holds the last frame it read, through the whole block (0 before any voice has
   sounded). An output wired
-  to both has a target of each kind. A boundary is one channel: a voice output wider than one channel crosses it as the
-  downmix table's one channel, made in the voice after each block, and the voice's silence check (below) reads that. The
+  to both has a target of each kind. A `sum` boundary carries the channels its source has (the voices add channel by
+  channel, so a shared node behind a stereo voice runs at two); a `newest` boundary is one channel, and a wider voice
+  output reaches it as the downmix table's one channel, made once a block for the newest voice. The
   engine splits a render at every note event, so the newest voice changes at the note's frame. The voices' indicators show
   the same voice.
 * **Freeing voices:** `Voice` is done once it has been released and its audio stayed below −80 dB for 50 ms
@@ -62,6 +63,42 @@ note graph and tempo-synced delay timing.
   optional field with a safe default needs no format-version bump).
 * Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×
   16 voices ≈ 25 %.
+
+## Channels
+
+A wire carries a count of channels, not a kind ([ADR-0006](../decisions/adr/0006-channels-and-layouts.md); the layouts, the
+pan curve and the downmix table are in [mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)).
+A definition says how it handles them, the plan works out the count of every port from the sources forward
+(`channelCounts`, `core/patch/channel-counts.ts`) and the executor makes the instances.
+
+* **Three policies** (`NodeDefinition.channels`). `'mono'`: one channel; what reaches the node is downmixed by the table
+  (an LFO, an oscillator, the math and control nodes). `'lift'`, the default: one instance per channel of what reaches
+  the node, or of its override, each with the same parameters on its own channel's views (the filter, the delay, *Reverb*,
+  the gain). `'layout'`: one instance that takes all the channels and writes all of them (*Pan*, *Width*, *Downmix*, the
+  compressor, the sampler, *Track in*, *Output*).
+* **Declared and undeclared ports.** A port with `channels: n` always carries n, whatever reaches the node: a modulation
+  input of a lifted node declares 1 (a filter's `cutoff`, a gain's `cv`), and one signal is shared by every instance, so
+  one LFO moves all the channels; a node that needs two says `channels: 2` (*Width*, *Ping-pong delay*, *Send*), and a
+  wider signal into it is downmixed. A port with no `channels` follows the node: what reaches it, or its override. A `layout`
+  node with an undeclared port makes that port's count what reaches it (*Pan*'s input, *Output*'s input, *Downmix*'s input,
+  *Track in*'s output), `channelCounts` counting it as the widest source of its undeclared inputs, 1 when none is wired.
+  A `layout` node whose every port is declared fixes its own count and has no override. *Downmix*'s output is its Layout
+  setting's.
+* **`NodeSetup.channel`** is the instance's index in a lifted node (0 for every other node), so a lifted node can differ per
+  channel: *Reverb*'s Spread reads it to lengthen channel k's lines, the delay's to stretch channel k's time.
+* **Counts on the wire.** Inputs hear the widest of their sources; a mono source is heard in every channel of a wider
+  input and a wider one is downmixed into a narrower input or a parameter socket (a `PlanSum` with the table's matrix, built
+  when the plan is compiled). A node's count is at most 16. `layoutOf(n)` is the layout a bare count stands for (mono, stereo,
+  `discrete(n)`), which is what the matrices are looked up by; four channels are not taken for quad.
+* **The override** (`PatchNode.channels`, ADR-0006 rule 6) fixes a count where `hasChannelOverride(definition)` is true: a
+  `lift` node, or a `layout` node with an undeclared audio port, and not a converter (*Pan*, *Downmix*), a graph start or end
+  or a sink. It is part of the graph's structure, so a change rebuilds the graph.
+* **Structural parameters** (`ParamSpec.structural`) are read in `create` and have no socket. The plan carries their values
+  in `structureOf`, so a change rebuilds the graph, and the editor commits one on release. They are not automation or
+  mapping targets.
+* **A source's count.** The sampler plays its sample's channels (two for a stereo file, one for anything else), worked out
+  from the project's samples when the graph is compiled; *Track in* and the other graph starts take what their owner hands
+  them.
 
 ## The keyboard's wheel, pressure and CCs
 
@@ -113,7 +150,7 @@ output you wire into another node's input.
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always
-  stable), *Damp* (lowpass in the loop), *Predelay* (0–100 ms), *Mix* (0 is an exact pass-through). Mono. Being
+  stable), *Damp* (lowpass in the loop), *Predelay* (0–100 ms), *Mix* (0 is an exact pass-through), *Spread* (see "Channels"). One tank per channel. Being
   shared, the tail rings on after notes end and one reverb serves all voices. Tests cover tail growth with size,
   damping darkening the tail, boundedness with loud noise at maximum settings and no NaN.
 * Added ports are appended and saved by id, so old files and patches load unchanged.

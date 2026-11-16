@@ -275,6 +275,19 @@ describe('control', () => {
     expect(on?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip'])
   })
 
+  it('offers no lane for a structural parameter, and MIDI learn is disabled with the reason', () => {
+    const bass = track('Bass')
+    const verb = { ...createNode('reverb', 0, 0), id: 'verb' }
+    useProjectStore.getState().resetProject(editPatchAt(project(), { trackId: bass.id }, (patch) => addNode(patch, verb)))
+    const target = (paramId: string): ControlTarget => ({ kind: 'graph', owner: owner(), domain: 'patch', path: [], nodeId: verb.id, nodeType: verb.type, paramId })
+    const entry = (id: string, paramId: string) => describeActions({ kind: 'control', targets: [target(paramId)] }, fakeContext()).find((item) => item.id === id)
+    expect(entry('control.show-automation', 'spread')).toBeUndefined()
+    expect(entry('control.show-timeline-automation', 'spread')).toBeUndefined()
+    expect(entry('control.show-automation', 'mix')?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip'])
+    expect(entry('control.midi-learn', 'spread')?.choices?.[0]).toMatchObject({ enabled: false, title: expect.stringContaining('rebuilds the graph') })
+    expect(entry('control.midi-learn', 'mix')?.choices?.[0]?.enabled).toBe(true)
+  })
+
   it('disables Show automation on a track without clips', () => {
     const lead = track('Lead')
     for (const scene of [0, 2]) useProjectStore.getState().deleteClip(lead.id, scene)

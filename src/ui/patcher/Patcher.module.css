@@ -391,6 +391,24 @@
   stroke-width: 3.5;
 }
 
+/*
+ * Where a wider signal meets a narrower input or end and the table's downmix applies: a small dot with an arrowhead pointing
+ * in, in the wire's colour, ringed in the panel colour so it reads over the wire. Its tooltip says what is downmixed.
+ */
+.downmixMark circle {
+  fill: var(--wire);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+.downmixMark path {
+  fill: none;
+  stroke: var(--panel);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* A knob's value or a parameter socket: a slow signal, drawn thinner and dashed so it reads as "setting", not "sound". */
 .controlWire {
   stroke: var(--play);

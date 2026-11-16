@@ -1,6 +1,7 @@
 import {
   type BusGroup,
   type ControlOwner,
+  type EndLayout,
   controlTargetForGraphParam,
   type ModuleLibrary,
   type NodeDomain,
@@ -18,10 +19,13 @@ import {
   describeNode,
   disconnect,
   drawWire,
+  endLayoutOf,
   moduleDomain,
   moveNode,
   setNodeParam,
   exampleModules,
+  graphEnds,
+  wireWidths,
   findExampleModule,
   randomizeParams,
   canPin,
@@ -30,7 +34,7 @@ import {
   wiringDomain,
 } from '@core'
 import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useControlGesture } from '../controls/use-control-gesture'
 import { PanelView } from '../panel/PanelView'
 import { Icon } from '../shared/icon'
@@ -45,6 +49,7 @@ import { NODE_WIDTH, type Point } from './geometry'
 import { paletteFor } from './palette'
 import { RandomizeBar } from './RandomizeBar'
 import { PropertyEditor } from './PropertyEditor'
+import { wireKey } from './wire-key'
 import { centredOn, freeSpot } from './placement'
 import { targetInput } from './wire-drop'
 import styles from './Patcher.module.css'
@@ -57,6 +62,21 @@ const graphOf = (track: Track, graph: TrackGraph): Patch =>
   graph === 'fx' || track.kind !== 'instrument' ? track.fx : graph === 'notes' ? track.noteGraph : track.patch
 
 const VOICE_OPTIONS = [1, 2, 3, 4, 6, 8, 12, 16]
+
+/**
+ * The layouts the Layout select lists (ADR-0006 rule 5): mono and stereo can be chosen; the others are in the engine's tables but
+ * no graph runs at them yet, so they show, disabled, as "later".
+ */
+const LAYOUT_OPTIONS: readonly { value: string; label: string; later?: true }[] = [
+  { value: 'mono', label: 'Mono' },
+  { value: 'stereo', label: 'Stereo' },
+  { value: 'quad', label: 'Quad', later: true },
+  { value: '5.1', label: '5.1', later: true },
+  { value: '7.1', label: '7.1', later: true },
+  { value: '7.1.4', label: '7.1.4', later: true },
+]
+
+const isEndLayout = (value: string): value is EndLayout => value === 'mono' || value === 'stereo'
 
 const isFlag = (value: unknown): value is boolean => typeof value === 'boolean'
 
@@ -96,6 +116,8 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const modules = useProjectStore((state) => state.project.modules)
   const store = useProjectStore.getState
   const setTrackVoices = useProjectStore((state) => state.setTrackVoices)
+  const setTrackLayout = useProjectStore((state) => state.setTrackLayout)
+  const setGroupLayout = useProjectStore((state) => state.setGroupLayout)
 
   const context = useActionContext()
   // The sub-patch open here, kept per graph for the session, so switching tracks and back finds it open again. A
@@ -122,6 +144,23 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const target: PatchTarget = definition ? { moduleId: definition.id } : ownerTarget
   const patch = definition ? definition.patch : track ? graphOf(track, graph) : group ? group.bus.fx : masterFx
   const scope = definition ? definition.id : `${ownerId}:${graph}`
+  // The width of every wire, from the counts the engine compiles with (the owner's layout, what it hands the graph, the samples' channels).
+  // Inside a module there is none: a module is one definition used in many places, each handing it something else, so what reaches
+  // its inputs is not known there and its wires are drawn by their ports' declared counts alone, with no downmix marks. A note graph's
+  // wires carry no sound. Worked out when the structure changes, not on a drag or a knob turn, so it is keyed on `wireKey` and what
+  // the ends depend on, not on object identity (a group bus's owner is a fresh object each render).
+  const samples = useProjectStore((state) => state.project.samples)
+  const sampleKey = samples.map((sample) => `${sample.id}:${sample.channels}`).join(',')
+  const ownerKey = !track ? (group ? endLayoutOf(group.bus) : '') : `${track.kind}:${endLayoutOf(track)}:${graph === 'fx' && track.kind === 'instrument' ? wireKey(track.patch) : ''}`
+  const latest = useRef({ patch, owner, samples })
+  latest.current = { patch, owner, samples }
+  const structure = wireKey(patch)
+  const widths = useMemo(() => {
+    if (graph === 'notes' || definition) return undefined
+    const { patch: current, owner: who, samples: infos } = latest.current
+    const played = new Map(infos.map((sample) => [sample.id, sample]))
+    return wireWidths(current, modules, graphEnds({ modules, samples: infos }, who === 'master' ? 'master' : who, graph, played), played)
+  }, [structure, ownerKey, sampleKey, modules, graph, definition])
   // Indicators show live values reported per track (a bus by its group's id, the master bus as `master`); a module's
   // inside has no track of its own.
   const readoutTrack = definition ? undefined : ownerId
@@ -295,6 +334,34 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
               </select>
             </label>
           )}
+          {!definition && graph !== 'notes' && (
+            <label
+              className={styles.voices}
+              title={
+                owner === 'master'
+                  ? 'The master’s output is stereo'
+                  : `The channels of ${track ? 'this track’s' : 'this bus’s'} effects and strip: mono or stereo. A stereo signal reaching a mono end is downmixed (marked on the wire).`
+              }
+            >
+              Layout
+              <select
+                value={owner === 'master' ? 'stereo' : endLayoutOf(track ?? group!.bus)}
+                disabled={owner === 'master'}
+                onChange={(event) => {
+                  const layout = event.target.value
+                  if (!isEndLayout(layout)) return
+                  if (track) setTrackLayout(track.id, layout)
+                  else if (group) setGroupLayout(group.id, layout)
+                }}
+              >
+                {(owner === 'master' ? LAYOUT_OPTIONS.filter((option) => option.value === 'stereo') : LAYOUT_OPTIONS).map((option) => (
+                  <option key={option.value} value={option.value} disabled={option.later === true}>
+                    {option.later ? `${option.label} (later)` : option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className={styles.viewSwitch} role="group" aria-label="View">
             <button aria-pressed={view === 'graph'} onClick={() => setView('graph')} title="Nodes and wires">
               Graph
@@ -385,6 +452,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             selected={selected}
             showStages={graph === 'patch'}
             showSockets={showSockets}
+            widths={widths}
             routes={domainOf(patch, modules) !== 'notes'}
             readoutTrack={readoutTrack}
             onSelectionChange={setSelected}

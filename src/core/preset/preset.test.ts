@@ -23,6 +23,37 @@ const setup = () => {
   return { p, scope, target }
 }
 describe('snapshots and immutable embedded presets', () => {
+  it('keeps a structural parameter (Reverb’s Spread) in a snapshot, though it is no lane or mapping target', () => {
+    let p = createEmptyProject()
+    const track = p.tracks[0] as InstrumentTrack
+    p = editPatchAt(p, { trackId: track.id }, () => ({ nodes: [{ ...createNode('reverb', 0, 0), id: 'verb', params: { ...createNode('reverb', 0, 0).params, spread: 0.25 } }], connections: [] }))
+    const scope = { owner: { kind: 'track' as const, trackId: track.id }, domain: 'patch' as const }
+    const target: ControlTarget = { kind: 'graph', owner: scope.owner, domain: 'patch', path: [], nodeId: 'verb', nodeType: 'reverb', paramId: 'spread' }
+    const snapshot = captureSnapshot(p, scope, 'A')
+    expect(snapshot.values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(target))?.value).toBe(0.25)
+    const recalled = recallSnapshot(editControlBase(p, target, 1).project, snapshot)
+    expect(recalled.issues).toEqual([])
+    expect(resolveControlTarget(recalled.project, target)).toMatchObject({ baseValue: 0.25 })
+  })
+
+  it('morphs Spread and Downmix’s Layout together by holding each: the start value below the middle, the end value from it', () => {
+    let p = createEmptyProject()
+    const track = p.tracks[0] as InstrumentTrack
+    p = editPatchAt(p, { trackId: track.id }, () => ({ nodes: [{ ...createNode('reverb', 0, 0), id: 'verb' }, { ...createNode('downmix', 0, 0), id: 'mix' }], connections: [] }))
+    const scope = { owner: { kind: 'track' as const, trackId: track.id }, domain: 'patch' as const }
+    const target = (nodeId: string, nodeType: string, paramId: string): ControlTarget => ({ kind: 'graph', owner: scope.owner, domain: 'patch', path: [], nodeId, nodeType, paramId })
+    const spread = target('verb', 'reverb', 'spread'), layout = target('mix', 'downmix', 'layout')
+    const a = captureSnapshot(p, scope, 'A')
+    const b = captureSnapshot(editControlBase(editControlBase(p, spread, 1).project, layout, 1).project, scope, 'B')
+    const at = (amount: number, wanted: ControlTarget) => morphSnapshots(p, a, b, amount).values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(wanted))!.value
+    const start = (wanted: ControlTarget) => a.values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(wanted))!.value
+    for (const wanted of [spread, layout]) {
+      expect(start(wanted)).not.toBe(1)
+      expect([0, 0.25, 0.49].map((amount) => at(amount, wanted))).toEqual([start(wanted), start(wanted), start(wanted)])
+      expect([0.5, 0.75, 1].map((amount) => at(amount, wanted))).toEqual([1, 1, 1])
+    }
+  })
+
   it('saves two sounds, recalls and reloads both with independent instance bases and snapshot CRUD', () => {
     const { p, scope, target } = setup()
     const a = captureSnapshot(p, scope, 'A'), changed = editControlBase(p, target, 3000).project, b = captureSnapshot(changed, scope, 'B')

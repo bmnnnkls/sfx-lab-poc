@@ -204,7 +204,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
   `control` (read from the source's last frame once per block at block rate, every frame at audio rate, so an LFO can drive a socket; a wider source is downmixed by the table first, ADR-0006 rule 3); never to or from `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
-  stereo node declares `channels: 1` (sockets are mono either way).
+  lifted node declares `channels: 1` (sockets are mono either way).
   Wires from a control output are drawn dashed green; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
   with its depth as a signed percent of the travel at its socket; a route's hit path and its row in the editor's list say what it is.
   `CONTROL_PORTS` is a list, not derived from the ports' meanings: the meanings (ADR-0003) do not separate a knob's or a meter's `value`
@@ -375,6 +375,14 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   card has an accent border, a title bar in the accent and a tinted body. A press
   anywhere on a card but a port or button selects it. The patcher's grid is one column that may be narrower than its content, so the
   canvas scrolls and the property editor keeps its width.
+* **Wires show their width, and the graph's layout** (`ui/patcher/WireLayer.tsx`, `GraphEditor.tsx`). A wire is a thin line for
+  one channel and a thick one (`.wideWire`) for two or more, from the count of its source port (the plan's `channelCounts`, so a node on
+  Auto draws what reaches it). Where a wider signal meets a narrower input, a parameter socket or the graph's end, the wire
+  carries a **downmix marker**, a small dot with an arrowhead just before the input, whose tooltip reads "Downmixed: N channels
+  into M" (by the table, [mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)); the patch plays either way. Inside an open module, wires are drawn by their ports' declared counts and carry no downmix marks: a module is one definition used in many places, each handing it something different. The marks show in the track's, return's, group's or master's own graph, where the owner's layout and what it hands the graph are known. The
+  graph editor's toolbar has a **Layout** select after the title (after Voices on an instrument's patch tab), on the patch and
+  fx tabs of every kind of track and on a group bus's graph: Mono and Stereo, with "Quad (later)", "5.1 (later)", "7.1 (later)"
+  and "7.1.4 (later)" disabled; the master's is disabled at Stereo. It is hidden inside a module and on a notes tab. A change is `track/setLayout` and rebuilds the graph.
 * **Controls inside modules** (`core/patch/module-controls.ts`, `ModuleControl`). Two ways in, both from the plan. **Exposed inputs:** any inner
   socket, `param:` ones included, can be ticked in the module's interface (its row says *socket*); it becomes an input of kind `control` on
   the use, the parent wires a control or a signal into it, and flattening turns that into a wire into the inner node's socket (nothing
@@ -422,8 +430,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
 * **Property editor** (`ui/patcher/PropertyEditor.tsx`, `ParamRow.tsx`, `NumberField.tsx`, `TextField.tsx`, `property-rows.ts`). A docked
   aside (`role=complementary`, "Properties") beside the canvas in the graph view of every graph, for the **selected** node: nothing
   selected, a hint; several, the count. For one: its kind and **Name** (an empty field hints the default title; applied on Enter or
-  leaving the field, since a name is trimmed and a keystroke edit would eat a trailing space; Escape reverts), the **Stereo** and
-  **Bypass** switches where the node has them, the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
+  leaving the field, since a name is trimmed and a keystroke edit would eat a trailing space; Escape reverts), the **Channels**
+  select (Auto, 1, 2; `hasChannelOverride` says which nodes have it) and the **Bypass** switch where the node has them, the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
   unit** and **Y unit**), then **one row per parameter**: label, a number field, a slider, the unit, reset, and a choice for an enum.
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where

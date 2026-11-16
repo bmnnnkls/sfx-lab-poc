@@ -72,7 +72,11 @@ export const resolveControlTarget = (project: Project, target: ControlTarget): C
   const panelKind = findNodeDefinition(node.type)?.panelKind
   const structural = panelKind !== undefined && !({ value: ['value'], xy: ['x', 'y'], switch: ['on'], selector: ['index'], led: [], bar: [], display: [] }[panelKind] as readonly string[]).includes(target.paramId)
   const saved = project.controlValues?.find((entry) => controlTargetKey(entry.target) === controlTargetKey(target))
-  return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? node.params[spec.id] ?? spec.default), automatable: !driven && !structural, interpolation: spec.options || node.type === 'switch' || node.type === 'selector' ? 'hold' : 'linear', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : structural ? { reason: 'Control configuration is not a performance target' } : {}) }
+  // A structural parameter is read when the node is built, so a change rebuilds the graph: it is no target of a lane or a mapping,
+  // and a lane or mapping already saved on one stays, unavailable, as one whose target no longer resolves does. It stays a control
+  // (a snapshot captures it, a preset holds it).
+  const rebuilds = spec.structural === true
+  return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? node.params[spec.id] ?? spec.default), automatable: !driven && !structural && !rebuilds, interpolation: spec.options || node.type === 'switch' || node.type === 'selector' || rebuilds ? 'hold' : 'linear', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : structural ? { reason: 'Control configuration is not a performance target' } : rebuilds ? { reason: 'A change rebuilds the graph, so it is not an automation or MIDI target' } : {}) }
 }
 
 const collectTargets = (project: Project, offers: (spec: ParamSpec) => boolean): ControlTarget[] => {
@@ -111,8 +115,9 @@ const collectTargets = (project: Project, offers: (spec: ParamSpec) => boolean):
 export const enumerateControlTargets = (project: Project): ControlTarget[] => collectTargets(project, () => true)
 
 /**
- * The targets a lane can be added to: every control target but a parameter latched as `'set'` (a seed, the voices). It acts on
- * each set from outside, while a curve on it is a value it never reads as a set (ADR-0005), so a lane on it would do nothing.
+ * The targets a lane can be added to (and a MIDI control mapped to): every control target but a parameter latched as `'set'` (a
+ * seed, the voices), which acts on each set from outside while a curve on it is a value it never reads as a set (ADR-0005), so a
+ * lane on it would do nothing, and a `structural` one (*Reverb*'s Spread, *Downmix*'s Layout), whose change rebuilds the graph.
  * A `'rise'` one, the Switch's `on`, follows a curve as its state and stays offered.
  */
-export const enumerateAutomationTargets = (project: Project): ControlTarget[] => collectTargets(project, (spec) => spec.latch !== 'set')
+export const enumerateAutomationTargets = (project: Project): ControlTarget[] => collectTargets(project, (spec) => spec.latch !== 'set' && spec.structural !== true)

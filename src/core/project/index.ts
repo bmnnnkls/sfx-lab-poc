@@ -16,6 +16,7 @@ export type {
   TimelineLanes,
 } from './types'
 export { DEFAULT_END_LAYOUT, END_LAYOUTS, endChannelsOf, endLayoutOf, type EndLayout } from './end-layout'
+export { graphEnds } from './graph-ends'
 export { isAudioTrack, isInstrumentTrack, isReturnTrack } from './track-kind'
 export {
   addArrangementClip,
@@ -119,6 +120,7 @@ export {
   panOf,
   setTrackSend,
   setTrackVoices,
+  setTrackLayout,
   setTrackVolume,
   updateAudioClip,
   type AudioClipChanges,
@@ -216,6 +218,7 @@ export {
   setGroupBus,
   setGroupMuted,
   setGroupPan,
+  setGroupLayout,
   setGroupSend,
   setGroupSoloed,
   setGroupVolume,

@@ -178,9 +178,9 @@ const socketPort = (port: PortSpec): ShapePort => {
 }
 
 /**
- * The ends of a graph take their owner's layout (ADR-0006 rule 5), which the compiler gets from the owner. Until the patcher knows
- * the owner's layout (I3a step 7's marks) they are shown at the default one, stereo, as the wires out of and into them were drawn
- * when their ports declared two channels.
+ * The ends of a graph take their owner's layout (ADR-0006 rule 5), which the compiler gets from the owner. A card knows only its
+ * own definition, so the ends' cards are shown at the default layout, stereo; the wires into and out of them are drawn by what the
+ * patch's counts say (`wireWidths`, which is given the owner's layout), so a mono owner's wires are thin.
  */
 const END_SHAPE_CHANNELS = 2
 const GRAPH_ENDS: ReadonlySet<string> = new Set([TRACK_OUT_TYPE, RETURN_IN_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE])

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { type ControlTarget, type Snapshot, type InstrumentTrack, Engine, setGroupBus, timelineLanesOf, timelineLanesOpen, createNode, createEmptyProject, createClip, createReturnTrack, setAutomationSlot, captureSnapshot, putSnapshot, serializeProject, parseProject, automationPosition } from '@core'
+import { type ControlTarget, type Snapshot, type InstrumentTrack, Engine, setGroupBus, timelineLanesOf, timelineLanesOpen, createNode, createEmptyProject, createClip, createReturnTrack, setAutomationSlot, captureSnapshot, editPatchAt, putSnapshot, serializeProject, parseProject, automationPosition } from '@core'
 import { recallSavedSound } from './preset-actions'
+import { createControlGesture } from './control-gesture'
 import { useProjectStore } from './project-store'
 import { useControlStore } from './control-store'
 import { useStatusStore } from './status-store'
-import { useTouchStore, cancelTouches, setTouchClock } from './touch-store'
+import { useTouchStore, cancelTouches, captureTouch, setTouchClock } from './touch-store'
 const volume: ControlTarget = { kind: 'mixer', owner: { kind: 'track', trackId: 't' }, control: 'volume' }
 const pan: ControlTarget = { ...volume, control: 'pan' }
 const setup = () => {
@@ -104,4 +105,48 @@ describe('sound recall history and Read/Touch', () => {
     expect(useProjectStore.getState().history.past).toHaveLength(0)
   })
 
+})
+
+describe('armed recall of a structural parameter', () => {
+  it('records Mix as a step and applies Reverb’s Spread as a base value, without a lane and without throwing', () => {
+    const p = createEmptyProject(), t = p.tracks[0] as InstrumentTrack
+    let project = { ...p, tracks: [{ ...t, id: 't', clips: [{ ...createClip('Clip', 4), id: 'clip' }] }] }
+    project = editPatchAt(project, { trackId: 't' }, (patch) => ({ ...patch, nodes: [...patch.nodes, { ...createNode('reverb', 0, 0), id: 'verb' }] })) as typeof project
+    useProjectStore.getState().resetProject(project)
+    const engine = new Engine(8000)
+    useStatusStore.setState({ status: { ...engine.status(), playing: true, beat: 1, tracks: { t: { playingClipId: 'clip', startBeat: 0, queued: null } } } as never }); setTouchClock(() => 1)
+    const owner = { kind: 'track' as const, trackId: 't' }
+    const spread: ControlTarget = { kind: 'graph', owner, domain: 'patch', path: [], nodeId: 'verb', nodeType: 'reverb', paramId: 'spread' }
+    const mix: ControlTarget = { ...spread, paramId: 'mix' }
+    const sound: Snapshot = { id: 's', name: 'S', scope: { owner, domain: 'patch' }, values: [{ target: mix, value: 0.3 }, { target: spread, value: 0.5 }] }
+    useTouchStore.getState().arm(true)
+    expect(() => recallSavedSound(sound)).not.toThrow()
+    const after = useProjectStore.getState().project
+    const lanes = (after.tracks[0] as InstrumentTrack).clips[0]!.automation ?? []
+    expect(lanes.map((lane) => (lane.target as { paramId?: string }).paramId)).toEqual(['mix'])
+    const verb = (after.tracks[0] as InstrumentTrack).patch.nodes.find((node) => node.id === 'verb')!
+    expect(verb.params.spread).toBe(0.5)
+    expect(verb.params.mix).toBe(0.3)
+  })
+
+  it('says nothing when a structural parameter is dragged with Touch armed, and its base edit applies: at the clip, before it starts, and with no destination', () => {
+    const verbSpread = () => (useProjectStore.getState().project.tracks[0] as InstrumentTrack).patch.nodes.find((node) => node.id === 'verb')!.params.spread
+    const spread: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 't' }, domain: 'patch', path: [], nodeId: 'verb', nodeType: 'reverb', paramId: 'spread' }
+    const cases = [{ name: 'at the clip', startBeat: 0, playing: true }, { name: 'before the clip starts', startBeat: 2, playing: true }, { name: 'with no active clip', startBeat: 0, playing: false }]
+    for (const [index, { name, startBeat, playing }] of cases.entries()) {
+      const p = createEmptyProject(), t = p.tracks[0] as InstrumentTrack
+      let project = { ...p, tracks: [{ ...t, id: 't', clips: [{ ...createClip('Clip', 4), id: 'clip' }] }] }
+      project = editPatchAt(project, { trackId: 't' }, (patch) => ({ ...patch, nodes: [...patch.nodes, { ...createNode('reverb', 0, 0), id: 'verb' }] })) as typeof project
+      useProjectStore.getState().resetProject(project)
+      useStatusStore.setState({ status: { ...new Engine(8000).status(), playing: true, beat: 1, tracks: playing ? { t: { playingClipId: 'clip', startBeat, queued: null } } : {} } as never }); setTouchClock(() => 1)
+      useTouchStore.getState().arm(true)
+      useTouchStore.setState({ feedback: '' })
+      expect(captureTouch('test', [{ target: spread, value: 0.5 }]), name).toBe(false)
+      expect(useTouchStore.getState().feedback, name).toBe('')
+      // Through the gesture, as a drag goes: the base edit is not dropped.
+      const value = 0.25 * (index + 1), gesture = createControlGesture()
+      gesture.begin(); gesture.change([{ target: spread, value }]); gesture.end()
+      expect(verbSpread(), name).toBe(value)
+    }
+  })
 })

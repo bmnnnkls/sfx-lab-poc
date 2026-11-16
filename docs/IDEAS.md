@@ -53,8 +53,8 @@ left behind:
 switch; parameter sockets on every numeric parameter; a global stage; math nodes (arithmetic, shaping, MIDI, unit conversions,
 sample & hold, smooth, quantize, map range, mix); a property editor, quick-add, node pictures; a panel built from control nodes;
 module controls; controls in note graphs. Sound nodes: oscillator (sine, saw, square, triangle; detune; pitch input), LFO
-(sine, triangle, saw, square, random), ADSR, filter (low, high, band pass), delay with feedback, reverb, stereo reverb,
-ping-pong, width, pan, gain, mono sum, sampler (one-shot, hold, loop). Note nodes: arpeggiator, chord, echo, scale lock,
+(sine, triangle, saw, square, random), ADSR, filter (low, high, band pass), delay with feedback, reverb (with a spread between channels),
+ping-pong, width, pan, gain, downmix, sampler (one-shot, hold, loop). Note nodes: arpeggiator, chord, echo, scale lock,
 transpose, velocity, range split, clip and track notes.
 
 ## Facts the lists rest on

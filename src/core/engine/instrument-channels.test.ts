@@ -3,7 +3,7 @@ import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom
 import { Engine } from './engine'
 
 /*
- * O2's stereo instruments (ADR-0006 rule 4, I3a step 4): a voice with a *Pan* inside plays stereo through its track, each
+ * Instruments output what their patch makes (ADR-0006 rule 4, I3a step 4): a voice with a *Pan* inside plays stereo through its track, each
  * voice's placement summed per channel, and the track's insert graph takes the instrument's channels, built again when an
  * edit of the instrument changes them.
  */

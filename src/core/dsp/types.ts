@@ -120,20 +120,20 @@ export interface TrackExpression {
 
 /**
  * A signal the engine's mixing hands across (here, in `SendSink`, `SignalTaps` and `ProcessContext.input`): one planar view
- * per channel, `[mono]` or `[left, right]`, as a node's own ports are (`NodeIO`). The lists are made once, with their
- * buffers, never per block.
+ * per channel (one for a mono signal, two for a stereo one, as many as the layout has), as a node's own ports are (`NodeIO`).
+ * The lists are made once, with their buffers, never per block.
  */
 export type Channels = readonly Float32Array[]
 
 /** Where a Send node puts its signal: the engine adds it, scaled, to the input of the return track `trackId`. */
 export interface SendSink {
-  /** `source` is mono or stereo (`Channels`); a mono one is added to both channels. */
+  /** `source` is the sender's channels (`Channels`); the board slot of the return takes them at its layout, a mono one heard in every channel and a wider one downmixed (ADR-0006 rule 3). */
   add(trackId: string, source: Channels, amount: number, frames: number, offset?: number): void
 }
 
 /** Where a Track audio node reads another track's sound: what the track produced in the stretch being mixed. */
 export interface SignalTaps {
-  /** `tap` 0 is the track's own sound before its effects, 1 after them (both before its fader). Its two channels, or undefined. */
+  /** `tap` 0 is the track's own sound before its effects, 1 after them (both before its fader). Its two channels (a mono signal is stored in both), or undefined. */
   read(trackId: string, tap: number): Channels | undefined
 }
 
@@ -158,9 +158,9 @@ export interface ProcessContext {
   /** The instrument track's pitch wheel, pressure and CCs, in all three stages of its patch. Absent in other graphs. */
   readonly expression?: Readonly<TrackExpression>
   /**
-   * The signal a track's insert graph is processing, what the track hands it: an instrument's channels (one for a mono
-   * patch) or an audio track's two (read by `trackIn`), a return's or a bus's stereo sum (read by `returnIn`). Absent
-   * elsewhere (silence).
+   * The signal a graph is processing, what its owner hands it: an instrument's channels (one for a mono patch) or an audio
+   * track's two (read by `trackIn`), the sum on a return's, a group bus's or the master's board slot, at its owner's layout (read
+   * by `returnIn`, `groupIn` and `masterIn`). Absent where the graph is handed nothing (an instrument's own patch: silence).
    */
   readonly input?: Channels
   /** Where Send nodes put their signal. Absent where there is nowhere to send to (an instrument's own patch). */

@@ -29,6 +29,7 @@ export {
 } from './module-types'
 export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, describeNode, findModule, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
 export { type ChannelEnds, type NodeChannels, type SampleChannels, channelCounts, channelOverride, followsChannels, playedChannels } from './channel-counts'
+export { type WireWidth, patchOutputChannels, wireWidths } from './wire-widths'
 export { createDefaultNoteGraph } from './default-note-graph'
 export { createDefaultFxGraph } from './default-fx-graph'
 export { createDefaultReturnGraph } from './default-return-graph'

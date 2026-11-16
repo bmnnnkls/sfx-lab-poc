@@ -118,10 +118,10 @@ describe('as the stage loop did it', () => {
       compressor: { inputs: [2, 2], outputs: [2, 1] },
       eq: { inputs: [2], outputs: [2] },
       trackIn: { inputs: [], outputs: [2] },
-      // I3a step 5: Reverb is lifted; Pan and the sampler are `layout` nodes with a port that follows the node (Pan's input, the
-      // sampler's output), so they take an override too. Downmix takes none: its output is its Layout setting's.
+      // I3a step 5: Reverb is lifted; the sampler is a `layout` node with a port that follows the node (its output), so it takes an
+      // override too. Pan and Downmix take none (the converters: Pan places a mono input and balances a stereo one, Downmix's output
+      // is its Layout setting's; the owner's call before step 7).
       reverb: { inputs: [2], outputs: [2] },
-      pan: { inputs: [2], outputs: [2] },
       sampler: { inputs: [1, 1], outputs: [2] },
     }
     expect(nodeDefinitions.filter(hasChannelOverride).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())

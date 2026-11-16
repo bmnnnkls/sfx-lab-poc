@@ -60,16 +60,23 @@ Click **✎** on a clip to open it in **Clip**, the piano roll:
 
 ## Effects, routing and mixing
 
-* **Effects** gives every track an insert graph from *Track in* to *Track out*. Sound can be **stereo** there: *Pan* a
-  mono track, widen it, run a filter, delay or reverb in stereo (it follows what reaches it, or the **Channels** select on the node fixes it; a
-  reverb's or delay's **Spread** makes its two sides differ), or use *Ping-pong delay*. *Downmix* turns a stereo sound back into mono.
+* **Effects** gives every track an insert graph from *Track in* to *Track out*. A sound has as many channels as the nodes
+  that make it: a mono patch stays mono until something widens it. *Pan* a mono track, widen it, run a filter, delay or
+  reverb in stereo (a node follows what reaches it, or the **Channels** select in its properties fixes it at Auto, 1 or
+  2; a reverb's or delay's **Spread** makes its sides differ), or use *Ping-pong delay*. *Downmix* turns a stereo sound
+  back into mono. A wire is a thin line for one channel and a thick one for two or more; where a wider sound meets a narrower
+  input or the end of the graph, the wire carries a small dot with an arrowhead, and its tooltip reads "Downmixed: N
+  channels into M". The graph's toolbar has a **Layout** select after the title (after **Voices** on an instrument) for a
+  track, return or group: **Mono** or **Stereo** (**Quad**, **5.1**, **7.1** and **7.1.4** are listed as "later" and
+  disabled); the master is always stereo.
 * Add a **Return track** from the `+` menu, give it a reverb, and put a **Send** node in other tracks' effects to share
   it.
 * A **Track audio** node plays another track's sound inside a track's effects, for parallel chains or sidechains.
 * **Groups**: group tracks from a track's menu or by dragging in the **Tracks** tree. A group can **sum to a bus** with
   its own effects, fader and sends, and every group has mute and solo.
 * **Mixer** has a strip for every track, group bus, return and the master: pan, **mute** and **solo**, a fader, a
-  meter, and a **send knob** per return.
+  meter, and a **send knob** per return. A mono track's pan places it between the two speakers; into a mono group bus the
+  sound is averaged, so the pan is greyed out there.
 * The **Master** strip has its own effects graph on the final mix.
 
 ## Samples and audio

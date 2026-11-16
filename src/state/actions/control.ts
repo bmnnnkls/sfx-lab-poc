@@ -18,12 +18,13 @@ const ownerTrack = (target: ControlTarget) => (target.owner.kind === 'track' ? t
 
 /**
  * A parameter latched as `'set'` (a seed, the voices) acts on each set from outside; a curve on it is a value it never reads as
- * a set (ADR-0005), so a lane would do nothing and it is not offered one, in a clip or on the timeline. A `'rise'` one, the Switch's `on`, follows a curve as
+ * a set (ADR-0005), so a lane would do nothing and it is not offered one, in a clip or on the timeline. Nor is a `structural` one
+ * (*Reverb*'s Spread): a change rebuilds the graph. A `'rise'` one, the Switch's `on`, follows a curve as
  * its state.
  */
 const isSetLatched = (target: ControlTarget) => {
   const resolved = resolveControlTarget(project(), target)
-  return resolved.status === 'available' && resolved.spec.latch === 'set'
+  return resolved.status === 'available' && (resolved.spec.latch === 'set' || resolved.spec.structural === true)
 }
 
 /** Shows a control's lane: in a return's or the master's slot, or in the selected (or first) clip of a track. */

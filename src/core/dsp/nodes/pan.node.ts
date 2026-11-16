@@ -134,8 +134,10 @@ class Pan implements DspNode {
   }
 }
 
+export const PAN_TYPE = 'pan'
+
 export const panNode: NodeDefinition = {
-  type: 'pan',
+  type: PAN_TYPE,
   label: 'Pan',
   // What reaches it: one channel is placed, two are balanced.
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio' }],

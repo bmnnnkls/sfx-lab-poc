@@ -172,6 +172,23 @@ describe('mixer, master and remapping', () => {
     expect(enumerateAutomationTargets(withNodes).filter((target) => target.kind !== 'graph')).toEqual(enumerateControlTargets(withNodes).filter((target) => target.kind !== 'graph'))
   })
 
+  it('offers no lane or mapping on a structural parameter (Reverb’s Spread, Downmix’s Layout), which stays a control and a saved one is unavailable', () => {
+    const { project, trackId } = setup()
+    const nodes = [createNode('reverb', 0, 0), createNode('downmix', 0, 0)].map((node, index) => ({ ...node, id: `s${index}` }))
+    const withNodes = editPatchAt(project, { trackId }, (patch) => ({ ...patch, nodes: [...patch.nodes, ...nodes] }))
+    const params = (list: readonly ControlTarget[], nodeId: string) => list.flatMap((target) => (target.kind === 'graph' && target.domain === 'patch' && target.path.length === 0 && target.nodeId === nodeId ? [target.paramId] : []))
+    expect(params(enumerateControlTargets(withNodes), 's0')).toContain('spread')
+    expect(params(enumerateControlTargets(withNodes), 's1')).toContain('layout')
+    expect(params(enumerateAutomationTargets(withNodes), 's0')).not.toContain('spread')
+    expect(params(enumerateAutomationTargets(withNodes), 's0')).toContain('mix')
+    expect(params(enumerateAutomationTargets(withNodes), 's1')).not.toContain('layout')
+    // Resolved, the parameter is a control with a value, but no target of a lane or a mapping: a saved lane or mapping reads as unavailable.
+    const spread: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId }, domain: 'patch', path: [], nodeId: 's0', nodeType: 'reverb', paramId: 'spread' }
+    expect(resolveControlTarget(withNodes, spread)).toMatchObject({ status: 'available', automatable: false, reason: expect.stringContaining('rebuilds') })
+    // A gesture's base edit still sets it (the sync rebuilds the node).
+    expect(value(editControlBase(withNodes, spread, 0.5).project, spread)).toBe(0.5)
+  })
+
   it('uses explicit owner/node/module maps for duplication and asset insertion', () => {
     const { project, target } = setup()
     const source = project.tracks[0]!

@@ -12,6 +12,7 @@ import type { ModuleDefinition, Patch } from '../patch'
 import type { SampleInfo } from '../sample'
 import { clamp, createId } from '../shared'
 import { createNote, notesEqual, shiftedCopies, trimNotesToLength } from './note-edit'
+import { DEFAULT_END_LAYOUT, END_LAYOUTS, type EndLayout } from './end-layout'
 import { clampAudioClip, createAudioClip } from './audio-clip'
 import { type ClipRef, editClipAt } from './clip-ref'
 import { mapBuses, pruneGroups } from './group-membership'
@@ -193,6 +194,20 @@ const withMixField = <K extends 'pan' | 'muted' | 'soloed'>(track: Track, key: K
 
 export const setTrackPan = (project: Project, trackId: string, pan: number): Project =>
   updateTrack(project, trackId, (track) => withMixField(track, 'pan', clamp(pan, -1, 1), 0))
+
+/**
+ * A track's layout, the width of its insert graph, its *Track out* and its strip (ADR-0006 rule 5): `mono` or `stereo`, the
+ * default, which is not saved. A layout the editor cannot offer yet, or no change, keeps the same project. The sync turns it into
+ * `track/setLayout`, which rebuilds the graph.
+ */
+export const setTrackLayout = (project: Project, trackId: string, layout: EndLayout): Project =>
+  END_LAYOUTS.includes(layout)
+    ? updateTrack(project, trackId, (track) => {
+        if ((track.layout ?? DEFAULT_END_LAYOUT) === layout) return track
+        const { layout: _previous, ...rest } = track
+        return (layout === DEFAULT_END_LAYOUT ? rest : { ...rest, layout }) as Track
+      })
+    : project
 
 /** Mute and solo are independent: a track can be both (solo then wins, see docs/architecture/mixing-and-routing.md). */
 export const setTrackMuted = (project: Project, trackId: string, muted: boolean): Project =>

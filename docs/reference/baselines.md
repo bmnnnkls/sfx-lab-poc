@@ -397,12 +397,65 @@ its chains), *automation* **36**, *arrangement* **96**, *session-audio* **32**, 
 are I1's figures; the scenes that allocate do it where a note event is made, apart from *arrangement* and *session-audio* (the
 Note node's known remainder).
 
+## Engine PI, I3a
+
+What a block costs and allocates after the channels work (the engine PI's I3a: every node at N channels, *Reverb* with a
+structural spread in place of *Stereo reverb*, *Downmix* in place of *Mono sum*, the strip as the converter slot, layouts at the
+ends of a graph), against [I2](#engine-pi-i2). Taken on 2026-11-16 on the same Apple M3 Pro (12 cores), Node v24.22.1, darwin
+arm64, 48 kHz, 128-frame blocks, through `npm run measure` (the native runner), at HEAD `414d33a` with the uncommitted tree of
+I3a's step 7 (the commit that follows holds that tree). All nine runs are baselines: the 1-minute load was 2.34 to 2.90 before
+and after (below 6). Two runs back to back of the scenes, nodes, presets and modulated-parameter runners and one of the
+allocation probe; `compare-runs.ts` flags no row between them in scenes (19), presets (309) or the modulated-parameter runner
+(314), and five of 79 in nodes (`smooth`, `controlDelay`, `schmitt`, the rows that jump between two figures from process to
+process, and `masterIn` and `selector`, 0.04 µs rows at 10%). Full tables and the commands are in
+[measurements/engine-pi-i3a/final](../measurements/engine-pi-i3a/final/README.md).
+
+**Scenes** (ms per block, mean of two runs, against I2's mean). No scene is more than 10% slower; the geometric mean of the 19
+ratios is 1.006, the sum 2.378 ms (I2) to 2.388:
+
+| Scene | I3a | I2 | Ratio |
+|---|---|---|---|
+| Low Light 6 Build | 0.233 | 0.222 | 1.05 |
+| Low Light 7 Drop | 0.193 | 0.198 | 0.98 |
+| Glass Rain 5 Storm | 0.173 | 0.178 | 0.97 |
+| Glass Rain 4 Garden | 0.171 | 0.172 | 0.99 |
+| Low Light 4 Hook | 0.180 | 0.182 | 0.98 |
+| Demo 2 | 0.024 | 0.024 | 1.01 |
+
+**Presets** (309 rows, mean of two runs against I2's mean): no row more than 10% slower (the worst, the Factory hat's pattern,
+1.048), the geometric mean of the ratios 1.007; by part held 1.002, chord 1.000, pattern 1.016, per voice 0.993, idle 1.024.
+
+**Nodes** (µs per block, mean of two runs): 79 rows, 76 of them also in I2's set, geometric mean of the ratios 0.981, none more
+than 10% slower (`masterIn`, `groupIn` and `returnIn` 1.07 to 1.08 at 0.04 µs; `sampler` 1.05). At N = 1 and 2: `reverb` 4.02,
+`reverb/stereo` 8.06 (the node *Stereo reverb* replaced, 7.62, was one tank over a summed input; two tanks that each hear their
+own channel cost 6% more), `delay` 1.31 and `delay/stereo` 2.67, `compressor` 3.62 and `compressor/stereo` 4.16 (I2's 7.58: one
+detector on the loudest channel, one gain), `filter` 0.91 and `filter/stereo` 1.83, `sampler` 1.71 and `sampler/stereo` 1.58,
+`pan` 0.13, `downmix` 0.098 (*Mono sum* 0.115), `oscillator` 1.98 (2.01).
+
+**A modulated parameter** (the modulated-parameter runner, mean of two runs): of 161 node rows (I2's 164, with *Stereo reverb*'s
+four parameters gone and *Delay*'s `spread` new) 118 are above 1.2× and 62 above 2×, the geometric mean of the ratios 2.33
+(2.29); against I2's rows the geometric mean is 0.999 and one row, `pan/constant` (0.126 to 0.144 µs), is more than 10% slower.
+The four audio-rate parameters under an LFO route: gain 3.87, filter cutoff 4.68, oscillator frequency 5.65, detune 6.31 (I2:
+3.80, 4.64, 5.64, 6.26).
+
+**Allocation** (bytes per block after warm-up): Low Light *Drop* **1 161**, *steal* **80**, *automation* **36**, *arrangement*
+**96**, *session-audio* **32**, *arp* **145**; *no-notes*, *count-in*, *routed*, *sets*, *newest* and *telemetry* read **0**, no
+collection in any window, and **all 146 node rows** (plain, at four channels and under a curve) and the **three graph rows**
+(`graph/stereo-voice` among them) read 0. They are I2's figures but *arp*, which reads 144.68 against 140.58: the row depends
+on V8's tiering through the note-on path (the same scene run alone gave 140.58, 161.77 or 177.32 by its order in the process),
+not on any path I3a added; the fix is `VoiceState`'s field types, with I3b.
+
+The rows above that name `stereoReverb` (the node rows of I0 and I1, I2's modulated-parameter figures) stay as they were
+measured: the node was replaced by *Reverb* at `spread` 1 in I3a, and a file that still holds one loses it on load (the reader
+skips a node of an unknown type with a warning).
+
 ## Bit-for-bit references
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's, the
 Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I2's set is in
-[measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md); I0's stays in
+([verification](../dev/verification.md#golden-renders)). I3a's set, the current one, is in
+[measurements/engine-pi-i3a](../measurements/engine-pi-i3a/changed-renders.md) (ten renders changed from I2's, the Hall returns on
+*Reverb*); I2's is in [measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md); I0's stays in
 [measurements/engine-pi-i0](../measurements/engine-pi-i0/README.md#the-reference-set-step-6), for I6's listening pass. The
 sampler's output is held by the two hashes in `sampler.node.test.ts`.
 
@@ -450,3 +503,5 @@ The main development machine (12 logical cores), on `feat/library-improvements`:
   the harness's tests, which take about 3 s of test time in parallel. `npm run golden` takes about 80 s.
 * **`npm test` after I2** (2026-11-15, `f8dd018` with step 11): 346 files and 4325 tests (7 skipped) in 17 s; the equivalence suites, the v1
   adapter and `old-projects.test.ts` (406 tests in 7 files) are gone. `npm run golden` takes 27 to 36 s (62 tests, exact mode with the WAVs).
+* **`npm test` after I3a** (2026-11-16, `414d33a` with step 7): 369 files (8 skipped) and 4534 tests (7 skipped) in 18 s. `npm run golden` takes
+  about 35 s (62 tests, exact mode with the WAVs).

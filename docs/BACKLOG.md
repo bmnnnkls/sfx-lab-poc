@@ -174,7 +174,7 @@ Things that shipped without the check their plan asked for.
   kept it out on 2026-11-15, because the fingerprints are made on darwin arm64 and CI runs Linux x64. Run the check on
   Linux first (fingerprint mode, no WAVs), then add `npm run golden` to `.github/workflows/deploy-pages.yml`.
 - **T13 The golden test reads one set.** `MANIFEST_FILE` in `tests/harness/references.ts` is fixed to
-  `docs/measurements/engine-pi-i2/`, so the listening pass that compares the content with the set the engine work started
+  `docs/measurements/engine-pi-i3a/`, so the listening pass that compares the content with the set the engine work started
   from (`docs/measurements/engine-pi-i0/`) cannot point the test at it. Add a way to choose the folder (an environment
   variable), or compare the WAVs directly.
 - **T14 Nothing pins the sound of sample playback.** Since `old-projects.test.ts` went (I2 step 11), no test holds the
@@ -333,6 +333,17 @@ Things that shipped without the check their plan asked for.
   without saying so; *Unwire* and *Disconnect* remove routes too; the "Ignored where this module is used in a note
   graph" note shows whether or not a note graph uses the module; with two graph editors for different owners open,
   only the later one shows modulated values, and pinned panels show none.
+- **X17 A file of more than two channels folded to stereo at import.** The decoder keeps a file of more than two channels
+  as one averaged channel, so the sampler and an audio clip play it mono, though a stereo downmix by the table
+  ([mixing and routing](architecture/mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)) would keep
+  its image. It changes the decoder (`keepChannels`, `src/audio/decode-audio.ts`), the stored sample and its `SampleInfo`,
+  and the wave editor, which counts the kept channels before a file's audio loads; the sampler's and the audio track's
+  played count follow (the owner, 2026-11-16).
+- **X18 The allocation probe's *arp* scene reads 144.68 B a block against 140.58, depending on V8's tiering.** The row
+  follows `express` on the note-on path (`voice.ts`, `instrument.ts`), which V8 reoptimises after a `VoiceState` field
+  generalises; the same scene run alone gave 140.58, 161.77 or 177.32 by its order in the process, at I2's commit as at I3a's
+  ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation)). Fix it with `VoiceState`'s
+  field types in I3b, and re-baseline the row then.
 
 ## Effects and audio editing
 

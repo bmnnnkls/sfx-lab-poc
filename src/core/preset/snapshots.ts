@@ -9,7 +9,8 @@ export const isSnapshotControl = (project: Project, target: ControlTarget): bool
   // Pitch bend, pressure and CC have no saved value to capture or recall.
   if (target.kind === 'expression') return false
   const resolved = resolveControlTarget(project, target)
-  if (resolved.status !== 'available' || !resolved.automatable) return false
+  // A structural parameter is no lane or mapping target, but it is a setting a snapshot holds (a recall rebuilds the graph).
+  if (resolved.status !== 'available' || (!resolved.automatable && resolved.spec.structural !== true)) return false
   if (target.kind !== 'graph' || target.nodeType !== 'switch') return true
   const graph = controlGraph(project, target.owner, target.domain)
   const node = graph && flattenPatch(graph, project.modules).nodes.find(n => n.id === [...target.path.map(s => s.nodeId), target.nodeId].join('/'))

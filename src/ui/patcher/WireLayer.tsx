@@ -1,4 +1,4 @@
-import type { NodeShape, Patch, PortRef, ShapePort } from '@core'
+import type { NodeShape, Patch, PortRef, ShapePort, WireWidth } from '@core'
 import { type Point, portPosition, wirePath } from './geometry'
 import { depthTag } from './route-rows'
 import styles from './Patcher.module.css'
@@ -7,6 +7,11 @@ interface WireLayerProps {
   patch: Patch
   /** What each card draws (`visibleShape`): wire ends are placed by their row in it. */
   shapes: ReadonlyMap<string, NodeShape>
+  /**
+   * What each wire carries and whether it is downmixed where it ends (`wireWidths`, from the counts the engine compiles with). Where
+   * it has no entry, or the map is absent (a note graph, and the inside of a module, where what reaches it is not known), a wire is drawn by its output's declared count (`ShapePort.channels`).
+   */
+  widths?: ReadonlyMap<string, WireWidth>
   /** A wire currently being dragged from an output port to the pointer. */
   pending: { from: PortRef; pointer: Point } | null
   onDisconnect(connectionId: string): void
@@ -28,19 +33,20 @@ const outputOf = (shapes: ReadonlyMap<string, NodeShape>, ref: PortRef): ShapePo
   shapes.get(ref.node)?.outputs.find((port) => port.id === ref.port)
 
 /**
- * Notes and control wires are drawn differently from sound, and so is sound of more than one channel where the output's node
+ * Notes and control wires are drawn differently from sound, and so is sound of more than one channel: by what the patch's counts
+ * say (`channels`: an auto node carrying two, a stereo *Downmix*, a *Track in* that two reach), else where the output's node alone
  * says so (a declared count or a channel override: `ShapePort.channels`).
  */
-const wireClass = (port: ShapePort | undefined): string =>
+const wireClass = (port: ShapePort | undefined, channels: number | undefined): string =>
   port?.kind === 'notes'
     ? styles.noteWire ?? ''
     : port?.kind === 'control'
       ? styles.controlWire ?? ''
-      : (port?.channels ?? 1) > 1
+      : (channels ?? port?.channels ?? 1) > 1
         ? styles.wideWire ?? ''
         : ''
 
-export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerProps) => {
+export const WireLayer = ({ patch, shapes, widths, pending, onDisconnect }: WireLayerProps) => {
   const pendingStart = pending ? portPoint(patch, shapes, pending.from, 'outputs') : null
 
   return (
@@ -52,9 +58,10 @@ export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerPro
         const path = wirePath(from, to)
         // A route adds to a parameter and is drawn as one, whatever its source carries: dashed in the modulation colour, its depth at the socket.
         const route = connection.role === 'route'
+        const width = widths?.get(connection.id)
         return (
           <g key={connection.id}>
-            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(outputOf(shapes, connection.from))}`} />
+            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(outputOf(shapes, connection.from), width?.channels)}`} />
             <path
               d={path}
               className={styles.wireHit}
@@ -64,6 +71,19 @@ export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerPro
             >
               <title>Click to disconnect</title>
             </path>
+            {width?.downmix && (
+              <g
+                className={styles.downmixMark}
+                transform={`translate(${to.x - 14} ${to.y})`}
+                data-testid={`downmix-${connection.id}`}
+                data-from={width.channels}
+                data-into={width.into}
+              >
+                <title>{`Downmixed: ${width.channels} channels into ${width.into}`}</title>
+                <circle r={5} />
+                <path d="M -2.5 -2 L 2.5 0 L -2.5 2" />
+              </g>
+            )}
             {route && (
               <text className={styles.depthTag} x={to.x - 10} y={to.y - 6} data-testid={`depth-${connection.id}`}>
                 {depthTag(connection.depth)}

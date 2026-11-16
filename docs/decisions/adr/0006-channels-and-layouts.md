@@ -42,7 +42,9 @@ deciders: project owner
    Reverbs and delays are `lift`, with a `spread` parameter that decorrelates the channels (slightly different delay
    lengths per channel). *Stereo reverb* merges into *Reverb* that way (`spread` on; BACKLOG E5 closes).
 3. **Conversions are visible, never silent.**
-   * Mono into an N-channel input is heard in every channel, as mono into stereo is today.
+   * Mono into an N-channel input is heard in every channel, as mono into stereo is today. A narrower signal that is
+     not mono into a wider input follows the table's discrete rule (stereo into four channels is L, R, 0, 0). A
+     parameter socket hears the downmix of a wider signal, as a narrower input does.
    * Every other change of layout goes through a converter node: *Pan* (mono or stereo to a layout), *Downmix* (type
      `downmix`, replacing *Mono sum*), and later *Encode* and *Decode*.
    * **One pan curve, two normalizations**, as now: placing a mono source (the *Pan* node) is constant power at −3 dB
@@ -54,7 +56,9 @@ deciders: project owner
      graph carry what their sources make. Mono passes through the instrument's `Output` and the insert graph's *Track
      in* as mono, and is heard in every channel only where an end needs N channels. A wider signal than the end's
      layout needs a converter node; until one is placed the documented downmix applies and the patcher marks it.
-   * The voice→shared boundaries carry what reaches them. A part can be sent to its own channel of the track (a kick
+   * The voice→shared boundaries carry what reaches them: a `sum` boundary the channels of its source, a `newest`
+     boundary (it feeds a parameter table) one channel, a wider voice output reaching it through the downmix table.
+     A part can be sent to its own channel of the track (a kick
      left, a snare right) with *Pan* or a channel router.
    * *Pan*, *Width*, *Reverb*, *Ping-pong* and *Downmix* are allowed in instruments. *Send*, *Track in*, *Track out*,
      *Return in* (and its *Group in* and *Master in* twins) and *Track audio* stay insert-only.
@@ -79,9 +83,15 @@ deciders: project owner
    node runs with N channels only when an N-channel signal reaches it, or the user sets it; a mono chain inside a
    stereo or 7.1.4 track stays mono. Buffers are allocated at the compiled N, not at 16.
    * A node in a patch has a **channel override**, `PatchNode.channels?: number`: absent means `auto` (what reaches
-     it); a number fixes the count, where 1 downmixes by the table. It replaces `PatchNode.stereo`, counts in the
-     library's structural signature as `stereo` does today (`src/core/library/clips.ts`, `src/core/preset/assets.ts`),
-     and is a structural change (ADR-0010).
+     it); a number fixes the count, where 1 downmixes by the table. It replaces `PatchNode.stereo` and is a structural
+     change (ADR-0010).
+   * **Which nodes take it:** the `lift` nodes (*Reverb* among them), *Track in*, the sampler and the compressor; not
+     converters (*Pan*, *Downmix*: their output is their own layout), graph starts and ends (*Return in*, *Group in*,
+     *Master in*, *Track out*, *Output*: they have the width their owner's layout gives or take what reaches them), or
+     `mono` nodes, which have one channel whatever is set.
+   * **The library's structural signature** (`src/core/library/clips.ts`, `src/core/preset/assets.ts`) keeps the old
+     `stereo` key for auto and 2, and adds the count only for another value, until the library's catalog and bundle
+     are next bumped (I6), which signs `channels` under its own key. Every signature and link of earlier content holds.
 7. **Channel order is defined in one place.** The internal order per layout lives in one module; export and the device
    edge map from it.
 

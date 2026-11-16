@@ -3,6 +3,7 @@ import {
   type NodeShape,
   type Patch,
   type PatchNode,
+  type WireWidth,
   type PatchTarget,
   type PortRef,
   MODULE_NODE_TYPE,
@@ -42,6 +43,8 @@ interface PatchCanvasProps {
   showStages: boolean
   /** Draw every parameter socket, not only the wired ones. */
   showSockets: boolean
+  /** What each wire carries and whether it is downmixed where it ends (`wireWidths`); absent in a note graph. */
+  widths?: ReadonlyMap<string, WireWidth>
   /** Whether a socket here can take a route: not in a note graph or a note-domain module's inside (its tooltips say so). */
   routes: boolean
   /** Where indicator cards get their live value (see `PanelView`). */
@@ -100,6 +103,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
   selected,
   showStages,
   showSockets,
+  widths,
   routes,
   readoutTrack,
   onSetNodeParams,
@@ -374,7 +378,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
           data-testid="patch-surface"
         >
-          <WireLayer patch={patch} shapes={shapes} pending={pending} onDisconnect={onDisconnect} />
+          <WireLayer patch={patch} shapes={shapes} widths={widths} pending={pending} onDisconnect={onDisconnect} />
           {visible.map((node) => (
             <NodeView
               key={node.id}

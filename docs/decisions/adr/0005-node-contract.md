@@ -78,7 +78,8 @@ interface NodeSetup {
   commands keep ids; the compiler maps them.
 * **There is no `setParam`.** A `structural` parameter (one whose change reallocates: a delay's maximum time, a table
   size) is read once, in `create`; changing it rebuilds the node through a swap (ADR-0010). It has no socket, is
-  never ramped, and is stored and recalled like any parameter.
+  never ramped, and is stored and recalled like any parameter. It is not an automation or mapping target: a change rebuilds the node, so it stays out of the lists of
+  targets (it remains in presets and snapshots).
 * Enum and switch parameters are ordinary `block` parameters, rounded and never ramped (ADR-0004).
 * `setChannel` goes: a lifted copy is handed its own channel's views, and a `layout` node gets all channels.
 

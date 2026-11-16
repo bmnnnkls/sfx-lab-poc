@@ -9,6 +9,12 @@ import { hasChannelOverride } from '../channel-override'
 import { balanceGains, downmixInto, downmixMatrix, layoutOf } from '../layout'
 import type { Channels } from '../types'
 
+/*
+ * The nodes that work on more than one channel, from *Pan*, *Width* and *Downmix* (the converters and the layout nodes) to
+ * *Reverb* and the delay lifted over two channels with their `spread`, *Ping-pong* and *Track in* at 1, 2 and 4 channels (ADR-0006
+ * rules 2 to 4, I3a steps 2 to 5). Every case that pins a number taken before the nodes were lifted says where it was taken.
+ */
+
 const SAMPLE_RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
 
@@ -409,7 +415,7 @@ describe('Track in', () => {
     return Array.from(out[channel ?? 0]!.subarray(0, 4))
   }
 
-  it('can run in stereo: each copy reads its channel, and a mono input is heard in both', () => {
+  it('at two channels: each copy reads its channel, and a mono input is heard in both', () => {
     expect(hasChannelOverride(requireNodeDefinition('trackIn'))).toBe(true)
     const input = boundary([0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1])
     expect(read(input, 0)).toEqual([0.5, 0.25, 0, 1])
@@ -419,7 +425,7 @@ describe('Track in', () => {
     expect(read(mono, 1)).toEqual([0, 0.25, 0.5, 0.75])
   })
 
-  it('in mono reads a mono input as it is and a stereo one as the average of its channels', () => {
+  it('at one channel reads a mono input as it is and a stereo one as the average of its channels', () => {
     expect(read([Float32Array.from({ length: FRAMES }, (_, i) => i / 4)])).toEqual([0, 0.25, 0.5, 0.75])
     expect(read(boundary([0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1]))).toEqual([0, 0.125, 0.25, 1])
     expect(read(undefined)).toEqual([0, 0, 0, 0])

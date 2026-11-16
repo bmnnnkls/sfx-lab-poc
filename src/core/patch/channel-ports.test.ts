@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { canConnect, connect, createDefaultFxGraph, describeNode, noteGraphFrom } from '.'
 
+/*
+ * What the patcher knows of a card's ports by channel count (ADR-0006 rules 3 and 6, I3a step 3): any width connects to any
+ * width (a mono output is heard in every channel of a wider input, a wider one downmixed by the table into a narrower), a card's
+ * ports show the channels its definition or its override gives them, and only the nodes that leave a port to follow it take an
+ * override. The wire marks themselves are `wire-widths.test.ts`.
+ */
 
 const graph = noteGraphFrom(
   [
@@ -18,13 +24,13 @@ const ref = (node: string, port: string) => ({ node, port })
 /** A pan beside a note node: no wire joins the two kinds. */
 const notes = noteGraphFrom([{ id: 'pan', type: 'pan' }, { id: 't', type: 'transpose' }], [])
 
-describe('ports of two channels', () => {
-  it('a mono output may feed a stereo input (it is heard in both channels)', () => {
+describe('ports by channel count', () => {
+  it('a mono output may feed a two-channel input (it is heard in both channels)', () => {
     expect(canConnect(graph, ref('in', 'out'), ref('width', 'in'))).toBe(true)
     expect(canConnect(graph, ref('in', 'out'), ref('out', 'in'))).toBe(true)
   })
 
-  it('a stereo output feeds a mono input or socket too (the table downmixes it, ADR-0006 rule 3), and is wired by `connect`', () => {
+  it('a two-channel output feeds a mono input or socket too (the table downmixes it, ADR-0006 rule 3), and is wired by `connect`', () => {
     expect(canConnect(graph, ref('pan', 'out'), ref('filter', 'in'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('filter', 'cutoff'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('filter', 'param:resonance'))).toBe(true)
@@ -34,7 +40,7 @@ describe('ports of two channels', () => {
     expect(wired.connections.map((c) => `${c.from.node}.${c.from.port}>${c.to.node}.${c.to.port}`)).toEqual(['pan.out>filter.in'])
   })
 
-  it('stereo feeds stereo; sound still never meets notes', () => {
+  it('two channels feed two channels; sound still never meets notes', () => {
     expect(canConnect(graph, ref('pan', 'out'), ref('width', 'in'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('out', 'in'))).toBe(true)
     expect(canConnect(notes, ref('pan', 'out'), ref('t', 'in'))).toBe(false)
@@ -47,7 +53,7 @@ describe('ports of two channels', () => {
     expect(fx.connections).toHaveLength(1)
   })
 
-  it('the starts of the other graphs are shown stereo too, with no channel override offered', () => {
+  it('the starts of the other graphs are shown at the default layout, stereo, too, with no channel override offered', () => {
     for (const type of ['returnIn', 'groupIn', 'masterIn']) {
       const shape = describeNode({ id: 'x', type, x: 0, y: 0, params: {} })
       expect(shape?.outputs[0]?.channels, type).toBe(2)
@@ -57,8 +63,9 @@ describe('ports of two channels', () => {
 
   it('only the nodes that leave a port to follow it take a channel override, and they say so', () => {
     const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.hasChannelOverride === true
-    expect(['filter', 'gain', 'delay', 'trackIn', 'reverb', 'compressor', 'pan', 'sampler'].every(capable)).toBe(true)
-    expect(['oscillator', 'lfo', 'width', 'pingPong', 'trackOut', 'output', 'downmix'].some(capable)).toBe(false)
+    expect(['filter', 'gain', 'delay', 'trackIn', 'reverb', 'compressor', 'sampler'].every(capable)).toBe(true)
+    // The converters take none (Pan and Downmix), nor graph ends, sinks and the nodes that declare every port.
+    expect(['oscillator', 'lfo', 'width', 'pingPong', 'trackOut', 'output', 'downmix', 'pan'].some(capable)).toBe(false)
   })
 
   it('Downmix shows its Layout setting as its output’s width, and ignores an override, as the plan does', () => {

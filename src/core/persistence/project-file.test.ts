@@ -163,7 +163,7 @@ describe('channel overrides in files', () => {
     expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined])
   })
 
-  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port, and keeps it on Reverb, lifted since I3a step 5; keeps a stereo wire into a mono input', () => {
+  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port and on the converters (Pan, Downmix), and keeps it on Reverb, lifted since I3a step 5; keeps a stereo wire into a mono input', () => {
     const patch = fx(
       [
         node('i', 'trackIn', { channels: 2 }),
@@ -172,6 +172,7 @@ describe('channel overrides in files', () => {
         node('r', 'reverb', { channels: 2 }),
         node('osc', 'oscillator', { channels: 1 }),
         node('d', 'downmix', { channels: 2 }),
+        node('n', 'pan', { channels: 2, stereo: true }),
         node('f', 'filter'),
         node('o', 'trackOut', { channels: 4 }),
       ],
@@ -180,7 +181,7 @@ describe('channel overrides in files', () => {
         { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: downmixed (ADR-0006 rule 3)
       ],
     )
-    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', 2], ['osc', undefined], ['d', undefined], ['f', undefined], ['o', undefined]])
+    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', 2], ['osc', undefined], ['d', undefined], ['n', undefined], ['f', undefined], ['o', undefined]])
     expect(patch.nodes.some((n) => 'stereo' in n)).toBe(false)
     expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b'])
   })

@@ -5,6 +5,12 @@ import { createDemoProject, groupNodesAsModule, patchAt } from '../project'
 import { SampleBank } from '../sample'
 import { FxGraph } from './fx-graph'
 
+/*
+ * Channels in an insert graph (ADR-0006 rules 2, 3 and 6): a lifted node runs one copy per channel of what reaches it, a node
+ * fixed at 1 downmixes by the table and one fixed at 2 widens a mono input, modulation inputs stay shared, a change of the
+ * override keeps every wire, and the counts survive grouping into a module.
+ */
+
 const SAMPLE_RATE = 48000
 const FRAMES = 128
 const BLOCKS = 30
@@ -38,7 +44,7 @@ const graph = (nodes: Spec[], wires: string[]): Patch => {
 
 const FILTER = { cutoff: 700 }
 
-describe('stereo in an insert graph', () => {
+describe('channels in an insert graph', () => {
   const input = sine(1500)
 
   it('a mono signal reaching Track out is heard in both channels', () => {
@@ -47,7 +53,7 @@ describe('stereo in an insert graph', () => {
     expect(right).toEqual(input)
   })
 
-  it('a stereo-lifted filter equals two mono ones with the same settings', () => {
+  it('a filter lifted to two channels equals two mono ones with the same settings', () => {
     const mono = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: FILTER }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']), input)
     const lifted = run(
       graph(
@@ -99,7 +105,7 @@ describe('stereo in an insert graph', () => {
     expect(describeNode(patch.nodes.find((n) => n.id === 'f')!)?.inputs.filter((p) => p.param === undefined).map((p) => p.channels ?? 1)).toEqual([2, 1])
   })
 
-  it('a stereo delay keeps each channel apart', () => {
+  it('a delay lifted to two channels keeps each channel apart', () => {
     const impulse = new Float32Array(BLOCKS * FRAMES)
     impulse[0] = 1
     const patch = graph(
@@ -141,7 +147,7 @@ describe('stereo in an insert graph', () => {
     }
     expect(setNodeChannels(patch, 'f', 2)).toBe(patch) // already 2: same object
     expect(setNodeChannels(patch, 'w', 2)).toBe(patch) // width declares its ports: it takes no override
-    expect(setNodeChannels(patch, 'p', 2).nodes.find((n) => n.id === 'p')?.channels).toBe(2) // pan's input follows it (I3a step 5)
+    expect(setNodeChannels(patch, 'p', 2)).toBe(patch) // pan is a converter: it places a mono input and balances a stereo one, so it takes no override (the owner's call before I3a step 7)
     for (const wrong of [0, 17, 1.5, Number.NaN]) expect(setNodeChannels(patch, 'f', wrong), String(wrong)).toBe(patch)
   })
 })

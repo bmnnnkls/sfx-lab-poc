@@ -9,7 +9,7 @@ import { renderProject } from './bounce'
 import type { EngineCommand } from './commands'
 
 /*
- * The sampler in stereo (ADR-0006; I3a step 5, decision 9): its output has its sample's played count, worked out when the
+ * The sampler’s played channels (ADR-0006; I3a step 5, decision 9): its output has its sample's played count, worked out when the
  * plan is compiled from the project's samples (`SampleInfo.channels`: two for exactly two, one for any other count, a file of
  * more than two being kept as their average), which `diffProject` sends the engine first
  * (`sample/setChannels`). A stereo sample plays its two channels through the track; a change of the node's sample to one of
@@ -49,7 +49,7 @@ const instrumentOf = (project: Project): Instrument => {
   return new Instrument(trackOf(project).patch, RATE, 1, bank, undefined, undefined, createNonFiniteCount())
 }
 
-describe('the sampler in stereo', () => {
+describe('the sampler’s played channels', () => {
   it('plays a stereo sample in two channels, each its own, through the track', () => {
     expect(instrumentOf(projectOf(STEREO)).output).toHaveLength(2)
     const { left, right } = bounced(projectOf(STEREO))

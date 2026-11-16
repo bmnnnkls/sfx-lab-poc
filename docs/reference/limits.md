@@ -2,6 +2,10 @@
 
 Deliberate limits of the proof of concept. Accepted performance limits are in [STATUS.md](../STATUS.md#accepted-limits).
 
+* Layouts are mono and stereo only: a track, a return and a group bus choose one, the master is stereo, the bounce and the
+  device output are two channels, and a device with fewer channels than asked plays a downmix. Inside a graph a wire
+  carries up to 16 channels, but no picker reaches more than two; quad, 5.1, 7.1, 7.1.4 and ambisonics are types, tables and
+  tests. A file of more than two channels plays its stored average, mono.
 * One clip plays per track. Polyphony has simple voice stealing and no unison, glide or legato modes.
 * Audio clips have no time-stretch (only re-pitch or original speed), no loop crossfade (a loop whose ends don't
   match will click unless you add fades) and no recording. Trim is non-destructive but there are no separate loop

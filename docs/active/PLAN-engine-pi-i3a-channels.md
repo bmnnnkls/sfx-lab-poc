@@ -793,5 +793,73 @@ graph row 0, the scenes as at `241f59c`; the CPU harness, ABBA against `241f59c`
   reference records it; the reader goes with I6's bump).
 * ADR-0006 is edited in place in step 7: rule 3 (a parameter socket hears the downmix; a narrower non-mono signal into a
   wider input follows the table, stereo into four channels L, R, 0, 0), rule 4 (a `newest` voice→shared boundary is one
-  channel and hears the downmix), rule 6 (the override set above, and decision 7's interim signature shape until I6),
-  and its context's count of `insertOnly` nodes.
+  channel and hears the downmix), rule 6 (the override set above, and decision 7's interim signature shape until I6).
+  Its Context stays as it was: it describes the state the decision was made in.
+
+**Step 7: the UI, the docs, the baselines, the references** (junior; three parts: A, the UI and code, in the main
+checkout, and B, the docs and ADRs, in a worktree, in parallel, A owning `src/` and `tests/` and B `docs/`, meeting at
+the UI B documents as A built it; then C, the references and the harness; A two rework rounds, one blocker; B one).
+**A.** The **Layout** select in the graph editor's toolbar, after the title (after Voices on an instrument's patch tab),
+on the patch and fx tabs of every track kind and a group bus's graph: Mono, Stereo, and "Quad (later)", "5.1 (later)",
+"7.1 (later)", "7.1.4 (later)" disabled; the master's disabled at Stereo; one undoable edit (`setTrackLayout`,
+`setGroupLayout`; stereo never written) that the sync turns into `track/setLayout`. **The wire marks** come from the
+counts the engine compiles: `wireWidths(patch, modules, ends, samples)` (`src/core/patch/wire-widths.ts`) with
+`graphEnds(project, owner, graph, samples)` (`src/core/project/graph-ends.ts`) gives each wire its channels, its input's
+width and whether it is downmixed; a wire of two or more channels is drawn with the existing thick `wideWire` stroke
+(not a double line, as the Design and decision 11 say: the thick stroke is what stereo wires already looked like), and a
+**downmix marker** (a dot with an arrowhead before the input, tooltip "Downmixed: N channels into M") sits where a wider
+signal meets a narrower input, a parameter socket or a mono end. Inside an open module the wires keep the ports'
+declared counts and carry no mark (a module is one definition used in many places; the graph view's open path holds
+module ids, not uses). The widths are keyed on a string of the graph's structure, the owner, the samples and the
+modules (`wire-key.ts`), so a node drag or a knob turn doesn't recount. The owner's calls: a structural parameter
+resolves `automatable: false` with its reason and `interpolation: 'hold'`, leaves the lane pickers and MIDI learn, stays
+in snapshots and presets (an A/B morph switches it at the midpoint; an armed recall applies it as a base value without
+recording a lane, where it threw "Recall control cannot be recorded": the correctness review's blocker; a Touch drag on
+one is silent and applies as a base edit); *Pan* takes no channel override; the strip's pan is disabled and dimmed, with
+a tooltip, on a track or bus whose destination is a mono group bus. Comments and JSDoc left for step 7 are corrected.
+Six test files are renamed and retitled to the layout model (`patch/channel-ports`, `instrument/fx-channels`,
+`dsp/nodes/channel-nodes`, `engine/audio-track-channels`, `engine/instrument-channels`, `engine/sampler-channels`), no
+assertion removed. **B.** `mixing-and-routing.md`'s stereo section is now "Channels in a graph" (the layout-width rule
+once, counts per wire and the marks, the policies and the override set, instruments outputting what they make with the
+two boundaries, structural parameters, the strip as the converter slot with the pan inert into a mono bus, sends, the
+device request); `graphs-and-nodes.md` has "Channels"; `common-changes.md` has "Declare a node's channels"; the guide
+tour, `control-nodes-and-panels.md`, `control-and-automation.md`, `library-and-presets.md`, `reference/limits.md`,
+`IDEAS.md` and `decisions/README.md` row 213 follow; BACKLOG X17 (a file of more than two channels folded to stereo by
+the table at import). ADR-0006 rules 3, 4 and 6 and ADR-0005's line on structural parameters are edited in place as the
+owner's calls say; ADR-0006's Context is left as the state the decision was made in (a first edit of its `insertOnly`
+count was reverted, and the owner's-calls note above corrected: the owner had agreed to the rules, not to the Context).
+
+Kept for later: the patcher's marks inside a module (they would need the use's context); an armed recall of only
+structural entries while stopped still throws "Armed recall requires playback…" before anything is recorded (the
+existing rule); `snapshots.ts` admits a structural parameter even when it is non-automatable for another reason (latent:
+neither structural parameter has a socket or a panel kind); `StereoBus` keeps its name. BACKLOG X1 and STATUS still
+name I3a as next: for the landing.
+
+**C.** Before the retake, golden against I2's references failed exact on exactly the ten renders step 5 changed (Low
+Light scenes 1, 5, 6, 8; Glass Rain 1 to 6; largest differences 6.7e-3 to 3.5e-2, residuals −46 to −60 dB) and passed
+62 with exact mode off. The references are retaken into `docs/measurements/engine-pi-i3a/` (`references.json`, 61
+fingerprints, `changed-renders.md` with the ten, their cause and the owner's listening check), rendered with
+`--allow-dirty` from `414d33a` and the step's uncommitted tree (the manifest's `-dirty` folder, as I2's was); 51 of 61
+hashes equal I2's. `MEASUREMENTS_CAMPAIGN` and every pointer to the current folder name `engine-pi-i3a`. The harness
+after I3a is in `engine-pi-i3a/final/` (the four timing runners twice and the probe once, native runner, load 2.3 to
+2.9) and `reference/baselines.md`; BACKLOG gains the *arp* row's `VoiceState` item for I3b.
+
+*Check (the plan's Verification):* golden 62 of 62 exact against the new references, and `render-references.ts
+--verify` reproduces 61 of 61 hashes; every other render exact against I2's through steps 1 to 7. The harness against
+I2's baseline (mean of two runs each): scenes geomean 1.006, none over 10% (worst Low Light 6 Build 1.048); presets
+geomean 1.007, none over 10% (worst 1.048); nodes geomean 0.981, none over 10% slower (the graph ends 1.07 to 1.08 at
+0.04 µs; `sampler` 1.05, every run above I2's, the node step 5 grew; `smooth`, `controlDelay`, `schmitt` the known
+two-figure jumpers); the node rows at N = 1 and 2 in the README (*Reverb* at two channels 8.06 µs against *Stereo
+reverb*'s 7.62, the linked compressor 4.16 against 7.58 lifted); modulation geomean 0.999, one row over 10%,
+`pan/constant` 1.14 (a stable +0.018 µs per *Pan* per block from step 5's mono/stereo dispatch; scenes and presets flat;
+noted, not fixed). The allocation probe: 161 rows, every node row 0 (61 under a curve), the graph rows 0
+(`graph/stereo-voice` among them), *no-notes* and *count-in* 0, the scenes at I2's figures (drop 1160.9, steal 79.6,
+automation 35.8, arrangement 96.4, session-audio 32) but *arp* 144.68 against 140.58 (tier-dependent, step 4; the BACKLOG
+item). The exit criteria: a mono patch renders identically in both channels (step 4); every shipped graph bit for bit as
+at I2 but the three returns' renders (steps 2 to 6, and the ten above); a lifted node at N = 4 equals four mono runs
+(step 2); the conversions follow the documented curve and table (steps 1, 5, 6); *Reverb* at Spread 1 stands in for
+*Stereo reverb* by the owner's ear (2026-11-16); O2's stereo instruments (step 4's hard-left and hard-right voices through
+the track). Typecheck clean; 4534 unit tests; every smoke group (271, among them the Layout select, the wire marks, the
+inert pan and the structural parameter's release) and the audio specs (36) on the step's final tree; link check clean.
+Not verified, as the plan says: layouts beyond stereo outside unit tests, the device fallback on a real multichannel
+interface, Firefox and Safari.

@@ -1,5 +1,6 @@
 import {
   type Clip,
+  type EndLayout,
   type ControlOwner,
   setTimelineLanesOpen,
   type ClipRef,
@@ -74,6 +75,8 @@ import {
   setTrackPan,
   setTrackSoloed,
   setTrackVoices,
+  setTrackLayout,
+  setGroupLayout,
   setTrackMidiInput,
   setTrackBendRange,
   setTrackSend,
@@ -207,6 +210,9 @@ interface ProjectActions {
    */
   updateAudioClip(ref: ClipRef, changes: AudioClipChanges): void
   setTrackVoices(trackId: string, voices: number): void
+  /** Sets the layout of a track's graph and strip (mono or stereo), or of a group bus's (`setTrackLayout`, `setGroupLayout`). One undo step. */
+  setTrackLayout(trackId: string, layout: EndLayout): void
+  setGroupLayout(groupId: string, layout: EndLayout): void
   /** Gives an instrument track its own MIDI input, or (undefined) lets it follow the selection again. One undo step. */
   setTrackMidiInput(trackId: string, input: MidiTrackInput | undefined): void
   /** Sets how far an instrument track's pitch wheel bends, 0 to 24 semitones. One undo step. */
@@ -431,6 +437,8 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         `audio:${ref.kind === 'region' ? ref.regionId : ref.clipId}:${Object.keys(changes).sort().join(',')}`,
       ),
     setTrackVoices: (trackId, voices) => edit((project) => setTrackVoices(project, trackId, voices)),
+    setTrackLayout: (trackId, layout) => edit((project) => setTrackLayout(project, trackId, layout)),
+    setGroupLayout: (groupId, layout) => edit((project) => setGroupLayout(project, groupId, layout)),
     setTrackMidiInput: (trackId, input) => edit((project) => setTrackMidiInput(project, trackId, input)),
     setTrackBendRange: (trackId, range) => edit((project) => setTrackBendRange(project, trackId, range)),
 
