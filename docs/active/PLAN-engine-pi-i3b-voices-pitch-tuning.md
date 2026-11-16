@@ -1,139 +1,486 @@
 ---
 status: active
-date: 2026-11-07
-note: "Iteration 3b of the engine PI (BACKLOG X1): voices, pitch and tuning. An outline, reviewed on 2026-11-15; the full plan is written when I3a lands."
+date: 2026-11-16
+note: "Iteration 3b of the engine PI (BACKLOG X1): voices, pitch and tuning. A full plan, written on 2026-11-16 after I3a landed; its decisions table awaits the owner's sign-off."
 ---
 # Plan: engine PI, I3b, voices, pitch and tuning
 
 Builds [ADR-0007](../decisions/adr/0007-voice-architecture.md) (voice settings, modes, glide, unison, stealing,
-per-voice facts), the pitch and tuning rules of [ADR-0003](../decisions/adr/0003-signal-conventions.md), and the
-note-on counter of [ADR-0012](../decisions/adr/0012-determinism.md). The second half of the report's I3. The voice
-settings and tuning UI are not specified: a coarse proposal is below, refined in the UI review.
+per-voice facts), the pitch and tuning rules of [ADR-0003](../decisions/adr/0003-signal-conventions.md), and the note-on
+counter of [ADR-0012](../decisions/adr/0012-determinism.md), on I2's parameter tables and I3a's channels. The second
+half of the report's I3. The voice settings and tuning UI are not specified: a coarse proposal is below, refined in the
+UI review.
 
 ## Goal
 
-* `voices` is a `VoiceSettings` object (count up to 32, mode, priority, glide, unison), carried by presets, library
-  items and *Duplicate*, sanitized, sent as `track/setVoices`.
-* Poly, mono and legato modes with last, low or high priority; glide in the pitch domain, by time or per octave,
-  always or legato only; unison as lanes inside a voice (1 to 8, detune, spread, blend), the stage run per lane, with
-  a fast-path hook; stealing the quietest released voice first, then the oldest held with the extremes protected, with
-  a 3 ms fade in one of two spare voices and `reset()` on a poly steal. Voices × lanes is capped (decision 6): the
-  full setting, 32 voices of 8 lanes, is 256 copies of the voice stage, and at I2's 13.1 µs for the flagship voice
-  that is 3.4 ms of a 2.67 ms block.
-* `VoiceState` holds `note`, `pitch`, `gate`, `velocity`, `pressure`, `bend`, `slide`, `random`, `lane`, `age`; the
-  Note node outputs them (`frequency` too); per-note randomness and lane phases come from the note-on counter, reset
-  at transport start. Its numeric facts live in one typed array per lane (decision 9), so every node reads them alike:
-  I1 step 9 left the Note node reading voice objects of several shapes, which V8 boxes (32 bytes per held voice under
-  a bent wheel), rather than add an array beside the fields.
-* Pitch is a note number: the oscillator, sampler and comb get a `pitch` parameter (audio-rate, bound to `Note.pitch`),
-  the oscillator loses `frequency`, `pitchAmount` and its `freq` and `pitch` inputs, the filter loses `cvAmount` and
-  its `cutoff` input and gets key tracking as a pitch amount around C4; display units for pitch and phase; wire colours
-  by meaning.
-* `Note.pitch` moves inside a block where the bend or a glide does: an audio-rate parameter reads its source per
-  frame without a ramp (ADR-0004), so a pitch written as one constant per block would step the oscillator every block.
-  The lfo's random shape draws from the voice's salt and the note-on counter (I1 left it on its own generator, ADR-0012
-  rule 2).
-* Project and track tuning (12-TET at a reference pitch, or a Scala table with a keyboard mapping) applied at note-on;
-  the *Tuning* node for in-patch cases.
-* The examples' pitch wiring is rewired in the DSL (`note.pitch>osc.pitch`, the ratio chains through *Ratio →
-  semitones*), since the old inputs are gone; the full rebuild (routes, the waveshaper) stays I6's.
+When I3b is done:
 
-Exit criteria: O2's measures (mono, legato and glide; unison 1 to 8 with spread; stealing without a click above
-−60 dBFS; 32 voices); determinism with 8 against 32 voices (identical per-note random values); the conversion rule's
-cost visible in the harness (ADR-0005 rule 7); the harness's unison rows (the flagship voice at 1, 4 and 8 lanes); the
-build time and the memory of an instrument at the cap, measured and written into `reference/baselines.md`; the
-allocation probe's bent-wheel row at 0.
+* `voices` is a `VoiceSettings` object (count up to 32, mode, priority, glide, unison), carried by library items, a
+  preset's saved revision and *Duplicate*, sanitized, sent as `track/setVoices`. A file's or a library record's plain
+  number is read as its count.
+* Poly, mono and legato modes with last, low or high priority; glide in the pitch domain, by time or per octave, always
+  or legato only; unison as lanes inside a voice (1 to 8, detune, spread, blend), the voice stage run once per lane;
+  stealing the quietest released voice first, then the oldest held one with the lowest and the highest protected, with a
+  3 ms fade while the new note starts in one of two spare voices, and `reset()` on a poly steal. Voices × lanes is
+  capped (decision 6).
+* A voice's facts (`note`, `pitch`, `gate`, `velocity`, `pressure`, `bend`, `slide`, `random`, `lane`, `age`, and
+  `frequency`) live in one typed array per lane, written by the voice and output by the Note node. Per-note random
+  values come from a note-on counter that restarts at transport start.
+* Pitch is a note number. The oscillator, the sampler and the comb have a `pitch` parameter, bound to `Note.pitch`; the
+  oscillator's `frequency`, `pitchAmount` and its `freq` and `pitch` inputs are gone, and so are the filter's `cutoff`
+  input and `cvAmount` and the sampler's `freq` input. Pitch and cutoff modulation are routes; linear FM goes into the
+  oscillator's `fm` input; key tracking reads the voice's pitch around C4.
+* `Note.pitch` moves inside a block where a glide or the wheel does, so an oscillator never steps at a block's edge.
+* The shipped content (both examples, the Starters, the demo project, the Factory, the default patches, the harness's
+  patches) is rewired to the new ports in the DSL. The full rebuild (macros, the waveshaper) stays I6's.
+* The project and each track have a tuning (12-TET at a reference pitch, or a Scala table with a keyboard mapping),
+  applied at note-on; the *Tuning* node covers in-patch cases.
+* Pitch rows show display units, wires are coloured by what they carry, and the instrument's toolbar has the voice
+  settings.
 
-## Inventory (to complete when I3a lands)
+Exit criteria (the report's I3 row, its voices half, and ADR-0007's tests): O2's measures (mono, legato and glide;
+unison 1 to 8 with spread; a steal without a click above −60 dBFS; 32 voices); the same notes with 8 and with 32 voices
+give identical per-note random values; a bend and a glide cross a block's edge without a step in the oscillator's phase
+increment; ADR-0005 rule 7's conversion visible in the harness (the oscillator on a constant and on a moving pitch); the
+flagship voice at 1, 4 and 8 lanes in the harness, and the build time and the memory of an instrument at the cap, in
+`reference/baselines.md`; the allocation probe's scenes at I3a's figures or below, the held-chord-under-a-bent-wheel
+remainder gone and the *arp* row baselined again (BACKLOG X18); no scene and no preset more than 10% slower than I3a's
+baseline without a note.
 
-`voice-pool.ts` (`allocate`, `clock`, `noteOff` by identity), `voice.ts` (`VoiceState`, `bentFrequencyAt`, the peak and
-silence detection), `instrument.ts` (the pool and the voice stages), `project/edit.ts` (`MAX_VOICES`, `setTrackVoices`),
-`persistence/sanitize-project.ts` (the clamp), `preset/types.ts` and the library items (`voices: number`),
-`track-duplicate.ts`, `commands.ts` (`track/setVoices`), the Note node (`note.node.ts`), the oscillator, sampler,
-comb and filter nodes, `math/midi.ts` (the conversion nodes) and `math/conversions.ts` (*Ratio → semitones*),
-`voice-seed.test.ts`, `midi/expression.ts` (bend range, pressure, CC74), the examples' pitch wiring
-(`tech-house/synths.ts`, `generative/modules.ts`, `factory/starters.ts`, the demo project), the property editor's
-unit display (`ParamRow.tsx`, `NumberField.tsx`), `WireLayer.tsx` for colours. From I3a, once it lands: the voice →
-shared boundaries and `voiceSum` at N channels, `balanceGains` (`dsp/layout.ts`), `NodeSetup.channel`, the sampler as
-a stereo source, and how many of the reference renders hold a steal.
+Not I3b's work: MPE and per-note expression (BACKLOG D2; the facts are per voice and filled from the track); release
+velocity; the unison fast path inside an oscillator (a hook only); voices and lanes built in background slices and a
+count change that keeps the sounding voices (I4, ADR-0010); the band-limited oscillator, `pm`, sync and the
+Karplus-Strong comb (I5); macros and the content's full rebuild (I6); the preset gate itself (I6; this plan settles how
+its CPU line reads a voice with lanes).
+
+## Inventory
+
+**The voice layer** (`src/core/instrument/`). `VoicePool` (`voice-pool.ts`, 81 lines) scans its voices: a free one
+first, else the oldest released, else the oldest (`allocate`); `clock` counts note-ons for good and is each voice's
+`startedAt`, which also orders `newest()`; `noteOff` releases by identity, or by pitch for a caller without one; nothing
+resets `clock`. `Voice` (`voice.ts`) holds a `VoiceState` object (`frequency`, `velocity`, `gate`, `trigger`,
+`pressure?`, `bend?`; `dsp/types.ts` 94), fills it in `express()` at `start` and before every block from the track's
+`TrackExpression` through `bentFrequencyAt` (`midi/expression.ts`: `440 · 2 ** ((pitch + bend · range − 69) / 12)`), and
+decides when it is done from its sinks' peak (−80 dB for 50 ms after the release, 10 s at most). `start` calls
+`restartStage` (the ramps start afresh) and never the nodes' `reset()`, so a stolen voice's envelope goes on from its
+level, and a reused voice's oscillators from their phase. `Instrument` (`instrument.ts`) builds one stage per voice
+(`instantiateStage(plan.voice, …, slot)`, the slot handed to the nodes as `NodeSetup.voiceSalt`), one `BufferPool`
+region per voice, and adds each active voice's sinks and `sum` boundary sources channel by channel; the `newest`
+boundaries copy the newest voice's buffers. The count is fixed at construction: `TrackRuntime.setVoices`
+(`engine/track-runtime.ts` 268) cancels the track's notes and builds a new `Instrument` from the patch with the values
+set since (`PatchSets`), dropping every voice, tail and LFO phase, as `setPatch` does. A live `track/setSample` on the
+instrument's own sampler is not written into that patch (BACKLOG X19).
+
+**`voices` as a number.** `InstrumentTrack.voices` (`project/types.ts` 102), `AssetPayload.voices` for an instrument
+(`preset/types.ts` 11), `track/add` and `track/setVoices` (`engine/commands.ts` 65, 132). `MIN_VOICES` 1, `MAX_VOICES`
+16, `DEFAULT_VOICES` 8 and `setTrackVoices` (`project/edit.ts`); the clamp in `sanitize-project.ts` 116 and, with the
+numbers written out, in `sanitize-presets.ts` 55; `InstrumentSpec.voices` in the examples (`examples/tracks.ts`). Copied
+whole by `track-duplicate.ts`, captured by `captureAsset`, set on insert by `library/assets.ts` 150; a preset recall
+sets parameter values and samples and never the count (`recallPresetState`), and refuses a preset whose signature
+differs. **Signed:** `assetSignature` hashes `payload.voices` as the third entry of an instrument's tuple
+(`preset/assets.ts` 52), `linkShape` hashes that, and `signature-migration.ts` passes the entry through; `graphShape`
+does not hold it. A bundle import and a stored catalog compare each revision with its sanitized form
+(`validate-library.ts`; gotchas, "A renamed field needs a reader"). `diff-project.ts` 123 sends `track/setVoices` on a
+change; the count is not in `structureOf`. The UI is one **Voices** `<select>` in `GraphEditor.tsx` (1, 2, 3, 4, 6, 8,
+12, 16; Low Light's arp is saved at 5). In the content: Low Light's 13 tracks hold 2 to 8 voices, Glass Rain's 9 hold 2
+to 8, the Starters and the demo 8; 15 of the 26 Factory instruments have 2 or 3, so the reference phrase's four-note
+chord steals on them. No count of steals per reference render exists.
+
+**Seeds.** A seeded source reads `voiceSalt`, the slot: `voiceSeed(seed, salt, differ)` (`dsp/random.ts`) for noise,
+random, geiger and perlin, reseeded on create, `reset()` or a latched set. The LFO's *random* shape runs its own
+generator from a fixed state, the same sequence in every voice, with no seed parameter and no Voices option
+(`lfo.node.ts`; ADR-0012 rule 2 wants `dsp/random.ts` alone). No per-note random value exists. `voice-seed.test.ts`
+holds that voices differ or agree by the node's Voices option and that the same notes render alike.
+
+**Notes and expression.** `NoteEvent` is `noteOn`, `noteOff` or `allOff` with a beat, a pitch, a velocity and an
+identity (`session/types.ts`); events are sorted by beat, then kind, stably, so note-ons on one beat keep the order of
+their clip's notes, then by frame and track; nothing sorts them by pitch. Expression is per track: one `TrackExpression`
+(`bend`, `bendRange`, `pressure`, `cc[120]`), read by every voice once per block (decisions 152 and 159); CC74 is one of
+the CCs, and nothing is called slide. The transport's `newRun()` (`engine/engine.ts`) starts a run for `transport/play`,
+`arrangement/play` and the launches; a bounce builds a new `Engine`.
+
+**Pitch in the nodes** (`src/core/dsp/nodes/`). The oscillator: parameters `frequency` (20 to 4000 Hz, audio rate),
+`detune` (±1200 ct, audio rate), `pitchAmount` (0 to 24 st); inputs `freq` (Hz, overriding `frequency`) and `pitch` (a
+CV times `pitchAmount`); `f = (freq or frequency) · 2^(detune/1200) · 2^(cv · pitchAmount / 12)`; it does not read the
+voice, and `reset()` puts its phase at 0. The sampler: `root` (a key), `tune` (cents), a `freq` input; speed is `freq /
+rootFrequency`, the original speed with nothing wired. The comb: `follow` (note or fixed), `pitch` (an offset, ±36 st),
+`frequency`; in *note* it reads `voice.frequency`. The filter: `cutoff` (audio rate), a `cutoff` input scaled by
+`cvAmount` (octaves), and `keyTrack` (0 to 1), which reads `voice.frequency` around 261.6256 Hz. The Note node outputs
+`frequency`, `gate`, `velocity`, `pressure`, `bend`, each a constant per block, the gate dipping one frame on a new
+`trigger`. `registry.test.ts` lists `note.frequency` and `oscillator.pitch` as the two exceptions I3 resolves. The
+conversions: *MIDI → Hz* and *Hz → MIDI* (each with its own Tuning (A4) parameter), *Semitones → ratio*, *Ratio →
+semitones* (`math/midi.ts`, `math/conversions.ts`); `exp2` and `log2` in `dsp/fast-math.ts`; 440 written out in
+`shared/math.ts`, `midi/expression.ts`, the sampler and `math/midi.ts`. No project tuning, no Scala code.
+
+**The content's pitch and cutoff wiring** (the DSL, `examples/builder.ts`: `'a.port>b.port'`, a route as `@depth` with
+`u` or `b`, a socket as `node.param:<id>`, every wire checked by `canConnect`). Into an oscillator's `freq`: 26 wire
+strings, 46 oscillators once the templates expand: 18 plain `note.frequency>osc.freq` (the default patch, Low Light's
+synths, Glass Rain's pad and sub, four in the Starters) and the rest through Hz arithmetic: a ratio multiply (Low
+Light's ×2.76 overtone, the organ's five drawbars at 0.5 to 4, the *Overtones* example module's 17, the Starters'
+octave), linear FM as `note + mod · index` in Hz (the FM Starter, Glass Rain's Mallet, which also bends its carrier by
+`1 − bend · env`), and a multiplied vibrato (`note · (1 + lfo · 0.0035)` into the organ). Into an oscillator's `pitch`
+input: 4 (a kick's pitch drop at `pitchAmount` 5 with a knob on it, the riser's whine, a fixed 330 Hz oscillator, at 24,
+the lead's vibrato at 0.5 on two oscillators with a knob). Six fixed "metal" squares (205.3 to 800 Hz) have no wire.
+Into a filter's `cutoff` input: 16 (envelopes, Perlin and LFOs, a kick's and the heart's resonant ring at 55 Hz), with
+eleven `cvAmount` values from 1 to 5 and eleven knobs wired to `param:cvAmount`; three more knobs on
+`param:pitchAmount`. `keyTrack` is used once (the lead, 0.5). Glass Rain's *Scale note* module ends in *MIDI → Hz*. No
+sampler and no comb in shipped content; `sampler-patch.ts` (a sample added as a track) wires
+`note.frequency>sampler.freq`. Signatures hold port ids and not values (`assetSignature`, `graphShape`), so every
+rewired graph signs anew.
+
+**Tests and harness that name the ports.** About 31 test files wire `freq`, 12 the filter's `cutoff` input, and a
+handful name `pitchAmount`, `cvAmount` or the oscillator's `frequency` (among them `modulation.test.ts`,
+`derives.test.ts`, `effects-tails.test.ts`, `property-rows.test.ts`, the browser specs' `automation-project.ts`). The
+harness: `tests/harness/patches.ts` (`flagshipPatch`, three saws on `note.frequency>osc.freq`, and `unison7Patch`),
+`cpu-nodes.ts` (a `freq` port is fed a constant 220 Hz, a `pitch` port a sine: decision 194; the context's voice is an
+object, as `dsp/probe.ts`'s is), `alloc.ts` (the *steal* scene: 4 voices, 16 notes; the *arp* scene; no row plays a note
+under a bent wheel, and `engine-alloc.measure.test.ts` records about 32 B per held voice a block while the wheel or
+pressure holds a fraction). The musical tests: `low-light.test.ts` (the kick alike on every hit, the bass in A minor),
+`glass-rain.test.ts` (the scale, the arp waking), `expressive-lead.test.ts`, `shipped-signatures.test.ts`,
+`shipped-channels.test.ts`. No CPU gate exists in code: `cpu-presets.ts` measures µs per voice per block without a
+threshold (ADR-0015 rule 6's 40 µs is I6's test).
+
+**UI.** `ParamSpec.unit` is free text shown after the value (`ParamRow.tsx`, `formatParam` in
+`ui/shared/param-scale.ts`); `format: 'midiNote'` shows a note name. Route depths show octaves on a logarithmic
+parameter and the unit on a linear one (`route-rows.ts`), with "Pitch source: added raw" when the source carries
+`pitch`. A drawn wire into a socket is a route except from a control (decision 233). A wire dropped on the canvas
+connects to the new node's first input that is not a socket (`wire-drop.ts`). Wires are classed `noteWire`,
+`controlWire`, `wideWire` or plain (`WireLayer.tsx`); the tokens `--signal-audio`, `--signal-pitch`, `--signal-gate`,
+`--signal-mod`, `--signal-notes`, `--signal-control` exist in the three themes and only `--signal-mod` is used.
+`PortSpec.carries` is declared on every port.
+
+**From I3a.** The voice → shared boundaries and the voice sum at N channels, `balanceGains` (`dsp/layout.ts`),
+`NodeSetup.channel`, the sampler as a stereo source, a rebuild of the insert graph when the instrument's width changes
+(`matchFx`).
 
 ## Design
 
-* **Settings.** `VoiceSettings` as ADR-0007 rule 1; `voices.count` where the number was; defaults poly, last, glide
-  off, one lane. The sanitizer and the editor keep `count × lanes` within the cap by lowering the count (decision 6).
-* **The pool.** A held-note stack per instrument for mono and legato; the steal order with the two spares and the
-  3 ms fade; `reset()` on poly steals; the note-on counter (`clock`) reset by `transport/play` and at the bounce's
-  start, with simultaneous note-ons in clip order then pitch.
-* **Lanes.** The plan compiles the voice stage once per lane (voices × lanes instances from the pool); per lane a
-  detune offset on a curve, a seeded phase, `lane` in −1..1 and its own `random`, and its own slots of the facts'
-  array (decision 9); the sum at 1/√N through the balance curve (I3a's `balanceGains`, each lane at `lane · spread`)
-  into the voice's channels. The voice's width (decision 8): at `spread` 0 the sum keeps the stage's width, so a mono
-  patch with unison stays mono; above 0 it is at least stereo, a mono lane placed and a stereo lane balanced; a stage
-  wider than stereo is summed without spread. Crossing 0 changes the width, so it rebuilds (ADR-0010); a move above 0
-  only changes the gains. A `unisonScope` hook on oscillators that can take lanes internally, unused.
-* **Pitch.** The voice computes `pitch = tune(note) + glide + bend` per lane, the lane's detune added: one constant
-  for the block when neither the glide nor the bend moves in it, and a per-frame ramp from the block's first value to
-  its last when one does, written by the voice into the buffer `Note.pitch` hands out (a constant per block would
-  step the oscillator at every block edge, the Goal's point). `tune` is the seam the tuning step fills: until then
-  12-TET at 440 Hz. Nodes read `pitch` with ADR-0005 rule 7's conversion. The oscillator's `pitch` parameter is
-  `rate: 'audio'`; the DSL binds `Note.pitch` to it; the patcher's default wiring for a new oscillator does the same.
-* **Tuning.** `Project.tuning` and `Track.tuning` (`{ kind: '12tet', a4 }` or `{ kind: 'scala', scl, kbm? }`), a
-  `.scl` and `.kbm` parser in `core/tuning/`, a `TuningTable` of 128 pitches built when the setting changes, one
-  lookup per note-on. The *Tuning* node with a typed `setTuning` and a picker, mapping keys or snapping pitches.
-* **Coarse UI proposal.** Voice settings in the instrument header's popover: count, mode, priority, glide (mode, time,
-  unit), unison (lanes, detune, spread, blend). Tuning in project settings (reference pitch; import a Scala file) and
-  per track (Follow project, 12-TET, a file). The property editor's unit menu on pitch and phase rows (Hz, note, cents;
-  degrees). Wire colours from the tokens. Refined in the UI review.
+### Settings and the format
 
-## Steps (sketch)
+`VoiceSettings` as ADR-0007 rule 1 (`src/core/project/voice-settings.ts`, with its defaults, limits and sanitizer in one
+place): `count` 1 to 32 (default 8), `mode` poly, `priority` last, `glide` `{ mode: 'off', time: 0.1, unit: 'seconds' }`
+(time 0 to 10 s), `unison` `{ lanes: 1, detune: 20, spread: 0.5, blend: 1 }` (detune 0 to 100 ct). `voices` holds it
+wherever the number was. The sanitizer reads a number as `{ count }` with the defaults, under v16 without a bump
+(ADR-0002 rule 2, as `stereo: true` was read in I3a), writes the whole object, and keeps `count × lanes` within the cap
+by lowering the count (decision 6).
 
-1. `VoiceSettings` through the model, sanitizing, presets, library, Duplicate, the command.
-2. The pool: modes, priority, the stack, the steal order, spares, fades, resets; the note-on counter and the seed
-   tests.
-3. `VoiceState` in its typed array, the Note node's outputs, per-voice expression slots.
-4. Pitch: the `pitch` parameters, the conversions, the `tune` seam, the ramp inside a block, the CV inputs removed, key
-   tracking, the examples rewired; a listening check and a retake of the references.
-5. Lanes: compile per lane, detune, spread and the voice's width, blend, the cap, the fast-path hook; the determinism
-   test with 8 and 32 voices; the unison rows, the build time and the memory at the cap.
-6. Tuning: types, parser, table, note-on lookup behind the seam, the *Tuning* node. The step to defer if time runs
-   short (decision 10).
-7. Display units, wire colours, the settings UI; docs; baselines; the references retaken after a listening check.
+**The signature holds what rebuilds** (decision 11): the count, as the same third entry as today while there is one
+lane, and `[count, lanes]` otherwise. So every signature, link and bundle of today's content holds, and a change of
+mode, glide, detune, spread or blend is a value, as a knob is: it breaks no link and no preset. Those settings travel in
+the payload (a library insert, a save, *Duplicate*), and a preset recall, which sets parameter values and samples,
+leaves them as the track has them. Old library catalogs and bundles get a reader in front of their strict comparison
+(`readLegacyVoices`, beside `readLegacyChannels`).
 
-The full plan says, per step, which renders stay exact, as I3a's does. Expected: all of them through step 1; step 2
-changes the renders that hold a steal (the new order, the fade, `reset()`); step 3 none; step 4 every pitched render,
-since the pitch goes through the conversion, so the references are retaken there and steps 5 to 7 have an exact
-baseline again; step 5 none at one lane; step 6 none at 12-TET and 440 Hz.
+`track/setVoices` carries the settings. A change of `count`, of `lanes`, or of `spread` across 0 is structural
+(ADR-0010; decision 8) and rebuilds the instrument as today; any other change is set on the running pool and is heard
+from the next note or block. The rebuild writes a live sample change into the patch first (BACKLOG X19's gap).
+
+### The pool
+
+* **Voices and spares.** The pool holds `count + 2` voices, two of them held back as spares (at first the last two). A
+  note takes the first free voice that is not a spare, as today, so a render without a steal allocates as before.
+* **The steal order** (ADR-0007 rule 4): a released voice, the quietest first (each released voice keeps its last
+  block's peak); otherwise the oldest held voice, leaving out the lowest and the highest held notes when more than two
+  are held.
+* **The fade.** The stolen voice is released, gives up its note's identity (a later note-off finds nothing) and goes on
+  rendering for 3 ms with its sum scaled by a linear ramp to 0 (in the instrument's add, a path of its own, so an
+  unfaded voice is added as now), while the new note starts in a spare voice. A fading voice counts as active, is never
+  the newest, and is never stolen again. When the fade ends the voice is `reset()` (every node of every lane) and
+  becomes the spare in place of the one the note took. With both spares fading, the victim is cut, reset and restarted
+  in place. **A victim that has not rendered a frame since it started** (a chord on too few voices) is cut the same way,
+  without a spare: its note never sounded, as today.
+* **`reset()`** is called on a poly steal only. A voice that ended by itself is reused as it is, as today (its
+  oscillators run on), which keeps every render without a steal exact.
+* **Mono and legato** use one voice whatever `count` says, and a stack of held notes (64 entries, made once, each a key,
+  its velocity, its identity and its note number from the counter; the oldest dropped when full). The priority picks
+  which held note sounds; a note-off takes its entry out, and when it was the sounding one the voice goes to the note
+  the priority picks next, with that note's own velocity, or is released when the stack is empty; `allNotesOff` with a
+  scope takes that scope's entries out the same way. **Mono** treats every change of note as a start: the gate dips for
+  a frame, the ramps start afresh (`restartStage`), `age` restarts and `random` is the new note's, while the nodes keep
+  their state. **Legato** changes the key and the pitch and nothing else while a key is held. No fade and no reset.
+* **Glide** (ADR-0007 rule 2) slews the tuned pitch at a constant rate in semitones: by `time` the distance over the
+  time, by `perOctave` 12 semitones over the time. It starts from where the track's last started note is now, its glide
+  included, so it works in poly too and a note arriving mid-glide does not jump; the first note of a run does not glide.
+  `legato` glides only when a key is held as the new note starts.
+* **What a run keeps.** The note-on counter and the last note's pitch live in a small record the track's runtime owns
+  and hands to each instrument it builds, as it does the expression: they outlive a rebuild, and `newRun()` and a new
+  engine put them back (ADR-0012 rule 1), so a live run and a bounce start alike. The pool's `clock` keeps counting for
+  `startedAt`: the steal order and `newest()` must not see a restart.
+* **A note's number** is the counter at its note-on, in the order the scheduler hands the notes over: by frame, then by
+  track, then in the order of the clip's notes, which is stable (decision 16). Its seed is that number and the lane's
+  index through `dsp/random.ts`.
+* The LFO's *random* shape draws from `dsp/random.ts` with a fixed seed, the same in every voice as today; a seed and a
+  Voices option come with I5's LFO.
+
+### The facts and the Note node
+
+`VoiceState` becomes a `Float64Array` per lane with a fixed index per fact (`dsp/voice-facts.ts`: `NOTE`, `PITCH`,
+`GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`, and the block's
+starting values of the four that ramp), `ProcessContext.voice` is that array, and a helper builds one for tests, the
+harness and `dsp/probe.ts`. The voice writes it before each block; the Note node, the filter's key tracking and the
+comb's *note* mode (until step 4) read it, and nothing else. Outside a voice the array is all zeros.
+
+**The voice's pitch**, per lane: `tune(note)`, glided, plus `bend × bendRange`, plus the lane's detune. `tune` is a
+table of 128 pitches the instrument holds (the tuning step fills it; until then the key itself). `FREQUENCY` is the
+block's last pitch in Hz, by `bentFrequencyAt`'s arithmetic, so a patch on `Note.frequency` renders as before. A glide
+that ends inside a block arrives at the block's end, so one ramp per block describes it.
+
+The Note node's outputs: `pitch` (first), `note`, `gate`, `velocity`, `pressure`, `bend`, `slide`, `random`, `lane`,
+`age`, and `frequency` (`pitch` in Hz, for math). `slide` is the track's CC74. `age` is written per frame where it is
+wired. **`pitch`, `bend`, `pressure` and `slide` ramp across the block** from the last block's value where they changed,
+and are a constant where they did not (decision 14): an audio-rate parameter reads its source per frame, so a constant
+per block would step it at each edge. A note's first block starts at its own values.
+
+### Pitch in the nodes
+
+* **The oscillator**: `pitch` (0 to 135, default 57, the old default's 220 Hz; `rate: 'audio'`; carries `pitch`),
+  `detune` as now, and an **`fm` input** in Hz, added to the converted frequency per frame (decision 12): `f = 440 ·
+  2^((pitch − 69)/12 + detune/1200) + fm`. Its conversion follows ADR-0005 rule 7: once per block with `2 **` while
+  neither parameter has a buffer, per frame through `exp2` otherwise. `frequency`, `pitchAmount`, `freq` and the `pitch`
+  input go.
+* **The sampler**: `pitch` (default 60, audio rate) in place of the `freq` input; speed is `2^((pitch − root)/12)` times
+  `tune` and the rate ratio, so an unwired sampler plays at the original speed while its `root` is 60.
+* **The comb**: `pitch` becomes the absolute pitch (default 57) and the offset is `transpose` (±36 st); `follow` and
+  `frequency` go, and with them the implicit read of the voice (ADR-0014 rule 2: an id changes where its meaning does).
+* **The filter**: the `cutoff` input and `cvAmount` go; `keyTrack` stays and reads the voice's `pitch` fact at the
+  block's end, `2^(keyTrack · (pitch − 60) / 12)`, where it read the frequency around 261.6256 Hz (1.3e-7 off C4, so the
+  one shipped use moves in its last bits). In a shared stage there is no voice and no tracking, as today.
+* **Sockets and wires.** The socket of a `pitch` parameter is `param:pitch` like any other, drawn in the main input's
+  place (ADR-0003, "Port order"). A wire drawn from an output that carries `pitch` into a parameter that carries `pitch`
+  is a binding (decision 15), and a wire dropped on the canvas from such an output connects to the new node's
+  `param:pitch`. A binding alone reaches the node as the source's buffer, unmapped; the node holds it to the parameter's
+  range.
+* **In two steps, each node whole.** A node cannot hold a stored `frequency` and a stored `pitch` side by side (it sees
+  values, not which one is meant), and the comb's `pitch` changes its meaning. So step 4 changes the sampler and the
+  comb, which no shipped content uses, and gives the oscillator its `fm` input, all without moving a render; step 5
+  changes the oscillator and the filter together with the content. A changed node is compared with its code at the
+  commit before, read through `git archive` as I1's port did (decision 205).
+
+### The content's rewire
+
+By rule, in the DSL (decision 4), each rule's sound against the old path stated in the step's check:
+
+| Today | Becomes |
+|---|---|
+| `note.frequency>osc.freq` | `note.pitch>osc.param:pitch` |
+| A fixed `frequency` (the metal squares, the whine) | `pitch` at `69 + 12 · log2(f / 440)` |
+| `note.frequency × ratio` into `freq`, the ratio fixed | *Add* of `note.pitch` and `12 · log2(ratio)` |
+| The same with the ratio on a knob, and the Mallet's `1 − bend · env` | the ratio through *Ratio → semitones*, added to `note.pitch` |
+| Linear FM, `note + wobble` into `freq` | `note.pitch` on `param:pitch`, the wobble (Hz, as now) into `fm` |
+| `note · (1 + lfo · d)` (the organ's vibrato) | the LFO times `12 · log2(1 + d)` semitones, added to `note.pitch` before it enters the module |
+| A source into the oscillator's `pitch` input at `pitchAmount` A | a route on `param:pitch` at a depth of A semitones (A over the knob's 135), with the source's polarity |
+| A source into the filter's `cutoff` input at `cvAmount` A | a route on `param:cutoff` at a depth of A octaves (A over the knob's 9.97), with the source's polarity |
+| A knob on `pitchAmount` or `cvAmount` | the source multiplied by the knob (a `value`, read raw), routed at a depth of one semitone or one octave per unit |
+| A module's pitch input or output in Hz (the organ, *Overtones*, *Scale note*) | in note numbers; *Scale note* loses its *MIDI → Hz* |
+
+A route's depth is stored in units of the knob's travel (ADR-0004 rule 2) and the sum is clamped at the parameter's
+range, where the CV was not (I2's flagship moved by −46.5 dB for it, decision 238); the pitch now goes through one
+conversion in the node, so every pitched render moves in its last bits and the filtered ones a little more.
+
+### Lanes
+
+* **Copies.** A voice holds `lanes` stages (`(count + 2) × lanes` from the pool), each with its own facts array,
+  parameter tables and buffers; the automation and every set from outside reach every lane's stage. Lanes are ordered
+  from the centre outwards: lane 0 is the centre (or the first right of it for an even count), so one lane is today's
+  voice and lane 0 is what a `newest` boundary, the readouts, the effective values and the check of a voice without an
+  audio path read.
+* **Position, detune, level** (decision 1). Lane positions are spread evenly over −1 to 1 (0 alone); the `lane` fact is
+  the position; the detune is `position × detune` cents, added to the lane's pitch; the lane's level is its weight (1
+  for the centre lane or the centre pair, `blend` for the others) over the root of the sum of the squared weights, so
+  `blend` 1 is ADR-0007's 1/√N and `blend` 0 is the centre alone.
+* **The sum and the width** (decision 8). With one lane the voice hands the instrument its stage's buffers, as now. With
+  more, each lane is added into the voice's own sum buffers, one per sink and `sum` boundary, in a region of the pool
+  beside the voice's lanes: at `spread` 0 at the stage's width; above 0 at two channels at least, a lane at `position ×
+  spread` on `balanceGains` (a mono lane into both channels, a stereo lane balanced); a stage wider than stereo is
+  summed without spread. The silence check and the steal's peak read the sum.
+* **Per-lane seeds and phases.** A lane's `random` is drawn from the note's number and the lane's index. Seeded sources
+  get `voiceSalt = slot + 64 × lane`, so lane 0 is as today. `NodeSetup` gains `lane`, and **an oscillator's phase after
+  creation and after `reset()` is the lane's own**, a fixed value per lane index from `dsp/random.ts` and 0 for lane 0
+  (decision 13); the same offset for every oscillator of a lane, so a patch's oscillators keep their relation.
+  ADR-0005's listing takes `lane`, the salt's sentence and the hook below with the step, as it took `NodeSetup.channel`
+  in I3a.
+* **The cap** (decision 6): `count × lanes ≤ 128`, enforced by the sanitizer and the editor. The step measures the build
+  time and the memory at the cap.
+* **The hook.** `NodeDefinition.unisonScope?: true` marks a node that could take lanes internally; nothing reads it in
+  the PI.
+
+### Tuning
+
+`Project.tunings` (files: `{ id, name, scl, kbm? }`, the texts as imported), `Project.tuning` and `Track.tuning` (`{
+kind: '12tet', a4 }` or `{ kind: 'scala', tuningId }`; a track's absent means the project's; the default 12-TET at 440).
+`core/tuning/` parses `.scl` (cents and ratios) and `.kbm` (decision 2) and builds a `TuningTable` of 128 pitches;
+`diffProject` sends each instrument its table when it changes (`track/setTuning`), and the pool looks a key up at
+note-on. Sounding notes keep their pitch. A key the mapping leaves out plays nothing. A pitch is always converted at 440
+Hz for 69: a reference of 432 Hz is a table shifted by `12 · log2(432/440)`. The *Tuning* node has a typed setting
+naming one of the project's files (decision 5) and a mode: *keys* looks its input up as a key, *snap* moves a pitch to
+the table's nearest step. The conversion nodes keep their own A4 parameter.
+
+### Coarse UI proposal
+
+Refined in the UI review. **Voices** in the graph editor's toolbar opens a popover: count (1 to 32, a number field),
+mode, priority (mono and legato), glide (mode, time, unit), unison (lanes, detune, spread, blend), with the count the
+cap allows shown beside the lanes. A pitch row shows its value as a note name with cents, Hz or the note number, chosen
+per browser; a phase row as 0 to 1 or degrees (the formatter and its test: no node has a phase parameter before I5).
+Wires take the six `--signal-*` tokens from what their source carries. Tuning: the project's reference pitch and file
+import in a *Project ▸ Tuning* dialog, and a per-track choice (Follow project, 12-TET, a file) in the voices popover.
+
+## Steps
+
+Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Steps 2 and 5 change renders
+on purpose and list them with their before and after for the owner's listening check; the references are retaken at the
+end of step 5, after that check, so steps 6 to 8 have an exact baseline. Between step 2 and the retake a step that must
+be neutral is shown so by rendering the reference set at its commit and at step 2's (sha256).
+
+1. **Voice settings through the model.** `VoiceSettings`, its sanitizer and the cap; the project, presets, library
+   items, *Duplicate*, the examples' spec, `track/add` and `track/setVoices`; the signature's shape and
+   `readLegacyVoices` (decision 11); `MAX_VOICES` 32. The engine reads `count` only.
+   *Check:* a file and a preset revision holding a number load as its count with the defaults; the sanitizer's cases
+   (each field out of range, a count over the cap lowered, an unknown mode); the 272 shipped signatures unmoved, a track
+   with two lanes signs differently and one in mono or with a glide signs as before, and a preset recalls across those;
+   old bundles and a stored catalog import and keep their links; `diffProject` sends one `track/setVoices` for any
+   changed setting; golden exact; every smoke group.
+2. **The pool.** The spares, the steal order, the fade, `reset()` on a poly steal; mono and legato with the stack and
+   the priority; glide (the voice's pitch as a constant per block for now, through `frequency`); the run's record with
+   the note-on counter and the last pitch, put back at `newRun()`; the LFO's random shape on `dsp/random.ts`; which
+   settings rebuild and which are set live, with the sample written into the patch. ADR-0012 rule 1's parenthesis
+   follows decision 16.
+   *Check:* the stack under every priority, against a model that sorts (as `voice-pool.test.ts` does for allocation),
+   with note-offs for sounding and for stacked notes and a scoped `allNotesOff`; legato changes pitch without a
+   retrigger and mono with one, a returned-to note at its own velocity; glide reaches its target within one block of the
+   set time, by time and per octave, in poly and legato, and a note arriving mid-glide starts where the glide is; a
+   steal, measured on a one-voice instrument holding a 110 Hz sine at −20 dBFS that a note of velocity 0 steals: the
+   output's largest second difference stays under −60 dBFS through the fade (its corners are at −63), where today's cut
+   reaches −20; a third steal within 3 ms cuts, and a victim that never rendered is cut without a spare; the quietest
+   released voice goes first, and the lowest and highest held notes are kept; a stolen voice starts from `reset()`; the
+   counter and the last pitch restart with a run and survive a rebuild, while `startedAt` does not restart; the order of
+   same-frame note-ons pinned; a live setting change keeps the sounding voices, a count change rebuilds with the current
+   sample; golden: a counter shows which reference renders hold a steal or an LFO on *random*, those are listed with
+   their before and after, every other render exact; the allocation probe's *steal* and *arp* rows recorded;
+   `voice-seed.test.ts` holds.
+3. **The facts.** The typed array in place of the `VoiceState` object; the voice's pitch (the `tune` table as the
+   identity, the glide, the bend) and `FREQUENCY` from it; the Note node's outputs, with the ramps and `age`; `slide`,
+   `random`, `lane` (0 until step 6); the filter and the comb reading `FREQUENCY` from the array; the registry test's
+   table; ADR-0004 rule 5's sentence (decision 14).
+   *Check:* each output against the voice's values, a ramp's first and last frame meeting the blocks beside it at blocks
+   of 128, 100 and 7 frames, within a float32 step of the pitch; a bend and a glide give `pitch` no step larger than the
+   ramp's slope; `random` identical for the same notes with 8 and with 32 voices, and after a transport restart; a new
+   probe scene, a held chord and a note-on under a moving wheel and pressure, at 0 beyond its note events, and the *arp*
+   row at or under 140.58 in two orders of the run (BACKLOG X18 closes); the reference set sha256-identical to step 2's
+   commit; the node rows flat.
+4. **Pitch in the sampler and the comb, `fm`, the patcher's rule.** The sampler's `pitch` in place of `freq` (and
+   `sampler-patch.ts`), the comb's `pitch` and `transpose`, the oscillator's `fm` input, a drawn or dropped wire from a
+   pitch into a pitch parameter (decision 15; ADR-0004 rule 8 follows), their node docs and tests.
+   *Check:* the sampler bound to `Note.pitch` against the commit before on `note.frequency>freq`, over the 128 keys and
+   three roots: speed within 1e-3 cent, and at a pitch equal to its root bit for bit, where its hash cases hold; the
+   comb's `pitch` with `transpose` against the commit before in *note* mode, its period within the same bound; `fm`
+   unwired leaves the oscillator bit for bit, and a constant on `fm` equals the same Hz added into `freq`; a moving
+   pitch converts per frame and a still one once per block (the harness's sampler and comb rows for both, the allocation
+   probe's node rows 0); a wire drawn from `Note.pitch` to the sampler's socket is a binding, and one dropped on the
+   canvas lands on `param:pitch`; the reference set sha256-identical to step 2's commit; the `samples` and `pulse` smoke
+   groups.
+5. **The oscillator, the filter and the content.** The oscillator's `pitch` parameter in place of `frequency`,
+   `pitchAmount`, `freq` and the `pitch` input; the filter without its `cutoff` input and `cvAmount`, key tracking from
+   the pitch fact; the rewire table over the examples, the Starters, the demo project, the Factory, the example modules,
+   the default patch, the harness's patches and feeding rule (decision 194 follows), the tests' fixtures; node docs; the
+   registry test's exceptions resolved; ADR-0003's `fm` sentence (decision 12); the signature and channel fixtures
+   written again with the list of what moved and why.
+   *Check:* an oscillator bound to `Note.pitch` against the commit before on `note.frequency>freq`, over the 128 keys:
+   frequency within 1e-3 cent, a 4 s render within the phase that error allows; a bend and a glide across block edges of
+   128, 100 and 7 frames leave no step in the oscillator's phase increment beyond the ramp's slope and a float32 step of
+   the pitch; the conversion once per block on a still pitch and per frame on a moving one, with the harness's rows for
+   both; key tracking against the old ratio within 2e-7; no wire to a deleted port anywhere (the DSL's `canConnect`, a
+   sweep over every shipped graph); the musical tests pass (the kick alike on every hit, the scales, the arp waking, the
+   lead's expression); each rewire rule on a small patch against the commit before: plain pitch and fixed ratios within
+   the conversion's bound, the knob ratios and the Mallet's bend exact in the arithmetic, the vibrato within a hundredth
+   of a cent, a cutoff route against the CV equal inside the range and clamped at its ends; golden with exact mode off
+   passes or names the renders beyond *settled*, each explained; every render's before and after listed for the owner's
+   listening check, then the references retaken into `docs/measurements/engine-pi-i3b/`; scenes and presets against
+   I3a's baseline, none more than 10% slower without a note; every smoke group and the audio specs (the MIDI specs: a
+   bend reaches `pitch` through the voice).
+6. **Lanes.** The stage per lane, positions, detune, levels and `blend`, the sum and the width with `spread`, the
+   per-lane seeds and phases, `NodeSetup.lane`, the cap, `unisonScope`; ADR-0007 rules 3 and 5 and ADR-0015 rule 6 take
+   their sentences (decisions 6, 7 and 8) and ADR-0005's listing the new fields.
+   *Check:* one lane is bit for bit step 5 (golden exact); N lanes at detune 0, spread 0 and equal phases are √N times
+   one lane; the detunes and `lane` values for 1 to 8 lanes; `blend` 0 is the centre alone; at `spread` 0 a mono patch
+   stays one channel and above 0 the lanes sit at their `balanceGains`, a hard-spread pair on its own channels; a
+   `spread` change across 0 rebuilds and another does not; lane phases are the same in two builds and differ between
+   lanes; lane `random` values identical with 8 and 32 voices; a steal and a release cover every lane; the cap in the
+   sanitizer and the editor; the harness: the flagship voice at 1, 4 and 8 lanes, and the build time and the memory of
+   the flagship instrument at the cap, with the cap confirmed or lowered in the ledger; the allocation probe with a
+   unison scene at 0 beyond its note events.
+7. **Tuning.** The fields and their sanitizing, the parser, the table, `track/setTuning`, the lookup at note-on, the
+   *Tuning* node. The step that moves to a plan of its own if time runs short (decision 10); step 3's table stays either
+   way.
+   *Check:* the parser on Scala's published examples (5-limit just intonation, 24-TET, quarter-comma meantone) within
+   1e-9 cent of their definitions, and on malformed files (refused with a message); a `.kbm` with a reference key, a
+   mapping size and unmapped keys; 12-TET at 432 Hz is the table shifted by its constant; a track's override beats the
+   project's; a change is heard from the next note; the node in both modes; golden exact at the default tuning.
+8. **The UI, the docs, the baselines.** The voices popover, the display units, the wire colours, the tuning dialog and
+   the track's choice; `architecture/graphs-and-nodes.md` (the voice layer, the Note node's facts, pitch),
+   `mixing-and-routing.md` (unison's width), `midi.md` (expression in the facts), `dev/common-changes.md` (a pitched
+   node), the guide, `reference/limits.md` and `formats-and-versions.md`, a check that every ADR sentence a decision row
+   names was edited by its step; `reference/baselines.md` with the harness after I3b; `render-references.ts --verify`
+   against step 5's set.
+   *Check:* every suite, every smoke group (among them the popover, a unit switch, a pitch wire's colour), the audio
+   specs, the link check; the plan's Verification.
 
 ## Behavior changes
 
-Mono, legato, glide and unison exist; stealing fades; voices up to 32, fewer with many lanes (the cap); the
-oscillator, sampler and comb are pitched
-by note number and lose their Hz inputs; the filter's CV input is gone; tuning can be changed per project and track.
+Instruments have voice settings: mono and legato modes with a note priority, glide, unison with detune, spread and
+blend, and up to 32 voices (fewer with many lanes). A stolen voice fades over 3 ms and its successor starts clean, where
+it was cut and carried its state on; which voice is stolen changes (the quietest released one first, the outer notes
+kept). The oscillator, the sampler and the comb are pitched by a note number: their Hz and CV inputs and the filter's
+cutoff input are gone, and files saved on this branch that use them lose those wires (ADR-0002). Pitch and cutoff
+modulation are routes, clamped at the parameter's range. A bend or a glide moves the pitch smoothly inside a block, and
+the wheel, pressure and CC74 from the Note node ramp across a block where they stepped. The LFO's random shape draws
+other values. An unwired sampler whose `root` is not 60 plays at another speed than before, and the comb follows a note
+only when the pitch is wired to it. A preset recall leaves the voice settings as they are; a library insert brings its
+own. The Note node has outputs for the key, the pitch, slide, a random value, the lane and the age. A project and a
+track can be tuned. The shipped content sounds the same to the ear; every pitched render changes in its last bits.
 
 ## Verification
 
-The exit criteria above; the golden harness after step 7; the examples' musical tests (the kick's identical hits,
-the arp waking, the scale checks) still pass after the rewire; the MIDI audio specs (bend reaches `pitch` through the
-voice); `voice-seed.test.ts` on the counter; a bend and a glide across a block edge without a step in the oscillator's
-phase increment (a measured discontinuity); the preset gate's CPU line read with lanes (decision 7).
+* The exit criteria above.
+* The harness after step 8 against I3a's baseline ([final](../measurements/engine-pi-i3a/final/README.md)): no scene and
+  no preset more than 10% slower without a note in "Changes made while implementing"; the oscillator's rows on a still
+  and a moving pitch; the unison rows; the build time and memory at the cap.
+* The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I3a's figures or below, the
+  bent-wheel and unison scenes at 0 beyond their note events, the *arp* row baselined again.
+* Golden: exact against step 5's references from step 6 on; the renders steps 2 and 5 changed listened to before the
+  retake.
+* Every smoke group and the audio specs before the last commit.
+* Not verified: MPE (the facts are filled from the track); a real keyboard's wheel and pressure (BACKLOG V5); Scala
+  files beyond the three examples and the parser's cases; Firefox and Safari.
 
-## Decisions to sign off (open until the full plan)
+## Decisions to sign off
 
-Rows 6 to 10 come from the review on 2026-11-15. Rows 6 to 8 each change a sentence of an ADR when they are signed
-off, named in the row.
+Open until the owner signs them off. Rows 1 to 10 are the outline's, as reviewed on 2026-11-15; rows 11 to 16 came with
+the full plan and its review. Rows 6, 7, 8, 12, 14, 15 and 16 each change a sentence of an ADR, named in the row and
+edited in place by the step that builds it (steps 6, 6, 6, 5, 3, 4 and 2). Written into the Design without a row:
+`reset()` on a poly steal only, so a render without a steal stays exact; the spares as two more voices, and a victim
+that never rendered cut without one; mono and legato on one voice with a stack of 64; the run's record (the counter and
+the last pitch) owned by the track's runtime; lanes ordered from the centre; `NodeSetup.lane`, the lane in the salt and
+`unisonScope` (ADR-0005's listing, as `NodeSetup.channel` in I3a); key tracking still read from the voice; the comb's
+`transpose`; the LFO's random shape on a fixed seed until I5; the node changes in two steps.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 1 | The unison detune curve | Lanes spread symmetrically with the centre lane undetuned for odd counts; detune in cents to the outermost lane | Equal steps including the centre |
-| 2 | `.kbm` support | Full keyboard mappings (reference key, mapping size, the degree list) | Reference pitch only |
+| 1 | The unison detune curve and `blend` | Lanes evenly spread over −1 to 1 with the centre lane undetuned for odd counts, `detune` in cents to the outermost lane; `blend` is the level of the outer lanes against the centre, power-normalized, 1 by default (ADR-0007's 1/√N) | Equal steps including the centre; `blend` as a dry/unison mix |
+| 2 | `.kbm` support | Full keyboard mappings (reference key, mapping size, the degree list, unmapped keys silent) | Reference pitch only |
 | 3 | Glide's `perOctave` unit | Seconds per octave, as ADR-0007 says | Semitones per second |
-| 4 | Where the examples' pitch rewire lives | Here (the inputs are gone), with the full rebuild in I6 | Keep the old inputs as a twin until I6 (against ADR-0014) |
+| 4 | Where the examples' rewire lives | Here, by the Design's table (the inputs are gone): pitch bindings, ratio chains in semitones, FM into `fm`, pitch and cutoff CVs as routes; the full rebuild in I6 | Keep the old inputs as twins until I6 (against ADR-0014) |
 | 5 | The *Tuning* node's table source | The project's tuning files, chosen in a picker like the sampler's | Its own file import |
-| 6 | A cap on voices × lanes | `count × lanes` at most 128 copies of the voice stage (32 voices up to 4 lanes, 16 at 8), the spares' copies on top; the sanitizer and the editor lower the count. The figure is provisional: step 5 measures the build time and the memory at the cap and the full plan confirms or lowers it. ADR-0007 rule 5 ("unison lanes don't count") gains the cap | No cap: 256 copies and two spares' 16, a full flagship instrument at 3.4 ms of a 2.67 ms block, and every structural edit rebuilding them all. Or 64 copies (32 voices at 2 lanes, 8 at 8) |
-| 7 | ADR-0015's "40 µs per voice" with unison | The voice with all of the preset's lanes, which is how ADR-0007's "the preset gate keeps presets honest" reads: a voice of the flagship's weight (13.1 µs) fits three lanes, a light one eight. ADR-0015 rule 6's CPU line gains the words | Per lane: a preset of 8 lanes could cost 320 µs a voice and pass |
-| 8 | A voice's width with unison | It follows `spread`: at 0 the lanes' sum keeps the stage's width (a mono patch stays mono, ADR-0006 rule 6), above 0 it is at least stereo; crossing 0 rebuilds. ADR-0007 rule 3 gains the sentence | Stereo whenever there is more than one lane: no rebuild on the spread knob, and everything after a unison voice at `spread` 0 runs twice for identical channels |
-| 9 | `VoiceState`'s numeric facts | One typed array of doubles per lane, each fact at a fixed index, written by the voice and read by the Note node: every read has one shape, and the probe's bent-wheel row goes to 0 | Fields on the voice object as now, the boxed reads accepted (I1 step 9's choice), more of them with ten facts and lanes |
-| 10 | What I3b defers if time runs short | Step 6: the Scala and `.kbm` parser, track tuning and the *Tuning* node move to a plan of their own after I6. Step 4's `tune` seam stays, with the project's reference pitch if that is cheap; nothing else in I3b depends on the rest | All of it in I3b, whatever it takes |
+| 6 | A cap on voices × lanes | `count × lanes` at most 128 copies of the voice stage (32 voices up to 4 lanes, 16 at 8), the spares' copies on top; the sanitizer and the editor lower the count. Step 6 measures the build time and the memory at the cap and confirms or lowers the figure. ADR-0007 rule 5 gains the cap | No cap: 256 copies and the spares' 16, a full flagship instrument at 3.4 ms of a 2.67 ms block, every structural edit rebuilding them all. Or 64 copies |
+| 7 | ADR-0015's "40 µs per voice" with unison | The voice with all of the preset's lanes: a voice of the flagship's weight (13.1 µs) fits three lanes, a light one eight. ADR-0015 rule 6's CPU line gains the words | Per lane: a preset of 8 lanes could cost 320 µs a voice and pass |
+| 8 | A voice's width with unison | It follows `spread`: at 0 the lanes' sum keeps the stage's width, above 0 it is at least stereo; crossing 0 rebuilds. ADR-0007 rule 3 gains the sentence | Stereo whenever there is more than one lane: no rebuild on the spread knob, and everything after a unison voice at `spread` 0 runs twice for identical channels |
+| 9 | The voice's facts | One typed array of doubles per lane, each fact at a fixed index: every read has one shape, the bent-wheel remainder and the *arp* row's tiering go | Fields on an object as now, the boxed reads accepted, more of them with ten facts and lanes |
+| 10 | What I3b defers if time runs short | Step 7: the parser, the tuning fields and the *Tuning* node move to a plan of their own after I6; step 3's table stays | All of it in I3b, whatever it takes |
+| 11 | `voices` in files and signatures | A number is read as the count, under v16 without a bump. The signature holds what rebuilds: the count as today while there is one lane, `[count, lanes]` otherwise; the other settings are values, travelling in the payload and left alone by a preset recall. Old library records get a reader before their comparison. I6's bump signs the settings under their own key | Sign the whole object: any change of glide time, detune or blend refuses the track's saved presets ("Graph differs") and breaks its library link. Or recall the unsigned settings with a preset too, which needs them in the preset's state (with ADR-0015's preset work) |
+| 12 | Linear FM between I3b and I5 | The oscillator gets its `fm` input now (Hz, added to the converted frequency), the shape I5's oscillator keeps, so the FM Starter and the Mallet sound as they do. ADR-0003 says `fm` from I3, `pm` from I5. Whether an index should scale with the note (the I5 outline's question) stays I5's | Keep `freq` until I5 (a Hz input beside `pitch`, which ADR-0003 rules out). Or rebuild the FM patches on pitch routes: exponential FM, the pitch drifting with the index |
+| 13 | Lane phases | Fixed per lane: an oscillator starts, and restarts after `reset()`, at its lane's phase (0 for lane 0), and runs on across notes as oscillators do today. Deterministic, no hook at note-on, one lane unchanged | Drawn again at every note-on from the counter: every unison note starts on new phases, which needs a note-start hook in the oscillator and either changes every one-lane render or makes one lane a special case |
+| 14 | The Note node's facts inside a block | `pitch`, `bend`, `pressure` and `slide` ramp across the block where they changed, so an audio-rate cutoff or gain fed from them no longer steps (BACKLOG X14, for the Note node; the MIDI CC node and an unsmoothed knob keep the step and the advice of a *Smooth*). It arrives up to a block later than a step did, which changes decision 152 for these outputs. ADR-0004 "Rates and smoothing" rule 5 gains the sentence | Only `pitch` ramps (the outline's minimum): a wheel or pressure on an audio-rate parameter still steps every block |
+| 15 | A drawn wire from a pitch into a pitch parameter | A binding, since the pitch is the parameter's value: a route at depth 0.5 would add half the note number to the stored pitch. ADR-0004 rule 8 gains the case | A route like any other drawn wire, corrected by hand with the row's toggle |
+| 16 | The order of note-ons on one frame | As the scheduler hands them over today: by track, then in the order of the clip's notes, stable and pinned by a test. ADR-0012 rule 1's "(clip order, then pitch)" reads "the clip's note order" | Sort them by pitch as the ADR's words say: a chord's notes would land on other voices than today, and every render with a chord would move for an ordering nothing hears |
 
 ## Changes made while implementing
 

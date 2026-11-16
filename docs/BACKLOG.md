@@ -210,7 +210,7 @@ Things that shipped without the check their plan asked for.
   half, and I3a, channels and layouts, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
   [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md),
   [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)); I3b, voices, pitch and tuning, is next
-  ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4 to I6 are outlines. Open: what I5 drops if time runs
+  ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md), full, awaiting its sign-off); I4 to I6 are outlines. Open: what I5 drops if time runs
   short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
   not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
@@ -301,7 +301,8 @@ Things that shipped without the check their plan asked for.
   Note node's pressure or bend, or a knob without smoothing lands as a step at the block's start, where a block-rate
   parameter ramps across the block (ADR-0004 rule 5, amended at I2's landing: the owner, 2026-11-15). Ramp a held
   source's change across the block on an audio-rate parameter, or keep the step and the advice to put a *Smooth* after
-  the source. Look at it with I3b, which brings per-voice expression and makes `pitch` audio rate.
+  the source. I3b's plan takes the Note node's part (its decision 14: `pitch`, `bend`, `pressure` and `slide` ramp across
+  the block); the MIDI CC node and a knob without smoothing stay open here.
 - **X15 Small things I2 left in the engine**, none reached by shipped content or measured as a real cost:
   * allocation and cost: starting a ramp on a log knob boxes `log2`'s result (32 B a ramp start, about 3.4 B a block
     with a set every few blocks; the *arrangement* row reads 96.4 against 95.5 for it, and `smoothing.ts` says nothing

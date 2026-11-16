@@ -38,7 +38,7 @@ Step numbers follow each plan's Steps section. Outline plans are assigned when t
 | [I1, the node contract](../archive/engine-pi/PLAN-engine-pi-i1-node-contract.md) | 1, 3, 4, 6, 7, 8, 9 | 2 (pool, plan, executor), 5 (the sound nodes) |
 | [I2, modulation](../archive/engine-pi/PLAN-engine-pi-i2-modulation.md) | 1 (v16, the renames), 2 (the wire's fields), 9 (telemetry), 10 (the patcher), 11 (goldens, docs) | 3 (derives), 4 (tables, ramps), 5 (audio rate), 6 (smoothing), 7 (block mode), 8 (the newest voice) |
 | [I3a, channels](../archive/engine-pi/PLAN-engine-pi-i3a-channels.md) | 1 (the layout module), 6 (layouts at the ends), 7 (UI, docs, references) | 2 (channels per wire), 3 (the override), 4 (instruments at N), 5 (the nodes) |
-| [I3b, voices, pitch, tuning](../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md) (outline) | 1, 3, 7 | 2, 4, 5, 6 |
+| [I3b, voices, pitch, tuning](../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md) | 1 (settings through the model), 7 (tuning), 8 (UI, docs, baselines) | 2 (the pool), 3 (the facts), 4 (the sampler, the comb, `fm`), 5 (the oscillator, the filter, the content), 6 (lanes) |
 | [I4, the life cycle](../active/PLAN-engine-pi-i4-life-cycle.md) (draft) | docs and UI rows | everything else |
 | [I5, the DSP kit](../active/PLAN-engine-pi-i5-dsp-kit.md) (draft) | docs and UI rows | everything else |
 | [I6, release](../active/PLAN-engine-pi-i6-release.md) (draft) | the format, the docs, the content rebuild | the listening-pass fixes, the UI slice |

@@ -15,7 +15,8 @@ and merges `feat/engine-pi` into `main` once.
 
 * **v16 finished**: the `v16-*.sfxlab.json` fixture of the final shape; the library catalog and bundle versions
   bumped (their graphs changed shape: I2 renamed four outputs and left both at 2; I3a kept the signatures' `stereo`
-  key and slot beside the new count, and the bump signs `channels` under its own key), an older catalog moved to a
+  key and slot beside the new count, and the bump signs `channels` under its own key; I3b keeps `voices` as its count
+  alone while the other settings are the defaults, and the bump signs the settings whole), an older catalog moved to a
   backup key; BACKLOG L9's signature fix with that bump; `reference/formats-and-versions.md` updated. Project files below v16
   are refused and the v1–v15 migration chain is gone since I2 (its decision 1).
 * **The content rebuilt** in the DSL: Low Light, Glass Rain, the Starters, the demo project and the Factory, on
