@@ -1,4 +1,4 @@
-import { MAX_CHANNELS, type NodeDefinition, type PortSpec } from '../dsp'
+import { MAX_CHANNELS, type NodeDefinition, type PortSpec, TRACK_IN_TYPE } from '../dsp'
 import { topologicalOrder } from './graph'
 import type { Patch, PatchConnection, PatchNode } from './types'
 
@@ -35,12 +35,12 @@ export interface NodeChannels {
 }
 
 /**
- * What a graph's ends or boundaries fix about the wires that cross them. For now that is an instrument's voice→shared boundary,
- * held at one channel until I3a step 4 lets it carry what reaches it.
+ * What reaches a graph from outside it (ADR-0006 rule 4): the channels its owner hands the graph's *Track in*, the track's sound
+ * (an instrument's output, an audio track's clips). Nothing else of a graph is fixed from outside until I3a step 6's layouts.
  */
 export interface ChannelEnds {
-  /** The channels a wire delivers where an end or a boundary between its two nodes fixes them; undefined where it carries its source's. */
-  readonly wire?: (connection: PatchConnection) => number | undefined
+  /** The channels the graph's owner hands its *Track in*; undefined (one channel) for a graph that is handed none. */
+  readonly input?: number
 }
 
 const NO_ENDS: ChannelEnds = {}
@@ -53,7 +53,7 @@ const portChannels = (port: PortSpec, channels: number): number => (port.kind ==
 
 /**
  * Every node's channels, by node id. `definitions` finds a node type's definition (a node of an unknown type is left out);
- * `ends` fixes what an end between two nodes delivers. In a cyclic patch a source not yet worked out counts as one channel.
+ * `ends` says what reaches the graph from outside. In a cyclic patch a source not yet worked out counts as one channel.
  */
 export const channelCounts = (
   patch: Patch,
@@ -66,15 +66,16 @@ export const channelCounts = (
   const into = new Map<string, PatchConnection[]>()
   for (const connection of patch.connections) into.set(connection.to.node, [...(into.get(connection.to.node) ?? []), connection])
 
-  /** The channels a wire brings: what an end fixes, else its source port's. 1 for a source not (yet) worked out. */
+  /** The channels a wire brings: its source port's; 1 for a source not (yet) worked out. */
   const delivered = (connection: PatchConnection): number => {
-    const fixed = ends.wire?.(connection)
-    if (fixed !== undefined) return fixed
     const source = nodesById.get(connection.from.node)
     const definition = source && definitions(source.type)
     const at = definition ? definition.outputs.findIndex((port) => port.id === connection.from.port) : -1
     return counts.get(connection.from.node)?.outputs[at] ?? 1
   }
+  /** What reaches a *Track in* from the graph's owner: a whole count from 1 to `MAX_CHANNELS`, one when it is not a finite number. */
+  const given = ends.input
+  const handed = given !== undefined && Number.isFinite(given) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(given))) : 1
 
   for (const id of order) {
     const node = nodesById.get(id)
@@ -86,7 +87,9 @@ export const channelCounts = (
     const policy = definition.channels ?? 'lift'
     let channels = 1
     if (policy !== 'mono') {
-      const heard = definition.inputs.filter(followsChannels).reduce((widest, port) => Math.max(widest, reaching(port)), 1)
+      const wired = definition.inputs.filter(followsChannels).reduce((widest, port) => Math.max(widest, reaching(port)), 1)
+      // A *Track in* has no input port: what reaches it is what the graph's owner hands it.
+      const heard = node.type === TRACK_IN_TYPE ? Math.max(wired, handed) : wired
       channels = channelOverride(node) ?? Math.min(MAX_CHANNELS, heard)
     }
     counts.set(id, {

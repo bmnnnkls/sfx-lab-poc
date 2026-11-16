@@ -131,7 +131,6 @@ export const pingPongNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
   shared: true,
-  insertOnly: true,
   channels: 'layout',
   // Each echo crosses to the other line with the feedback's gain, so a round of the loop is one time at that gain.
   tailSeconds: (_setup: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values), heldValue(values, PARAMS, FEEDBACK)),

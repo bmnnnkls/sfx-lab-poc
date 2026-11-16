@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, type DownmixMatrix, type VoiceState, type TrackExpression, downmixInto } from '../dsp'
+import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
 import { bentFrequencyAt } from '../midi'
 import type { EffectiveDomain } from '../patch'
 import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './effective'
@@ -11,16 +11,6 @@ const SILENT_SECONDS = 0.05
 /** Safety net: free a released voice even if it never goes quiet (e.g. a patch with no envelope). */
 const MAX_RELEASE_SECONDS = 10
 
-/**
- * A voice output wider than the one-channel voice→shared boundary it crosses: its channels, downmixed by the table into a
- * buffer of the voice's own (ADR-0006 rule 3), which the boundary then reads in place of the output's first channel.
- */
-export interface BoundaryDownmix {
-  readonly matrix: DownmixMatrix
-  readonly inputs: readonly Float32Array[]
-  readonly outputs: readonly Float32Array[]
-}
-
 /** One note's worth of the patch's voice stage, plus the bookkeeping to know when it is done. */
 export class Voice {
   active = false
@@ -32,9 +22,9 @@ export class Voice {
   private readonly note: VoiceState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
   /** The pitch, the wheel and its range, then the frequency (`bentFrequencyAt`); and the pressure. */
   private readonly bent = new Float64Array(4)
-  /** Its audio: its Output nodes' inputs and its `sum` boundary sources. */
+  /** Its audio: every channel of its Output nodes' inputs and of its `sum` boundary sources, each view once. */
   private readonly sinks: readonly Float32Array[]
-  /** With no audio path, its `newestSources` as their bits, to tell when they stop moving; empty otherwise. */
+  /** With no audio path, every channel of its `newestSources` as their bits, to tell when they stop moving; empty otherwise. */
   private readonly moving: readonly Int32Array[]
   /** Each of `moving`'s last frame in the last render, its bits. */
   private readonly lastBits: Int32Array
@@ -44,24 +34,33 @@ export class Voice {
 
   constructor(
     private readonly stage: RunningStage,
-    /** This voice's audible output: the input of each voice-stage Output node (its first channel). */
+    /**
+     * This voice's audible output, one view per channel added into the instrument's voice sum: the channels of each voice-stage
+     * Output node's input, in the order the instrument pairs them with its voice sum's channels (a view may appear more than once:
+     * a mono Output is heard in every channel of a wider sum).
+     */
     readonly outputSources: readonly Float32Array[],
-    /** This voice's buffer of each `sum` voice→shared boundary, in the plan's order; null where the port does not exist. */
-    readonly boundarySources: ReadonlyArray<Float32Array | null>,
-    /** This voice's buffer of each `newest` boundary (into a shared node's parameter socket), in the plan's order; null where the port does not exist. */
-    readonly newestSources: ReadonlyArray<Float32Array | null>,
+    /**
+     * This voice's channels of each `sum` voice→shared boundary, in the plan's order and each boundary's channels in order, added
+     * into the boundary's target channel by channel (ADR-0006 rule 4); a port that does not exist has none.
+     */
+    readonly boundarySources: readonly Float32Array[],
+    /**
+     * This voice's buffer of each `newest` boundary (into a shared node's parameter socket), one view per channel, in the plan's
+     * order; null where the port does not exist. A wider one is downmixed into the boundary's one-channel target by the instrument.
+     */
+    readonly newestSources: ReadonlyArray<readonly Float32Array[] | null>,
     private readonly sampleRate: number,
     /** The track's wheel and pressure, read at every start and block: a held note follows the wheel. */
     private readonly expression?: Readonly<TrackExpression>,
-    /** The boundary sources wider than one channel, downmixed after each block (their `outputs` are in the two lists above). */
-    private readonly downmixes: readonly BoundaryDownmix[] = [],
   ) {
     // Whether the voice still sounds is decided by its audio alone: its Output nodes' inputs and what it adds into the shared stage's
     // inputs. Its outputs into shared parameters (`newestSources`) don't keep it alive (ADR-0004 "Voices and visibility"): an
     // envelope through a Map range rests above 0 and would hold a released voice, the newest, for the safety net's 10 s. Unless it
     // has no audio path at all: then it lives while they still move, so a released envelope that only modulates runs to its end.
-    this.sinks = [...outputSources, ...boundarySources.filter((source): source is Float32Array => source !== null)]
-    this.moving = this.sinks.length > 0 ? [] : newestSources.filter((source): source is Float32Array => source !== null).map((source) => new Int32Array(source.buffer, source.byteOffset, source.length))
+    // Every channel counts: a voice panned hard right is silent in its first channel and still sounds.
+    this.sinks = [...new Set([...outputSources, ...boundarySources])]
+    this.moving = this.sinks.length > 0 ? [] : newestSources.flatMap((source) => source ?? []).map((source) => new Int32Array(source.buffer, source.byteOffset, source.length))
     this.lastBits = new Int32Array(this.moving.length)
     stage.context.voice = this.note
   }
@@ -139,11 +138,6 @@ export class Voice {
     context.frames = frames
     context.tempo = tempo
     runStage(this.stage)
-    const downmixes = this.downmixes
-    for (let d = 0; d < downmixes.length; d++) {
-      const downmix = downmixes[d] as BoundaryDownmix
-      downmixInto(downmix.matrix, downmix.inputs, downmix.outputs, frames)
-    }
     if (this.released) this.checkFinished(frames)
     else if (this.moving.length > 0) this.stillFor(frames)
   }

@@ -5,8 +5,8 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * One clip plays per track. Polyphony has simple voice stealing and no unison, glide or legato modes.
 * Audio clips have no time-stretch (only re-pitch or original speed), no loop crossfade (a loop whose ends don't
   match will click unless you add fades) and no recording. Trim is non-destructive but there are no separate loop
-  points inside the region. An audio clip plays its sample's two channels when its track's `Track in` is in stereo (new
-  audio tracks); tracks saved before round 11a play the mono average until switched.
+  points inside the region. An audio clip plays its sample's two channels (a mono sample in both) unless its track's
+  `Track in` is set to one channel, which plays their average.
 * The piano roll assumes 4/4 for the ruler and its clipboard is not shared with the OS clipboard. Groove tools are
   destructive edits (undoable), not a reusable groove pool; swing and quantize use the toolbar grid, which has no
   triplet options yet.

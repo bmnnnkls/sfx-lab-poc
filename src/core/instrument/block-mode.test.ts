@@ -331,8 +331,8 @@ describe('an instrument renders the same with block mode on and off', () => {
             instrument.setParam('sw', 'on', 0)
           }
         }
-        const a = on.render(frames)
-        const z = off.render(frames)
+        const a = on.render(frames)[0]!
+        const z = off.render(frames)[0]!
         for (let i = 0; i < frames; i++) {
           largest = Math.max(largest, Math.abs(a[i]! - z[i]!))
           audible = Math.max(audible, Math.abs(z[i]!))

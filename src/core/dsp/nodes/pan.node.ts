@@ -82,7 +82,6 @@ export const panNode: NodeDefinition = {
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 1 }],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
-  insertOnly: true,
   channels: 'layout',
   create: () => new Pan(),
 }

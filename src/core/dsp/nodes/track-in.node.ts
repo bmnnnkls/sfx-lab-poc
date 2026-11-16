@@ -9,7 +9,8 @@ export const TRACK_IN_TYPE = 'trackIn'
 
 /**
  * Where a track's insert graph starts: the track's own sound, before its effects. Silent anywhere else.
- * It handles the layout itself (ADR-0006 rule 4): its output has the node's channels (`PatchNode.channels`; one on auto until I3a step 4).
+ * It handles the layout itself (ADR-0006 rule 4): its output is what reaches it, the channels the graph's owner hands it (an
+ * instrument's output, an audio track's two), or the node's override (`PatchNode.channels`), worked out when the graph is compiled.
  * An input of that many channels is copied channel by channel; a mono one is heard in every channel; any other goes through the
  * downmix table (ADR-0006 rule 3): a stereo input into one channel is its average, as before, and into four L, R, 0, 0.
  */
@@ -64,7 +65,7 @@ export const trackInNode: NodeDefinition = {
   type: TRACK_IN_TYPE,
   label: 'Track in',
   inputs: [],
-  // No channel count of its own: the node's (its `PatchNode.channels`, else one), until I3a step 4.
+  // No channel count of its own: what the graph's owner hands it (`ChannelEnds.input`), or its `PatchNode.channels`.
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: [],
   insertOnly: true,

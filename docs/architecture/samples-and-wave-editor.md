@@ -81,8 +81,9 @@ instruments that reuse everything else: MIDI clips, polyphony, envelopes, filter
   identity (a v11 sample had no loop and couldn't revert) and went with the chain at v16.
 * **Reading channels** (round 11a, `core/sample/channels.ts`). Engine code reaches a sample's audio only through
   `frameCount`, `monoAt` (the one channel, or the average of two with `toMono`'s exact arithmetic, so a stereo file reads
-  the bits the old mixdown gave) and `channelAt` (one channel; a mono sample is the same in both). The sampler node and a
-  mono `Track in` path read `monoAt`; the stereo path, the preview and the library's sample preview read `channelAt`.
+  the bits the old mixdown gave) and `channelAt` (one channel; a mono sample is the same in both). The sampler node reads
+  `monoAt`; an audio track (both channels, whatever its `Track in` is set to), the preview and the library's sample preview
+  read `channelAt`.
   Playing everything as mono again would be a change in these helpers alone. Thumbnails (`computePeaks`, 800 buckets)
   take the loudest of the channels.
 * **Origin, marks and lineage.** `SampleInfo` may carry `origin` (the first version's id; `originOf` reads

@@ -530,9 +530,9 @@ describe('every voice reads the one ramp', () => {
     instrument.noteOn(60, 1)
     instrument.render(FRAMES)
     instrument.setParam('g', 'gain', 1)
-    const one = Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+    const one = Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     instrument.noteOn(64, 1)
-    const two = Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+    const two = Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     // The gate is 1 in both voices (the new note's from its second frame): the output is the gain once, then twice.
     for (let i = 0; i < FRAMES; i++) expect(one[i], `before, frame ${i}`).toBeCloseTo(0.2 + (0.8 * (i + 1)) / RAMP, 6)
     for (let i = 1; i < FRAMES; i++) expect(two[i], `after, frame ${i}`).toBeCloseTo(2 * (0.2 + (0.8 * (FRAMES + i + 1)) / RAMP), 5)

@@ -9,8 +9,8 @@ import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
 /**
- * A track's insert graph, running: the track's sound goes in at `Track in` (mono; a return track's stereo sum at
- * `Return in`), through whatever is wired up, and
+ * A track's insert graph, running: the track's sound goes in at `Track in` (what the track hands it: an instrument's channels,
+ * one for a mono patch; an audio track's two), or a return track's stereo sum at `Return in`, through whatever is wired up, and
  * what reaches `Track out` comes back as two channels (a mono signal is heard in both). Unlike an
  * instrument it keeps one copy of every node (no voices), so reverb tails and filter state carry on from block to
  * block, and a knob change keeps them.
@@ -36,10 +36,16 @@ export class FxGraph implements EffectiveSource {
     tempo = DEFAULT_TEMPO,
     /** Where the frames replaced at the output are counted; the engine passes its own, so a rebuilt graph keeps counting into the same total. */
     nonFinite: NonFiniteCount,
+    /**
+     * The channels the graph's owner hands `process` (ADR-0006 rule 4): what its *Track in* gives out on auto, worked out when the
+     * graph is compiled. A track rebuilds its graph when its instrument's width changes; an input of another width still plays,
+     * through *Track in*'s downmix or widening.
+     */
+    readonly input = 1,
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
-    const plan = compileGraphPlan(patch, { sampleRate })
+    const plan = compileGraphPlan(patch, { sampleRate }, input)
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))
@@ -110,7 +116,7 @@ export class FxGraph implements EffectiveSource {
   }
 
   /**
-   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` (one channel, or two) through the graph and returns its two shared
+   * Runs `frames` samples (<= MAX_BLOCK_FRAMES) of `input` (the graph's `input` channels) through the graph and returns its two shared
    * output channels. Send nodes add to the return tracks through `boards.sends`, Track audio nodes read other tracks through `boards.taps`.
    */
   process(input: Channels, frames: number, boards?: { sends?: SendSink; taps?: SignalTaps }): Channels {

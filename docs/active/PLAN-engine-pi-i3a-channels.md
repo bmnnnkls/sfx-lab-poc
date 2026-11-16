@@ -544,3 +544,70 @@ to `4edb99d`, built and loaded from that version's files; 94 insert, return and 
 runs bit-identical. Typecheck clean; 4414 unit tests; golden 62 of 62 (61 renders exact); the allocation probe's 161
 rows, every node and graph row 0, the new `graph/stereo-voice` (an instrument with stereo voices crossing by `sum` and
 `newest`) among them, the scenes as before; every smoke group (266) and the audio specs (36); link check clean. Commit `c5355e5`.
+
+**Step 4: instruments output what their patch makes** (senior; one engineer; one rework round, no blocker kept).
+*Output* is a `layout` node with an undeclared input; `hasChannelOverride` is false for a sink, so it takes what reaches
+it and has no Channels select (the override set is unchanged). `ChannelEnds` is now `{ input }`, the channels a graph's
+owner hands its *Track in* (a whole count 1 to 16, a non-finite one 1): on auto *Track in* gives that, its override still
+wins. `ChannelEnds.wire` and step 3's `BoundaryDownmix` are gone: a `sum` boundary's target has its voice source's count
+and the voices add channel by channel, so a shared node behind a stereo voice runs at 2; a `newest` target stays one
+channel and a wider source is downmixed into it by the table, once a block for the newest voice (matrices built with
+the instrument). A voice output wired to both a shared input and a shared socket is no longer downmixed twice. The voice
+sum is as wide as the widest voice sink, the mix as the voice sum and the widest shared sink; `Instrument.render` returns
+`Channels` (one for every shipped patch, by the same loops and additions as before). The voice's silence check reads
+every channel it outputs. `FxGraph(…, input = 1)` compiles at the width handed to it: the instrument's, 2 for audio
+tracks, buses and the master. **Beyond the step's text:** `TrackRuntime` rebuilds its insert graph when an edit changes
+the instrument's width (`matchFx`), from `fxPatch` and the values set on it since (`fxSets`, the instrument's
+`PatchSets`), and a live `track/setSample` on the insert graph is written into `fxPatch` so the rebuild keeps it (the DSP
+review). Decision 12: `NEW_AUDIO_TRACK_STEREO`, `createDefaultFxGraph`'s argument and `trackInChannels` are gone; the
+audio track's scratch is always two channels, a mono clip heard in both; the pre-effects tap is the average. `insertOnly`
+is off *Pan*, *Width* and *Ping-pong*: the seven of the Design plus *Mono sum* and *Stereo reverb* until step 5. The
+instrument picker's rule moved, unchanged, to `src/ui/patcher/palette.ts` for its test. Docs: the sentences this made
+false in `mixing-and-routing.md` (*Track in*, `insertOnly`), `samples-and-wave-editor.md` (`monoAt`), `reference/limits.md`
+(an audio clip's channels), `verification.md`'s probe row.
+
+Found and decided in the step:
+
+* **Two signatures move**, as decision 12 implies: `shipped-signatures.test.ts`'s default project has a new audio track,
+  whose insert graph had *Track in* at 2 and is now on auto, so `default/2:audio/fx/graph` and `/asset` were re-captured
+  (the graph's now equals a new instrument track's). The 270 shipped-content signatures hold; saved tracks keep their
+  own graphs, so no link breaks.
+* ***Track in* at 1 on a stereo clip is the average within the last bit, not bit for bit.** Each channel is read and
+  rounded before the average, where `monoAt` averaged the sample before reading; they agree on mono clips (bit for bit,
+  20 of 20) and differ on stereo clips by at most 5.96e-8 (2^-24, about −144 dBFS) in roughly half the frames. The
+  step's check asks for bit for bit; the Design's "the scratch is always two channels" rules out the old read. Kept,
+  for the owner.
+* **The allocation probe's *arp* scene reads 144.68 B/block** against I2's and `f496ecc`'s 140.58; every other scene,
+  node and graph row is as before. The performance review found it on the note-on path (`express` in `voice.ts`,
+  unchanged by the step), not in the new render paths, and showed the row tier-dependent: the arp scene run alone at
+  `f496ecc` gives 177.32, 140.58 or 161.77 by its order in the process, the tree 177.32 or 161.77; the variants follow
+  `voice.ts` and `instrument.ts` through V8's tiering (`express` reoptimised after a `VoiceState` field generalises),
+  not through an allocating path. The correctness review counted it a blocker of "every scene at I2's figures"; kept as
+  is, for the owner (the real fix is `VoiceState`'s field types, the probe header's remainder for I3b).
+* **A width change rebuilds the insert graph**, so its delay and reverb tails stop at the edit (the DSP review: a tail
+  at RMS 0.53 to 0 at the `setPatch` frame). `setFx` does the same today; ADR-0010's duck is I4's.
+
+Kept for later: `ReadChannel 'mono'` and `valueAt`'s `monoAt` branch in `audio-clip-playback.ts` have no engine caller
+left; an audio track reads a mono sample's channel 1 as a second read of channel 0 (no timing effect measured);
+`setParamAt` with no insert graph now also records into `fxSets` (two `Map.get`, no allocation); a live
+`track/setSample` on the instrument's own sampler is not written into `this.patch`, so `setVoices` rebuilds it from the
+old sample (as at `f496ecc`; the same fix as the insert graph's would close it). For step 7:
+`mixing-and-routing.md`'s "Decision for later" bullet ("reuse the mono `Track in`") and `ProcessContext.input`'s JSDoc
+("absent elsewhere": the master graph is handed two channels too). Also for step 7:
+`mixing-and-routing.md`'s "Instruments are mono" section (its "once its `Track in` runs in stereo" clause too),
+ADR-0006's context ("ten nodes are `insertOnly`"), `docs/decisions/README.md` row 213 (*Track in* follows
+`PatchNode.stereo`), the patcher's thin wire from an auto *Track in*. Proposals for the owner: ADR-0006 rule 6, a sink
+takes no override; rule 4, a `newest` boundary is one channel and hears the table's downmix.
+
+*Check:* every shipped instrument renders one channel and both track channels are bit-identical through the default
+insert graph (`instrument-channels.test.ts`); two voices hard left and hard right land on their own channels through the
+track, each alone equal per channel to both together; a *Pan* voice into a shared parameter is the table's downmix in
+the `newest` table, bit for bit with an in-voice downmix; an audio track on auto plays a stereo clip's two channels and
+a mono clip identically in both, bit for bit with `f496ecc`'s *Track in* at 2 (60 of 60), and at 1 the average as
+above. The DSP review: all 19 scenes in 128-frame and mixed blocks (76 channel files) and 18 project bounces
+bit-identical to `f496ecc`; instrument tracks with *Track in* on auto, 1 and 2 bit-identical. Typecheck clean; 4430 unit
+tests; golden 62 of 62 (61 renders exact); the allocation probe's 161 rows, every node and graph row 0, `graph/stereo-voice`
+now through a two-channel `sum`, a lifted shared *Delay*, a `newest` downmix and an insert graph compiled for 2; the
+scenes as at `f496ecc` but *arp* (above). The scene harness, ABBA against `f496ecc` (load 3.2 to 3.7): every scene
+−2.4% to +0.8%; against I2's baseline the worst scene 1.072, as `f496ecc`'s own; none over 10%. Every smoke group (266)
+and the audio specs (36); link check clean.

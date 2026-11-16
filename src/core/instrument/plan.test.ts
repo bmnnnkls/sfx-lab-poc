@@ -166,7 +166,7 @@ describe('an instrument’s plan', () => {
     ])
   })
 
-  it('a stereo voice node into a shared one: the boundary is one channel until I3a step 4, so the shared node runs one instance', () => {
+  it('a stereo voice node into a shared one: the boundary carries its two channels, so the shared node runs two instances, and the mix is two (I3a step 4)', () => {
     const wide = noteGraphFrom(
       [{ id: 'osc', type: 'oscillator' }, { id: 'f', type: 'filter' }, { id: 'd', type: 'delay' }, { id: 'out', type: 'output' }],
       ['osc.out>f.in', 'f.out>d.in', 'd.out>out.in'],
@@ -174,9 +174,14 @@ describe('an instrument’s plan', () => {
     const compiled = compileInstrumentPlan(stereo(wide, ['f']), SETTINGS)
     const filter = nodeOf(compiled.voice.nodes, 'f')
     const delay = nodeOf(compiled.shared.nodes, 'd')
+    const output = nodeOf(compiled.shared.nodes, 'out')
     expect([filter.setups.length, compiled.buffers[filter.outputs[0]!]!.channels]).toEqual([2, 2])
-    expect([delay.lifted, delay.setups.length, compiled.buffers[delay.inputs[0]!]!.channels]).toEqual([false, 1, 1])
-    expect(compiled.buffers[compiled.boundaries[0]!.target]!.channels).toBe(1)
+    expect(compiled.buffers[compiled.boundaries[0]!.target]!.channels).toBe(2)
+    // The delay reads the boundary's target in place, one instance per channel.
+    expect([delay.lifted, delay.setups.length, delay.inputs[0], delay.sums]).toEqual([true, 2, compiled.boundaries[0]!.target, []])
+    expect([output.setups[0]!.channels, compiled.buffers[output.sink]!.channels]).toEqual([2, 2])
+    // No voice sink: the voice sum stays one channel, and the mix takes the shared Output's two.
+    expect([compiled.buffers[compiled.voiceSum]!.channels, compiled.buffers[compiled.mix]!.channels]).toEqual([1, 2])
   })
 
   it('is pure: the same patch gives the same plan', () => {
@@ -199,6 +204,37 @@ describe('a node that handles the layout itself', () => {
     expect(channels(wide, 'in', 'out')).toBe(2)
     expect([nodeOf(wide.stage.nodes, 'in').lifted, nodeOf(wide.stage.nodes, 'in').setups.length]).toEqual([false, 1])
     expect([nodeOf(wide.stage.nodes, 'in').setups[0]!.channels, nodeOf(wide.stage.nodes, 'in').setups[0]!.layout]).toEqual([2, 'stereo'])
+  })
+
+  it("Track in gives out what the graph's owner hands it on auto, its override when it has one (I3a step 4)", () => {
+    const chain = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter' }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
+    const at = (graph: Patch, input?: number) => {
+      const plan = compileGraphPlan(graph, SETTINGS, input)
+      const trackIn = nodeOf(plan.stage.nodes, 'in')
+      return [channels(plan, 'in', 'out'), trackIn.setups[0]!.layout, nodeOf(plan.stage.nodes, 'f').setups.length]
+    }
+    expect(at(chain)).toEqual([1, 'mono', 1])
+    expect(at(chain, 1)).toEqual([1, 'mono', 1])
+    expect(at(chain, 2)).toEqual([2, 'stereo', 2])
+    expect(at(stereo(chain, ['in']), 1)).toEqual([2, 'stereo', 2])
+    const fixedAtOne = { ...chain, nodes: chain.nodes.map((node) => (node.id === 'in' ? { ...node, channels: 1 } : node)) }
+    expect(at(fixedAtOne, 2)).toEqual([1, 'mono', 1])
+  })
+
+  it("Output takes what reaches it: one channel for a mono voice, two for a Pan's, read in place (I3a step 4)", () => {
+    const voice = (panned: boolean) =>
+      noteGraphFrom(
+        [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, ...(panned ? [{ id: 'p', type: 'pan' }] : []), { id: 'out', type: 'output' }],
+        ['n.frequency>osc.freq', ...(panned ? ['osc.out>p.in', 'p.out>out.in'] : ['osc.out>out.in'])],
+      )
+    for (const [panned, width, layout] of [[false, 1, 'mono'], [true, 2, 'stereo']] as const) {
+      const plan = compileInstrumentPlan(voice(panned), SETTINGS)
+      const output = nodeOf(plan.voice.nodes, 'out')
+      const source = plan.outputs.get(bufferKey(panned ? 'p' : 'osc', 'out'))
+      expect([output.lifted, output.setups.length, output.setups[0]!.channels, output.setups[0]!.layout]).toEqual([false, 1, width, layout])
+      expect([output.sink, output.sums]).toEqual([source, []])
+      expect([plan.buffers[plan.voiceSum]!.channels, plan.buffers[plan.mix]!.channels]).toEqual([width, width])
+    }
   })
 
   it('an adapted one (fixed stereo ports in v1) keeps its other ports at one channel under a stray `stereo`, as v1 did', () => {

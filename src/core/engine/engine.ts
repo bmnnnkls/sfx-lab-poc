@@ -207,7 +207,8 @@ export class Engine {
     this.transport = new Transport(sampleRate)
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
-    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite)
+    // The master's input is the two channels of the mix (`masterInput`), until I3a step 6's layouts.
+    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite, 2)
     this.mixContext = { timing: this.mixTiming, sends: this.sends, outputs: this.outputs, taps: this.audioTaps }
     this.masterValue[0] = this.masterVolume
     this.masterRamp = new LinearRamp(smoothingFrames(MIXER_SMOOTH_MS, sampleRate), this.masterValue, 0)
@@ -356,7 +357,7 @@ export class Engine {
         this.instrument(command.trackId)?.setPatch(command.patch)
         break
       case 'master/setFx':
-        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite)
+        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite, 2)
         break
       case 'master/setParam':
         this.setValue[0] = command.value

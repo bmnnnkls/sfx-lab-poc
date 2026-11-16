@@ -139,7 +139,7 @@ const renderInstrument = (on: boolean, sampleRate: number, lengths: readonly num
       instrument.setParam('sw', 'on', 0)
     } else if (roll < 0.26) instrument.setParam('r', 'seed', Math.floor(draw() * 50))
     else if (roll < 0.27) instrument.setTempo(70 + draw() * 100)
-    const block = instrument.render(frames)
+    const block = instrument.render(frames)[0]!
     for (let i = 0; i < frames; i++) out.push(block[i] as number)
   }
   return out

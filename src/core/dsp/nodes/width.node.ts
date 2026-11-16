@@ -52,7 +52,6 @@ export const widthNode: NodeDefinition = {
   inputs: [{ id: 'in', label: 'In', kind: 'audio', carries: 'audio', channels: 2 }],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
-  insertOnly: true,
   channels: 'layout',
   create: () => new Width(),
 }

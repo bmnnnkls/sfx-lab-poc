@@ -1,6 +1,6 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
-import { type Patch, audioSources, sendTargets, trackInChannels } from '../patch'
+import { type Patch, audioSources, sendTargets } from '../patch'
 import type { ArrangementClip, AudioClip, SendLevels } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
@@ -29,8 +29,11 @@ interface Playing {
   joined: boolean
 }
 
-/** The clip audio's buffers: one channel while the insert graph's `Track in` is mono, two once it is stereo. */
-const scratchOf = (stereo: boolean): Channels => (stereo ? [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)] : [new Float32Array(MAX_BLOCK_FRAMES)])
+/**
+ * What an audio track hands its insert graph's *Track in* (ADR-0006 rule 4, the I3a plan's decision 12): two channels, a mono
+ * clip heard in both. On auto *Track in* is stereo; set to 1 it gives their average.
+ */
+const AUDIO_TRACK_CHANNELS = 2
 
 /** What fades out after a clip stops or is replaced: one record the track reuses. */
 interface Tail {
@@ -62,13 +65,9 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   private sources: string[]
   /** The send knobs, post-fader. */
   private readonly sendKnobs: SendKnobs
-  /**
-   * The clip audio of the current stretch, before the insert graph. Mono (today's math, bit for bit) while the graph's
-   * `Track in` is mono; two channels once it runs in stereo.
-   */
-  private scratch: Channels
-  private stereo: boolean
-  /** The stereo path's audio as one signal for the track's tap (the average of its channels). */
+  /** The clip audio of the current stretch, before the insert graph: always two channels, a mono clip in both. */
+  private readonly scratch: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
+  /** The clip audio as one signal for the track's tap (the average of its channels). */
   private readonly tapScratch: Channels = [new Float32Array(MAX_BLOCK_FRAMES)]
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
@@ -88,11 +87,9 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
     this.tailFrames = Math.max(1, Math.round(TAIL_SECONDS * sampleRate))
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, AUDIO_TRACK_CHANNELS)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
-    this.stereo = trackInChannels(fx) >= 2
-    this.scratch = scratchOf(this.stereo)
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -117,14 +114,9 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, AUDIO_TRACK_CHANNELS)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
-    const stereo = trackInChannels(fx) >= 2
-    if (stereo !== this.stereo) {
-      this.stereo = stereo
-      this.scratch = scratchOf(stereo)
-    }
   }
 
   setSends(sends: SendLevels): void {
@@ -353,7 +345,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     const remaining = this.framesUntilEnd(timing)
     if (this.playing && !this.mixVoice(this.playing, frames, timing)) this.finishClip(timing.beat + Math.min(frames, remaining) * timing.beatsPerSample)
 
-    taps.write(this.trackId, 0, this.stereo ? this.monoOfScratch(frames) : this.scratch, frames)
+    taps.write(this.trackId, 0, this.monoOfScratch(frames), frames)
     const gate = this.strip.sendsTo(sends)
     const boards = this.boards
     boards.sends = gate
@@ -364,7 +356,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.strip.sendAll(gate, this.sendKnobs, signal, frames)
   }
 
-  /** The stereo scratch as one signal, for what listens to the track's sound before its effects. */
+  /** The scratch as one signal, for what listens to the track's sound before its effects. */
   private monoOfScratch(frames: number): Channels {
     const left = this.scratch[0] as Float32Array, right = this.scratch[1] as Float32Array
     const tap = this.tapScratch[0] as Float32Array
@@ -401,10 +393,9 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     const lengthBeats = settings[CLIP_LENGTH_BEATS]!
     const repitch = clip.warp === 'repitch'
     const beat = timing.beat, beatsPerSample = timing.beatsPerSample, startBeat = voice.startBeat
-    const stereo = this.stereo
     const read = this.read
     const left = this.scratch[0] as Float32Array
-    const right = (stereo ? this.scratch[1] : left) as Float32Array
+    const right = this.scratch[1] as Float32Array
     for (let i = 0; i < frames; i++) {
       let position: number
       if (repitch) {
@@ -438,19 +429,13 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
         if (remaining <= 0) return false
         level *= remaining / tail.total
       }
-      // The position and level are worked out once; the stereo path reads both channels there.
-      if (stereo) {
-        read[0] = position
-        readRegionAt(sample, 0, read, region, loop)
-        left[i] = (left[i] as number) + read[0]! * level
-        read[0] = position
-        readRegionAt(sample, 1, read, region, loop)
-        right[i] = (right[i] as number) + read[0]! * level
-      } else {
-        read[0] = position
-        readRegionAt(sample, 'mono', read, region, loop)
-        left[i] = (left[i] as number) + read[0]! * level
-      }
+      // The position and level are worked out once and both channels read there (a mono sample's second is its first).
+      read[0] = position
+      readRegionAt(sample, 0, read, region, loop)
+      left[i] = (left[i] as number) + read[0]! * level
+      read[0] = position
+      readRegionAt(sample, 1, read, region, loop)
+      right[i] = (right[i] as number) + read[0]! * level
     }
     return true
   }

@@ -1,13 +1,7 @@
 import {
   type BusGroup,
   type ControlOwner,
-  GROUP_IN_TYPE,
-  MASTER_IN_TYPE,
   controlTargetForGraphParam,
-  RETURN_IN_TYPE,
-  SEND_TYPE,
-  TRACK_AUDIO_TYPE,
-  TRACK_IN_TYPE,
   type ModuleLibrary,
   type NodeDomain,
   type Patch,
@@ -26,8 +20,6 @@ import {
   drawWire,
   moduleDomain,
   moveNode,
-  noteNodeDefinitions,
-  nodeDefinitions,
   setNodeParam,
   exampleModules,
   findExampleModule,
@@ -50,6 +42,7 @@ import { type Catalog, buildCatalog } from './node-catalog'
 import { PatchCanvas, type PatchCanvasHandle } from './PatchCanvas'
 import { QuickAdd } from './QuickAdd'
 import { NODE_WIDTH, type Point } from './geometry'
+import { paletteFor } from './palette'
 import { RandomizeBar } from './RandomizeBar'
 import { PropertyEditor } from './PropertyEditor'
 import { centredOn, freeSpot } from './placement'
@@ -71,32 +64,6 @@ const TOP_LEVEL: readonly string[] = []
 
 type View = 'graph' | 'panel'
 const isView = (value: unknown): value is View => value === 'graph' || value === 'panel'
-
-/**
- * Where an insert graph starts: a return track at Return in, the master at Master in, a group bus at Group in, every
- * other track at Track in.
- */
-const START: Record<Track['kind'] | 'master' | 'group', string> = {
-  instrument: TRACK_IN_TYPE,
-  audio: TRACK_IN_TYPE,
-  return: RETURN_IN_TYPE,
-  master: MASTER_IN_TYPE,
-  group: GROUP_IN_TYPE,
-}
-const STARTS = new Set(Object.values(START))
-
-/** What each kind of graph may offer in its palette: the insert graph has its own ends and no note-driven sources. */
-const paletteFor = (graph: TrackGraph, kind: Track['kind'] | 'master' | 'group') => {
-  // A note graph also takes controls and math: they work out constants that drive the note nodes' parameters.
-  if (graph === 'notes') return [...noteNodeDefinitions, ...nodeDefinitions.filter((definition) => definition.inNotes === true)]
-  return nodeDefinitions.filter((definition) => {
-    if (graph !== 'fx') return definition.insertOnly !== true
-    if (STARTS.has(definition.type)) return definition.type === START[kind]
-    // The master graph runs on the whole block, after the tracks: nothing to send to, and no tracks to read one by one.
-    if (kind === 'master' && (definition.type === SEND_TYPE || definition.type === TRACK_AUDIO_TYPE)) return false
-    return definition.type !== 'note' && definition.type !== 'output' && definition.usesSample !== true
-  })
-}
 
 interface GraphEditorProps {
   /** The track whose graph is edited, a group with a bus (its bus's graph), or `master` for the master bus's. */

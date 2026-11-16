@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { type Patch, createDefaultFxGraph, noteGraphFrom, trackInChannels } from '../patch'
-import { type AudioClip, NEW_AUDIO_TRACK_STEREO, addTrack, createAudioClip, createAudioTrack, createEmptyProject, setAudioClipAt } from '../project'
-import type { SampleInfo } from '../sample'
+import { type Patch, channelOverride, createDefaultFxGraph, noteGraphFrom } from '../patch'
+import { type AudioClip, addTrack, createAudioClip, createAudioTrack, createEmptyProject, setAudioClipAt } from '../project'
+import { type SampleInfo, monoAt } from '../sample'
 import { parseProject, serializeProject } from '../persistence'
 import { renderProject } from './bounce'
 import { Engine } from './engine'
 
-/** Audio tracks whose `Track in` runs in stereo (round 11a): each channel of a sample is heard on its side. */
+/*
+ * What an audio track hands its insert graph's Track in (ADR-0006 rule 4, I3a step 4 and its decision 12): two channels, a mono
+ * clip heard in both. On auto Track in gives out what reaches it, so the track plays in stereo; fixed at 1 it gives their
+ * average, which is the mono path the track took before (round 11a's tracks whose Track in was mono).
+ */
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000
@@ -17,8 +21,14 @@ const clip = (overrides: Partial<AudioClip> = {}): AudioClip => ({
   gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0, ...overrides,
 })
 
-const STEREO_FX = createDefaultFxGraph(2)
-const MONO_FX = createDefaultFxGraph()
+/** The default insert graph with its Track in fixed at `channels`. */
+const fixedAt = (channels: number): Patch => {
+  const graph = createDefaultFxGraph()
+  return { ...graph, nodes: graph.nodes.map((node) => (node.type === 'trackIn' ? { ...node, channels } : node)) }
+}
+
+const AUTO = createDefaultFxGraph()
+const MONO = fixedAt(1)
 
 /** A track with `fx` playing `channels` (at `rate`) in `clipOf`, launched; plus any other tracks. */
 const play = (channels: Float32Array[], fx: Patch, clipOf = clip(), rate = SAMPLE_RATE, others: Array<{ id: string; fx: Patch }> = []) => {
@@ -39,6 +49,7 @@ const render = (engine: Engine, frames: number) => {
 }
 
 const same = (a: Float32Array, b: Float32Array) => a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
+const largestGap = (a: Float32Array, b: Float32Array) => a.reduce((largest, value, i) => Math.max(largest, Math.abs(value - b[i]!)), 0)
 
 const noise = (length: number, seed: number, level = 0.3) => {
   let state = seed
@@ -48,55 +59,90 @@ const noise = (length: number, seed: number, level = 0.3) => {
   })
 }
 
-describe('a stereo audio track', () => {
-  it('starts every new audio track, and says so where the runtime asks', () => {
-    expect(NEW_AUDIO_TRACK_STEREO).toBe(true)
-    expect(trackInChannels(createAudioTrack('Audio', 4).fx)).toBe(NEW_AUDIO_TRACK_STEREO ? 2 : 1)
-    expect(trackInChannels(MONO_FX)).toBe(1)
-    expect(trackInChannels(createDefaultFxGraph(1))).toBe(1) // fixed at 1: the average, as auto is until I3a step 4
-  })
+/** Loops, trims, fades, re-pitch and warp off, at 44.1 kHz into 48 kHz: reads between frames, at gains below 1. */
+const SETTINGS: ReadonlyArray<Partial<AudioClip>> = [
+  {},
+  { start: 0.13, end: 0.71, fadeIn: 0.02, fadeOut: 0.05, gain: 0.6 },
+  { lengthBeats: 1.5, start: 0.2, end: 0.9 },
+  { warp: 'off', loop: true, start: 0.5, end: 0.8, fadeIn: 0.01, fadeOut: 0.01 },
+  { warp: 'off', loop: false, gain: 0.8 },
+]
 
-  it("keeps its Track in's channel override in a file", () => {
+describe('an audio track', () => {
+  it('starts with its Track in on auto, which plays a stereo clip in stereo', () => {
     const track = createAudioTrack('Audio', 4)
-    const loaded = parseProject(serializeProject({ ...createEmptyProject(), tracks: [track] }))
-    if (!loaded.ok) throw new Error(loaded.error)
-    expect(trackInChannels(loaded.project.tracks[0]!.fx)).toBe(2)
-  })
-
-  it('plays each channel on its side; switched off, both sides play their average', () => {
+    const trackIn = track.fx.nodes.find((node) => node.type === 'trackIn')
+    expect(trackIn && channelOverride(trackIn)).toBeUndefined()
     const channels = [new Float32Array(4 * BEAT).fill(0.2), new Float32Array(4 * BEAT).fill(-0.1)]
-    const stereo = render(play(channels, STEREO_FX), 4800)
-    expect(stereo.left[4000]).toBeCloseTo(Math.tanh(0.2), 6)
-    expect(stereo.right[4000]).toBeCloseTo(Math.tanh(-0.1), 6)
-    const mono = render(play(channels, MONO_FX), 4800)
-    expect(mono.left[4000]).toBeCloseTo(Math.tanh(0.05), 6)
-    expect(mono.right[4000]).toBeCloseTo(Math.tanh(0.05), 6)
-    // Track in fixed at 1 is the same mono path, bit for bit.
-    const one = render(play(channels, createDefaultFxGraph(1)), 4800)
-    expect(same(one.left, mono.left) && same(one.right, mono.right)).toBe(true)
+    const heard = render(play(channels, track.fx), 4800)
+    expect(heard.left[4000]).toBeCloseTo(Math.tanh(0.2), 6)
+    expect(heard.right[4000]).toBeCloseTo(Math.tanh(-0.1), 6)
   })
 
-  it('plays a mono sample as the mono track does, bit for bit, in both channels', () => {
-    const channels = [noise(4 * BEAT, 1)]
-    const stereo = render(play(channels, STEREO_FX), 9600)
-    const mono = render(play(channels, MONO_FX), 9600)
-    expect(same(stereo.left, mono.left) && same(stereo.right, mono.right)).toBe(true)
+  it("keeps its Track in's channel override in a file, and auto as auto", () => {
+    const overrideAfterLoad = (fx: Patch) => {
+      const loaded = parseProject(serializeProject({ ...createEmptyProject(), tracks: [{ ...createAudioTrack('Audio', 4), fx }] }))
+      if (!loaded.ok) throw new Error(loaded.error)
+      const trackIn = loaded.project.tracks[0]!.fx.nodes.find((node) => node.type === 'trackIn')
+      return trackIn && channelOverride(trackIn)
+    }
+    expect(overrideAfterLoad(AUTO)).toBeUndefined()
+    expect(overrideAfterLoad(MONO)).toBe(1)
+    expect(overrideAfterLoad(fixedAt(2))).toBe(2)
+  })
+
+  it('plays each channel on its side on auto, as Track in fixed at 2 does; fixed at 1, both sides play their average', () => {
+    const channels = [new Float32Array(4 * BEAT).fill(0.2), new Float32Array(4 * BEAT).fill(-0.1)]
+    const auto = render(play(channels, AUTO), 4800)
+    expect(auto.left[4000]).toBeCloseTo(Math.tanh(0.2), 6)
+    expect(auto.right[4000]).toBeCloseTo(Math.tanh(-0.1), 6)
+    const two = render(play(channels, fixedAt(2)), 4800)
+    expect(same(two.left, auto.left) && same(two.right, auto.right)).toBe(true)
+    const mono = render(play(channels, MONO), 4800)
+    expect(mono.left[4000]).toBeCloseTo(Math.tanh(0.05), 6)
+    expect(same(mono.left, mono.right)).toBe(true)
+  })
+
+  it('plays a mono clip identically in both channels on auto, and fixed at 1 bit for bit the same', () => {
+    const channels = [noise(44100, 1)]
+    for (const overrides of SETTINGS) {
+      const auto = render(play(channels, AUTO, clip(overrides), 44100), 3 * BEAT)
+      const mono = render(play(channels, MONO, clip(overrides), 44100), 3 * BEAT)
+      expect(auto.left.some((value) => value !== 0), JSON.stringify(overrides)).toBe(true)
+      expect(same(auto.left, auto.right), JSON.stringify(overrides)).toBe(true)
+      expect(same(mono.left, auto.left) && same(mono.right, auto.right), JSON.stringify(overrides)).toBe(true)
+    }
+  })
+
+  it("fixed at 1, gives a stereo clip's average: the clip's mono mix played as a mono clip, bit for bit on whole frames at unity gain", () => {
+    const left = noise(44100, 2)
+    const right = noise(44100, 3, 0.2)
+    // The mono mix the track played before decision 12 (`monoAt`, the average rounded to float32), as a sample of its own.
+    const mix = Float32Array.from(left, (_, i) => monoAt({ sampleRate: 44100, channels: [left, right] }, i))
+    // Read frame by frame at the sample's own rate and at gain 1: each read is a frame of each channel, and the average of the two
+    // reads is the read of their average, bit for bit.
+    for (const overrides of [{ warp: 'off', loop: true }, { warp: 'off', loop: false, start: 0.25 }] as const) {
+      const stereo = render(play([left, right], MONO, clip(overrides), SAMPLE_RATE), 3 * BEAT)
+      const mono = render(play([mix], MONO, clip(overrides), SAMPLE_RATE), 3 * BEAT)
+      expect(same(stereo.left, mono.left) && same(stereo.right, mono.right), JSON.stringify(overrides)).toBe(true)
+    }
+    // Between frames, or under a gain or a fade, each channel's read is rounded before the average where the mono mix was rounded
+    // before the read: the two differ in the last bit or two of a float32 (the larger of 2^-26 and 2^-25 at these levels).
+    for (const overrides of SETTINGS) {
+      const stereo = render(play([left, right], MONO, clip(overrides), 44100), 3 * BEAT)
+      const mono = render(play([mix], MONO, clip(overrides), 44100), 3 * BEAT)
+      expect(largestGap(stereo.left, mono.left), JSON.stringify(overrides)).toBeLessThanOrEqual(2 ** -25)
+      expect(same(stereo.left, stereo.right), JSON.stringify(overrides)).toBe(true)
+    }
   })
 
   it('reads both channels at the same position and level: loops, trims, fades, re-pitch and warp off', () => {
     const left = noise(44100, 2)
     const right = noise(44100, 3, 0.2)
-    const settings: Array<Partial<AudioClip>> = [
-      {},
-      { start: 0.13, end: 0.71, fadeIn: 0.02, fadeOut: 0.05, gain: 0.6 },
-      { lengthBeats: 1.5, start: 0.2, end: 0.9 },
-      { warp: 'off', loop: true, start: 0.5, end: 0.8, fadeIn: 0.01, fadeOut: 0.01 },
-      { warp: 'off', loop: false, gain: 0.8 },
-    ]
-    for (const overrides of settings) {
-      const both = render(play([left, right], STEREO_FX, clip(overrides), 44100), 3 * BEAT)
-      const onlyLeft = render(play([left], STEREO_FX, clip(overrides), 44100), 3 * BEAT)
-      const onlyRight = render(play([right], STEREO_FX, clip(overrides), 44100), 3 * BEAT)
+    for (const overrides of SETTINGS) {
+      const both = render(play([left, right], AUTO, clip(overrides), 44100), 3 * BEAT)
+      const onlyLeft = render(play([left], AUTO, clip(overrides), 44100), 3 * BEAT)
+      const onlyRight = render(play([right], AUTO, clip(overrides), 44100), 3 * BEAT)
       expect(same(both.left, onlyLeft.left), JSON.stringify(overrides)).toBe(true)
       expect(same(both.right, onlyRight.right), JSON.stringify(overrides)).toBe(true)
     }
@@ -108,20 +154,20 @@ describe('a stereo audio track', () => {
       [{ id: 'in', type: 'trackIn' }, { id: 'ta', type: 'trackAudio', trackId: 'a', params: { tap: 0 } }, { id: 'out', type: 'trackOut' }],
       ['ta.out>out.in'],
     )
-    const engine = play(channels, STEREO_FX, clip(), SAMPLE_RATE, [{ id: 'copy', fx: takingFrom }])
+    const engine = play(channels, AUTO, clip(), SAMPLE_RATE, [{ id: 'copy', fx: takingFrom }])
     engine.apply({ type: 'track/setVolume', trackId: 'a', volume: 0 })
     const { left, right } = render(engine, 4800)
     expect(left[4000]).toBeCloseTo(Math.tanh(0.05), 6)
     expect(right[4000]).toBeCloseTo(Math.tanh(0.05), 6)
   })
 
-  it('switches path when its `Track in` is switched', () => {
+  it('switches path when its Track in is switched', () => {
     const channels = [new Float32Array(4 * BEAT).fill(0.2), new Float32Array(4 * BEAT).fill(0)]
-    const engine = play(channels, MONO_FX)
+    const engine = play(channels, MONO)
     expect(render(engine, 4800).right[4000]).toBeCloseTo(Math.tanh(0.1), 6)
-    engine.apply({ type: 'track/setFx', trackId: 'a', graph: STEREO_FX })
+    engine.apply({ type: 'track/setFx', trackId: 'a', graph: AUTO })
     expect(render(engine, 4800).right[4000]).toBeCloseTo(0, 6)
-    engine.apply({ type: 'track/setFx', trackId: 'a', graph: MONO_FX })
+    engine.apply({ type: 'track/setFx', trackId: 'a', graph: MONO })
     expect(render(engine, 4800).right[4000]).toBeCloseTo(Math.tanh(0.1), 6)
   })
 

@@ -73,8 +73,8 @@ const play = (instrument: Instrument, actions: readonly Action[], frames: number
     const sounding = new Set(pool.voices.filter((voice) => voice.active).map((voice) => voice.pitch))
     const expected = [...started].reverse().find((pitch) => sounding.has(pitch)) ?? null
     const voice = expected === null ? undefined : pool.voices.find((candidate) => candidate.active && candidate.pitch === expected)
-    const output = read(instrument, instrument.render(count), count)
-    const source = voice ? (voice.newestSources[0] as Float32Array).slice(0, count) : null
+    const output = read(instrument, instrument.render(count)[0]!, count)
+    const source = voice ? voice.newestSources[0]![0]!.slice(0, count) : null
     pieces.push({ expected, source, output })
   }
   for (let block = 0; block < frames; block += BLOCK) {
@@ -315,7 +315,7 @@ describe('the newest voice into a shared socket', () => {
     const two = instrumentOf(routed, 4)
     two.noteOn(60)
     two.noteOn(60)
-    for (let block = 0; block < 40; block++) expect(bits(two.render(BLOCK)), `block ${block}`).toEqual(bits(one.render(BLOCK)))
+    for (let block = 0; block < 40; block++) expect(bits(two.render(BLOCK)[0]!), `block ${block}`).toEqual(bits(one.render(BLOCK)[0]!))
   })
 
   it('at block rate the parameter reaches the newest voice’s last frame at the end of each piece, and holds that voice’s value through every frame after the last voice ends', () => {
@@ -359,9 +359,9 @@ describe('the newest voice into a shared socket', () => {
 
   it('reads 0 before any voice has sounded, not the stored value under the binding (as ADR-0008 has a source that never ran)', () => {
     const instrument = instrumentOf(frequencyOnAdd(5), 2)
-    for (let block = 0; block < 4; block++) expect(instrument.render(BLOCK).every((value) => value === 0)).toBe(true)
+    for (let block = 0; block < 4; block++) expect(instrument.render(BLOCK)[0]!.every((value) => value === 0)).toBe(true)
     const gain = instrumentOf(envelopeOnGain(), 2)
-    expect(gain.render(BLOCK).every((value) => value === 0)).toBe(true)
+    expect(gain.render(BLOCK)[0]!.every((value) => value === 0)).toBe(true)
   })
 
   it('an audio wire across the boundary still sums, and an output feeding an input and a socket sends the sum to one and the newest voice to the other', () => {
@@ -385,12 +385,12 @@ describe('the newest voice into a shared socket', () => {
       if (block === 40) instrument.noteOff(67)
       const newest = pool.newest()
       const sounding = pool.voices.filter((voice: Voice) => voice.active)
-      const output = instrument.render(BLOCK)
+      const output = instrument.render(BLOCK)[0]!
       // The CV is the envelopes of the voices that rendered added up in slot order, each sum rounded to float32 as the boundary's buffer holds it.
       for (let i = 0; i < BLOCK; i++) {
         let sum = 0
         for (const voice of sounding) sum = Math.fround(sum + (voice.boundarySources[0] as Float32Array)[i]!)
-        const gain = (pool.voices[newest]!.newestSources[0] as Float32Array)[i]!
+        const gain = pool.voices[newest]!.newestSources[0]![0]![i]!
         expect(output[i], `block ${block}, frame ${i}`).toBe(Math.fround(gain * sum))
         checked++
       }
@@ -404,8 +404,8 @@ describe('the newest voice at the edges', () => {
   const followsNewest = (instrument: Instrument, frames: number) => {
     const pool = poolOf(instrument)
     const newest = pool.newest()
-    const output = instrument.render(frames).slice(0, frames)
-    expect(bits(output)).toEqual(bits((pool.voices[newest]!.newestSources[0] as Float32Array).slice(0, frames)))
+    const output = instrument.render(frames)[0]!.slice(0, frames)
+    expect(bits(output)).toEqual(bits(pool.voices[newest]!.newestSources[0]![0]!.slice(0, frames)))
   }
 
   it('a note that steals a releasing voice is the newest, in renders of 7 frames', () => {
@@ -442,9 +442,9 @@ describe('the newest voice at the edges', () => {
     expect(pool.newest()).toBe(0)
     followsNewest(instrument, BLOCK)
     let last = 0
-    for (let block = 0; block < 40 && pool.newest() >= 0; block++) last = instrument.render(BLOCK)[BLOCK - 1] as number
+    for (let block = 0; block < 40 && pool.newest() >= 0; block++) last = instrument.render(BLOCK)[0]![BLOCK - 1] as number
     expect(pool.newest()).toBe(-1)
-    expect(instrument.render(BLOCK).every((value) => value === last)).toBe(true)
+    expect(instrument.render(BLOCK)[0]!.every((value) => value === last)).toBe(true)
   })
 })
 
@@ -492,7 +492,7 @@ describe('the newest voice’s copy as a sanitizing point', () => {
     instrument.noteOn(69)
     for (let block = 0; block < 60; block++) {
       if (block === 10) instrument.noteOff(69)
-      expect(instrument.render(BLOCK).every((value) => value === 0), `block ${block}`).toBe(true)
+      expect(instrument.render(BLOCK)[0]!.every((value) => value === 0), `block ${block}`).toBe(true)
     }
     // The gate rises a frame into the note's first block, and falls at the release.
     expect(nonFinite.frames).toBe(10 * BLOCK - 1)
@@ -528,7 +528,7 @@ describe('the instrument’s mix as a sanitizing point', () => {
       for (let block = 0; block < 40; block++) {
         if (block === 3) instrument.noteOn(69)
         if (block === 20) instrument.noteOff(69)
-        out.set(instrument.render(BLOCK), block * BLOCK)
+        out.set(instrument.render(BLOCK)[0]!, block * BLOCK)
       }
       return { out, counted: nonFinite.frames }
     }

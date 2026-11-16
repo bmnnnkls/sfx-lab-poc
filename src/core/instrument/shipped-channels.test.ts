@@ -45,6 +45,9 @@ const countsOf = (plan: GraphPlan | InstrumentPlan, stages: readonly PlanStage[]
   return [runs(plan.buffers.map((buffer) => buffer.channels)), ...wide, ...downmixed].join(' ')
 }
 
+/** A graph with every Track in fixed at two channels. */
+const withTrackInAt2 = (patch: Patch): Patch => ({ ...patch, nodes: patch.nodes.map((node) => (node.type === 'trackIn' ? { ...node, channels: 2 } : node)) })
+
 const graphCounts = (patch: Patch): string => {
   const plan = compileGraphPlan(patch, SETTINGS)
   return countsOf(plan, [plan.stage])
@@ -88,7 +91,8 @@ const shippedCounts = async (): Promise<Record<string, string>> =>
     ['default/patch', instrumentCounts(createDefaultPatch())],
     ['default/notes', helperCounts(createDefaultNoteGraph())],
     ['default/fx', graphCounts(createDefaultFxGraph())],
-    ['default/fx-stereo', graphCounts(createDefaultFxGraph(2))],
+    // The default graph with its Track in fixed at 2, as a new audio track's was until I3a step 4 (`createDefaultFxGraph(2)`).
+    ['default/fx-stereo', graphCounts(withTrackInAt2(createDefaultFxGraph()))],
     ['default/return', graphCounts(createDefaultReturnGraph())],
     ['default/group', graphCounts(createDefaultGroupGraph())],
     ['default/master', graphCounts(createDefaultMasterGraph())],

@@ -86,18 +86,13 @@ export const createTrack = (
   clips: Array.from({ length: sceneCount }, () => null),
 })
 
-/**
- * Whether a new audio track's `Track in` runs in stereo, so a stereo sample plays in stereo. Tracks already in a file keep
- * what their file says (before 11a, mono).
- */
-export const NEW_AUDIO_TRACK_STEREO = true
-
 export const createAudioTrack = (name: string, sceneCount: number): AudioTrack => ({
   kind: 'audio',
   id: createId('track'),
   name,
   volume: 0.8,
-  fx: createDefaultFxGraph(NEW_AUDIO_TRACK_STEREO ? 2 : undefined),
+  // Its *Track in* on auto gives out the two channels the track hands it: a stereo sample plays in stereo (decision 12 of the I3a plan).
+  fx: createDefaultFxGraph(),
   sends: {},
   clips: Array.from({ length: sceneCount }, () => null),
 })

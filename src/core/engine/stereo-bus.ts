@@ -8,6 +8,9 @@ import type { MixContext, PlayableTrack, PlaybackMode } from './playable-track'
 
 const IDLE: LauncherStatus = { playingClipId: null, startBeat: null, queued: null }
 
+/** What a bus hands its insert graph: two channels (its board slot, or `silence`), until I3a step 6's layouts. */
+const BUS_CHANNELS = 2
+
 /**
  * What a return track and a group bus share: no clips, a stereo input the engine sums for them, an insert graph on it,
  * its taps, and a strip. Each kind says where its input comes from and what its send knobs do.
@@ -32,7 +35,7 @@ export abstract class StereoBus implements PlayableTrack {
     protected readonly nonFinite: NonFiniteCount,
   ) {
     this.strip = new ChannelStrip(volume, sampleRate)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, BUS_CHANNELS)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }
@@ -58,7 +61,7 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, BUS_CHANNELS)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
   }

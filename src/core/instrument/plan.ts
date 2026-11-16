@@ -14,7 +14,7 @@ import {
   requireNodeDefinition,
   scaleCurve,
 } from '../dsp'
-import { type ChannelEnds, type NodeChannels, type Patch, type PatchConnection, channelCounts, routeDepth, topologicalOrder } from '../patch'
+import { type NodeChannels, type Patch, type PatchConnection, channelCounts, routeDepth, topologicalOrder } from '../patch'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -28,8 +28,9 @@ import { bufferKey, planStages } from './stages'
  * input's channel count is read in place, anything else is summed into a buffer of the input's own: a mono source heard in
  * every channel, any other of another count through its downmix matrix (`PlanSum.downmix`; ADR-0006 rule 3, the table in
  * `docs/architecture/mixing-and-routing.md`); a parameter
- * that a wire moves has a table (`PlanTable`: its bindings, its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono, a sum of the voices into
- * an input and the newest voice into a parameter socket (`PlanBoundary`); a node whose outputs
+ * that a wire moves has a table (`PlanTable`: its bindings, its routes, its scale), and a bound one takes no automation; the voice→shared boundaries
+ * carry what reaches them, a sum of the voices into an input at the voice output's channels and the newest voice into a parameter
+ * socket, downmixed to one channel (`PlanBoundary`); an instrument's voice sum and mix are as wide as its widest sink; a node whose outputs
  * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
  */
@@ -159,10 +160,11 @@ export interface SanitizePoint {
 }
 
 /**
- * One voice output read by the shared stage, into a mono graph buffer (ADR-0004 "Voices and visibility"): `sum`, wired to an
- * input, is added up over the sounding voices; `newest`, wired to a parameter socket (a binding or a route), is the newest
- * sounding voice's buffer, copied, and while no voice sounds its last frame, held. An output wired to both has a boundary of
- * each kind, each with its own target.
+ * One voice output read by the shared stage, into a graph buffer (ADR-0004 "Voices and visibility", ADR-0006 rule 4): `sum`, wired
+ * to an input, is added up over the sounding voices channel by channel, into a target of the voice output's channels; `newest`,
+ * wired to a parameter socket (a binding or a route), is the newest sounding voice's buffer, copied into a one-channel target (a
+ * wider output downmixed by the table, ADR-0006 rule 3), and while no voice sounds its last frame, held. An output wired to both
+ * has a boundary of each kind, each with its own target.
  */
 export interface PlanBoundary {
   readonly key: string
@@ -181,15 +183,21 @@ interface PlanBase {
   readonly outputs: ReadonlyMap<string, number>
 }
 
-/** An instrument's patch: the global, voice and shared stages of `planStages`, and the mono mix they add up to. */
+/** An instrument's patch: the global, voice and shared stages of `planStages`, and the mix they add up to. */
 export interface InstrumentPlan extends PlanBase {
   readonly global: PlanStage
   readonly voice: PlanStage
   readonly shared: PlanStage
   readonly boundaries: readonly PlanBoundary[]
-  /** What the voices' sinks add up to (mono), before anything of the shared stage is added. */
+  /**
+   * What the voices' sinks add up to, before anything of the shared stage is added: as wide as the widest voice sink (one channel
+   * for a mono patch, and with no voice sink), a narrower sink heard as the table widens it (mono in every channel).
+   */
   readonly voiceSum: number
-  /** The instrument's mono output: the voice sum, then the shared stage's sinks added. */
+  /**
+   * The instrument's output (`Instrument.render`): the voice sum, then the shared stage's sinks added; as wide as the voice sum and
+   * the widest shared sink (ADR-0006 rule 4: one channel for every mono patch).
+   */
   readonly mix: number
 }
 
@@ -333,7 +341,8 @@ const compileStage = (
     const policy = definition.channels ?? 'lift'
     const count = counts.get(id) as NodeChannels
     // A `lift` node at N channels runs N instances; its undeclared ports have N channels, one per instance. A `layout` node's
-    // undeclared ports have its count (`Track in`'s output, ADR-0006 rule 4 in its I1 form), and a `mono` node is one channel.
+    // undeclared ports have its count (what reaches it: `Track in`'s output, `Output`'s input; ADR-0006 rule 4), and a `mono`
+    // node is one channel.
     const lifted = policy === 'lift' && count.channels > 1
 
     const outputSlots = definition.outputs.map((port, p) => {
@@ -467,15 +476,16 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const stages = planStages(patch)
   const crosses = (from: string, to: string): boolean => stages.stages.get(from) === 'voice' && stages.stages.get(to) === 'shared'
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], crosses) : NO_BLOCK_MODE
-  // The voice→shared boundaries are one channel until I3a step 4: `Instrument` sums channel 0 of each voice's buffer into the
-  // boundary's one-channel target, so a shared node hears one channel from a voice output however wide it is.
-  const ends: ChannelEnds = { wire: (connection) => (crosses(connection.from.node, connection.to.node) ? 1 : undefined) }
-  const counts = channelCounts(patch, requireNodeDefinition, ends)
+  // The voice→shared boundaries carry what reaches them (ADR-0006 rule 4): a wire across one delivers its source's channels, so a
+  // shared node behind a stereo voice output runs at two.
+  const counts = channelCounts(patch, requireNodeDefinition)
   const table = new BufferTable()
   const globalOutputs = new Map<string, number>()
   const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode, counts)
 
-  const sums = stages.boundaries.map((key) => [key, table.add('graph', 1)] as const)
+  // A `sum` target has its voice output's channels, the voices added channel by channel; a `newest` one is one channel, what a
+  // parameter socket reads (a wider output downmixed into it by the table).
+  const sums = stages.boundaries.map((key) => [key, table.add('graph', outputChannels(patch, counts, key))] as const)
   const newest = stages.newest.map((key) => [key, table.add('graph', 1)] as const)
   const sharedOutputs = new Map([...globalOutputs, ...sums])
   const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode, counts, new Map(newest))
@@ -484,8 +494,10 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode, counts)
   const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
   const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
-  const voiceSum = table.add('graph', 1)
-  const mix = table.add('graph', 1)
+  const sinkChannels = (stage: PlanStage): number => stage.nodes.reduce((widest, node) => (node.sink >= 0 ? Math.max(widest, (table.buffers[node.sink] as PlanBuffer).channels) : widest), 1)
+  const voiceChannels = sinkChannels(voice)
+  const voiceSum = table.add('graph', voiceChannels)
+  const mix = table.add('graph', Math.max(voiceChannels, sinkChannels(shared)))
 
   return {
     buffers: table.buffers,
@@ -506,14 +518,30 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   }
 }
 
-/** A graph's plan: one stage of every node in topological order (none for a cyclic patch). */
-export const compileGraphPlan = (patch: Patch, settings: PlanSettings): GraphPlan => {
+/**
+ * A voice output's channels, by its `bufferKey`, as `channelCounts` worked them out: the width a `sum` boundary carries. One for
+ * a port the node doesn't have.
+ */
+const outputChannels = (patch: Patch, counts: ReadonlyMap<string, NodeChannels>, key: string): number => {
+  for (const node of patch.nodes) {
+    const definition = findNodeDefinition(node.type)
+    const at = definition ? definition.outputs.findIndex((port) => bufferKey(node.id, port.id) === key) : -1
+    if (at >= 0) return counts.get(node.id)?.outputs[at] ?? 1
+  }
+  return 1
+}
+
+/**
+ * A graph's plan: one stage of every node in topological order (none for a cyclic patch). `input` is the channels the graph's
+ * owner hands its *Track in* (ADR-0006 rule 4: an instrument's output, an audio track's two, a bus's two); one when absent.
+ */
+export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input = 1): GraphPlan => {
   const table = new BufferTable()
   const outputs = new Map<string, number>()
   const order = topologicalOrder(patch) ?? []
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
   // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
-  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition)
+  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input })
   const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
   const out = table.add('graph', 2)
   return {

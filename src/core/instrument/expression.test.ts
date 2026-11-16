@@ -36,7 +36,7 @@ const render = (instrument: Instrument, seconds: number): Float32Array => {
   const out = new Float32Array(Math.round(seconds * SAMPLE_RATE))
   for (let offset = 0; offset < out.length; offset += 128) {
     const frames = Math.min(128, out.length - offset)
-    out.set(instrument.render(frames).subarray(0, frames), offset)
+    out.set(instrument.render(frames)[0]!.subarray(0, frames), offset)
   }
   return out
 }

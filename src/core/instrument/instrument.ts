@@ -1,5 +1,5 @@
 import type { NoteIdentity, NoteScope } from '../session'
-import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type TrackExpression, downmixMatrix, layoutOf } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, type DownmixMatrix, type TrackExpression, downmixInto, downmixMatrix, layoutOf } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { EffectiveDomain, Patch } from '../patch'
 import type { SampleLookup } from '../sample'
@@ -9,7 +9,7 @@ import { type RunningStage, instantiateStage, runStage, setStageSample, stageCon
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
-import { type BoundaryDownmix, Voice } from './voice'
+import { Voice } from './voice'
 import { VoicePool } from './voice-pool'
 
 /**
@@ -17,7 +17,8 @@ import { VoicePool } from './voice-pool'
  * voice nodes are instantiated once per voice, shared nodes (effects) once, fed by the
  * sum of all voices (a voice signal wired to a shared node's parameter, by the newest sounding voice: ADR-0004 "Voices and
  * visibility"), and global nodes (controls and the math on them) once per block, read by both.
- * Renders a mono signal; the mixer decides placement.
+ * Renders what its patch makes (ADR-0006 rule 4): one channel for a mono patch, heard in every channel only at the track's end;
+ * two for a voice with a *Pan* inside, each voice's placement summed per channel at the boundaries and in the mix.
  *
  * The patch is compiled to a plan (`plan.ts`) and run by the executor (`executor.ts`) over one buffer pool: the global
  * and shared stages' buffers, then one region per voice.
@@ -27,18 +28,29 @@ export class Instrument implements EffectiveSource {
   private readonly global: RunningStage
   private readonly shared: RunningStage
   private readonly automation: Automation
-  /** The `sum` voice→shared boundaries' targets, in the plan's order; each voice's own buffers are `Voice.boundarySources`. */
-  private readonly boundaries: readonly Float32Array[]
-  /** The `newest` boundaries' targets, in the plan's order; each voice's own buffers are `Voice.newestSources`. */
+  /** The voice sum's channel each of a voice's `Voice.outputSources` is added into, in the same order. */
+  private readonly voiceTargets: readonly Float32Array[]
+  /** The `sum` boundaries' target channel each of a voice's `Voice.boundarySources` is added into, in the same order. */
+  private readonly crossTargets: readonly Float32Array[]
+  /** Every channel of every `sum` boundary's target, emptied before the voices add into them. */
+  private readonly crossChannels: readonly Float32Array[]
+  /** The `newest` boundaries' targets, one channel each, in the plan's order; each voice's own buffers are `Voice.newestSources`. */
   private readonly newestTargets: readonly Float32Array[]
+  /** Each `newest` target in a list of its own, as `downmixInto` writes it. */
+  private readonly newestLists: ReadonlyArray<readonly Float32Array[]>
+  /** Per `newest` boundary, the table's downmix of a wider voice output into its one channel (ADR-0006 rule 3); null for a one-channel one, copied. */
+  private readonly newestMatrices: ReadonlyArray<DownmixMatrix | null>
   /** Each `newest` target's last frame after the last render, which it holds while no voice sounds (0 before any voice has). */
   private readonly held: Float32Array
-  private readonly sharedSinks: readonly Float32Array[]
-  private readonly voiceSum: Float32Array
-  private readonly mix: Float32Array
-  /** `mix` as the mixing boundary takes a signal: its one channel, in a list made once (`Channels`). */
+  /** One channel of a shared sink's input each, added into the mix's channel at the same place of `sinkTargets`. */
+  private readonly sinkSources: readonly Float32Array[]
+  private readonly sinkTargets: readonly Float32Array[]
+  private readonly voiceSum: readonly Float32Array[]
+  /** Per channel of the mix, the voice sum's channel it starts from (one channel heard in every channel), or null: 0. */
+  private readonly mixFrom: ReadonlyArray<Float32Array | null>
+  /** The instrument's output, its channels in a list made once (`Channels`): one for a mono patch. */
   readonly output: Channels
-  /** The plan's sanitizing points before the shared stage: the voice sum, then each shared stage input (both kinds of boundary). All mono. */
+  /** The plan's sanitizing points before the shared stage, every channel: the voice sum, then each shared stage input (both kinds of boundary). */
   private readonly sanitizeAt: readonly Float32Array[]
   /** The plan's sanitizing point after it: the instrument's mix, before the track's insert graph reads it; none without a shared sink. */
   private readonly sanitizeMix: readonly Float32Array[]
@@ -73,36 +85,59 @@ export class Instrument implements EffectiveSource {
     const voiceStages = Array.from({ length: voices }, (_, slot) =>
       instantiateStage(plan.voice, plan.buffers, buffers, stageContext(sampleRate, samples, expression), slot),
     )
-    const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
+    const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => at(node.sink))
     const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
     const newest = plan.boundaries.filter(({ kind }) => kind === 'newest')
-    // A boundary is one channel until I3a step 4. A voice output of one channel crosses it as it is; a wider one is downmixed by
-    // the table into a buffer of the voice's own first (ADR-0006 rule 3), made here, so the shared stage never hears only its
-    // first channel.
-    const sources = (boundaries: typeof plan.boundaries, slot: number, downmixes: BoundaryDownmix[]) =>
-      boundaries.map(({ source }) => {
-        if (source < 0) return null
-        const buffer = at(source)
-        if (buffer.channels === 1) return buffers.channel(buffer, 0, slot)
-        const output = new Float32Array(MAX_BLOCK_FRAMES)
-        const inputs = Array.from({ length: buffer.channels }, (_, channel) => buffers.channel(buffer, channel, slot))
-        downmixes.push({ matrix: downmixMatrix(layoutOf(buffer.channels), 'mono'), inputs, outputs: [output] })
-        return output
-      })
+    const voiceSum = buffers.channels(at(plan.voiceSum))
+    const mix = buffers.channels(at(plan.mix))
+    // Which channel of a source of `from` channels a target channel adds: mono is heard in every channel, a narrower wider one
+    // keeps its own channels (the table's discrete rule, L, R, 0, 0; ADR-0006 rule 3). Every target here is at least as wide as
+    // what is added into it (the plan makes the voice sum, the boundaries and the mix as wide as their widest source).
+    const pairs = (from: number, to: number): Array<[number, number]> =>
+      Array.from({ length: to }, (_, target) => [from === 1 ? 0 : target < from ? target : -1, target] as [number, number]).filter(([source]) => source >= 0)
+    // Each voice-stage sink's channels into the voice sum's, sink by sink: per channel the voices' sinks add up in the patch's order.
+    const outputPairs = sinks(plan.voice).flatMap((buffer, sink) => pairs(buffer.channels, voiceSum.length).map(([source, target]) => ({ sink, source, target })))
+    // Each `sum` boundary channel by channel into its target, which has the voice output's channels.
+    const crossPairs = sums.flatMap(({ source, target }, boundary) =>
+      source < 0 ? [] : pairs(at(source).channels, at(target).channels).map(([from, to]) => ({ boundary, from, to })),
+    )
     this.pool = new VoicePool(
       voiceStages.map((stage, slot) => {
-        const downmixes: BoundaryDownmix[] = []
+        const sinkViews = sinks(plan.voice).map((buffer) => buffers.channels(buffer, slot))
+        const crossViews = sums.map(({ source }) => (source < 0 ? [] : buffers.channels(at(source), slot)))
         return new Voice(
           stage,
-          sinks(plan.voice).map((index) => buffers.channel(at(index), 0, slot)),
-          sources(sums, slot, downmixes),
-          sources(newest, slot, downmixes),
+          outputPairs.map(({ sink, source }) => (sinkViews[sink] as Float32Array[])[source] as Float32Array),
+          crossPairs.map(({ boundary, from }) => (crossViews[boundary] as Float32Array[])[from] as Float32Array),
+          newest.map(({ source }) => (source < 0 ? null : buffers.channels(at(source), slot))),
           sampleRate,
           expression,
-          downmixes,
         )
       }),
     )
+    this.voiceTargets = outputPairs.map(({ target }) => voiceSum[target] as Float32Array)
+    const crossTargets = sums.map(({ target }) => buffers.channels(at(target)))
+    this.crossTargets = crossPairs.map(({ boundary, to }) => (crossTargets[boundary] as Float32Array[])[to] as Float32Array)
+    this.crossChannels = crossTargets.flat()
+    this.newestTargets = newest.map(({ target }) => buffers.channel(at(target), 0))
+    this.newestLists = this.newestTargets.map((target) => [target])
+    this.newestMatrices = newest.map(({ source }) => (source < 0 || at(source).channels === 1 ? null : downmixMatrix(layoutOf(at(source).channels), 'mono')))
+    this.held = new Float32Array(newest.length)
+    const sharedPairs = sinks(plan.shared).flatMap((buffer) => {
+      const views = buffers.channels(buffer)
+      return pairs(buffer.channels, mix.length).map(([source, target]) => ({ view: views[source] as Float32Array, target: mix[target] as Float32Array }))
+    })
+    this.sinkSources = sharedPairs.map(({ view }) => view)
+    this.sinkTargets = sharedPairs.map(({ target }) => target)
+    this.voiceSum = voiceSum
+    this.mixFrom = pairs(voiceSum.length, mix.length).reduce<Array<Float32Array | null>>((from, [source, target]) => {
+      from[target] = voiceSum[source] as Float32Array
+      return from
+    }, mix.map(() => null))
+    this.output = mix
+    this.sanitizeAt = plan.sanitize.filter(({ kind }) => kind !== 'mix').flatMap(({ buffer }) => buffers.channels(at(buffer)))
+    // With no shared sink the mix is a copy of the voice sum, already made finite: nothing to scan.
+    this.sanitizeMix = this.sinkSources.length === 0 ? [] : plan.sanitize.filter(({ kind }) => kind === 'mix').flatMap(({ buffer }) => buffers.channels(at(buffer)))
     this.automation = new Automation(
       [
         [plan.global, [this.global]],
@@ -112,16 +147,6 @@ export class Instrument implements EffectiveSource {
       plan.buffers,
       buffers,
     )
-    this.boundaries = sums.map(({ target }) => buffers.channel(at(target), 0))
-    this.newestTargets = newest.map(({ target }) => buffers.channel(at(target), 0))
-    this.held = new Float32Array(newest.length)
-    this.sharedSinks = sinks(plan.shared).map((index) => buffers.channel(at(index), 0))
-    this.voiceSum = buffers.channel(at(plan.voiceSum), 0)
-    this.mix = buffers.channel(at(plan.mix), 0)
-    this.output = [this.mix]
-    this.sanitizeAt = plan.sanitize.filter(({ kind }) => kind !== 'mix').map(({ buffer }) => buffers.channel(at(buffer), 0))
-    // With no shared sink the mix is a copy of the voice sum, already made finite: nothing to scan.
-    this.sanitizeMix = this.sharedSinks.length === 0 ? [] : plan.sanitize.filter(({ kind }) => kind === 'mix').map(({ buffer }) => buffers.channel(at(buffer), 0))
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
@@ -221,11 +246,12 @@ export class Instrument implements EffectiveSource {
     return fillNoVoice(into, at, (voices[0] as Voice).effectiveCount())
   }
 
-  /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the shared mono buffer. */
-  render(frames: number): Float32Array {
-    const { voiceSum, mix, boundaries } = this
-    voiceSum.fill(0, 0, frames)
-    for (let b = 0; b < boundaries.length; b++) (boundaries[b] as Float32Array).fill(0, 0, frames)
+  /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the instrument's channels (`output`, one for a mono patch). */
+  render(frames: number): Channels {
+    const voiceSum = this.voiceSum
+    for (let c = 0; c < voiceSum.length; c++) (voiceSum[c] as Float32Array).fill(0, 0, frames)
+    const crossChannels = this.crossChannels
+    for (let b = 0; b < crossChannels.length; b++) (crossChannels[b] as Float32Array).fill(0, 0, frames)
 
     // The ramps of values set from outside, once for every voice, before anything reads them.
     this.automation.run(frames)
@@ -243,19 +269,19 @@ export class Instrument implements EffectiveSource {
     // The newest sounding voice among those that render now: no note starts inside a render (the engine splits at note events).
     const newest = this.pool.newest()
     const voices = this.pool.voices
+    const voiceTargets = this.voiceTargets
+    const crossTargets = this.crossTargets
     for (let v = 0; v < voices.length; v++) {
       const voice = voices[v] as Voice
       if (!voice.active) continue
       voice.render(frames, this.tempo)
+      // Each voice's channels into the voice sum's and the boundaries' targets, channel by channel (ADR-0006 rule 4).
       const sources = voice.outputSources
-      for (let s = 0; s < sources.length; s++) accumulate(voiceSum, sources[s] as Float32Array, frames)
+      for (let s = 0; s < sources.length; s++) accumulate(voiceTargets[s] as Float32Array, sources[s] as Float32Array, frames)
       const crossing = voice.boundarySources
-      for (let b = 0; b < crossing.length; b++) {
-        const signal = crossing[b]
-        if (signal) accumulate(boundaries[b] as Float32Array, signal, frames)
-      }
+      for (let b = 0; b < crossing.length; b++) accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, frames)
     }
-    if (newest >= 0) copyNewest((voices[newest] as Voice).newestSources, this.newestTargets, frames)
+    if (newest >= 0) copyNewest((voices[newest] as Voice).newestSources, this.newestTargets, this.newestLists, this.newestMatrices, frames)
     else holdNewest(this.held, this.newestTargets, frames)
 
     // The shared stage reads the voice sum's sources and the boundaries' targets, so a non-finite frame is zeroed before it can run
@@ -269,11 +295,19 @@ export class Instrument implements EffectiveSource {
     shared.frames = frames
     shared.tempo = this.tempo
     runStage(this.shared)
-    // The output is the voice sum with the shared sinks added: the same additions, in the same order, as one buffer had. A shared
-    // sink is not checked on its way out, so the mix is, before the track's insert graph and its taps read it.
-    for (let i = 0; i < frames; i++) mix[i] = voiceSum[i] as number
-    const sinks = this.sharedSinks
-    for (let s = 0; s < sinks.length; s++) accumulate(mix, sinks[s] as Float32Array, frames)
+    // The output is the voice sum with the shared sinks added: the same additions, in the same order, as one buffer had, channel by
+    // channel. A shared sink is not checked on its way out, so the mix is, before the track's insert graph and its taps read it.
+    const mix = this.output
+    const mixFrom = this.mixFrom
+    for (let c = 0; c < mix.length; c++) {
+      const target = mix[c] as Float32Array
+      const from = mixFrom[c]
+      if (from) for (let i = 0; i < frames; i++) target[i] = from[i] as number
+      else target.fill(0, 0, frames)
+    }
+    const sinkSources = this.sinkSources
+    const sinkTargets = this.sinkTargets
+    for (let s = 0; s < sinkSources.length; s++) accumulate(sinkTargets[s] as Float32Array, sinkSources[s] as Float32Array, frames)
     const after = this.sanitizeMix
     for (let p = 0; p < after.length; p++) replaced += sanitizeFrames(after[p] as Float32Array, frames)
     this.nonFinite.frames += replaced
@@ -285,13 +319,28 @@ const accumulate = (target: Float32Array, source: Float32Array, frames: number):
   for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (source[i] as number)
 }
 
-/** Each `newest` target takes the newest voice's frames (a port the voice doesn't have leaves its target as it was). */
-const copyNewest = (sources: ReadonlyArray<Float32Array | null>, targets: readonly Float32Array[], frames: number): void => {
+/**
+ * Each `newest` target takes the newest voice's frames (a port the voice doesn't have leaves its target as it was): a one-channel
+ * output copied, a wider one through the table's downmix (`matrices`, ADR-0006 rule 3), as a parameter socket hears it.
+ */
+const copyNewest = (
+  sources: ReadonlyArray<readonly Float32Array[] | null>,
+  targets: readonly Float32Array[],
+  lists: ReadonlyArray<readonly Float32Array[]>,
+  matrices: ReadonlyArray<DownmixMatrix | null>,
+  frames: number,
+): void => {
   for (let b = 0; b < targets.length; b++) {
     const source = sources[b]
     if (!source) continue
+    const matrix = matrices[b]
+    if (matrix) {
+      downmixInto(matrix, source, lists[b] as readonly Float32Array[], frames)
+      continue
+    }
+    const from = source[0] as Float32Array
     const target = targets[b] as Float32Array
-    for (let i = 0; i < frames; i++) target[i] = source[i] as number
+    for (let i = 0; i < frames; i++) target[i] = from[i] as number
   }
 }
 

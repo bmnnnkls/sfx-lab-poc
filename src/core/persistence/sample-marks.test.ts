@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { trackInChannels } from '../patch'
+import { channelOverride } from '../patch'
 import { type SampleInfo, originOf, revertBlocked } from '../sample'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
@@ -33,7 +33,8 @@ describe('format v11: origin, markers and regions on a sample', () => {
     expect(originOf(sample!)).toBe('d'.repeat(64))
     expect(sample!.markers).toEqual([{ id: 'marker-1', frame: 0, name: 'Start' }, { id: 'marker-2', frame: 48000, name: 'Beat 3' }])
     expect(sample!.regions).toEqual([{ id: 'region-1', from: 24000, to: 72000, name: 'Middle' }])
-    expect(trackInChannels(project.tracks[0]!.fx)).toBe(2) // saved as `stereo: true`, read as a channel override of 2
+    const trackIn = project.tracks[0]!.fx.nodes.find((node) => node.type === 'trackIn')
+    expect(trackIn && channelOverride(trackIn)).toBe(2) // saved as `stereo: true`, read as a channel override of 2
   })
 
   it('round-trips, and saves as the current version', () => {

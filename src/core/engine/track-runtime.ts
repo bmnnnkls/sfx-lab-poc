@@ -4,7 +4,7 @@ import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpressi
 import { FxGraph, Instrument, type NonFiniteCount } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
-import { type Patch, audioSources, sendTargets, setNodeParam, withRouteDepth } from '../patch'
+import { type Patch, audioSources, sendTargets, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
 import { PatchSets } from './patch-sets'
 import type { ArrangementClip, Clip, SendLevels } from '../project'
 import type { SampleLookup } from '../sample'
@@ -45,7 +45,14 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   readonly strip: ChannelStrip
   clips: readonly (Clip | null)[]
   private instrument: Instrument
+  /** Compiled for the instrument's channels (`FxGraph.input`), so it is built again when an edit of the instrument changes them. */
   private fx: FxGraph
+  /**
+   * The insert graph as last given (with the samples `setSample` gave its nodes since written in), and what `setParam` and
+   * `setRouteDepth` gave it since: a rebuild for the instrument's width plays them.
+   */
+  private fxPatch: Patch
+  private fxSets: PatchSets
   private targets: string[]
   private sources: string[]
   /** The send knobs, post-fader. */
@@ -99,7 +106,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.expression = createTrackExpression(bendRange)
     this.instrument = new Instrument(patch, sampleRate, voices, samples, DEFAULT_TEMPO, this.expression, nonFinite)
     this.sets = new PatchSets(patch)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.fxPatch = fx
+    this.fxSets = new PatchSets(fx)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.instrument.output.length)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
     this.clips = clips
@@ -193,9 +202,21 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.fxPatch = fx
+    this.fxSets = new PatchSets(fx)
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
+  }
+
+  /**
+   * The insert graph's *Track in* gives out what the instrument makes (ADR-0006 rule 4), worked out when the graph is compiled: an
+   * instrument of other channels than the graph was compiled for builds the graph again, with the values set on it since.
+   */
+  private matchFx(): void {
+    if (this.fx.input === this.instrument.output.length) return
+    this.fxPatch = this.fxSets.applyTo(this.fxPatch)
+    this.fx = new FxGraph(this.fxPatch, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length)
   }
 
   setSends(sends: SendLevels): void {
@@ -227,6 +248,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.patch = patch
     this.sets = new PatchSets(patch)
     this.instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite)
+    this.matchFx()
   }
 
   setVoices(voices: number): void {
@@ -235,6 +257,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     // The values set since the patch was given are played by the new instrument too.
     this.patch = this.sets.applyTo(this.patch)
     this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression, this.nonFinite)
+    this.matchFx()
   }
 
   setClips(clips: readonly (Clip | null)[]): void {
@@ -290,7 +313,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       if (!this.sets.setParam(nodeId, paramId, values, 0)) this.patch = setNodeParam(this.patch, nodeId, paramId, values[0] as number)
       this.instrument.setParamAt(nodeId, paramId, values)
     }
-    if (graph !== 'patch') this.fx.setParamAt(nodeId, paramId, values)
+    if (graph !== 'patch') {
+      // Kept beside the insert graph too, so a rebuild for another instrument width plays it (a node it doesn't have keeps nothing).
+      this.fxSets.setParam(nodeId, paramId, values, 0)
+      this.fx.setParamAt(nodeId, paramId, values)
+    }
   }
 
   handBackAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
@@ -313,6 +340,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   setRouteDepthAt(wireId: string, values: Float64Array, graph: 'patch' | 'fx'): void {
     if (graph === 'fx') {
+      this.fxSets.setDepth(wireId, values, 0)
       this.fx.setRouteDepthAt(wireId, values)
       return
     }
@@ -336,6 +364,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   setSample(nodeId: string, sampleId: string | null): void {
     this.instrument.setSample(nodeId, sampleId)
     this.fx.setSample(nodeId, sampleId)
+    // Written into the graph a rebuild for another instrument width starts from (a sample change is an edit, not a stream of sets).
+    if (this.fxPatch.nodes.some((node) => node.id === nodeId)) this.fxPatch = setNodeSample(this.fxPatch, nodeId, sampleId)
   }
 
   launchClip(clipId: string): void {
@@ -454,9 +484,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /** Adds `frames` samples of this track, through its insert graph and through its channel strip, into the stereo buses. */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
-    const instrument = this.instrument
-    instrument.render(frames)
-    const dry = instrument.output
+    const dry = this.instrument.render(frames)
     mix.taps.write(this.trackId, 0, dry, frames)
     const sends = this.strip.sendsTo(mix.sends)
     const boards = this.boards

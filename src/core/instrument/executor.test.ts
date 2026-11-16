@@ -204,7 +204,7 @@ describe('as the stage loop did it', () => {
       const [a, b] = instruments.map((instrument) => {
         instrument.clearAutomation()
         if (block >= 10 && block < 40) instrument.setAutomationCurve('g', 'gain', curve)
-        return instrument.render(FRAMES).slice()
+        return instrument.render(FRAMES)[0]!.slice()
       })
       expect(Array.from(a!), `block ${block}`).toEqual(Array.from(b!))
       heard = Math.max(heard, ...a!.map(Math.abs))

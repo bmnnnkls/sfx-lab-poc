@@ -158,8 +158,9 @@ export interface ProcessContext {
   /** The instrument track's pitch wheel, pressure and CCs, in all three stages of its patch. Absent in other graphs. */
   readonly expression?: Readonly<TrackExpression>
   /**
-   * The signal a track's insert graph is processing: mono for an instrument or audio track (read by `trackIn`),
-   * stereo for a return track (read by `returnIn`). Absent elsewhere (silence).
+   * The signal a track's insert graph is processing, what the track hands it: an instrument's channels (one for a mono
+   * patch) or an audio track's two (read by `trackIn`), a return's or a bus's stereo sum (read by `returnIn`). Absent
+   * elsewhere (silence).
    */
   readonly input?: Channels
   /** Where Send nodes put their signal. Absent where there is nowhere to send to (an instrument's own patch). */
@@ -249,7 +250,10 @@ export interface NodeDefinition {
   readonly shared?: boolean
   /** Whatever is wired into this node's input is audible: the sum of all sinks is what the graph produces. */
   readonly sink?: boolean
-  /** Only meaningful in a track's insert graph (the track's ends, stereo nodes); the instrument's palette leaves it out. */
+  /**
+   * Only meaningful in an insert graph (ADR-0006 rule 4): *Send*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in*
+   * and *Track audio*, and *Mono sum* and *Stereo reverb* until I3a step 5 removes them. The instrument's palette leaves it out.
+   */
   readonly insertOnly?: boolean
   /** The node refers to a track: a Send picks one of the return tracks, Track audio any other track. */
   readonly usesTrack?: 'return' | 'audio'

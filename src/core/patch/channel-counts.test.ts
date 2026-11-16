@@ -132,10 +132,34 @@ describe('channel counts', () => {
     expect(channelCounts(patch, definitions).get('f')?.channels).toBe(16)
   })
 
-  it('a wire whose width an end fixes delivers that: the voice→shared boundary is one channel until I3a step 4', () => {
-    const patch = patchOf([node('q', 'quad'), node('f', 'filter'), node('d', 'delay')], [wire('q.out', 'f.in'), wire('f.out', 'd.in')])
-    const counts = channelCounts(patch, definitions, { wire: (connection) => (connection.to.node === 'd' ? 1 : undefined) })
-    expect([counts.get('f')?.channels, counts.get('d')?.channels]).toEqual([4, 1])
+  it("gives a Track in on auto what the graph's owner hands it, a fixed one its override, and one channel when it is handed none (I3a step 4)", () => {
+    const chain = (extra: Partial<PatchNode> = {}) =>
+      patchOf([node('in', 'trackIn', extra), node('f', 'filter'), node('out', 'trackOut')], [wire('in.out', 'f.in'), wire('f.out', 'out.in')])
+    const widths = (patch: Patch, input?: number) => {
+      const counts = channelCounts(patch, definitions, input === undefined ? undefined : { input })
+      return [counts.get('in')?.outputs[0], counts.get('f')?.channels]
+    }
+    expect(widths(chain())).toEqual([1, 1])
+    expect(widths(chain(), 1)).toEqual([1, 1])
+    expect(widths(chain(), 2)).toEqual([2, 2])
+    expect(widths(chain(), 4)).toEqual([4, 4])
+    expect(widths(chain({ channels: 1 }), 2)).toEqual([1, 1])
+    expect(widths(chain({ channels: 2 }), 1)).toEqual([2, 2])
+    // Held to a whole count from 1 to 16, as an override is; what is not a finite number is one.
+    for (const [input, expected] of [[0, 1], [-3, 1], [2.4, 2], [40, 16], [Number.NaN, 1], [Number.POSITIVE_INFINITY, 1]] as const) {
+      expect(widths(chain(), input), String(input)).toEqual([expected, expected])
+    }
+    // Nothing else of the graph hears the owner: a source keeps what its definition makes.
+    expect(channelCounts(patchOf([node('o', 'oscillator'), node('f', 'filter')], [wire('o.out', 'f.in')]), definitions, { input: 2 }).get('f')?.channels).toBe(1)
+  })
+
+  it("lets a wire across an instrument's voice→shared boundary carry its source's channels: nothing fixes it (I3a step 4)", () => {
+    const patch = patchOf(
+      [node('n', 'note'), node('o', 'oscillator'), node('p', 'pan'), node('d', 'delay'), node('out', 'output')],
+      [wire('n.frequency', 'o.freq'), wire('o.out', 'p.in'), wire('p.out', 'd.in'), wire('d.out', 'out.in')],
+    )
+    const counts = channelCounts(patch, definitions)
+    expect([counts.get('d')?.channels, counts.get('out')?.inputs[0]]).toEqual([2, 2])
   })
 
   it('leaves out a node of an unknown type, and counts a source not yet worked out in a cyclic patch as one channel', () => {

@@ -109,7 +109,8 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   output). A port
   that declares one channel (`channels: 1`: `cv`, filter `cutoff`) stays one mono signal that every channel follows, so one LFO moves all. The property editor has a
   **Channels** select (Auto, 1, 2; the card shows the fixed count); `setNodeChannels` sets it and keeps every wire.
-* **New nodes** (all `insertOnly`, so the instrument picker leaves them out): *Pan* (mono to stereo, constant-power law,
+* **New nodes** (*Stereo reverb* and *Mono sum* `insertOnly`, so the instrument picker leaves them out; *Pan*, *Width* and
+  *Ping-pong delay* can sit in an instrument too): *Pan* (mono to stereo, constant-power law,
   -3 dB in each channel at the centre), *Width* (mid/side; 0 mono, 1 unchanged, 2 wider), *Stereo reverb* (Freeverb with the
   right tank's delays 23 samples longer, sharing `ReverbTank` with the mono reverb, so a mono source comes out with
   different channels yet a sum that is a clean reverb), *Ping-pong delay* and *Mono sum*.
@@ -125,15 +126,16 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
 * **Decision for later.** A return track starts from a stereo source (its sends are stereo), so it will have its own
   `Return in` node rather than reuse the mono `Track in`; an effect on a return then runs on both of its channels, on Auto.
 * **Stereo samples on audio tracks** (round 11a). `Track in` has the Channels select. It handles the layout itself (a
-  `layout` node, ADR-0006 rule 4): its output follows `PatchNode.channels` (one on Auto), and it reads `ProcessContext.input`, not its
-  inputs. In stereo it writes each channel from that channel of a stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
+  `layout` node, ADR-0006 rule 4): its output is what the track hands it (`FxGraph`'s `input`, worked out when the graph is
+  compiled: an instrument's channels, an audio track's two), or `PatchNode.channels` when set, and it reads
+  `ProcessContext.input`, not its inputs. In stereo it writes each channel from that channel of a stereo input, and a mono input is heard in both; in mono it reads a mono input as it is and a
   stereo one as the average; at any other count every channel is written, a mono input heard in each and a wider or
-  narrower one through the downmix table. The audio track runtime picks one of **two paths** from `trackInChannels(fx)` when its graph
-  is built: **mono**, today's math on `monoAt` into a mono scratch, so a track saved before 11a (no override) sounds
-  bit for bit as it did; **stereo**, a two-channel scratch, the read position, fade and level worked out once
-  per frame and both channels read there (`readRegionAt(sample, channel, …)`). The track's tap 0 stays one signal, the
-  average of the two channels. **New audio tracks start in stereo** (`NEW_AUDIO_TRACK_STEREO` in `core/project`, the one place
-  that decides); instrument tracks keep a mono `Track in`. The examples' sound is held by the golden test.
+  narrower one through the downmix table. The audio track runtime always hands it **two channels**: a two-channel scratch,
+  the read position, fade and level worked out once per frame and both channels read there (`readRegionAt(sample, channel,
+  …)`), a mono clip heard in both. So a track on Auto plays in stereo, and one whose `Track in` is set to 1 plays the
+  average of the two reads (for a mono clip, the clip itself). The track's tap 0 stays one signal, the average of the two channels. A new audio track's `Track in` is on Auto; an
+  instrument track's `Track in` gives out the instrument's channels, one for a mono patch, and the track builds its insert
+  graph again when an edit changes them. The examples' sound is held by the golden test.
 
 ## Return tracks and sends
 
@@ -150,7 +152,8 @@ tracks; a return track *is* the bus, so there are no bus names.
   input is stereo so a mono signal is accepted; where it sits is where the signal is taken, before or after other effects).
   The per-track send knobs use the same call, post-fader.
 * **Return in is stereo**, so an effect on a return runs on both channels on Auto (a `lift` node takes the channels that
-  reach it; its **Channels** select fixes another count), or use *Stereo reverb*, *Ping-pong delay*, *Width*; `Track in` stays mono for instrument and audio tracks. The editor offers `Track in` on every track but returns
+  reach it; its **Channels** select fixes another count), or use *Stereo reverb*, *Ping-pong delay*, *Width*; `Track in` gives out what its track hands it (an instrument's
+  channels, one for a mono patch; an audio track's two) unless its **Channels** select fixes a count. The editor offers `Track in` on every track but returns
   and `Return in` only on returns. **Group in**, where a group bus's graph starts, is the same stereo source under a third
   name, offered only on buses.
 * **Order** (`Engine.runOrder`). A track runs after the tracks it takes notes from, and a return after every track or group

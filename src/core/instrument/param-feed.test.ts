@@ -182,7 +182,7 @@ describe('Instrument with a global stage', () => {
     const instrument = new Instrument(patch, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
     for (const pitch of pitches) instrument.noteOn(pitch, 1)
     const out = new Float32Array(FRAMES * 40)
-    for (let at = 0; at < out.length; at += FRAMES) out.set(instrument.render(FRAMES).subarray(0, FRAMES), at)
+    for (let at = 0; at < out.length; at += FRAMES) out.set(instrument.render(FRAMES)[0]!.subarray(0, FRAMES), at)
     return out
   }
 
@@ -204,7 +204,7 @@ describe('Instrument with a global stage', () => {
     instrument.noteOn(60, 1)
     for (let i = 0; i < 5; i++) instrument.render(FRAMES)
     instrument.noteOn(64, 1)
-    const late = instrument.render(FRAMES).slice(0, FRAMES)
+    const late = instrument.render(FRAMES)[0]!.slice(0, FRAMES)
     expect(Math.max(...late.map(Math.abs))).toBeLessThan(2) // two notes at gain 0.5 each; at gain 2 they would reach ~4
   })
 
@@ -216,7 +216,7 @@ describe('Instrument with a global stage', () => {
     const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60, 1)
     instrument.noteOn(67, 1)
-    const peak = () => Math.max(...instrument.render(FRAMES).map(Math.abs))
+    const peak = () => Math.max(...instrument.render(FRAMES)[0]!.map(Math.abs))
     for (let i = 0; i < 3; i++) peak()
     const loud = peak()
     instrument.setParam('c', 'value', 0)
@@ -229,8 +229,8 @@ describe('Instrument with a global stage', () => {
     reference.noteOn(67, 1)
     for (let i = 0; i < 4; i++) reference.render(FRAMES)
     for (let block = 0; block < 4; block++) {
-      const faded = instrument.render(FRAMES).slice(0, FRAMES)
-      const full = reference.render(FRAMES).slice(0, FRAMES)
+      const faded = instrument.render(FRAMES)[0]!.slice(0, FRAMES)
+      const full = reference.render(FRAMES)[0]!.slice(0, FRAMES)
       for (let i = 0; i < FRAMES; i++) {
         const k = block * FRAMES + i + 1
         expect(faded[i], `frame ${k}`).toBeCloseTo(full[i]! * Math.max(0, 1 - k / 480), 5)

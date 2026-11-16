@@ -83,7 +83,7 @@ describe('effective values of an instrument', () => {
     // The LFO is a voice node: the shared parameters read the newest sounding voice's.
     instrument.noteOn(60)
     for (let block = 0; block < 60; block++) {
-      const mix = instrument.render(BLOCK)
+      const mix = instrument.render(BLOCK)[0]!
       const values = read(instrument, 3)
       // Exactly what the node's frame holds, as a float32.
       expect(values[0]).toBe(Math.fround(direct('f', 'b')))

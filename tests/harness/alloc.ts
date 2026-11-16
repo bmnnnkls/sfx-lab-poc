@@ -3,7 +3,7 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
+import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
@@ -1270,11 +1270,13 @@ export const liftedGraphCase = (): ProbeCase & { readonly stage: PlanStage; read
 const STEREO_VOICES = 4
 
 /**
- * An instrument whose voice output is stereo (I3a step 3): each voice's oscillator through a *Pan*, whose two channels cross
- * into the shared stage by both kinds of boundary, a `sum` into a *Delay*'s input and a `newest` into an *Add*'s `b`, each
- * downmixed by the table into the voice's own one-channel buffer before it crosses (`BoundaryDownmix`). Four voices are held
- * through every window, so no note event lands in one; the row checks that path, which no shipped patch takes yet, stays free
- * of garbage.
+ * An instrument whose voice output is stereo (I3a step 3; the N-channel path since step 4): each voice's oscillator through a
+ * *Pan*, whose two channels reach a voice-stage Output (the voice sum at two channels, each voice added per channel) and cross
+ * into the shared stage by both kinds of boundary: a `sum` at two channels into a lifted *Delay* and into a shared Output, and a
+ * `newest` into an *Add*'s `b`, downmixed by the table into its one channel. The delay's two channels reach the *Add*'s mono
+ * input through the table too, and the mix (two channels) goes through the default insert graph, compiled for two. Four
+ * voices are held through every window, so no note event lands in one; the row checks that path, which no shipped patch takes
+ * yet, stays free of garbage.
  */
 export const stereoVoiceCase = (): ProbeCase => {
   const patch = patchOf(
@@ -1282,19 +1284,21 @@ export const stereoVoiceCase = (): ProbeCase => {
       { id: 'n', type: 'note' },
       { id: 'osc', type: 'oscillator' },
       { id: 'p', type: 'pan', params: { pan: 0.4 } },
+      { id: 'o', type: 'output' },
       { id: 'd', type: 'delay', params: { time: 0.2, feedback: 0.3, mix: 0.3 } },
       { id: 'a', type: 'add' },
       { id: 'out', type: 'output' },
     ],
-    ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'a.out>out.in'],
+    ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>o.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
   )
   const instrument = new Instrument(patch, SAMPLE_RATE, STEREO_VOICES, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  const graph = new FxGraph(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)
   for (let voice = 0; voice < STEREO_VOICES; voice++) instrument.noteOn(48 + 7 * voice, 0.8)
   return {
     id: 'graph/stereo-voice',
     row: { type: 'graph', stereo: true, inputs: {}, needsEngine: false, indicator: false },
     run(blocks: number): void {
-      for (let block = 0; block < blocks; block++) instrument.render(BLOCK_SIZE)
+      for (let block = 0; block < blocks; block++) graph.process(instrument.render(BLOCK_SIZE), BLOCK_SIZE)
     },
   }
 }

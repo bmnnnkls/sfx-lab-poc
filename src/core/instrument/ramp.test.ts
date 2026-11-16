@@ -99,7 +99,7 @@ describe('a ramp ends on its target and the next starts there', () => {
 
 describe('no ramp from before', () => {
   /**
-   * A voice whose output follows one parameter: a constant 1 through a pan (block rate; the voice's mono output takes its left
+   * A voice whose output follows one parameter: a constant 1 through a pan (block rate; the test reads the instrument's left
    * channel) or a gain (audio rate), the parameter bound to the note's velocity or routed from it.
    */
   const velocityPatch = (type: 'pan' | 'gain', route: boolean): Patch => ({
@@ -118,12 +118,12 @@ describe('no ramp from before', () => {
         const fresh = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.noteOn(60, 1)
         for (let block = 0; block < 3; block++) instrument.render(FRAMES)
-        const loud = instrument.render(FRAMES)[FRAMES - 1]!
+        const loud = instrument.render(FRAMES)[0]![FRAMES - 1]!
         instrument.noteOn(62, 0.25) // steals the one voice
         fresh.noteOn(62, 0.25)
-        const stolen = Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+        const stolen = Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
         expect(new Set(stolen).size).toBe(1) // one value for the whole block: no ramp from the loud note
-        expect(stolen).toEqual(Array.from(fresh.render(FRAMES).subarray(0, FRAMES)))
+        expect(stolen).toEqual(Array.from(fresh.render(FRAMES)[0]!.subarray(0, FRAMES)))
         // The two notes' values differ, so a ramp from the first would show.
         expect(stolen[0]).not.toBe(loud)
       })
@@ -158,7 +158,7 @@ describe('no ramp from before', () => {
     const [viaConstant, envelope] = [true, false].map((bound) => {
       const instrument = new Instrument(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
       instrument.noteOn(60, 1)
-      return Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+      return Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     })
     const [first, last] = [envelope![0]!, envelope![FRAMES - 1]!]
     expect(viaConstant![0]).toBe(first)
@@ -181,7 +181,7 @@ describe('no ramp from before', () => {
     const [viaGain, envelope] = [true, false].map((bound) => {
       const instrument = new Instrument(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
       instrument.noteOn(60, 1)
-      return Array.from(instrument.render(FRAMES).subarray(0, FRAMES))
+      return Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     })
     expect(viaGain).toEqual(envelope)
   })
@@ -248,8 +248,8 @@ describe('a depth set by command', () => {
     for (const instrument of [changed, built]) for (const pitch of [48, 55, 64]) instrument.noteOn(pitch, 0.8)
     for (let block = 0; block < 12; block++) {
       if (block === 3) changed.setRouteDepth('r', 0.45)
-      const a = Array.from(changed.render(FRAMES).subarray(0, FRAMES))
-      const b = Array.from(built.render(FRAMES).subarray(0, FRAMES))
+      const a = Array.from(changed.render(FRAMES)[0]!.subarray(0, FRAMES))
+      const b = Array.from(built.render(FRAMES)[0]!.subarray(0, FRAMES))
       if (block < 7) expect(a, `block ${block}`).not.toEqual(b) // before the set, and its ramp over blocks 3 to 6
       else expect(a, `block ${block}`).toEqual(b)
     }
