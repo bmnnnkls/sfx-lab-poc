@@ -55,9 +55,9 @@ These are table stakes for a flagship, and the flagship's voice-core contract (A
      per-lane path works for any patch.
 4. **Stealing.** In order: a released voice, the quietest first (a voice already measures its peak); otherwise the
    oldest held voice, protecting the lowest and the highest held notes. A stolen voice **fades out over 3 ms** in a
-   spare slot while the new note starts; the pool keeps **two** hidden spare voices for this, and cuts as today when
-   neither is free. A stolen voice's state is reset with `reset()` (ADR-0005), not inherited. In mono and legato modes
-   a new note keeps the voice and its state.
+   spare slot while the new note starts; the pool keeps **two** hidden spare voices for this, and when neither is free
+   cuts the voice, reset and restarted in place. A stolen voice's state is reset with `reset()` (ADR-0005), not
+   inherited. In mono and legato modes a new note keeps the voice and its state.
 5. **Voice count** up to 32 (`MAX_VOICES` and the sanitizer; unison lanes don't count, but cost memory, point 3).
    Allocation never allocates memory.
 6. **Per-voice facts.** The voice holds a `VoiceState` the Note node outputs:

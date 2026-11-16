@@ -191,13 +191,15 @@ from the next note or block. The rebuild writes a live sample change into the pa
   without a spare: its note never sounded, as today.
 * **`reset()`** is called on a poly steal only. A voice that ended by itself is reused as it is, as today (its
   oscillators run on), which keeps every render without a steal exact.
-* **Mono and legato** use one voice whatever `count` says, and a stack of held notes (64 entries, made once, each a key,
-  its velocity, its identity and its note number from the counter; the oldest dropped when full). The priority picks
-  which held note sounds; a note-off takes its entry out, and when it was the sounding one the voice goes to the note
-  the priority picks next, with that note's own velocity, or is released when the stack is empty; `allNotesOff` with a
-  scope takes that scope's entries out the same way. **Mono** treats every change of note as a start: the gate dips for
-  a frame, the ramps start afresh (`restartStage`), `age` restarts and `random` is the new note's, while the nodes keep
-  their state. **Legato** changes the key and the pitch and nothing else while a key is held. No fade and no reset.
+* * **Mono and legato** use one voice whatever `count` says, and a stack of held notes (64 entries, made once, each a
+  key, its velocity, its identity and its note number from the counter; the oldest dropped when full). The priority
+  picks which held note sounds; a note-off takes its entry out, and when it was the sounding one the voice goes to the
+  note the priority picks next, in mono with that note's own velocity, or is released when the stack is empty;
+  `allNotesOff` with a scope takes that scope's entries out the same way. **Mono** treats every change of note as a
+  start: the gate dips for a frame, the ramps start afresh (`restartStage`), `age` restarts and `random` is the new
+  note's, while the nodes keep their state. **Legato** changes the key and the pitch and nothing else while a key is
+  held: the phrase keeps its first note's velocity and number, since a velocity changed without a retrigger would step
+  the level. No fade and no reset.
 * **Glide** (ADR-0007 rule 2) slews the tuned pitch at a constant rate in semitones: by `time` the distance over the
   time, by `perOctave` 12 semitones over the time. It starts from where the track's last started note is now, its glide
   included, so it works in poly too and a note arriving mid-glide does not jump; the first note of a run does not glide.
@@ -346,17 +348,17 @@ be neutral is shown so by rendering the reference set at its commit and at step 
    follows decision 16.
    *Check:* the stack under every priority, against a model that sorts (as `voice-pool.test.ts` does for allocation),
    with note-offs for sounding and for stacked notes and a scoped `allNotesOff`; legato changes pitch without a
-   retrigger and mono with one, a returned-to note at its own velocity; glide reaches its target within one block of the
-   set time, by time and per octave, in poly and legato, and a note arriving mid-glide starts where the glide is; a
-   steal, measured on a one-voice instrument holding a 110 Hz sine at −20 dBFS that a note of velocity 0 steals: the
-   output's largest second difference stays under −60 dBFS through the fade (its corners are at −63), where today's cut
-   reaches −20; a third steal within 3 ms cuts, and a victim that never rendered is cut without a spare; the quietest
-   released voice goes first, and the lowest and highest held notes are kept; a stolen voice starts from `reset()`; the
-   counter and the last pitch restart with a run and survive a rebuild, while `startedAt` does not restart; the order of
-   same-frame note-ons pinned; a live setting change keeps the sounding voices, a count change rebuilds with the current
-   sample; golden: a counter shows which reference renders hold a steal or an LFO on *random*, those are listed with
-   their before and after, every other render exact; the allocation probe's *steal* and *arp* rows recorded;
-   `voice-seed.test.ts` holds.
+   retrigger and mono with one, a returned-to note in mono at its own velocity and in legato at the phrase's; glide
+   reaches its target within one block of the set time, by time and per octave, in poly and legato, and a note arriving
+   mid-glide starts where the glide is; a steal, measured on a one-voice instrument holding a 110 Hz sine at −20 dBFS
+   that a note of velocity 0 steals: the output's largest second difference stays under −60 dBFS through the fade (its
+   corners are at −63), where today's cut reaches −20; a third steal within 3 ms cuts, and a victim that never rendered
+   is cut without a spare; the quietest released voice goes first, and the lowest and highest held notes are kept; a
+   stolen voice starts from `reset()`; the counter and the last pitch restart with a run and survive a rebuild, while
+   `startedAt` does not restart; the order of same-frame note-ons pinned; a live setting change keeps the sounding
+   voices, a count change rebuilds with the current sample; golden: a counter shows which reference renders hold a steal
+   or an LFO on *random*, those are listed with their before and after, every other render exact; the allocation probe's
+   *steal* and *arp* rows recorded; `voice-seed.test.ts` holds.
 3. **The facts.** The typed array in place of the `VoiceState` object; the voice's pitch (the `tune` table as the
    identity, the glide, the bend) and `FREQUENCY` from it; the Note node's outputs, with the ramps and `age`; `slide`,
    `random`, `lane` (0 until step 6); the filter and the comb reading `FREQUENCY` from the array; the registry test's
@@ -381,9 +383,11 @@ be neutral is shown so by rendering the reference set at its commit and at step 
 5. **The oscillator, the filter and the content.** The oscillator's `pitch` parameter in place of `frequency`,
    `pitchAmount`, `freq` and the `pitch` input; the filter without its `cutoff` input and `cvAmount`, key tracking from
    the pitch fact; the rewire table over the examples, the Starters, the demo project, the Factory, the example modules,
-   the default patch, the harness's patches and feeding rule (decision 194 follows), the tests' fixtures; node docs; the
-   registry test's exceptions resolved; ADR-0003's `fm` sentence (decision 12); the signature and channel fixtures
-   written again with the list of what moved and why.
+   the default patch, the harness's patches and feeding rule (decision 194 follows), the tests' fixtures; the Factory
+   presets that relied on a stolen voice carrying its envelope (step 2's list: *sub*, *rain*, *wind*, *riser*, and
+   *fm-bell* if its change is the same) given the voice settings that suit them (mono or legato, or more voices), judged
+   against I3a's references in the listening check; node docs; the registry test's exceptions resolved; ADR-0003's `fm`
+   sentence (decision 12); the signature and channel fixtures written again with the list of what moved and why.
    *Check:* an oscillator bound to `Note.pitch` against the commit before on `note.frequency>freq`, over the 128 keys:
    frequency within 1e-3 cent, a 4 s render within the phase that error allows; a bend and a glide across block edges of
    128, 100 and 7 frames leave no step in the oscillator's phase increment beyond the ramp's slope and a float32 step of
@@ -429,7 +433,8 @@ be neutral is shown so by rendering the reference set at its commit and at step 
 Instruments have voice settings: mono and legato modes with a note priority, glide, unison with detune, spread and
 blend, and up to 32 voices (fewer with many lanes). A stolen voice fades over 3 ms and its successor starts clean, where
 it was cut and carried its state on; which voice is stolen changes (the quietest released one first, the outer notes
-kept). The oscillator, the sampler and the comb are pitched by a note number: their Hz and CV inputs and the filter's
+kept), and a slow-attack patch on few voices plays fast notes quieter, since a stolen voice no longer carries its
+envelope. The oscillator, the sampler and the comb are pitched by a note number: their Hz and CV inputs and the filter's
 cutoff input are gone, and files saved on this branch that use them lose those wires (ADR-0002). Pitch and cutoff
 modulation are routes, clamped at the parameter's range. A bend or a glide moves the pitch smoothly inside a block, and
 the wheel, pressure and CC74 from the Note node ramp across a block where they stepped. The LFO's random shape draws
@@ -510,3 +515,9 @@ Check: a v16 file and a preset revision holding a number load as the count with 
 and leaves the track's settings; a bundle (v1 and v2) and a stored catalog with numeric `voices` import with every
 signature and link kept (failing without the reader); one `track/setVoices` for each of nine changed fields. Typecheck
 clean; 4555 unit tests; golden 62 of 62 exact; smoke 271, audio 36. Commit `7fc8bf2`.
+
+Between steps 1 and 2, on the owner's calls (2026-11-16), from the questions step 2's build raised: legato keeps the
+phrase's first velocity and number, and only mono goes to a returned-to note's own velocity (the Design and step 2's
+check say so); ADR-0007 rule 4's cut with no spare free is "reset and restarted in place", as the Design had it; the
+Factory presets that relied on a stolen voice carrying its envelope are given fitting voice settings in step 5, judged
+in its listening check, and Behavior changes names the quieter fast notes. Step 2's code is not in this commit.
