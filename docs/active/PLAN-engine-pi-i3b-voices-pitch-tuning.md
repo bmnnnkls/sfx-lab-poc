@@ -509,4 +509,4 @@ Check: a v16 file and a preset revision holding a number load as the count with 
 272 shipped signatures unmoved, two lanes sign as `[8, 2]` and mono or a glide as before, a preset recalls across those
 and leaves the track's settings; a bundle (v1 and v2) and a stored catalog with numeric `voices` import with every
 signature and link kept (failing without the reader); one `track/setVoices` for each of nine changed fields. Typecheck
-clean; 4555 unit tests; golden 62 of 62 exact; smoke 271, audio 36. Commit in the next small commit's text.
+clean; 4555 unit tests; golden 62 of 62 exact; smoke 271, audio 36. Commit `7fc8bf2`.
