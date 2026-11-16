@@ -574,4 +574,4 @@ Glass Rain's six scenes (the *Pad*, about 3 dB quieter after 10.4 s), *fm-bell* 
 attacks of 0.35 to 3.8 s on two voices no longer carried over). Allocation probe: *steal* 79.81 (I3a 79.64; the one
 instrument site is `param-table.ts` `runAudio`, unchanged by the step), *arp* 140.58, every node, graph and zero row
 0. `voice-seed.test.ts` holds. Typecheck clean; 4606 unit tests; golden 26 failing, exactly the steal renders; smoke
-271, audio 36. Commit `<pending>`.
+271, audio 36. Commit `9083e68`.
