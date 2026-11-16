@@ -1,4 +1,5 @@
-import { type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, findNodeDefinition, hasStereoToggle, liveSpec, paramSockets } from '../dsp'
+import { type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets } from '../dsp'
+import { channelOverride } from './channel-counts'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
 import { nodeTitles } from './titles'
@@ -9,12 +10,13 @@ import type { PatchNode } from './types'
 export type NodeDomain = 'audio' | 'notes'
 
 /**
- * How a wire travels in the patcher: the editor's view of a port, which draws and connects by it. `signal` is a mono signal,
- * `stereo` a left/right pair, `notes` a stream of note events and `control` a value that changes slowly (a knob's, a
- * parameter socket's). The DSP contract has only `PortKind` (`audio` and `notes`) and channels (ADR-0003, ADR-0006); the
- * shape derives this one from a port's channels and, for `control`, from `CONTROL_PORTS`.
+ * How a wire travels in the patcher: the editor's view of a port, which draws and connects by it. `signal` is sound of any
+ * width, `notes` a stream of note events and `control` a value that changes slowly (a knob's, a parameter socket's). The DSP
+ * contract has only `PortKind` (`audio` and `notes`) and channels (ADR-0003, ADR-0006); the shape derives this one from the
+ * port's kind and, for `control`, from `CONTROL_PORTS`. Width is not a kind: any audio output connects to any audio input
+ * (ADR-0006 rule 3; a wider signal into a narrower input is downmixed by the table).
  */
-export type WireKind = 'signal' | 'stereo' | 'notes' | 'control'
+export type WireKind = 'signal' | 'notes' | 'control'
 
 /** A port as the editor sees it. An absent `kind` is `signal`. */
 export interface ShapePort {
@@ -25,6 +27,12 @@ export interface ShapePort {
   /** On a parameter socket: the parameter's range, default and unit, so a knob can be made from the socket. */
   readonly range?: { readonly min: number; readonly max: number; readonly default: number; readonly unit?: string }
   readonly kind?: WireKind
+  /**
+   * The channels the port carries where the node alone says, when more than one: a count its definition declares, or the
+   * node's channel override on a port that follows it. Absent: one, or what reaches it, which only the whole patch tells
+   * (`channelCounts`).
+   */
+  readonly channels?: number
   /** On a parameter socket: the id of the parameter the port drives (`paramSockets`). */
   readonly param?: string
 }
@@ -33,8 +41,8 @@ export interface ShapePort {
 export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords' | 'panelKind' | 'indicator' | 'inNotes' | 'params' | 'usesSample'> & {
   readonly inputs: readonly ShapePort[]
   readonly outputs: readonly ShapePort[]
-  /** `PatchNode.stereo` applies to the node (`hasStereoToggle`). */
-  readonly hasStereoToggle?: boolean
+  /** `PatchNode.channels` applies to the node (`hasChannelOverride`). */
+  readonly hasChannelOverride?: boolean
   /** Where the picker files it; a module's is `Modules`. */
   readonly category?: NodeCategory | 'Modules'
   /** The node refers to another track and the editor shows a track picker: `notes` takes notes from an instrument track, `return` sends to a return track, `audio` takes another track's sound. */
@@ -68,13 +76,13 @@ export const CONTROL_PORTS: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * Sound connects to sound, stereo to stereo and notes to notes, never across. A mono signal may also feed a stereo
- * input (it is heard in both channels); going back to mono is the explicit *Mono sum* node. A `control` (a knob's
- * value, a parameter socket) joins controls and mono signals either way: into a signal input it is a constant, and a
- * signal into a control socket is read once per block. It never meets stereo or notes.
+ * Sound connects to sound and notes to notes, never across, whatever the widths: a narrower signal is heard in every channel
+ * of a wider input, and a wider one is downmixed by the table into a narrower input (ADR-0006 rule 3). A `control` (a knob's
+ * value, a parameter socket) joins controls and signals either way: into a signal input it is a constant, and a signal into
+ * a control socket is read once per block (a wider one downmixed). It never meets notes.
  */
 export const kindsConnect = (from: WireKind = 'signal', to: WireKind = 'signal'): boolean =>
-  from === to || (from === 'signal' && to === 'stereo') || (from === 'control' && to === 'signal') || (from === 'signal' && to === 'control')
+  from === to || (from === 'control' && to === 'signal') || (from === 'signal' && to === 'control')
 
 export const findModule = (modules: ModuleLibrary, id: string | undefined): ModuleDefinition | undefined =>
   id === undefined ? undefined : modules.find((candidate) => candidate.id === id)
@@ -112,7 +120,7 @@ const knobSpecs = (definition: ModuleDefinition, modules: ModuleLibrary): ParamS
     return inner && spec ? [{ ...spec, id: knob.id, label: knob.label, default: inner.params[knob.param] ?? spec.default }] : []
   })
 
-/** A module's port as the outside sees it: the inner port's kind carries over, so wires stay type-checked. */
+/** A module's port as the outside sees it: the inner port's kind and known channels carry over, so wires stay type-checked. */
 const outsidePorts = (
   definition: ModuleDefinition,
   ports: readonly ModulePort[],
@@ -121,8 +129,8 @@ const outsidePorts = (
 ): ShapePort[] =>
   ports.map(({ id, label, inner }) => {
     const node = definition.patch.nodes.find((candidate) => candidate.id === inner.node)
-    const kind = node && describeNode(node, modules)?.[direction].find((port) => port.id === inner.port)?.kind
-    return kind ? { id, label, kind } : { id, label }
+    const port = node && describeNode(node, modules)?.[direction].find((candidate) => candidate.id === inner.port)
+    return { id, label, ...(port?.kind === undefined ? {} : { kind: port.kind }), ...(port?.channels === undefined ? {} : { channels: port.channels }) }
   })
 
 /** The domain a module works in, from what is inside it. Undefined while it is empty (it fits anywhere). */
@@ -145,22 +153,22 @@ export const moduleDomain = (definition: ModuleDefinition, modules: ModuleLibrar
 
 const soundShapes = new Map<string, NodeShape>()
 
-/**
- * A port's kind in the patcher. A port of two channels is `stereo`; one listed in `CONTROL_PORTS` is `control`; in a node
- * running in stereo (`lifted`) a port that takes the node's channels is `stereo` too, and a port of one channel (a
- * modulation input) stays a mono signal that both copies follow.
- */
-const wireKind = (type: string, port: PortSpec, lifted: boolean): WireKind | undefined => {
+/** A port's kind in the patcher: `notes`, `control` for a one-channel port listed in `CONTROL_PORTS`, else a signal. */
+const wireKind = (type: string, port: PortSpec): WireKind | undefined => {
   if (port.kind === 'notes') return 'notes'
-  if (port.channels === 2) return 'stereo'
-  if (port.channels === 1) return CONTROL_PORTS[type]?.includes(port.id) === true ? 'control' : undefined
-  return lifted ? 'stereo' : undefined
+  return port.channels === 1 && CONTROL_PORTS[type]?.includes(port.id) === true ? 'control' : undefined
 }
 
-const shapePort = (type: string, port: PortSpec, lifted: boolean): ShapePort => {
-  const kind = wireKind(type, port, lifted)
+/**
+ * A port as the editor sees it on a node that runs at `fixed` channels (its override; undefined on auto): a port that declares
+ * its count keeps it, a port that follows the node carries the override, and a port of one channel (a modulation input) stays
+ * one channel that every copy follows.
+ */
+const shapePort = (type: string, port: PortSpec, fixed: number | undefined): ShapePort => {
+  const kind = wireKind(type, port)
+  const channels = port.kind === 'notes' ? 1 : (port.channels ?? fixed ?? 1)
   const { kind: _kind, carries: _carries, channels: _channels, ...rest } = port
-  return kind === undefined ? rest : { ...rest, kind }
+  return { ...rest, ...(kind === undefined ? {} : { kind }), ...(channels > 1 ? { channels } : {}) }
 }
 
 /** A parameter socket (`paramSockets`) as the editor sees it: a `control` input. */
@@ -170,21 +178,22 @@ const socketPort = (port: PortSpec): ShapePort => {
 }
 
 /**
- * A sound node's shape: its own ports, then one socket per numeric parameter. A node running in stereo has stereo
- * ports; everything else about it is the same. Cached, so the shape of a type is one object, as the definition was.
+ * A sound node's shape at its channel override (`channels`, undefined on auto): its own ports, then one socket per numeric
+ * parameter. A node fixed at N has ports of N channels where they follow it; everything else about it is the same. Cached by
+ * type and N, so the shape of a type is one object, as the definition was. An override is ignored on a node it does not apply to.
  */
-const soundShape = (definition: NodeDefinition, stereo: boolean): NodeShape => {
-  const toggle = hasStereoToggle(definition)
-  const lifted = stereo && toggle
-  const key = `${definition.type}:${lifted}`
+const soundShape = (definition: NodeDefinition, channels: number | undefined): NodeShape => {
+  const override = hasChannelOverride(definition)
+  const fixed = override ? channels : undefined
+  const key = `${definition.type}:${fixed ?? 'auto'}`
   const cached = soundShapes.get(key)
   if (cached) return cached
   const { inputs, outputs, ...rest } = definition
   const shape: NodeShape = {
     ...rest,
-    inputs: [...inputs.map((port) => shapePort(definition.type, port, lifted)), ...paramSockets(definition).map(socketPort)],
-    outputs: outputs.map((port) => shapePort(definition.type, port, lifted)),
-    ...(toggle ? { hasStereoToggle: true } : {}),
+    inputs: [...inputs.map((port) => shapePort(definition.type, port, fixed)), ...paramSockets(definition).map(socketPort)],
+    outputs: outputs.map((port) => shapePort(definition.type, port, fixed)),
+    ...(override ? { hasChannelOverride: true } : {}),
   }
   soundShapes.set(key, shape)
   return shape
@@ -197,7 +206,7 @@ const soundShape = (definition: NodeDefinition, stereo: boolean): NodeShape => {
 export const describeNode = (node: PatchNode, modules: ModuleLibrary = []): NodeShape | undefined => {
   if (node.type !== MODULE_NODE_TYPE) {
     const audio = findNodeDefinition(node.type)
-    if (audio) return soundShape(audio, node.stereo === true)
+    if (audio) return soundShape(audio, channelOverride(node))
     const note = findNoteNode(node.type)
     return (
       note && {

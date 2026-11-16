@@ -12,7 +12,8 @@ import type { LibraryCatalog } from '../library'
 const legacyAssetSignature = (payload: AssetPayload, locale: string): string => {
   const shape = (graph: Patch) => ({
     nodes: [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id, locale)).map(n => ({
-      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.stereo ?? false, bypassed: n.bypassed ?? false,
+      // v1 signed `stereo`, which a file's `stereo: true` now loads as: a channel override of 2.
+      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, bypassed: n.bypassed ?? false,
       config: ['control', 'xy', 'switch', 'selector'].includes(n.type)
         ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => a.localeCompare(b, locale)))
         : undefined,
@@ -158,6 +159,26 @@ describe('signature format migration', () => {
       [[['control', false, false, [['min', 'bad']]]], []],
     ]
     for (const value of malformed) expect(() => canonicalPortableSignature(JSON.stringify(value))).toThrow(/Original data retained/)
+  })
+
+  it('takes a channel override other than 2 as a fifth entry of a node, with false in the stereo slot, and nothing else there', () => {
+    const signature = (node: unknown[]) => JSON.stringify([[node], []])
+    for (const count of [1, 3, 4, 16]) {
+      expect(JSON.parse(canonicalPortableSignature(signature(['filter', false, false, null, count])))[0][0]).toEqual(['filter', false, false, null, count])
+    }
+    expect(JSON.parse(canonicalPortableSignature(signature(['control', false, false, [['min', 2], ['max', 1]], 1])))[0][0]).toEqual(['control', false, false, [['max', 1], ['min', 2]], 1])
+    const malformed: unknown[][] = [
+      ['filter', false, false, null, 2], // 2 signs as `true` in the stereo slot
+      ['filter', true, false, null, 4],
+      ['filter', false, false, null, 0],
+      ['filter', false, false, null, 17],
+      ['filter', false, false, null, 1.5],
+      ['filter', false, false, null, '4'],
+      ['filter', false, false, null, null],
+      ['filter', 2, false, null],
+      ['filter', false, false, null, 1, 1],
+    ]
+    for (const node of malformed) expect(() => canonicalPortableSignature(signature(node)), JSON.stringify(node)).toThrow(/Original data retained/)
   })
 
   it('rejects portable lane index and node-type mismatches during migration', () => {

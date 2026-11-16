@@ -64,7 +64,7 @@ for (const type of ['delay', 'pingPong']) test(`${type} real stereo output follo
   data[0] = 0.4; data[2400] = 0.3; data[4800] = -0.2
   const clip: AudioClip = { id: 'impulse', name: 'Impulse', sampleId: 'impulse', lengthBeats: 16, loop: false, warp: 'off', gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0 }
   const fx = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'echo', type, params: { sync: 1, division: type === 'delay' ? 8 : 12, feedback: 0.7, mix: 0.7 } }, { id: 'out', type: 'trackOut' }], ['in.out>echo.in', 'echo.out>out.in'])
-  const stereoFx = { ...fx, nodes: fx.nodes.map(n => n.id === 'echo' && type === 'delay' ? { ...n, stereo: true } : n) }
+  const stereoFx = { ...fx, nodes: fx.nodes.map(n => n.id === 'echo' && type === 'delay' ? { ...n, channels: 2 } : n) }
   const commands: EngineCommand[] = [
     { type: 'sample/add', sample: { id: 'impulse', sampleRate: 48000, channels: [data] } },
     { type: 'track/add', kind: 'audio', trackId: 'tempo', fx: stereoFx, clips: [clip], volume: 1, pan: -0.25 },

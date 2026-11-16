@@ -1,6 +1,6 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import { FxGraph, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
-import { type Patch, audioSources, sendTargets, trackInIsStereo } from '../patch'
+import { type Patch, audioSources, sendTargets, trackInChannels } from '../patch'
 import type { ArrangementClip, AudioClip, SendLevels } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
@@ -91,7 +91,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
-    this.stereo = trackInIsStereo(fx)
+    this.stereo = trackInChannels(fx) >= 2
     this.scratch = scratchOf(this.stereo)
   }
 
@@ -120,7 +120,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
     this.targets = sendTargets(fx)
     this.sources = audioSources(fx)
-    const stereo = trackInIsStereo(fx)
+    const stereo = trackInChannels(fx) >= 2
     if (stereo !== this.stereo) {
       this.stereo = stereo
       this.scratch = scratchOf(stereo)

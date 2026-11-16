@@ -17,7 +17,7 @@ const MIX = 3
  * scratch are allocated in `create`. A block goes through in three passes, which is what the one loop did since nothing
  * feeds back past the tank: the predelay (the tank's input), the tank, the mix. What the settings make of the feedback,
  * damping, predelay and mix is worked out once per block, or per frame under a parameter buffer, as the frame-at-a-time
- * re-run did. One channel (`mono`): the plan never lifts it, whatever `PatchNode.stereo` says.
+ * re-run did. One channel (`mono`): the plan never lifts it, and it takes no `PatchNode.channels`.
  */
 class Reverb implements DspNode {
   /** Every setting is a multiply-add, a rounding or the mix: read per frame, nothing to sample (ADR-0005 rule 3). */

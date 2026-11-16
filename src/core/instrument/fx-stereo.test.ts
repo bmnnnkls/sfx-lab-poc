@@ -1,6 +1,6 @@
 import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
-import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeStereo } from '../patch'
+import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeChannels } from '../patch'
 import { createDemoProject, groupNodesAsModule, patchAt } from '../project'
 import { SampleBank } from '../sample'
 import { FxGraph } from './fx-graph'
@@ -24,10 +24,16 @@ const run = (patch: Patch, input: Float32Array) => {
   return { left, right }
 }
 
-type Spec = { id: string; type: string; params?: Record<string, number>; stereo?: boolean }
+type Spec = { id: string; type: string; params?: Record<string, number>; channels?: number }
 const graph = (nodes: Spec[], wires: string[]): Patch => {
   const patch = noteGraphFrom(nodes, wires)
-  return { ...patch, nodes: patch.nodes.map((node) => (nodes.find((n) => n.id === node.id)?.stereo ? { ...node, stereo: true } : node)) }
+  return {
+    ...patch,
+    nodes: patch.nodes.map((node) => {
+      const channels = nodes.find((n) => n.id === node.id)?.channels
+      return channels === undefined ? node : { ...node, channels }
+    }),
+  }
 }
 
 const FILTER = { cutoff: 700 }
@@ -45,7 +51,7 @@ describe('stereo in an insert graph', () => {
     const mono = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: FILTER }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']), input)
     const lifted = run(
       graph(
-        [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.5 } }, { id: 'f', type: 'filter', params: FILTER, stereo: true }, { id: 'out', type: 'trackOut' }],
+        [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.5 } }, { id: 'f', type: 'filter', params: FILTER, channels: 2 }, { id: 'out', type: 'trackOut' }],
         ['in.out>p.in', 'p.out>f.in', 'f.out>out.in'],
       ),
       input,
@@ -58,29 +64,46 @@ describe('stereo in an insert graph', () => {
     }
   })
 
-  it('a mono signal into a stereo-lifted filter comes out the same in both channels', () => {
-    const { left, right } = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: FILTER, stereo: true }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']), input)
+  it('a mono signal into a filter fixed at 2 is widened: both channels come out as the mono filter’s, bit for bit', () => {
+    const mono = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: FILTER }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']), input)
+    const { left, right } = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: FILTER, channels: 2 }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']), input)
     expect(left).toEqual(right)
+    expect(left).toEqual(mono.left)
     expect(left.some((v) => v !== 0)).toBe(true)
+  })
+
+  it('a node fixed at 1 downmixes a stereo input by the table, (L + R) · 0.5, and runs mono', () => {
+    const PAN = { pan: 0.5 }
+    const panned = run(graph([{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: PAN }, { id: 'out', type: 'trackOut' }], ['in.out>p.in', 'p.out>out.in']), input)
+    const fixed = graph([{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: PAN }, { id: 'g', type: 'gain', params: { gain: 1 }, channels: 1 }, { id: 'out', type: 'trackOut' }], ['in.out>p.in', 'p.out>g.in', 'g.out>out.in'])
+    const { left, right } = run(fixed, input)
+    const average = panned.left.map((l, i) => Math.fround((l + panned.right[i]!) * 0.5))
+    expect(panned.left).not.toEqual(panned.right)
+    expect(left).toEqual(average)
+    expect(right).toEqual(average)
+    // Auto, the gain hears the pan's two channels and keeps them apart.
+    const auto = run(setNodeChannels(fixed, 'g', undefined), input)
+    expect(auto.left).toEqual(panned.left)
+    expect(auto.right).toEqual(panned.right)
   })
 
   it('a modulation input is shared: one LFO moves both channels together', () => {
     const wires = ['in.out>p.in', 'p.out>f.in', 'l.out>f.cutoff', 'f.out>out.in']
     const patch = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0 } }, { id: 'l', type: 'lfo' }, { id: 'f', type: 'filter', params: FILTER, stereo: true }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0 } }, { id: 'l', type: 'lfo' }, { id: 'f', type: 'filter', params: FILTER, channels: 2 }, { id: 'out', type: 'trackOut' }],
       wires,
     )
     const { left, right } = run(patch, input)
     expect(left.some((v) => v !== 0)).toBe(true)
     expect(left).toEqual(right) // centre pan gives equal channels, and the same modulation reaches both
-    expect(describeNode(patch.nodes.find((n) => n.id === 'f')!)?.inputs.filter((p) => p.param === undefined).map((p) => p.kind ?? 'signal')).toEqual(['stereo', 'signal'])
+    expect(describeNode(patch.nodes.find((n) => n.id === 'f')!)?.inputs.filter((p) => p.param === undefined).map((p) => p.channels ?? 1)).toEqual([2, 1])
   })
 
   it('a stereo delay keeps each channel apart', () => {
     const impulse = new Float32Array(BLOCKS * FRAMES)
     impulse[0] = 1
     const patch = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: -1 } }, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 1 }, stereo: true }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: -1 } }, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 1 }, channels: 2 }, { id: 'out', type: 'trackOut' }],
       ['in.out>p.in', 'p.out>d.in', 'd.out>out.in'],
     )
     const { left, right } = run(patch, impulse)
@@ -88,32 +111,36 @@ describe('stereo in an insert graph', () => {
     expect(right.every((v) => Math.abs(v) < 1e-6)).toBe(true)
   })
 
-  it('a lifted node inside a module keeps its stereo ports, through grouping and flattening', () => {
+  it('a lifted node inside a module keeps its two-channel ports, through grouping and flattening', () => {
     const project = createDemoProject()
     const track = project.tracks[0]!
     const fx = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 1 } }, { id: 'f', type: 'filter', params: FILTER, stereo: true }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 1 } }, { id: 'f', type: 'filter', params: FILTER, channels: 2 }, { id: 'out', type: 'trackOut' }],
       ['in.out>p.in', 'p.out>f.in', 'f.out>out.in'],
     )
     const grouped = groupNodesAsModule({ ...project, tracks: [{ ...track, fx }, ...project.tracks.slice(1)] }, { trackId: track.id, graph: 'fx' }, ['f'], 'Dull')
     const moduleFx = patchAt(grouped, { trackId: track.id, graph: 'fx' })!
     const use = moduleFx.nodes.find((n) => n.type === 'module')!
-    expect(describeNode(use, grouped.modules)?.inputs[0]?.kind).toBe('stereo')
-    expect(describeNode(use, grouped.modules)?.outputs[0]?.kind).toBe('stereo')
+    expect(describeNode(use, grouped.modules)?.inputs[0]?.channels).toBe(2)
+    expect(describeNode(use, grouped.modules)?.outputs[0]?.channels).toBe(2)
 
     const { left, right } = run(flattenPatch(moduleFx, grouped.modules), input)
     expect(left.every((v) => Math.abs(v) < 1e-6)).toBe(true) // panned hard right
     expect(right.some((v) => Math.abs(v) > 0.01)).toBe(true)
   })
 
-  it('switching a node back to mono drops the wires that no longer fit', () => {
+  it('a channel change keeps every wire: widths always connect', () => {
     const patch = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan' }, { id: 'f', type: 'filter', stereo: true }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan' }, { id: 'f', type: 'filter', channels: 2 }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
       ['in.out>p.in', 'p.out>f.in', 'f.out>out.in'],
     )
-    const mono = setNodeStereo(patch, 'f', false)
-    expect(mono.connections.map((c) => `${c.from.node}>${c.to.node}`)).toEqual(['in>p', 'f>out']) // pan (stereo) -> mono filter is gone
-    expect(setNodeStereo(patch, 'f', true)).toBe(patch) // already stereo: same object
-    expect(setNodeStereo(patch, 'p', true)).toBe(patch) // pan cannot run in stereo
+    for (const channels of [undefined, 1, 4]) {
+      const changed = setNodeChannels(patch, 'f', channels)
+      expect(changed.nodes.find((n) => n.id === 'f')?.channels).toBe(channels)
+      expect(changed.connections).toEqual(patch.connections) // pan (stereo) -> filter stays at any count
+    }
+    expect(setNodeChannels(patch, 'f', 2)).toBe(patch) // already 2: same object
+    expect(setNodeChannels(patch, 'p', 2)).toBe(patch) // pan declares its ports: it takes no override
+    for (const wrong of [0, 17, 1.5, Number.NaN]) expect(setNodeChannels(patch, 'f', wrong), String(wrong)).toBe(patch)
   })
 })

@@ -476,3 +476,71 @@ through the executor and the taps path); the scenes as at HEAD within its trials
 79.64 against HEAD's 79.3 to 81.4); every smoke group (266) and the audio specs (36); link check clean. The CPU
 harness (ABBA at load 1.9 to 3.5): no row beyond HEAD's own run-to-run spread; preset totals flat. Commit
 `c0b8f52`.
+
+**Step 3: the override** (senior; one engineer; two rework rounds, no blocker). `PatchNode.channels?: number` replaces
+`stereo` at every site the Inventory lists. `channelOverride(node)` reads it and holds it to a whole count (rounded,
+floored at 1, capped at 16, a non-finite value auto), so the plan and the patcher's shape read the same value; the
+tests of the clamp left by step 2 are in. **Which nodes take an override**: `hasChannelOverride`
+(`dsp/channel-override.ts`, replacing `dsp/stereo.ts`'s `hasStereoToggle`, the same set: comb, compressor, delay, eq,
+filter, gain, *Track in*) is false for a `mono` node and a `layout` node whose audio ports all declare a count; the
+sanitizer, the Channels select, `setNodeChannels`, the DSL and `resolve.ts` all ask it. The sanitizer keeps a whole
+count 1 to 16, reads a saved `stereo: true` as 2 when `channels` is absent, and writes only `channels` (no bump, ADR-0002
+rule 2). Signatures as decision 7: `assetSignature` writes `stereo: channels === 2` and adds `channels` only for
+another count; `graphShape` writes slot 1 as before and a fifth entry only for another count, which
+`canonicalPortableSignature` accepts as a whole number 1 to 16 other than 2 with slot 1 `false`; `structureOf` carries
+the count, so any change rebuilds. `setNodeChannels` replaces `setNodeStereo` and drops no wire; the `stereo` wire kind
+and the width refusal are gone (`canConnect`, the module port check, the wire drop); `soundShape` caches by type and
+count. The Channels `<select>` (Auto, 1, 2, and a file's other count so the UI never misstates it) replaces the
+checkbox; the card shows `{n} ch` for a fixed count; a wire is drawn wide from its output's known count, so today's
+stereo wires look as they did. The DSL's `NodeSpec.channels` throws on an invalid count or a node without an override;
+the 17 `stereo: true` are `channels: 2`. `trackInChannels` (the widest *Track in* override, else 1) and
+`createDefaultFxGraph(channels?)` keep audio tracks as they were until step 4.
+
+Beyond the step's text, each found by the engineer or the review and fixed in the step:
+
+* **Old library records.** A bundle import compares each revision with its sanitized form, whole, and refuses a
+  difference; stored IndexedDB catalogs are inserted unsanitized. So decision 7 alone did not let a record holding
+  `stereo: true` import or keep its link. `readLegacyChannels` (`persistence/legacy-channels.ts`) turns it into
+  `channels: 2` in every revision's graphs, module patches included, before the comparison: in
+  `upgradeLibraryCatalog`, the v2 branch of `migrateLibraryManifest` (bundles) and the v2 branch of `library-storage`
+  (stored catalogs). Signatures don't move. Whether this reading needs a line in ADR-0002 or only the formats
+  reference (row 16 now says it) is for the owner.
+* **One-channel reads agree** (left by step 2): a binding or route into a parameter socket from a wider source reads a
+  one-channel buffer filled by a `PlanSum` with the table's downmix, as a declared one-channel port does; nothing new in
+  the executor. No `blockMode` type has an audio-rate parameter, and block mode on and off are bit-identical with it.
+* **The voice → shared boundaries** (the DSP review): lifting the refusal let a user module holding *Pan* (modules are
+  filtered by domain only, so it can sit in an instrument) feed a shared node, which read channel 0: a hard-right voice
+  went silent, a hard-left one 6 dB loud. A voice output wider than one channel now crosses as the table's downmix,
+  written by the voice after each block into a one-channel buffer made at build time (`BoundaryDownmix` in `voice.ts`),
+  read by both `sum` and `newest`; the voice's silence check reads that buffer, so a hard-right voice is not freed while
+  it sounds (a test holds it past its release). A mono voice source crosses as before. Step 4 replaces the boundaries
+  and should remove `BoundaryDownmix` with them.
+* ***Track in* fixed above 2** writes every output channel (mono into all, a wider input by `downmixInto`); 1 and 2 bit
+  for bit as before. Its audio-track scratch stays at two channels until step 4.
+
+Behaviour notes: a stereo output wires into a mono input and is downmixed, but **the patcher doesn't mark it until
+step 7**, and a wire from an auto node is drawn thin even when two channels reach it (ADR-0006 rule 3's "the patcher
+marks it" is open until then). Moving the boundary downmix after the voice's silence check would delay a voice's free by
+one block and is not caught by a test (pinning the frame would be fragile).
+
+Kept for later: `graphShape` is exported through `@core` for its test; neither the sanitizer nor the graph editor
+checks `insertOnly` for a module's contents (step 4 allows *Pan* in instruments); a voice output wired to a shared input
+and a shared socket is downmixed twice (redundant, not wrong); ADR-0006 rule 6 says the override "counts in the
+library's structural signature as `stereo` does today", which decision 7's interim shape refines (for the owner);
+`docs/decisions/README.md` row 213 and `IDEAS.md` name `stereo` (step 7); proposals for ADR-0006 rule 6 (what "fixes
+every port" means, as `hasChannelOverride`) and rule 3 (a parameter socket hears the downmix too), for the owner with
+step 7's docs. The edited `docs/browser-checks/` scripts (`properties`, `master`, `stereo`) pass `node --check` but were
+not run.
+
+*Check:* a node fixed at 1 downmixes (six lifted types under a stereo *Track in*, 400 blocks, bit for bit with *Track
+in* at 1 and L equal to R; *Pan* into a gain at 1 is `0.5·(L+R)` exactly) and at 2 widens a mono input (each channel bit
+for bit with the auto node); every shipped graph's `assetSignature` and `graphShape` and every Factory signature equal
+their value at `4edb99d` (272 sha256, fixture captured before the change and shown to pass against that code), and a 1,
+4 or 16 override signs differently; old project files, a master-fx preset revision, v1 and v2 bundles and a stored
+catalog load as `channels: 2` with byte-equal signatures; the sanitizer's cases (out of range, not whole, not a number,
+`channels` over `stereo`, on pan, width, reverb, oscillator and *Track out*); a channel change rebuilds (auto↔1, auto↔2,
+2→4); a stereo output wires into a mono input and a socket in the patcher. The DSP review: all 19 scenes bit-identical
+to `4edb99d`, built and loaded from that version's files; 94 insert, return and master graph runs and 12 audio-track
+runs bit-identical. Typecheck clean; 4414 unit tests; golden 62 of 62 (61 renders exact); the allocation probe's 161
+rows, every node and graph row 0, the new `graph/stereo-voice` (an instrument with stereo voices crossing by `sum` and
+`newest`) among them, the scenes as before; every smoke group (266) and the audio specs (36); link check clean.

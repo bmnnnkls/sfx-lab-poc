@@ -10,7 +10,7 @@ const PARAMS: readonly ParamSpec[] = [{ id: 'pan', label: 'Pan', min: -1, max: 1
  * sits, so it does not get louder or quieter as it moves. Centre is -3 dB in each channel.
  *
  * Node API v2 (ADR-0005): a `layout` node, one channel in and two out, both declared (ADR-0006 calls Pan a converter), so
- * the plan is the same whatever `PatchNode.stereo` says. The law's two gains are worked out once per block. Under Pan's
+ * it takes no channel override (`PatchNode.channels`). The law's two gains are worked out once per block. Under Pan's
  * buffer they are worked out (a `cos` and a `sin`) at the last frame of each stretch of 16 frames and ramped linearly to
  * it from the stretch before, the first from the value held before the block: rule 3's cadence for a derive that costs,
  * and no step in the gains (I1 worked the law out every frame). Between stretch ends the two gains are a chord of the

@@ -140,7 +140,7 @@ export const pruneModuleUses = (patch: Patch, modules: ModuleLibrary): Patch => 
     const definition = findModule(modules, node.moduleId)
     return Boolean(definition?.[direction].some((port) => port.id === ref.port))
   }
-  // A module's port takes the kind of the inner port it stands for, which changes when that node goes stereo.
+  // A module's port takes the kind of the inner port it stands for, which changes when that node is replaced (a note node for a sound one).
   const kindOf = (ref: PortRef, direction: 'inputs' | 'outputs') => {
     const node = patch.nodes.find((candidate) => candidate.id === ref.node)
     return node && describeNode(node, modules)?.[direction].find((port) => port.id === ref.port)?.kind

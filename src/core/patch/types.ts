@@ -46,10 +46,11 @@ export interface PatchNode {
   /** For `trackNotes` nodes: which track the notes are taken from. For `send` nodes: which return track they send to. */
   readonly trackId?: string
   /**
-   * For nodes that can run in stereo (filter, gain, delay): two copies of the node, one per channel, with the same
-   * settings. Its signal ports are then stereo ports (see `describeNode`).
+   * The node's channel override (ADR-0006 rule 6): absent is auto, what reaches it; a whole count from 1 to 16 fixes what the
+   * node runs at, 1 downmixing its inputs by the table. Only on a node whose definition leaves a port to follow it
+   * (`hasChannelOverride`). Saved files before I3a hold `stereo: true`, read as 2.
    */
-  readonly stereo?: boolean
+  readonly channels?: number
   /** For note effects: notes pass through untouched while this is true. */
   readonly bypassed?: boolean
   /** The node keeps its settings when the patch is randomized or mutated (`randomizeParams`). Absent: it does not. */

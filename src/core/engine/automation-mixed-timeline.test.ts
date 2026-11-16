@@ -14,7 +14,7 @@ const lane = (id: string, target: ControlTarget, a: number, b: number): Automati
 // parameter socket is block rate since I2 (ramped from block to block, `automation.test.ts`).
 const fx = (input: string) => {
   const graph = noteGraphFrom([{ id: 'in', type: input }, { id: 'level', type: 'control', params: { value: .5 } }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'level.out>gain.cv', 'gain.out>out.in'])
-  return { ...graph, nodes: graph.nodes.map(n => n.id === 'gain' && input === 'masterIn' ? { ...n, stereo: true } : n) }
+  return { ...graph, nodes: graph.nodes.map(n => n.id === 'gain' && input === 'masterIn' ? { ...n, channels: 2 } : n) }
 }
 for (const rate of [44100, 48000, 96000]) for (const bpm of [40, 120, 240]) for (const chunk of [1, 97, 128, 173, 4096]) {
   it(`slices simultaneous patch/fx/mixer/send/return/master curves through note actions (${rate}/${bpm}/${chunk})`, () => {

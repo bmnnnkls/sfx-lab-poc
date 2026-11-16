@@ -28,10 +28,13 @@ export const paramTooltip = (spec: ParamSpec, drivenBy?: string): string =>
   rows(spec.description, paramFacts(spec), drivenBy === undefined ? undefined : `Driven by ${drivenBy}: the wire replaces this value.`)
 
 const KIND_WORDS: Record<string, string> = {
-  stereo: 'Stereo: a left and a right channel.',
   notes: 'Notes: musical events, not sound.',
   control: 'A control: a value that is constant over each block.',
 }
+
+/** What a port of more than one channel carries (`ShapePort.channels`). */
+const channelWords = (channels: number | undefined): string | undefined =>
+  channels === undefined || channels < 2 ? undefined : channels === 2 ? 'Stereo: a left and a right channel.' : `${channels} channels.`
 
 /**
  * A port or socket. A socket (`port.param`) shows its parameter's facts, taken from `spec` (the live spec, so a control's
@@ -51,7 +54,7 @@ export const portTooltip = (port: ShapePort, spec?: ParamSpec, drivenBy?: string
           : 'Wire a control or a signal here to set the value.',
     )
   }
-  return rows(port.description, port.kind === undefined || port.kind === 'signal' ? undefined : KIND_WORDS[port.kind])
+  return rows(port.description, port.kind === undefined || port.kind === 'signal' ? channelWords(port.channels) : KIND_WORDS[port.kind])
 }
 
 /** A node: what it does (the descriptions of the shared effects already say they run once for all voices). */

@@ -30,7 +30,7 @@ export {
 export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, describeNode, findModule, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
 export { type ChannelEnds, type NodeChannels, channelCounts, channelOverride, followsChannels } from './channel-counts'
 export { createDefaultNoteGraph } from './default-note-graph'
-export { createDefaultFxGraph, trackInIsStereo } from './default-fx-graph'
+export { createDefaultFxGraph, trackInChannels } from './default-fx-graph'
 export { createDefaultReturnGraph } from './default-return-graph'
 export { createDefaultMasterGraph } from './default-master-graph'
 export { createDefaultGroupGraph } from './default-group-graph'
@@ -85,7 +85,7 @@ export {
   setNodeDisplay,
   MAX_NODE_NAME,
   MAX_UNIT,
-  setNodeStereo,
+  setNodeChannels,
   clearTrackReferences,
   clearSampleReferences,
   replaceSampleReferences,

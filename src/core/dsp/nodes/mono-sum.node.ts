@@ -4,8 +4,8 @@ import type { DspNode, NodeDefinition, NodeIO, ProcessContext } from '../types'
 /**
  * The explicit way back from stereo to mono: the average of the two channels.
  *
- * Node API v2 (ADR-0005): a `layout` node, two channels in and one out, both declared, so the plan is the same whatever
- * `PatchNode.stereo` says.
+ * Node API v2 (ADR-0005): a `layout` node, two channels in and one out, both declared, so it takes no channel override
+ * (`PatchNode.channels`).
  */
 class MonoSum implements DspNode {
   reset(): void {}

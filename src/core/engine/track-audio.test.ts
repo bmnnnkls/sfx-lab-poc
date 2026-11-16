@@ -24,7 +24,7 @@ const takingFrom = (source: string, tap: number, keepOwn = false): Patch =>
   )
 
 /** The patch with the given nodes running in stereo (the compact builder does not know about it). */
-const withStereo = (patch: Patch, ...ids: string[]): Patch => ({ ...patch, nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, stereo: true } : node)) })
+const withStereo = (patch: Patch, ...ids: string[]): Patch => ({ ...patch, nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, channels: 2 } : node)) })
 
 type Part = { id: string; fx: Patch; volume?: number; silentClip?: boolean } | { id: string; ret: Patch }
 

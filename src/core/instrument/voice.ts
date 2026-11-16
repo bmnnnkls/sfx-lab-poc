@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, type VoiceState, type TrackExpression } from '../dsp'
+import { DEFAULT_TEMPO, type DownmixMatrix, type VoiceState, type TrackExpression, downmixInto } from '../dsp'
 import { bentFrequencyAt } from '../midi'
 import type { EffectiveDomain } from '../patch'
 import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './effective'
@@ -10,6 +10,16 @@ const SILENCE_LEVEL = 1e-4
 const SILENT_SECONDS = 0.05
 /** Safety net: free a released voice even if it never goes quiet (e.g. a patch with no envelope). */
 const MAX_RELEASE_SECONDS = 10
+
+/**
+ * A voice output wider than the one-channel voice→shared boundary it crosses: its channels, downmixed by the table into a
+ * buffer of the voice's own (ADR-0006 rule 3), which the boundary then reads in place of the output's first channel.
+ */
+export interface BoundaryDownmix {
+  readonly matrix: DownmixMatrix
+  readonly inputs: readonly Float32Array[]
+  readonly outputs: readonly Float32Array[]
+}
 
 /** One note's worth of the patch's voice stage, plus the bookkeeping to know when it is done. */
 export class Voice {
@@ -43,6 +53,8 @@ export class Voice {
     private readonly sampleRate: number,
     /** The track's wheel and pressure, read at every start and block: a held note follows the wheel. */
     private readonly expression?: Readonly<TrackExpression>,
+    /** The boundary sources wider than one channel, downmixed after each block (their `outputs` are in the two lists above). */
+    private readonly downmixes: readonly BoundaryDownmix[] = [],
   ) {
     // Whether the voice still sounds is decided by its audio alone: its Output nodes' inputs and what it adds into the shared stage's
     // inputs. Its outputs into shared parameters (`newestSources`) don't keep it alive (ADR-0004 "Voices and visibility"): an
@@ -127,6 +139,11 @@ export class Voice {
     context.frames = frames
     context.tempo = tempo
     runStage(this.stage)
+    const downmixes = this.downmixes
+    for (let d = 0; d < downmixes.length; d++) {
+      const downmix = downmixes[d] as BoundaryDownmix
+      downmixInto(downmix.matrix, downmix.inputs, downmix.outputs, frames)
+    }
     if (this.released) this.checkFinished(frames)
     else if (this.moving.length > 0) this.stillFor(frames)
   }

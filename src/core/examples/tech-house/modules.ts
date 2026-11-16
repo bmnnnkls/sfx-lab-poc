@@ -67,7 +67,7 @@ const kickDuck = (): ModuleDefinition =>
       // The follower's level (about 0.6 at a full kick) becomes a dip between 0 and `Duck`; anything louder than that is held at the full dip.
       { id: 'dip', type: 'mapRange', name: 'Level to dip', params: { inMin: 0, inMax: 0.6, outMin: 0 } },
       { id: 'rest', type: 'subtract', name: '1 minus the dip', params: { a: 1 } },
-      { id: 'vca', type: 'gain', name: 'Dip the sound', stereo: true },
+      { id: 'vca', type: 'gain', name: 'Dip the sound', channels: 2 },
       meter('pump', 'Pump', 0, 1),
     ],
     wires: [

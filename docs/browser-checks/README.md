@@ -49,7 +49,7 @@ sandbox's. Change them (or install `playwright`) elsewhere.
 | `mod.mjs` | importing a project with LFO + reverb nodes, the node palette |
 | `modules.mjs` | sound modules: group, edit in place, knobs, reuse on another track, unlink, undo, persistence |
 | `fx.mjs` | the insert graph (Effects tab) on an audio track: default pass-through, a gain, a reverb tail that rings after the clip stops and survives a knob turn, persistence |
-| `stereo.mjs` | stereo: per-channel level of the real output, pan, mono-into-stereo rules and the M / L R switch, stereo reverb, persistence |
+| `stereo.mjs` | stereo: per-channel level of the real output, pan, widths that always connect and the Channels select, stereo reverb, persistence |
 | `returns.mjs` | return tracks and the Send node: the + menu, a return's effects, a send to it heard through a turned-down track, the tail after the clip stops, removing the return and undo, loop refusal, persistence |
 | `sends.mjs` | send knobs (in the Mixer tab): shown only when returns exist, per return with its real name, none left in the headers, post-fader, one undo step per drag, removed with the return, persistence |
 | `mixer.mjs` | the Mixer tab: a strip per track, return and master in order; fader, pan per output channel, mute (also stops the sends), solo (a soloed track keeps its return), master volume 0 / 1, per-track meters, undo, persistence |

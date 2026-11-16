@@ -5,12 +5,13 @@ import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch, routeDep
 import { type AudioTrack, type BusGroup, type ChannelRoute, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, mixRouting, panOf, trackBendRange } from '../project'
 
 /**
- * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions. A route's id is part of it, since
+ * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions; a node's channel override is part of it
+ * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6). A route's id is part of it, since
  * `setRouteDepth` finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
  */
 const structureOf = (patch: Patch): string =>
   JSON.stringify([
-    patch.nodes.map((node) => [node.id, node.type, node.stereo ?? false, node.trackId ?? null]),
+    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null]),
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
 

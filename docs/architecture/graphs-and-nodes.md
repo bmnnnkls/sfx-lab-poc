@@ -21,8 +21,10 @@ note graph and tempo-synced delay timing.
   `startedAt`; a releasing voice counts until it is freed, below, and a stolen voice that restarts is the
   newest), and while no voice sounds the socket holds the last frame it read, through the whole block (0 before any voice has
   sounded). An output wired
-  to both has a target of each kind. The engine splits a render at every note event, so the newest voice changes at the
-  note's frame. The voices' indicators show the same voice.
+  to both has a target of each kind. A boundary is one channel: a voice output wider than one channel crosses it as the
+  downmix table's one channel, made in the voice after each block, and the voice's silence check (below) reads that. The
+  engine splits a render at every note event, so the newest voice changes at the note's frame. The voices' indicators show
+  the same voice.
 * **Freeing voices:** `Voice` is done once it has been released and its audio stayed below −80 dB for 50 ms
   (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet). Its audio is
   its Output nodes' inputs and what it adds into the shared stage's inputs; its outputs into shared parameters don't count,

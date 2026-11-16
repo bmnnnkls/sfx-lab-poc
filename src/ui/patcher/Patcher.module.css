@@ -387,7 +387,7 @@
   stroke: var(--accent);
 }
 
-.stereoWire {
+.wideWire {
   stroke-width: 3.5;
 }
 
@@ -432,7 +432,7 @@
   opacity: 0.55;
 }
 
-.stereoTag {
+.channelsTag {
   margin-left: 8px;
   padding: 1px 5px;
   font-size: 10px;

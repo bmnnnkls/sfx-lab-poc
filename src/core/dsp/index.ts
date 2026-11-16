@@ -66,6 +66,6 @@ export { instanceMeaning, meaningPolarity } from './port-meaning'
 export { createRng, type Rng } from './random'
 export { MAX_BLOCK_FRAMES } from './block'
 export { NodeProbe, type ProbeBuffer, type ProbeContext, type ProbeSetup, probeOf } from './probe'
-export { hasStereoToggle } from './stereo'
+export { hasChannelOverride } from './channel-override'
 
 export { delayTiming, DELAY_DIVISIONS, MAX_DELAY_SECONDS, DELAY_CROSSFADE_SECONDS } from './nodes/delay-timing'

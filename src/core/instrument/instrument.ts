@@ -1,5 +1,5 @@
 import type { NoteIdentity, NoteScope } from '../session'
-import { type Channels, DEFAULT_TEMPO, type TrackExpression } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type TrackExpression, downmixMatrix, layoutOf } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { EffectiveDomain, Patch } from '../patch'
 import type { SampleLookup } from '../sample'
@@ -9,7 +9,7 @@ import { type RunningStage, instantiateStage, runStage, setStageSample, stageCon
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
-import { Voice } from './voice'
+import { type BoundaryDownmix, Voice } from './voice'
 import { VoicePool } from './voice-pool'
 
 /**
@@ -76,19 +76,32 @@ export class Instrument implements EffectiveSource {
     const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
     const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
     const newest = plan.boundaries.filter(({ kind }) => kind === 'newest')
-    const sources = (boundaries: typeof plan.boundaries, slot: number) => boundaries.map(({ source }) => (source < 0 ? null : buffers.channel(at(source), 0, slot)))
+    // A boundary is one channel until I3a step 4. A voice output of one channel crosses it as it is; a wider one is downmixed by
+    // the table into a buffer of the voice's own first (ADR-0006 rule 3), made here, so the shared stage never hears only its
+    // first channel.
+    const sources = (boundaries: typeof plan.boundaries, slot: number, downmixes: BoundaryDownmix[]) =>
+      boundaries.map(({ source }) => {
+        if (source < 0) return null
+        const buffer = at(source)
+        if (buffer.channels === 1) return buffers.channel(buffer, 0, slot)
+        const output = new Float32Array(MAX_BLOCK_FRAMES)
+        const inputs = Array.from({ length: buffer.channels }, (_, channel) => buffers.channel(buffer, channel, slot))
+        downmixes.push({ matrix: downmixMatrix(layoutOf(buffer.channels), 'mono'), inputs, outputs: [output] })
+        return output
+      })
     this.pool = new VoicePool(
-      voiceStages.map(
-        (stage, slot) =>
-          new Voice(
-            stage,
-            sinks(plan.voice).map((index) => buffers.channel(at(index), 0, slot)),
-            sources(sums, slot),
-            sources(newest, slot),
-            sampleRate,
-            expression,
-          ),
-      ),
+      voiceStages.map((stage, slot) => {
+        const downmixes: BoundaryDownmix[] = []
+        return new Voice(
+          stage,
+          sinks(plan.voice).map((index) => buffers.channel(at(index), 0, slot)),
+          sources(sums, slot, downmixes),
+          sources(newest, slot, downmixes),
+          sampleRate,
+          expression,
+          downmixes,
+        )
+      }),
     )
     this.automation = new Automation(
       [

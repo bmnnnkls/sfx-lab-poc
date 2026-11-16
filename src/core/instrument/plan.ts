@@ -34,7 +34,10 @@ import { bufferKey, planStages } from './stages'
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
  */
 
-/** Several wires into one input, summed into the input's own buffer before the node runs. */
+/**
+ * Several wires into one input, summed into the input's own buffer before the node runs; or a wider source of a parameter
+ * socket, downmixed into a one-channel buffer the socket's table reads.
+ */
 export interface PlanSum {
   readonly target: number
   readonly sources: readonly number[]
@@ -53,7 +56,7 @@ export type RouteShape = 'as-is' | 'to-bipolar' | 'to-unipolar'
 export interface PlanRoute {
   /** The wire's id, by which `track/setRouteDepth` finds it. */
   readonly id: string
-  /** The source's buffer; its first channel is read. */
+  /** The source's buffer, one channel: a wider source's downmix (`PlanSum`, ADR-0006 rule 3). */
   readonly source: number
   /** −1 to 1, in units of the knob's full travel. */
   readonly depth: number
@@ -69,7 +72,10 @@ export interface PlanRoute {
  */
 export interface PlanTable {
   readonly param: number
-  /** The bindings' buffers (their first channel), whose last frames add up to the base; empty when the base is the stored value. */
+  /**
+   * The bindings' buffers, whose last frames add up to the base; empty when the base is the stored value. One channel each: a
+   * wider source's is its downmix (`PlanSum`), as a route's `source` is.
+   */
   readonly bindings: readonly number[]
   /** In a fixed order whatever the patch's order (by source, then wire id), so their sum is the same bit for bit. */
   readonly routes: readonly PlanRoute[]
@@ -353,6 +359,22 @@ const compileStage = (
       return input
     })
 
+    // A parameter socket reads one channel: a wider source is downmixed by the table into a one-channel buffer of the node's,
+    // through a sum as into a declared one-channel port, so a socket and a port hear the same (ADR-0006 rule 3). One buffer per
+    // source, however many of the node's sockets read it.
+    const socketBuffers = new Map<number, number>()
+    const socketSource = (source: number): number => {
+      const channels = (table.buffers[source] as PlanBuffer).channels
+      if (channels === 1) return source
+      let target = socketBuffers.get(source)
+      if (target === undefined) {
+        target = table.add(region, 1)
+        socketBuffers.set(source, target)
+        sums.push({ target, sources: [source], downmix: [downmixOf(channels, 1)] })
+      }
+      return target
+    }
+
     // The wires into parameter sockets: bindings in the patch's order (they add up as before), routes sorted. A structural or
     // latched parameter takes neither, and a `bindingsOnly` one no route (ADR-0004 "The value of a parameter" rule 7).
     const bindings = new Map<number, number[]>()
@@ -360,15 +382,16 @@ const compileStage = (
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
       const key = bufferKey(connection.from.node, connection.from.port)
-      const source = paramId === undefined ? undefined : (sockets?.get(key) ?? outputs.get(key))
+      const wired = paramId === undefined ? undefined : (sockets?.get(key) ?? outputs.get(key))
       const param = paramId === undefined ? -1 : definition.params.findIndex((spec) => spec.id === paramId)
       const spec = definition.params[param]
-      if (source === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
+      if (wired === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
       if (connection.role !== 'route') {
-        bindings.set(param, [...(bindings.get(param) ?? []), source])
+        bindings.set(param, [...(bindings.get(param) ?? []), socketSource(wired)])
         continue
       }
       if (spec.bindingsOnly === true) continue
+      const source = socketSource(wired)
       const from = nodesById.get(connection.from.node)
       const fromDefinition = from && requireNodeDefinition(from.type)
       const port = fromDefinition?.outputs.find((candidate) => candidate.id === connection.from.port)

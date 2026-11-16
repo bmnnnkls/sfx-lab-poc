@@ -4,7 +4,7 @@ import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -240,5 +240,11 @@ describe('allocation probe', () => {
     expect(channels).toHaveLength(4)
     for (const channel of channels) expect(Math.max(...channel.map(Math.abs))).toBeGreaterThan(0.01)
     expect(new Set(channels.map((channel) => channel.join(','))).size).toBe(4)
+  })
+
+  it('runs the stereo-voice row: four held voices whose stereo output crosses into the shared stage', () => {
+    const voice = stereoVoiceCase()
+    expect(voice.row).toMatchObject({ type: 'graph', stereo: true })
+    expect(() => voice.run(40)).not.toThrow()
   })
 })

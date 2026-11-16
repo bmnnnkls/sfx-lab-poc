@@ -202,7 +202,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   harnesses: `BLOCK_MODE=0` runs the per-preset runner with it off, and `GOLDEN_BLOCK_MODE=1` arms
   `tests/golden/block-mode.golden.test.ts`, which renders every reference with it on and off and holds the two within 1e-6.
 * **Wire kind `control`** (`kindsConnect`): `control` to `control`, `control` to `signal` (a constant buffer), `signal` to
-  `control` (read from the source's last frame once per block at block rate, every frame at audio rate, so an LFO can drive a socket); never to or from `stereo` or `notes`. The patcher's list of the
+  `control` (read from the source's last frame once per block at block rate, every frame at audio rate, so an LFO can drive a socket; a wider source is downmixed by the table first, ADR-0006 rule 3); never to or from `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
   stereo node declares `channels: 1` (sockets are mono either way).
   Wires from a control output are drawn dashed green; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
@@ -366,7 +366,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   `docs/browser-checks/quickadd.mjs`. The Notes tab's preview aside is 30% (at most 440 px) so the canvas keeps room next to the property editor.
 * **Cards** (`ui/patcher/NodeView.tsx`). A card is a **title, its sockets and, where it helps, a picture** (below), or, for a control, its working widget (above): no sliders, fields, pickers or switches otherwise (the
   height is the header plus the port rows, plus the picture's area, `nodeHeight`). It shows the node's title (`nodeTitles`: its name, else its label numbered when
-  alike) and only state that matters at a glance: `shared`, `L R`, `module`, bypassed (dimmed), and the module's *Edit* / *Unlink*. A
+  alike) and only state that matters at a glance: `shared`, a fixed channel count (`2 ch`), `module`, bypassed (dimmed), and the module's *Edit* / *Unlink*. A
   parameter socket is drawn only when it is wired, or for all of them while the **Sockets** toggle (a checkbox in the toolbar,
   remembered like the Graph | Panel switch) is on, or for one card while its own **⊶** toggle in the title bar is (a node
   with parameter sockets only; kept per canvas in the graph-view store's `sockets` for the session, not in the project;
@@ -402,7 +402,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   Sockets toggle, *Create knob*, the property editor and the panel work in the Notes tab like anywhere else; its picker offers the
   Controls and Math categories besides the note nodes. Browser check: `docs/browser-checks/notecontrols.mjs`.
 * **Dropping a wire on empty canvas** opens the same picker, limited to what can take it (`wire-drop.ts` `targetInput`: the first input that
-  accepts what the wire carries, preferring a node's own inputs to parameter sockets; stereo, notes and sound only meet their own kind), headed
+  accepts what the wire carries, preferring a node's own inputs to parameter sockets; notes meet only notes, and sound of any width meets any sound input or socket, a wider one downmixed), headed
   "Can take <node> <port>"; picking one adds the node at the drop (to the right of the pointer, `freeSpot` finding the room), wires it in
   as `drawWire` does (a binding from a control, else a route where the input is a socket that takes one) and selects it, in one undo step. A module use is offered when one of its ports takes the wire.
 * **Node pictures** (`ui/patcher/previews/`, `core/patch/resolve.ts`). A card shows a small SVG of what the node does with its settings, drawn from

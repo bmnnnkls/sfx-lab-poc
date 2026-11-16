@@ -43,7 +43,9 @@ export const captureAsset = (project: Project, scope: SnapshotScope): AssetPaylo
 }
 /** A collision-free canonical structural identity, separate from the opaque revision ID. */
 export const assetSignature = (payload: AssetPayload): string => {
-  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.stereo ?? false, bypassed: n.bypassed ?? false,
+  // The channel override keeps the shape `stereo` had (decision 7 of the I3a plan): `stereo` is whether it is 2, and the count
+  // is added only for another value, so every signature and link of content without one stays as it was until I6's bump.
+  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, ...(n.channels === undefined || n.channels === 2 ? {} : { channels: n.channels }), bypassed: n.bypassed ?? false,
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
     config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
     connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })

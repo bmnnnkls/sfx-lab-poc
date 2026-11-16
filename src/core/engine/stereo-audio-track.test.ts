@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Patch, createDefaultFxGraph, noteGraphFrom, trackInIsStereo } from '../patch'
+import { type Patch, createDefaultFxGraph, noteGraphFrom, trackInChannels } from '../patch'
 import { type AudioClip, NEW_AUDIO_TRACK_STEREO, addTrack, createAudioClip, createAudioTrack, createEmptyProject, setAudioClipAt } from '../project'
 import type { SampleInfo } from '../sample'
 import { parseProject, serializeProject } from '../persistence'
@@ -17,7 +17,7 @@ const clip = (overrides: Partial<AudioClip> = {}): AudioClip => ({
   gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0, ...overrides,
 })
 
-const STEREO_FX = createDefaultFxGraph(true)
+const STEREO_FX = createDefaultFxGraph(2)
 const MONO_FX = createDefaultFxGraph()
 
 /** A track with `fx` playing `channels` (at `rate`) in `clipOf`, launched; plus any other tracks. */
@@ -51,15 +51,16 @@ const noise = (length: number, seed: number, level = 0.3) => {
 describe('a stereo audio track', () => {
   it('starts every new audio track, and says so where the runtime asks', () => {
     expect(NEW_AUDIO_TRACK_STEREO).toBe(true)
-    expect(trackInIsStereo(createAudioTrack('Audio', 4).fx)).toBe(NEW_AUDIO_TRACK_STEREO)
-    expect(trackInIsStereo(MONO_FX)).toBe(false)
+    expect(trackInChannels(createAudioTrack('Audio', 4).fx)).toBe(NEW_AUDIO_TRACK_STEREO ? 2 : 1)
+    expect(trackInChannels(MONO_FX)).toBe(1)
+    expect(trackInChannels(createDefaultFxGraph(1))).toBe(1) // fixed at 1: the average, as auto is until I3a step 4
   })
 
-  it("keeps its Track in's stereo switch in a file", () => {
+  it("keeps its Track in's channel override in a file", () => {
     const track = createAudioTrack('Audio', 4)
     const loaded = parseProject(serializeProject({ ...createEmptyProject(), tracks: [track] }))
     if (!loaded.ok) throw new Error(loaded.error)
-    expect(trackInIsStereo(loaded.project.tracks[0]!.fx)).toBe(true)
+    expect(trackInChannels(loaded.project.tracks[0]!.fx)).toBe(2)
   })
 
   it('plays each channel on its side; switched off, both sides play their average', () => {
@@ -70,6 +71,9 @@ describe('a stereo audio track', () => {
     const mono = render(play(channels, MONO_FX), 4800)
     expect(mono.left[4000]).toBeCloseTo(Math.tanh(0.05), 6)
     expect(mono.right[4000]).toBeCloseTo(Math.tanh(0.05), 6)
+    // Track in fixed at 1 is the same mono path, bit for bit.
+    const one = render(play(channels, createDefaultFxGraph(1)), 4800)
+    expect(same(one.left, mono.left) && same(one.right, mono.right)).toBe(true)
   })
 
   it('plays a mono sample as the mono track does, bit for bit, in both channels', () => {

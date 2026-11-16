@@ -1,0 +1,130 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { type ControlOwner, controlGraph } from '../control'
+import { exampleProjects, loadFactoryModule } from '../examples'
+import { type AssetPayload, assetSignature } from '../preset'
+import { type Project, addTrack, busGroups, createAudioTrack, createDemoProject, createEmptyProject, createReturnTrack, createTrack, groupTrack } from '../project'
+import { graphShape } from './clips'
+
+/*
+ * The library's signatures of every graph the content ships, as they were before `PatchNode.channels` replaced
+ * `PatchNode.stereo` (I3a step 3, decision 7): the preset and link signature (`assetSignature`, which `linkShape` hashes) of
+ * every track's sound patch and insert graph, the master's, the returns' and the group buses', and the graph signature a
+ * clip's lane carries (`graphShape`) of each; the examples, the demo project, the Starters, a project of the default graphs
+ * (an instrument, an audio and a return track, a bus group), and every signature the Factory catalog holds. The expectation
+ * was taken from HEAD (4edb99d) before the field changed (`fixtures/shipped-signatures.json`, each signature's sha256). Ids
+ * made with `createId` come from a seeded `Math.random`, so the demo project and the default graphs sign the same each run.
+ */
+
+/** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */
+const seeded = () => {
+  let state = 0x2545f491
+  vi.spyOn(Math, 'random').mockImplementation(() => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state / 2 ** 32
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+/** Every owner of a graph in a project, with its name in the fixture. */
+const ownersOf = (project: Project): Array<[string, ControlOwner]> => [
+  ...project.tracks.map((track, at): [string, ControlOwner] => [`${at}:${track.kind}`, { kind: 'track', trackId: track.id }]),
+  ...busGroups(project).map((group, at): [string, ControlOwner] => [`group${at}`, { kind: 'group', groupId: group.id }]),
+  ['master', { kind: 'master' }],
+]
+
+/** The signatures of every graph of a project, by `project/owner/domain/signature kind`. */
+const projectSignatures = (name: string, project: Project): Array<[string, string]> => {
+  const found: Array<[string, string]> = []
+  for (const [at, owner] of ownersOf(project)) {
+    const track = owner.kind === 'track' ? project.tracks.find((candidate) => candidate.id === owner.trackId) : undefined
+    for (const domain of ['patch', 'notes', 'fx'] as const) {
+      const shape = graphShape(project, owner, domain)
+      if (!shape) continue
+      found.push([`${name}/${at}/${domain}/graph`, sha(shape.signature)])
+      // A preset holds the graph as the project has it (modules not flattened), with the project's modules.
+      const payload: AssetPayload =
+        domain === 'patch' && track?.kind === 'instrument'
+          ? { kind: 'instrument', patch: track.patch, noteGraph: track.noteGraph, voices: track.voices, modules: project.modules, sampleIds: [] }
+          : { kind: domain === 'notes' ? 'note-effect' : 'audio-effect', graph: controlGraph(project, owner, domain)!, modules: project.modules, sampleIds: [] }
+      found.push([`${name}/${at}/${domain}/asset`, sha(assetSignature(payload))])
+    }
+  }
+  return found
+}
+
+/** A project of the graphs a new instrument, audio and return track, a bus group and the master start with. */
+const defaultsProject = (): Project => {
+  const withTracks = addTrack(addTrack(addTrack(createEmptyProject(), createTrack('Synth', 4)), createAudioTrack('Audio', 4)), createReturnTrack('Return'))
+  return groupTrack(withTracks, withTracks.tracks[0]!.id).project
+}
+
+/** Every signature string the Factory catalog holds (a revision's `signature`, a link's `shape`, a lane's `graphSignature`), by its path. */
+const catalogSignatures = (value: unknown, path: string, found: Array<[string, string]>): Array<[string, string]> => {
+  if (Array.isArray(value)) value.forEach((entry, at) => catalogSignatures(entry, `${path}/${at}`, found))
+  else if (value !== null && typeof value === 'object') {
+    for (const [key, entry] of Object.entries(value)) {
+      if (typeof entry === 'string' && ['signature', 'shape', 'graphSignature'].includes(key)) found.push([`${path}/${key}`, sha(entry)])
+      else catalogSignatures(entry, `${path}/${key}`, found)
+    }
+  }
+  return found
+}
+
+const built = (create: () => Project): Project => {
+  seeded()
+  const project = create()
+  vi.restoreAllMocks()
+  return project
+}
+
+const shippedSignatures = async (): Promise<Record<string, string>> => {
+  const factory = await loadFactoryModule()
+  return Object.fromEntries([
+    ...exampleProjects.flatMap((example) => projectSignatures(example.id, built(example.create))),
+    ...projectSignatures('demo', built(createDemoProject)),
+    ...projectSignatures('starters', built(factory.createStarters)),
+    ...projectSignatures('default', built(defaultsProject)),
+    ...catalogSignatures(factory.createFactoryCatalog(), 'factory', []),
+  ])
+}
+
+const FIXTURE = new URL('./fixtures/shipped-signatures.json', import.meta.url)
+
+describe('the shipped graphs', () => {
+  it('sign as they did before the channel override replaced the stereo flag', async () => {
+    const signatures = await shippedSignatures()
+    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(FIXTURE, `${JSON.stringify(signatures, null, 1)}\n`)
+    const expected = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>
+    expect(Object.keys(signatures).length).toBeGreaterThan(100)
+    expect(signatures).toEqual(expected)
+  })
+})
+
+describe('a channel override other than 2', () => {
+  it('signs differently from auto and from 2, in the preset and link signature and in a lane’s graph signature', async () => {
+    const project = exampleProjects[0]!.create()
+    const filter = project.master.fx.nodes.find((node) => node.channels === 2 && node.type === 'filter')!
+    const at = (channels: number | undefined): Project => {
+      const fx = { ...project.master.fx, nodes: project.master.fx.nodes.map((node) => (node === filter ? (channels === undefined ? (({ channels: _, ...rest }) => rest)(node) : { ...node, channels }) : node)) }
+      return { ...project, master: { ...project.master, fx } }
+    }
+    const signs = (channels: number | undefined): [string, string] => {
+      const changed = at(channels)
+      return [assetSignature({ kind: 'audio-effect', graph: changed.master.fx, modules: changed.modules, sampleIds: [] }), graphShape(changed, { kind: 'master' }, 'fx')!.signature]
+    }
+    const counts = [undefined, 1, 2, 4, 16]
+    const signed = counts.map(signs)
+    for (const kind of [0, 1]) expect(new Set(signed.map((pair) => pair[kind])).size, kind === 0 ? 'asset' : 'graph').toBe(counts.length)
+    // 2 is today's `stereo: true`; the others add the count beside a `false`.
+    expect(signed[2]![0]).toContain('"stereo":true,"bypassed"')
+    expect(signed[1]![0]).toContain('"stereo":false,"channels":1,"bypassed"')
+    expect(signed[3]![1]).toContain('["filter",false,false,null,4]')
+  })
+})

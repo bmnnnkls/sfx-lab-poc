@@ -3,7 +3,7 @@ import { SampleBank } from '../../sample'
 import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
-import { hasStereoToggle } from '../stereo'
+import { hasChannelOverride } from '../channel-override'
 
 const SAMPLE_RATE = 48000
 
@@ -117,6 +117,6 @@ describe('eq', () => {
   it('is a shared effect with stereo-capable ports', () => {
     const definition = requireNodeDefinition('eq')
     expect(definition.shared).toBe(true)
-    expect(hasStereoToggle(definition)).toBe(true)
+    expect(hasChannelOverride(definition)).toBe(true)
   })
 })

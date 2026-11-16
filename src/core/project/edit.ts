@@ -97,7 +97,7 @@ export const createAudioTrack = (name: string, sceneCount: number): AudioTrack =
   id: createId('track'),
   name,
   volume: 0.8,
-  fx: createDefaultFxGraph(NEW_AUDIO_TRACK_STEREO),
+  fx: createDefaultFxGraph(NEW_AUDIO_TRACK_STEREO ? 2 : undefined),
   sends: {},
   clips: Array.from({ length: sceneCount }, () => null),
 })

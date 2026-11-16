@@ -1,6 +1,6 @@
 import { createNonFiniteCount } from './sanitize'
 import { describe, expect, it } from 'vitest'
-import { MAX_BLOCK_FRAMES, createRng, hasStereoToggle, nodeDefinitions } from '../dsp'
+import { MAX_BLOCK_FRAMES, createRng, hasChannelOverride, nodeDefinitions } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation } from './automation'
@@ -119,10 +119,10 @@ describe('as the stage loop did it', () => {
       eq: { inputs: [2], outputs: [2] },
       trackIn: { inputs: [], outputs: [2] },
     }
-    expect(nodeDefinitions.filter(hasStereoToggle).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
+    expect(nodeDefinitions.filter(hasChannelOverride).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
     for (const [type, expected] of Object.entries(widths)) {
       const definition = nodeDefinitions.find((candidate) => candidate.type === type)!
-      const patch: Patch = { nodes: [{ id: 'n', type, x: 0, y: 0, params: {}, stereo: true }], connections: [] }
+      const patch: Patch = { nodes: [{ id: 'n', type, x: 0, y: 0, params: {}, channels: 2 }], connections: [] }
       const plan = compileGraphPlan(patch, { sampleRate: RATE })
       const node = plan.stage.nodes[0]!
       expect(node.outputs.map((index) => plan.buffers[index]!.channels), type).toEqual(expected.outputs)
@@ -143,7 +143,7 @@ describe('as the stage loop did it', () => {
       return block
     })
     const stereoPatch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'c', type: 'compressor', params: { threshold: -40 } }, { id: 'out', type: 'trackOut' }], ['in.out>c.in', 'c.gr>out.in'])
-    const both = fx({ ...stereoPatch, nodes: stereoPatch.nodes.map((node) => (node.id === 'out' ? node : { ...node, stereo: true })) })
+    const both = fx({ ...stereoPatch, nodes: stereoPatch.nodes.map((node) => (node.id === 'out' ? node : { ...node, channels: 2 })) })
     const right = fx(stereoPatch)
     for (const block of blocks) {
       const out = both.process(block, FRAMES).map((channel) => channel.slice())

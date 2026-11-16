@@ -75,7 +75,7 @@ describe('a wire into a parameter socket replaces the parameter (insert graph)',
 
   it('a node running in stereo drives both of its copies', () => {
     const base = gainGraph([{ id: 'c', type: 'control', params: { value: 0.25 } }], ['c.out>g.param:gain'])
-    const stereo: Patch = { ...base, nodes: base.nodes.map((node) => (node.id === 'g' ? { ...node, stereo: true } : node)) }
+    const stereo: Patch = { ...base, nodes: base.nodes.map((node) => (node.id === 'g' ? { ...node, channels: 2 } : node)) }
     const [left, right] = fx(stereo).process([input.subarray(0, FRAMES)], FRAMES)
     expect(left![20]).toBeCloseTo(input[20]! * 0.25, 6)
     expect(right![20]).toBeCloseTo(input[20]! * 0.25, 6)

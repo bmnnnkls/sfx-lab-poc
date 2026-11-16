@@ -12,11 +12,15 @@ import type { Patch, PatchConnection, PatchNode } from './types'
  */
 
 /**
- * A node's channel override (ADR-0006 rule 6, `PatchNode.channels` in the ADR): the count the user fixed, or undefined for
- * auto (what reaches it). Until I3a step 3 renames the field, `PatchNode.stereo` stands for an override of 2; this is the one
- * place the engine reads it.
+ * A node's channel override (ADR-0006 rule 6, `PatchNode.channels`): the count the user fixed, or undefined for auto (what
+ * reaches it). The one place the engine and the patcher read the field. It is held to a whole count from 1 to `MAX_CHANNELS`
+ * (one that is not a finite number is auto), so no buffer is ever asked for 0 channels or more than the cap, whatever a graph
+ * built in code holds; the sanitizer keeps only such counts in a file.
  */
-export const channelOverride = (node: Pick<PatchNode, 'stereo'>): number | undefined => (node.stereo === true ? 2 : undefined)
+export const channelOverride = (node: Pick<PatchNode, 'channels'>): number | undefined => {
+  const fixed = node.channels
+  return fixed !== undefined && Number.isFinite(fixed) ? Math.min(MAX_CHANNELS, Math.max(1, Math.round(fixed))) : undefined
+}
 
 /** A node's channels: its own count and each port's, the ports in its definition's order. */
 export interface NodeChannels {
@@ -83,11 +87,7 @@ export const channelCounts = (
     let channels = 1
     if (policy !== 'mono') {
       const heard = definition.inputs.filter(followsChannels).reduce((widest, port) => Math.max(widest, reaching(port)), 1)
-      // An override is held to a whole count from 1 to `MAX_CHANNELS` (one that is not a number is auto), so no buffer is ever
-      // asked for 0 channels or more than the cap.
-      const fixed = channelOverride(node)
-      const wanted = fixed !== undefined && Number.isFinite(fixed) ? Math.round(fixed) : heard
-      channels = Math.min(MAX_CHANNELS, Math.max(1, wanted))
+      channels = channelOverride(node) ?? Math.min(MAX_CHANNELS, heard)
     }
     counts.set(id, {
       channels,

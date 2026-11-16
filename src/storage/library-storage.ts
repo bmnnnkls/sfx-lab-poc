@@ -1,4 +1,4 @@
-import { emptyLibrary, LIBRARY_CATALOG_VERSION, upgradeLibraryCatalog, type LibraryCatalog } from '@core'
+import { emptyLibrary, LIBRARY_CATALOG_VERSION, readLegacyChannels, upgradeLibraryCatalog, type LibraryCatalog } from '@core'
 import { openLibraryDatabase, transactionDone } from './library-database'
 export interface LibraryStorage {
   read(): Promise<LibraryCatalog>
@@ -39,7 +39,8 @@ export const createLibraryStorage = (databaseName = 'sfxlab'): LibraryStorage =>
             result = upgraded
           } else {
             if (!saved || typeof saved !== 'object' || !('version' in saved) || saved.version !== LIBRARY_CATALOG_VERSION) throw new Error('Unsupported library version; update SFX Lab')
-            result = saved as LibraryCatalog
+            // A catalog saved before the channel override holds `stereo` on its nodes: read as `channels` (signatures unchanged).
+            result = readLegacyChannels(saved as LibraryCatalog)
           }
         }
         if (edit) {

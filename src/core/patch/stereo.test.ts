@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { canConnect, createDefaultFxGraph, describeNode, noteGraphFrom } from '.'
+import { canConnect, connect, createDefaultFxGraph, describeNode, noteGraphFrom } from '.'
+
 
 const graph = noteGraphFrom(
   [
@@ -14,43 +15,54 @@ const graph = noteGraphFrom(
   [],
 )
 const ref = (node: string, port: string) => ({ node, port })
+/** A pan beside a note node: no wire joins the two kinds. */
+const notes = noteGraphFrom([{ id: 'pan', type: 'pan' }, { id: 't', type: 'transpose' }], [])
 
-describe('stereo ports', () => {
+describe('ports of two channels', () => {
   it('a mono output may feed a stereo input (it is heard in both channels)', () => {
     expect(canConnect(graph, ref('in', 'out'), ref('width', 'in'))).toBe(true)
     expect(canConnect(graph, ref('in', 'out'), ref('out', 'in'))).toBe(true)
   })
 
-  it('a stereo output may not feed a mono input: going back to mono is the Mono sum node', () => {
-    expect(canConnect(graph, ref('pan', 'out'), ref('filter', 'in'))).toBe(false)
-    expect(canConnect(graph, ref('width', 'out'), ref('filter', 'cutoff'))).toBe(false)
+  it('a stereo output feeds a mono input or socket too (the table downmixes it, ADR-0006 rule 3), and is wired by `connect`', () => {
+    expect(canConnect(graph, ref('pan', 'out'), ref('filter', 'in'))).toBe(true)
+    expect(canConnect(graph, ref('width', 'out'), ref('filter', 'cutoff'))).toBe(true)
+    expect(canConnect(graph, ref('width', 'out'), ref('filter', 'param:resonance'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('sum', 'in'))).toBe(true)
     expect(canConnect(graph, ref('sum', 'out'), ref('filter', 'in'))).toBe(true)
+    const wired = connect(graph, ref('pan', 'out'), ref('filter', 'in'))
+    expect(wired.connections.map((c) => `${c.from.node}.${c.from.port}>${c.to.node}.${c.to.port}`)).toEqual(['pan.out>filter.in'])
   })
 
-  it('stereo feeds stereo', () => {
+  it('stereo feeds stereo; sound still never meets notes', () => {
     expect(canConnect(graph, ref('pan', 'out'), ref('width', 'in'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('out', 'in'))).toBe(true)
+    expect(canConnect(notes, ref('pan', 'out'), ref('t', 'in'))).toBe(false)
   })
 
   it('the default insert graph is a mono signal wired into the stereo Track out', () => {
     const fx = createDefaultFxGraph()
-    const kinds = fx.nodes.map((node) => describeNode(node)).map((shape) => [shape?.inputs[0]?.kind, shape?.outputs[0]?.kind])
-    expect(kinds).toEqual([[undefined, undefined], ['stereo', undefined]])
+    const channels = fx.nodes.map((node) => describeNode(node)).map((shape) => [shape?.inputs[0]?.channels, shape?.outputs[0]?.channels])
+    expect(channels).toEqual([[undefined, undefined], [2, undefined]])
     expect(fx.connections).toHaveLength(1)
   })
 
-  it('only the nodes that opt in can run in stereo, and they say so', () => {
-    const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.hasStereoToggle === true
-    expect(['filter', 'gain', 'delay'].every(capable)).toBe(true)
+  it('only the nodes that leave a port to follow it take a channel override, and they say so', () => {
+    const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.hasChannelOverride === true
+    expect(['filter', 'gain', 'delay', 'trackIn'].every(capable)).toBe(true)
     expect(['oscillator', 'reverb', 'lfo', 'pan', 'trackOut'].some(capable)).toBe(false)
   })
 
-  it('a node running in stereo has stereo signal ports and keeps its modulation port mono', () => {
-    const shape = describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, stereo: true })!
-    // Parameter sockets are mono controls whatever the node does; the node's own ports are what lift.
-    expect(shape.inputs.filter((port) => port.param === undefined).map((port) => port.kind ?? 'signal')).toEqual(['stereo', 'signal'])
-    expect(shape.inputs.filter((port) => port.param !== undefined).every((port) => port.kind === 'control')).toBe(true)
-    expect(shape.outputs.map((port) => port.kind ?? 'signal')).toEqual(['stereo'])
+  it('a node fixed at 2 has two-channel ports where they follow it and keeps its modulation port one channel', () => {
+    const shape = describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, channels: 2 })!
+    // Parameter sockets are one-channel controls whatever the node does; the node's own ports are what lift.
+    expect(shape.inputs.filter((port) => port.param === undefined).map((port) => port.channels ?? 1)).toEqual([2, 1])
+    expect(shape.inputs.filter((port) => port.param !== undefined).every((port) => port.kind === 'control' && port.channels === undefined)).toBe(true)
+    expect(shape.outputs.map((port) => port.channels ?? 1)).toEqual([2])
+    // Cached by type and count: auto and 1 are one channel, 4 is four; an override on a node it doesn't apply to changes nothing.
+    expect(describeNode({ id: 'y', type: 'gain', x: 0, y: 0, params: {}, channels: 2 })).toBe(shape)
+    expect(describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, channels: 4 })!.outputs[0]?.channels).toBe(4)
+    expect(describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, channels: 1 })!.outputs[0]?.channels).toBeUndefined()
+    expect(describeNode({ id: 'x', type: 'pan', x: 0, y: 0, params: {}, channels: 1 })).toBe(describeNode({ id: 'x', type: 'pan', x: 0, y: 0, params: {} }))
   })
 })

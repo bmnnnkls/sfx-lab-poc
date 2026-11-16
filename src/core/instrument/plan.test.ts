@@ -11,7 +11,7 @@ const SETTINGS = { sampleRate: 48000 }
 
 const stereo = (patch: Patch, ids: readonly string[]): Patch => ({
   ...patch,
-  nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, stereo: true } : node)),
+  nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, channels: 2 } : node)),
 })
 
 const nodeOf = (nodes: readonly PlanNode[], id: string): PlanNode => {
@@ -68,7 +68,7 @@ describe('an insert graph’s plan', () => {
   const plan = compileGraphPlan(patch, SETTINGS)
   const channels = (index: number) => plan.buffers[index]!.channels
 
-  it('a wire has the channels `PatchNode.stereo` gives the port: two on a lifted node’s channel ports, one on its modulation input', () => {
+  it('a wire has the channels `PatchNode.channels` gives the port: two on a lifted node’s channel ports, one on its modulation input', () => {
     const filter = nodeOf(plan.stage.nodes, 'f')
     expect(filter.lifted).toBe(true)
     expect(filter.setups).toHaveLength(2) // one instance per channel

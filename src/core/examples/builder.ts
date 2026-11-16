@@ -1,3 +1,4 @@
+import { MAX_CHANNELS } from '../dsp'
 import {
   type ControlDisplay,
   type ControlSize,
@@ -29,7 +30,8 @@ export interface NodeSpec {
   readonly name?: string
   /** Only what differs from the node's defaults. */
   readonly params?: Readonly<Record<string, number>>
-  readonly stereo?: true
+  /** The node's channel override (`PatchNode.channels`): a whole count from 1 to 16, on a node it applies to. Absent: auto. */
+  readonly channels?: number
   readonly trackId?: string
   readonly moduleId?: string
   readonly unit?: string
@@ -173,6 +175,10 @@ export const patchOf = (specs: readonly NodeSpec[], wires: readonly string[], op
     const base: PatchNode = { id: prefix + spec.id, type: spec.type, x: 0, y: 0, params: {}, ...(spec.moduleId === undefined ? {} : { moduleId: spec.moduleId }) }
     const shape = describeNode(base, modules)
     if (!shape) throw new Error(`Unknown node type "${spec.type}"${spec.moduleId ? ` (module ${spec.moduleId})` : ''} for "${spec.id}"`)
+    // The sanitizer would drop an override that is out of range or on a node it does not apply to the first time the project is saved and loaded.
+    if (spec.channels !== undefined && (shape.hasChannelOverride !== true || !Number.isInteger(spec.channels) || spec.channels < 1 || spec.channels > MAX_CHANNELS)) {
+      throw new Error(`"${spec.id}" (${spec.type}) channels = ${spec.channels}: ${shape.hasChannelOverride === true ? `a whole count from 1 to ${MAX_CHANNELS}` : 'the node takes no channel override'}`)
+    }
     for (const [id, value] of Object.entries(spec.params ?? {})) {
       const param = shape.params.find((candidate) => candidate.id === id)
       if (!param) throw new Error(`"${spec.id}" (${spec.type}) has no parameter "${id}" (it has: ${shape.params.map((candidate) => candidate.id).join(', ')})`)
@@ -184,7 +190,7 @@ export const patchOf = (specs: readonly NodeSpec[], wires: readonly string[], op
       ...base,
       params: { ...Object.fromEntries(shape.params.map((param) => [param.id, param.default])), ...spec.params },
       ...(spec.name === undefined ? {} : { name: spec.name }),
-      ...(spec.stereo ? { stereo: true as const } : {}),
+      ...(spec.channels === undefined ? {} : { channels: spec.channels }),
       ...(spec.trackId === undefined ? {} : { trackId: spec.trackId }),
       ...(spec.unit === undefined ? {} : { unit: spec.unit }),
       ...(spec.unitY === undefined ? {} : { unitY: spec.unitY }),

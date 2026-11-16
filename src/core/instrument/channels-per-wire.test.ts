@@ -12,7 +12,7 @@ import { bufferKey } from './stages'
  * channel at any N, each made with its `channel` and handed its channel's views, and equals N mono runs bit for bit; a wider
  * signal reaching a narrower input is the downmix table's (stereo into mono its average, a count above two its first
  * channels), and a mono one is heard in every channel. The four-channel and stereo sources are test definitions: no shipped
- * node makes four channels, and the patcher still refuses a stereo output into a mono input.
+ * node makes four channels. A parameter socket reads a wider source's downmix too (I3a step 3), as a declared one-channel port does.
  */
 
 const RATE = 48000
@@ -120,7 +120,7 @@ const running = (patch: Patch, blockMode?: boolean) => {
     const index = planNode(id).inputs[port] as number
     return Array.from({ length: buffer(index).channels }, (_, channel) => pool.channel(buffer(index), channel))
   }
-  return { plan, run: () => runStage(stage), output, input, planNode, channels: (index: number) => buffer(index).channels }
+  return { plan, run: () => runStage(stage), output, input, planNode, channels: (index: number) => buffer(index).channels, view: (index: number) => pool.channel(buffer(index), 0) }
 }
 
 /** A buffer's bits, so `-0` and `+0`, or two NaNs, are told apart. */
@@ -304,5 +304,66 @@ describe('a wider signal into a narrower input, at the plan’s level', () => {
       expect(bits(oneFrame.input('a')[0] as Float32Array)[FRAMES - 1]).toBe(bits(whole.input('a')[0] as Float32Array)[FRAMES - 1])
       expect(oneFrame.output('a')[FRAMES - 1]).toBe(whole.output('a')[FRAMES - 1])
     }
+  })
+})
+
+describe('a wider signal into a parameter socket (I3a step 3)', () => {
+  it('a binding and a route read the table’s downmix of a stereo source, 0.5 · (L + R), bit for bit, through one buffer per source', () => {
+    const { plan, run, output, planNode, view } = running(
+      {
+        nodes: [node('s', 'stereoSource'), node('n', 'noise', { seed: 3 }), node('g', 'gain'), node('f', 'filter')],
+        connections: [wire('n.out', 'g.in'), wire('s.out', 'g.param:gain'), wire('n.out', 'f.in'), wire('s.out', 'f.param:resonance'), { ...wire('s.out', 'f.param:cutoff'), role: 'route', depth: 0.25 }],
+      },
+      false,
+    )
+    const [gain, filter] = [planNode('g'), planNode('f')]
+    const bound = gain.tables[0]!.bindings[0]!
+    const [resonance, cutoff] = [filter.tables.find((table) => table.bindings.length > 0)!, filter.tables.find((table) => table.routes.length > 0)!]
+    expect([plan.buffers[bound]!.channels, plan.buffers[resonance.bindings[0]!]!.channels, plan.buffers[cutoff.routes[0]!.source]!.channels]).toEqual([1, 1, 1])
+    expect(resonance.bindings[0]).toBe(cutoff.routes[0]!.source) // one downmix per source and node
+    expect(filter.sums.map((sum) => sum.downmix?.map((matrix) => matrix && [matrix.inChannels, matrix.outChannels, matrix.average]))).toEqual([[[2, 1, true]]])
+    const table = new Float32Array(FRAMES)
+    for (let block = 0; block < 4; block++) {
+      run()
+      downmixInto(downmixMatrix('stereo', 'mono'), [output('s', 0), output('s', 1)], [table], FRAMES)
+      expect(bits(view(bound))).toEqual(bits(table))
+      expect(bits(view(cutoff.routes[0]!.source))).toEqual(bits(table))
+      expect(bits(table)).not.toEqual(bits(output('s', 0))) // not the left channel alone, as before
+    }
+  })
+
+  it('a socket and a declared one-channel port read the same of a four-channel source (its first channel, the discrete rule)', () => {
+    const { run, output, input, planNode, view } = running(
+      { nodes: [node('s', 'quadSource'), node('f', 'filter', { cutoff: 500 })], connections: [wire('s.out', 'f.cutoff'), wire('s.out', 'f.param:resonance')] },
+      false,
+    )
+    const socket = planNode('f').tables[0]!.bindings[0]!
+    for (let block = 0; block < 3; block++) {
+      run()
+      expect(bits(view(socket))).toEqual(bits(input('f', 1)[0] as Float32Array))
+      expect(bits(view(socket))).toEqual(bits(output('s', 0)))
+    }
+  })
+
+  it('a one-channel source is read in place, as before: no buffer and no sum', () => {
+    const { plan, planNode } = running({ nodes: [node('n', 'noise'), node('l', 'lfo'), node('g', 'gain')], connections: [wire('n.out', 'g.in'), wire('l.out', 'g.param:gain')] })
+    expect(planNode('g').tables[0]!.bindings).toEqual([plan.outputs.get(bufferKey('l', 'out'))])
+    expect(planNode('g').sums).toEqual([])
+  })
+
+  it('a block-rate socket of a block-mode reader takes the downmix’s last frame as the full render does', () => {
+    const patch = (): Patch => ({
+      nodes: [node('s', 'stereoSource'), node('c', 'constant'), node('p', 'pan'), node('n', 'noise')],
+      connections: [wire('s.out', 'c.param:value'), wire('c.out', 'p.param:pan'), wire('n.out', 'p.in')],
+    })
+    const oneFrame = running(patch())
+    const whole = running(patch(), false)
+    expect([oneFrame.planNode('c').blockMode, whole.planNode('c').blockMode]).toEqual([true, false])
+    for (let block = 0; block < 6; block++) {
+      oneFrame.run()
+      whole.run()
+      expect(oneFrame.output('c')[FRAMES - 1]).toBe(whole.output('c')[FRAMES - 1])
+    }
+    expect(whole.output('c').some((frame) => frame !== 0)).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import type { ParamSpec } from '../dsp'
+import { MAX_CHANNELS, type ParamSpec } from '../dsp'
 import {
   MODULE_NODE_TYPE,
   type ModuleLibrary,
@@ -46,6 +46,17 @@ const readPanel = (raw: unknown): NodePanel | undefined => {
     ...(order === undefined ? {} : { order }),
   }
   return Object.keys(panel).length === 0 ? undefined : panel
+}
+
+/**
+ * A node's channel override (ADR-0006 rule 6): a whole count from 1 to 16, else nothing (auto). A file saved before I3a holds
+ * `stereo: true` instead, read as 2 (ADR-0002 rule 2: no bump); `channels` wins where a file has both. Only `channels` is
+ * written back. The caller asks only on a node the override applies to (`hasChannelOverride`).
+ */
+const readChannels = (raw: Raw): { channels?: number } => {
+  const channels = raw.channels
+  if (typeof channels === 'number' && Number.isInteger(channels) && channels >= 1 && channels <= MAX_CHANNELS) return { channels }
+  return channels === undefined && raw.stereo === true ? { channels: 2 } : {}
 }
 
 const readPortRef = (raw: unknown): PortRef | null =>
@@ -132,7 +143,7 @@ export const sanitizePatch = (
       ...(definition.usesTrack !== undefined && typeof rawNode.trackId === 'string' ? { trackId: rawNode.trackId } : {}),
       ...(definition.bypassable === true && rawNode.bypassed === true ? { bypassed: true } : {}),
       ...(rawNode.locked === true ? { locked: true as const } : {}),
-      ...(definition.hasStereoToggle === true && rawNode.stereo === true ? { stereo: true } : {}),
+      ...(definition.hasChannelOverride === true ? readChannels(rawNode) : {}),
     })
   }
 

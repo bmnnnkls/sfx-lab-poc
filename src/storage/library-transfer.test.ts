@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
-import { zipSync, strToU8 } from 'fflate'
+import { zipSync, strToU8, strFromU8, unzipSync } from 'fflate'
 import { copyLibraryEntries, loadFactoryModule, noteGraphFrom, createSamplerPatch, createModuleUse, enumerateSampleTargets, editSampleBinding, type ModuleDefinition, captureLibraryAsset, captureLibraryClip, captureLibrarySample, createEmptyProject, createAudioTrack, createAudioClip, createClip, createNote, emptyLibrary, saveLibraryFolder, mergeLibraryBundle, validateLibraryCatalog, saveProjectPreset, insertLibraryAsset, insertLibraryClip, parseProject, serializeProject, recallProjectPreset, trashLibraryEntry, type Project, type LibraryCatalog, type LibraryBundleManifest, type InstrumentTrack } from '@core'
 import { createMemoryLibraryStorage, createLibraryStorage } from './library-storage'
 import { createMemorySampleStorage, createIndexedDbSampleStorage } from './sample-storage'
@@ -51,6 +51,44 @@ describe('library bundle exchange', () => {
     const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), stage)
     expect(shape(imported)).toEqual(shape(copied))
     expect(imported.folders.map((folder) => folder.name).sort()).toEqual(['Effects', 'Master', 'Mine', 'Mine', 'Returns', 'Tracks'])
+  })
+
+  it('imports a bundle saved before the channel override, its nodes holding `stereo: true`, with every signature as it was (I3a step 3)', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const copied = copyLibraryEntries(factory, saveLibraryFolder(emptyLibrary(), 'Mine', null, 'mine'), ['factory:effects'], 'mine')
+    const file = await exportLibraryBundle(copied, { folderIds: ['mine'] }, 'Mine', async () => undefined)
+    // What the bundle held before: `stereo: true` where a node now holds `channels: 2` (a sample's `channels` is not a node's).
+    let overrides = 0
+    const old = JSON.parse(strFromU8(unzipSync(file.bytes)['manifest.json']!), (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !('params' in value) || !('type' in value) || (value as { channels?: unknown }).channels !== 2) return value
+      overrides++
+      const { channels: _channels, ...rest } = value as Record<string, unknown>
+      return { ...rest, stereo: true }
+    }) as LibraryBundleManifest
+    expect(overrides).toBeGreaterThan(3) // the masters' and returns' filters and VCAs
+    const stage = await stageLibraryBundle(archive(old))
+    expect(stage.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+    expect(JSON.stringify(stage.manifest.catalog)).not.toContain('"stereo"')
+    const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), stage)
+    expect(imported.revisions.map((revision) => revision.signature).sort()).toEqual(copied.revisions.map((revision) => revision.signature).sort())
+    // A v1 bundle of the same nodes upgrades too.
+    const v1 = await stageLibraryBundle(archive({ ...old, version: 1, catalog: { ...old.catalog, version: 1 } }))
+    expect(v1.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+  })
+
+  it('reads a stored catalog saved before the channel override, its nodes holding `stereo: true`, as `channels: 2`', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const name = database()
+    const storage = createLibraryStorage(name)
+    const copied = await storage.update((catalog) => copyLibraryEntries(factory, saveLibraryFolder(catalog, 'Mine', null, 'mine'), ['factory:effects'], 'mine'))
+    const legacy = JSON.parse(JSON.stringify(copied), (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !('params' in value) || (value as { channels?: unknown }).channels !== 2) return value
+      const { channels: _channels, ...rest } = value as Record<string, unknown>
+      return { ...rest, stereo: true }
+    }) as LibraryCatalog
+    expect(JSON.stringify(legacy)).toContain('"stereo":true')
+    await createLibraryStorage(name).update(() => legacy)
+    expect(await createLibraryStorage(name).read()).toEqual(copied)
   })
 
   it('retains v1 bundles with absent delay division and exchanges new synced divisions', async () => {

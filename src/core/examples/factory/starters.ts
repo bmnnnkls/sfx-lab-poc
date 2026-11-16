@@ -258,8 +258,8 @@ const syncedDelay = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'trackIn' },
-      { id: 'delay', type: 'delay', name: 'Quarter note', stereo: true, params: { time: 1, feedback: 0.4, mix: 0.3, sync: 1, division: 10 } },
-      { id: 'tone', type: 'filter', name: 'Darken', stereo: true, params: { mode: 0, cutoff: 7000, resonance: 0.7 } },
+      { id: 'delay', type: 'delay', name: 'Quarter note', channels: 2, params: { time: 1, feedback: 0.4, mix: 0.3, sync: 1, division: 10 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 7000, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('feedback', 'Feedback', { value: 0.4, min: 0, max: 0.85 }),
       knob('mix', 'Mix', { value: 0.3, min: 0, max: 1 }),
@@ -274,7 +274,7 @@ const lowCut = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'trackIn' },
-      { id: 'hp', type: 'filter', name: 'Low cut', stereo: true, params: { mode: 1, cutoff: 150, resonance: 0.7 } },
+      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 150, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('cutoff', 'Low cut', { value: 150, min: 20, max: 1200, unit: 'Hz', curve: 'log' }),
       knob('reso', 'Resonance', { value: 0.7, min: 0.5, max: 4, curve: 'log' }),

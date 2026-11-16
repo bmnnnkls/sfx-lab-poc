@@ -37,10 +37,28 @@ const wire = (from: string, to: string): PatchConnection => {
 const patchOf = (nodes: PatchNode[], connections: PatchConnection[]): Patch => ({ nodes, connections })
 
 describe('the channel override', () => {
-  it('is 2 for a node marked stereo and auto otherwise, until the field is renamed (I3a step 3)', () => {
-    expect(channelOverride({ stereo: true })).toBe(2)
-    expect(channelOverride({ stereo: false })).toBeUndefined()
+  it('is the node’s `channels`, and auto (undefined) where it has none', () => {
+    expect(channelOverride({ channels: 2 })).toBe(2)
+    expect(channelOverride({ channels: 1 })).toBe(1)
     expect(channelOverride({})).toBeUndefined()
+  })
+
+  it('fixes a lift node’s count: 1 runs it mono under a stereo input, 4 widens a mono one', () => {
+    const patch = patchOf([node('p', 'pan'), node('o', 'oscillator'), node('f', 'filter', { channels: 1 }), node('g', 'gain', { channels: 4 })], [wire('p.out', 'f.in'), wire('o.out', 'g.in')])
+    const counts = channelCounts(patch, definitions)
+    expect(counts.get('f')).toEqual({ channels: 1, inputs: [1, 1], outputs: [1] })
+    expect(counts.get('g')).toEqual({ channels: 4, inputs: [4, 1], outputs: [4] })
+  })
+
+  it('is held to a whole count from 1 to 16: rounded, floored at 1, capped at 16; one that is not finite is auto', () => {
+    const at = (channels: number, source = 'p'): number | undefined =>
+      channelCounts(patchOf([node('p', 'pan'), node('o', 'oscillator'), node('f', 'filter', { channels })], [wire(`${source}.out`, 'f.in')]), definitions).get('f')?.channels
+    expect([at(2.4), at(2.5), at(3.6)]).toEqual([2, 3, 4])
+    expect([at(0), at(-3), at(0.4)]).toEqual([1, 1, 1])
+    expect([at(17), at(1000)]).toEqual([16, 16])
+    // Auto: what reaches it, the pan's two channels or the oscillator's one.
+    expect([at(Number.NaN), at(Number.POSITIVE_INFINITY), at(Number.NEGATIVE_INFINITY)]).toEqual([2, 2, 2])
+    expect(at(Number.NaN, 'o')).toBe(1)
   })
 })
 
@@ -63,8 +81,8 @@ describe('channel counts', () => {
     expect(counts.get('d')).toEqual({ channels: 4, inputs: [4], outputs: [4] })
   })
 
-  it('a lift node that nothing wide reaches stays one channel; stereo on it is an override of 2', () => {
-    const patch = patchOf([node('o', 'oscillator'), node('f', 'filter'), node('g', 'gain', { stereo: true }), node('d', 'delay')], [wire('o.out', 'f.in'), wire('o.out', 'g.in')])
+  it('a lift node that nothing wide reaches stays one channel; `channels: 2` on it is an override of 2', () => {
+    const patch = patchOf([node('o', 'oscillator'), node('f', 'filter'), node('g', 'gain', { channels: 2 }), node('d', 'delay')], [wire('o.out', 'f.in'), wire('o.out', 'g.in')])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('f')?.channels).toBe(1)
     expect(counts.get('g')).toEqual({ channels: 2, inputs: [2, 1], outputs: [2] })
@@ -72,19 +90,19 @@ describe('channel counts', () => {
   })
 
   it('the override fixes a lift node’s count under a wider input too', () => {
-    const patch = patchOf([node('q', 'quad'), node('f', 'filter', { stereo: true })], [wire('q.out', 'f.in')])
+    const patch = patchOf([node('q', 'quad'), node('f', 'filter', { channels: 2 })], [wire('q.out', 'f.in')])
     expect(channelCounts(patch, definitions).get('f')?.inputs).toEqual([2, 1])
   })
 
-  it('a mono node is one channel whatever reaches it, and under stereo too', () => {
-    const patch = patchOf([node('q', 'quad'), node('v', 'reverb', { stereo: true }), node('a', 'abs')], [wire('q.out', 'v.in'), wire('q.out', 'a.in')])
+  it('a mono node is one channel whatever reaches it, and under an override too', () => {
+    const patch = patchOf([node('q', 'quad'), node('v', 'reverb', { channels: 2 }), node('a', 'abs')], [wire('q.out', 'v.in'), wire('q.out', 'a.in')])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('v')).toEqual({ channels: 1, inputs: [1], outputs: [1] })
     expect(counts.get('a')).toEqual({ channels: 1, inputs: [1], outputs: [1] })
   })
 
   it('a layout node’s undeclared ports follow its input, or its override; its declared ones keep their count', () => {
-    const patch = patchOf([node('q', 'quad'), node('x', 'follower'), node('y', 'follower'), node('z', 'follower', { stereo: true })], [wire('q.out', 'x.in')])
+    const patch = patchOf([node('q', 'quad'), node('x', 'follower'), node('y', 'follower'), node('z', 'follower', { channels: 2 })], [wire('q.out', 'x.in')])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('x')).toEqual({ channels: 4, inputs: [4], outputs: [4, 1] })
     expect(counts.get('y')).toEqual({ channels: 1, inputs: [1], outputs: [1, 1] })
@@ -92,7 +110,7 @@ describe('channel counts', () => {
   })
 
   it('Track in follows its override, as before; a layout node with every port declared widens nothing under it', () => {
-    const patch = patchOf([node('in', 'trackIn'), node('wide', 'trackIn', { stereo: true }), node('p', 'pan', { stereo: true }), node('s', 'monoSum', { stereo: true })], [])
+    const patch = patchOf([node('in', 'trackIn'), node('wide', 'trackIn', { channels: 2 }), node('p', 'pan', { channels: 2 }), node('s', 'monoSum', { channels: 2 })], [])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('in')?.outputs).toEqual([1])
     expect(counts.get('wide')?.outputs).toEqual([2])

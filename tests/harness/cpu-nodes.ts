@@ -1,4 +1,4 @@
-import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasStereoToggle, layoutOf, nodeDefinitions } from '../../src/core/dsp'
+import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasChannelOverride, layoutOf, nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
 import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
@@ -14,7 +14,7 @@ import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
  * A node is created the way the plan executor creates one: `create(setup)`, a `ParamFrame` with every parameter at its
  * default, `setSample` / `setTrack` when it uses them. Its inputs are filled by port (see `fillOf`), its outputs are buffers
  * of the right shape, and the context is a minimal one. Then `process` runs on that, alone: no stage, no sums, no parameter
- * feeds, no engine around it. A node that `hasStereoToggle` also gets a second row, as it runs under `PatchNode.stereo`: a
+ * feeds, no engine around it. A node that `hasChannelOverride` also gets a second row, as it runs under `PatchNode.channels` 2: a
  * lifted node as the two copies the plan runs for it, each on its channel's view, a `layout` node as one instance with two channels.
  * The allocation probe also runs every `lift` type at four channels (`wideCases`, I3a step 2): four copies, each with its `channel`.
  * Everything is built outside the timed region; the timed region is the node's `process` and a few pointer swaps.
@@ -296,7 +296,7 @@ const makeDsp = (definition: NodeDefinition, channels: number, channel = 0): Dsp
 }
 
 /**
- * A case for one type, mono or as it runs under `PatchNode.stereo` (`true`), or at a channel count above two (a number: a
+ * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
  * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made.
  */
 export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext): NodeCase => {
@@ -351,7 +351,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
 /** A case for every registered type, and one more for every one that can run in stereo (right after its mono case). */
 export const nodeCases = (): NodeCase[] => {
   const ctx = nodeContext()
-  return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasStereoToggle(definition) ? [caseOf(definition, true, ctx)] : [])])
+  return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasChannelOverride(definition) ? [caseOf(definition, true, ctx)] : [])])
 }
 
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */

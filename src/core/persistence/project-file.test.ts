@@ -116,12 +116,12 @@ describe('insert graphs in files', () => {
   })
 })
 
-describe('stereo in files', () => {
+describe('channel overrides in files', () => {
   const fx = (nodes: unknown[], connections: unknown[] = []) =>
     parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [], fx: { nodes, connections } }] }))).project.tracks[0]!.fx
   const node = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, x: 0, y: 0, params: {}, ...extra })
 
-  it('keeps the stereo switch on nodes that can run in stereo, with the wires that need it', () => {
+  it('reads a saved `stereo: true` as a channel override of 2, keeps its wires, and writes back only `channels`', () => {
     const patch = fx(
       [node('i', 'trackIn'), node('p', 'pan'), node('f', 'filter', { stereo: true }), node('o', 'trackOut')],
       [
@@ -130,20 +130,44 @@ describe('stereo in files', () => {
         { id: 'c', from: { node: 'f', port: 'out' }, to: { node: 'o', port: 'in' } },
       ],
     )
-    expect(patch.nodes.find((n) => n.id === 'f')?.stereo).toBe(true)
+    const filter = patch.nodes.find((n) => n.id === 'f')!
+    expect(filter.channels).toBe(2)
+    expect(filter).not.toHaveProperty('stereo')
     expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b', 'c'])
+    const base = createDemoProject()
+    const saved = serializeProject({ ...base, tracks: base.tracks.map((track, at) => (at === 0 ? { ...track, fx: patch } : track)) })
+    expect(saved).toMatch(/"channels":\s*2\b/)
+    expect(saved).not.toContain('"stereo"')
   })
 
-  it('drops a stereo wire into a mono input, and ignores the switch on a node that cannot go stereo', () => {
+  it('keeps a whole count from 1 to 16; drops one out of range, not whole or not a number, and `channels` wins over `stereo`', () => {
+    const counts: unknown[] = [1, 2, 4, 16, 0, -1, 17, 1.5, '2', null, true, Number.NaN]
+    const patch = fx(counts.map((channels, at) => node(`f${at}`, 'filter', { channels })))
+    expect(patch.nodes.map((n) => n.channels)).toEqual([1, 2, 4, 16, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    expect(patch.nodes.filter((n) => n.channels === undefined).every((n) => !('channels' in n))).toBe(true)
+    const both = fx([node('a', 'filter', { channels: 1, stereo: true }), node('b', 'filter', { channels: 0, stereo: true }), node('c', 'gain', { stereo: false })])
+    expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined])
+  })
+
+  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port; keeps a stereo wire into a mono input', () => {
     const patch = fx(
-      [node('i', 'trackIn'), node('p', 'pan', { stereo: true }), node('f', 'filter'), node('o', 'trackOut')],
+      [
+        node('i', 'trackIn', { channels: 2 }),
+        node('p', 'pan', { stereo: true }),
+        node('w', 'width', { channels: 2 }),
+        node('r', 'reverb', { channels: 2 }),
+        node('osc', 'oscillator', { channels: 1 }),
+        node('f', 'filter'),
+        node('o', 'trackOut', { channels: 4 }),
+      ],
       [
         { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'p', port: 'in' } },
-        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: not allowed
+        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: downmixed (ADR-0006 rule 3)
       ],
     )
-    expect(patch.nodes.find((n) => n.id === 'p')).not.toHaveProperty('stereo')
-    expect(patch.connections.map((c) => c.id)).toEqual(['a'])
+    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', undefined], ['osc', undefined], ['f', undefined], ['o', undefined]])
+    expect(patch.nodes.some((n) => 'stereo' in n)).toBe(false)
+    expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b'])
   })
 
   it('round-trips a stereo graph', () => {
@@ -312,14 +336,15 @@ describe('the master bus in files', () => {
     const fx = {
       nodes: [node('i', 'masterIn'), node('n', 'transpose'), node('f', 'filter', { params: { cutoff: 1e9 } }), node('o', 'trackOut')],
       connections: [
-        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo into a mono filter: not allowed
+        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'nope' } }, // a port the filter doesn't have
         { id: 'b', from: { node: 'f', port: 'out' }, to: { node: 'o', port: 'in' } },
+        { id: 'c', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo into a mono filter: downmixed (ADR-0006 rule 3)
       ],
     }
     const { project: loaded, warnings } = parseOk(envelope(project({ master: { fx } })))
     expect(types(loaded.master.fx)).toEqual(['masterIn', 'filter', 'trackOut'])
     expect(loaded.master.fx.nodes[1]!.params.cutoff).toBe(20000)
-    expect(loaded.master.fx.connections.map((c) => c.id)).toEqual(['b'])
+    expect(loaded.master.fx.connections.map((c) => c.id)).toEqual(['b', 'c'])
     expect(warnings.join('\n')).toMatch(/Master effects/)
 
     for (const master of ['x', 5, null, [], { fx: 'y' }]) {

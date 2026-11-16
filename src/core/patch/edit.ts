@@ -1,4 +1,4 @@
-import type { ParamSpec } from '../dsp'
+import { MAX_CHANNELS, type ParamSpec } from '../dsp'
 import { createId } from '../shared'
 import { isDownstream } from './graph'
 import { MODULE_NODE_TYPE, type ModuleLibrary } from './module-types'
@@ -132,24 +132,16 @@ export const setNodeBypassed = (patch: Patch, nodeId: string, bypassed: boolean)
     : patch
 
 /**
- * Runs a node in stereo (two copies, one per channel) or back in mono. Its ports change kind with it, so wires that
- * no longer fit (a stereo output into a mono input, say) are removed; the rest stay.
+ * Sets a node's channel override (ADR-0006 rule 6): a whole count from 1 to `MAX_CHANNELS` fixes what it runs at, undefined
+ * is auto. Every wire stays, since widths always connect (a wider signal into a narrower input is downmixed). The same patch
+ * when nothing changes, on a node the override does not apply to (`hasChannelOverride`), or for a count out of range.
  */
-export const setNodeStereo = (patch: Patch, nodeId: string, stereo: boolean, modules: ModuleLibrary = []): Patch => {
+export const setNodeChannels = (patch: Patch, nodeId: string, channels: number | undefined, modules: ModuleLibrary = []): Patch => {
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
-  if (!node || (node.stereo === true) === stereo || describeNode(node, modules)?.hasStereoToggle !== true) return patch
-  const { stereo: _previous, ...rest } = node
-  const changed: Patch = {
-    ...patch,
-    nodes: patch.nodes.map((candidate) => (candidate === node ? (stereo ? { ...rest, stereo } : rest) : candidate)),
-  }
-  const fits = ({ from, to }: Patch['connections'][number]): boolean => {
-    if (from.node !== nodeId && to.node !== nodeId) return true
-    const source = findPort(changed, from, 'outputs', modules)
-    const target = findPort(changed, to, 'inputs', modules)
-    return source !== undefined && target !== undefined && kindsConnect(source.kind, target.kind)
-  }
-  return { ...changed, connections: changed.connections.filter(fits) }
+  const valid = channels === undefined || (Number.isInteger(channels) && channels >= 1 && channels <= MAX_CHANNELS)
+  if (!node || !valid || node.channels === channels || describeNode(node, modules)?.hasChannelOverride !== true) return patch
+  const { channels: _previous, ...rest } = node
+  return { ...patch, nodes: patch.nodes.map((candidate) => (candidate === node ? (channels === undefined ? rest : { ...rest, channels }) : candidate)) }
 }
 
 export const moveNode = (patch: Patch, nodeId: string, x: number, y: number): Patch => ({

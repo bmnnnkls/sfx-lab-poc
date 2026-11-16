@@ -33,7 +33,7 @@ import {
   setNodeName,
   setNodeParam,
   setNodeSample,
-  setNodeStereo,
+  setNodeChannels,
   setNodeTrack,
   setNodeUnit,
   setRoutePolarity,
@@ -75,6 +75,12 @@ interface PropertyEditorProps {
 }
 
 const DISPLAY_LABELS: Record<ControlDisplay, string> = { knob: 'Knob', slider: 'Slider', 'slider-horizontal': 'Slider, horizontal' }
+
+/** The Channels select's value for auto (no override). */
+const AUTO_CHANNELS = 'auto'
+
+/** The counts the Channels select offers: 1 and 2 (ADR-0006 rule 5: only mono and stereo until spatial nodes), and a node's own count from a file when it is another. */
+const channelChoices = (channels: number | undefined): number[] => (channels === undefined || channels <= 2 ? [1, 2] : [1, 2, channels])
 
 /**
  * The settings of the selected node: its name, its switches and pickers, and one row per parameter. The cards carry
@@ -172,14 +178,21 @@ const NodeProperties = ({ node, patch, modules, scope, domain, routesIgnoredInNo
       </div>
 
       <div className={styles.switches}>
-        {shape.hasStereoToggle && (
-          <label data-tooltip="Run one copy of the node per channel, so it works on a left and a right signal.">
-            <input
-              type="checkbox"
-              checked={node.stereo === true}
-              onChange={(event) => edit((current, library) => setNodeStereo(current, node.id, event.target.checked, library))}
-            />
-            Stereo
+        {shape.hasChannelOverride && (
+          <label data-tooltip="How many channels the node runs at. Auto: as many as reach it. 1 downmixes a wider signal; 2 runs a copy per channel, a mono signal heard in both.">
+            Channels
+            <select
+              aria-label="Channels"
+              value={node.channels === undefined ? AUTO_CHANNELS : String(node.channels)}
+              onChange={(event) => edit((current, library) => setNodeChannels(current, node.id, event.target.value === AUTO_CHANNELS ? undefined : Number(event.target.value), library))}
+            >
+              <option value={AUTO_CHANNELS}>Auto</option>
+              {channelChoices(node.channels).map((count) => (
+                <option key={count} value={String(count)}>
+                  {count}
+                </option>
+              ))}
+            </select>
           </label>
         )}
         {shape.bypassable && (

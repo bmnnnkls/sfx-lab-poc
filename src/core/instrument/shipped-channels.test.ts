@@ -88,7 +88,7 @@ const shippedCounts = async (): Promise<Record<string, string>> =>
     ['default/patch', instrumentCounts(createDefaultPatch())],
     ['default/notes', helperCounts(createDefaultNoteGraph())],
     ['default/fx', graphCounts(createDefaultFxGraph())],
-    ['default/fx-stereo', graphCounts(createDefaultFxGraph(true))],
+    ['default/fx-stereo', graphCounts(createDefaultFxGraph(2))],
     ['default/return', graphCounts(createDefaultReturnGraph())],
     ['default/group', graphCounts(createDefaultGroupGraph())],
     ['default/master', graphCounts(createDefaultMasterGraph())],

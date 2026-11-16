@@ -25,10 +25,10 @@ describe('targetInput', () => {
     expect(into('output', 'notes')).toBeUndefined()
   })
 
-  it('stereo goes only to stereo inputs', () => {
-    expect(into('width', 'stereo')).toBe('in')
-    expect(into('filter', 'stereo')).toBeUndefined()
-    expect(into('trackOut', 'stereo')).toBe('in')
+  it('a signal of any width goes into a node\'s own input, a stereo one as a mono one (the table downmixes it)', () => {
+    expect(into('width', 'signal')).toBe('in')
+    expect(into('filter', 'signal')).toBe('in')
+    expect(into('trackOut', 'signal')).toBe('in')
   })
 
   it('a node with nothing that fits is undefined', () => {

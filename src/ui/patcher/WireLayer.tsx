@@ -1,4 +1,4 @@
-import type { NodeShape, Patch, PortRef } from '@core'
+import type { NodeShape, Patch, PortRef, ShapePort } from '@core'
 import { type Point, portPosition, wirePath } from './geometry'
 import { depthTag } from './route-rows'
 import styles from './Patcher.module.css'
@@ -23,17 +23,21 @@ const portPoint = (
   return node && shape ? portPosition(node, shape, direction, ref.port) : null
 }
 
-/** What a wire carries, from the output it starts at: notes, stereo and control wires are drawn differently from sound. */
-const wireKind = (shapes: ReadonlyMap<string, NodeShape>, ref: PortRef): string | undefined =>
-  shapes.get(ref.node)?.outputs.find((port) => port.id === ref.port)?.kind
+/** The output a wire starts at, which says what it carries. */
+const outputOf = (shapes: ReadonlyMap<string, NodeShape>, ref: PortRef): ShapePort | undefined =>
+  shapes.get(ref.node)?.outputs.find((port) => port.id === ref.port)
 
-const wireClass = (kind: string | undefined): string =>
-  kind === 'notes'
+/**
+ * Notes and control wires are drawn differently from sound, and so is sound of more than one channel where the output's node
+ * says so (a declared count or a channel override: `ShapePort.channels`).
+ */
+const wireClass = (port: ShapePort | undefined): string =>
+  port?.kind === 'notes'
     ? styles.noteWire ?? ''
-    : kind === 'stereo'
-      ? styles.stereoWire ?? ''
-      : kind === 'control'
-        ? styles.controlWire ?? ''
+    : port?.kind === 'control'
+      ? styles.controlWire ?? ''
+      : (port?.channels ?? 1) > 1
+        ? styles.wideWire ?? ''
         : ''
 
 export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerProps) => {
@@ -50,7 +54,7 @@ export const WireLayer = ({ patch, shapes, pending, onDisconnect }: WireLayerPro
         const route = connection.role === 'route'
         return (
           <g key={connection.id}>
-            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(wireKind(shapes, connection.from))}`} />
+            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(outputOf(shapes, connection.from))}`} />
             <path
               d={path}
               className={styles.wireHit}

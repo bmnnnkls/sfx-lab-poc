@@ -5,12 +5,16 @@ import { compareCodeUnits, createId } from '../shared'
 import { saveLibraryItem } from './catalog'
 import type { LibraryCatalog, LibraryItem, PortableLane } from './types'
 
-/** Graph identity independent of author IDs. Preserve topology/configuration guards, ignore sound values and labels. */
-const graphShape = (project: Project, owner: ControlOwner, domain: 'patch' | 'fx' | 'notes') => {
+/**
+ * Graph identity independent of author IDs. Preserve topology/configuration guards, ignore sound values and labels. A node is
+ * `[type, stereo, bypassed, config]`, the channel override's count appended only where it is neither absent nor 2 (decision 7
+ * of the I3a plan: `stereo` is whether it is 2), so the signatures of content without one stay as they were until I6's bump.
+ */
+export const graphShape = (project: Project, owner: ControlOwner, domain: 'patch' | 'fx' | 'notes') => {
   const graph = controlGraph(project, owner, domain)
   if (!graph) return undefined
   const flat = flattenPatch(graph, project.modules), index = (id: string) => flat.nodes.findIndex(n => n.id === id)
-  return { flat, signature: JSON.stringify([flat.nodes.map(n => [n.type, n.stereo ?? false, n.bypassed ?? false, ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort() : null]), flat.connections.map(c => [index(c.from.node), c.from.port, index(c.to.node), c.to.port, ...routeTail(c)]).sort((a, b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b)))]) }
+  return { flat, signature: JSON.stringify([flat.nodes.map(n => [n.type, n.channels === 2, n.bypassed ?? false, ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort() : null, ...(n.channels === undefined || n.channels === 2 ? [] : [n.channels])]), flat.connections.map(c => [index(c.from.node), c.from.port, index(c.to.node), c.to.port, ...routeTail(c)]).sort((a, b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b)))]) }
 }
 export const captureLibraryClip = (catalog: LibraryCatalog, project: Project, trackId: string, clipId: string, name: string, folderId: string | null): LibraryCatalog => {
   const track = project.tracks.find(t => t.id === trackId)

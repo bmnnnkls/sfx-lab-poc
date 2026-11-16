@@ -3,7 +3,8 @@ import { SampleBank } from '../../sample'
 import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
-import { hasStereoToggle } from '../stereo'
+import { hasChannelOverride } from '../channel-override'
+import { downmixInto, downmixMatrix } from '../layout'
 import type { Channels } from '../types'
 
 const SAMPLE_RATE = 48000
@@ -193,7 +194,7 @@ describe('Track in', () => {
   }
 
   it('can run in stereo: each copy reads its channel, and a mono input is heard in both', () => {
-    expect(hasStereoToggle(requireNodeDefinition('trackIn'))).toBe(true)
+    expect(hasChannelOverride(requireNodeDefinition('trackIn'))).toBe(true)
     const input = boundary([0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1])
     expect(read(input, 0)).toEqual([0.5, 0.25, 0, 1])
     expect(read(input, 1)).toEqual([-0.5, 0, 0.5, 1])
@@ -206,5 +207,21 @@ describe('Track in', () => {
     expect(read([Float32Array.from({ length: FRAMES }, (_, i) => i / 4)])).toEqual([0, 0.25, 0.5, 0.75])
     expect(read(boundary([0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1]))).toEqual([0, 0.125, 0.25, 1])
     expect(read(undefined)).toEqual([0, 0, 0, 0])
+  })
+
+  it('at four channels hears a mono input in every channel and a stereo one by the table (L, R, 0, 0), every channel written', () => {
+    const at4 = (input: Channels) => {
+      const node = probeOf(requireNodeDefinition('trackIn'), SAMPLE_RATE, 0, 4)
+      const out = Array.from({ length: 4 }, () => new Float32Array(FRAMES).fill(9)) // written over, or the test sees the 9
+      node.process({ ...context(4), input }, [], [out])
+      return out.map((channel) => Array.from(channel.subarray(0, 4)))
+    }
+    const mono = [Float32Array.from({ length: FRAMES }, (_, i) => i / 4)]
+    expect(at4(mono)).toEqual([0, 1, 2, 3].map(() => [0, 0.25, 0.5, 0.75]))
+    const stereo = boundary([0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1])
+    const table = Array.from({ length: 4 }, () => new Float32Array(4))
+    downmixInto(downmixMatrix('stereo', { discrete: 4 }), stereo, table, 4)
+    expect(at4(stereo)).toEqual(table.map((channel) => Array.from(channel)))
+    expect(at4(stereo)).toEqual([[0.5, 0.25, 0, 1], [-0.5, 0, 0.5, 1], [0, 0, 0, 0], [0, 0, 0, 0]])
   })
 })

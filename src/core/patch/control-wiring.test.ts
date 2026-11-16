@@ -8,24 +8,21 @@ const build = <T extends string[]>(...types: T) => {
 }
 
 describe('connection kinds with control', () => {
-  it('a control meets controls and mono signals, either way; never stereo or notes', () => {
+  it('a control meets controls and signals, either way; never notes', () => {
     expect(kindsConnect('control', 'control')).toBe(true)
     expect(kindsConnect('control', 'signal')).toBe(true)
     expect(kindsConnect('signal', 'control')).toBe(true)
     expect(kindsConnect(undefined, 'control')).toBe(true)
     expect(kindsConnect('control', undefined)).toBe(true)
-    for (const other of ['stereo', 'notes'] as const) {
-      expect(kindsConnect('control', other), other).toBe(false)
-      expect(kindsConnect(other, 'control'), other).toBe(false)
-    }
+    expect(kindsConnect('control', 'notes')).toBe(false)
+    expect(kindsConnect('notes', 'control')).toBe(false)
   })
 
-  it('the old rules are unchanged', () => {
+  it('sound meets sound and notes notes, never across; width is not a kind (ADR-0006 rule 3)', () => {
     expect(kindsConnect('signal', 'signal')).toBe(true)
-    expect(kindsConnect('signal', 'stereo')).toBe(true)
-    expect(kindsConnect('stereo', 'signal')).toBe(false)
     expect(kindsConnect('notes', 'notes')).toBe(true)
     expect(kindsConnect('notes', 'signal')).toBe(false)
+    expect(kindsConnect('signal', 'notes')).toBe(false)
   })
 })
 
@@ -63,9 +60,9 @@ describe('parameter sockets in a patch', () => {
     expect(canConnect(wired, { node: filter.id, port: 'out' }, { node: add.id, port: 'a' })).toBe(false)
   })
 
-  it('a stereo node keeps its sockets mono', () => {
+  it('a node fixed at 2 keeps its sockets one-channel controls', () => {
     const { nodes } = build('gain')
-    const shape = describeNode({ ...nodes[0]!, stereo: true })!
+    const shape = describeNode({ ...nodes[0]!, channels: 2 })!
     expect(shape.inputs.find((port) => port.id === 'param:gain')?.kind).toBe('control')
   })
 

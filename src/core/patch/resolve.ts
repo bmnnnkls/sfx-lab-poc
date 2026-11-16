@@ -1,4 +1,4 @@
-import { type ProbeBuffer, findNodeDefinition, hasStereoToggle, paramOfPort, probeOf } from '../dsp'
+import { type ProbeBuffer, findNodeDefinition, hasChannelOverride, paramOfPort, probeOf } from '../dsp'
 import { describeNode } from './node-shape'
 import type { Patch, PatchNode } from './types'
 
@@ -31,7 +31,7 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   run.output.set(key(nodeId, portId), undefined)
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
   const definition = node && findNodeDefinition(node.type)
-  if (!node || !definition || definition.global !== true || hasStereoToggle(definition) || depth > MAX_DEPTH) return undefined
+  if (!node || !definition || definition.global !== true || hasChannelOverride(definition) || depth > MAX_DEPTH) return undefined
   const outputIndex = definition.outputs.findIndex((port) => port.id === portId)
   if (outputIndex === -1) return undefined
 

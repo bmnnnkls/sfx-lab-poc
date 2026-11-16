@@ -8,7 +8,7 @@ import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
 import { downmixMatrix, layoutOf, requireNodeDefinition } from '../../src/core/dsp'
-import { FxGraph, createNonFiniteCount } from '../../src/core/instrument'
+import { FxGraph, Instrument, createNonFiniteCount } from '../../src/core/instrument'
 import { instantiateStage, runStage, stageContext } from '../../src/core/instrument/executor'
 import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/plan'
 import { BufferPool, BufferTable, type PlanBuffer } from '../../src/core/instrument/pool'
@@ -623,8 +623,8 @@ const plainPatch = (prefix: string): Patch =>
 const filterFx = (prefix: string, stereo = false): Patch =>
   patchOf(
     [
-      { id: 'in', type: 'trackIn', ...(stereo ? { stereo: true as const } : {}) },
-      { id: 'filt', type: 'filter', ...(stereo ? { stereo: true as const } : {}), params: { cutoff: 3000 } },
+      { id: 'in', type: 'trackIn', ...(stereo ? { channels: 2 } : {}) },
+      { id: 'filt', type: 'filter', ...(stereo ? { channels: 2 } : {}), params: { cutoff: 3000 } },
       { id: 'out', type: 'trackOut' },
     ],
     ['in.out>filt.in', 'filt.out>out.in'],
@@ -647,10 +647,10 @@ const helperNotes = (prefix: string): Patch =>
 
 /** A master graph with a gain a lane can sweep (`m_gain`). */
 const masterWithGain = (): Patch =>
-  patchOf([{ id: 'in', type: 'masterIn' }, { id: 'gain', type: 'gain', stereo: true, params: { gain: 0.9 } }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'gain.out>out.in'], { prefix: 'm_' })
+  patchOf([{ id: 'in', type: 'masterIn' }, { id: 'gain', type: 'gain', channels: 2, params: { gain: 0.9 } }, { id: 'out', type: 'trackOut' }], ['in.out>gain.in', 'gain.out>out.in'], { prefix: 'm_' })
 
 const returnWithDelay = (): Patch =>
-  patchOf([{ id: 'in', type: 'returnIn' }, { id: 'd', type: 'delay', stereo: true, params: { time: 0.18, feedback: 0.4, mix: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>d.in', 'd.out>out.in'], { prefix: 'r_' })
+  patchOf([{ id: 'in', type: 'returnIn' }, { id: 'd', type: 'delay', channels: 2, params: { time: 0.18, feedback: 0.4, mix: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>d.in', 'd.out>out.in'], { prefix: 'r_' })
 
 const groupGraph = (): Patch => patchOf([{ id: 'in', type: 'groupIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'], { prefix: 'g_' })
 
@@ -705,7 +705,7 @@ export const arrangementScene = (): SceneRun => {
   const lead = instrumentTrack({ id: 'lead', name: 'Lead', patch: expressivePatch('lead_'), notes: helperNotes('lead_n_'), clips: {} }, sceneCount)
   const pad = { ...instrumentTrack({ id: 'pad', name: 'Pad', patch: plainPatch('pad_'), fx: filterFx('pad_fx_'), voices: 4, sends: { ret: 0.3 }, clips: {} }, sceneCount), groupId: 'grp' }
   const takeLead = patchOf(
-    [{ id: 'in', type: 'trackIn', stereo: true }, { id: 'ta', type: 'trackAudio', trackId: 'lead', params: { tap: 1 } }, { id: 'out', type: 'trackOut' }],
+    [{ id: 'in', type: 'trackIn', channels: 2 }, { id: 'ta', type: 'trackAudio', trackId: 'lead', params: { tap: 1 } }, { id: 'out', type: 'trackOut' }],
     ['in.out>out.in', 'ta.out>out.in'],
     { prefix: 'a_fx_' },
   )
@@ -1154,7 +1154,7 @@ export interface AllocNodeRow extends AllocRow {
   readonly indicator: boolean
 }
 
-/** What the node rows measure: a node case, a node under curves, or a graph run like one (`downmixGraphCase`, `liftedGraphCase`). */
+/** What the node rows measure: a node case, a node under curves, or a graph run like one (`downmixGraphCase`, `liftedGraphCase`, `stereoVoiceCase`). */
 export type ProbeCase = Pick<NodeCase, 'id' | 'row' | 'run'>
 
 /**
@@ -1170,7 +1170,7 @@ export const downmixGraphCase = (): ProbeCase => {
   const patch: Patch = {
     nodes: [
       node('in', 'trackIn'), node('p', 'pan', { params: { pan: 0.3 } }), node('v', 'reverb'), node('w', 'reverb'), node('a', 'abs'), node('q', 'pan'),
-      node('f', 'filter', { stereo: true }), node('out', 'trackOut'),
+      node('f', 'filter', { channels: 2 }), node('out', 'trackOut'),
     ],
     connections: wires.map((wire, at) => {
       const [from = '', to = ''] = wire.split('>')
@@ -1262,6 +1262,39 @@ export const liftedGraphCase = (): ProbeCase & { readonly stage: PlanStage; read
     gain: pool.channels(table.buffers[gained] as PlanBuffer),
     run(blocks: number): void {
       for (let block = 0; block < blocks; block++) runStage(running)
+    },
+  }
+}
+
+/** The voices `stereoVoiceCase` holds. */
+const STEREO_VOICES = 4
+
+/**
+ * An instrument whose voice output is stereo (I3a step 3): each voice's oscillator through a *Pan*, whose two channels cross
+ * into the shared stage by both kinds of boundary, a `sum` into a *Delay*'s input and a `newest` into an *Add*'s `b`, each
+ * downmixed by the table into the voice's own one-channel buffer before it crosses (`BoundaryDownmix`). Four voices are held
+ * through every window, so no note event lands in one; the row checks that path, which no shipped patch takes yet, stays free
+ * of garbage.
+ */
+export const stereoVoiceCase = (): ProbeCase => {
+  const patch = patchOf(
+    [
+      { id: 'n', type: 'note' },
+      { id: 'osc', type: 'oscillator' },
+      { id: 'p', type: 'pan', params: { pan: 0.4 } },
+      { id: 'd', type: 'delay', params: { time: 0.2, feedback: 0.3, mix: 0.3 } },
+      { id: 'a', type: 'add' },
+      { id: 'out', type: 'output' },
+    ],
+    ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'a.out>out.in'],
+  )
+  const instrument = new Instrument(patch, SAMPLE_RATE, STEREO_VOICES, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  for (let voice = 0; voice < STEREO_VOICES; voice++) instrument.noteOn(48 + 7 * voice, 0.8)
+  return {
+    id: 'graph/stereo-voice',
+    row: { type: 'graph', stereo: true, inputs: {}, needsEngine: false, indicator: false },
+    run(blocks: number): void {
+      for (let block = 0; block < blocks; block++) instrument.render(BLOCK_SIZE)
     },
   }
 }
@@ -1490,9 +1523,9 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(newest))
   const telemetry = telemetryScene()
   rows.push(await measureSceneAllocation(telemetry))
-  // Last, so every row above keeps its place: the lifted types at four channels (I3a step 2), a graph with downmixed inputs, and a
-  // graph through the executor at four channels.
-  const wide: ProbeCase[] = [...wideCases(), downmixGraphCase(), liftedGraphCase()]
+  // Last, so every row above keeps its place: the lifted types at four channels (I3a step 2), a graph with downmixed inputs, a
+  // graph through the executor at four channels, and an instrument whose stereo voice output crosses into the shared stage (step 3).
+  const wide: ProbeCase[] = [...wideCases(), downmixGraphCase(), liftedGraphCase(), stereoVoiceCase()]
   const wideRows = await measureNodeAllocations(wide)
   rows.push(...wideRows)
   if (mode !== 'off') {

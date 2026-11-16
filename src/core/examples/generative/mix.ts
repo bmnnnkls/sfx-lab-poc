@@ -67,9 +67,9 @@ export const hallReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
-      { id: 'low', type: 'filter', name: 'Low cut', stereo: true, params: { mode: 1, cutoff: 180, resonance: 0.7 } },
+      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 180, resonance: 0.7 } },
       { id: 'verb', type: 'stereoReverb', name: 'Hall', params: { size: 0.93, damping: 0.5, predelay: 0.04, mix: 1 } },
-      { id: 'tone', type: 'filter', name: 'Darken', stereo: true, params: { mode: 0, cutoff: 6500, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 6500, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.93, min: 0.4, max: 0.98 }),
       knob('damp', 'Damping', { value: 0.5, min: 0, max: 1 }),
@@ -85,8 +85,8 @@ export const echoReturn = (): Patch =>
     [
       { id: 'in', type: 'returnIn' },
       { id: 'delay', type: 'pingPong', name: 'Dotted eighth', params: { time: 0.75, feedback: 0.55, mix: 1, sync: 1, division: 8 } },
-      { id: 'tone', type: 'filter', name: 'Darken', stereo: true, params: { mode: 0, cutoff: 3600, resonance: 0.7 } },
-      { id: 'low', type: 'filter', name: 'Low cut', stereo: true, params: { mode: 1, cutoff: 260, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 3600, resonance: 0.7 } },
+      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('time', 'Time', { value: 0.75, min: 0.125, max: 2, step: 0.125, unit: 'beats' }),
       knob('feedback', 'Feedback', { value: 0.55, min: 0, max: 0.92 }),
@@ -105,10 +105,10 @@ export const masterGraph = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'masterIn' },
-      { id: 'haze', type: 'filter', name: 'Haze', stereo: true, params: { mode: 0, cutoff: 16000, resonance: 0.7 } },
+      { id: 'haze', type: 'filter', name: 'Haze', channels: 2, params: { mode: 0, cutoff: 16000, resonance: 0.7 } },
       { id: 'wide', type: 'width', name: 'Width', params: { width: 1.15 } },
       { id: 'smooth', type: 'smooth', name: 'Glide', params: { mode: 0, time: 0.9 } },
-      { id: 'hush', type: 'gain', name: 'Hush', stereo: true },
+      { id: 'hush', type: 'gain', name: 'Hush', channels: 2 },
       { id: 'out', type: 'trackOut' },
       knob('hazeCut', 'Haze', { value: 16000, min: 600, max: 20000, unit: 'Hz', curve: 'log', size: 'M' }),
       knob('stereo', 'Width', { value: 1.15, min: 0, max: 2 }),

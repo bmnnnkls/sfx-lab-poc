@@ -1,6 +1,6 @@
 import type { InstrumentTrack, Project } from '../project'
 import { describe, expect, it } from 'vitest'
-import { type ConnectOptions, addNode, connect, createDefaultFxGraph, createNode, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeStereo, setNodeTrack } from '../patch'
+import { type ConnectOptions, addNode, connect, createDefaultFxGraph, createNode, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeChannels, setNodeTrack } from '../patch'
 import {
   addModuleUse,
   editPatchAt,
@@ -135,11 +135,16 @@ describe('diffProject', () => {
       expect(diffProject(first, next)).toEqual([{ type: 'track/setParam', graph: 'fx', trackId: track.id, nodeId: delay.id, paramId: 'feedback', value: 0.7 }])
     })
 
-    it('switching a node to stereo rebuilds the graph, since its ports change', () => {
+    it('a change of a node’s channel override rebuilds the graph, since its channels change (ADR-0010, ADR-0006 rule 6)', () => {
       const first = withFx(effect('filter'))
       const filter = first.tracks[0]!.fx.nodes.find((n) => n.type === 'filter')!
-      const next = editPatchAt(first, { trackId: track.id, graph: 'fx' }, (fx) => setNodeStereo(fx, filter.id, true))
-      expect(diffProject(first, next).map((c) => c.type)).toEqual(['track/setFx'])
+      const at = (channels: number | undefined) => editPatchAt(first, { trackId: track.id, graph: 'fx' }, (fx) => setNodeChannels(fx, filter.id, channels))
+      const [two, one, four] = [at(2), at(1), at(4)]
+      expect(diffProject(first, two).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(first, one).map((c) => c.type)).toEqual(['track/setFx']) // auto to 1, though auto runs it mono here too
+      expect(diffProject(two, four).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(one, first).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(two, at(2))).toEqual([])
     })
 
     it('ignores moving a node of the insert graph', () => {
