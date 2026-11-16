@@ -543,4 +543,4 @@ catalog load as `channels: 2` with byte-equal signatures; the sanitizer's cases 
 to `4edb99d`, built and loaded from that version's files; 94 insert, return and master graph runs and 12 audio-track
 runs bit-identical. Typecheck clean; 4414 unit tests; golden 62 of 62 (61 renders exact); the allocation probe's 161
 rows, every node and graph row 0, the new `graph/stereo-voice` (an instrument with stereo voices crossing by `sum` and
-`newest`) among them, the scenes as before; every smoke group (266) and the audio specs (36); link check clean.
+`newest`) among them, the scenes as before; every smoke group (266) and the audio specs (36); link check clean. Commit `c5355e5`.
