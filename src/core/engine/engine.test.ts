@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, createSamplerPatch } from '../patch'
 import { createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 
@@ -9,7 +10,7 @@ const setup = () => {
   const engine = new Engine(SAMPLE_RATE)
   const clip = createClip('c', 4, [createNote(69, 0, 1, 1)])
   engine.apply({ type: 'transport/setTempo', bpm: 120 })
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: 8 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(8) })
   return { engine, clip }
 }
 
@@ -88,7 +89,7 @@ describe('Engine scene launch', () => {
   it("launches only the given tracks' clips in a scene, and leaves the others playing", () => {
     const { engine, clip } = setup()
     const other = createClip('o', 4, [createNote(60, 0, 1, 1)])
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [other, null], volume: 1, voices: 8 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [other, null], volume: 1, voices: defaultVoiceSettings(8) })
     engine.apply({ type: 'track/setClips', trackId: 't', clips: [clip, null] })
     engine.apply({ type: 'scene/launch', scene: 0, trackIds: ['u'] })
     render(engine, 2400)
@@ -120,7 +121,7 @@ describe('Engine bar length', () => {
     const { engine, clip } = setup()
     engine.setBeatsPerBar(3)
     expect(engine.beatsPerBar).toBe(3)
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: 8 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(8) })
     engine.apply({ type: 'transport/play' })
     render(engine, 24000) // beat 1
     engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
@@ -161,7 +162,7 @@ describe('Engine samples', () => {
     const engine = new Engine(SAMPLE_RATE)
     const clip = createClip('hit', 4, [createNote(60, 0, 1, 1)])
     engine.apply({ type: 'transport/setTempo', bpm: 120 })
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createSamplerPatch(SAMPLE.id), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: 4 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createSamplerPatch(SAMPLE.id), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(4) })
     return { engine, clip }
   }
 

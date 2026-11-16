@@ -108,7 +108,7 @@ import {
   unpinPanel,
 } from '@core'
 import { create } from 'zustand'
-import type { ArrangementChanges, AudioClip } from '@core'
+import type { ArrangementChanges, AudioClip, VoiceSettings } from '@core'
 import { useSelectionStore } from './selection-store'
 
 const DEFAULT_CLIP_BEATS = 4
@@ -209,7 +209,7 @@ interface ProjectActions {
    * one undo step.
    */
   updateAudioClip(ref: ClipRef, changes: AudioClipChanges): void
-  setTrackVoices(trackId: string, voices: number): void
+  setTrackVoices(trackId: string, voices: VoiceSettings): void
   /** Sets the layout of a track's graph and strip (mono or stereo), or of a group bus's (`setTrackLayout`, `setGroupLayout`). One undo step. */
   setTrackLayout(trackId: string, layout: EndLayout): void
   setGroupLayout(groupId: string, layout: EndLayout): void

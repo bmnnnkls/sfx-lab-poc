@@ -82,15 +82,12 @@ export {
 } from './audio-clip'
 export {
   DEFAULT_SCENE_COUNT,
-  DEFAULT_VOICES,
   MAX_CLIP_BEATS,
   MAX_NAME_LENGTH,
   MAX_PATCH_NODES,
   MAX_SCENES,
   MAX_TRACKS,
-  MAX_VOICES,
   MIN_CLIP_BEATS,
-  MIN_VOICES,
   MAX_TEMPO,
   MIN_TEMPO,
   createEmptyProject,
@@ -244,3 +241,22 @@ export { copyNodes, pasteNodes, type CopiedNodes } from './node-copy'
 export { duplicateScene, insertScene, removeScene } from './scenes'
 
 export type { AutomationSlot } from './types'
+export {
+  DEFAULT_VOICES,
+  MAX_VOICES,
+  MIN_VOICES,
+  MAX_VOICE_COPIES,
+  MAX_LANES,
+  MIN_LANES,
+  MAX_DETUNE,
+  MAX_GLIDE_TIME,
+  VOICE_MODES,
+  VOICE_PRIORITIES,
+  GLIDE_MODES,
+  GLIDE_UNITS,
+  capVoiceCount,
+  defaultVoiceSettings,
+  sameVoiceSettings,
+  sanitizeVoiceSettings,
+  type VoiceSettings,
+} from './voice-settings'

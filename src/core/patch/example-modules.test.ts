@@ -11,6 +11,7 @@ import { moduleDomain } from './node-shape'
 import { moduleControls } from './module-controls'
 import { topologicalOrder } from './graph'
 import type { Patch } from './types'
+import { defaultVoiceSettings } from '../project'
 
 const RATE = 48000
 
@@ -112,7 +113,7 @@ const sound = (example: (typeof exampleModules)[number], pitch: number, levels: 
     type: 'track/add', kind: 'instrument', trackId: 't', patch: flat,
     noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(),
     clips: [clip],
-    volume: 1, voices: 1,
+    volume: 1, voices: defaultVoiceSettings(1),
   })
   engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
   const left = new Float32Array(RATE)

@@ -4,6 +4,7 @@ import { createClip, createNote } from '../project'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
 import type { LiveNoteAddress } from './live-notes'
+import { defaultVoiceSettings } from '../project'
 
 const RATE = 48000
 const BEAT = 24000
@@ -24,7 +25,7 @@ const setup = (graph = createDefaultNoteGraph(), voices = 8, patch = gatePatch) 
   const engine = new Engine(RATE)
   const clip = createClip('held', 4, [createNote(60, 0, 3, 1)])
   const add = (trackId: string, noteGraph = graph, volume = 0.1) => engine.apply({
-    type: 'track/add', kind: 'instrument', trackId, patch, noteGraph, voices,
+    type: 'track/add', kind: 'instrument', trackId, patch, noteGraph, voices: defaultVoiceSettings(voices),
     fx: createDefaultFxGraph(), clips: [clip], volume,
   })
   add('a')
@@ -269,7 +270,7 @@ describe('held-note engine input', () => {
     on(engine, address('a'))
     expect(level(engine)).toBeGreaterThan(oneVoice * 2)
     if (change === 'patch') engine.apply({ type: 'track/setPatch', trackId: 'a', patch: gatePatch })
-    if (change === 'voices') engine.apply({ type: 'track/setVoices', trackId: 'a', voices: 2 })
+    if (change === 'voices') engine.apply({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(2) })
     if (change === 'graph') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: createDefaultNoteGraph() })
     if (change === 'bypass') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, bypassed: true } : node) } })
     if (change === 'remove') engine.apply({ type: 'track/remove', trackId: 'a' })
@@ -376,5 +377,28 @@ describe('held-note engine input', () => {
     on(engine, address('bad'), 60, 'absent')
     on(engine, address('bad'), NaN)
     off(engine, address('json')); expectVoices(engine, 0)
+  })
+})
+
+describe('track/setVoices and held notes', () => {
+  const held = (command?: EngineCommand): Float32Array => {
+    const { engine } = setup()
+    on(engine, address('n'))
+    render(engine)
+    if (command) engine.apply(command)
+    return render(engine, 4096, 173)
+  }
+
+  it('leaves a held note sounding through a change of any setting but the count', () => {
+    const base = defaultVoiceSettings(8)
+    const without = held()
+    expect(peak(without)).toBeGreaterThan(0.05)
+    for (const voices of [{ ...base, mode: 'mono' as const }, { ...base, glide: { ...base.glide, mode: 'always' as const } }, { ...base, unison: { ...base.unison, lanes: 3 } }]) {
+      expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
+    }
+  })
+
+  it('still ends the track’s notes when the count changes', () => {
+    expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(4) }))).toBe(0)
   })
 })

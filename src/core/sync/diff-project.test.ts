@@ -22,6 +22,7 @@ import {
 } from '../project'
 import { addAudioTrackWithClip, addSamples, createAudioTrack, addTrack, sessionClipRef, setTrackVolume as setVolume, updateAudioClip, isAudioTrack } from '../project'
 import { diffProject } from './diff-project'
+import { defaultVoiceSettings } from '../project'
 
 describe('diffProject', () => {
   const project = createDemoProject()
@@ -98,8 +99,8 @@ describe('diffProject', () => {
   })
 
   it('maps a voice-count change to its own command', () => {
-    const next = setTrackVoices(project, track.id, 3)
-    expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices: 3 }])
+    const next = setTrackVoices(project, track.id, defaultVoiceSettings(3))
+    expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices: defaultVoiceSettings(3) }])
   })
 
   it('maps clip, volume and tempo edits to their own commands', () => {
@@ -441,5 +442,29 @@ describe('diffProject: mixer settings', () => {
     const commands = diffProject(null, mixed)
     expect(commands).toContainEqual({ type: 'master/setVolume', volume: 0.5 })
     expect(commands.find((c) => c.type === 'track/add' && c.trackId === id)).toMatchObject({ pan: -0.5, muted: true, soloed: true })
+  })
+})
+
+describe('diffProject and the voice settings (I3b step 1)', () => {
+  it('sends one track/setVoices, carrying the whole settings, for a change of any one of them', () => {
+    const project = createDemoProject()
+    const track = project.tracks[0] as InstrumentTrack
+    const base = track.voices
+    const changes = [
+      { ...base, count: 3 },
+      { ...base, mode: 'mono' as const },
+      { ...base, priority: 'low' as const },
+      { ...base, glide: { ...base.glide, mode: 'always' as const } },
+      { ...base, glide: { ...base.glide, time: 0.5 } },
+      { ...base, unison: { ...base.unison, lanes: 3 } },
+      { ...base, unison: { ...base.unison, detune: 50 } },
+      { ...base, unison: { ...base.unison, spread: 0.1 } },
+      { ...base, unison: { ...base.unison, blend: 0.4 } },
+    ]
+    for (const voices of changes) {
+      const next = setTrackVoices(project, track.id, voices)
+      expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices }])
+    }
+    expect(diffProject(project, setTrackVoices(project, track.id, { ...base }))).toEqual([])
   })
 })

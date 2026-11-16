@@ -8,6 +8,9 @@ import {
   createMasterBus,
   createReturnTrack,
   createTrack,
+  defaultVoiceSettings,
+  sanitizeVoiceSettings,
+  type VoiceSettings,
 } from '../project'
 
 /** A track as the examples write it down: ids are chosen (so the project is the same every time) and clips sit in scenes by number. */
@@ -19,7 +22,8 @@ export interface InstrumentSpec {
   readonly notes?: Patch
   /** The insert graph. Absent: the sound straight through. */
   readonly fx?: Patch
-  readonly voices?: number
+  /** A count (the other settings at their defaults) or the whole settings, which go through the sanitizer. */
+  readonly voices?: number | VoiceSettings
   /** The fader, 0..1. */
   readonly volume?: number
   /** -1 left .. 1 right. */
@@ -37,7 +41,7 @@ export const plainNotes = (): Patch => patchOf([{ id: 'clip', type: 'clipNotes' 
 export const instrumentTrack = (spec: InstrumentSpec, sceneCount: number): InstrumentTrack => {
   // A note graph takes no route; one built without `domain: 'notes'` could carry one into a file that drops it on load.
   if (spec.notes?.connections.some((wire) => wire.role === 'route')) throw new Error(`Track "${spec.name}": a note graph cannot hold a route (build it with domain: 'notes')`)
-  const base = createTrack(spec.name, sceneCount, spec.patch, spec.voices)
+  const base = createTrack(spec.name, sceneCount, spec.patch, spec.voices === undefined ? undefined : sanitizeVoiceSettings(typeof spec.voices === 'number' ? defaultVoiceSettings(spec.voices) : spec.voices))
   return {
     ...base,
     id: spec.id,

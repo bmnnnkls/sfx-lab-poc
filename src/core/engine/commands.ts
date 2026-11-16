@@ -3,7 +3,7 @@ import type { ControlValue } from '../control'
 import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { Patch } from '../patch'
-import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels } from '../project'
+import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels, VoiceSettings } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
 
 /** What a count-in starts when it ends. */
@@ -62,7 +62,7 @@ export type EngineCommand =
       readonly layout?: EndLayout
       readonly muted?: boolean
       readonly soloed?: boolean
-      readonly voices: number
+      readonly voices: VoiceSettings
       /** How far the pitch wheel bends, in semitones either way; absent is 2. */
       readonly bendRange?: number
       /** Absent means nothing is sent. */
@@ -129,7 +129,7 @@ export type EngineCommand =
   /** A route's depth in the master graph, by its wire's id: written into its table in place, no rebuild (I2 decision 9). */
   | { readonly type: 'master/setRouteDepth'; readonly wireId: string; readonly depth: number }
   | { readonly type: 'track/setNoteGraph'; readonly trackId: string; readonly graph: Patch }
-  | { readonly type: 'track/setVoices'; readonly trackId: string; readonly voices: number }
+  | { readonly type: 'track/setVoices'; readonly trackId: string; readonly voices: VoiceSettings }
   | { readonly type: 'track/setBendRange'; readonly trackId: string; readonly bendRange: number }
   | { readonly type: 'track/setClips'; readonly trackId: string; readonly clips: readonly (Clip | null)[] }
   | { readonly type: 'track/setAudioClips'; readonly trackId: string; readonly clips: readonly (AudioClip | null)[] }

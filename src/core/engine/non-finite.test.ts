@@ -3,6 +3,7 @@ import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, noteG
 import { FxGraph } from '../instrument'
 import type { AudioClip } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const FRAMES = 512
@@ -45,7 +46,7 @@ const BLOCK = 2 * FRAMES
 
 const build = (patch = createDefaultPatch(), fx = createDefaultFxGraph()) => {
   const engine = new Engine(SAMPLE_RATE)
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices: 2 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices: defaultVoiceSettings(2) })
   return engine
 }
 
@@ -260,7 +261,7 @@ describe('non-finite frames at the stage boundaries', () => {
       engine.apply({ type: 'track/audition', trackId: 't', pitch: 69, velocity: 1 })
       render(engine)
       expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK)
-      engine.apply({ type: 'track/setVoices', trackId: 't', voices: 3 })
+      engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(3) })
       render(engine) // the rebuild's note cancellation runs at the start of this block, before the next note
       engine.apply({ type: 'track/audition', trackId: 't', pitch: 69, velocity: 1 })
       render(engine)

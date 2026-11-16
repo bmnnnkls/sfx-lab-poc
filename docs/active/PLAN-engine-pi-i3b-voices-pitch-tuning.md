@@ -484,4 +484,29 @@ the comb's `transpose`; the LFO's random shape on a fixed seed until I5; the nod
 
 ## Changes made while implementing
 
-(none yet)
+**Step 1: voice settings through the model** (junior; one engineer; one rework round and a follow-up).
+`src/core/project/voice-settings.ts` holds `VoiceSettings`, its defaults and limits (`MIN_VOICES` 1, `DEFAULT_VOICES` 8,
+`MAX_VOICES` 32, `MAX_VOICE_COPIES` 128, moved from `edit.ts`), `sanitizeVoiceSettings` (a number read as the count with
+the defaults; each field clamped, count and lanes rounded, an unknown mode, priority, glide mode or unit and a non-finite
+number falling back to the default; the count lowered to `floor(128 / lanes)` over the cap), `defaultVoiceSettings(count?)`
+and `sameVoiceSettings`. `voices` holds it on `InstrumentTrack`, an instrument's `AssetPayload`, `track/add`,
+`track/setVoices`, `createTrack` and `setTrackVoices` (which sanitizes, so the editor caps too); the project and preset
+sanitizers call it; `InstrumentSpec.voices` takes a number or the settings. *Duplicate*, `captureAsset` and the library
+insert copy the object as they copied the number. `voicesShape` (`preset/assets.ts`) signs the count alone at one lane and
+`[count, lanes]` otherwise; `readLegacyVoices` (`persistence/legacy-voices.ts`) rewrites a revision's numeric `voices`
+before the strict comparison, composed as `readLegacyVoices(readLegacyChannels(x))` in `upgradeLibraryCatalog`, the
+bundle import and the stored catalog's read. `diffProject` compares by value and sends one `track/setVoices` with the
+whole settings. The engine reads `count` only: `TrackRuntime.setVoices` rebuilds and returns true on a new count, and the
+engine cancels the track's notes only then (as `track/setNoteGraph` does), so a change of mode, glide or unison leaves
+them sounding until step 2 sets it live. The Voices select reads and sends `count`, its options unchanged (step 8).
+The persistence fixtures keep their numeric `voices` and now exercise the reading path; tests that built a numeric
+`voices` use `defaultVoiceSettings(n)`, and the out-of-range test expects 32 where it expected 16.
+Review: the notes cancelled on a settings-only change (DSP and correctness, *should*, fixed with a test that fails with
+the guard taken out); the review benchmark's scripts still built numeric `voices` outside the typecheck (*should*, fixed;
+`plain-overhead.ts` guarded for a baseline root from before I3b); the examples' spec widened (*nit*, done). Kept as a
+*nit*: the held-note test varies mode, glide and lanes, not every field (one path today).
+Check: a v16 file and a preset revision holding a number load as the count with the defaults; the sanitizer's cases; the
+272 shipped signatures unmoved, two lanes sign as `[8, 2]` and mono or a glide as before, a preset recalls across those
+and leaves the track's settings; a bundle (v1 and v2) and a stored catalog with numeric `voices` import with every
+signature and link kept (failing without the reader); one `track/setVoices` for each of nine changed fields. Typecheck
+clean; 4555 unit tests; golden 62 of 62 exact; smoke 271, audio 36. Commit in the next small commit's text.

@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { Engine } from '../../src/core/engine/engine.ts'
 import { diffProject } from '../../src/core/sync/index.ts'
-import { createEmptyProject, createClip, createNote, type InstrumentTrack, type Project } from '../../src/core/project/index.ts'
+import { createEmptyProject, createClip, createNote, defaultVoiceSettings, type InstrumentTrack, type Project } from '../../src/core/project/index.ts'
 import { noteGraphFrom } from '../../src/core/patch/index.ts'
 interface Shape { tracks: number; voices: number; active: number; lanes: number; points: number; inactiveClips: number }
 const cases: Shape[] = [
@@ -18,7 +18,7 @@ const projectOf = (shape: Shape): Project => {
   const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>out.in'])
   const nodes = [{ id: 'in', type: 'clipNotes' }, ...Array.from({ length: shape.lanes }, (_,i) => ({ id: `tr${i}`, type: 'transpose' })), { id: 'out', type: 'noteOut' }]
   const graph = noteGraphFrom(nodes, nodes.slice(1).map((node,i)=>`${nodes[i]!.id}.out>${node.id}.in`))
-  return { ...p, sceneCount: shape.inactiveClips + 1, tracks: Array.from({ length: shape.tracks }, (_,i) => ({ ...base, id: `t${i}`, voices: shape.voices, patch, noteGraph: graph,
+  return { ...p, sceneCount: shape.inactiveClips + 1, tracks: Array.from({ length: shape.tracks }, (_,i) => ({ ...base, id: `t${i}`, voices: defaultVoiceSettings(shape.voices), patch, noteGraph: graph,
     clips: [{ ...createClip('active', 100, Array.from({ length: shape.active }, (_,j)=>({ ...createNote(48 + j, 0, 100, .2), id: `note${j}` }))), id: `c${i}`,
       automation: i ? [] : Array.from({ length: shape.lanes }, (_,j) => ({ id: `lane${j}`, enabled: true, target: { kind: 'graph' as const, owner: { kind: 'track' as const, trackId: `t${i}` }, domain: 'notes' as const, path: [], nodeId: `tr${j}`, nodeType: 'transpose', paramId: 'semitones' }, points: Array.from({ length: shape.points }, (_,k)=>({ id: `p${k}`, beat: k / (shape.points - 1) * 100, value: .5 + .02 * Math.sin(k), interpolation: 'linear' as const })) })) },
       ...Array.from({ length: shape.inactiveClips }, (_,j)=>({ ...createClip('inactive', 100, []), id: `inactive${i}-${j}` })),

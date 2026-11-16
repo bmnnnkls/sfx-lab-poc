@@ -6,7 +6,7 @@ import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notef
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type Patch, audioSources, sendTargets, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
 import { PatchSets } from './patch-sets'
-import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, endChannelsOf } from '../project'
+import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, type VoiceSettings, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
 import { ArrangementNotes } from './arrangement-player'
@@ -265,13 +265,21 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.matchFx()
   }
 
-  setVoices(voices: number): void {
+  /**
+   * Only the count rebuilds the instrument in this step; the other settings (mode, glide, unison) change nothing the engine
+   * reads yet, so a change of one of them leaves the sounding notes alone. Returns whether it rebuilt, so the engine cancels the
+   * track's notes only then.
+   */
+  setVoices(settings: VoiceSettings): boolean {
+    const voices = settings.count
+    if (voices === this.voices) return false
     this.audition = null
     this.voices = voices
     // The values set since the patch was given are played by the new instrument too.
     this.patch = this.sets.applyTo(this.patch)
     this.instrument = new Instrument(this.patch, this.sampleRate, voices, this.samples, this.tempo, this.expression, this.nonFinite)
     this.matchFx()
+    return true
   }
 
   setClips(clips: readonly (Clip | null)[]): void {

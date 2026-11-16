@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import type { InstrumentTrack } from '../project'
 import { describe, expect, it } from 'vitest'
 import { addNode, createNode, describeNode, noteGraphFrom } from '../patch'
-import { type Project, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule } from '../project'
+import { type Project, defaultVoiceSettings, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule } from '../project'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 
@@ -48,13 +48,32 @@ describe('project file round trip', () => {
     const text = readFileSync(new URL('./fixtures/v16-minimal.sfxlab.json', import.meta.url), 'utf8')
     const { project: loaded, warnings } = parseOk(text)
 
-    expect((loaded.tracks[0] as InstrumentTrack).voices).toBe(8)
+    expect((loaded.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(8))
     expect(warnings).toEqual([])
+  })
+
+  it('reads a number as the count with the default settings, in a track and in a preset revision, with no warning and no bump (I3b step 1)', () => {
+    const text = readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
+    const raw = JSON.parse(text) as { project: { tracks: { voices: unknown }[]; assetRevisions: { payload: { kind: string; voices?: unknown } }[] } }
+    expect(raw.project.tracks.some((track) => track.voices === 8)).toBe(true)
+    const { project: loaded, warnings } = parseOk(text)
+    expect(warnings).toEqual([])
+    expect(loaded.tracks.filter((track) => track.kind === 'instrument').every((track) => JSON.stringify((track as InstrumentTrack).voices) === JSON.stringify(defaultVoiceSettings(8)))).toBe(true)
+    const revisions = loaded.assetRevisions!.filter((revision) => revision.payload.kind === 'instrument')
+    expect(revisions.length).toBeGreaterThan(0)
+    for (const revision of revisions) expect(revision.payload).toMatchObject({ voices: defaultVoiceSettings(8) })
+    expect(CURRENT_VERSION).toBe(16)
+  })
+
+  it('round-trips the whole settings, and lowers a count over the cap on load', () => {
+    const settings = { count: 20, mode: 'legato', priority: 'low', glide: { mode: 'legato', time: 1, unit: 'perOctave' }, unison: { lanes: 8, detune: 40, spread: 0.3, blend: 0.6 } }
+    const raw = project({ tracks: [{ id: 't', name: 'T', voices: settings, patch: {}, clips: [] }] })
+    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toEqual({ ...settings, count: 16 })
   })
 
   it('clamps an out-of-range voice count', () => {
     const raw = project({ tracks: [{ id: 't', name: 'T', voices: 500, patch: {}, clips: [] }] })
-    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toBe(16)
+    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(32))
   })
 })
 

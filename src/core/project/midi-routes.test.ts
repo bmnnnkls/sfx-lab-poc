@@ -6,6 +6,7 @@ import { setTrackVoices } from './edit'
 import { duplicateTrack } from './track-duplicate'
 import { liveNoteRouting, liveNoteTracks, setTrackBendRange, setTrackMidiInput, trackBendRange } from './midi-routes'
 import type { Project } from './types'
+import { defaultVoiceSettings } from './voice-settings'
 
 const project = createDemoProject()
 const [a, b, c] = project.tracks.filter((track) => track.kind === 'instrument').map((track) => track.id) as [string, string, string]
@@ -89,7 +90,7 @@ describe('setTrackMidiInput', () => {
     const set = setTrackMidiInput(project, a, {})
     expect(diffProject(project, set)).toEqual([])
     expect(liveNoteRouting(set, follow(a))).not.toBe(liveNoteRouting(project, follow(a)))
-    expect(liveNoteRouting(setTrackVoices(project, a, 3), follow(a))).toBe(liveNoteRouting(project, follow(a)))
+    expect(liveNoteRouting(setTrackVoices(project, a, defaultVoiceSettings(3)), follow(a))).toBe(liveNoteRouting(project, follow(a)))
   })
 })
 

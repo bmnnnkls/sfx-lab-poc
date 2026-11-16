@@ -1,6 +1,7 @@
 import { createDefaultFxGraph, createDefaultNoteGraph, createSamplerPatch, setNodeParam, type EngineCommand } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
 import { installAudioTap, listen } from '../support/audio-tap'
+import { defaultVoiceSettings } from '../../../src/core'
 
 /*
  * A sampler in loop mode with the sample's loop, on the real worklet (round 11c). The sample is silent but for a tone
@@ -31,7 +32,7 @@ test('a looped sampler repeats the loop while the note is held, and the silent s
     window.__sendEngineCommand({ type: 'sample/add', sample: { id, sampleRate: 48000, channels: [channel] } })
   }, ID)
   await send([
-    { type: 'track/add', kind: 'instrument', trackId: 'looped', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: 1 },
+    { type: 'track/add', kind: 'instrument', trackId: 'looped', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(1) },
     { type: 'track/noteOn', trackId: 'looped', note: { sourceId: 'keyboard', channel: 0, noteId: 'held' }, pitch: 60, velocity: 1 },
   ])
   await page.waitForTimeout(1000) // Discard the starter's release tails.

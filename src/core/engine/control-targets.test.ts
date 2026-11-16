@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { FxGraph, Instrument } from '../instrument'
 import { createDefaultFxGraph, createDefaultNoteGraph, createNode, type Patch } from '../patch'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const graph: Patch = { nodes: [{ ...createNode('control', 0, 0), id: 'k', params: { value: 0.2, min: 0, max: 1 } }, { ...createNode('output', 0, 0), id: 'out' }], connections: [{ id: 'w', from: { node: 'k', port: 'out' }, to: { node: 'out', port: 'in' } }] }
 const setup = () => {
   const engine = new Engine(48000)
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: graph, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: 1 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: graph, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(1) })
   return engine
 }
 const sound = (engine: Engine) => {
@@ -42,7 +43,7 @@ describe('graph-scoped effective parameters', () => {
     for (let i = 0; i < 4; i++) sound(engine)
     const effective = sound(engine)
     expect(effective).toBeGreaterThan(base)
-    engine.apply({ type: 'track/setVoices', trackId: 't', voices: 2 })
+    engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(2) })
     expect(sound(engine)).toBeCloseTo(effective, 6)
   })
 })

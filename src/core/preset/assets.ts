@@ -1,6 +1,7 @@
 import { controlGraph } from '../control'
 import { type ModuleDefinition, type Patch, routeTail } from '../patch'
 import type { Project } from '../project'
+import type { VoiceSettings } from '../project'
 import { compareCodeUnits, createId } from '../shared'
 import { enumerateSampleTargets, editSampleBinding, resolveSampleTarget } from './samples'
 import { captureSnapshot, inSnapshotScope, recallSnapshot } from './snapshots'
@@ -41,6 +42,11 @@ export const captureAsset = (project: Project, scope: SnapshotScope): AssetPaylo
   }
   return { kind: scope.domain === 'notes' ? 'note-effect' : 'audio-effect', graph, modules, sampleIds: [...samples] }
 }
+/**
+ * The part of the voice settings that rebuilds, as the signature holds it (decision 11): the count alone while there is one
+ * lane, as the number was, and `[count, lanes]` otherwise. Mode, priority, glide, detune, spread and blend are values.
+ */
+const voicesShape = (voices: VoiceSettings) => (voices.unison.lanes === 1 ? voices.count : [voices.count, voices.unison.lanes])
 /** A collision-free canonical structural identity, separate from the opaque revision ID. */
 export const assetSignature = (payload: AssetPayload): string => {
   // The channel override keeps the shape `stereo` had (decision 7 of the I3a plan): `stereo` is whether it is 2, and the count
@@ -49,7 +55,7 @@ export const assetSignature = (payload: AssetPayload): string => {
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
     config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
     connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
-  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch)])])
+  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), voicesShape(payload.voices)] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch)])])
 }
 export const saveProjectPreset = (project: Project, scope: SnapshotScope, name: string, id = createId('preset')): Project => {
   if (!project.presets?.some(p => p.id === id) && (project.presets?.length ?? 0) >= 128) throw new Error('Project preset limit reached (128)')

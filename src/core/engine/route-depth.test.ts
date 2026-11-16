@@ -4,6 +4,7 @@ import { type InstrumentTrack, type Project, createEmptyProject } from '../proje
 import { diffProject } from '../sync'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 /*
  * A route's depth is a value (ADR-0004 "The value of a parameter" rule 8, I2 decision 9): a change of it alone reaches the engine as
@@ -32,7 +33,7 @@ const projectWith = (depth: number, fxDepth: number): Project => {
     nodes: [node('in', 'trackIn'), node('fl', 'lfo', { rate: 7 }), node('fg', 'gain', { gain: 1 }), node('fout', 'trackOut')],
     connections: [wire('fa', 'in.out', 'fg.in'), wire('fo', 'fg.out', 'fout.in'), wire('fr', 'fl.out', 'fg.param:gain', fxDepth)],
   }
-  return { ...base, tracks: [{ ...track, id: 'a', voices: 2, patch, fx }] }
+  return { ...base, tracks: [{ ...track, id: 'a', voices: defaultVoiceSettings(2), patch, fx }] }
 }
 
 const held: EngineCommand = { type: 'track/noteOn', trackId: 'a', note: { sourceId: 'test', channel: 0, noteId: 'held' }, pitch: 52, velocity: 0.8 }
@@ -85,7 +86,7 @@ describe('a route’s depth changed alone', () => {
     const built = engineFor(after)
     for (let i = 0; i < 4; i++) block(built)
     for (const engine of [changed, built]) {
-      engine.apply({ type: 'track/setVoices', trackId: 'a', voices: 3 })
+      engine.apply({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(3) })
       engine.apply(held)
     }
     for (let i = 0; i < 8; i++) expect(block(changed), `block ${i}`).toEqual(block(built))

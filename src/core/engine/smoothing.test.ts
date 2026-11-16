@@ -7,6 +7,7 @@ import { type InstrumentTrack, type Project, createArrangementClip, createClip, 
 import { diffProject } from '../sync'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 /*
  * Which values set from outside the engine ramps over 10 ms (ADR-0004 "Rates and smoothing" rule 4, I2 step 6 and decision 10),
@@ -49,7 +50,7 @@ const engineWith = (options: { readonly volume?: number; readonly pan?: number; 
   const master: Patch = noteGraphFrom([{ id: 'in', type: 'masterIn' }, { id: 'mg', type: 'gain', params: { gain: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>mg.in', 'mg.out>out.in'])
   engine.apply({ type: 'master/setFx', graph: master })
   if (options.returnLevel !== undefined) engine.apply({ type: 'track/add', kind: 'return', trackId: 'r', fx: createDefaultReturnGraph(), volume: 1 })
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: options.volume ?? 1, voices: 1, pan: options.pan ?? 0, ...(options.returnLevel === undefined ? {} : { sends: { r: options.returnLevel } }) })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: options.volume ?? 1, voices: defaultVoiceSettings(1), pan: options.pan ?? 0, ...(options.returnLevel === undefined ? {} : { sends: { r: options.returnLevel } }) })
   engine.apply(held)
   mix(engine, 2)
   return engine
@@ -105,7 +106,7 @@ describe('nothing is smoothed as a track is built', () => {
   it('a set before the first block, of a parameter, the fader or the pan, is the value at once', () => {
     const engine = new Engine(RATE)
     const patch: Patch = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'g', type: 'gain', params: { gain: 0.2 } }, { id: 'out', type: 'output' }], ['n.gate>g.in', 'g.out>out.in'])
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [], volume: 1, voices: 1 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [], volume: 1, voices: defaultVoiceSettings(1) })
     engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'g', paramId: 'gain', value: 0.6 })
     engine.apply({ type: 'track/setVolume', trackId: 't', volume: 0.5 })
     engine.apply({ type: 'master/setVolume', volume: 0.5 })

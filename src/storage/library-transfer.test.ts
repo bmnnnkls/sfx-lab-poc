@@ -91,6 +91,33 @@ describe('library bundle exchange', () => {
     expect(await createLibraryStorage(name).read()).toEqual(copied)
   })
 
+  it('imports a bundle and reads a stored catalog saved when voices was a number, with every signature and link as it was (I3b step 1)', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const copied = copyLibraryEntries(factory, saveLibraryFolder(emptyLibrary(), 'Mine', null, 'mine'), ['factory:keys-and-synths', 'factory:drums'], 'mine')
+    // What a record held before: an instrument payload's `voices` as its count.
+    const counted = (value: unknown) => JSON.parse(JSON.stringify(value), (_key, v: unknown) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v) || (v as { kind?: unknown }).kind !== 'instrument' || !('voices' in v)) return v
+      return { ...(v as Record<string, unknown>), voices: (v as { voices: { count: number } }).voices.count }
+    })
+    const legacy = counted(copied) as LibraryCatalog
+    const instruments = legacy.revisions.filter((revision) => revision.payload.kind === 'instrument')
+    expect(instruments.length).toBeGreaterThan(3)
+    expect(instruments.every((revision) => typeof (revision.payload as { voices: unknown }).voices === 'number')).toBe(true)
+    const file = await exportLibraryBundle(copied, { folderIds: ['mine'] }, 'Mine', async () => undefined)
+    const old = counted(file.manifest) as LibraryBundleManifest
+    const stage = await stageLibraryBundle(archive(old))
+    expect(stage.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+    const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), stage)
+    expect(imported.revisions.map((revision) => revision.signature).sort()).toEqual(copied.revisions.map((revision) => revision.signature).sort())
+    // A v1 bundle of the same records upgrades too.
+    const v1 = await stageLibraryBundle(archive({ ...old, version: 1, catalog: { ...old.catalog, version: 1 } } as unknown as LibraryBundleManifest))
+    expect(v1.manifest.catalog.revisions.map((revision) => revision.payload)).toEqual(file.manifest.catalog.revisions.map((revision) => revision.payload))
+    // A stored catalog is read as it is saved now.
+    const name = database()
+    await createLibraryStorage(name).update(() => legacy)
+    expect(await createLibraryStorage(name).read()).toEqual(copied)
+  })
+
   it('retains v1 bundles with absent delay division and exchanges new synced divisions', async () => {
     // The delay-timing fixture with its divisions taken out: what a v1 bundle's delays hold.
     const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v16-delay-timing.sfxlab.json', import.meta.url), 'utf8'), (key, value) => (key === 'division' ? undefined : value))

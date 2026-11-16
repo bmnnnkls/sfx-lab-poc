@@ -3,7 +3,7 @@ import os from 'node:os';
 import { Engine } from '../../src/core/engine/engine.ts';
 import { exampleProjects } from '../../src/core/examples/index.ts';
 import { diffProject } from '../../src/core/sync/index.ts';
-import { createEmptyProject, createClip, createNote, createReturnTrack } from '../../src/core/project/index.ts';
+import { createEmptyProject, createClip, createNote, createReturnTrack, defaultVoiceSettings } from '../../src/core/project/index.ts';
 import { noteGraphFrom } from '../../src/core/patch/index.ts';
 import { execFileSync } from 'node:child_process';
 const RATE=Number(process.env.BENCH_RATE ?? 48000), QUANTUM=128;
@@ -12,7 +12,7 @@ function synthetic(n) {
  const p=createEmptyProject(), base=p.tracks[0];
  const patch=noteGraphFrom([{id:'note',type:'note'},{id:'osc',type:'oscillator'},{id:'out',type:'output'}],['note.frequency>osc.freq','osc.out>out.in']);
  const noteGraph=noteGraphFrom([{id:'in',type:'clipNotes'},{id:'tr',type:'transpose',params:{semitones:0}},{id:'out',type:'noteOut'}],['in.out>tr.in','tr.out>out.in']);
- return {...p,tracks:Array.from({length:n},(_,i)=>({...base,id:`t${i}`,voices:4,patch,noteGraph,clips:[{...createClip('held',100,[createNote(60,0,100,0.5)]),id:`c${i}`}]}))};
+ return {...p,tracks:Array.from({length:n},(_,i)=>({...base,id:`t${i}`,voices:defaultVoiceSettings(4),patch,noteGraph,clips:[{...createClip('held',100,[createNote(60,0,100,0.5)]),id:`c${i}`}]}))};
 }
 function variant(p,mode,kind='simple') {
  const id=kind==='low'?'stab':'t0', track=p.tracks.find(t=>t.id===id);
@@ -50,7 +50,7 @@ if(process.argv.includes('--counts')){
   const times={base:[],mixer:[],notes:[]};
   for(let trial=0;trial<5;trial++)for(const mode of (trial%2?['notes','mixer','base']:['base','mixer','notes'])){const t=performance.now();render(engines[mode],RATE);times[mode].push(performance.now()-t)}
   const median=a=>[...a].sort((a,b)=>a-b)[2];
-  results.push({label,tracks:p.tracks.length,voices:p.tracks.reduce((s,t)=>s+(t.voices??0),0),ms:times,median:Object.fromEntries(Object.entries(times).map(([k,v])=>[k,median(v)])),automation:engines.notes.status().automation});
+  results.push({label,tracks:p.tracks.length,voices:p.tracks.reduce((s,t)=>s+(t.voices?.count??0),0),ms:times,median:Object.fromEntries(Object.entries(times).map(([k,v])=>[k,median(v)])),automation:engines.notes.status().automation});
   console.log(JSON.stringify(results.at(-1)));
  }
  console.log(JSON.stringify({node:process.version,cpu:os.cpus()[0]?.model,rate:RATE,quantum:QUANTUM,warmSeconds:1,trials:5,results},null,2));

@@ -1,3 +1,4 @@
+import { defaultVoiceSettings } from '../project'
 import { describe, expect, it } from 'vitest'
 import { Engine } from './engine'
 import { renderProject } from './bounce'
@@ -92,7 +93,7 @@ it('automates upstream controls in note graphs before note events, retaining wir
   const p = make(), t = p.tracks[0] as InstrumentTrack
   const noteTarget: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'notes', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
   const c = t.clips[0]!
-  const project = { ...p, tracks: [{ ...t, voices: 1,
+  const project = { ...p, tracks: [{ ...t, voices: defaultVoiceSettings(1),
     patch: noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'gain', type: 'gain', params: { gain: 0.001 } }, { id: 'out', type: 'output' }], ['n.frequency>gain.in', 'gain.out>out.in']),
     noteGraph: noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 12, step: 1 } }, { id: 'transpose', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['in.out>transpose.in', 'amount.out>transpose.param:semitones', 'transpose.out>out.in']),
     clips: [{ ...c, notes: [createNote(60, 0, 0.5), createNote(60, 1, 0.5)], automation: [{ id: 'lane', enabled: true, target: noteTarget, points: [point(0, 0, 'hold'), point(1, 1)] }] }],

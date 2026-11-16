@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, noteGraphFrom, setNodeParam } from '../patch'
 import { type AudioClip, createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000 // frames per beat at 120 bpm
@@ -72,7 +73,7 @@ describe('insert graph of an instrument track', () => {
     const clip = createClip('c', 4, [createNote(69, 0, 0.5, 1)])
     engine.apply({ type: 'transport/setTempo', bpm: 120 })
     engine.apply({
-      type: 'track/add', kind: 'instrument', trackId: 't', fx, clips: [clip], volume: 1, voices: 4,
+      type: 'track/add', kind: 'instrument', trackId: 't', fx, clips: [clip], volume: 1, voices: defaultVoiceSettings(4),
       patch: dryPatch(),
       noteGraph: createDefaultNoteGraph(),
     })

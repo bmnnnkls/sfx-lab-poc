@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom } from '../patch'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 /*
  * Instruments output what their patch makes (ADR-0006 rule 4, I3a step 4): a voice with a *Pan* inside plays stereo through its track, each
@@ -31,7 +32,7 @@ const MONO: Patch = noteGraphFrom(
 
 const engineWith = (patch: Patch, fx: Patch = createDefaultFxGraph()) => {
   const engine = new Engine(SAMPLE_RATE)
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 0.1, voices: 4 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 0.1, voices: defaultVoiceSettings(4) })
   return engine
 }
 
@@ -112,7 +113,7 @@ describe('a voice with a Pan inside', () => {
     for (const [id, level] of [[A, 0.1], [B, 0.4]] as const) {
       engine.apply({ type: 'sample/add', sample: { id, sampleRate: SAMPLE_RATE, channels: [new Float32Array(4 * SAMPLE_RATE).fill(level)] } })
     }
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch: MONO, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices: 4 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch: MONO, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices: defaultVoiceSettings(4) })
     expect(render(engine).left[4000]).toBeCloseTo(Math.tanh(0.1), 6)
     engine.apply({ type: 'track/setSample', trackId: 'synth', nodeId: 's', sampleId: B })
     expect(render(engine).left[4000]).toBeCloseTo(Math.tanh(0.4), 6)

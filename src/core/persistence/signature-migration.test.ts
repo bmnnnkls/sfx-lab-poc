@@ -22,7 +22,7 @@ const legacyAssetSignature = (payload: AssetPayload, locale: string): string => 
   })
   return JSON.stringify([
     payload.kind,
-    payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices] : shape(payload.graph),
+    payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices.count] : shape(payload.graph),
     [...payload.modules].sort((a, b) => a.id.localeCompare(b.id, locale)).map(m => [m.id,
       m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(),
       m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(),

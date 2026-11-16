@@ -325,7 +325,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
           {!definition && graph === 'patch' && track?.kind === 'instrument' && (
             <label className={styles.voices} title="Maximum simultaneous notes for this instrument">
               Voices
-              <select value={track.voices} onChange={(event) => setTrackVoices(track.id, Number(event.target.value))}>
+              <select value={track.voices.count} onChange={(event) => setTrackVoices(track.id, { ...track.voices, count: Number(event.target.value) })}>
                 {VOICE_OPTIONS.map((count) => (
                   <option key={count} value={count}>
                     {count}

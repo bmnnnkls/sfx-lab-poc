@@ -6,6 +6,7 @@ import { canonicalRecord } from './validate-library'
 import { sanitizePresetFields } from './sanitize-presets'
 import { isRecord } from './raw'
 import { readLegacyChannels } from './legacy-channels'
+import { readLegacyVoices } from './legacy-voices'
 
 const fail = (): never => { throw new Error('Unsupported or malformed legacy library signature. Original data retained; open the previous app to recover/re-export the asset.') }
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256
@@ -67,11 +68,11 @@ export const canonicalPortableSignature = (signature: unknown): string => {
 
 /**
  * A preserving v1→v2 conversion, shared by local storage and strict bundle staging. Never publishes data. A node's `stereo` is
- * read as its channel override first (`readLegacyChannels`), as the sanitizer reads it, so the comparison below holds.
+ * read as its channel override first (`readLegacyChannels`), as the sanitizer reads it, and a numeric `voices` as the settings (`readLegacyVoices`), so the comparison below holds.
  */
 export const upgradeLibraryCatalog = (raw: unknown): LibraryCatalog => {
   validateBundleObjectBudget(raw)
-  const input = readLegacyChannels(raw)
+  const input = readLegacyVoices(readLegacyChannels(raw))
   if (!isRecord(input) || ![1, LIBRARY_CATALOG_VERSION].includes(input.version as number)) throw new Error('Unsupported library version; update SFX Lab. Original data retained.')
   if (input.version === LIBRARY_CATALOG_VERSION) return input as unknown as LibraryCatalog
   if (!Array.isArray(input.revisions) || !Array.isArray(input.items) || !Array.isArray(input.samples) || !Array.isArray(input.folders)

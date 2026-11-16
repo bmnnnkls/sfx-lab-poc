@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultGroupGraph, createDefaultNoteGraph, createDefaultReturnGraph, noteGraphFrom } from '../patch'
 import type { AudioClip, EndLayout } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 /*
  * Layouts at the ends (ADR-0006 rule 5, I3a step 6): a track's, return's and group bus's layout is the width of its graph's end,
@@ -33,7 +34,7 @@ const PANNED_OFF: Patch = noteGraphFrom(
 const track = (engine: Engine, patch: Patch, layout?: EndLayout, pan = 0, extra: { fx?: Patch; output?: string; volume?: number } = {}) =>
   engine.apply({
     type: 'track/add', kind: 'instrument', trackId: 'synth', patch, noteGraph: createDefaultNoteGraph(), fx: extra.fx ?? createDefaultFxGraph(),
-    clips: [], volume: extra.volume ?? 0.1, voices: 4, pan, ...(layout && { layout }), ...(extra.output && { output: extra.output }),
+    clips: [], volume: extra.volume ?? 0.1, voices: defaultVoiceSettings(4), pan, ...(layout && { layout }), ...(extra.output && { output: extra.output }),
   })
 
 const play = (engine: Engine) =>

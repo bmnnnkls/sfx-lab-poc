@@ -3,7 +3,7 @@ import { projectWithControlValues } from '../control'
 import { findNodeDefinition } from '../dsp'
 import type { EngineCommand } from '../engine'
 import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
-import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, endLayoutOf, mixRouting, panOf, trackBendRange } from '../project'
+import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, trackBendRange } from '../project'
 
 /**
  * What of a node is set when it is built, beside its type and channel override (ADR-0010 "What is a structural change"): the
@@ -120,7 +120,7 @@ const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides
       commands.push({ type: 'track/setNoteGraph', trackId: next.id, graph })
     }
   }
-  if (prev.voices !== next.voices) {
+  if (!sameVoiceSettings(prev.voices, next.voices)) {
     commands.push({ type: 'track/setVoices', trackId: next.id, voices: next.voices })
   }
   if (trackBendRange(prev) !== trackBendRange(next)) {

@@ -7,13 +7,13 @@ import os from 'node:os'
 const root = resolve(process.env.ENGINE_SOURCE_ROOT ?? '.')
 const load = (path: string) => import(pathToFileURL(`${root}/src/core/${path}`).href)
 const { Engine } = await load('engine/engine.ts')
-const { createEmptyProject, createClip, createNote } = await load('project/index.ts')
+const { createEmptyProject, createClip, createNote, defaultVoiceSettings } = await load('project/index.ts') // absent in a baseline from before I3b
 const { noteGraphFrom } = await load('patch/index.ts')
 const { diffProject } = await load('sync/index.ts')
 const p = createEmptyProject(), base = p.tracks[0], id = 't0'
 const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>out.in'])
 const graph = noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'tr', type: 'transpose', params: { semitones: 0 } }, { id: 'out', type: 'noteOut' }], ['in.out>tr.in', 'tr.out>out.in'])
-const project = { ...p, tracks: [{ ...base, id, voices: 4, patch, noteGraph: graph, clips: [{ ...createClip('held', 100, [createNote(60, 0, 100, .5)]), id: 'c0' }] }] }
+const project = { ...p, tracks: [{ ...base, id, voices: defaultVoiceSettings ? defaultVoiceSettings(4) : 4, patch, noteGraph: graph, clips: [{ ...createClip('held', 100, [createNote(60, 0, 100, .5)]), id: 'c0' }] }] }
 const engine = new Engine(48000)
 for (const command of diffProject(null, project)) engine.apply(command)
 engine.apply({ type: 'scene/launch', scene: 0 })

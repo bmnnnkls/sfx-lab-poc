@@ -391,8 +391,8 @@ export class Engine {
         }
         break
       case 'track/setVoices':
-        this.cancelTrackNotes(command.trackId)
-        this.instrument(command.trackId)?.setVoices(command.voices)
+        // Only a new count rebuilds the instrument and ends its notes; the other settings leave them sounding.
+        if (this.instrument(command.trackId)?.setVoices(command.voices)) this.cancelTrackNotes(command.trackId)
         break
       case 'track/setBendRange':
         this.instrument(command.trackId)?.setBendRange(command.bendRange)
@@ -1228,7 +1228,7 @@ export class Engine {
           command.fx,
           command.clips,
           command.volume,
-          command.voices,
+          command.voices.count,
           this.sampleRate,
           this.samples,
           command.bendRange,

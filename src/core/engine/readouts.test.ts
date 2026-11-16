@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom } from '../patch'
 import { createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 
@@ -12,7 +13,7 @@ const withPatch = (patch: ReturnType<typeof noteGraphFrom>, fx = createDefaultFx
   const engine = new Engine(SAMPLE_RATE)
   const clip = createClip('c', 4, [createNote(69, 0, 2, 1)])
   engine.apply({ type: 'transport/setTempo', bpm: 120 })
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [clip], volume: 1, voices: 4 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: createDefaultNoteGraph(), fx, clips: [clip], volume: 1, voices: defaultVoiceSettings(4) })
   return { engine, clip }
 }
 

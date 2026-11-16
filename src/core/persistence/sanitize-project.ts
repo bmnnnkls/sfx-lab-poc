@@ -6,13 +6,11 @@ import { sanitizeControlValues } from './sanitize-control-values'
 import { sanitizeEndLayout, sanitizeOutputLayout } from './sanitize-layout'
 import {
   DEFAULT_SCENE_COUNT,
-  DEFAULT_VOICES,
   MAX_NAME_LENGTH,
   NAME_LIMITS,
   MAX_TEMPO,
-  MAX_VOICES,
   MIN_TEMPO,
-  MIN_VOICES,
+  sanitizeVoiceSettings,
   type Project,
   type Track,
 } from '../project'
@@ -113,7 +111,7 @@ const sanitizeTrack = (
     ...mix,
     fx,
     sends: readSends(raw.sends),
-    voices: Math.round(clamp(finiteNumber(raw.voices, DEFAULT_VOICES), MIN_VOICES, MAX_VOICES)),
+    voices: sanitizeVoiceSettings(raw.voices),
     patch: sanitizePatch(raw.patch, where, sampleIds, modules, warn),
     noteGraph: isRecord(raw.noteGraph)
       ? sanitizePatch(raw.noteGraph, where, sampleIds, modules, warn, 'notes')

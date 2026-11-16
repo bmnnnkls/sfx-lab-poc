@@ -17,6 +17,7 @@ import { clampAudioClip, createAudioClip } from './audio-clip'
 import { type ClipRef, editClipAt } from './clip-ref'
 import { mapBuses, pruneGroups } from './group-membership'
 import { mixesAfter } from './mix-order'
+import { defaultVoiceSettings, sanitizeVoiceSettings, type VoiceSettings } from './voice-settings'
 import { MAX_CLIP_BEATS, MIN_CLIP_BEATS } from './limits'
 import type { AudioClip, AudioTrack, Clip, InstrumentTrack, MasterBus, Note, Project, ReturnTrack, Track } from './types'
 
@@ -31,9 +32,6 @@ export const MAX_SCENES = 64
 /** The most nodes one graph (or a module's inside) has. */
 export const MAX_PATCH_NODES = 200
 export const MAX_NAME_LENGTH = 80
-export const MIN_VOICES = 1
-export const MAX_VOICES = 16
-export const DEFAULT_VOICES = 8
 
 /** `change` applied to every module; the same array when none of them changed. */
 export const mapModules = (
@@ -73,7 +71,7 @@ export const createTrack = (
   name: string,
   sceneCount: number,
   patch: Patch = createDefaultPatch(),
-  voices: number = DEFAULT_VOICES,
+  voices: VoiceSettings = defaultVoiceSettings(),
 ): InstrumentTrack => ({
   kind: 'instrument',
   id: createId('track'),
@@ -224,11 +222,9 @@ export const setMasterVolume = (project: Project, volume: number): Project => {
   return { ...project, master: next === 1 ? rest : { ...rest, volume: next } }
 }
 
-export const setTrackVoices = (project: Project, trackId: string, voices: number): Project =>
-  updateInstrument(project, trackId, (track) => ({
-    ...track,
-    voices: Math.round(clamp(voices, MIN_VOICES, MAX_VOICES)),
-  }))
+/** The settings set whole, as sanitized: every field in range and the count lowered to keep count times lanes within the cap. */
+export const setTrackVoices = (project: Project, trackId: string, voices: VoiceSettings): Project =>
+  updateInstrument(project, trackId, (track) => ({ ...track, voices: sanitizeVoiceSettings(voices) }))
 
 export const setTrackPatch = (project: Project, trackId: string, patch: Patch): Project =>
   updateInstrument(project, trackId, (track) => ({ ...track, patch }))

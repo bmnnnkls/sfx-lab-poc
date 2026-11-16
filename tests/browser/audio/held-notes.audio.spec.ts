@@ -1,6 +1,7 @@
 import { createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom, type EngineCommand, type Patch } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
 import { installAudioTap, listen } from '../support/audio-tap'
+import { defaultVoiceSettings } from '../../../src/core'
 
 const patch: Patch = {
   nodes: [
@@ -27,7 +28,7 @@ test('stopped worklet holds notes, sustains, runs note effects and cancels owned
   const send = async (commands: EngineCommand[]) => page.evaluate((commands) => {
     for (const command of commands) window.__sendEngineCommand(command)
   }, commands)
-  await send([{ type: 'track/add', kind: 'instrument', trackId: 'held', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: 8 }])
+  await send([{ type: 'track/add', kind: 'instrument', trackId: 'held', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(8) }])
   const a = { sourceId: 'keyboard', channel: 0, noteId: 'a' }
   const b = { sourceId: 'other', channel: 0, noteId: 'a' }
   await send([

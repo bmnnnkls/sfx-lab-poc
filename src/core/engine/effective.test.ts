@@ -3,6 +3,7 @@ import { effectiveKeyOf } from '../control'
 import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, effectiveParamKey, flattenPatch, groupIntoModule, noteGraphFrom } from '../patch'
 import { Engine } from './engine'
 import type { EffectiveStatus } from './effective-report'
+import { defaultVoiceSettings } from '../project'
 
 /*
  * What `engine/watchParams` reports (the plan's Telemetry; ADR-0004 "Voices and visibility"): nothing while nothing is watched, then
@@ -65,7 +66,7 @@ const fxPatch = (value: number): Patch =>
   )
 
 const addTrack = (engine: Engine, trackId = 't', patch = instrumentPatch(), fx = fxPatch(0.5), voices = 3): void =>
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId, patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId, patch, noteGraph: createDefaultNoteGraph(), fx, clips: [], volume: 1, voices: defaultVoiceSettings(voices) })
 
 const noteOn = (engine: Engine, id: string, pitch: number, trackId = 't'): void =>
   engine.apply({ type: 'track/noteOn', trackId, note: { sourceId: 'test', channel: 0, noteId: id }, pitch, velocity: 1 })
@@ -156,7 +157,7 @@ describe('telemetry in the engine status', () => {
     for (const command of [
       { type: 'track/setFx', trackId: 't', graph: fxPatch(0.1) },
       { type: 'track/setPatch', trackId: 't', patch: instrumentPatch() },
-      { type: 'track/setVoices', trackId: 't', voices: 5 },
+      { type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(5) },
     ] as const) {
       engine.apply(command)
       render(engine)
@@ -290,7 +291,7 @@ describe('telemetry in the engine status', () => {
 describe('an owner with nothing modulated', () => {
   it('reports no keys and no values', () => {
     const engine = new Engine(RATE)
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: noteGraphFrom([{ id: 'out', type: 'output' }], []), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: 2 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: noteGraphFrom([{ id: 'out', type: 'output' }], []), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(2) })
     engine.apply({ type: 'engine/watchParams', owner: 't' })
     render(engine)
     expect(snapshot(engine)).toMatchObject({ owner: 't', keys: [], values: [] })

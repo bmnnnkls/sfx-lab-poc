@@ -6,6 +6,7 @@ import type { ModuleDefinition, Patch } from '../patch'
 import type { SampleInfo } from '../sample'
 import type { ArrangementClip } from './arrangement-clip'
 import type { EndLayout } from './end-layout'
+import type { VoiceSettings } from './voice-settings'
 
 export interface Note {
   /** Stable identity, so selections and held notes survive edits and undo. */
@@ -99,7 +100,7 @@ export interface InstrumentTrack extends TrackBase {
   readonly kind: 'instrument'
   readonly sends: SendLevels
   /** Maximum simultaneous notes; further notes steal the oldest voice. */
-  readonly voices: number
+  readonly voices: VoiceSettings
   readonly patch: Patch
   /**
    * The note graph between the clips and the instrument: nodes (effects, splits, notes from other tracks) wired
