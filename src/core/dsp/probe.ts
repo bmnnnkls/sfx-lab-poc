@@ -42,6 +42,8 @@ export interface ProbeSetup {
   readonly channels?: number
   /** The instance's channel in a lifted node (`NodeSetup.channel`); 0 by default. */
   readonly channel?: number
+  /** The structural parameters' values by id (`NodeSetup.structural`), read when the node is made; their defaults where absent. */
+  readonly structural?: Readonly<Record<string, number>>
 }
 
 const EMPTY: Float32Array = new Float32Array(0)
@@ -65,7 +67,7 @@ export class NodeProbe {
     const channels = options.channels ?? 1
     const setup: NodeSetup = {
       sampleRate: options.sampleRate,
-      structural: Float64Array.from(params, (param) => (param.structural === true ? param.default : 0)),
+      structural: Float64Array.from(params, (param) => (param.structural === true ? (options.structural?.[param.id] ?? param.default) : 0)),
       channels,
       layout: layoutOf(channels),
       channel: options.channel ?? 0,
@@ -74,7 +76,7 @@ export class NodeProbe {
     }
     this.node = definition.create(setup)
     this.index = new Map(params.map((param, at) => [param.id, at]))
-    this.frame = { values: Float64Array.from(params, (param) => param.default), buffers: params.map(() => null), latched: new Uint16Array(params.length) }
+    this.frame = { values: Float64Array.from(params, (param) => (param.structural === true ? (options.structural?.[param.id] ?? param.default) : param.default)), buffers: params.map(() => null), latched: new Uint16Array(params.length) }
     this.settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: this.channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES))) }
   }
 
@@ -170,6 +172,9 @@ export class NodeProbe {
   }
 }
 
-/** A probe of a new node of `definition` at `sampleRate`: a `layout` node's following ports at `channels`, a lifted instance at `channel`. */
-export const probeOf = (definition: NodeDefinition, sampleRate: number, voiceSalt = 0, channels = 1, channel = 0): NodeProbe =>
-  new NodeProbe(definition, { sampleRate, voiceSalt, channels, channel })
+/**
+ * A probe of a new node of `definition` at `sampleRate`: a `layout` node's following ports at `channels`, a lifted instance at
+ * `channel`, made with the structural values in `structural` (by id; `set` on one after that changes nothing the node built).
+ */
+export const probeOf = (definition: NodeDefinition, sampleRate: number, voiceSalt = 0, channels = 1, channel = 0, structural: Readonly<Record<string, number>> = {}): NodeProbe =>
+  new NodeProbe(definition, { sampleRate, voiceSalt, channels, channel, structural })

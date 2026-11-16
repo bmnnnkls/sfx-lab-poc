@@ -1,4 +1,4 @@
-import { type NodeDefinition, type NodeSetup, findNodeDefinition } from '../dsp'
+import { MAX_CHANNELS, type NodeDefinition, type NodeSetup, findNodeDefinition } from '../dsp'
 import type { Patch, PatchNode } from '../patch'
 
 /*
@@ -13,34 +13,46 @@ import type { Patch, PatchNode } from '../patch'
 type Declared = (setup: NodeSetup, values: Float64Array) => number
 
 /**
- * A declaration of `node`'s type (`tailSeconds` or `gapSeconds`) at the node's setup (the sample rate, its structural
- * parameters; channels and layout as for a mono node, which none depends on yet) and its stored values (by the definition's
- * parameter order, the default where it stores none). 0 for a type without the declaration or unknown to the registry, and for
- * a declaration that is not a positive number.
+ * The channels a node's declaration is read over when the caller doesn't know them: two, the widest the PI's layouts give a
+ * graph's ends. A `lift` node runs one instance per channel and each declares its own (a *Reverb*'s or a *Delay*'s Spread
+ * lengthens its later channels), so the node's is the longest of them.
  */
-const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinition) => Declared | undefined): number => {
+export const DECLARED_CHANNELS = 2
+
+/**
+ * A declaration of `node`'s type (`tailSeconds` or `gapSeconds`) at the node's setup (the sample rate, its structural
+ * parameters; one channel and `mono`, as a lifted instance sees) and its stored values (by the definition's parameter order,
+ * the default where it stores none): for a `lift` node the longest over the instances of `channels` channels, each set up with
+ * its `channel`. 0 for a type without the declaration or unknown to the registry, and for a declaration that is not a
+ * positive number.
+ */
+const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinition) => Declared | undefined, channels: number): number => {
   const definition = findNodeDefinition(node.type)
   const declaration = definition && pick(definition)
   if (!definition || !declaration) return 0
   const values = Float64Array.from(definition.params, (spec) => node.params[spec.id] ?? spec.default)
-  const setup: NodeSetup = {
-    sampleRate,
-    structural: Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0)),
-    channels: 1,
-    layout: 'mono',
-    channel: 0,
-    quality: 'normal',
-    voiceSalt: 0,
+  const structural = Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
+  // A count that is not a finite number is the default; one past the cap is the cap.
+  const count = Number.isFinite(channels) ? Math.min(MAX_CHANNELS, Math.max(1, Math.floor(channels))) : DECLARED_CHANNELS
+  const instances = (definition.channels ?? 'lift') === 'lift' ? count : 1
+  let longest = 0
+  for (let channel = 0; channel < instances; channel++) {
+    const seconds = declaration({ sampleRate, structural, channels: 1, layout: 'mono', channel, quality: 'normal', voiceSalt: 0 }, values)
+    if (seconds > longest) longest = seconds
   }
-  const seconds = declaration(setup, values)
-  return seconds > 0 ? seconds : 0
+  return longest
 }
 
-/** How long a node keeps sounding after its input stops, in seconds, at its stored values (see `declared`). */
-export const nodeTailSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number): number => declared(node, sampleRate, (definition) => definition.tailSeconds)
+/**
+ * How long a node keeps sounding after its input stops, in seconds, at its stored values (see `declared`), over `channels`
+ * channels (`DECLARED_CHANNELS` when the caller doesn't know them).
+ */
+export const nodeTailSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, channels = DECLARED_CHANNELS): number =>
+  declared(node, sampleRate, (definition) => definition.tailSeconds, channels)
 
-/** The longest silence a node can leave after its input stops before it sounds again, in seconds, at its stored values. */
-export const nodeGapSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number): number => declared(node, sampleRate, (definition) => definition.gapSeconds)
+/** The longest silence a node can leave after its input stops before it sounds again, in seconds, at its stored values, over `channels` channels. */
+export const nodeGapSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, channels = DECLARED_CHANNELS): number =>
+  declared(node, sampleRate, (definition) => definition.gapSeconds, channels)
 
 /** Whether any node of the graphs declares a gap: then no quiet stretch proves a bounce's tail is over. */
 export const declaresGap = (graphs: ReadonlyArray<Pick<Patch, 'nodes'>>, sampleRate: number): boolean =>

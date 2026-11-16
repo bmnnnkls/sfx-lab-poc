@@ -47,8 +47,20 @@ const ALLPASS_TUNING = [556, 441, 341, 225]
 const ALLPASS_FEEDBACK = 0.5
 const REFERENCE_RATE = 44100
 
-/** Freeverb's stereo spread: the right channel's delay lengths are this much longer (samples at 44.1 kHz). */
-export const STEREO_SPREAD = 23
+/**
+ * Freeverb's stereo spread, in samples at 44.1 kHz: how much longer each line of a channel's tank is than the channel's before
+ * it at a `spread` of 1 (ADR-0006 rule 2, decision 2 of the I3a plan), so a stereo reverb's right tank is Freeverb's right tank.
+ */
+export const SPREAD_SAMPLES = 23
+
+/**
+ * How many samples (at 44.1 kHz) channel `channel`'s tank lengthens every line by at `spread` (0 to 1; one outside the range is
+ * held inside it, and one that is not a finite number is 0): `round(channel · spread · SPREAD_SAMPLES)`.
+ */
+export const spreadOffset = (spread: number, channel: number): number => {
+  const held = Number.isFinite(spread) ? Math.min(1, Math.max(0, spread)) : 0
+  return Math.round(channel * held * SPREAD_SAMPLES)
+}
 
 /** Values this small are inaudible but make the CPU slow when they decay into denormals: they are flushed to 0. */
 const FLUSH_BELOW = 1e-20

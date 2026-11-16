@@ -103,17 +103,25 @@ track. Samples keep one or two channels (round 11a, below), and an audio track h
   left.
 * **Every effect without rewriting it.** `PatchNode.channels`, the channel override (ADR-0006 rule 6): absent is auto,
   what reaches the node; a whole count from 1 to 16 fixes it, 1 downmixing its inputs. On a node it applies to
-  (`hasChannelOverride`: a `lift` node, or a `layout` node with a port that declares no count, *Track in*) it sets the
+  (`hasChannelOverride`: a `lift` node, or a `layout` node with a port that declares no count: *Track in*, *Pan*, the
+  compressor, the sampler; not *Downmix*, whose output is its Layout setting's) it sets the
   node's count: for a `lift` node the plan and the executor create one processor per channel with the same parameters,
   each on one channel of the node's ports; a `layout` node stays one instance that writes every channel (*Track in*'s
   output). A port
   that declares one channel (`channels: 1`: `cv`, filter `cutoff`) stays one mono signal that every channel follows, so one LFO moves all. The property editor has a
   **Channels** select (Auto, 1, 2; the card shows the fixed count); `setNodeChannels` sets it and keeps every wire.
-* **New nodes** (*Stereo reverb* and *Mono sum* `insertOnly`, so the instrument picker leaves them out; *Pan*, *Width* and
-  *Ping-pong delay* can sit in an instrument too): *Pan* (mono to stereo, constant-power law,
-  -3 dB in each channel at the centre), *Width* (mid/side; 0 mono, 1 unchanged, 2 wider), *Stereo reverb* (Freeverb with the
-  right tank's delays 23 samples longer, sharing `ReverbTank` with the mono reverb, so a mono source comes out with
-  different channels yet a sum that is a clean reverb), *Ping-pong delay* and *Mono sum*.
+* **The stereo nodes** (all of them can sit in an instrument too): *Pan* (a mono input placed at constant power, -3 dB in
+  each channel at the centre; a stereo input balanced on the strip's curve, unity at the centre), *Width* (mid/side; 0 mono,
+  1 unchanged, 2 wider), *Ping-pong delay*, and *Downmix* (what reaches it through the downmix table below into its Layout
+  setting, mono or stereo; stereo into mono is `(L + R) · 0.5`). *Reverb* and *Delay* are lifted, one tank or line per
+  channel, with a **Spread** (0 to 1) that decorrelates the channels: the reverb's channel k lengthens every line by
+  `round(k · spread · 23)` samples at 44.1 kHz (a structural parameter: a change rebuilds the graph), so a stereo reverb at 1 has
+  Freeverb's right tank and a mono source comes out with different channels yet a sum that is a clean reverb; the delay's
+  channel k runs at `time · (1 + k · spread · 0.1)`. The *Compressor* has one linked detector: the loudest channel of its
+  input (or sidechain) sets one gain for every channel. The *Sampler* plays a stereo sample in two channels, worked out
+  from the project's samples when the graph is compiled. There is no *Stereo reverb* or *Mono sum*: *Reverb* at Spread 1
+  (each tank hearing its own channel) and *Downmix* take their place, and a saved file that holds either loses those nodes,
+  as any node of an unknown type (ADR-0014 rule 4).
 * **Engine.** `Track out` is a stereo sink and `FxGraph.process` returns two channels (a mono signal reaching it is
   duplicated, bit for bit, so untouched tracks sound as before); `mixInto` adds the two channels separately. The master
   soft clip and the peak meter were already per channel.
@@ -152,7 +160,7 @@ tracks; a return track *is* the bus, so there are no bus names.
   input is stereo so a mono signal is accepted; where it sits is where the signal is taken, before or after other effects).
   The per-track send knobs use the same call, post-fader.
 * **Return in is stereo**, so an effect on a return runs on both channels on Auto (a `lift` node takes the channels that
-  reach it; its **Channels** select fixes another count), or use *Stereo reverb*, *Ping-pong delay*, *Width*; `Track in` gives out what its track hands it (an instrument's
+  reach it; its **Channels** select fixes another count: a *Reverb* runs a tank per channel, its Spread decorrelating them), or use *Ping-pong delay*, *Width*; `Track in` gives out what its track hands it (an instrument's
   channels, one for a mono patch; an audio track's two) unless its **Channels** select fixes a count. The editor offers `Track in` on every track but returns
   and `Return in` only on returns. **Group in**, where a group bus's graph starts, is the same stereo source under a third
   name, offered only on buses.
@@ -310,9 +318,9 @@ slider (the same `track.volume`) and gains no other control; its header only str
 The **Track audio** node is the audio mirror of *Track notes*: a stereo source in an insert graph that plays another track's
 sound, `Take` before or after that track's own effects (both before its fader, so a track turned all the way down can still
 be used). It makes parallel chains possible (process a copy of a drum loop differently on another track) and modulation
-(through *Mono sum* into a Gain's CV the other track scales this one). The **Envelope follower** node turns a signal's
-level into a control, and the **Compressor** node ducks one sound under another (its `Sidechain` input, with a gain-reduction
-out for metering).
+(through *Downmix* into a Gain's CV the other track scales this one). The **Envelope follower** node turns a signal's
+level into a control, and the **Compressor** node ducks one sound under another (its `Sidechain` input, whose loudest channel
+it listens to, with a gain-reduction out for metering).
 
 * **Engine** (`engine/audio-taps.ts`). Each track writes its sound before and after its insert graph to `AudioTaps`, one stereo
   buffer each, only for tracks someone reads; Track audio nodes read it through `ProcessContext.taps`. Like the sends board

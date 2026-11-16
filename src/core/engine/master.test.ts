@@ -51,8 +51,8 @@ describe('master graph', () => {
     expect(right[4000]).toBeCloseTo(left[4000]!, 12)
   })
 
-  it('runs in stereo: a mono effect needs the stereo switch, a stereo one works as it is', () => {
-    const wide = render(build(through('stereoReverb', { mix: 1, size: 0.8 })), 24000)
+  it('runs in stereo: a reverb with Spread on the master makes its two channels differ', () => {
+    const wide = render(build(through('reverb', { mix: 1, size: 0.8, spread: 1 })), 24000)
     expect(Math.max(...wide.left)).toBeGreaterThan(0.005)
     expect(wide.left).not.toEqual(wide.right)
   })

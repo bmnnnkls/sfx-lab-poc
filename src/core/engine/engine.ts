@@ -447,6 +447,9 @@ export class Engine {
       case 'sample/setLoop':
         this.samples.setLoop(command.sampleId, command.loop)
         break
+      case 'sample/setChannels':
+        this.samples.setChannels(command.sampleId, command.channels)
+        break
       case 'sample/preview': {
         const sample = this.samples.get(command.sampleId)
         if (sample) this.preview.start(sample, command)

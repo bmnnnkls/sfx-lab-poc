@@ -139,8 +139,8 @@ describe('sends and return tracks', () => {
     expect(Math.max(...left.map(Math.abs))).toBeLessThan(1)
   })
 
-  it('a mono sample sent through a stereo reverb comes back wide', () => {
-    const wide = noteGraphFrom([{ id: 'in', type: 'returnIn' }, { id: 'r', type: 'stereoReverb', params: { mix: 1, size: 0.8 } }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
+  it('a mono sample sent through a reverb with Spread comes back wide', () => {
+    const wide = noteGraphFrom([{ id: 'in', type: 'returnIn' }, { id: 'r', type: 'reverb', params: { mix: 1, size: 0.8, spread: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
     const { left, right } = render(build([{ id: 'a', fx: sending('r', 1), volume: 0 }, { id: 'r', ret: wide }]), 24000)
     expect(Math.max(...left)).toBeGreaterThan(0.005)
     expect(left).not.toEqual(right)

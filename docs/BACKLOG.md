@@ -286,7 +286,7 @@ Things that shipped without the check their plan asked for.
   chord total of the 54 instrument presets went from 9.0% over I1's to 4.7%, the rows more than 10% slower from 108 to 19
   (`docs/measurements/engine-pi-i2/final/`). The same shape is in
   `comb`, `control`, `compressor`, `delay`, `geiger`, `lfo`, `pingPong`, `perlin`, `reverb`, `sampler`, `selector`,
-  `stereoReverb`, `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
+  `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
   `npm run golden` in exact mode.
 - **X14 An audio-rate parameter steps when a held source changes.** A source that holds still through a block hands an
   audio-rate parameter (`frequency`, `detune`, `cutoff`, `gain`) no buffer, so a new value from the MIDI CC node, the
@@ -342,7 +342,6 @@ Things that shipped without the check their plan asked for.
 - **E3 Gate, true brickwall limiter, chorus, flanger, phaser.** A chorus or flanger can't be built from the Delay
   (corrected 2026-11-06, [SPEC-effects-round-2](active/SPEC-effects-round-2.md)); they are the flagship's N7 and N12.
 - **E4 Mixer meters**: peak hold and numeric readouts; a dB fader law.
-- **E5 Stereo plain Reverb** (Stereo reverb and Mono sum cover stereo routing today).
 - **E6 Audio clips and regions**: loop points inside a region, loop crossfades, time-stretch, recording.
 - **E7 Bounce**: stems and batch export.
 - **E8 Wave editor**: slicing a selection to pads (the spectrum view is U9).

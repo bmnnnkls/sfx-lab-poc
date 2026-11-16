@@ -128,10 +128,10 @@ describe('Track audio', () => {
     expect(settled(engine)).toBeCloseTo(Math.tanh(0.2), 5) // b is heard (0.1) and a plays b's sound (0.1)
   })
 
-  it('can modulate: through Mono sum into a Gain\'s CV, the other track scales this one', () => {
+  it('can modulate: through Downmix into a Gain\'s CV, the other track scales this one', () => {
     const modulated = withStereo(
       noteGraphFrom(
-        [{ id: 'in', type: 'trackIn' }, { id: 'ta', type: 'trackAudio', trackId: 'src', params: { tap: 1 } }, { id: 'sum', type: 'monoSum' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+        [{ id: 'in', type: 'trackIn' }, { id: 'ta', type: 'trackAudio', trackId: 'src', params: { tap: 1 } }, { id: 'sum', type: 'downmix' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
         ['in.out>g.in', 'ta.out>sum.in', 'sum.out>g.cv', 'g.out>out.in'],
       ),
       'g',

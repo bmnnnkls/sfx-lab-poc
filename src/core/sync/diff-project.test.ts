@@ -147,6 +147,20 @@ describe('diffProject', () => {
       expect(diffProject(two, at(2))).toEqual([])
     })
 
+    it('a change of a structural parameter rebuilds the graph: a Reverb’s Spread, a Downmix’s Layout; their other knobs do not (ADR-0005, ADR-0010)', () => {
+      const first = withFx(effect('reverb'))
+      const verb = first.tracks[0]!.fx.nodes.find((n) => n.type === 'reverb')!
+      const set = (from: Project, paramId: string, value: number) => editPatchAt(from, { trackId: track.id, graph: 'fx' }, (fx) => setNodeParam(fx, verb.id, paramId, value))
+      expect(diffProject(first, set(first, 'spread', 1)).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(set(first, 'spread', 1), set(first, 'spread', 0.5)).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(first, set(first, 'spread', 0))).toEqual([]) // the default, stored: the same tank
+      expect(diffProject(first, set(first, 'size', 0.9))).toEqual([{ type: 'track/setParam', graph: 'fx', trackId: track.id, nodeId: verb.id, paramId: 'size', value: 0.9 }])
+      const downmix = withFx(effect('downmix'))
+      const node = downmix.tracks[0]!.fx.nodes.find((n) => n.type === 'downmix')!
+      const stereo = editPatchAt(downmix, { trackId: track.id, graph: 'fx' }, (fx) => setNodeParam(fx, node.id, 'layout', 1))
+      expect(diffProject(downmix, stereo).map((c) => c.type)).toEqual(['track/setFx'])
+    })
+
     it('ignores moving a node of the insert graph', () => {
       const next = editPatchAt(project, { trackId: track.id, graph: 'fx' }, (fx) => moveNode(fx, fx.nodes[0]!.id, 300, 300))
       expect(diffProject(project, next)).toEqual([])
@@ -184,7 +198,7 @@ describe('diffProject', () => {
   })
 
   describe('the master bus', () => {
-    const reverb = noteGraphFrom([{ id: 'in', type: 'masterIn' }, { id: 'r', type: 'stereoReverb' }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
+    const reverb = noteGraphFrom([{ id: 'in', type: 'masterIn' }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
     const withMaster = editPatchAt(project, { master: true }, () => reverb)
 
     it('sends the master graph when the project is loaded', () => {

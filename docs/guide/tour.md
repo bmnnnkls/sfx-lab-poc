@@ -61,8 +61,8 @@ Click **✎** on a clip to open it in **Clip**, the piano roll:
 ## Effects, routing and mixing
 
 * **Effects** gives every track an insert graph from *Track in* to *Track out*. Sound can be **stereo** there: *Pan* a
-  mono track, widen it, run a filter or delay in stereo (it follows what reaches it, or the **Channels** select on the node fixes it), or use *Stereo reverb* and
-  *Ping-pong delay*.
+  mono track, widen it, run a filter, delay or reverb in stereo (it follows what reaches it, or the **Channels** select on the node fixes it; a
+  reverb's or delay's **Spread** makes its two sides differ), or use *Ping-pong delay*. *Downmix* turns a stereo sound back into mono.
 * Add a **Return track** from the `+` menu, give it a reverb, and put a **Send** node in other tracks' effects to share
   it.
 * A **Track audio** node plays another track's sound inside a track's effects, for parallel chains or sidechains.

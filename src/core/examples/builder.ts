@@ -67,7 +67,7 @@ const ROW_GAP = 16
 const MODULE_FOOTER_HEIGHT = 34
 const LIVE_WIDGET_HEIGHT = { value: 84, xy: 140, switch: 44, selector: 44 } as const
 /** The nodes whose card carries a picture (`ui/patcher/previews`). */
-const WITH_PICTURE = new Set(['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb', 'stereoReverb'])
+const WITH_PICTURE = new Set(['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb'])
 
 const cardHeight = (node: PatchNode, modules: ModuleLibrary): number => {
   const shape = describeNode(node, modules)

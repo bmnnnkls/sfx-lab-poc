@@ -1,4 +1,5 @@
-import { CC_NAMES, type RoutePolarity } from '@core'
+import { CC_NAMES, type ParamSpec, type RoutePolarity } from '@core'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../shared/icon'
 import { formatParam, fromSlider, snapToStep, toSlider } from '../shared/param-scale'
 import { paramTooltip } from '../shared/tooltip/tooltip-text'
@@ -101,6 +102,67 @@ const WireList = ({ row, onWire }: { row: PropertyRow; onWire: WireActions }) =>
   )
 }
 
+/** A slider's position, 0 to `SLIDER_RESOLUTION`, for a parameter's value. */
+const sliderPosition = (spec: ParamSpec, value: number): number => Math.round(Math.min(1, Math.max(0, toSlider(spec, Math.min(spec.max, Math.max(spec.min, value))))) * SLIDER_RESOLUTION)
+
+/** The value a slider's position stands for, snapped and held inside the range. */
+const sliderValue = (spec: ParamSpec, position: number): number => clampToSpec(spec, snapToStep(spec, fromSlider(spec, position / SLIDER_RESOLUTION)))
+
+interface SliderProps {
+  spec: ParamSpec
+  value: number
+  disabled: boolean
+  onChange(value: number): void
+}
+
+/**
+ * The slider of a `structural` parameter (ADR-0005: read when the node is built, so a change rebuilds the graph, ADR-0010):
+ * it moves freely while dragged and commits once, on release, through the input's native `change` event (a pointer let go, a
+ * key press, a value typed in by a test), so a drag rebuilds the graph once and not on every step of it. The position it
+ * shows while dragged is dropped when the committed value changes (an undo, a preset, another view, another node in the same
+ * row), and when the drag is cancelled (`pointercancel`) or the slider loses the focus, so a drag that ends where it started
+ * (no `change`) or never ends leaves no stale position behind.
+ */
+const ReleaseSlider = ({ spec, value, disabled, onChange }: SliderProps) => {
+  const committed = sliderPosition(spec, value)
+  const [draft, setDraft] = useState<number | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const commit = useRef(onChange)
+  commit.current = onChange
+  useEffect(() => setDraft(null), [committed])
+  useEffect(() => {
+    const element = input.current
+    if (!element) return
+    const release = () => {
+      setDraft(null)
+      commit.current(sliderValue(spec, Number(element.value)))
+    }
+    const drop = () => setDraft(null)
+    element.addEventListener('change', release)
+    element.addEventListener('pointercancel', drop)
+    element.addEventListener('blur', drop)
+    return () => {
+      element.removeEventListener('change', release)
+      element.removeEventListener('pointercancel', drop)
+      element.removeEventListener('blur', drop)
+    }
+  }, [spec])
+  return (
+    <input
+      ref={input}
+      type="range"
+      className={styles.slider}
+      aria-label={spec.label}
+      data-commit="release"
+      min={0}
+      max={SLIDER_RESOLUTION}
+      disabled={disabled}
+      value={draft ?? committed}
+      onChange={(event) => setDraft(Number(event.target.value))}
+    />
+  )
+}
+
 /** One parameter in the property editor: its label, a field and a slider (or a choice), reset, and what drives it. */
 export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, canUnwire = true }: ParamRowProps) => {
   const { spec, value, drivenBy } = row
@@ -118,22 +180,25 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, can
         </select>
       ) : (
         <div className={styles.rowControl}>
-          <NumberField className={styles.number} label={`${spec.label} value`} value={value} disabled={driven} onChange={(next) => onChange(clampToSpec(spec, next))} />
+          <NumberField className={styles.number} label={`${spec.label} value`} value={value} disabled={driven} onRelease={spec.structural === true} onChange={(next) => onChange(clampToSpec(spec, next))} />
           {spec.unit && !spec.format && <span className={styles.unit}>{spec.unit}</span>}
           {spec.format === 'midiNote' && <span className={styles.unit}>{formatParam(spec, value)}</span>}
           {spec.format === 'midiCC' && CC_NAMES[Math.round(value)] && <span className={styles.unit}>{CC_NAMES[Math.round(value)]}</span>}
-          {showsSlider(spec) && (
-            <input
-              type="range"
-              className={styles.slider}
-              aria-label={spec.label}
-              min={0}
-              max={SLIDER_RESOLUTION}
-              disabled={driven}
-              value={Math.round(Math.min(1, Math.max(0, toSlider(spec, Math.min(spec.max, Math.max(spec.min, value))))) * SLIDER_RESOLUTION)}
-              onChange={(event) => onChange(clampToSpec(spec, snapToStep(spec, fromSlider(spec, Number(event.target.value) / SLIDER_RESOLUTION))))}
-            />
-          )}
+          {showsSlider(spec) &&
+            (spec.structural === true ? (
+              <ReleaseSlider spec={spec} value={value} disabled={driven} onChange={onChange} />
+            ) : (
+              <input
+                type="range"
+                className={styles.slider}
+                aria-label={spec.label}
+                min={0}
+                max={SLIDER_RESOLUTION}
+                disabled={driven}
+                value={sliderPosition(spec, value)}
+                onChange={(event) => onChange(sliderValue(spec, Number(event.target.value)))}
+              />
+            ))}
         </div>
       )}
       <div className={styles.rowActions}>

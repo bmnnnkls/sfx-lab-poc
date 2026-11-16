@@ -611,3 +611,104 @@ now through a two-channel `sum`, a lifted shared *Delay*, a `newest` downmix and
 scenes as at `f496ecc` but *arp* (above). The scene harness, ABBA against `f496ecc` (load 3.2 to 3.7): every scene
 −2.4% to +0.8%; against I2's baseline the worst scene 1.072, as `f496ecc`'s own; none over 10%. Every smoke group (266)
 and the audio specs (36); link check clean. Commit `b22c01a`.
+
+**Step 5: the nodes** (senior; one engineer; two rework rounds, one blocker). *Reverb* is `lift` with `spread` (0 to 1,
+`structural`): instance k's tank lengthens every line by `spreadOffset = round(k · spread · 23)` samples at 44.1 kHz,
+read from `NodeSetup.channel`. *Stereo reverb* and *Mono sum* are deleted (ADR-0014 rule 4); the sanitizer already
+skips an unknown type with a warning and drops its wires, so a file saved on the branch holding them loses those nodes
+(ADR-0002 rule 2). The delay's `spread` is a plain parameter: channel k's time is `min(8 s, time · (1 + k · spread ·
+0.1))`, through the tap's crossfade; gap and tail per channel. *Downmix* (`downmix.node.ts`) is a `layout` node with an
+undeclared input and a structural `layout` option (mono, stereo; default mono) for its output, special-cased by type in
+`channelCounts` as *Track in* is, with a matrix per input count built in `create`; it takes no channel override (the
+rework: its output is its Layout), and `soundShape` reads the Layout. *Pan*'s input is undeclared: one channel placed
+(`placeGains`), two balanced (`balanceGains`), more downmixed to stereo first. The compressor is a `layout` node whose
+detector reads the largest magnitude across the channels of `in` or `sidechain` (a non-finite channel counts 0) and
+puts one gain on every channel; `gr` stays one channel. The sampler is a `layout` source whose output has its sample's
+played count, 2 for a sample of exactly two channels and 1 otherwise; at 1 it plays `monoAt`, at 2 `channelAt` 0 and 1.
+`channelCounts` takes `samples` and `PlanSettings.samples` carries them to both compilers. The registry, node docs,
+previews, the examples (the three returns on *Reverb* at `spread` 1, the three *Mono sum* on *Downmix*) and BACKLOG
+(E5 deleted, X13 without `stereoReverb`; the I6 plan's list follows) are updated.
+
+Beyond the step's text, each needed by its Design:
+
+* **`sample/setChannels`**, a new engine command (as `sample/setLoop`), held in `SampleBank.infos`: the engine had no
+  `SampleInfo` at compile time. `diffProject` sends it before any graph, and re-diffs every track when a sample's played
+  count changes.
+* **`structureOf`** (`diff-project.ts`) carries every structural parameter's value and a sampler's played count: a
+  Spread or Layout change, or a swap to a sample of another played count, rebuilds; a swap of the same count stays
+  `track/setSample`. "Rebuilds that node alone" has no mechanism before I4 (ADR-0010's install): the whole graph is
+  rebuilt and every tail in it stops, as any structural edit does today; the plan-level check shows only the reverb's
+  setups differ, which I4's identity rule will use.
+* **A structural parameter's control commits on release** (`ParamRow.tsx`'s `ReleaseSlider`, `NumberField`'s
+  `onRelease`; the DSP review): Spread is a slider, and a rebuild on every move would cut the tail up to a hundred times
+  in a drag. Other parameters behave as before.
+* `nodeTailSeconds` and `nodeGapSeconds` (`engine/tail.ts`) take a channel count (default 2) and read the longest over a
+  lifted node's instances, as the Design's "the widest channel's spread" asks.
+* The sampler's `derive` writes `midiToFrequency` and `centsToRatio` out inline: once `process` grew, V8 stopped
+  inlining them and `node/sampler/curve` read 64 B/block (found with `ALLOC_SITES`). For gotchas at landing.
+
+Found and decided in the step:
+
+* **A file of more than two channels plays mono, not two** (the correctness review's blocker). The decoder keeps such a
+  file as one averaged channel (`keepChannels`, `src/audio/decode-audio.ts`) while `SampleInfo.channels` holds the
+  file's count, so the Design's `min(SampleInfo.channels, 2)` played one averaged channel twice. The played count is 2
+  only for exactly two channels; the step's check "a file of more than two channels plays two" was written against a
+  wrong reading of the decoder, and the wave editor's pre-load count follows the same rule. Keeping a file's first two
+  channels would be a decoder change, for the owner.
+* **The override set grows from 7 to 11 minus *Downmix***: *Reverb* is `lift`, and *Pan* and the sampler have an
+  undeclared port, so `hasChannelOverride` (step 3's rule) gives them a Channels select (the sampler at 1 plays the
+  average); `channelCounts` now applies an override only where `hasChannelOverride` allows it. For the owner, with the
+  ADR-0006 rule 6 proposal.
+* **Fixtures:** `shipped-signatures.json`, 60 of 272 keys, exactly the graphs holding the replaced nodes or carrying Low
+  Light's modules (the Kick-duck module holds *Downmix*), shown equal to the old ones with the two types read back;
+  among them Factory revisions 24, 25, 26, 28, 29. `shipped-channels.json`, 15 of 115: 10 by the renames (identical
+  buffer runs), 5 (`demo/0..2`, `default/patch`, `starters/5:instrument/fx`) by one more one-channel buffer, the delay's
+  `spread` automation buffer. `shipped-channels.test.ts` gains `WRITE_CHANNELS=1`.
+* *Pan* on a stereo signal balances: a return using *Pan* at −1 gets √2 on the left where it placed the average
+  (`send-invalidation.test`). A plain *Reverb* or compressor behind stereo now runs stereo; a compressor with a mono
+  `in` and a stereo `sidechain` makes two identical channels (the widest of its inputs; ADR-0006 rule 6's "mono stays
+  cheap" says nothing of a sidechain, for the owner).
+
+Kept for later: **automation, MIDI and overrides on a structural parameter** (Spread, Layout) are offered and resolve as
+automatable but do nothing (the node reads them only in `create`; snapshots and presets do recall them): whether they
+leave the target lists is for the owner (ADR-0005 doesn't say). A module exposing an inner *Downmix*'s Layout as a knob
+shows its outside port at the stored layout (cosmetic). *Pan* and *Downmix* build their downmix matrices at create
+(about 6.7 and 3.7 µs an instance); the compressor's mix pass re-reads a per-frame mix with Mix unbuffered; the lifted
+*Reverb* pair repeats *Stereo reverb*'s shared predelay (3% at the node, presets 1.02 to 1.05). Above two channels
+*Pan* and *Downmix* go through `layoutOf(n)`, `discrete`, so they keep the first channels (a wire carries a count, as
+the Design says; no picker reaches it). For step 7: the patcher's canvas drawing a stereo *Downmix*'s wire (the shape
+says 2), the patcher's `channelCounts` call without the project's samples, the property-editor paragraph's "**Stereo**"
+switch (`control-nodes-and-panels.md`), `mixing-and-routing.md`'s "Instruments are mono" (a sampler with a stereo sample
+is stereo now), `docs/decisions/README.md` row 213 and `IDEAS.md`'s snapshot naming the old nodes, `reference/baselines.md`'s
+`stereoReverb` rows. The edited `docs/browser-checks/` scripts pass `node --check` and were not run. From the second
+rework's review: no test covers the wave editor's count for a file of more than two channels before its audio loads
+(`keptChannels`, which also sizes Insert silence); an outside change arriving mid-drag and the drag ending at its start
+can leave the Spread slider showing a draft until it loses focus (Chromium fires no `change`); the draft resets after
+paint, not during render; the smoke spec doesn't exercise `pointercancel` or `blur` alone; the sampler's comment on a
+caller handing fewer views than its count (it gets the average, not the left).
+
+*Check:* *Reverb* at `spread` 0 on two channels gives identical channels, channel 0 bit for bit with `ef1394b`'s mono
+*Reverb*; at 1 with the same signal in both channels bit for bit with *Stereo reverb* (`ef1394b`'s sha256, 44.1 and
+48 kHz, blocks of 1 and 37); every line's length as the Design's rule at four rates; tails within the declared one (the
+worst 22.5 s against 28.0 s); a Spread or Layout change rebuilds, another knob sends `setParam`, and across a Spread
+change only the reverb's setups and buffers differ. The delay at `spread` 1: first echoes 14400, 15840, 17280 frames
+for 0.3 s at 48 kHz (a tenth apart), the 8 s cap held, no click on a `spread` jump, `spread` 0 bit for bit with
+`ef1394b`. *Downmix* bit for bit with *Mono sum* (with −0, NaN, Inf). *Pan* on stereo equals the strip's balance over
+201 positions, on mono bit for bit with `ef1394b`. The compressor: anti-phase and hard-panned input compressed bit for
+bit as the one channel alone, one channel bit for bit with `ef1394b` (`out` and `gr`, peak and RMS, sidechain, NaN),
+`gr` one channel. The sampler: a stereo sample at 2 plays `channelAt` 0 and 1, each bit for bit with a mono sample of
+that channel; a mono sample bit for bit with `ef1394b`; a six-channel file plays its stored average, mono; a swap of the
+same played count sends `track/setSample`, of another count rebuilds. Golden: 51 renders exact; the 10 that change
+(Low Light scenes 1, 5, 6, 8; Glass Rain scenes 1 to 6) are bit-identical to `ef1394b` with the reverb returns muted,
+and only the Hall returns moved (Low Light's Room bit-identical), each within ±0.36 dB a channel, correlation within
+0.008, no click, NaN or denormal; the Factory's three return items byte-identical (the same signal in both channels).
+Their before and after WAVs, for the owner's listening check, are in the session scratchpad (`step5-listening/`, with
+a README); the references are not retaken (step 7). Typecheck clean; 4471 unit tests; golden 62 with exact mode off,
+52 with it (the 10 above); the allocation probe's 162 rows (`node/stereoReverb`, `/curve`, `node/monoSum` and
+`node/compressor/4` gone; `node/downmix`, `node/reverb/stereo`, `node/reverb/4`, `node/pan/stereo`,
+`node/sampler/stereo` new), every node and graph row 0, the scenes as at `ef1394b`. The CPU harness, ABBA against
+`ef1394b` at load 2.0 to 4.1: scenes geomean 1.002 (none over 1.5%), presets geomean 1.000 (worst 1.049; the returns
+1.02 to 1.05); against I2 the worst scene 1.07, the worst preset 1.04; the linked compressor 4.1 µs at two channels
+against 7.7 for two lifted ones; *Pan* 4 to 5% and the sampler 5% over `ef1394b` (7% over I2); no node row over 10% but
+the two that swing between two readings at HEAD and in I2 (`smooth`, `follower`). Every smoke group (267, with the new
+structural-parameter spec) and the audio specs (36); link check clean.

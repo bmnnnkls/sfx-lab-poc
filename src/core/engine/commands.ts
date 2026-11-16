@@ -157,6 +157,12 @@ export type EngineCommand =
   /** Sets or clears a sample's loop (`SampleInfo.loop`); it may come before the sample's audio, and outlives it. */
   | { readonly type: 'sample/setLoop'; readonly sampleId: string; readonly loop: SampleLoop | null }
   /**
+   * Sets a sample's file channel count (`SampleInfo.channels`), or forgets it (null) when the project no longer lists it: a
+   * sampler's output has its sample's played count, worked out when a graph is compiled (ADR-0006), so it comes before the
+   * graphs that play it and may come before the sample's audio. A sample the engine has no count for plays one channel.
+   */
+  | { readonly type: 'sample/setChannels'; readonly sampleId: string; readonly channels: number | null }
+  /**
    * Auditions a sample straight to the master: the whole sample, or frames `from` up to `to`, once or (`loop`) until
    * stopped. Its position is reported in `EngineStatus.preview`.
    */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type NodeDefinition, type PortSpec, findNodeDefinition } from '../dsp'
-import { channelCounts, channelOverride } from './channel-counts'
+import { channelCounts, channelOverride, playedChannels } from './channel-counts'
 import type { Patch, PatchConnection, PatchNode } from './types'
 
 /*
@@ -95,7 +95,7 @@ describe('channel counts', () => {
   })
 
   it('a mono node is one channel whatever reaches it, and under an override too', () => {
-    const patch = patchOf([node('q', 'quad'), node('v', 'reverb', { channels: 2 }), node('a', 'abs')], [wire('q.out', 'v.in'), wire('q.out', 'a.in')])
+    const patch = patchOf([node('q', 'quad'), node('v', 'level', { channels: 2 }), node('a', 'abs')], [wire('q.out', 'v.in'), wire('q.out', 'a.in')])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('v')).toEqual({ channels: 1, inputs: [1], outputs: [1] })
     expect(counts.get('a')).toEqual({ channels: 1, inputs: [1], outputs: [1] })
@@ -110,12 +110,12 @@ describe('channel counts', () => {
   })
 
   it('Track in follows its override, as before; a layout node with every port declared widens nothing under it', () => {
-    const patch = patchOf([node('in', 'trackIn'), node('wide', 'trackIn', { channels: 2 }), node('p', 'pan', { channels: 2 }), node('s', 'monoSum', { channels: 2 })], [])
+    const patch = patchOf([node('in', 'trackIn'), node('wide', 'trackIn', { channels: 2 }), node('w', 'width', { channels: 4 }), node('p', 'pingPong', { channels: 1 })], [])
     const counts = channelCounts(patch, definitions)
     expect(counts.get('in')?.outputs).toEqual([1])
     expect(counts.get('wide')?.outputs).toEqual([2])
-    expect([counts.get('p')?.inputs, counts.get('p')?.outputs]).toEqual([[1], [2]])
-    expect([counts.get('s')?.inputs, counts.get('s')?.outputs]).toEqual([[2], [1]])
+    expect([counts.get('w')?.inputs, counts.get('w')?.outputs]).toEqual([[2], [2]])
+    expect([counts.get('p')?.inputs, counts.get('p')?.outputs]).toEqual([[2], [2]])
   })
 
   it('carries a count down a chain, and an input that hears several sources hears the widest', () => {
@@ -168,5 +168,64 @@ describe('channel counts', () => {
     expect(counts.has('m')).toBe(false)
     expect(counts.get('f')?.channels).toBe(4) // in patch order: the quad first, then the filter, which hears it
     expect(counts.get('g')?.channels).toBe(4)
+  })
+})
+
+describe('the nodes of I3a step 5', () => {
+  it('Pan takes what reaches it, one channel or two, and gives two', () => {
+    const patch = patchOf([node('m', 'noise'), node('s', 'trackIn', { channels: 2 }), node('a', 'pan'), node('b', 'pan')], [wire('m.out', 'a.in'), wire('s.out', 'b.in')])
+    const counts = channelCounts(patch, definitions)
+    expect(counts.get('a')).toEqual({ channels: 1, inputs: [1], outputs: [2] })
+    expect(counts.get('b')).toEqual({ channels: 2, inputs: [2], outputs: [2] })
+  })
+
+  it('Downmix takes what reaches it and gives its Layout setting’s channels, whatever reaches it', () => {
+    const patch = patchOf(
+      [node('q', 'quad'), node('m', 'noise'), node('d1', 'downmix'), node('d2', 'downmix', { params: { layout: 1 } }), node('d3', 'downmix', { params: { layout: 1 } }), node('d4', 'downmix', { params: { layout: 7 } })],
+      [wire('q.out', 'd1.in'), wire('q.out', 'd2.in'), wire('m.out', 'd3.in'), wire('q.out', 'd4.in')],
+    )
+    const counts = channelCounts(patch, definitions)
+    expect(counts.get('d1')).toEqual({ channels: 4, inputs: [4], outputs: [1] })
+    expect(counts.get('d2')).toEqual({ channels: 4, inputs: [4], outputs: [2] })
+    expect(counts.get('d3')).toEqual({ channels: 1, inputs: [1], outputs: [2] })
+    // A setting past the list is held to its last layout, stereo.
+    expect(counts.get('d4')?.outputs).toEqual([2])
+    // It takes no channel override: one in a graph built in code changes nothing.
+    const fixed = channelCounts(patchOf([node('q', 'quad'), node('d', 'downmix', { channels: 1 })], [wire('q.out', 'd.in')]), definitions)
+    expect(fixed.get('d')).toEqual({ channels: 4, inputs: [4], outputs: [1] })
+  })
+
+  it('the sampler plays two channels for a stereo file, one for any other (a file of more is kept as their average), without a sample, with one the project doesn’t list, or as an override says', () => {
+    const samples = new Map([['mono', { channels: 1 }], ['stereo', { channels: 2 }], ['six', { channels: 6 }]])
+    const patch = patchOf(
+      [
+        node('none', 'sampler'),
+        node('m', 'sampler', { sampleId: 'mono' }),
+        node('s', 'sampler', { sampleId: 'stereo' }),
+        node('x', 'sampler', { sampleId: 'six' }),
+        node('u', 'sampler', { sampleId: 'unlisted' }),
+        node('o', 'sampler', { sampleId: 'stereo', channels: 1 }),
+        node('f', 'filter'),
+      ],
+      [wire('s.out', 'f.in')],
+    )
+    const counts = channelCounts(patch, definitions, undefined, samples)
+    expect(['none', 'm', 's', 'x', 'u', 'o', 'f'].map((id) => counts.get(id)?.outputs[0])).toEqual([1, 1, 2, 1, 1, 1, 2])
+    expect(counts.get('s')?.inputs).toEqual([1, 1])
+    // Without the project's samples, every sampler plays one channel.
+    expect(channelCounts(patch, definitions).get('s')?.outputs).toEqual([1])
+    expect([playedChannels(undefined), playedChannels('stereo', samples), playedChannels('six', samples), playedChannels('stereo', new Map([['stereo', { channels: 0 }]]))]).toEqual([1, 2, 1, 1])
+  })
+
+  it('the compressor and Reverb follow what reaches them; the compressor’s GR stays one channel', () => {
+    const patch = patchOf(
+      [node('s', 'trackIn', { channels: 2 }), node('m', 'noise'), node('c', 'compressor'), node('k', 'compressor'), node('v', 'reverb')],
+      [wire('s.out', 'c.in'), wire('m.out', 'k.in'), wire('s.out', 'k.sidechain'), wire('s.out', 'v.in')],
+    )
+    const counts = channelCounts(patch, definitions)
+    expect(counts.get('c')).toEqual({ channels: 2, inputs: [2, 2], outputs: [2, 1] })
+    // A stereo sidechain makes the node two channels wide: its mono input is heard in both.
+    expect(counts.get('k')).toEqual({ channels: 2, inputs: [2, 2], outputs: [2, 1] })
+    expect(counts.get('v')).toEqual({ channels: 2, inputs: [2], outputs: [2] })
   })
 })

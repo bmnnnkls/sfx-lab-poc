@@ -16,6 +16,8 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'mix', label: 'Mix', min: 0, max: 1, default: 0.35 },
   { ...timeSyncParam, smoothMs: 0 },
   { ...delayDivisionParam, smoothMs: 0 },
+  // How far each channel's time is from the one before it, a tenth of the time at 1 (ADR-0006 rule 2; decision 2 of the I3a plan).
+  { id: 'spread', label: 'Spread', min: 0, max: 1, default: 0, step: 0.01 },
 ]
 
 const TIME = 0
@@ -23,19 +25,32 @@ const FEEDBACK = 1
 const MIX = 2
 const SYNC = 3
 const DIVISION = 4
+const SPREAD = 5
 
-/** The longest the settings in `values` make it wait for an echo (a synced time at the slowest tempo): its gap, and a round of its tail. */
-const timeOf = (values: Float64Array): number =>
-  longestDelaySeconds(heldValue(values, PARAMS, TIME), heldValue(values, PARAMS, SYNC), heldValue(values, PARAMS, DIVISION))
+/** How much later each channel's echo is than the channel's before it at Spread 1, as a fraction of the time (`time · (1 + k · spread · 0.1)`). */
+const SPREAD_STEP = 0.1
+
+/**
+ * The longest the settings in `values` make channel `channel` wait for an echo (a synced time at the slowest tempo): its gap,
+ * and a round of its tail. Each instance declares its own channel's, so a lifted node's longest is its widest channel's.
+ */
+const timeOf = (values: Float64Array, channel: number): number =>
+  Math.min(
+    LONGEST,
+    longestDelaySeconds(heldValue(values, PARAMS, TIME), heldValue(values, PARAMS, SYNC), heldValue(values, PARAMS, DIVISION)) *
+      (1 + channel * heldValue(values, PARAMS, SPREAD) * SPREAD_STEP),
+  )
 
 /**
  * Feedback delay line with linear-interpolated reads and a dry/wet mix.
  *
  * Node API v2 (ADR-0005): the line is as long as the longest time (`MAX_DELAY_SECONDS`, fixed, so there is no structural
  * parameter), allocated in `create`; the time is worked out once per block from the settings and the tempo, or per frame
- * under a buffer on Time, Sync or Division (a clamp, and a table lookup when synced: nothing costly), with Feedback and Mix
- * read per frame; the two read heads crossfade to a new time as before (`DelayTap`), taking one only when their 20 ms fade
- * is done, so a time that keeps moving keeps them fading (two reads a frame instead of one).
+ * under a buffer on Time, Sync, Division or Spread (a clamp, and a table lookup when synced: nothing costly), with Feedback and
+ * Mix read per frame; the two read heads crossfade to a new time as before (`DelayTap`), taking one only when their 20 ms fade
+ * is done, so a time that keeps moving keeps them fading (two reads a frame instead of one). Lifted (ADR-0006 rule 2): one
+ * instance per channel, and channel k's time is `time · (1 + k · spread · 0.1)` (`NodeSetup.channel`), capped at the line's
+ * length; channel 0 keeps the time, and at Spread 0 every channel does, bit for bit as before Spread existed.
  */
 class Delay implements DspNode {
   /** Every setting enters the loop or the read heads directly: read per frame under a buffer. */
@@ -45,8 +60,11 @@ class Delay implements DspNode {
   private readonly tap: DelayTap
   /** Where `delaySecondsInto` writes the time (a typed array: no double is boxed on the way back). */
   private readonly seconds = new Float64Array(1)
+  /** This instance's channel in a lifted node (`NodeSetup.channel`): its time is `time · (1 + channel · spread · 0.1)`. */
+  private readonly channel: number
 
-  constructor(sampleRate: number) {
+  constructor(sampleRate: number, channel: number) {
+    this.channel = channel
     this.tap = new DelayTap(sampleRate)
     this.line = new Float32Array(Math.ceil(MAX_DELAY_SECONDS * sampleRate) + 2)
   }
@@ -72,7 +90,8 @@ class Delay implements DspNode {
     }
     const seconds = this.seconds
     delaySecondsInto(seconds, 0, current, TIME, SYNC, DIVISION, ctx)
-    const delaySamples = (seconds[0] as number) * sampleRate
+    const spread = 1 + this.channel * (current[SPREAD] as number) * SPREAD_STEP
+    const delaySamples = Math.min(LONGEST, (seconds[0] as number) * spread) * sampleRate
     const feedback = current[FEEDBACK] as number
     const mix = current[MIX] as number
     let writeIndex = this.writeIndex
@@ -106,20 +125,22 @@ class Delay implements DspNode {
     const current = held.current
     const size = line.length
     const seconds = this.seconds
+    const channel = this.channel
     delaySecondsInto(seconds, 0, current, TIME, SYNC, DIVISION, ctx)
-    let delaySamples = (seconds[0] as number) * sampleRate
+    let delaySamples = Math.min(LONGEST, (seconds[0] as number) * (1 + channel * (current[SPREAD] as number) * SPREAD_STEP)) * sampleRate
     let feedback = current[FEEDBACK] as number
     let mix = current[MIX] as number
     let writeIndex = this.writeIndex
     let poison = 0
-    const timeMoves = held.isBuffered(TIME) || held.isBuffered(SYNC) || held.isBuffered(DIVISION)
+    const timeMoves = held.isBuffered(TIME) || held.isBuffered(SYNC) || held.isBuffered(DIVISION) || held.isBuffered(SPREAD)
     for (let i = 0; i < frames; i++) {
       held.frame(i)
       if (timeMoves) {
-        if (Math.round(current[SYNC] as number) !== 1) delaySamples = Math.min(LONGEST, Math.min(2, Math.max(0.001, current[TIME] as number))) * sampleRate
+        const spread = 1 + channel * (current[SPREAD] as number) * SPREAD_STEP
+        if (Math.round(current[SYNC] as number) !== 1) delaySamples = Math.min(LONGEST, Math.min(2, Math.max(0.001, current[TIME] as number)) * spread) * sampleRate
         else {
           delaySecondsInto(seconds, 0, current, TIME, SYNC, DIVISION, ctx)
-          delaySamples = (seconds[0] as number) * sampleRate
+          delaySamples = Math.min(LONGEST, (seconds[0] as number) * spread) * sampleRate
         }
       }
       feedback = current[FEEDBACK] as number
@@ -148,7 +169,7 @@ export const delayNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'lift',
-  tailSeconds: (_setup: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values), heldValue(values, PARAMS, FEEDBACK)),
-  gapSeconds: (_setup: NodeSetup, values: Float64Array) => timeOf(values),
-  create: ({ sampleRate }) => new Delay(sampleRate),
+  tailSeconds: ({ channel }: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values, channel), heldValue(values, PARAMS, FEEDBACK)),
+  gapSeconds: ({ channel }: NodeSetup, values: Float64Array) => timeOf(values, channel),
+  create: ({ sampleRate, channel }) => new Delay(sampleRate, channel),
 }

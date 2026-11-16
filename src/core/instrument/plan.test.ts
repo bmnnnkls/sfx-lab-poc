@@ -3,7 +3,7 @@ import { MAX_BLOCK_FRAMES } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { instantiateStage, stageContext } from './executor'
-import { type PlanNode, compileGraphPlan, compileInstrumentPlan } from './plan'
+import { type GraphPlan, type PlanNode, compileGraphPlan, compileInstrumentPlan } from './plan'
 import { BufferPool, BufferTable } from './pool'
 import { bufferKey } from './stages'
 
@@ -192,7 +192,7 @@ describe('an instrument’s plan', () => {
 
 describe('a node that handles the layout itself', () => {
   const patch = noteGraphFrom(
-    [{ id: 'in', type: 'trackIn' }, { id: 'pan', type: 'pan' }, { id: 'sum', type: 'monoSum' }, { id: 'out', type: 'trackOut' }],
+    [{ id: 'in', type: 'trackIn' }, { id: 'pan', type: 'pan' }, { id: 'sum', type: 'downmix' }, { id: 'out', type: 'trackOut' }],
     ['in.out>pan.in', 'pan.out>sum.in', 'sum.out>out.in'],
   )
   const channels = (plan: ReturnType<typeof compileGraphPlan>, node: string, port: string) => plan.buffers[plan.outputs.get(bufferKey(node, port))!]!.channels
@@ -237,13 +237,40 @@ describe('a node that handles the layout itself', () => {
     }
   })
 
-  it('an adapted one (fixed stereo ports in v1) keeps its other ports at one channel under a stray `stereo`, as v1 did', () => {
+  it('Pan and Downmix take what reaches them (I3a step 5): an override of the same count gives the same plan', () => {
     const plan = compileGraphPlan(stereo(patch, ['in', 'pan', 'sum']), SETTINGS)
     const pan = nodeOf(plan.stage.nodes, 'pan')
-    // Pan's input is a sum of the stereo Track in into one channel; Mono sum's output stays one channel.
-    expect(plan.buffers[pan.inputs[0]!]!.channels).toBe(1)
+    const sum = nodeOf(plan.stage.nodes, 'sum')
+    // Pan reads the stereo Track in in place (and balances it); Downmix's output is its Layout setting's one channel.
+    expect(pan.inputs[0]).toBe(plan.outputs.get(bufferKey('in', 'out')))
     expect(channels(plan, 'pan', 'out')).toBe(2)
-    expect(channels(plan, 'sum', 'out')).toBe(1)
+    expect([plan.buffers[sum.inputs[0]!]!.channels, channels(plan, 'sum', 'out')]).toEqual([2, 1])
+    expect([sum.setups.length, sum.setups[0]!.channels, sum.setups[0]!.layout]).toEqual([1, 2, 'stereo'])
     expect(plan).toEqual(compileGraphPlan(stereo(patch, ['in']), SETTINGS))
+    // A mono Track in: Pan places one channel, Downmix passes it as it is.
+    const mono = compileGraphPlan(patch, SETTINGS)
+    expect([mono.buffers[nodeOf(mono.stage.nodes, 'pan').inputs[0]!]!.channels, channels(mono, 'pan', 'out')]).toEqual([1, 2])
+  })
+})
+
+describe('a structural parameter (ADR-0005)', () => {
+  it('a Reverb’s Spread changes that node’s setups alone: what ADR-0010 rule 4’s install (I4) will rebuild; today the whole graph is rebuilt (`diff-project.test.ts`)', () => {
+    const graph = (spread: number) =>
+      stereo(
+        noteGraphFrom(
+          [{ id: 'in', type: 'returnIn' }, { id: 'f', type: 'filter' }, { id: 'r', type: 'reverb', params: { spread } }, { id: 'd', type: 'delay' }, { id: 'out', type: 'trackOut' }],
+          ['in.out>f.in', 'f.out>r.in', 'r.out>d.in', 'd.out>out.in'],
+        ),
+        ['f'],
+      )
+    const [before, after] = [0, 1].map((spread) => compileGraphPlan(graph(spread), SETTINGS)) as [GraphPlan, GraphPlan]
+    const setups = (plan: GraphPlan) => new Map(plan.stage.nodes.map((node) => [node.id, node.setups]))
+    for (const [id, setup] of setups(before)) {
+      if (id === 'r') expect(setups(after).get(id), id).not.toEqual(setup)
+      else expect(setups(after).get(id), id).toEqual(setup)
+    }
+    expect(nodeOf(after.stage.nodes, 'r').setups.map((setup) => [setup.channel, setup.structural[4]])).toEqual([[0, 1], [1, 1]])
+    // Spread has no automation buffer and no socket: the buffers are the same.
+    expect(after.buffers).toEqual(before.buffers)
   })
 })

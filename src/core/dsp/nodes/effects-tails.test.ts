@@ -15,22 +15,31 @@ import { MAX_TAIL_SECONDS, TAIL_LEVEL, feedbackTailSeconds } from './tail'
 
 const RATE = 48000
 
-const setupAt = (sampleRate: number, params: number): NodeSetup => ({ sampleRate, structural: new Float64Array(params), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0 })
-
 const definitionOf = (type: string): NodeDefinition => nodeDefinitions.find((definition) => definition.type === type) ?? expect.unreachable(type)
 
 const valuesOf = (definition: NodeDefinition, params: Readonly<Record<string, number>>): Float64Array =>
   Float64Array.from(definition.params, (spec) => params[spec.id] ?? spec.default)
 
-/** The tail `type` declares at `params` (the others at their defaults), at 48 kHz. */
-const tailAt = (type: string, params: Readonly<Record<string, number>> = {}): number => {
+/** One instance's setup at `params`: its structural values, and `channel`, the instance's channel in a lifted node. */
+const setupAt = (definition: NodeDefinition, params: Readonly<Record<string, number>>, channel = 0): NodeSetup => ({
+  sampleRate: RATE,
+  structural: Float64Array.from(definition.params, (spec) => (spec.structural === true ? (params[spec.id] ?? spec.default) : 0)),
+  channels: 1,
+  layout: 'mono',
+  channel,
+  quality: 'normal',
+  voiceSalt: 0,
+})
+
+/** The tail `type` declares at `params` (the others at their defaults), at 48 kHz, for the instance of `channel`. */
+const tailAt = (type: string, params: Readonly<Record<string, number>> = {}, channel = 0): number => {
   const definition = definitionOf(type)
-  return definition.tailSeconds?.(setupAt(RATE, definition.params.length), valuesOf(definition, params)) ?? 0
+  return definition.tailSeconds?.(setupAt(definition, params, channel), valuesOf(definition, params)) ?? 0
 }
 
-const gapAt = (type: string, params: Readonly<Record<string, number>> = {}): number => {
+const gapAt = (type: string, params: Readonly<Record<string, number>> = {}, channel = 0): number => {
   const definition = definitionOf(type)
-  return definition.gapSeconds?.(setupAt(RATE, definition.params.length), valuesOf(definition, params)) ?? 0
+  return definition.gapSeconds?.(setupAt(definition, params, channel), valuesOf(definition, params)) ?? 0
 }
 
 const mulberry32 = (seed: number) => {
@@ -55,9 +64,9 @@ const noise = (seed = 7): Excitation => {
 const sine = (frequency: number): Excitation => (frame) => Math.sin((2 * Math.PI * frequency * frame) / RATE)
 
 /** One node driven natively a block at a time: `input(frame)` into every audio input channel, `cv(frame)` into the value ones. */
-const driver = (type: string, params: Readonly<Record<string, number>>) => {
+const driver = (type: string, params: Readonly<Record<string, number>>, channel = 0) => {
   const definition = definitionOf(type)
-  const node = definition.create(setupAt(RATE, definition.params.length))
+  const node = definition.create(setupAt(definition, params, channel))
   const frame = { values: valuesOf(definition, params), buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) }
   const channelsOf = (port: NodeDefinition['inputs'][number]) => port.channels ?? 1
   const inputs = definition.inputs.map((port) => Array.from({ length: channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES)))
@@ -91,10 +100,10 @@ const silence: Excitation = () => 0
  * Plays `excitation` for `playSeconds`, then silence, until the declared tail and a second more have passed, and returns how
  * long the output stayed above −80 dB of `reference` ('input': the input's peak, 1; 'loudest': the loudest the node played).
  */
-const ringsFor = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, playSeconds: number, reference: 'input' | 'loudest'): { ringsFor: number; peak: number } => {
-  const run = driver(type, params)
+const ringsFor = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, playSeconds: number, reference: 'input' | 'loudest', channel = 0): { ringsFor: number; peak: number } => {
+  const run = driver(type, params, channel)
   const playBlocks = Math.ceil((playSeconds * RATE) / MAX_BLOCK_FRAMES)
-  const totalBlocks = playBlocks + Math.ceil(((tailAt(type, params) + 1) * RATE) / MAX_BLOCK_FRAMES)
+  const totalBlocks = playBlocks + Math.ceil(((tailAt(type, params, channel) + 1) * RATE) / MAX_BLOCK_FRAMES)
   const levels: number[] = []
   for (let b = 0; b < totalBlocks; b++) levels.push(run.block(b < playBlocks ? excitation : silence))
   const peak = Math.max(...levels)
@@ -110,9 +119,9 @@ const ringsFor = (type: string, params: Readonly<Record<string, number>>, excita
 }
 
 /** That the render rings for at most the declared tail (to the block), and is not silence (so the check measured something). */
-const expectWithinTail = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, reference: 'input' | 'loudest', playSeconds = 0.25): number => {
-  const tail = tailAt(type, params)
-  const { ringsFor: rang, peak } = ringsFor(type, params, excitation, playSeconds, reference)
+const expectWithinTail = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, reference: 'input' | 'loudest', playSeconds = 0.25, channel = 0): number => {
+  const tail = tailAt(type, params, channel)
+  const { ringsFor: rang, peak } = ringsFor(type, params, excitation, playSeconds, reference, channel)
   expect(peak).toBeGreaterThan(0.01)
   expect(rang, `${type} ${JSON.stringify(params)} rings for ${rang} s, declares ${tail} s`).toBeLessThanOrEqual(tail + MAX_BLOCK_FRAMES / RATE)
   return rang
@@ -142,6 +151,16 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expectWithinTail('delay', { sync: 1, division: 10, feedback: 0.8, mix: 1 }, noise(), 'input')
   })
 
+  it('delay with Spread: each channel declares its own time, time · (1 + k · spread · 0.1), capped at the line, and rings within it', () => {
+    expect(gapAt('delay', { time: 0.3, spread: 1 }, 0)).toBeCloseTo(0.3, 12)
+    expect(gapAt('delay', { time: 0.3, spread: 1 }, 1)).toBeCloseTo(0.33, 12)
+    expect(gapAt('delay', { time: 0.3, spread: 0.5 }, 3)).toBeCloseTo(0.345, 12)
+    expect(gapAt('delay', { time: 0.3, spread: 0 }, 3)).toBe(gapAt('delay', { time: 0.3 }))
+    expect(gapAt('delay', { sync: 1, division: 23, spread: 1 }, 1)).toBe(8)
+    expect(tailAt('delay', { time: 0.3, spread: 1 }, 1)).toBeGreaterThan(tailAt('delay', { time: 0.3, spread: 1 }, 0))
+    expect(expectWithinTail('delay', { time: 0.1, feedback: 0.95, mix: 1, spread: 1 }, noise(), 'input', 0.25, 1)).toBeGreaterThan(10)
+  })
+
   it('pingPong: as the delay, its echoes crossing from line to line', () => {
     expect(gapAt('pingPong', { time: 0.4 })).toBeCloseTo(0.4, 12)
     expectWithinTail('pingPong', {}, noise(), 'input')
@@ -158,15 +177,27 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expectWithinTail('comb', { follow: 1, frequency: 20, feedback: 0.9, damping: 0.99 }, noise(), 'input', 0.05)
   })
 
-  it('reverb and stereoReverb: from their Size and predelay, 80 dB below the input although the tank builds up above it; no gap', () => {
-    for (const type of ['reverb', 'stereoReverb']) {
-      expect(gapAt(type, { size: 1 }), type).toBe(0)
-      expect(tailAt(type, { size: 0 })).toBeLessThan(tailAt(type))
-      expect(tailAt(type)).toBeLessThan(tailAt(type, { size: 1 }))
-      expectWithinTail(type, {}, noise(), 'input')
-      expectWithinTail(type, { size: 0, mix: 1 }, noise(), 'input')
-      expect(expectWithinTail(type, { size: 1, damping: 0, predelay: 100, mix: 1 }, noise(), 'input', 1)).toBeGreaterThan(10)
+  it('reverb: from its Size and predelay, 80 dB below the input although the tank builds up above it; no gap', () => {
+    expect(gapAt('reverb', { size: 1 })).toBe(0)
+    expect(tailAt('reverb', { size: 0 })).toBeLessThan(tailAt('reverb'))
+    expect(tailAt('reverb')).toBeLessThan(tailAt('reverb', { size: 1 }))
+    expectWithinTail('reverb', {}, noise(), 'input')
+    expectWithinTail('reverb', { size: 0, mix: 1 }, noise(), 'input')
+    expect(expectWithinTail('reverb', { size: 1, damping: 0, predelay: 100, mix: 1 }, noise(), 'input', 1)).toBeGreaterThan(10)
+  })
+
+  it('reverb with Spread: each channel declares its own tank, whose longer lines ring longer, and rings within it', () => {
+    // Channel 0 is the plain tank whatever the Spread; a later channel's lines are longer by round(k · spread · 23) samples.
+    expect(tailAt('reverb', { spread: 1 }, 0)).toBe(tailAt('reverb'))
+    expect(tailAt('reverb', { spread: 0 }, 1)).toBe(tailAt('reverb'))
+    expect(tailAt('reverb', { spread: 1 }, 1)).toBeGreaterThan(tailAt('reverb', { spread: 0.5 }, 1))
+    expect(tailAt('reverb', { spread: 1 }, 3)).toBeGreaterThan(tailAt('reverb', { spread: 1 }, 1))
+    for (const channel of [1, 3, 15]) {
+      expect(gapAt('reverb', { size: 1, spread: 1 }, channel)).toBe(0)
+      expectWithinTail('reverb', { spread: 1 }, noise(), 'input', 0.25, channel)
+      expectWithinTail('reverb', { size: 0, mix: 1, spread: 1 }, noise(), 'input', 0.25, channel)
     }
+    expect(expectWithinTail('reverb', { size: 1, damping: 0, predelay: 100, mix: 1, spread: 1 }, noise(), 'input', 1, 1)).toBeGreaterThan(10)
   })
 
   it('filter: its slowest pole at the lowest cutoff its settings reach (the cutoff input at −1, key tracking at the lowest note); no gap', () => {
@@ -187,8 +218,8 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expectWithinTail('eq', { lowFreq: 20, lowGain: 18, midFreq: 200, midQ: 10, midGain: -18, highFreq: 20000, highGain: -18 }, noise(), 'loudest')
   })
 
-  it('compressor, gain, pan, width and monoSum declare no tail and no gap, and are silent as soon as their input is', () => {
-    for (const type of ['compressor', 'gain', 'pan', 'width', 'monoSum']) {
+  it('compressor, gain, pan, width and downmix declare no tail and no gap, and are silent as soon as their input is', () => {
+    for (const type of ['compressor', 'gain', 'pan', 'width', 'downmix']) {
       expect(definitionOf(type).tailSeconds, type).toBeUndefined()
       expect(definitionOf(type).gapSeconds, type).toBeUndefined()
       const params: Record<string, number> = type === 'compressor' ? { threshold: -60, ratio: 20, release: 500, makeup: 24 } : {}
@@ -208,13 +239,13 @@ describe('rule 4: after a frame that is not a finite number, finite output again
     ['pingPong', { time: 1, feedback: 0.9 }],
     ['reverb', { size: 1, predelay: 0, mix: 1 }],
     ['reverb', { size: 0.5, predelay: 100, mix: 0.5 }],
-    ['stereoReverb', { size: 1, predelay: 0, mix: 1 }],
+    ['reverb', { size: 1, predelay: 0, mix: 1, spread: 1 }],
     ['eq', { midGain: 18, midQ: 10 }],
     ['compressor', {}],
     ['gain', {}],
     ['pan', {}],
     ['width', {}],
-    ['monoSum', {}],
+    ['downmix', {}],
   ]
 
   it.each(STATEFUL)('%s %o', (type, params) => {

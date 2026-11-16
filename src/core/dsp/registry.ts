@@ -5,6 +5,7 @@ import { barNode, displayNode, ledNode } from './nodes/indicator.nodes'
 import { combNode } from './nodes/comb.node'
 import { compressorNode } from './nodes/compressor.node'
 import { delayNode } from './nodes/delay.node'
+import { downmixNode } from './nodes/downmix.node'
 import { eqNode } from './nodes/eq.node'
 import { envelopeNode } from './nodes/envelope.node'
 import { filterNode } from './nodes/filter.node'
@@ -15,7 +16,6 @@ import { noiseNode } from './nodes/noise.node'
 import { noteNode } from './nodes/note.node'
 import { midiCCNode } from './nodes/midi-cc.node'
 import { oscillatorNode } from './nodes/oscillator.node'
-import { monoSumNode } from './nodes/mono-sum.node'
 import { outputNode } from './nodes/output.node'
 import { panNode } from './nodes/pan.node'
 import { perlinNode } from './nodes/perlin.node'
@@ -25,7 +25,6 @@ import { groupInNode, masterInNode, returnInNode } from './nodes/return-in.node'
 import { reverbNode } from './nodes/reverb.node'
 import { sendNode } from './nodes/send.node'
 import { samplerNode } from './nodes/sampler.node'
-import { stereoReverbNode } from './nodes/stereo-reverb.node'
 import { trackAudioNode } from './nodes/track-audio.node'
 import { trackInNode } from './nodes/track-in.node'
 import { trackOutNode } from './nodes/track-out.node'
@@ -68,9 +67,8 @@ const definitions: readonly NodeDefinition[] = [
   trackOutNode,
   panNode,
   widthNode,
-  stereoReverbNode,
   pingPongNode,
-  monoSumNode,
+  downmixNode,
   returnInNode,
   masterInNode,
   groupInNode,

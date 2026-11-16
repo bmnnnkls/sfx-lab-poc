@@ -83,10 +83,10 @@ check('and back up to 1 it plays again, same as before', (await level(1200)) > 0
 
 // ---- a reverb on the master: the tail rings after the clip stops, and survives a knob turn
 await page.getByRole('button', { name: 'Remove Gain' }).click()
-await add('Stereo reverb')
-await wire('Master in', 'Stereo reverb')
-await wire('Stereo reverb', 'Track out')
-await selectNode('Stereo reverb')
+await add('Reverb')
+await wire('Master in', 'Reverb')
+await wire('Reverb', 'Track out')
+await selectNode('Reverb')
 await slider('Size').fill('1000')
 await slider('Mix').fill('600')
 await page.waitForTimeout(500)
@@ -102,10 +102,10 @@ await page.screenshot({ path: `${dir}/master.png` })
 // ---- undo and persistence
 await page.getByRole('button', { name: 'Undo' }).click()
 await page.getByRole('button', { name: 'Redo' }).click()
-check('edits of the master graph are undoable', (await node('Stereo reverb').count()) === 1)
+check('edits of the master graph are undoable', (await node('Reverb').count()) === 1)
 await page.reload()
 await page.getByRole('button', { name: 'Master', exact: true }).click()
-check('the master graph survives a reload', (await node('Stereo reverb').count()) === 1 && (await wireCount()) === 2)
+check('the master graph survives a reload', (await node('Reverb').count()) === 1 && (await wireCount()) === 2)
 
 check('no page errors', errors.length === 0, errors.join(' | '))
 await browser.close()

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { enumerateControlTargets } from '../control'
 import { exampleProjects } from '../examples'
 import { type AssetPayload, assetSignature } from '../preset'
+import type { PatchNode } from '../patch'
 import type { InstrumentTrack, Project } from '../project'
 import { captureLibraryClip } from './clips'
 import { emptyLibrary } from './types'
@@ -14,7 +15,24 @@ const payloadsOf = (project: Project): AssetPayload[] =>
     { kind: 'audio-effect' as const, graph: track.fx, modules: project.modules, sampleIds: [] },
   ])
 
-const shapes = (project: Project): string => stableHash64(payloadsOf(project).map(assetSignature).join())
+/**
+ * The project with the nodes I3a step 5 replaced read back as the ones they replaced (ADR-0014 rule 4): the examples' *Downmix* as
+ * *Mono sum* and their *Reverb* (all at Spread 1) as *Stereo reverb*. Signatures hold no parameter values, so everything else
+ * about a graph's signature is held to what it was.
+ */
+const asBeforeStep5 = (project: Project): Project => {
+  const renamed = <T extends { readonly nodes: readonly PatchNode[] }>(graph: T): T => ({
+    ...graph,
+    nodes: graph.nodes.map((node) => (node.type === 'downmix' ? { ...node, type: 'monoSum' } : node.type === 'reverb' ? { ...node, type: 'stereoReverb' } : node)),
+  })
+  return {
+    ...project,
+    modules: project.modules.map((module) => ({ ...module, patch: renamed(module.patch) })),
+    tracks: project.tracks.map((track) => (track.kind === 'instrument' ? { ...track, patch: renamed(track.patch), fx: renamed(track.fx) } : { ...track, fx: renamed(track.fx) })),
+  }
+}
+
+const shapes = (project: Project): string => stableHash64(payloadsOf(asBeforeStep5(project)).map(assetSignature).join())
 
 const laneSignature = (project: Project): string => {
   const track = project.tracks.find((candidate): candidate is InstrumentTrack => candidate.kind === 'instrument')!

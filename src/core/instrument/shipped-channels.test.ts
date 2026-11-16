@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { findNodeDefinition } from '../dsp'
 import { exampleProjects, loadFactoryModule } from '../examples'
@@ -101,7 +101,9 @@ const shippedCounts = async (): Promise<Record<string, string>> =>
 describe('the shipped graphs', () => {
   it('compile to the channel counts they had before the plan worked them out per wire', async () => {
     const counts = await shippedCounts()
-    const expected = JSON.parse(readFileSync(new URL('./fixtures/shipped-channels.json', import.meta.url), 'utf8')) as Record<string, string>
+    const fixture = new URL('./fixtures/shipped-channels.json', import.meta.url)
+    if (process.env.WRITE_CHANNELS === '1') writeFileSync(fixture, `${JSON.stringify(counts, null, 1)}\n`)
+    const expected = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, string>
     expect(Object.keys(counts).length).toBeGreaterThan(50)
     expect(counts).toEqual(expected)
   })

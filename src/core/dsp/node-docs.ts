@@ -44,13 +44,13 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   sampler: {
     category: 'Sources',
-    description: 'Plays a recorded sound from the library, speeded up or slowed down to match the note.',
-    keywords: ['sample', 'audio', 'wav', 'recording', 'drum'],
+    description: 'Plays a recorded sound from the library, speeded up or slowed down to match the note. A stereo sample plays in stereo.',
+    keywords: ['sample', 'audio', 'wav', 'recording', 'drum', 'stereo'],
     inputs: {
       freq: 'The pitch of the note; the sample is re-pitched to it, relative to Root note.',
       gate: 'Starts the sample when it rises; in Hold and Loop modes letting go stops it.',
     },
-    outputs: { out: 'The sample.' },
+    outputs: { out: 'The sample: two channels for a stereo sample, one for a mono one (a file of more channels is kept as their average, mono).' },
     params: {
       mode: 'One-shot plays to the end whatever the gate does, Hold stops when the gate falls, Loop repeats until it falls.',
       root: 'The note at which the sample plays at its original speed.',
@@ -303,28 +303,30 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       feedback: 'How much of each echo is fed back to make more echoes (never quite 1, so they die away).',
       mix: 'How much echo is heard against the dry sound.',
       sync: 'Off: Time is in seconds. Beat: use the selected division or numeric beats at engine tempo; changes crossfade taps over 20 ms, retaining the tail without a pitch glide.',
+      spread: 'On a stereo sound, how much later the right echo is, up to a tenth of the time: a little widens it; near 1 the repeats drift apart and a synced right echo leaves the beat.',
     },
   },
   reverb: {
     category: 'Effects',
-    description: 'Puts the sound in a room: a smooth tail that rings on after it stops. Mono, one for all voices.',
-    keywords: ['room', 'hall', 'space', 'tail'],
+    description: 'Puts the sound in a room: a smooth tail that rings on after it stops. One for all voices; a stereo sound gets a room on each side.',
+    keywords: ['room', 'hall', 'space', 'tail', 'stereo', 'wide'],
     inputs: { in: 'The sound to put in the room.' },
-    outputs: { out: 'The sound with the room around it.' },
+    outputs: { out: 'The sound with the room around it, in as many channels as it came in.' },
     params: {
       size: 'The size of the room: a bigger one has a longer tail.',
       damping: 'How quickly the highs die away in the tail: more makes it darker.',
       predelay: 'The gap before the reverb starts.',
       mix: 'How much reverb is heard against the dry sound.',
+      spread: 'On a stereo sound, how different the two sides\' rooms are: 0 is the same room on both, 1 makes the tail wide. Changing it rebuilds the graph it is in, so every tail there stops.',
     },
   },
   compressor: {
     category: 'Effects',
-    description: 'Turns the sound down when it gets loud, and back up when it is quiet again. Runs once on the mix of all voices.',
+    description: 'Turns the sound down when it gets loud, and back up when it is quiet again. Runs once on the mix of all voices; a stereo sound is turned down on both sides together, by its louder side.',
     keywords: ['sidechain', 'duck', 'pump', 'threshold', 'ratio', 'knee', 'makeup', 'gain reduction', 'dynamics', 'limiter', 'parallel compression', 'dry wet'],
     inputs: {
       in: 'The sound to compress.',
-      sidechain: 'The sound that decides when to duck. Unwired, the input itself is listened to; wire another track here to duck under it.',
+      sidechain: 'The sound that decides when to duck. Unwired, the input itself is listened to; wire another track here to duck under it. Its loudest channel counts.',
     },
     outputs: {
       out: 'The compressed sound.',
@@ -359,11 +361,11 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   pan: {
     category: 'Effects',
-    description: 'Places a mono sound between the left and right speakers. Its output is stereo.',
+    description: 'Places a mono sound between the left and right speakers, or balances a stereo one as the mixer\'s pan does. Its output is stereo.',
     keywords: ['stereo', 'left', 'right', 'position', 'balance'],
-    inputs: { in: 'The mono sound to place.' },
+    inputs: { in: 'The sound to place: a mono sound is placed, a stereo one balanced.' },
     outputs: { out: 'The sound, in stereo.' },
-    params: { pan: 'Where the sound sits: -1 is hard left, 0 the centre, 1 hard right.' },
+    params: { pan: 'Where the sound sits: -1 is hard left, 0 the centre, 1 hard right. A stereo sound is left as it is at 0, and turning it one way turns the other side down.' },
   },
   width: {
     category: 'Effects',
@@ -372,19 +374,6 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     inputs: { in: 'The stereo sound.' },
     outputs: { out: 'The sound at its new width.' },
     params: { width: '0 makes it mono, 1 leaves it as it is, 2 makes it wider.' },
-  },
-  stereoReverb: {
-    category: 'Effects',
-    description: 'A reverb with a different room on each side, so the tail is wide. Runs once on the mix.',
-    keywords: ['room', 'hall', 'space', 'tail', 'wide'],
-    inputs: { in: 'The sound to put in the room (a mono sound is heard on both sides).' },
-    outputs: { out: 'The sound with the room around it, in stereo.' },
-    params: {
-      size: 'The size of the room: a bigger one has a longer tail.',
-      damping: 'How quickly the highs die away in the tail: more makes it darker.',
-      predelay: 'The gap before the reverb starts.',
-      mix: 'How much reverb is heard against the dry sound.',
-    },
   },
   pingPong: {
     category: 'Effects',
@@ -794,11 +783,12 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     outputs: { out: 'The other track\'s sound, in stereo.' },
     params: { tap: 'Take it before or after that track\'s own effects (both before its fader).' },
   },
-  monoSum: {
+  downmix: {
     category: 'Routing',
-    description: 'Adds the two channels of a stereo sound into one mono signal.',
-    keywords: ['mono', 'mixdown', 'stereo to mono', 'collapse'],
-    inputs: { in: 'The stereo sound.' },
-    outputs: { out: 'Left and right added together.' },
+    description: 'Turns a wider sound into a narrower one, a stereo sound into mono, by the standard downmix.',
+    keywords: ['mono', 'mixdown', 'stereo to mono', 'collapse', 'mono sum', 'fold down'],
+    inputs: { in: 'The sound to turn narrower.' },
+    outputs: { out: 'The sound in the chosen layout: stereo into mono is left and right added and halved.' },
+    params: { layout: 'What it comes out as: mono or stereo. Changing it rebuilds the graph.' },
   },
 }

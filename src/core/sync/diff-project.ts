@@ -1,19 +1,41 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
+import { findNodeDefinition } from '../dsp'
 import type { EngineCommand } from '../engine'
-import { type ModuleLibrary, type Patch, engineNoteGraph, flattenPatch, routeDepth, routeTail } from '../patch'
+import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, busGroups, mixRouting, panOf, trackBendRange } from '../project'
 
 /**
- * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions; a node's channel override is part of it
- * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6). A route's id is part of it, since
- * `setRouteDepth` finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
+ * What of a node is set when it is built, beside its type and channel override (ADR-0010 "What is a structural change"): the
+ * values of its `structural` parameters (ADR-0005; a reverb's Spread, a Downmix's Layout), and for a node that plays a sample
+ * the channels it plays (`playedChannels`: a sample of another played count rebuilds, one of the same is a live `setSample`,
+ * decision 9 of the I3a plan). Empty for every other node.
  */
-const structureOf = (patch: Patch): string =>
+const builtWith = (node: PatchNode, samples: SampleChannels): number[] => {
+  const definition = findNodeDefinition(node.type)
+  if (!definition) return []
+  const values = definition.params.filter((spec) => spec.structural === true).map((spec) => node.params[spec.id] ?? spec.default)
+  return definition.usesSample === true ? [...values, playedChannels(node.sampleId, samples)] : values
+}
+
+/**
+ * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions; a node's channel override is part of it
+ * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6), and so is what it is built with (`builtWith`). A route's id is
+ * part of it, since `setRouteDepth` finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
+ */
+const structureOf = (patch: Patch, samples: SampleChannels): string =>
   JSON.stringify([
-    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null]),
+    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, ...builtWith(node, samples)]),
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
+
+/** The two sides of a diff: the project's modules and its samples (`SampleInfo` by id), before and after. */
+interface Sides {
+  readonly before: ModuleLibrary
+  readonly after: ModuleLibrary
+  readonly samplesBefore: SampleChannels
+  readonly samplesAfter: SampleChannels
+}
 
 /**
  * The engine only knows plain nodes, so module uses are expanded first. A knob on a module then reaches the
@@ -25,15 +47,14 @@ const diffPatch = (
   slot: 'patch' | 'fx' | 'master',
   trackId: string,
   prevPatch: Patch,
-  prevModules: ModuleLibrary,
   nextPatch: Patch,
-  nextModules: ModuleLibrary,
+  { before: prevModules, after: nextModules, samplesBefore, samplesAfter }: Sides,
 ): EngineCommand[] => {
-  if (prevPatch === nextPatch && prevModules === nextModules) return []
+  if (prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
   const prev = flattenPatch(prevPatch, prevModules)
   const next = flattenPatch(nextPatch, nextModules)
-  if (prev === next) return []
-  if (structureOf(prev) !== structureOf(next)) {
+  if (prev === next && samplesBefore === samplesAfter) return []
+  if (structureOf(prev, samplesBefore) !== structureOf(next, samplesAfter)) {
     return [
       slot === 'master'
         ? { type: 'master/setFx', graph: next }
@@ -86,13 +107,9 @@ const behaviourOf = (graph: Patch): string =>
     graph.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
   ])
 
-const diffInstrumentTrack = (
-  prev: InstrumentTrack,
-  next: InstrumentTrack,
-  before: ModuleLibrary,
-  after: ModuleLibrary,
-): EngineCommand[] => {
-  const commands = diffPatch('patch', next.id, prev.patch, before, next.patch, after)
+const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides: Sides): EngineCommand[] => {
+  const { before, after } = sides
+  const commands = diffPatch('patch', next.id, prev.patch, next.patch, sides)
   if (!sameClips(prev.clips, next.clips)) {
     commands.push({ type: 'track/setClips', trackId: next.id, clips: next.clips })
   }
@@ -122,14 +139,14 @@ const sameSends = (a: SendLevels, b: SendLevels): boolean => {
   return a === b || (keys.length === Object.keys(b).length && keys.every((id) => a[id] === b[id]))
 }
 
-const diffTrack = (prev: Track, next: Track, before: ModuleLibrary, after: ModuleLibrary): EngineCommand[] => {
+const diffTrack = (prev: Track, next: Track, sides: Sides): EngineCommand[] => {
   const commands =
     prev.kind === 'instrument' && next.kind === 'instrument'
-      ? diffInstrumentTrack(prev, next, before, after)
+      ? diffInstrumentTrack(prev, next, sides)
       : prev.kind === 'audio' && next.kind === 'audio'
         ? diffAudioTrack(prev, next)
         : []
-  commands.push(...diffPatch('fx', next.id, prev.fx, before, next.fx, after))
+  commands.push(...diffPatch('fx', next.id, prev.fx, next.fx, sides))
   if (prev.kind !== 'return' && next.kind !== 'return' && !sameSends(prev.sends, next.sends)) {
     commands.push({ type: 'track/setSends', trackId: next.id, sends: next.sends })
   }
@@ -164,8 +181,8 @@ const addBusCommand = (group: BusGroup, route: ChannelRoute, modules: ModuleLibr
 })
 
 /** A bus's graph, fader, pan and sends, as a track's. */
-const diffBus = (prev: BusGroup, next: BusGroup, before: ModuleLibrary, after: ModuleLibrary): EngineCommand[] => {
-  const commands = diffPatch('fx', next.id, prev.bus.fx, before, next.bus.fx, after)
+const diffBus = (prev: BusGroup, next: BusGroup, sides: Sides): EngineCommand[] => {
+  const commands = diffPatch('fx', next.id, prev.bus.fx, next.bus.fx, sides)
   if (!sameSends(prev.bus.sends, next.bus.sends)) commands.push({ type: 'track/setSends', trackId: next.id, sends: next.bus.sends })
   if (prev.bus.volume !== next.bus.volume) commands.push({ type: 'track/setVolume', trackId: next.id, volume: next.bus.volume })
   if ((prev.bus.pan ?? 0) !== (next.bus.pan ?? 0)) commands.push({ type: 'track/setPan', trackId: next.id, pan: next.bus.pan ?? 0 })
@@ -197,6 +214,26 @@ const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibra
   }
 }
 
+/** The project's samples as the plan reads them (`SampleChannels`). */
+const sampleChannels = (project: Project | null): SampleChannels => new Map((project?.samples ?? []).map((sample) => [sample.id, sample]))
+
+/**
+ * A `sample/setChannels` for each sample whose file channel count differs from what the engine holds for it after `prev`, a
+ * sample it holds none for counting as one channel: every sample of more than one channel from nothing, and a cleared one for
+ * such a sample that left. They come first, before any graph that plays them is compiled.
+ */
+const diffSampleChannels = (prev: Project | null, next: Project): EngineCommand[] => {
+  if (prev?.samples === next.samples) return []
+  const before = new Map((prev?.samples ?? []).map((sample) => [sample.id, sample.channels]))
+  const commands: EngineCommand[] = []
+  for (const sample of next.samples) {
+    if ((before.get(sample.id) ?? 1) !== sample.channels) commands.push({ type: 'sample/setChannels', sampleId: sample.id, channels: sample.channels })
+  }
+  const kept = new Set(next.samples.map((sample) => sample.id))
+  for (const [sampleId, channels] of before) if (channels !== 1 && !kept.has(sampleId)) commands.push({ type: 'sample/setChannels', sampleId, channels: null })
+  return commands
+}
+
 /** Commands that bring an engine holding `prev` (null = empty) in line with `next`. */
 /**
  * A `sample/setLoop` for each sample whose loop differs from the previous project's: every sample's from nothing (so a
@@ -223,12 +260,17 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   const automationChanged = syncAutomation && JSON.stringify(prev && [compileAutomation(prev), compileTimelineAutomation(prev)]) !== JSON.stringify([automation, timeline])
   prev = prev && projectWithControlValues(prev)
   next = projectWithControlValues(next)
-  const commands: EngineCommand[] = []
+  const commands: EngineCommand[] = diffSampleChannels(prev, next)
+  const samplesAfter = sampleChannels(next)
+  const listed = prev?.samples === next.samples ? samplesAfter : sampleChannels(prev)
+  // The graphs are looked at again for their samplers only when a sample's played count changed (one was added, or left).
+  const samplesChanged = [...listed.keys(), ...samplesAfter.keys()].some((id) => playedChannels(id, listed) !== playedChannels(id, samplesAfter))
+  const sides: Sides = { before: prev?.modules ?? [], after: next.modules, samplesBefore: samplesChanged ? listed : samplesAfter, samplesAfter }
   if (prev?.tempo !== next.tempo) commands.push({ type: 'transport/setTempo', bpm: next.tempo })
   commands.push(
     ...(prev === null
       ? [{ type: 'master/setFx' as const, graph: flattenPatch(next.master.fx, next.modules) }]
-      : diffPatch('master', '', prev.master.fx, prev.modules, next.master.fx, next.modules)),
+      : diffPatch('master', '', prev.master.fx, next.master.fx, sides)),
   )
   if ((prev?.master.volume ?? 1) !== (next.master.volume ?? 1)) {
     commands.push({ type: 'master/setVolume', volume: next.master.volume ?? 1 })
@@ -261,7 +303,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
       commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), next.modules))
       continue
     }
-    if (existing !== track || before !== next.modules) commands.push(...diffTrack(existing, track, before, next.modules))
+    if (existing !== track || before !== next.modules || samplesChanged) commands.push(...diffTrack(existing, track, sides))
     commands.push(...diffRoute(track.id, prevRoutes.get(track.id) ?? NO_ROUTE, routeOf(track.id)))
   }
   for (const group of nextBuses) {
@@ -270,7 +312,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
       commands.push(addBusCommand(group, routeOf(group.id), next.modules))
       continue
     }
-    if (existing !== group || before !== next.modules) commands.push(...diffBus(existing, group, before, next.modules))
+    if (existing !== group || before !== next.modules || samplesChanged) commands.push(...diffBus(existing, group, sides))
     commands.push(...diffRoute(group.id, prevRoutes.get(group.id) ?? NO_ROUTE, routeOf(group.id)))
   }
   commands.push(...diffLoops(prev, next))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { channelAt, frameCount, monoAt, toMono } from '.'
+import { channelAt, frameCount, keptChannels, monoAt, toMono } from '.'
 
 const noise = (length: number, seed: number) => {
   let state = seed
@@ -60,5 +60,11 @@ describe('reading channels', () => {
         }
       }
     }
+  })
+})
+
+describe('keptChannels', () => {
+  it('is two for a stereo file and one for any other: a file of more than two is kept as their average', () => {
+    expect([1, 2, 3, 6, 8, 0].map(keptChannels)).toEqual([1, 2, 1, 1, 1, 1])
   })
 })

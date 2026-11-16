@@ -96,24 +96,25 @@ check('fixed at two, the card says so and every wire stays', (await node('Filter
 await page.getByRole('button', { name: 'Remove Filter' }).click()
 await page.getByRole('button', { name: 'Remove Pan' }).click()
 
-// ---- stereo reverb widens a mono sample
-await add('Stereo reverb')
-await wire('Track in', 'Stereo reverb')
-await wire('Stereo reverb', 'Track out')
-await selectNode('Stereo reverb')
+// ---- a reverb with Spread widens a mono sample (the audio track hands Track in two channels, so it runs a tank per channel)
+await add('Reverb')
+await wire('Track in', 'Reverb')
+await wire('Reverb', 'Track out')
+await selectNode('Reverb')
 const mixKnob = slider('Mix')
 await mixKnob.fill('1000')
+await slider('Spread').fill('1000')
 await page.waitForTimeout(600)
 const wet = await listen(page, LOOP_WINDOW_MS)
-check('a stereo reverb on the mono loop gives both channels sound', wet.peak[0] > 0.01 && wet.peak[1] > 0.01, show(wet))
+check('a reverb at Spread 1 on the mono loop gives both channels sound', wet.peak[0] > 0.01 && wet.peak[1] > 0.01, show(wet))
 check('...and the two channels differ (an untouched mono track gives exactly equal ones)', wet.diffPeak > 1e-3, show(wet))
-await page.screenshot({ path: `${dir}/stereo-reverb.png` })
+await page.screenshot({ path: `${dir}/reverb-spread.png` })
 
 // ---- persistence
 await page.reload()
 await trackBtn('Audio').click()
 await page.getByRole('button', { name: 'Effects', exact: true }).click()
-check('the stereo graph survives a reload', (await node('Stereo reverb').count()) === 1 && (await wireCount()) === 2)
+check('the stereo graph survives a reload', (await node('Reverb').count()) === 1 && (await wireCount()) === 2)
 
 check('no page errors', errors.length === 0, errors.join(' | '))
 await browser.close()

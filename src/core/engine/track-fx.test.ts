@@ -124,8 +124,8 @@ describe('stereo in the engine', () => {
     expect(left).toEqual(right)
   })
 
-  it('a stereo reverb on a mono sample gives different left and right channels', () => {
-    const { left, right } = renderBoth(audioEngine(effect('stereoReverb', { mix: 1, size: 0.8 })), 24000)
+  it('a reverb with Spread on a mono sample gives different left and right channels', () => {
+    const { left, right } = renderBoth(audioEngine(effect('reverb', { mix: 1, size: 0.8, spread: 1 })), 24000)
     expect(rmsOf(left)).toBeGreaterThan(0.005)
     expect(left).not.toEqual(right)
   })

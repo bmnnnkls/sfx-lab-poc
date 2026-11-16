@@ -415,7 +415,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   *Oscillator* its wave, with cycles following pitch and detune (one at 20 Hz up to eight); *Filter* the response (the same RBJ biquad as
   the node, 20 Hz to 20 kHz on a log axis, -36 to +18 dB, a dim 0 dB line); *Envelope* the ADSR (times on a square-root scale so 10 ms and
   2 s are both visible); *LFO* its shape at its rate and as tall as its depth; *Gain* a bar with a tick at unity, *Pan* a dot, *Width* two
-  dots; *Delay* / *Ping-pong* the echoes (a time apart, each the feedback quieter, the first at the mix); *Reverb* / *Stereo reverb* the
+  dots; *Delay* / *Ping-pong* the echoes (a time apart, each the feedback quieter, the first at the mix); *Reverb* the
   decay tail. `hasPreview(type)` says who has one; the card is `PREVIEW_AREA_HEIGHT` taller for it and `nodeHeight` takes that into
   account (wire ends, the marquee and `freeSpot` all use it). The audio-rate effect of a modulation input (an LFO into `cutoff`) is not
   drawn: that would need telemetry from the engine. Browser check: `docs/browser-checks/previews.mjs`.
@@ -427,7 +427,9 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   unit** and **Y unit**), then **one row per parameter**: label, a number field, a slider, the unit, reset, and a choice for an enum.
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where
-  one is usable (`showsSlider`: not the wide bounds of a control's own range); **reset** goes to the spec's default, or for a control
+  one is usable (`showsSlider`: not the wide bounds of a control's own range). A `structural` parameter (a *Reverb*'s Spread,
+  whose change rebuilds the graph) commits once: its field when it is left or Enter pressed, its slider on release (the input's
+  native `change`: a pointer let go, each key step); **reset** goes to the spec's default, or for a control
   to its own `default`. A parameter with a binding into its socket is greyed with **Driven by <name>**, the name of the wire's source even where the row stands for a control target
   (the target's own "target the upstream control" is for the target pickers), and an **Unwire** button (it removes the bindings; the
   routes stay, since they add to the parameter's own value); an

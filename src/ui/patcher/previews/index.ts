@@ -19,7 +19,6 @@ const PREVIEWS: Readonly<Record<string, (values: Values) => Preview>> = {
   delay: delayPreview,
   pingPong: delayPreview,
   reverb: reverbPreview,
-  stereoReverb: reverbPreview,
 }
 
 /** Does this kind of node have a picture on its card? */

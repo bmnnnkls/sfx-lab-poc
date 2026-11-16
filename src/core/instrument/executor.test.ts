@@ -118,6 +118,11 @@ describe('as the stage loop did it', () => {
       compressor: { inputs: [2, 2], outputs: [2, 1] },
       eq: { inputs: [2], outputs: [2] },
       trackIn: { inputs: [], outputs: [2] },
+      // I3a step 5: Reverb is lifted; Pan and the sampler are `layout` nodes with a port that follows the node (Pan's input, the
+      // sampler's output), so they take an override too. Downmix takes none: its output is its Layout setting's.
+      reverb: { inputs: [2], outputs: [2] },
+      pan: { inputs: [2], outputs: [2] },
+      sampler: { inputs: [1, 1], outputs: [2] },
     }
     expect(nodeDefinitions.filter(hasChannelOverride).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
     for (const [type, expected] of Object.entries(widths)) {
@@ -131,8 +136,8 @@ describe('as the stage loop did it', () => {
     }
   })
 
-  it('a lifted compressor’s gain reduction is one signal, the last copy’s (the right channel’s), as in v1', () => {
-    // Loud on the left, quiet on the right: the two copies reduce by different amounts.
+  it('a linked compressor’s gain reduction is one signal, from the louder channel at each frame (I3a step 5, decision 8)', () => {
+    // Loud on the left, quiet on the right: one detector hears both, the louder of the two at each frame.
     const rng = createRng(5)
     const blocks = Array.from({ length: 40 }, () => {
       const block = [new Float32Array(FRAMES), new Float32Array(FRAMES)] as const
@@ -143,11 +148,17 @@ describe('as the stage loop did it', () => {
       return block
     })
     const stereoPatch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'c', type: 'compressor', params: { threshold: -40 } }, { id: 'out', type: 'trackOut' }], ['in.out>c.in', 'c.gr>out.in'])
-    const both = fx({ ...stereoPatch, nodes: stereoPatch.nodes.map((node) => (node.id === 'out' ? node : { ...node, channels: 2 })) })
-    const right = fx(stereoPatch)
+    const linked = { ...stereoPatch, nodes: stereoPatch.nodes.map((node) => (node.id === 'out' ? node : { ...node, channels: 2 })) }
+    const both = fx(linked)
+    const loudest = fx(stereoPatch)
+    const plan = compileGraphPlan(linked, { sampleRate: RATE })
+    const compressor = plan.stage.nodes.find((node) => node.id === 'c')!
+    expect(compressor.setups).toHaveLength(1)
+    expect(compressor.outputs.map((index) => plan.buffers[index]!.channels)).toEqual([2, 1])
     for (const block of blocks) {
       const out = both.process(block, FRAMES).map((channel) => channel.slice())
-      const expected = right.process([block[1]], FRAMES).map((channel) => channel.slice())
+      const magnitude = Float32Array.from(block[0], (left, i) => Math.max(Math.abs(left), Math.abs(block[1][i]!)))
+      const expected = loudest.process([magnitude], FRAMES).map((channel) => channel.slice())
       expect(Array.from(out[0]!)).toEqual(Array.from(expected[0]!))
       expect(Array.from(out[1]!)).toEqual(Array.from(out[0]!)) // one signal, heard in both channels
     }

@@ -169,7 +169,7 @@ describe('sampler node, with the sample\'s loop', () => {
     expect(framesOf(out).slice(1000, 1200)).toEqual(Array.from({ length: 200 }, (_, k) => 900 + (k % 100)))
   })
 
-  it('loops from a fractional loop start as it did before step 7 of I1 (`e523abf`), bit for bit', () => {
+  it('loops from a fractional loop start as it did before step 7 of I1 (`e523abf`), bit for bit, at one channel (a stereo sample\'s mono value)', () => {
     // `setLoop` stores the loop as given, so the wrap lands on the fraction: that frame reads as 0 (`channel[100.5] ?? 0`
     // was 0) and the read interpolates from it, never NaN. One hash of every frame, taken with the sampler at `e523abf`.
     const stereo = new SampleBank()
@@ -188,7 +188,7 @@ describe('sampler node, with the sample\'s loop', () => {
     expect(hash.digest('hex')).toBe('1629defa8afcba2bcef1aa89a0146fb5b130c96c59a0bf37cf6f4db198bdb387')
   })
 
-  it('without a loop, plays bit for bit as before loops existed', () => {
+  it('without a loop, plays bit for bit as before loops existed, at one channel (a stereo sample\'s mono value, as before I3a step 5)', () => {
     // Every mode, speeds off the grid, Start, release and retrigger, three kinds of sample; one hash of all the output,
     // taken with the sampler before loops (`6b6c66b`).
     const stereo = new SampleBank()
@@ -205,5 +205,85 @@ describe('sampler node, with the sample\'s loop', () => {
       }
     }
     expect(hash.digest('hex')).toBe('97f89807f3af6bd11ac2bb48743e0a70f7e076633743e01c8b659449159cc944')
+  })
+})
+
+describe('sampler node in stereo (ADR-0006; I3a step 5)', () => {
+  const ROOT = midiToFrequency(69)
+  /** A stereo sample whose channels tell themselves apart: a rising ramp on the left, a falling one on the right. */
+  const stereoBank = () => {
+    const bank = new SampleBank()
+    bank.set({ id: 'ramp', sampleRate: SAMPLE_RATE, channels: [Float32Array.from({ length: RAMP_LENGTH }, (_, i) => i / RAMP_LENGTH), Float32Array.from({ length: RAMP_LENGTH }, (_, i) => -i / RAMP_LENGTH)] })
+    return bank
+  }
+  /** Renders `frames` with the sampler made for `channels` (`NodeSetup.channels`, as the plan compiles it); returns every channel. */
+  const render = (bank: SampleBank, channels: number, frames: number, params: Record<string, number> = {}, frequency = ROOT, gate: (i: number) => boolean = (i) => i < frames - 100) => {
+    const node = probeOf(requireNodeDefinition('sampler'), SAMPLE_RATE, 0, channels)
+    node.setSample('ramp')
+    for (const [id, value] of Object.entries({ root: 69, ...params })) node.set(id, value)
+    const out = Array.from({ length: channels }, () => new Float32Array(frames))
+    node.process(
+      { frames, sampleRate: SAMPLE_RATE, voice: { frequency, velocity: 1, gate: true, trigger: 0 }, samples: bank },
+      [new Float32Array(frames).fill(frequency), Float32Array.from({ length: frames }, (_, i) => (gate(i) ? 1 : 0))],
+      [out],
+    )
+    return out
+  }
+
+  it('is a layout source: its output takes the channels it is compiled for, its Freq and Gate one each', () => {
+    const definition = requireNodeDefinition('sampler')
+    expect(definition.channels).toBe('layout')
+    expect(definition.outputs[0]!.channels).toBeUndefined()
+    expect(definition.inputs.map((port) => port.channels)).toEqual([1, 1])
+  })
+
+  it('plays a stereo sample\'s two channels at two channels (`channelAt`), and their mono value at one', () => {
+    const [left, right] = render(stereoBank(), 2, 600)
+    expect(Array.from(left!.subarray(0, 500))).toEqual(Array.from({ length: 500 }, (_, i) => Math.fround(i / RAMP_LENGTH)))
+    expect(Array.from(right!.subarray(0, 500))).toEqual(Array.from({ length: 500 }, (_, i) => Math.fround(-i / RAMP_LENGTH)))
+    const [mono] = render(stereoBank(), 1, 600)
+    expect(mono!.subarray(0, 500).every((v) => v === 0)).toBe(true)
+  })
+
+  it('re-pitched, looped and released, each channel is the left or right alone played at one channel, bit for bit', () => {
+    const bank = stereoBank()
+    bank.setLoop('ramp', { from: 100.25, to: 640.75 })
+    const alone = (channel: 0 | 1) => {
+      const one = new SampleBank()
+      one.set({ id: 'ramp', sampleRate: SAMPLE_RATE, channels: [bank.get('ramp')!.channels[channel]!] })
+      one.setLoop('ramp', { from: 100.25, to: 640.75 })
+      return one
+    }
+    for (const params of [{ mode: 0, start: 0.37 }, { mode: 1, tune: 7 }, { mode: 2, tune: -13 }] as Record<string, number>[]) {
+      for (const frequency of [ROOT, 300.1, 523.2511]) {
+        const [left, right] = render(bank, 2, 3000, params, frequency, (i) => i < 2500)
+        expect(left).toEqual(render(alone(0), 1, 3000, params, frequency, (i) => i < 2500)[0])
+        expect(right).toEqual(render(alone(1), 1, 3000, params, frequency, (i) => i < 2500)[0])
+      }
+    }
+  })
+
+  it('at two channels a mono sample is heard in both, each its one-channel render; past two, a mono sample in every channel and a stereo one silent', () => {
+    const [mono] = render(bankWithRamp(), 1, 1200)
+    expect(render(bankWithRamp(), 2, 1200)).toEqual([mono, mono])
+    expect(render(bankWithRamp(), 4, 1200)).toEqual([mono, mono, mono, mono])
+    const [left, right, third, fourth] = render(stereoBank(), 4, 1200)
+    expect([left, right]).toEqual(render(stereoBank(), 2, 1200))
+    expect(third!.every((v) => v === 0) && fourth!.every((v) => v === 0)).toBe(true)
+  })
+
+  it('in stereo, every mode, loop and speed of the two hashes above: one hash of both channels (taken at this step)', () => {
+    const stereo = new SampleBank()
+    stereo.set({ id: 'ramp', sampleRate: 44100, channels: [Float32Array.from({ length: 777 }, (_, i) => Math.sin(i / 9)), Float32Array.from({ length: 777 }, (_, i) => Math.cos(i / 13) * 0.3)] })
+    const hash = createHash('sha256')
+    for (const loop of [null, { from: 200.5, to: 300 }, { from: 100.25, to: 640.75 }]) {
+      stereo.setLoop('ramp', loop)
+      for (const mode of [0, 1, 2]) for (const start of [0, 0.37]) for (const frequency of [261.6256, 300.1, 523.2511]) {
+        const out = render(stereo, 2, 3000, { mode, start, root: 60, tune: 7 }, frequency, (i) => (i >= 5 && i < 1700) || i >= 2100)
+        expect(out.every((channel) => channel.every(Number.isFinite))).toBe(true)
+        for (const channel of out) hash.update(new Uint8Array(channel.buffer))
+      }
+    }
+    expect(hash.digest('hex')).toBe('7842d81ba5ff5b9d271712c3dd574e81033a450064289592bfc5a89003b4c59c')
   })
 })

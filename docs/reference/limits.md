@@ -10,7 +10,8 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * The piano roll assumes 4/4 for the ruler and its clipboard is not shared with the OS clipboard. Groove tools are
   destructive edits (undoable), not a reusable groove pool; swing and quantize use the toolbar grid, which has no
   triplet options yet.
-* Samples keep one or two channels (more are averaged to one); instruments, the sampler included, play them mono. At
+* Samples keep one or two channels (more are averaged to one); the sampler plays a stereo sample in stereo and anything else,
+  that average included, mono. At
   most 120 s / 32 MB per imported file. Sample edits write 32-bit float WAV (a 120 s stereo edit is 46 MB, so dragging
   that file back in from disk is refused by the import cap). Files edits wrote are cleaned up a day after nothing names
   them; imported bytes stay in IndexedDB after a sample is removed from a project (so undo works), with no cleanup yet.
@@ -18,7 +19,7 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   `decodeAudioData` resamples to 48 kHz, and the sample's reported rate is that decoded rate.
 * Sample hashing needs a secure context (https or localhost).
 * A node's stage is decided by its type (`shared`) and wiring; there is no per-node override.
-* Oscillators are naive (alias at high pitches); no band-limiting or oversampling. The plain Reverb is mono (use *Stereo reverb* in an insert graph). Filter cutoff has a linear slider over 20 Hz–20 kHz.
+* Oscillators are naive (alias at high pitches); no band-limiting or oversampling. Filter cutoff has a linear slider over 20 Hz–20 kHz.
 * Launch quantisation is fixed at one bar; no audio/note recording or plugin hosting.
 * Note sync reaches nodes that run per voice (the filter's key tracking, the Comb); the shared Delay and Ping-pong only know the tempo, not
   which note is playing.

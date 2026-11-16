@@ -1,23 +1,35 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
-import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ProcessContext } from '../types'
+import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
-import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS as PARAMS, ReverbTank, WET_GAIN, loopInto, reverbTailSeconds } from './reverb-tank'
+import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS, ReverbTank, WET_GAIN, loopInto, reverbTailSeconds, spreadOffset } from './reverb-tank'
+
+const PARAMS: readonly ParamSpec[] = [
+  ...REVERB_PARAMS,
+  // Structural (ADR-0005): a tank's line lengths are set when it is built, so a change rebuilds the graph (ADR-0010).
+  { id: 'spread', label: 'Spread', min: 0, max: 1, default: 0, step: 0.01, structural: true },
+]
 
 const SIZE = 0
 const DAMPING = 1
 const PREDELAY = 2
 const MIX = 3
+const SPREAD = 4
 
 /**
  * Freeverb-style reverb: eight damped feedback combs in parallel smear the input into a dense tail,
- * four allpasses in series diffuse it. Mono in, mono out. Mix 0 passes the input through untouched.
+ * four allpasses in series diffuse it. Mix 0 passes the input through untouched.
  *
  * Node API v2 (ADR-0005): the tank's delay lines, the predelay line (as long as the longest predelay) and the block's
  * scratch are allocated in `create`. A block goes through in three passes, which is what the one loop did since nothing
  * feeds back past the tank: the predelay (the tank's input), the tank, the mix. What the settings make of the feedback,
  * damping, predelay and mix is worked out once per block, or per frame under a parameter buffer, as the frame-at-a-time
- * re-run did. One channel (`mono`): the plan never lifts it, and it takes no `PatchNode.channels`.
+ * re-run did. Lifted (ADR-0006 rule 2): one instance per channel of what reaches it, each hearing its own channel. Channel k's
+ * tank lengthens every line by `round(k · spread · 23)` samples at 44.1 kHz (`spreadOffset`, read from `NodeSetup.channel` and
+ * the structural Spread), so the channels decorrelate; at Spread 1 a stereo reverb's right tank is Freeverb's right tank, and
+ * with the same signal in both channels the two are what *Stereo reverb*, the node this one replaced (ADR-0014), gave, bit for
+ * bit; with different signals each tank hears its own channel, where *Stereo reverb* fed both their sum (decision 6 of the I3a
+ * plan). Spread 0 gives every channel the same tank.
  */
 class Reverb implements DspNode {
   /** Every setting is a multiply-add, a rounding or the mix: read per frame, nothing to sample (ADR-0005 rule 3). */
@@ -31,8 +43,9 @@ class Reverb implements DspNode {
   private readonly loop = new Float64Array(2 * MAX_BLOCK_FRAMES)
   private readonly mixes = new Float64Array(MAX_BLOCK_FRAMES)
 
-  constructor(sampleRate: number) {
-    this.tank = new ReverbTank(sampleRate)
+  /** `offset`: how many samples at 44.1 kHz this channel's tank lengthens every line by (`spreadOffset`). */
+  constructor(sampleRate: number, offset: number) {
+    this.tank = new ReverbTank(sampleRate, offset)
     this.predelay = new Float32Array(Math.ceil(MAX_PREDELAY_SECONDS * sampleRate) + 1)
   }
 
@@ -90,8 +103,10 @@ export const reverbNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   shared: true,
-  channels: 'mono',
-  // At the settings: about 0.07 s at the smallest Size, 2.9 s at the defaults, 23 s at the largest Size and full Mix.
-  tailSeconds: ({ sampleRate }: NodeSetup, values: Float64Array) => reverbTailSeconds(sampleRate, values),
-  create: ({ sampleRate }) => new Reverb(sampleRate),
+  channels: 'lift',
+  // At the settings: about 0.07 s at the smallest Size, 2.9 s at the defaults, 23 s at the largest Size and full Mix. Each
+  // instance declares its own channel's tank, whose longer lines ring a little longer, so a lifted node's longest is its widest
+  // channel's.
+  tailSeconds: ({ sampleRate, channel }: NodeSetup, values: Float64Array) => reverbTailSeconds(sampleRate, values, spreadOffset(values[SPREAD] as number, channel)),
+  create: ({ sampleRate, structural, channel }) => new Reverb(sampleRate, spreadOffset(structural[SPREAD] as number, channel)),
 }

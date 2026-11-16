@@ -135,3 +135,11 @@ describe('the row of a routed parameter', () => {
     expect(html).toContain('Driven by knob')
   })
 })
+
+describe('the row of a structural parameter', () => {
+  it('a Reverb’s Spread (read when the node is built) commits its slider on release; Size, an ordinary parameter, on every move', () => {
+    const patch = addNode({ nodes: [], connections: [] }, { ...createNode('reverb', 0, 0), id: 'verb' })
+    expect(render(patch, 'verb', 'spread')).toMatch(/<input[^>]*type="range"[^>]*data-commit="release"/)
+    expect(render(patch, 'verb', 'size')).not.toContain('data-commit')
+  })
+})

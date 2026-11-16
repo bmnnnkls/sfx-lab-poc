@@ -112,7 +112,7 @@ export const balanceGains = (pan: number, out: Float64Array): void => {
 
 /**
  * A downmix as a matrix, `outChannels` rows of `inChannels` coefficients, row-major, channels in the internal order.
- * `average` marks stereo to mono, which `downmixInto` computes as `(L + R) * 0.5` like *Mono sum* and *Track in*.
+ * `average` marks stereo to mono, which `downmixInto` computes as `(L + R) * 0.5` like *Track in* and *Downmix*.
  */
 export interface DownmixMatrix {
   readonly inChannels: number

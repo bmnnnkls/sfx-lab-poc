@@ -45,7 +45,7 @@ export class FxGraph implements EffectiveSource {
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
-    const plan = compileGraphPlan(patch, { sampleRate }, input)
+    const plan = compileGraphPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) }, input)
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))

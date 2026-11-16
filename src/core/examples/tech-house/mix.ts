@@ -43,13 +43,13 @@ export const droneFx = (modules: ModuleLibrary): Patch =>
     { prefix: 'fx_', modules },
   )
 
-/** A return: Return in -> high-pass (keeps the mud out) -> Stereo reverb -> Track out. */
+/** A return: Return in -> high-pass (keeps the mud out) -> Reverb, a room on each side (Spread 1) -> Track out. */
 export const roomReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
       { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, resonance: 0.7 } },
-      { id: 'verb', type: 'stereoReverb', name: 'Room', params: { size: 0.42, damping: 0.55, predelay: 0.012, mix: 1 } },
+      { id: 'verb', type: 'reverb', name: 'Room', params: { size: 0.42, damping: 0.55, predelay: 0.012, mix: 1, spread: 1 } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.42, min: 0.05, max: 0.95 }),
       knob('damp', 'Damping', { value: 0.55, min: 0, max: 1 }),
@@ -82,12 +82,12 @@ export const echoReturn = (modules: ModuleLibrary): Patch =>
     { prefix: 'fx_', modules },
   )
 
-/** The hall: a long, dark reverb for the drone and the breakdown. */
+/** The hall: a long, dark reverb for the drone and the breakdown, a room on each side (Spread 1). */
 export const hallReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
-      { id: 'verb', type: 'stereoReverb', name: 'Hall', params: { size: 0.88, damping: 0.5, predelay: 0.03, mix: 1 } },
+      { id: 'verb', type: 'reverb', name: 'Hall', params: { size: 0.88, damping: 0.5, predelay: 0.03, mix: 1, spread: 1 } },
       { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 5200, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.88, min: 0.3, max: 0.98 }),
@@ -120,7 +120,7 @@ export const masterGraph = (): Patch =>
       { id: 'out', type: 'trackOut' },
       knob('stereo', 'Width', { value: 1.12, min: 0, max: 2 }),
       toggle('cut', 'Cut (hold)', { mode: 'momentary', offValue: 1, onValue: 0 }),
-      { id: 'mono', type: 'monoSum' },
+      { id: 'mono', type: 'downmix' },
       { id: 'level', type: 'level', name: 'Output level', params: { mode: 1, time: 300 } },
       readout('dB', 'Level', { decimals: 1, unit: 'dB' }),
       meter('bars', 'Meter', -36, 0),

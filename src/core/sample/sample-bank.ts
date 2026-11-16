@@ -1,12 +1,14 @@
 import type { SampleData, SampleLookup, SampleLoop } from './types'
 
 /**
- * Decoded samples held by the audio engine, and their loops. Loops are kept apart from the audio, so a loop may arrive
- * before its sample's audio (a bounce sends the project first) and outlives a `sample/add` of the same id.
+ * Decoded samples held by the audio engine, their loops and their files' channel counts. Loops and counts are kept apart from
+ * the audio, so they may arrive before their sample's audio (a bounce sends the project first, and a graph is compiled before
+ * any audio is decoded) and outlive a `sample/add` of the same id.
  */
 export class SampleBank implements SampleLookup {
   private readonly samples = new Map<string, SampleData>()
   private readonly loops = new Map<string, SampleLoop>()
+  readonly infos = new Map<string, { readonly channels: number }>()
 
   set(sample: SampleData): void {
     this.samples.set(sample.id, sample)
@@ -28,5 +30,11 @@ export class SampleBank implements SampleLookup {
 
   loopOf(id: string): SampleLoop | undefined {
     return this.loops.get(id)
+  }
+
+  /** Sets a sample's file channel count (`SampleInfo.channels`), or forgets it (null): a sample the project no longer lists. */
+  setChannels(id: string, channels: number | null): void {
+    if (channels === null) this.infos.delete(id)
+    else this.infos.set(id, { channels })
   }
 }

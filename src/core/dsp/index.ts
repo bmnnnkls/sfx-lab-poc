@@ -6,6 +6,7 @@ export { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE } from './nodes/return-in
 export { SEND_TYPE } from './nodes/send.node'
 export { MIDI_CC_TYPE } from './nodes/midi-cc.node'
 export { TRACK_AUDIO_TYPE } from './nodes/track-audio.node'
+export { DOWNMIX_TYPE, downmixLayout } from './nodes/downmix.node'
 export { type NodeDocs, documented } from './document'
 export { DEFAULT_TEMPO, NODE_CATEGORIES, type NodeCategory, tempoOf } from './types'
 export type {

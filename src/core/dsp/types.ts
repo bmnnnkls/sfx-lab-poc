@@ -252,7 +252,7 @@ export interface NodeDefinition {
   readonly sink?: boolean
   /**
    * Only meaningful in an insert graph (ADR-0006 rule 4): *Send*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in*
-   * and *Track audio*, and *Mono sum* and *Stereo reverb* until I3a step 5 removes them. The instrument's palette leaves it out.
+   * and *Track audio*. The instrument's palette leaves it out.
    */
   readonly insertOnly?: boolean
   /** The node refers to a track: a Send picks one of the return tracks, Track audio any other track. */

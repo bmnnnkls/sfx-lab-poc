@@ -12,7 +12,12 @@ instruments that reuse everything else: MIDI clips, polyphony, envelopes, filter
   regardless of the gate, `hold` stops when the gate falls, `loop` repeats until it falls), *Root note* (plays at
   original speed), *Start*, *Tune*. It compensates for the sample's own sample rate, interpolates linearly, and
   fades out in 10 ms on release to avoid clicks. Its sample is a node-level reference (`PatchNode.sampleId`, chosen
-  with a picker in the property editor), not a numeric param. **In `loop` mode with the sample's loop**
+  with a picker in the property editor), not a numeric param. **It plays in stereo**: a `layout` source whose
+  output has its sample's played count, two for a stereo file and one for any other (a file of more than two channels is
+  kept as their average), worked out when the graph is compiled
+  (`channelCounts` from the project's samples, `PlanSettings.samples`), one for a node without a sample or with one the
+  project doesn't list; a stereo sample plays `channelAt` 0 and 1, a mono one its one channel, and at one channel (a mono
+  sample, or the node's channel override of 1) it plays `monoAt`, a stereo file's average. **In `loop` mode with the sample's loop**
   (`SampleInfo.loop`, read each block through `SampleLookup.loopOf`), a held voice starts at *Start* as always and, at
   the loop's end, wraps to the loop's start, interpolating across the wrap; one that started past the loop's end plays
   to the sample's end first, then wraps to the loop's start. On release it stops looping and fades. A loop longer than
@@ -59,7 +64,11 @@ instruments that reuse everything else: MIDI clips, polyphony, envelopes, filter
   plain-JSON import on another machine) shows *audio missing*, plays silence, and is restored by importing the
   original file again (same hash).
 * **Engine side:** a sampler node looks samples up at process time (`ProcessContext.samples`), so samples that
-  arrive after the instrument was built, or are swapped (`track/setSample`), take effect without a rebuild. **Loops
+  arrive after the instrument was built, or are swapped (`track/setSample`), take effect without a rebuild, as long as the
+  played count stays: a change of a node's sample to one of another played count rebuilds the graph (`diffProject` counts
+  it in the graph's structure). **Channel counts**, like loops, are kept apart from the audio:
+  `SampleBank.setChannels(id, channels | null)`, set by `sample/setChannels`, which `diffProject` sends for every sample of
+  more than one channel before any graph is compiled (the plan reads them, `SampleLookup.infos`). **Loops
   are kept apart from the audio**: `SampleBank.setLoop(id, loop | null)` and `loopOf(id)`, set by `sample/setLoop`
   (plain data), so a loop may arrive before its sample's audio (a bounce applies `diffProject(null, project)` first and
   `sample/add` after) and outlives a `sample/add` of the same id. `diffProject` sends it for every sample whose loop
@@ -82,7 +91,7 @@ instruments that reuse everything else: MIDI clips, polyphony, envelopes, filter
 * **Reading channels** (round 11a, `core/sample/channels.ts`). Engine code reaches a sample's audio only through
   `frameCount`, `monoAt` (the one channel, or the average of two with `toMono`'s exact arithmetic, so a stereo file reads
   the bits the old mixdown gave) and `channelAt` (one channel; a mono sample is the same in both). The sampler node reads
-  `monoAt`; an audio track (both channels, whatever its `Track in` is set to), the preview and the library's sample preview
+  `monoAt` at one channel and `channelAt` at two; an audio track (both channels, whatever its `Track in` is set to), the preview and the library's sample preview
   read `channelAt`.
   Playing everything as mono again would be a change in these helpers alone. Thumbnails (`computePeaks`, 800 buckets)
   take the loudest of the channels.

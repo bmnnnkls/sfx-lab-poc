@@ -1,5 +1,4 @@
-import { type SampleData, type SampleLookup, frameCount, monoAt } from '../../sample'
-import { centsToRatio, midiToFrequency } from '../../shared'
+import { type SampleData, type SampleLookup, channelAt, frameCount, monoAt } from '../../sample'
 import { SILENT_BLOCK } from '../block'
 import { exp2 } from '../fast-math'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
@@ -30,6 +29,13 @@ const TUNE = 3
  * A rising gate triggers it from `start`. one-shot plays to the end whatever the gate does;
  * hold stops when the gate falls; loop repeats until the gate falls: the sample's loop when it has one
  * (`SampleLookup.loopOf`), else from `start` to the end.
+ *
+ * Node API v2 (ADR-0005): a `layout` source (ADR-0006) whose output has the channels the plan worked out for its sample when
+ * the graph was compiled (`NodeSetup.channels`): the sample's played count (two for a stereo file, else one), one for a node without a
+ * sample or with one the project doesn't list, or the node's channel override. At one channel it plays the sample's mono
+ * value (`monoAt`: the one channel, or the average of two, as it always did); at two or more it plays `channelAt` 0 and 1 into
+ * the first two (a mono sample heard in both) and, past them, the first channel again for a mono sample and silence for a
+ * stereo one (the downmix table's rules). A sample of another played count reaches it only through a rebuild (`diffProject`).
  *
  * The sample is a typed setting (`setSample`, ADR-0005), kept by `reset`. Its settings for a block (the mode, where the
  * loop runs, the speed) are worked out at the block's start, and per frame under a parameter buffer; the root's frequency
@@ -62,6 +68,12 @@ class Sampler implements DspNode {
   private hasLoop = false
   private loopFrom = 0
   private loopTo = 0
+  /** The output's channels (`NodeSetup.channels`): one plays the mono value, two or more the sample's two channels. */
+  private readonly channels: number
+
+  constructor(channels: number) {
+    this.channels = channels
+  }
 
   setSample(sampleId: string | null): void {
     this.sampleId = sampleId
@@ -87,14 +99,16 @@ class Sampler implements DspNode {
     const fast = this.fast
     this.fast = false
     const root = current[ROOT] as number
+    // `midiToFrequency` and `centsToRatio` written out, with their arithmetic: a call that isn't inlined boxes the double it
+    // returns, and whether it is inlined depends on how large `process` is.
     if (root !== this.seenRoot || fast) {
       this.seenRoot = root
-      this.rootFrequency = midiToFrequency(root)
+      this.rootFrequency = 440 * 2 ** ((root - 69) / 12)
     }
     const tune = current[TUNE] as number
     if (tune !== this.seenTune || fast) {
       this.seenTune = tune
-      this.tune = centsToRatio(tune)
+      this.tune = 2 ** (tune / 1200)
     }
     this.loopStart = Math.floor((current[START] as number) * length)
     this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
@@ -139,8 +153,9 @@ class Sampler implements DspNode {
   }
 
   process({ frames, sampleRate, samples }: ProcessContext, io: NodeIO, params: ParamFrame): void {
-    const out = io.outputs[0]?.[0]
-    if (!out) return
+    const outputs = io.outputs[0]
+    const out = outputs?.[0]
+    if (!outputs || !out) return
     const frequencyIn = io.inputs[0]?.[0] ?? null
     // An unconnected gate is silence, read through a block of it (a value past its end compares as 0 does).
     const gateIn = io.inputs[1]?.[0] ?? SILENT_BLOCK
@@ -148,6 +163,9 @@ class Sampler implements DspNode {
     const varying = held.begin(params)
     const sample = this.sampleId === null ? undefined : samples.get(this.sampleId)
     const length = sample ? frameCount(sample) : 0
+    // The right channel, read in the loop only for a stereo sample at two channels or more (`channels` and the views agree in
+    // the engine; a caller handing fewer gets the left). A mono sample is read once, and copied into the others after the loop.
+    const outRight = this.channels > 1 && sample !== undefined && sample.channels.length > 1 ? outputs[1] : undefined
     const fadeStep = 1 / (RELEASE_SECONDS * sampleRate)
     this.derive(sample, length, samples, sampleRate)
     let { mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this
@@ -171,6 +189,7 @@ class Sampler implements DspNode {
 
       if (!playing || !sample) {
         out[i] = 0
+        if (outRight) outRight[i] = 0
         continue
       }
 
@@ -182,9 +201,18 @@ class Sampler implements DspNode {
       const end = hasLoop && position < loopTo ? loopTo : length
       const wrapTo = hasLoop ? loopFrom : loopStart
       const nextIndex = index + 1 < end ? index + 1 : looping ? wrapTo : index + 1 < length ? index + 1 : -1
-      const a = monoAt(sample, index)
-      const b = nextIndex >= 0 ? monoAt(sample, nextIndex) : 0
-      out[i] = (a + (b - a) * fraction) * fade
+      if (outRight) {
+        const a = channelAt(sample, 0, index)
+        const b = nextIndex >= 0 ? channelAt(sample, 0, nextIndex) : 0
+        out[i] = (a + (b - a) * fraction) * fade
+        const c = channelAt(sample, 1, index)
+        const d = nextIndex >= 0 ? channelAt(sample, 1, nextIndex) : 0
+        outRight[i] = (c + (d - c) * fraction) * fade
+      } else {
+        const a = monoAt(sample, index)
+        const b = nextIndex >= 0 ? monoAt(sample, nextIndex) : 0
+        out[i] = (a + (b - a) * fraction) * fade
+      }
 
       const frequency = frequencyIn !== null ? (frequencyIn[i] as number) : rootFrequency
       position += (frequency / rootFrequency) * speed
@@ -206,6 +234,13 @@ class Sampler implements DspNode {
     this.releasing = releasing
     this.fade = fade
     this.gateWasOn = gateWasOn
+    // Every channel the loop didn't write: a mono sample (or none) heard in each, a stereo one's silence past its two (an
+    // override above 2).
+    for (let c = outRight ? 2 : 1; c < outputs.length; c++) {
+      const channel = outputs[c] as Float32Array
+      if (outRight) channel.fill(0, 0, frames)
+      else for (let i = 0; i < frames; i++) channel[i] = out[i] as number
+    }
   }
 }
 
@@ -213,13 +248,14 @@ export const samplerNode: NodeDefinition = {
   type: 'sampler',
   label: 'Sampler',
   inputs: [
-    { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value' },
-    { id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate' },
+    { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value', channels: 1 },
+    { id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate', channels: 1 },
   ],
+  // The sample's played count, worked out when the plan is compiled (`channelCounts`), or the node's channel override.
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   usesSample: true,
-  channels: 'mono',
+  channels: 'layout',
   generator: true,
-  create: () => new Sampler(),
+  create: ({ channels }) => new Sampler(channels),
 }

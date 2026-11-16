@@ -317,7 +317,7 @@ describe('the tail', () => {
   it('a reverb on the track is not cut', () => {
     const { project, trackId, clipId } = withTone([createNote(69, 0, 1, 1)])
     const verb = noteGraphFrom(
-      [{ id: 'in', type: 'trackIn' }, { id: 'verb', type: 'stereoReverb', params: { mix: 0.5, size: 0.9 } }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'verb', type: 'reverb', params: { mix: 0.5, size: 0.9, spread: 1 } }, { id: 'out', type: 'trackOut' }],
       ['in.out>verb.in', 'verb.out>out.in'],
     )
     const wet = { ...project, tracks: project.tracks.map((track) => ({ ...track, fx: verb })) }

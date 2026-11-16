@@ -31,7 +31,7 @@ describe('the declared tails and gaps the bounce reads', () => {
     expect(nodeTailSeconds(node('reverb'), RATE)).toBeGreaterThan(1)
     expect(nodeTailSeconds(node('envelope', { release: 2 }), RATE)).toBeGreaterThan(nodeTailSeconds(node('envelope', { release: 0.1 }), RATE))
     // Only a delay line leaves a gap: a filter, an EQ, a reverb or a comb (a resonator) only decays.
-    for (const type of ['filter', 'eq', 'reverb', 'stereoReverb', 'comb', 'envelope', 'gain']) expect(nodeGapSeconds(node(type, { resonance: 20, size: 1, follow: 0 }), RATE), type).toBe(0)
+    for (const type of ['filter', 'eq', 'reverb', 'comb', 'envelope', 'gain']) expect(nodeGapSeconds(node(type, { resonance: 20, size: 1, follow: 0, spread: 1 }), RATE), type).toBe(0)
     // A delay's or a ping-pong's gap is never 0, whatever its settings: no lane or wire can turn it off.
     for (const type of ['delay', 'pingPong']) for (const time of [0, 0.001, -5, Number.NaN]) expect(nodeGapSeconds(node(type, { time, sync: 0 }), RATE), `${type} ${time}`).toBeGreaterThan(0)
     // Declares none, or is unknown to the registry (a module use's type is the module's).
@@ -41,10 +41,29 @@ describe('the declared tails and gaps the bounce reads', () => {
     }
   })
 
+  it('a lifted node declares its widest channel’s: a Reverb’s and a Delay’s Spread lengthen the later channels (two unless told)', () => {
+    const spread = node('reverb', { spread: 1 })
+    const plain = nodeTailSeconds(node('reverb'), RATE)
+    // At Spread 1 the right tank's lines are 23 samples longer, so it rings longer than the left's (Stereo reverb's right tank).
+    expect(nodeTailSeconds(spread, RATE)).toBeGreaterThan(plain)
+    expect(nodeTailSeconds(spread, RATE, 1)).toBe(plain)
+    expect(nodeTailSeconds(spread, RATE, 4)).toBeGreaterThan(nodeTailSeconds(spread, RATE))
+    expect(nodeTailSeconds(node('reverb', { spread: 0 }), RATE, 4)).toBe(plain)
+    expect(nodeGapSeconds(node('delay', { time: 0.3, spread: 1 }), RATE)).toBeCloseTo(0.33, 12)
+    expect(nodeGapSeconds(node('delay', { time: 0.3, spread: 1 }), RATE, 1)).toBeCloseTo(0.3, 12)
+    expect(nodeTailSeconds(node('delay', { time: 0.3, spread: 1 }), RATE)).toBeGreaterThan(nodeTailSeconds(node('delay', { time: 0.3 }), RATE))
+    // A count that is not a finite number is the default two; one past the cap is the cap (16).
+    expect(nodeTailSeconds(spread, RATE, Number.POSITIVE_INFINITY)).toBe(nodeTailSeconds(spread, RATE))
+    expect(nodeTailSeconds(spread, RATE, Number.NaN)).toBe(nodeTailSeconds(spread, RATE))
+    expect(nodeTailSeconds(spread, RATE, 1000)).toBe(nodeTailSeconds(spread, RATE, 16))
+    // A node that isn't lifted is read once.
+    expect(nodeGapSeconds(node('pingPong', { time: 0.4 }), RATE, 4)).toBeCloseTo(0.4, 12)
+  })
+
   it('finds a gap in any graph when a node declares one, and none in graphs that only decay', () => {
     const graph = (...types: string[]) => noteGraphFrom([{ id: 'in', type: 'trackIn' }, ...types.map((type, index) => ({ id: `n${index}`, type })), { id: 'out', type: 'trackOut' }], [])
     expect(declaresGap([], RATE)).toBe(false)
-    expect(declaresGap([graph('filter', 'reverb', 'comb', 'eq'), graph('stereoReverb')], RATE)).toBe(false)
+    expect(declaresGap([graph('filter', 'reverb', 'comb', 'eq'), graph('reverb', 'downmix')], RATE)).toBe(false)
     expect(declaresGap([graph('filter'), graph('reverb', 'delay')], RATE)).toBe(true)
     expect(declaresGap([graph('pingPong')], RATE)).toBe(true)
   })

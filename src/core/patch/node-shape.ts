@@ -1,4 +1,4 @@
-import { type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets } from '../dsp'
+import { DOWNMIX_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets } from '../dsp'
 import { channelOverride } from './channel-counts'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
@@ -181,18 +181,19 @@ const socketPort = (port: PortSpec): ShapePort => {
  * A sound node's shape at its channel override (`channels`, undefined on auto): its own ports, then one socket per numeric
  * parameter. A node fixed at N has ports of N channels where they follow it; everything else about it is the same. Cached by
  * type and N, so the shape of a type is one object, as the definition was. An override is ignored on a node it does not apply to.
+ * `made` is the count of outputs a setting decides (*Downmix*'s Layout), as `channelCounts` reads it.
  */
-const soundShape = (definition: NodeDefinition, channels: number | undefined): NodeShape => {
+const soundShape = (definition: NodeDefinition, channels: number | undefined, made?: number): NodeShape => {
   const override = hasChannelOverride(definition)
   const fixed = override ? channels : undefined
-  const key = `${definition.type}:${fixed ?? 'auto'}`
+  const key = `${definition.type}:${fixed ?? 'auto'}${made === undefined ? '' : `:${made}`}`
   const cached = soundShapes.get(key)
   if (cached) return cached
   const { inputs, outputs, ...rest } = definition
   const shape: NodeShape = {
     ...rest,
     inputs: [...inputs.map((port) => shapePort(definition.type, port, fixed)), ...paramSockets(definition).map(socketPort)],
-    outputs: outputs.map((port) => shapePort(definition.type, port, fixed)),
+    outputs: outputs.map((port) => shapePort(definition.type, port, made ?? fixed)),
     ...(override ? { hasChannelOverride: true } : {}),
   }
   soundShapes.set(key, shape)
@@ -206,7 +207,7 @@ const soundShape = (definition: NodeDefinition, channels: number | undefined): N
 export const describeNode = (node: PatchNode, modules: ModuleLibrary = []): NodeShape | undefined => {
   if (node.type !== MODULE_NODE_TYPE) {
     const audio = findNodeDefinition(node.type)
-    if (audio) return soundShape(audio, channelOverride(node))
+    if (audio) return soundShape(audio, channelOverride(node), audio.type === DOWNMIX_TYPE ? channelsOf(downmixLayout(node.params.layout)) : undefined)
     const note = findNoteNode(node.type)
     return (
       note && {

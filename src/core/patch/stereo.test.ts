@@ -7,7 +7,7 @@ const graph = noteGraphFrom(
     { id: 'in', type: 'trackIn' },
     { id: 'pan', type: 'pan' },
     { id: 'width', type: 'width' },
-    { id: 'sum', type: 'monoSum' },
+    { id: 'sum', type: 'downmix' },
     { id: 'filter', type: 'filter' },
     { id: 'out', type: 'trackOut' },
     { id: 'osc', type: 'oscillator' },
@@ -49,8 +49,17 @@ describe('ports of two channels', () => {
 
   it('only the nodes that leave a port to follow it take a channel override, and they say so', () => {
     const capable = (type: string) => describeNode({ id: 'x', type, x: 0, y: 0, params: {} })?.hasChannelOverride === true
-    expect(['filter', 'gain', 'delay', 'trackIn'].every(capable)).toBe(true)
-    expect(['oscillator', 'reverb', 'lfo', 'pan', 'trackOut'].some(capable)).toBe(false)
+    expect(['filter', 'gain', 'delay', 'trackIn', 'reverb', 'compressor', 'pan', 'sampler'].every(capable)).toBe(true)
+    expect(['oscillator', 'lfo', 'width', 'pingPong', 'trackOut', 'output', 'downmix'].some(capable)).toBe(false)
+  })
+
+  it('Downmix shows its Layout setting as its output’s width, and ignores an override, as the plan does', () => {
+    const at = (params: Record<string, number>, channels?: number) =>
+      describeNode({ id: 'd', type: 'downmix', x: 0, y: 0, params, ...(channels === undefined ? {} : { channels }) })!
+    expect(at({}).outputs[0]?.channels).toBeUndefined()
+    expect(at({ layout: 1 }).outputs[0]?.channels).toBe(2)
+    expect(at({ layout: 1 }, 4)).toBe(at({ layout: 1 }))
+    expect(at({}).inputs[0]?.channels).toBeUndefined()
   })
 
   it('a node fixed at 2 has two-channel ports where they follow it and keeps its modulation port one channel', () => {
@@ -63,6 +72,6 @@ describe('ports of two channels', () => {
     expect(describeNode({ id: 'y', type: 'gain', x: 0, y: 0, params: {}, channels: 2 })).toBe(shape)
     expect(describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, channels: 4 })!.outputs[0]?.channels).toBe(4)
     expect(describeNode({ id: 'x', type: 'gain', x: 0, y: 0, params: {}, channels: 1 })!.outputs[0]?.channels).toBeUndefined()
-    expect(describeNode({ id: 'x', type: 'pan', x: 0, y: 0, params: {}, channels: 1 })).toBe(describeNode({ id: 'x', type: 'pan', x: 0, y: 0, params: {} }))
+    expect(describeNode({ id: 'x', type: 'width', x: 0, y: 0, params: {}, channels: 1 })).toBe(describeNode({ id: 'x', type: 'width', x: 0, y: 0, params: {} }))
   })
 })

@@ -224,7 +224,7 @@ describe('delay and reverb', () => {
 
 describe('the set of pictures', () => {
   it('has one for the sound nodes the plan names, and none for the rest', () => {
-    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb', 'stereoReverb']) {
+    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb']) {
       expect(hasPreview(type), type).toBe(true)
       expect(nodePreview(type, {})?.shapes.length, type).toBeGreaterThan(0)
     }

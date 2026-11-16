@@ -62,13 +62,13 @@ export const rainFx = (): Patch =>
     { prefix: 'fx_' },
   )
 
-/** The hall: a long reverb, darkened, for everything that should sit far away. */
+/** The hall: a long reverb, darkened, for everything that should sit far away, a room on each side (Spread 1). */
 export const hallReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
       { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 180, resonance: 0.7 } },
-      { id: 'verb', type: 'stereoReverb', name: 'Hall', params: { size: 0.93, damping: 0.5, predelay: 0.04, mix: 1 } },
+      { id: 'verb', type: 'reverb', name: 'Hall', params: { size: 0.93, damping: 0.5, predelay: 0.04, mix: 1, spread: 1 } },
       { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 6500, resonance: 0.7 } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.93, min: 0.4, max: 0.98 }),
@@ -113,7 +113,7 @@ export const masterGraph = (): Patch =>
       knob('hazeCut', 'Haze', { value: 16000, min: 600, max: 20000, unit: 'Hz', curve: 'log', size: 'M' }),
       knob('stereo', 'Width', { value: 1.15, min: 0, max: 2 }),
       toggle('quiet', 'Hush', { offValue: 1, onValue: 0.1 }),
-      { id: 'mono', type: 'monoSum' },
+      { id: 'mono', type: 'downmix' },
       { id: 'level', type: 'level', name: 'Output level', params: { mode: 1, time: 300 } },
       readout('dB', 'Level', { decimals: 1, unit: 'dB' }),
       meter('bars', 'Meter', -36, 0),

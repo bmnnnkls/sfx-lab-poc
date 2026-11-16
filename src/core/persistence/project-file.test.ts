@@ -140,6 +140,20 @@ describe('channel overrides in files', () => {
     expect(saved).not.toContain('"stereo"')
   })
 
+  it('skips a saved Stereo reverb or Mono sum, removed in I3a step 5, as any unknown type: with a warning, and its wires with it (ADR-0014 rule 4)', () => {
+    const raw = [node('i', 'trackIn'), node('r', 'stereoReverb', { params: { size: 0.8 } }), node('m', 'monoSum'), node('o', 'trackOut')]
+    const wires = [
+      { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'r', port: 'in' } },
+      { id: 'b', from: { node: 'r', port: 'out' }, to: { node: 'm', port: 'in' } },
+      { id: 'c', from: { node: 'm', port: 'out' }, to: { node: 'o', port: 'in' } },
+    ]
+    const result = parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [], fx: { nodes: raw, connections: wires } }] })))
+    const patch = result.project.tracks[0]!.fx
+    expect(patch.nodes.map((n) => n.type)).toEqual(['trackIn', 'trackOut'])
+    expect(patch.connections).toEqual([])
+    expect(result.warnings.filter((warning) => /unknown node type "(stereoReverb|monoSum)"/.test(warning))).toHaveLength(2)
+  })
+
   it('keeps a whole count from 1 to 16; drops one out of range, not whole or not a number, and `channels` wins over `stereo`', () => {
     const counts: unknown[] = [1, 2, 4, 16, 0, -1, 17, 1.5, '2', null, true, Number.NaN]
     const patch = fx(counts.map((channels, at) => node(`f${at}`, 'filter', { channels })))
@@ -149,14 +163,15 @@ describe('channel overrides in files', () => {
     expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined])
   })
 
-  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port; keeps a stereo wire into a mono input', () => {
+  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port, and keeps it on Reverb, lifted since I3a step 5; keeps a stereo wire into a mono input', () => {
     const patch = fx(
       [
         node('i', 'trackIn', { channels: 2 }),
-        node('p', 'pan', { stereo: true }),
+        node('p', 'pingPong', { stereo: true }),
         node('w', 'width', { channels: 2 }),
         node('r', 'reverb', { channels: 2 }),
         node('osc', 'oscillator', { channels: 1 }),
+        node('d', 'downmix', { channels: 2 }),
         node('f', 'filter'),
         node('o', 'trackOut', { channels: 4 }),
       ],
@@ -165,7 +180,7 @@ describe('channel overrides in files', () => {
         { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: downmixed (ADR-0006 rule 3)
       ],
     )
-    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', undefined], ['osc', undefined], ['f', undefined], ['o', undefined]])
+    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', 2], ['osc', undefined], ['d', undefined], ['f', undefined], ['o', undefined]])
     expect(patch.nodes.some((n) => 'stereo' in n)).toBe(false)
     expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b'])
   })
@@ -173,7 +188,7 @@ describe('channel overrides in files', () => {
   it('round-trips a stereo graph', () => {
     const base = createDemoProject()
     const stereoFx = noteGraphFrom(
-      [{ id: 'i', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.4 } }, { id: 'r', type: 'stereoReverb' }, { id: 'o', type: 'trackOut' }],
+      [{ id: 'i', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.4 } }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'o', type: 'trackOut' }],
       ['i.out>p.in', 'p.out>r.in', 'r.out>o.in'],
     )
     const withFx = { ...base, tracks: base.tracks.map((track) => ({ ...track, fx: stereoFx })) }
@@ -325,7 +340,7 @@ describe('the master bus in files', () => {
     const base = createDemoProject()
     const withMaster = {
       ...base,
-      master: { fx: noteGraphFrom([{ id: 'i', type: 'masterIn' }, { id: 'w', type: 'width', params: { width: 1.5 } }, { id: 'r', type: 'stereoReverb' }, { id: 'o', type: 'trackOut' }], ['i.out>w.in', 'w.out>r.in', 'r.out>o.in']) },
+      master: { fx: noteGraphFrom([{ id: 'i', type: 'masterIn' }, { id: 'w', type: 'width', params: { width: 1.5 } }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'o', type: 'trackOut' }], ['i.out>w.in', 'w.out>r.in', 'r.out>o.in']) },
     }
     const result = parseOk(serializeProject(withMaster))
     expect(result.project).toEqual(withMaster)

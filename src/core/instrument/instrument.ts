@@ -73,7 +73,7 @@ export class Instrument implements EffectiveSource {
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
-    const plan = compileInstrumentPlan(patch, { sampleRate })
+    const plan = compileInstrumentPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) })
     const voices = Math.max(1, Math.floor(voiceCount))
     const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer

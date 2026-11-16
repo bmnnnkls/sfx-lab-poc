@@ -60,7 +60,7 @@ const kickDuck = (): ModuleDefinition =>
     name: 'Kick duck',
     nodes: [
       { id: 'kick', type: 'trackAudio', name: 'The kick', trackId: KICK_TRACK, params: { tap: 1 } },
-      { id: 'mono', type: 'monoSum' },
+      { id: 'mono', type: 'downmix' },
       knob('release', 'Release', { value: 150, min: 30, max: 500, unit: 'ms', curve: 'log' }),
       { id: 'follow', type: 'follower', name: 'How loud is the kick', params: { mode: 0, attack: 1.5, release: 150 } },
       knob('depth', 'Depth', { value: 0.7, min: 0, max: 1 }),

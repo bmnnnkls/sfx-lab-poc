@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
-import { MAX_BLOCK_FRAMES } from '../block'
+import { createRng } from '../random'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
 import { reductionDb } from './compressor.node'
@@ -113,18 +114,102 @@ describe('compressor', () => {
     expect(gr![95999]).toBeCloseTo(0, 1)
   })
 
-  it('compresses both channels with one gain: the detector is their average, so the image never wanders', () => {
-    const definition = requireNodeDefinition('compressor')
-    const node = probeOf(definition, RATE)
-    for (const [id, value] of Object.entries({ threshold: -20, ratio: 4, knee: 0, attack: 1 })) node.set(id, value)
-    const input = [new Float32Array(MAX_BLOCK_FRAMES).fill(0.5), new Float32Array(MAX_BLOCK_FRAMES).fill(0.25)]
-    const out = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
-    const gr = new Float32Array(MAX_BLOCK_FRAMES)
-    for (let block = 0; block < 200; block++) node.process(context(MAX_BLOCK_FRAMES), [input, null], [out, gr])
-    const gain = steadyGain(0.375, -20, 4, 0)
-    expect(out[0]![0]).toBeCloseTo(0.5 * gain, 3)
-    expect(out[1]![100]).toBeCloseTo(0.25 * gain, 3)
-    expect(gr[MAX_BLOCK_FRAMES - 1]).toBeCloseTo(-20 * Math.log10(gain), 1)
+  /** Runs the compressor over planar inputs of any width, block by block, in one instance of `channels`; returns Out's channels and GR. */
+  const runWide = (params: Record<string, number>, input: readonly Float32Array[] | null, sidechain: readonly Float32Array[] | null, channels: number) => {
+    const node = probeOf(requireNodeDefinition('compressor'), RATE, 0, channels)
+    for (const [id, value] of Object.entries(params)) node.set(id, value)
+    const length = (input ?? sidechain)![0]!.length
+    const out = Array.from({ length: channels }, () => new Float32Array(length))
+    const gr = new Float32Array(length)
+    for (let start = 0; start < length; start += BLOCK) {
+      const frames = Math.min(BLOCK, length - start)
+      const slice = (source: readonly Float32Array[] | null) => source && source.map((channel) => channel.slice(start, start + frames))
+      node.process(context(frames), [slice(input), slice(sidechain)], [out.map((channel) => channel.subarray(start, start + frames)), gr.subarray(start, start + frames)])
+    }
+    return { out, gr }
+  }
+
+  /** A sound that gets loud and quiet again, so the follower attacks and releases. */
+  const burst = (length: number) => Float32Array.from({ length }, (_, i) => Math.sin(i / 7) * (0.05 + 0.9 * Math.abs(Math.sin(i / 3000))))
+  const negated = (channel: Float32Array) => channel.map((v) => -v)
+  const SETTINGS: Record<string, number>[] = [{ threshold: -24, ratio: 6, knee: 0, attack: 2, release: 60 }, { threshold: -30, ratio: 3, knee: 12, detector: 1, makeup: 4, mix: 0.8 }]
+
+  it('compresses every channel with one gain, from the loudest channel (decision 8 of the I3a plan), and its GR is one channel', () => {
+    expect(requireNodeDefinition('compressor').channels).toBe('layout')
+    expect(requireNodeDefinition('compressor').outputs.find((port) => port.id === 'gr')?.channels).toBe(1)
+    const { out, gr } = runWide({ threshold: -20, ratio: 4, knee: 0, attack: 1 }, [constant(0.5, 48000), constant(0.25, 48000)], null, 2)
+    const gain = steadyGain(0.5, -20, 4, 0)
+    expect(out[0]![END]).toBeCloseTo(0.5 * gain, 3)
+    expect(out[1]![END]).toBeCloseTo(0.25 * gain, 3)
+    // The same gain, bit for bit: the ratio of the two channels is the input's.
+    for (const i of [0, 100, 4000, END]) expect(out[1]![i]! / out[0]![i]!).toBe(0.5)
+    expect(gr[END]).toBeCloseTo(-20 * Math.log10(gain), 1)
+  })
+
+  it('two anti-phase channels are compressed as the one channel alone is: neither the input nor the sidechain cancels', () => {
+    const x = burst(30000)
+    for (const params of SETTINGS) {
+      const alone = runWide(params, [x], null, 1)
+      const both = runWide(params, [x, negated(x)], null, 2)
+      expect(both.out[0]).toEqual(alone.out[0])
+      expect(both.out[1]).toEqual(negated(alone.out[0]!))
+      expect(both.gr).toEqual(alone.gr)
+      const keyed = runWide(params, [constant(0.2, 30000)], [x], 1)
+      const keyedBoth = runWide(params, [constant(0.2, 30000), constant(0.2, 30000)], [x, negated(x)], 2)
+      expect(keyedBoth.out[0]).toEqual(keyed.out[0])
+      expect(keyedBoth.out[1]).toEqual(keyed.out[0])
+      expect(keyedBoth.gr).toEqual(keyed.gr)
+    }
+  })
+
+  it('a hard-panned sound is compressed as the one channel alone is, not 6 dB low', () => {
+    const x = burst(30000)
+    const silence = new Float32Array(30000)
+    for (const params of SETTINGS) {
+      const alone = runWide(params, [x], null, 1)
+      for (const [left, right, sounding] of [[x, silence, 0], [silence, x, 1]] as const) {
+        const both = runWide(params, [left, right], null, 2)
+        expect(both.out[sounding]).toEqual(alone.out[0])
+        expect(both.out[1 - sounding]!.every((v) => v === 0)).toBe(true)
+        expect(both.gr).toEqual(alone.gr)
+      }
+    }
+  })
+
+  it('a frame that is not a finite number in one channel counts as silence in the detector; the others still count', () => {
+    const x = burst(4096)
+    const poisoned = x.slice()
+    for (let i = 0; i < 4096; i += 37) poisoned[i] = i % 2 === 0 ? Number.NaN : Number.POSITIVE_INFINITY
+    const alone = runWide(SETTINGS[0]!, [x], null, 1)
+    const both = runWide(SETTINGS[0]!, [x, x], [x, poisoned], 2)
+    expect(both.gr).toEqual(alone.gr)
+  })
+
+  it('one channel through it is what the lifted, unlinked node gave, bit for bit (taken at ef1394b)', () => {
+    // Every setting and both detectors, a sidechain, a frame that is not a finite number, Threshold under a buffer (read per frame)
+    // and Attack under one (sampled per stretch): one hash of Out and GR, block by block.
+    const compSettings: Record<string, number>[] = [{}, { threshold: -30, ratio: 8, attack: 1, release: 50, knee: 0, makeup: 6, mix: 0.7 }, { detector: 1, threshold: -24 }, { detector: 1, knee: 24, ratio: 20 }]
+    const hash = createHash('sha256')
+    for (let s = 0; s < compSettings.length * 2; s++) {
+      const node = probeOf(requireNodeDefinition('compressor'), 48000)
+      for (const [id, value] of Object.entries(compSettings[s % compSettings.length]!)) node.set(id, value)
+      const rngIn = createRng(100 + s)
+      const thresholdRamp = Float32Array.from({ length: BLOCK }, (_, i) => -40 + (30 * i) / BLOCK)
+      const attackRamp = Float32Array.from({ length: BLOCK }, (_, i) => 0.5 + (40 * i) / BLOCK)
+      for (let block = 0; block < 120; block++) {
+        const level = 0.05 + 0.9 * Math.abs(Math.sin(block / 9))
+        const input = Float32Array.from({ length: BLOCK }, () => (rngIn.next() * 2 - 1) * level)
+        const side = s >= compSettings.length ? Float32Array.from({ length: BLOCK }, (_, i) => Math.sin((block * BLOCK + i) / 30) * (block % 20 < 10 ? 0.9 : 0.01)) : null
+        if (block === 40) input[5] = Number.NaN
+        ;(node.frame.buffers as Array<Float32Array | null>).splice(0, 1, block % 4 === 1 ? thresholdRamp : null)
+        ;(node.frame.buffers as Array<Float32Array | null>).splice(2, 1, block % 6 === 2 ? attackRamp : null)
+        const out = new Float32Array(BLOCK), gr = new Float32Array(BLOCK)
+        node.process(context(BLOCK), [input, side], [out, gr])
+        hash.update(new Uint8Array(out.buffer))
+        hash.update(new Uint8Array(gr.buffer))
+      }
+    }
+    expect(hash.digest('hex')).toBe('81ce881b0b19539e24061caf094c14ef9d1cf68f47609fde290c231b27e40324')
   })
 
   it('is silence for missing inputs, and never NaN', () => {

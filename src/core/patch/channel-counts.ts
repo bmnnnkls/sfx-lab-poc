@@ -1,14 +1,16 @@
-import { MAX_CHANNELS, type NodeDefinition, type PortSpec, TRACK_IN_TYPE } from '../dsp'
+import { DOWNMIX_TYPE, MAX_CHANNELS, type NodeDefinition, type PortSpec, TRACK_IN_TYPE, channelsOf, downmixLayout, hasChannelOverride } from '../dsp'
+import { keptChannels } from '../sample'
 import { topologicalOrder } from './graph'
 import type { Patch, PatchConnection, PatchNode } from './types'
 
 /*
  * How many channels every wire of a graph carries (ADR-0006 rules 1, 2 and 6), worked out once from the sources forward: the
  * one place the plan (`instrument/plan.ts`) and the patcher read a port's width from. A source makes what its definition says
- * (1 for the mono sources); a `lift` node makes the widest of what reaches the audio inputs that follow it; a `mono` node
- * makes 1; a `layout` node makes what it declares, its undeclared ports following its input; a node's channel override fixes
- * what a `lift` node runs at and what a `layout` node's undeclared ports carry. An input that hears several sources hears the
- * widest. N is capped at `MAX_CHANNELS`.
+ * (1 for the mono sources; the sampler, its sample's played count, `playedChannels`); a `lift` node makes the widest of what
+ * reaches the audio inputs that follow it; a `mono` node makes 1; a `layout` node makes what it declares, its undeclared ports
+ * following its input, and *Downmix*'s output the layout its setting chooses; a node's channel override fixes what a `lift`
+ * node runs at and what a `layout` node's undeclared ports carry. An input that hears several sources hears the widest. N is
+ * capped at `MAX_CHANNELS`.
  */
 
 /**
@@ -45,6 +47,24 @@ export interface ChannelEnds {
 
 const NO_ENDS: ChannelEnds = {}
 
+/**
+ * The project's samples as the plan reads them (ADR-0006, the sampler): `SampleInfo` by id, of which only the imported file's
+ * channel count counts. `PlanSettings.samples` carries it to the compilers.
+ */
+export type SampleChannels = ReadonlyMap<string, { readonly channels: number }>
+
+const NO_SAMPLES: SampleChannels = new Map()
+
+/**
+ * The channels the engine plays of a node's sample: the channels the sample keeps (`keptChannels`: two for a stereo file, one
+ * for any other, a file of more than two kept as their average), and one for a node without a sample or with one the project
+ * doesn't list.
+ */
+export const playedChannels = (sampleId: string | undefined, samples: SampleChannels = NO_SAMPLES): number => {
+  const listed = sampleId === undefined ? undefined : samples.get(sampleId)
+  return listed === undefined ? 1 : keptChannels(listed.channels)
+}
+
 /** A port that carries what the node runs at: an audio port that declares no count. A `notes` port is one channel. */
 export const followsChannels = (port: PortSpec): boolean => port.kind === 'audio' && port.channels === undefined
 
@@ -53,12 +73,14 @@ const portChannels = (port: PortSpec, channels: number): number => (port.kind ==
 
 /**
  * Every node's channels, by node id. `definitions` finds a node type's definition (a node of an unknown type is left out);
- * `ends` says what reaches the graph from outside. In a cyclic patch a source not yet worked out counts as one channel.
+ * `ends` says what reaches the graph from outside; `samples` is the project's samples, for what a sampler plays. In a cyclic
+ * patch a source not yet worked out counts as one channel.
  */
 export const channelCounts = (
   patch: Patch,
   definitions: (type: string) => NodeDefinition | undefined,
   ends: ChannelEnds = NO_ENDS,
+  samples: SampleChannels = NO_SAMPLES,
 ): ReadonlyMap<string, NodeChannels> => {
   const counts = new Map<string, NodeChannels>()
   const nodesById = new Map(patch.nodes.map((node) => [node.id, node]))
@@ -88,14 +110,18 @@ export const channelCounts = (
     let channels = 1
     if (policy !== 'mono') {
       const wired = definition.inputs.filter(followsChannels).reduce((widest, port) => Math.max(widest, reaching(port)), 1)
-      // A *Track in* has no input port: what reaches it is what the graph's owner hands it.
-      const heard = node.type === TRACK_IN_TYPE ? Math.max(wired, handed) : wired
-      channels = channelOverride(node) ?? Math.min(MAX_CHANNELS, heard)
+      // A *Track in* has no input port: what reaches it is what the graph's owner hands it. A node that plays a sample makes
+      // the sample's played count.
+      const heard = node.type === TRACK_IN_TYPE ? Math.max(wired, handed) : definition.usesSample === true ? Math.max(wired, playedChannels(node.sampleId, samples)) : wired
+      // An override counts only on a node it applies to (`hasChannelOverride`), as the patcher's shape reads it.
+      channels = (hasChannelOverride(definition) ? channelOverride(node) : undefined) ?? Math.min(MAX_CHANNELS, heard)
     }
+    // *Downmix*'s output has its Layout setting's channels, whatever reaches it.
+    const made = node.type === DOWNMIX_TYPE ? channelsOf(downmixLayout(node.params.layout)) : channels
     counts.set(id, {
       channels,
       inputs: definition.inputs.map((port) => portChannels(port, channels)),
-      outputs: definition.outputs.map((port) => portChannels(port, channels)),
+      outputs: definition.outputs.map((port) => portChannels(port, made)),
     })
   }
   return counts

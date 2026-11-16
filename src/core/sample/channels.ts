@@ -8,6 +8,13 @@ import type { SampleAudio } from './types'
 /** Which channel a stereo read wants: 0 left, 1 right. A mono sample gives its one channel for both. */
 export type SampleChannel = 0 | 1
 
+/**
+ * How many channels a sample keeps of a file of `fileChannels` (`SampleInfo.channels`): two for a stereo file, one for any
+ * other, a file of more than two being kept as their average (the decoder's `keepChannels`). What the sampler plays and what
+ * the wave editor shows before the audio is loaded.
+ */
+export const keptChannels = (fileChannels: number): 1 | 2 => (fileChannels === 2 ? 2 : 1)
+
 /** How many frames the sample has. */
 export const frameCount = (audio: SampleAudio): number => audio.channels[0]?.length ?? 0
 

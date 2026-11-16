@@ -31,7 +31,7 @@ and merges `feat/engine-pi` into `main` once.
 * **The modulation UI's first slice**: the route list in the property editor (add, depth, polarity, remove) and rings
   on knobs from I2's telemetry, built on the coarse proposals of I2 to I5, then the UI review and refinements.
 * **Docs**: `architecture/` rewritten in the present tense for the new engine (graphs and nodes, control nodes,
-  mixing and routing, audio export, persistence, limits), STATUS, BACKLOG (G7, E5, P2's sleep part), the decisions
+  mixing and routing, audio export, persistence, limits), STATUS, BACKLOG (G7, P2's sleep part), the decisions
   table, the plans and the report archived under `archive/engine-pi/`.
 
 Exit criteria (the report's I6 row): O6 and O7; all smoke groups and audio specs green; merged to `main`.

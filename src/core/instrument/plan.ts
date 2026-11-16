@@ -14,7 +14,7 @@ import {
   requireNodeDefinition,
   scaleCurve,
 } from '../dsp'
-import { type NodeChannels, type Patch, type PatchConnection, channelCounts, routeDepth, topologicalOrder } from '../patch'
+import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, channelCounts, routeDepth, topologicalOrder } from '../patch'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -210,6 +210,11 @@ export interface GraphPlan extends PlanBase {
 
 export interface PlanSettings {
   readonly sampleRate: number
+  /**
+   * The project's samples (`SampleInfo` by id): a sampler's output has its sample's played count (`playedChannels`, ADR-0006),
+   * worked out here. Absent, every sampler plays one channel.
+   */
+  readonly samples?: SampleChannels
   /**
    * Block mode (ADR-0005): `false` renders every node's whole block, for the tests and the harness that compare the two renders
    * (they agree within 1e-6); absent, the process's default (`setBlockModeDefault`), on.
@@ -478,7 +483,7 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], crosses) : NO_BLOCK_MODE
   // The voice→shared boundaries carry what reaches them (ADR-0006 rule 4): a wire across one delivers its source's channels, so a
   // shared node behind a stereo voice output runs at two.
-  const counts = channelCounts(patch, requireNodeDefinition)
+  const counts = channelCounts(patch, requireNodeDefinition, undefined, settings.samples)
   const table = new BufferTable()
   const globalOutputs = new Map<string, number>()
   const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode, counts)
@@ -541,7 +546,7 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input = 1
   const order = topologicalOrder(patch) ?? []
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
   // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
-  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input })
+  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input }, settings.samples)
   const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
   const out = table.add('graph', 2)
   return {

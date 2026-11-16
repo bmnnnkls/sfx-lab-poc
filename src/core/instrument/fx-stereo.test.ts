@@ -131,7 +131,7 @@ describe('stereo in an insert graph', () => {
 
   it('a channel change keeps every wire: widths always connect', () => {
     const patch = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan' }, { id: 'f', type: 'filter', channels: 2 }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan' }, { id: 'f', type: 'filter', channels: 2 }, { id: 'g', type: 'gain' }, { id: 'w', type: 'width' }, { id: 'out', type: 'trackOut' }],
       ['in.out>p.in', 'p.out>f.in', 'f.out>out.in'],
     )
     for (const channels of [undefined, 1, 4]) {
@@ -140,7 +140,8 @@ describe('stereo in an insert graph', () => {
       expect(changed.connections).toEqual(patch.connections) // pan (stereo) -> filter stays at any count
     }
     expect(setNodeChannels(patch, 'f', 2)).toBe(patch) // already 2: same object
-    expect(setNodeChannels(patch, 'p', 2)).toBe(patch) // pan declares its ports: it takes no override
+    expect(setNodeChannels(patch, 'w', 2)).toBe(patch) // width declares its ports: it takes no override
+    expect(setNodeChannels(patch, 'p', 2).nodes.find((n) => n.id === 'p')?.channels).toBe(2) // pan's input follows it (I3a step 5)
     for (const wrong of [0, 17, 1.5, Number.NaN]) expect(setNodeChannels(patch, 'f', wrong), String(wrong)).toBe(patch)
   })
 })
