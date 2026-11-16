@@ -711,4 +711,4 @@ a README); the references are not retaken (step 7). Typecheck clean; 4471 unit t
 1.02 to 1.05); against I2 the worst scene 1.07, the worst preset 1.04; the linked compressor 4.1 µs at two channels
 against 7.7 for two lifted ones; *Pan* 4 to 5% and the sampler 5% over `ef1394b` (7% over I2); no node row over 10% but
 the two that swing between two readings at HEAD and in I2 (`smooth`, `follower`). Every smoke group (267, with the new
-structural-parameter spec) and the audio specs (36); link check clean.
+structural-parameter spec) and the audio specs (36); link check clean. Commit `91a7abb`.
