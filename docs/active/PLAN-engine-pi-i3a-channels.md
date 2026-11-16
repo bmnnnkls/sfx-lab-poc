@@ -474,4 +474,5 @@ clean; 4392 unit tests; golden 62 of 62 (61 renders exact); the allocation probe
 them `node/<type>/4` for the six `lift` types, `graph/downmix` and `graph/lifted-4` (a hand-built four-channel graph
 through the executor and the taps path); the scenes as at HEAD within its trials (drop 1161.4 against 1160.7, steal
 79.64 against HEAD's 79.3 to 81.4); every smoke group (266) and the audio specs (36); link check clean. The CPU
-harness (ABBA at load 1.9 to 3.5): no row beyond HEAD's own run-to-run spread; preset totals flat.
+harness (ABBA at load 1.9 to 3.5): no row beyond HEAD's own run-to-run spread; preset totals flat. Commit
+`c0b8f52`.
