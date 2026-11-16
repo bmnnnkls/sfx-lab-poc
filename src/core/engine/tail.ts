@@ -28,6 +28,7 @@ const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, 
     structural: Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0)),
     channels: 1,
     layout: 'mono',
+    channel: 0,
     quality: 'normal',
     voiceSalt: 0,
   }

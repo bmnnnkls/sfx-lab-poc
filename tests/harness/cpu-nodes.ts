@@ -1,4 +1,4 @@
-import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasStereoToggle, nodeDefinitions } from '../../src/core/dsp'
+import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasStereoToggle, layoutOf, nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
 import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
@@ -16,6 +16,7 @@ import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
  * of the right shape, and the context is a minimal one. Then `process` runs on that, alone: no stage, no sums, no parameter
  * feeds, no engine around it. A node that `hasStereoToggle` also gets a second row, as it runs under `PatchNode.stereo`: a
  * lifted node as the two copies the plan runs for it, each on its channel's view, a `layout` node as one instance with two channels.
+ * The allocation probe also runs every `lift` type at four channels (`wideCases`, I3a step 2): four copies, each with its `channel`.
  * Everything is built outside the timed region; the timed region is the node's `process` and a few pointer swaps.
  */
 
@@ -219,6 +220,8 @@ export interface NodeRow extends MeasuredRow {
   readonly type: string
   /** Two copies, one per channel, on stereo ports. */
   readonly stereo: boolean
+  /** The channels of a case run wider than stereo (`wideCases`), one copy each; absent on the others. */
+  readonly channels?: number
   /** What each input port was given, by port id. */
   readonly inputs: Readonly<Record<string, string>>
   /** The node reads the engine's side of the context (a track's input, other tracks, a return); the figure is the node's part only. */
@@ -273,16 +276,17 @@ export class NodeCase {
   }
 }
 
-/** The channels a port has when the node runs under `PatchNode.stereo`, as `plan.ts` decides them. */
-const channelsOf = (port: PortSpec, wide: boolean): 1 | 2 => (port.kind === 'notes' ? 1 : (port.channels ?? (wide ? 2 : 1)))
+/** The channels a port has when the node runs at `width` channels (1 when not wide), as `plan.ts` decides them. */
+const channelsOf = (port: PortSpec, width: number): number => (port.kind === 'notes' ? 1 : (port.channels ?? width))
 
-/** The node, as the plan executor makes one: created, its parameters at their defaults, its sample and track chosen. */
-const makeDsp = (definition: NodeDefinition, channels: 1 | 2): DspNode => {
+/** The node, as the plan executor makes one: created, its parameters at their defaults, its sample and track chosen. `channel` is a lifted copy's. */
+const makeDsp = (definition: NodeDefinition, channels: number, channel = 0): DspNode => {
   const dsp = definition.create({
     sampleRate: SAMPLE_RATE,
     structural: Float64Array.from(definition.params, (spec) => (spec.structural === true ? spec.default : 0)),
     channels,
-    layout: channels === 2 ? 'stereo' : 'mono',
+    layout: layoutOf(channels),
+    channel,
     quality: 'normal',
     voiceSalt: 0,
   })
@@ -291,33 +295,39 @@ const makeDsp = (definition: NodeDefinition, channels: 1 | 2): DspNode => {
   return dsp
 }
 
-/** A case for one type, mono or as it runs under `PatchNode.stereo`, sharing the context `nodeContext` made. */
-export const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: ProcessContext): NodeCase => {
+/**
+ * A case for one type, mono or as it runs under `PatchNode.stereo` (`true`), or at a channel count above two (a number: a
+ * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made.
+ */
+export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext): NodeCase => {
   const policy = definition.channels ?? 'lift'
-  const lifted = stereo && policy === 'lift'
-  const wide = lifted || (stereo && policy === 'layout')
+  const count = stereo === true ? 2 : stereo === false ? 1 : stereo
+  const lifted = count > 1 && policy === 'lift'
+  const wide = lifted || (count > 1 && policy === 'layout')
+  const width = wide ? count : 1
   const fills = definition.inputs.map((port) => fillOf(definition, port))
-  // One buffer per port, `channels` views of a block each; a lifted copy gets its own channel of every two-channel one.
-  const inChannels = definition.inputs.map((port) => channelsOf(port, wide))
-  const outChannels = definition.outputs.map((port) => channelsOf(port, wide))
-  const outputs = outChannels.map((count) => Array.from({ length: count }, () => new Float32Array(MAX_BLOCK_FRAMES)))
-  const copyCount = lifted ? 2 : 1
+  // One buffer per port, `channels` views of a block each; a lifted copy gets its own channel of every port that follows the node's channels.
+  const inChannels = definition.inputs.map((port) => channelsOf(port, width))
+  const outChannels = definition.outputs.map((port) => channelsOf(port, width))
+  const outputs = outChannels.map((channels) => Array.from({ length: channels }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+  const copyCount = lifted ? count : 1
   const copies: Copy[] = Array.from({ length: copyCount }, (_, copy): Copy => {
-    const pick = <T,>(views: readonly T[], count: number): readonly T[] => (lifted && count === 2 ? [views[copy] as T] : views)
+    const pick = <T,>(views: readonly T[], channels: number): readonly T[] => (lifted && channels === count ? [views[copy] as T] : views)
     const inputs: Array<readonly Float32Array[] | null> = []
     const moving: Moving[] = []
     definition.inputs.forEach((_port, index) => {
       const fill = fills[index] as Fill
       if (fill === 'none') return void inputs.push(null)
       // A ring of the views of each block: one ring of noise per channel, told apart by their seed.
-      const channelRings = Array.from({ length: inChannels[index] as number }, (_, channel) => ringFor(fill, MAX_BLOCK_FRAMES, index * 2 + channel))
+      // Seeds as before for the first two channels; a wider case's further channels are noise of their own.
+      const channelRings = Array.from({ length: inChannels[index] as number }, (_, channel) => ringFor(fill, MAX_BLOCK_FRAMES, channel < 2 ? index * 2 + channel : 64 + index * 16 + channel))
       const ring = Array.from({ length: RING_BLOCKS }, (_, slot) => pick(channelRings.map((rings) => rings[slot] as Float32Array), inChannels[index] as number))
       inputs.push(ring[0] as readonly Float32Array[])
       if (new Set(channelRings.flat()).size > channelRings.length) moving.push({ index, ring })
     })
     const values = Float64Array.from(definition.params, (spec) => spec.default)
     return {
-      dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? 2 : 1),
+      dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? count : 1, lifted ? copy : 0),
       io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)) },
       frame: { values, buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) },
       moving,
@@ -326,12 +336,13 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: Process
   return new NodeCase(
     {
       type: definition.type,
-      stereo,
+      stereo: count === 2,
+      ...(count > 2 ? { channels: count } : {}),
       inputs: Object.fromEntries(definition.inputs.map((port, index) => [port.id, FILL_NAMES[fills[index] as Fill]])),
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    stereo ? `node/${definition.type}/stereo` : `node/${definition.type}`,
+    count > 2 ? `node/${definition.type}/${count}` : count === 2 ? `node/${definition.type}/stereo` : `node/${definition.type}`,
     ctx,
     copies,
   )
@@ -341,6 +352,15 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean, ctx: Process
 export const nodeCases = (): NodeCase[] => {
   const ctx = nodeContext()
   return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasStereoToggle(definition) ? [caseOf(definition, true, ctx)] : [])])
+}
+
+/** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
+export const WIDE_CHANNELS = 4
+
+/** A case at `WIDE_CHANNELS` for every `lift` type: one copy per channel, each made with its `channel` (`NodeSetup.channel`). */
+export const wideCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  return nodeDefinitions.filter((definition) => (definition.channels ?? 'lift') === 'lift').map((definition) => caseOf(definition, WIDE_CHANNELS, ctx))
 }
 
 /** The blocks a trial runs for a case that took `ms` for `probe` blocks: enough to last `MIN_TRIAL_MS`, never fewer than `TRIAL_BLOCKS`, in whole hundreds. */

@@ -62,6 +62,8 @@ interface NodeSetup {
   /** Channels and layout for a `layout` node; 1 and `mono` for the others (a lifted node sees one channel) (ADR-0006). */
   readonly channels: number
   readonly layout: Layout
+  /** The instance's channel in a lifted node, 0 to N − 1, so a lifted node can differ per channel (ADR-0006 rule 2: `lift`, `spread`); 0 for every other node. */
+  readonly channel: number
   /** The project's quality setting (ADR-0011). */
   readonly quality: 'draft' | 'normal' | 'high'
   /** The voice's slot, 0 outside a voice: only seeded sources read it (ADR-0012). */

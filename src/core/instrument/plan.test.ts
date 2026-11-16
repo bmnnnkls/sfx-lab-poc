@@ -40,6 +40,18 @@ describe('the buffer pool', () => {
     expect(new Float32Array(pool.memory)[(3 + 2) * MAX_BLOCK_FRAMES]).toBe(3) // voice 2's region, after the graph's three channels
     expect(pool.channel(table.buffers[mono]!, 1)).toEqual(pool.channel(table.buffers[mono]!, 0)) // a mono buffer's every channel is its one
   })
+
+  it('takes any count from 1 to 16 channels, planar, and refuses any other', () => {
+    const table = new BufferTable()
+    const quad = table.add('graph', 4)
+    const widest = table.add('voice', 16)
+    expect([table.graphFrames, table.voiceFrames]).toEqual([4 * MAX_BLOCK_FRAMES, 16 * MAX_BLOCK_FRAMES])
+    const pool = new BufferPool(table.graphFrames, table.voiceFrames, 2)
+    pool.channel(table.buffers[quad]!, 3)[1] = 5
+    expect(new Float32Array(pool.memory)[3 * MAX_BLOCK_FRAMES + 1]).toBe(5)
+    expect(pool.channels(table.buffers[widest]!, 1).map((view) => view.byteOffset / 4)).toEqual(Array.from({ length: 16 }, (_, channel) => (4 + 16 + channel) * MAX_BLOCK_FRAMES))
+    for (const channels of [0, 17, 1.5, Number.NaN]) expect(() => table.add('graph', channels)).toThrow(RangeError)
+  })
 })
 
 describe('an insert graph’s plan', () => {
@@ -152,6 +164,19 @@ describe('an instrument’s plan', () => {
       { kind: 'shared-input', buffer: plan.boundaries[0]!.target },
       { kind: 'mix', buffer: plan.mix },
     ])
+  })
+
+  it('a stereo voice node into a shared one: the boundary is one channel until I3a step 4, so the shared node runs one instance', () => {
+    const wide = noteGraphFrom(
+      [{ id: 'osc', type: 'oscillator' }, { id: 'f', type: 'filter' }, { id: 'd', type: 'delay' }, { id: 'out', type: 'output' }],
+      ['osc.out>f.in', 'f.out>d.in', 'd.out>out.in'],
+    )
+    const compiled = compileInstrumentPlan(stereo(wide, ['f']), SETTINGS)
+    const filter = nodeOf(compiled.voice.nodes, 'f')
+    const delay = nodeOf(compiled.shared.nodes, 'd')
+    expect([filter.setups.length, compiled.buffers[filter.outputs[0]!]!.channels]).toEqual([2, 2])
+    expect([delay.lifted, delay.setups.length, compiled.buffers[delay.inputs[0]!]!.channels]).toEqual([false, 1, 1])
+    expect(compiled.buffers[compiled.boundaries[0]!.target]!.channels).toBe(1)
   })
 
   it('is pure: the same patch gives the same plan', () => {

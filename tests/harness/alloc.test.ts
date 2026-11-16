@@ -4,7 +4,7 @@ import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, exampleScene, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -224,5 +224,21 @@ describe('allocation probe', () => {
     engine.apply({ type: 'engine/watchParams', owner: null })
     engine.apply({ type: 'engine/watchParams', owner: 'telemetry' })
     expect(engine.effective()?.keys).toEqual(keys.map(([domain, node, param]) => effectiveParamKey(domain, node, param)))
+  })
+
+  it('runs the graph rows: the downmixed inputs, and the graph at four channels through the executor, its four channels sounding apart', () => {
+    const downmix = downmixGraphCase()
+    expect(() => downmix.run(20)).not.toThrow()
+    const lifted = liftedGraphCase()
+    expect(lifted.row).toMatchObject({ type: 'graph', channels: 4 })
+    // Every sum of the hand plan reaches its target through the taps, never the stereo average.
+    const matrices = lifted.stage.nodes.flatMap((node) => node.sums.flatMap((sum) => sum.downmix ?? [])).filter((matrix) => matrix !== null)
+    expect(matrices.length).toBe(3)
+    expect(matrices.every((matrix) => !matrix.average)).toBe(true)
+    lifted.run(40)
+    const channels = lifted.gain.map((channel) => Array.from(channel))
+    expect(channels).toHaveLength(4)
+    for (const channel of channels) expect(Math.max(...channel.map(Math.abs))).toBeGreaterThan(0.01)
+    expect(new Set(channels.map((channel) => channel.join(','))).size).toBe(4)
   })
 })

@@ -18,7 +18,8 @@ import { takeReportAsync } from '../harness/report'
  * on a routed parameter), with no note event in its windows, which must read 0; and the sets scene (`setsScene`: knobs, preset
  * recalls, route depths, the strip and the master set from outside every block, ramping), which must read 0 too; and the newest scene
  * (`newestScene`: voices read into the shared stage's sockets, the newest copied, an idle instrument's held), which must read 0; and the telemetry
- * scene (`telemetryScene`: a watched instrument whose effective values are read after every block), which must read 0. About 4 minutes.
+ * scene (`telemetryScene`: a watched instrument whose effective values are read after every block), which must read 0. Last, the
+ * channel rows (`node/<type>/4`, `graph/lifted-4`, `graph/downmix`), which must read 0: docs/dev/verification.md. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.

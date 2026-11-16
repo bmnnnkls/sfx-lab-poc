@@ -416,3 +416,62 @@ strip's four `mixInto` paths with HEAD, 123,800 samples byte-identical. Typechec
 `node/pan` and `node/pan/curve` 0); every smoke group (266) and the audio specs (36); link check clean. The CPU
 harness at load 2.4 to 4.1: the pan rows within ±4% of HEAD either way, the scenes' geometric mean 1.024 with the
 excess in one noisy run. Commit `593604f`.
+
+Between steps 1 and 2, on the owner's go-ahead ("fix whatever is required to continue"): ADR-0006 rule 3 now names the
+7.1 and 7.1.4 rows as this project's extension, which Web Audio doesn't define, and `agent-assignments.md` follows the
+seven steps (commit `46e5d14`).
+
+**Step 2: channels per wire** (senior; one engineer; two rework rounds, no blocker). `channelCounts(patch, definitions,
+ends)` in `src/core/patch/channel-counts.ts` gives every node its count and every port its width, in topological order
+(patch order in a cycle, an unreached source counting 1): `mono` nodes 1; `lift` and `layout` nodes the override, else
+the widest source reaching a following input, capped at `MAX_CHANNELS` and floored at 1; declared ports keep their
+count, `notes` ports 1, wires into parameter sockets widen nothing. The override is read through one accessor,
+`channelOverride(node)` (`stereo === true` is 2), the plan's only read of `stereo`; `trackInIsStereo` stays for step 4.
+`samples` is left for step 5. **`ends` is this step's own shape**: `ChannelEnds.wire(connection)` lets a boundary fix
+what a wire delivers, and `compileInstrumentPlan` holds the voice→shared wires at 1 (the `Instrument` sums channel 0 of
+each voice's buffer there, as at HEAD), so a stereo voice node doesn't widen a shared node behind it; steps 4 and 6 may
+reshape it. The plan lifts a `lift` node at a count above 1, one setup per channel with `NodeSetup.channel`, now a
+required field (0 for every other node; `engine/tail.ts` and five tests fill it; ADR-0005's listing takes it, citing
+ADR-0006 rule 2). A `layout` node's setup takes its widest port's count and `layoutOf` it, which is HEAD's 2/stereo or
+1/mono for every shipped node. A sum whose source is wider than its target carries `PlanSum.downmix`,
+`downmixMatrix(layoutOf(from), layoutOf(to))` built at compile time; absent when no entry needs one, so every shipped
+plan keeps its shape. `PortSpec.channels` is widened from `1 | 2` to `number` (beyond the step's text; the four-channel
+test source needs it). The pool takes any count from 1 to 16 (`BufferTable.add` throws a `RangeError` outside it).
+
+The executor keys its views by `index * MAX_CHANNELS + channel`; a lifted instance gets its own channel of every port
+that follows the node's count, and a port that declares its count (`cutoff`, `cv`, `gr`, the last instance still
+winning) is shared. `runSum` and `sumLastFrame` go through one ranged `sumFrames`, so a block-mode reader's last frame
+matches the full render. A sum clears and adds its sources in patch order (channel by channel, mono heard in every
+channel, or through the matrix's taps, `downmixInto`'s arithmetic over a frame range); a downmixed term is rounded to
+float32 before it is added (the DSP review), so it adds exactly what `downmixInto` into its own buffer would, and a sum
+whose only source is downmixed writes it. A non-mono source narrower than its input (2 into 4) follows the table,
+L, R, 0, 0, where HEAD's clamped view gave L, R, R, R; nothing shipped makes more than 2 channels.
+
+Behaviour notes: a graph built in code with a stereo output wired into an unflagged `lift` node now runs that node
+lifted, where HEAD read the first channel. No loaded file reaches it: the sanitizer re-adds every wire through
+`connect`, which refuses stereo into mono (verified), and the patcher refuses it too until step 3.
+
+Kept for later: a stereo output into a parameter socket reads channel 0 while into a declared one-channel port it is
+downmixed (step 3, which lifts the patcher's refusal, must make these agree); tests of the override's floor, cap,
+rounding and NaN (step 3, when `PatchNode.channels` reaches it); no registration-time check of a declared port count;
+`downmixFrames` repeats `downmixInto`'s loop (pinned bit for bit by tests, unit and non-unit matrices); the taps loop's
+per-frame write branch (no cost in shipped graphs); comments in `executor.ts`, `common-changes.md` ("Add a DSP node")
+and `mixing-and-routing.md`'s ports paragraph (stereo-only wording, `describeNode`) for step 7; ADR-0006 rule 3 says
+nothing of an implicit widening of a non-mono source (the table's discrete rule applies), for the owner with step 7's
+docs. For gotchas at landing: a `vi.mock` registry of test node definitions must be built with `vi.hoisted`
+(`core/patch/example-modules` calls `findNodeDefinition` while modules load); a test that mocks only
+`requireNodeDefinition` breaks when the compiler looks definitions up another way.
+
+*Check:* a quad test source and a mono noise through a lifted filter, delay and gain (an LFO into `cutoff` and `cv`):
+every output channel bit for bit with a mono run of that channel over 120 blocks, setups `[0, 1, 2, 3]` and each
+instance created with its `channel`; the DSP review repeated it for comb, eq, compressor, filter and delay over 400
+blocks of sizes 1 to 128 with a parameter jump. Stereo into a `mono` node is `(L + R) * 0.5` and `downmixInto` bit for
+bit; four channels into a `mono` node and into the filter's `cutoff` are channel 0. Every shipped graph (115: Low
+Light, Glass Rain, the demo project, the Starters, their helpers, the eight default graphs; fixture captured at
+`46e5d14` and shown by the review to pass against that compiler and to fail when a count changes) compiles to the
+counts it had, with no downmix sum; the DSP review's renders of all 19 scenes are bit-identical to HEAD. Typecheck
+clean; 4392 unit tests; golden 62 of 62 (61 renders exact); the allocation probe's 160 rows: every node row 0, among
+them `node/<type>/4` for the six `lift` types, `graph/downmix` and `graph/lifted-4` (a hand-built four-channel graph
+through the executor and the taps path); the scenes as at HEAD within its trials (drop 1161.4 against 1160.7, steal
+79.64 against HEAD's 79.3 to 81.4); every smoke group (266) and the audio specs (36); link check clean. The CPU
+harness (ABBA at load 1.9 to 3.5): no row beyond HEAD's own run-to-run spread; preset totals flat.

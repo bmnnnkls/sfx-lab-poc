@@ -13,7 +13,7 @@ import type { DspNode, ProcessContext } from '../types'
 const SAMPLE_RATE = 48000
 const FRAMES = 128
 const definition = requireNodeDefinition('oscillator')
-const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, quality: 'normal' as const, voiceSalt: 0 }
+const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0 }
 const samples = { get: () => undefined, loopOf: () => undefined }
 const contextOf = (frames: number): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples })
 const indexOf = (id: string): number => definition.params.findIndex((spec) => spec.id === id)

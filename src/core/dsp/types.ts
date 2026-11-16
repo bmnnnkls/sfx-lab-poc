@@ -27,11 +27,10 @@ export interface PortSpec {
   readonly kind: PortKind
   readonly carries: PortMeaning
   /**
-   * The port always has this many channels, whatever reaches the node. A modulation input of a lifted node declares 1
-   * (it stays one signal that every copy follows). 2 is the temporary form for a fixed stereo port; I3a replaces it by
-   * layouts (ADR-0006). Absent: the channels that reach the node.
+   * The port always has this many channels (1 to `MAX_CHANNELS`), whatever reaches the node. A modulation input of a lifted node
+   * declares 1: one signal, shared by every copy. Absent: the channels that reach the node (ADR-0006 rule 6).
    */
-  readonly channels?: 1 | 2
+  readonly channels?: number
   /** Set on the sockets generated for a numeric parameter (`paramSockets`): the id of the parameter the port drives. */
   readonly param?: string
 }
@@ -196,6 +195,11 @@ export interface NodeSetup {
   /** Channels and layout for a `layout` node; 1 and `mono` for the others (a lifted node sees one channel). */
   readonly channels: number
   readonly layout: Layout
+  /**
+   * The instance's channel in a lifted node, 0 to N − 1, so that a lifted node can differ per channel (ADR-0006 rule 2: `lift`,
+   * `spread`); 0 for every other node.
+   */
+  readonly channel: number
   /** The project's quality setting (ADR-0011). */
   readonly quality: 'draft' | 'normal' | 'high'
   /** The voice's slot, 0 outside a voice: only seeded sources read it (ADR-0012). */

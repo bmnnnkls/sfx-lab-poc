@@ -15,7 +15,7 @@ import { MAX_TAIL_SECONDS, TAIL_LEVEL, feedbackTailSeconds } from './tail'
 
 const RATE = 48000
 
-const setupAt = (sampleRate: number, params: number): NodeSetup => ({ sampleRate, structural: new Float64Array(params), channels: 1, layout: 'mono', quality: 'normal', voiceSalt: 0 })
+const setupAt = (sampleRate: number, params: number): NodeSetup => ({ sampleRate, structural: new Float64Array(params), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0 })
 
 const definitionOf = (type: string): NodeDefinition => nodeDefinitions.find((definition) => definition.type === type) ?? expect.unreachable(type)
 

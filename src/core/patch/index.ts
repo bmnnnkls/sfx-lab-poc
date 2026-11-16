@@ -28,6 +28,7 @@ export {
   exposedPortId,
 } from './module-types'
 export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, describeNode, findModule, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
+export { type ChannelEnds, type NodeChannels, channelCounts, channelOverride, followsChannels } from './channel-counts'
 export { createDefaultNoteGraph } from './default-note-graph'
 export { createDefaultFxGraph, trackInIsStereo } from './default-fx-graph'
 export { createDefaultReturnGraph } from './default-return-graph'

@@ -1,16 +1,20 @@
 import {
   DEFAULT_TEMPO,
+  type DownmixMatrix,
   type DspNode,
+  MAX_CHANNELS,
   MAX_LATCHED,
   type NodeDefinition,
   type NodeIO,
   type ParamFrame,
   type ParamLatch,
+  type PortSpec,
   type ProcessContext,
   type TrackExpression,
   latchEvents,
   requireNodeDefinition,
 } from '../dsp'
+import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage } from './plan'
@@ -22,7 +26,9 @@ import type { BufferPool, PlanBuffer } from './pool'
  *
  * Per node and block:
  *
- * 1. Sums: several wires into one input are added into the input's own buffer (a mono source heard in every channel).
+ * 1. Sums: several wires into one input are added into the input's own buffer: a source of the input's channels channel by
+ *    channel, a mono one heard in every channel, any other through its matrix's taps (`PlanSum.downmix`), as `downmixInto`
+ *    computes them (ADR-0006 rule 3; the table is in `docs/architecture/mixing-and-routing.md`).
  * 2. Parameters (`ParamFrame`): a stored value, as a constant for the block; an automation curve as its buffer; the ramp of a
  *    value set from outside as its buffer (`automation.ts`, written before the stage runs; ADR-0004 "Rates and smoothing"
  *    rule 4); a parameter that a wire moves through its table (`param-table.ts`, ADR-0004): its target worked out once per
@@ -32,7 +38,8 @@ import type { BufferPool, PlanBuffer } from './pool'
  *    graph's first block ramp from the formula at each source's frame 0, never from the previous block's value. After a block
  *    under a curve the parameter's value is the one the node was left holding (the last finite frame of the buffer it
  *    received, float32), until something sets it again; after a block of a table, its target (at audio rate, its last frame).
- * 3. Every instance of the node (one per channel when lifted) runs on the same frame.
+ * 3. Every instance of the node (one per channel when lifted, each on its channel's view of the ports that follow the node's
+ *    channels, all on the same view of a port that declares its count) runs on the same frame.
  *
  * Block mode (ADR-0005 "Rates are decided by the executor, not by the wire"; `PlanNode.blockMode`): a node whose outputs only
  * block-rate readers take renders one frame with `ctx.hop` the block's frames (`runOneFrame`): its inputs are their last frames,
@@ -76,10 +83,19 @@ export const stageContext = (sampleRate: number, samples: SampleLookup, expressi
   taps: undefined,
 })
 
-interface RunningSum {
-  /** One view per channel of the target, and for each the source views added into it. */
+/** A sum of a running node (`PlanSum`, resolved to views). Exported for its tests. */
+export interface RunningSum {
+  /** One view per channel of the target. */
   readonly targets: readonly Float32Array[]
+  /**
+   * Per source, in the patch's order: a view per channel of the target (a mono source's one view in each), added channel by
+   * channel; or, for a source in `downmix`, a view per channel of the source.
+   */
   readonly sources: ReadonlyArray<readonly Float32Array[]>
+  /** Per source, the matrix it reaches the target through (`PlanSum.downmix`), null for one added channel by channel. */
+  readonly downmix: ReadonlyArray<DownmixMatrix | null>
+  /** The matrix of a sum's only source when the table takes it: written into the target, as `downmixInto` writes it, not added to zero. */
+  readonly only: DownmixMatrix | null
 }
 
 /** A node of a running stage: its instances, their views, and its parameters. */
@@ -212,7 +228,7 @@ export const instantiateStage = (
   // One view per channel of a buffer, however many readers it has.
   const cache = new Map<number, Float32Array>()
   const view = (index: number, channel: number): Float32Array => {
-    const key = index * 2 + Math.min(channel, at(index).channels - 1)
+    const key = index * MAX_CHANNELS + Math.min(channel, at(index).channels - 1)
     let found = cache.get(key)
     if (!found) {
       found = pool.channel(at(index), channel, Math.max(0, voice))
@@ -234,12 +250,13 @@ export const instantiateStage = (
       if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
       return dsp
     })
-    // A lifted instance gets its own channel of every two-channel port; a one-channel port is shared by both.
-    const portViews = (index: number, channel: number): Float32Array[] =>
-      node.lifted && at(index).channels === 2 ? [view(index, channel)] : views(index)
+    // A lifted instance gets its own channel of every port that follows the node's channels; a port that declares its count
+    // (the filter's `cutoff`, the gain's `cv`, the compressor's `gr`) is shared by every instance.
+    const portViews = (port: PortSpec | undefined, index: number, channel: number): Float32Array[] =>
+      node.lifted && port !== undefined && followsChannels(port) ? [view(index, channel)] : views(index)
     const ios = runs.map((_, channel): NodeIO => ({
-      inputs: node.inputs.map((index) => (index < 0 ? null : portViews(index, channel))),
-      outputs: node.outputs.map((index) => portViews(index, channel)),
+      inputs: node.inputs.map((index, p) => (index < 0 ? null : portViews(definition.inputs[p], index, channel))),
+      outputs: node.outputs.map((index, p) => portViews(definition.outputs[p], index, channel)),
     }))
     const count = definition.params.length
     const values = Float64Array.from(node.values)
@@ -286,12 +303,15 @@ export const instantiateStage = (
       latchPending: latched.some((count) => count > 0),
       curves: Array.from({ length: count }, () => null),
       curveCount: 0,
-      sums: node.sums.map((sum) => {
+      sums: node.sums.map((sum): RunningSum => {
         const targets = views(sum.target)
+        const downmix = sum.sources.map((_, k) => sum.downmix?.[k] ?? null)
         return {
           targets,
-          // A mono source is heard in every channel; a stereo one reaching a mono input gives its first channel.
-          sources: targets.map((_, channel) => sum.sources.map((source) => view(source, channel))),
+          // A mono source is heard in every channel (its one view in each); one the table takes is read whole.
+          sources: sum.sources.map((source, k) => (downmix[k] === null ? targets.map((_, channel) => view(source, channel)) : views(source))),
+          downmix,
+          only: sum.sources.length === 1 ? (downmix[0] ?? null) : null,
         }
       }),
       blockMode: node.blockMode,
@@ -319,19 +339,60 @@ export const restartStage = (stage: RunningStage): void => {
   stage.fresh = true
 }
 
-/** Adds the sources into the target, channel by channel. */
-const runSum = (sum: RunningSum, frames: number): void => {
-  const targets = sum.targets
-  for (let c = 0; c < targets.length; c++) {
-    const target = targets[c] as Float32Array
-    const sources = sum.sources[c] as readonly Float32Array[]
-    target.fill(0, 0, frames)
-    for (let k = 0; k < sources.length; k++) {
-      const source = sources[k] as Float32Array
-      for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (source[i] as number)
+/**
+ * Frames `from` to `to` of `inputs` through `matrix`'s taps into `outputs`: `downmixInto`'s taps and arithmetic over a range,
+ * so a block-mode reader's last frame is the full block's. Written (`write`), each frame is what `downmixInto` writes; added,
+ * each frame is rounded to a float32 first, so a downmixed source adds the same float32 term as `downmixInto` into a buffer of
+ * its own would. Allocates nothing.
+ */
+const downmixFrames = (matrix: DownmixMatrix, inputs: readonly Float32Array[], outputs: readonly Float32Array[], from: number, to: number, write: boolean): void => {
+  if (matrix.average) {
+    const left = inputs[0] as Float32Array, right = inputs[1] as Float32Array, out = outputs[0] as Float32Array
+    if (write) for (let i = from; i < to; i++) out[i] = ((left[i] as number) + (right[i] as number)) * 0.5
+    else for (let i = from; i < to; i++) out[i] = (out[i] as number) + Math.fround(((left[i] as number) + (right[i] as number)) * 0.5)
+    return
+  }
+  const { outChannels, tapStart, tapInput, tapGain } = matrix
+  for (let o = 0; o < outChannels; o++) {
+    const out = outputs[o] as Float32Array
+    const first = tapStart[o] as number, end = tapStart[o + 1] as number
+    for (let i = from; i < to; i++) {
+      let sum = 0
+      for (let t = first; t < end; t++) sum += (tapGain[t] as number) * ((inputs[tapInput[t] as number] as Float32Array)[i] as number)
+      out[i] = write ? sum : (out[i] as number) + Math.fround(sum)
     }
   }
 }
+
+/**
+ * Frames `from` to `to` of a sum: the target cleared, then each source added in the patch's order, channel by channel (each
+ * partial sum a float32) or through the table. A single source the table takes is written as `downmixInto` writes it.
+ * Exported for its tests (a matrix the plan can't build yet, such as quad into stereo).
+ */
+export const sumFrames = (sum: RunningSum, from: number, to: number): void => {
+  const { targets, sources, downmix, only } = sum
+  if (only !== null) {
+    downmixFrames(only, sources[0] as readonly Float32Array[], targets, from, to, true)
+    return
+  }
+  for (let c = 0; c < targets.length; c++) (targets[c] as Float32Array).fill(0, from, to)
+  for (let k = 0; k < sources.length; k++) {
+    const views = sources[k] as readonly Float32Array[]
+    const matrix = downmix[k] as DownmixMatrix | null
+    if (matrix !== null) {
+      downmixFrames(matrix, views, targets, from, to, false)
+      continue
+    }
+    for (let c = 0; c < targets.length; c++) {
+      const target = targets[c] as Float32Array
+      const source = views[c] as Float32Array
+      for (let i = from; i < to; i++) target[i] = (target[i] as number) + (source[i] as number)
+    }
+  }
+}
+
+/** Adds the sources into the target for the block's frames. */
+const runSum = (sum: RunningSum, frames: number): void => sumFrames(sum, 0, frames)
 
 /**
  * After a block under a curve: each curved parameter without a table holds what the node last received from its buffer, the
@@ -403,15 +464,7 @@ export const runStage = (stage: RunningStage): void => {
 }
 
 /** A sum's last frame only, added as `runSum` adds every frame (each partial sum a float32), for a block-mode reader. */
-const sumLastFrame = (sum: RunningSum, last: number): void => {
-  const targets = sum.targets
-  for (let c = 0; c < targets.length; c++) {
-    const target = targets[c] as Float32Array
-    const sources = sum.sources[c] as readonly Float32Array[]
-    target[last] = 0
-    for (let k = 0; k < sources.length; k++) target[last] = (target[last] as number) + ((sources[k] as Float32Array)[last] as number)
-  }
-}
+const sumLastFrame = (sum: RunningSum, last: number): void => sumFrames(sum, last, last + 1)
 
 /**
  * A block-mode node's block (see the header): its parameters as at full rate (a table's target from its sources' last frames);

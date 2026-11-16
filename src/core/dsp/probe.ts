@@ -1,7 +1,7 @@
 import type { SampleLookup } from '../sample'
 import { MAX_BLOCK_FRAMES } from './block'
 import { MAX_LATCHED, latchEvents } from './latch'
-import type { Layout } from './layout'
+import { layoutOf } from './layout'
 import { type Channels, type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type PortSpec, type ProcessContext, type SendSink, type SignalTaps, type TrackExpression, type VoiceState, tempoOf } from './types'
 
 /*
@@ -38,8 +38,10 @@ export interface ProbeSetup {
   readonly sampleRate: number
   /** Which voice slot the node is made for (`NodeSetup.voiceSalt`); 0 by default. */
   readonly voiceSalt?: number
-  /** The channels of a `layout` node's following ports (`NodeSetup.channels`): 1 (mono) by default, 2 makes it stereo. */
-  readonly channels?: 1 | 2
+  /** The channels of a `layout` node's following ports (`NodeSetup.channels`): 1 (mono) by default, 2 makes it stereo, up to 16. */
+  readonly channels?: number
+  /** The instance's channel in a lifted node (`NodeSetup.channel`); 0 by default. */
+  readonly channel?: number
 }
 
 const EMPTY: Float32Array = new Float32Array(0)
@@ -65,18 +67,20 @@ export class NodeProbe {
       sampleRate: options.sampleRate,
       structural: Float64Array.from(params, (param) => (param.structural === true ? param.default : 0)),
       channels,
-      layout: (channels === 2 ? 'stereo' : 'mono') satisfies Layout,
+      layout: layoutOf(channels),
+      channel: options.channel ?? 0,
       quality: 'normal',
       voiceSalt: options.voiceSalt ?? 0,
     }
     this.node = definition.create(setup)
     this.index = new Map(params.map((param, at) => [param.id, at]))
     this.frame = { values: Float64Array.from(params, (param) => param.default), buffers: params.map(() => null), latched: new Uint16Array(params.length) }
-    this.settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => [new Float32Array(MAX_BLOCK_FRAMES), ...(this.followsOrIsStereo(port) ? [new Float32Array(MAX_BLOCK_FRAMES)] : [])]) }
+    this.settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: this.channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES))) }
   }
 
-  private followsOrIsStereo(port: PortSpec): boolean {
-    return port.channels === 2 || (port.channels === undefined && this.options.channels === 2)
+  /** A port's channels: what it declares, else the node's (`ProbeSetup.channels`). */
+  private channelsOf(port: PortSpec): number {
+    return port.channels ?? this.options.channels ?? 1
   }
 
   /** Back to the just-created state (`DspNode.reset`). */
@@ -166,6 +170,6 @@ export class NodeProbe {
   }
 }
 
-/** A probe of a new node of `definition` at `sampleRate`. */
-export const probeOf = (definition: NodeDefinition, sampleRate: number, voiceSalt = 0, channels: 1 | 2 = 1): NodeProbe =>
-  new NodeProbe(definition, { sampleRate, voiceSalt, channels })
+/** A probe of a new node of `definition` at `sampleRate`: a `layout` node's following ports at `channels`, a lifted instance at `channel`. */
+export const probeOf = (definition: NodeDefinition, sampleRate: number, voiceSalt = 0, channels = 1, channel = 0): NodeProbe =>
+  new NodeProbe(definition, { sampleRate, voiceSalt, channels, channel })

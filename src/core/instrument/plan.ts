@@ -1,18 +1,20 @@
 import {
+  type DownmixMatrix,
   type NodeDefinition,
   type NodeSetup,
   type ParamSpec,
-  type PortSpec,
   type ScaleCurve,
+  downmixMatrix,
   findNodeDefinition,
   initialLatchEvents,
   instanceMeaning,
+  layoutOf,
   meaningPolarity,
   paramOfPort,
   requireNodeDefinition,
   scaleCurve,
 } from '../dsp'
-import { type Patch, type PatchConnection, routeDepth, topologicalOrder } from '../patch'
+import { type ChannelEnds, type NodeChannels, type Patch, type PatchConnection, channelCounts, routeDepth, topologicalOrder } from '../patch'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -21,10 +23,12 @@ import { bufferKey, planStages } from './stages'
  * a buffer pool and runs. Every buffer is an index into `buffers` (`pool.ts`); every parameter an index into its
  * definition's `params`.
  *
- * A wire's channels come from `PatchNode.stereo`, as `hasStereoToggle` and the ports' `channels` decide them (one or two,
- * ADR-0006 rule 6 in its I1 form); a single source of the input's channel count is read in place, anything else is summed into a buffer of the
- * input's own (a mono source heard in every channel); a parameter that a wire moves has a table (`PlanTable`: its bindings,
- * its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono, a sum of the voices into
+ * A wire's channels are worked out from the sources forward (`channelCounts`, ADR-0006 rules 2 and 6): a `lift` node runs one
+ * instance per channel of what reaches it, a `mono` node one channel, a `layout` node what it declares; a single source of the
+ * input's channel count is read in place, anything else is summed into a buffer of the input's own: a mono source heard in
+ * every channel, any other of another count through its downmix matrix (`PlanSum.downmix`; ADR-0006 rule 3, the table in
+ * `docs/architecture/mixing-and-routing.md`); a parameter
+ * that a wire moves has a table (`PlanTable`: its bindings, its routes, its scale), and a bound one takes no automation; the voice→shared boundaries are mono, a sum of the voices into
  * an input and the newest voice into a parameter socket (`PlanBoundary`); a node whose outputs
  * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). In I1 the plan is still computed where the graph is built; I4
  * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
@@ -34,6 +38,12 @@ import { bufferKey, planStages } from './stages'
 export interface PlanSum {
   readonly target: number
   readonly sources: readonly number[]
+  /**
+   * Per source, the matrix from its channels to the target's (`downmixMatrix` of `layoutOf` each count; ADR-0006 rule 3, the
+   * table in `docs/architecture/mixing-and-routing.md`) where they differ and the source is not mono, else null: a source of
+   * the target's count is added channel by channel, and a mono one heard in every channel. Absent when every source is null.
+   */
+  readonly downmix?: readonly (DownmixMatrix | null)[]
 }
 
 /** How a route reads its source (ADR-0004 "The value of a parameter" rule 3): as it is, or converted to the route's polarity (`2s − 1`, `(s + 1) / 2`). */
@@ -87,9 +97,9 @@ export interface PlanTable {
 export interface PlanNode {
   readonly id: string
   readonly type: string
-  /** One instance per channel, each handed its channel's views (`PatchNode.stereo` on a `lift` node); otherwise one. */
+  /** A `lift` node running at more than one channel: one instance per channel, each handed its channel's views; otherwise one instance. */
   readonly lifted: boolean
-  /** What each instance's `create` gets, in channel order. The voice's salt is filled in when a voice is instantiated. */
+  /** What each instance's `create` gets, in channel order (`NodeSetup.channel`). The voice's salt is filled in when a voice is instantiated. */
   readonly setups: readonly NodeSetup[]
   readonly sampleId?: string
   readonly trackId?: string
@@ -203,15 +213,6 @@ export const setBlockModeDefault = (on: boolean): void => {
   blockModeDefault = on
 }
 
-/**
- * A port's channels: one for notes and for a declared mono port, two for a fixed stereo one, else the node's own: two in a
- * stereo node (`PatchNode.stereo`) that is lifted or handles the layout itself, one otherwise.
- */
-const portChannels = (port: PortSpec, wide: boolean): 1 | 2 => {
-  if (port.kind === 'notes') return 1
-  return port.channels ?? (wide ? 2 : 1)
-}
-
 /** The default smoothing of a value set from outside, in ms (ADR-0004 "Rates and smoothing" rule 4). */
 const DEFAULT_SMOOTH_MS = 10
 
@@ -287,6 +288,9 @@ const blockModeNodes = (patch: Patch, order: readonly string[], crosses: (from: 
   return found
 }
 
+/** The channels of a graph with no node to compile. */
+const NO_COUNTS: ReadonlyMap<string, NodeChannels> = new Map()
+
 /** No node in block mode: a plan compiled with it off. */
 const NO_BLOCK_MODE: ReadonlySet<string> = new Set()
 
@@ -294,9 +298,12 @@ const NO_BLOCK_MODE: ReadonlySet<string> = new Set()
 const structuralValues = (definition: NodeDefinition, values: readonly number[]): Float64Array =>
   Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
 
+/** How a sum takes a source of `from` channels into a target of `to`: as it is (the same count, or mono heard in every channel), else the table's downmix. */
+const downmixOf = (from: number, to: number): DownmixMatrix | null => (from === to || from === 1 ? null : downmixMatrix(layoutOf(from), layoutOf(to)))
+
 /**
- * One stage: its nodes in `order`, their buffers in `region`. `outputs` holds the buffers of other stages this one reads
- * (the global stage's, the boundary sums) and gains this stage's. `sockets` holds what a parameter socket reads in place of an
+ * One stage: its nodes in `order`, their buffers in `region`, their channels from `counts` (`channelCounts`). `outputs` holds
+ * the buffers of other stages this one reads (the global stage's, the boundary sums) and gains this stage's. `sockets` holds what a parameter socket reads in place of an
  * output of another stage: the shared stage's `newest` targets, under their voice output's key.
  */
 const compileStage = (
@@ -307,6 +314,7 @@ const compileStage = (
   outputs: Map<string, number>,
   settings: PlanSettings,
   blockMode: ReadonlySet<string>,
+  counts: ReadonlyMap<string, NodeChannels>,
   sockets?: ReadonlyMap<string, number>,
 ): PlanStage => {
   const nodesById = new Map(patch.nodes.map((node) => [node.id, node]))
@@ -317,29 +325,31 @@ const compileStage = (
     if (!node) continue
     const definition = requireNodeDefinition(node.type)
     const policy = definition.channels ?? 'lift'
-    const lifted = node.stereo === true && policy === 'lift'
-    // A stereo node's undeclared ports have two channels: one per instance when lifted, both for a `layout` node (`Track in`,
-    // whose output follows `PatchNode.stereo`, ADR-0006 rule 4 in its I1 form). A `layout` node that declares every port
-    // (Pan, Mono sum) widens nothing under a stray `stereo`, and a `mono` node stays one channel.
-    const wide = lifted || (node.stereo === true && policy === 'layout')
+    const count = counts.get(id) as NodeChannels
+    // A `lift` node at N channels runs N instances; its undeclared ports have N channels, one per instance. A `layout` node's
+    // undeclared ports have its count (`Track in`'s output, ADR-0006 rule 4 in its I1 form), and a `mono` node is one channel.
+    const lifted = policy === 'lift' && count.channels > 1
 
-    const outputSlots = definition.outputs.map((port) => {
-      const buffer = table.add(region, portChannels(port, wide))
+    const outputSlots = definition.outputs.map((port, p) => {
+      const buffer = table.add(region, count.outputs[p] as number)
       outputs.set(bufferKey(id, port.id), buffer)
       return buffer
     })
 
     const sums: PlanSum[] = []
-    const inputSlots = definition.inputs.map((port) => {
+    const inputSlots = definition.inputs.map((port, p) => {
       const sources = patch.connections
         .filter((connection) => connection.to.node === id && connection.to.port === port.id)
         .map((connection) => outputs.get(bufferKey(connection.from.node, connection.from.port)))
         .filter((buffer): buffer is number => buffer !== undefined)
       if (sources.length === 0) return -1
-      const channels = portChannels(port, wide)
+      const channels = count.inputs[p] as number
       const single = sources.length === 1 && table.buffers[sources[0] as number]?.channels === channels
       const input = single ? (sources[0] as number) : table.add(region, channels)
-      if (!single) sums.push({ target: input, sources })
+      if (!single) {
+        const downmix = sources.map((source) => downmixOf((table.buffers[source] as PlanBuffer).channels, channels))
+        sums.push(downmix.some((matrix) => matrix !== null) ? { target: input, sources, downmix } : { target: input, sources })
+      }
       return input
     })
 
@@ -391,12 +401,14 @@ const compileStage = (
     const moved = new Set(tables.map((entry) => entry.param))
     const automation = definition.params.map((spec, index) => (moved.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
     const structural = structuralValues(definition, values)
-    const stereoNode = !lifted && [...definition.inputs, ...definition.outputs].some((port) => portChannels(port, wide) === 2)
-    const setups: NodeSetup[] = Array.from({ length: lifted ? 2 : 1 }, () => ({
+    // A `layout` node is told its widest port's channels; a lifted instance and a `mono` node see one channel (ADR-0005).
+    const setupChannels = policy === 'layout' ? Math.max(1, ...count.inputs, ...count.outputs) : 1
+    const setups: NodeSetup[] = Array.from({ length: lifted ? count.channels : 1 }, (_, channel) => ({
       sampleRate: settings.sampleRate,
       structural,
-      channels: stereoNode && definition.channels === 'layout' ? 2 : 1,
-      layout: stereoNode && definition.channels === 'layout' ? 'stereo' : 'mono',
+      channels: setupChannels,
+      layout: layoutOf(setupChannels),
+      channel,
       quality: 'normal',
       voiceSalt: 0,
     }))
@@ -430,20 +442,23 @@ const compileStage = (
  */
 export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): InstrumentPlan => {
   const stages = planStages(patch)
-  const blockMode = (settings.blockMode ?? blockModeDefault)
-    ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], (from, to) => stages.stages.get(from) === 'voice' && stages.stages.get(to) === 'shared')
-    : NO_BLOCK_MODE
+  const crosses = (from: string, to: string): boolean => stages.stages.get(from) === 'voice' && stages.stages.get(to) === 'shared'
+  const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], crosses) : NO_BLOCK_MODE
+  // The voice→shared boundaries are one channel until I3a step 4: `Instrument` sums channel 0 of each voice's buffer into the
+  // boundary's one-channel target, so a shared node hears one channel from a voice output however wide it is.
+  const ends: ChannelEnds = { wire: (connection) => (crosses(connection.from.node, connection.to.node) ? 1 : undefined) }
+  const counts = channelCounts(patch, requireNodeDefinition, ends)
   const table = new BufferTable()
   const globalOutputs = new Map<string, number>()
-  const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode)
+  const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode, counts)
 
   const sums = stages.boundaries.map((key) => [key, table.add('graph', 1)] as const)
   const newest = stages.newest.map((key) => [key, table.add('graph', 1)] as const)
   const sharedOutputs = new Map([...globalOutputs, ...sums])
-  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode, new Map(newest))
+  const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode, counts, new Map(newest))
 
   const voiceOutputs = new Map(globalOutputs)
-  const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode)
+  const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode, counts)
   const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
   const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
   const voiceSum = table.add('graph', 1)
@@ -474,7 +489,9 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings): GraphPla
   const outputs = new Map<string, number>()
   const order = topologicalOrder(patch) ?? []
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
-  const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode)
+  // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
+  const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition)
+  const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
   const out = table.add('graph', 2)
   return {
     buffers: table.buffers,

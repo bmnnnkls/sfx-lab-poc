@@ -7,10 +7,16 @@ import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationL
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
+import { downmixMatrix, layoutOf, requireNodeDefinition } from '../../src/core/dsp'
+import { FxGraph, createNonFiniteCount } from '../../src/core/instrument'
+import { instantiateStage, runStage, stageContext } from '../../src/core/instrument/executor'
+import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/plan'
+import { BufferPool, BufferTable, type PlanBuffer } from '../../src/core/instrument/pool'
+import { SampleBank } from '../../src/core/sample'
 import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
-import { type CurvedCase, curvedCases } from './cpu-modulation'
-import { type NodeCase, RING_BLOCKS, nodeCases } from './cpu-nodes'
+import { curvedCases } from './cpu-modulation'
+import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases } from './cpu-nodes'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
 
@@ -1141,9 +1147,123 @@ export const forkDifference = (scene: SceneRun, from: number): number => {
 export interface AllocNodeRow extends AllocRow {
   readonly type: string
   readonly stereo: boolean
+  /** A case run wider than stereo (`wideCases`): its channels. */
+  readonly channels?: number
   readonly inputs: Readonly<Record<string, string>>
   readonly needsEngine: boolean
   readonly indicator: boolean
+}
+
+/** What the node rows measure: a node case, a node under curves, or a graph run like one (`downmixGraphCase`, `liftedGraphCase`). */
+export type ProbeCase = Pick<NodeCase, 'id' | 'row' | 'run'>
+
+/**
+ * A graph run through the plan and the executor where a wider signal reaches narrower inputs (ADR-0006 rule 3, I3a step 2): a
+ * *Pan*'s stereo output into a *Reverb* (a `mono` node) alone and beside the mono *Track in* (a sum through the table, then an
+ * add), into an *Abs* in block mode (its sum's last frame through the table), and into a lifted *Filter* read in place. Noise
+ * reaches the *Track in*. No shipped graph has such a wire yet; the row checks the executor's downmix path stays free of garbage.
+ */
+export const downmixGraphCase = (): ProbeCase => {
+  // Written out: the DSL refuses a stereo output into a mono input, as the patcher does until I3a step 3.
+  const node = (id: string, type: string, extra: Partial<Patch['nodes'][number]> = {}) => ({ id, type, x: 0, y: 0, params: {}, ...extra })
+  const wires = ['in.out>p.in', 'p.out>v.in', 'p.out>w.in', 'in.out>w.in', 'p.out>a.in', 'a.out>q.param:pan', 'in.out>q.in', 'p.out>f.in', 'v.out>out.in', 'w.out>out.in', 'q.out>out.in', 'f.out>out.in']
+  const patch: Patch = {
+    nodes: [
+      node('in', 'trackIn'), node('p', 'pan', { params: { pan: 0.3 } }), node('v', 'reverb'), node('w', 'reverb'), node('a', 'abs'), node('q', 'pan'),
+      node('f', 'filter', { stereo: true }), node('out', 'trackOut'),
+    ],
+    connections: wires.map((wire, at) => {
+      const [from = '', to = ''] = wire.split('>')
+      const split = (end: string) => ({ node: end.slice(0, end.indexOf('.')), port: end.slice(end.indexOf('.') + 1) })
+      return { id: `w${at}`, from: split(from), to: split(to) }
+    }),
+  }
+  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+  const ring = ringFor('noise', BLOCK_SIZE, 7)
+  const input: Float32Array[] = [ring[0] as Float32Array]
+  let slot = 0
+  return {
+    id: 'graph/downmix',
+    row: { type: 'graph', stereo: true, inputs: { in: 'noise -12 dBFS' }, needsEngine: false, indicator: false },
+    run(blocks: number): void {
+      for (let block = 0; block < blocks; block++) {
+        input[0] = ring[slot] as Float32Array
+        graph.process(input, BLOCK_SIZE)
+        slot = slot === RING_BLOCKS - 1 ? 0 : slot + 1
+      }
+    },
+  }
+}
+
+/** The channels `liftedGraphCase` runs at. */
+const LIFTED_CHANNELS = 4
+
+/**
+ * A node of `liftedGraphCase`'s plan, written out: `instances` setups, each with its `channel` and that channel as its voice salt
+ * (only a seeded source reads it, so the *Noise* instances make four different noises), parameters at their defaults, no tables.
+ */
+const handNode = (id: string, type: string, instances: number, inputs: number[], outputs: number[], sums: PlanSum[] = []): PlanNode => {
+  const definition = requireNodeDefinition(type)
+  const structural = Float64Array.from(definition.params, (spec) => (spec.structural === true ? spec.default : 0))
+  return {
+    id,
+    type,
+    lifted: instances > 1,
+    setups: Array.from({ length: instances }, (_, channel) => ({ sampleRate: SAMPLE_RATE, structural, channels: 1, layout: 'mono' as const, channel, quality: 'normal' as const, voiceSalt: channel })),
+    inputs,
+    outputs,
+    sums,
+    tables: [],
+    values: definition.params.map((spec) => spec.default),
+    latched: definition.params.map(() => 0),
+    smoothMs: definition.params.map(() => 0),
+    automation: definition.params.map(() => -1),
+    sink: definition.sink === true ? (inputs[0] ?? -1) : -1,
+    blockMode: false,
+  }
+}
+
+/**
+ * A graph through the plan executor at four channels (I3a step 2). No registered type makes four channels, so the plan is
+ * written by hand: it follows `compileGraphPlan`'s node shapes and sums, but *Noise* (a `mono` node) runs as four instances,
+ * one per channel's view and each with its own salt, there are no automation buffers, and the buffers are in another order.
+ * The four-channel noise goes into a lifted *Filter* (an LFO into its one-channel `cutoff`, shared by the four), *Delay* and
+ * *Gain* (the LFO's unipolar output into its `cv`); the gain's four channels then reach a *Reverb* (four into one through the
+ * table's taps, alone), an *Abs* (four into one beside the mono LFO) and a *Track out* (four into two beside the LFO). Every sum
+ * takes the taps, not the average. `stage` and `gain` (the gain's four channels) are for the harness's own test.
+ */
+export const liftedGraphCase = (): ProbeCase & { readonly stage: PlanStage; readonly gain: readonly Float32Array[] } => {
+  const n = LIFTED_CHANNELS
+  const table = new BufferTable()
+  const source = table.add('graph', n), lfo = table.add('graph', 1), uni = table.add('graph', 1)
+  const filtered = table.add('graph', n), delayed = table.add('graph', n), gained = table.add('graph', n)
+  const reverbIn = table.add('graph', 1), reverbOut = table.add('graph', 1), absIn = table.add('graph', 1), absOut = table.add('graph', 1), outIn = table.add('graph', 2)
+  const toMono = downmixMatrix(layoutOf(n), 'mono')
+  const toStereo = downmixMatrix(layoutOf(n), 'stereo')
+  const stage: PlanStage = {
+    nodes: [
+      handNode('n', 'noise', n, [], [source]),
+      handNode('l', 'lfo', 1, [-1], [lfo, uni]),
+      handNode('f', 'filter', n, [source, lfo], [filtered]),
+      handNode('d', 'delay', n, [filtered], [delayed]),
+      handNode('g', 'gain', n, [delayed, uni], [gained]),
+      handNode('v', 'reverb', 1, [reverbIn], [reverbOut], [{ target: reverbIn, sources: [gained], downmix: [toMono] }]),
+      handNode('a', 'abs', 1, [absIn], [absOut], [{ target: absIn, sources: [lfo, gained], downmix: [null, toMono] }]),
+      handNode('out', 'trackOut', 1, [outIn], [], [{ target: outIn, sources: [uni, gained], downmix: [null, toStereo] }]),
+    ],
+  }
+  const pool = new BufferPool(table.graphFrames, 0, 0)
+  const running = instantiateStage(stage, table.buffers, pool, stageContext(SAMPLE_RATE, new SampleBank()))
+  running.context.frames = BLOCK_SIZE
+  return {
+    id: 'graph/lifted-4',
+    row: { type: 'graph', stereo: false, channels: n, inputs: {}, needsEngine: false, indicator: false },
+    stage,
+    gain: pool.channels(table.buffers[gained] as PlanBuffer),
+    run(blocks: number): void {
+      for (let block = 0; block < blocks; block++) runStage(running)
+    },
+  }
 }
 
 /**
@@ -1154,7 +1274,7 @@ export interface AllocNodeRow extends AllocRow {
  * before (`clamp` read 3 138 bytes a block after `constant` and 3 074 without it), so a row is a figure for this order.
  * The same for the nodes under a curve (`curvedCases`), which run after the late scenes.
  */
-export const measureNodeAllocations = async (cases: ReadonlyArray<NodeCase | CurvedCase> = nodeCases()): Promise<AllocNodeRow[]> => {
+export const measureNodeAllocations = async (cases: ReadonlyArray<ProbeCase> = nodeCases()): Promise<AllocNodeRow[]> => {
   for (const nodeCase of cases) nodeCase.run(MIN_WARM_UP_BLOCKS)
   const rows: AllocNodeRow[] = []
   for (const nodeCase of cases) {
@@ -1370,13 +1490,18 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(newest))
   const telemetry = telemetryScene()
   rows.push(await measureSceneAllocation(telemetry))
+  // Last, so every row above keeps its place: the lifted types at four channels (I3a step 2), a graph with downmixed inputs, and a
+  // graph through the executor at four channels.
+  const wide: ProbeCase[] = [...wideCases(), downmixGraphCase(), liftedGraphCase()]
+  const wideRows = await measureNodeAllocations(wide)
+  rows.push(...wideRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<NodeCase | CurvedCase> = [...cases, ...curved]
-    for (const id of worstNodes([...nodeRows, ...curvedRows])) {
-      const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as NodeCase | CurvedCase
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows])) {
+      const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide].map((nodeCase) => nodeCase.id), inlining }
 }
