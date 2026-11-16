@@ -862,4 +862,4 @@ at I2 but the three returns' renders (steps 2 to 6, and the ten above); a lifted
 the track). Typecheck clean; 4534 unit tests; every smoke group (271, among them the Layout select, the wire marks, the
 inert pan and the structural parameter's release) and the audio specs (36) on the step's final tree; link check clean.
 Not verified, as the plan says: layouts beyond stereo outside unit tests, the device fallback on a real multichannel
-interface, Firefox and Safari.
+interface, Firefox and Safari. Commit `0abc57c`.
