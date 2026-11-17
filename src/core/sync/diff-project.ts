@@ -3,7 +3,8 @@ import { projectWithControlValues } from '../control'
 import { findNodeDefinition } from '../dsp'
 import type { EngineCommand } from '../engine'
 import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
-import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, trackBendRange } from '../project'
+import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
+import { tuningDataOf, tuningTableOf } from '../tuning'
 
 /**
  * What of a node is set when it is built, beside its type and channel override (ADR-0010 "What is a structural change"): the
@@ -25,7 +26,7 @@ const builtWith = (node: PatchNode, samples: SampleChannels): number[] => {
  */
 const structureOf = (patch: Patch, samples: SampleChannels): string =>
   JSON.stringify([
-    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, ...builtWith(node, samples)]),
+    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, node.tuningId ?? null, ...builtWith(node, samples)]),
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
 
@@ -197,7 +198,7 @@ const diffBus = (prev: BusGroup, next: BusGroup, sides: Sides): EngineCommand[] 
   return commands
 }
 
-const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibrary): EngineCommand => {
+const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibrary, tuning?: Float64Array): EngineCommand => {
   const fx = flattenPatch(track.fx, modules)
   const mix = { volume: track.volume, pan: panOf(track), ...layoutField(track), ...routeFields(route) }
   switch (track.kind) {
@@ -218,8 +219,29 @@ const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibra
         ...mix,
         voices: track.voices,
         bendRange: trackBendRange(track),
+        // Absent for the default tuning: the instrument is built as it always was.
+        ...(tuning && { tuning }),
       }
   }
+}
+
+/**
+ * A `tuning/setFile` for each tuning file whose texts differ from the previous project's (every file from nothing), and a cleared one
+ * for a file that left. A file that parses to no table (the sanitizer keeps none) is sent as cleared, a node playing 12-TET.
+ */
+const diffTuningFiles = (prev: Project | null, next: Project): EngineCommand[] => {
+  if (prev?.tunings === next.tunings) return []
+  const before = new Map((prev?.tunings ?? []).map((file) => [file.id, file]))
+  const commands: EngineCommand[] = []
+  for (const file of next.tunings ?? []) {
+    const was = before.get(file.id)
+    if (was?.scl === file.scl && was.kbm === file.kbm) continue
+    const table = tuningTableOf(file)
+    commands.push({ type: 'tuning/setFile', tuningId: file.id, data: table.ok ? tuningDataOf(table.value) : null })
+  }
+  const kept = new Set((next.tunings ?? []).map((file) => file.id))
+  for (const id of before.keys()) if (!kept.has(id)) commands.push({ type: 'tuning/setFile', tuningId: id, data: null })
+  return commands
 }
 
 /** The project's samples as the plan reads them (`SampleChannels`). */
@@ -268,7 +290,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   const automationChanged = syncAutomation && JSON.stringify(prev && [compileAutomation(prev), compileTimelineAutomation(prev)]) !== JSON.stringify([automation, timeline])
   prev = prev && projectWithControlValues(prev)
   next = projectWithControlValues(next)
-  const commands: EngineCommand[] = diffSampleChannels(prev, next)
+  const commands: EngineCommand[] = [...diffSampleChannels(prev, next), ...diffTuningFiles(prev, next)]
   const samplesAfter = sampleChannels(next)
   const listed = prev?.samples === next.samples ? samplesAfter : sampleChannels(prev)
   // The graphs are looked at again for their samplers only when a sample's played count changed (one was added, or left).
@@ -304,14 +326,20 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   for (const track of next.tracks) {
     const existing = prevTracks.get(track.id)
     if (!existing) {
-      commands.push(addTrackCommand(track, routeOf(track.id), next.modules))
+      commands.push(addTrackCommand(track, routeOf(track.id), next.modules, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
       continue
     }
     if (existing.kind !== track.kind) {
-      commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), next.modules))
+      commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), next.modules, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
       continue
     }
     if (existing !== track || before !== next.modules || samplesChanged) commands.push(...diffTrack(existing, track, sides))
+    // The tuning a track plays by: its own, the project's, or the default; a change is a new table, whichever of them moved.
+    if (existing.kind === 'instrument' && track.kind === 'instrument' && (existing.tuning !== track.tuning || prev?.tuning !== next.tuning || prev?.tunings !== next.tunings)) {
+      const was = resolveTuning(prev ?? {}, existing)
+      const now = resolveTuning(next, track)
+      if (!sameResolvedTuning(was, now)) commands.push({ type: 'track/setTuning', trackId: track.id, tuning: tableOfResolved(now) ?? null })
+    }
     commands.push(...diffRoute(track.id, prevRoutes.get(track.id) ?? NO_ROUTE, routeOf(track.id)))
   }
   for (const group of nextBuses) {

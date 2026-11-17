@@ -224,6 +224,8 @@ export interface DspNode {
   readonly silent?: boolean
   /** Only for nodes with `usesSample`: choose which library sample to play. */
   setSample?(sampleId: string | null): void
+  /** Only for nodes with `usesTuning`: choose which of the project's tuning files the node maps through (set when the graph is built). */
+  setTuning?(tuningId: string | null): void
   /** Only for nodes with `usesTrack`: choose which track the node refers to. */
   setTrack?(trackId: string | null): void
   /** Only for indicators: the latest value the node saw, which the engine reports to the screen. */
@@ -266,6 +268,8 @@ export interface NodeDefinition {
   readonly usesTrack?: 'return' | 'audio'
   /** The node plays library samples; the patcher shows a sample picker and stores `sampleId`. */
   readonly usesSample?: boolean
+  /** The node maps pitches through one of the project's tuning files; the patcher shows a tuning picker and stores `tuningId`. */
+  readonly usesTuning?: boolean
   /**
    * The node may run in the `global` stage: once per block per instrument, not once per voice (see `planStages`). It
    * does when everything wired into it is global too; a node with no inputs (a control) always is.

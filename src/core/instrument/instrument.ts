@@ -10,7 +10,7 @@ import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } fro
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
-import { createTuneTable } from './tune-table'
+import { createTuneTable, setTuneTable } from './tune-table'
 import { Voice } from './voice'
 import { type PoolSettings, SPARE_VOICES, VoicePool } from './voice-pool'
 import { VoiceRun } from './voice-run'
@@ -48,7 +48,7 @@ export class Instrument implements EffectiveSource {
   /** The track's run: its note-on counter and its last note's glide, moved on with every render. */
   private readonly run: VoiceRun
   /**
-   * The pitch each key plays (`tune-table.ts`), looked up by the pool at every note-on: each key itself until the tuning step fills
+   * The pitch each key plays (`tune-table.ts`), looked up by the pool at every note-on: each key itself until `setTuning` fills
    * it (ADR-0003 "Pitch"), so a voice's pitch, and `Note.frequency`, are what they were.
    */
   private readonly tune = createTuneTable()
@@ -226,6 +226,14 @@ export class Instrument implements EffectiveSource {
   setVoiceSettings(settings: InstrumentSettings): void {
     this.pool.configure(settings)
     if (settings.unison !== undefined) this.lanes.configure(settings.unison)
+  }
+
+  /**
+   * The tuning the track plays by (`track/setTuning`): the table of 128 pitches, or none for each key itself. It is copied into the
+   * pool's table in place, so the notes that sound keep their pitch and a change is heard from the next note (ADR-0007 rule 6).
+   */
+  setTuning(table?: Float64Array): void {
+    setTuneTable(this.tune, table)
   }
 
   /** Each lane's facts of the voice in `slot`, copies (for tests and tools; allocates). */

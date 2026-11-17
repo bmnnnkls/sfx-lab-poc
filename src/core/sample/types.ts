@@ -83,4 +83,9 @@ export interface SampleLookup {
    * graph is compiled (a node alone), and a sample not here plays one channel.
    */
   readonly infos?: ReadonlyMap<string, { readonly channels: number }>
+  /**
+   * The project's tuning files as the *Tuning* node reads them, by id, as `tuning/setFile` sent them (`core/tuning`): another kind of
+   * project file the engine holds beside the samples. Absent where no engine holds any (a node alone); a file not here is 12-TET.
+   */
+  readonly tunings?: ReadonlyMap<string, import('../tuning').TuningData>
 }

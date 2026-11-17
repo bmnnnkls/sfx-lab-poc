@@ -17,6 +17,7 @@ import {
 import { BEND_RANGE, sanitizeMidiTrackInput } from '../midi'
 import { type ModuleDefinition, createDefaultFxGraph, createDefaultMasterGraph, createDefaultNoteGraph, createDefaultReturnGraph } from '../patch'
 import { clamp, createId } from '../shared'
+import type { TuningFile } from '../tuning'
 import { LIMITS } from './format'
 import { type Warn, asList, finiteNumber, isRecord, nonEmptyText } from './raw'
 import { sanitizeArrangement, sanitizeArrangementMarks } from './sanitize-arrangement'
@@ -30,6 +31,7 @@ import { sanitizePins } from './sanitize-pins'
 import { sanitizePatch } from './sanitize-patch'
 import { sanitizeSamples } from './sanitize-samples'
 import { readSends, repairSendLevels } from './sanitize-sends'
+import { sanitizeTuningChoice, sanitizeTunings } from './sanitize-tunings'
 
 const sanitizeTrack = (
   raw: unknown,
@@ -38,6 +40,7 @@ const sanitizeTrack = (
   usedTrackIds: Set<string>,
   sampleIds: ReadonlySet<string>,
   modules: readonly ModuleDefinition[],
+  tunings: readonly TuningFile[],
   warn: Warn,
 ): Track | null => {
   if (!isRecord(raw)) {
@@ -100,6 +103,7 @@ const sanitizeTrack = (
   )
   const midiInput = raw.midiInput === undefined ? undefined : sanitizeMidiTrackInput(raw.midiInput)
   if (raw.midiInput !== undefined && midiInput === undefined) warn(`${where}: invalid MIDI input dropped; the track follows the selection`)
+  const tuning = sanitizeTuningChoice(raw.tuning, tunings, where, warn)
   const bendRange = raw.bendRange === undefined || raw.bendRange === BEND_RANGE.default ? undefined : readBendRange(raw.bendRange)
   if (raw.bendRange !== undefined && raw.bendRange !== BEND_RANGE.default && bendRange === undefined) warn(`${where}: invalid bend range dropped; the track bends ±${BEND_RANGE.default}`)
 
@@ -121,6 +125,8 @@ const sanitizeTrack = (
     ...(midiInput && { midiInput }),
     // Absent: ±2, as in files from before the bend range.
     ...(bendRange !== undefined && { bendRange }),
+    // Absent: the track follows the project's tuning.
+    ...(tuning && { tuning }),
   }
 }
 
@@ -158,11 +164,13 @@ export const sanitizeProject = (raw: unknown, warn: Warn): Project | null => {
   const samples = sanitizeSamples(raw.samples, warn)
   const sampleIds = new Set(samples.map((sample) => sample.id))
   const modules = sanitizeModules(raw.modules, sampleIds, warn)
+  const tunings = sanitizeTunings(raw.tunings, warn)
+  const tuning = sanitizeTuningChoice(raw.tuning, tunings ?? [], 'The project', warn)
 
   const usedTrackIds = new Set<string>()
   const read = rawTracks
     .slice(0, LIMITS.tracks)
-    .map((track, index) => sanitizeTrack(track, index, sceneCount, usedTrackIds, sampleIds, modules, warn))
+    .map((track, index) => sanitizeTrack(track, index, sceneCount, usedTrackIds, sampleIds, modules, tunings ?? [], warn))
     .filter((track): track is Track => track !== null)
   const grouped = sanitizeGroups(raw.groups, read, sampleIds, modules, warn)
   const references = repairTrackReferences(grouped.tracks, grouped.groups, modules, warn)
@@ -180,6 +188,8 @@ export const sanitizeProject = (raw: unknown, warn: Warn): Project | null => {
     ...(controlValues && { controlValues }),
     ...(midiMappings && { midiMappings }),
     name: nonEmptyText(raw.name, 'Untitled', MAX_NAME_LENGTH),
+    ...(tunings && { tunings }),
+    ...(tuning && { tuning }),
     tempo: clamp(finiteNumber(raw.tempo, 120), MIN_TEMPO, MAX_TEMPO),
     sceneCount,
     ...(sceneNames && { sceneNames }),

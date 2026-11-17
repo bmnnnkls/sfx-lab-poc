@@ -853,3 +853,49 @@ voice 12.1 µs at one lane (HEAD 12.1 to 13.3), 47 at 4 lanes, 94 at 8; held 19.
 and graph rows 0; *unison* 43.75 B a block (*bent-still*'s note events), *unison-sets* 50.77; *steal* 80.15 (HEAD 79.81,
 its sites the clip launcher's events and a sort; alone 81.46 against 82.28), the other scenes as at step 5. Typecheck
 clean; 4704 unit tests; smoke 271, audio 36. Commit `58d7ed3`.
+
+**Step 7: tuning** (junior; one engineer; two rework rounds, one *blocker*). `src/core/tuning/` parses `.scl` (cents and
+ratios; a value that is not finite refused) and `.kbm` (size, first and last key, middle key, reference key and
+frequency, formal octave degree, the degree list with `x`; entries left out at the end are unmapped and lines past the
+size ignored; a size of 0 walks the scale's degrees with its own last degree as the period, and an octave degree of 0
+means the last degree at any size) and builds a 128-entry table in note numbers (69 = 440 Hz) with NaN for an unmapped
+key. A bare `.scl` puts key 60 at degree 0, pitch 60 (Scala's default, 261.6256 Hz); a reference frequency is a shift of
+`12 · log2(f / 440)`; 12-TET at 440 is the identity exactly. A key whose pitch is not finite or outside −240 to 375
+semitones is unmapped; the file is refused only when the reference key overflows or lies outside that range.
+`Project.tunings` (at most 64, texts at most 65536 characters, 1024 degrees), `Project.tuning` and
+`InstrumentTrack.tuning` are optional under the current version, as `voices` was: absent means 12-TET at 440, a track's
+absent the project's; `sanitize-tunings.ts` drops an invalid choice (`a4` outside 400 to 480 Hz, a file the project
+doesn't hold) or a file that doesn't parse with a warning, and the setters (`tuning-edit.ts`) refuse the same choices.
+`diffProject` sends `track/setTuning` with a track's resolved table (and `track/add.tuning`), and `tuning/setFile` with
+a file's `TuningData` (`table`, `keys`, `steps`) built off the audio thread; `TrackRuntime` keeps the table across
+rebuilds, `setTuneTable` copies it in place. The pool takes the note's number, then plays nothing for an unmapped key
+(ADR-0003: tuning changes only what a key sounds like); its note-off finds nothing; sounding notes keep their pitch. The
+*Tuning* node (`tuning`, mono, `in` and `out` carrying pitch, `mode` keys or snap, a typed `tuningId` setting with a
+picker beside the sampler's, `usesTuning`, `DspNode.setTuning`) reads its file per block through `SampleLookup.tunings`:
+*keys* reads the key line with holes filled between the nearest mapped keys and a semitone a key past the ends, *snap*
+the nearest step, the lower on a tie, 0 to 135 with no file; a non-finite input holds the last output. Choosing another
+file is structural, as `trackId` is; a file's content edit is heard at once. ADR-0005's listing takes `usesTuning`,
+`setTuning` and `samples.tunings`.
+Expectations changed on purpose (all in the step's own tests): the note after an unmapped key takes the next number; the
+`.kbm` refusals of a short or long mapping and of an octave degree of 0 became their readings; the refusal of a table
+past the range became unmapped keys. Review: a cents line overflowing to Infinity reached the engine as NaN and
+−Infinity (correctness, *blocker*, refused and bounded, then the reference's overflow too in round 2); the note number
+skipped for an unmapped key, the `.kbm` size 0 and octave degree 0, trailing entries, a bare `.scl`'s reference, a hole
+in keys mode stepping by up to 15.7 st, the steps built on the audio thread, ADR-0005's listing, the setters
+(correctness, DSP and performance, *should*s, fixed and tested); the size-0 test pinning nothing (fixed, failing under
+its mutant). Left for step 8: the store actions for the dialog (`setProjectTuning`, `setTrackTuning`, `importTuning`,
+`removeTuning`); ADR-0003's "Pitch" and ADR-0007 rule 6 on the table and unmapped keys, the engine command list, the
+node list, the project format's fields, `common-changes.md`'s recipe for an optional field. Kept: a preset recall and
+the signatures don't hold a node's `tuningId` (the `trackId` precedent), so a recall leaves the node on its file and a
+library item plays 12-TET in another project; a key held in a mono stack that a retune unmapped comes back at its own
+12-TET pitch; keys outside a `.kbm`'s first and last are silent where Scala's words ("to retune") may mean untuned; a
+dangling `tuningId` after a file's removal plays 12-TET.
+Check: the parser on 5-limit just intonation, 24-TET and quarter-comma meantone within 1e-9 cent of their definitions
+over every key (a reviewer: 1.1e-13, 0 and 4.6e-6 against meanquar.scl's 5-decimal cents), and malformed `.scl` and
+`.kbm` files refused with a message naming the line; a `.kbm` with a reference key, a mapping size and unmapped keys
+against a closed form within 1.7e-12 cent; 12-TET at 432 Hz exactly the identity plus `12 · log2(432/440)`; a track's
+415 beating the project's 432 in the resolution, `diffProject` and the engine; a change heard from the next note while
+the sounding one keeps its pitch, a table change mid-glide keeping the glide's target; the node in both modes, blocks of
+128, 7 and 1 identical; 8 against 32 voices identical. Allocation probe: `node/tuning` 0 (0.98 µs a block), every node
+and graph row 0, the scenes as at step 6. Golden 62 of 62 exact. Typecheck clean; 4784 unit tests; smoke 271, audio 36.
+Commit `TBD`.

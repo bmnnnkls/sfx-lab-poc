@@ -25,6 +25,7 @@ import { groupInNode, masterInNode, returnInNode } from './nodes/return-in.node'
 import { reverbNode } from './nodes/reverb.node'
 import { sendNode } from './nodes/send.node'
 import { samplerNode } from './nodes/sampler.node'
+import { tuningNode } from './nodes/tuning.node'
 import { trackAudioNode } from './nodes/track-audio.node'
 import { trackInNode } from './nodes/track-in.node'
 import { trackOutNode } from './nodes/track-out.node'
@@ -51,6 +52,7 @@ const definitions: readonly NodeDefinition[] = [
   noiseNode,
   geigerNode,
   samplerNode,
+  tuningNode,
   envelopeNode,
   gainNode,
   filterNode,

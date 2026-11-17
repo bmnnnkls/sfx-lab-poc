@@ -398,6 +398,12 @@ export class Engine {
       case 'track/setBendRange':
         this.instrument(command.trackId)?.setBendRange(command.bendRange)
         break
+      case 'track/setTuning':
+        this.instrument(command.trackId)?.setTuning(command.tuning ?? undefined)
+        break
+      case 'tuning/setFile':
+        this.samples.setTuning(command.tuningId, command.data)
+        break
       case 'track/setClips':
         this.instrument(command.trackId)?.setClips(command.clips)
         break
@@ -1237,6 +1243,7 @@ export class Engine {
           command.bendRange,
           this.nonFinite,
           command.layout,
+          command.tuning,
         )
         track.setSends(command.sends ?? {})
         return track

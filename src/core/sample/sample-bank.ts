@@ -1,3 +1,4 @@
+import type { TuningData } from '../tuning'
 import type { SampleData, SampleLookup, SampleLoop } from './types'
 
 /**
@@ -9,6 +10,8 @@ export class SampleBank implements SampleLookup {
   private readonly samples = new Map<string, SampleData>()
   private readonly loops = new Map<string, SampleLoop>()
   readonly infos = new Map<string, { readonly channels: number }>()
+  /** The project's tuning files, by id (`tuning/setFile`): the *Tuning* node reads them. */
+  readonly tunings = new Map<string, TuningData>()
 
   set(sample: SampleData): void {
     this.samples.set(sample.id, sample)
@@ -36,5 +39,11 @@ export class SampleBank implements SampleLookup {
   setChannels(id: string, channels: number | null): void {
     if (channels === null) this.infos.delete(id)
     else this.infos.set(id, { channels })
+  }
+
+  /** Sets a tuning file's data (worked out by the sender, `tuningDataOf`), or forgets it (null): a file the project no longer holds. */
+  setTuning(id: string, data: TuningData | null): void {
+    if (data === null) this.tunings.delete(id)
+    else this.tunings.set(id, data)
   }
 }

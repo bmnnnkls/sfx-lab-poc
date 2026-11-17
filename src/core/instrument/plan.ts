@@ -110,6 +110,7 @@ export interface PlanNode {
   readonly setups: readonly NodeSetup[]
   readonly sampleId?: string
   readonly trackId?: string
+  readonly tuningId?: string
   /** Per input port, the buffer the node reads (its single source's, or the sum's); -1 when unconnected. */
   readonly inputs: readonly number[]
   readonly outputs: readonly number[]
@@ -464,6 +465,7 @@ const compileStage = (
       setups,
       ...(node.sampleId === undefined ? {} : { sampleId: node.sampleId }),
       ...(node.trackId === undefined ? {} : { trackId: node.trackId }),
+      ...(node.tuningId === undefined ? {} : { tuningId: node.tuningId }),
       inputs: inputSlots,
       outputs: outputSlots,
       sums,

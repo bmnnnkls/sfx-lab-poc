@@ -1,6 +1,7 @@
 import { inNoteScope, sameNote, type NoteIdentity, type NoteScope } from '../session'
 import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET } from './glide'
 import { NoteStack, PRIORITY_HIGH, PRIORITY_LAST, PRIORITY_LOW } from './note-stack'
+import { isMapped } from '../tuning'
 import { createTuneTable, tuneInto } from './tune-table'
 import { RUN_HAS_LAST, VoiceRun } from './voice-run'
 
@@ -140,8 +141,11 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   }
 
   noteOn(pitch: number, velocity: number, identity?: NoteIdentity): void {
-    // The note's number: the run's counter, in the order the notes arrive (ADR-0012 rule 1, decision 16).
+    // The note's number: the run's counter, in the order the notes arrive (ADR-0012 rule 1, decision 16). Taken before the tuning is
+    // asked, so a change of tuning renumbers nothing (it changes only what a key sounds like, ADR-0003) and `Note.random` and the seeds hold.
     const number = this.run.notes++
+    // A key the tuning leaves out plays nothing: no voice and no place in a mono stack. Its note-off finds nothing.
+    if (!isMapped(this.tune, pitch)) return
     if (this.mode === POLY) {
       const keyHeld = this.anyHeld()
       const index = this.allocate()

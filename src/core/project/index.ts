@@ -260,3 +260,16 @@ export {
   sanitizeVoiceSettings,
   type VoiceSettings,
 } from './voice-settings'
+export {
+  DEFAULT_TUNING,
+  MAX_TUNINGS,
+  readTuningChoice,
+  resolveTuning,
+  sameResolvedTuning,
+  sameTuningChoice,
+  tableOfResolved,
+  tuningTableFor,
+  type ResolvedTuning,
+  type TuningChoice,
+} from './tuning-settings'
+export { MAX_TUNING_NAME, importTuning, removeTuning, setProjectTuning, setTrackTuning } from './tuning-edit'

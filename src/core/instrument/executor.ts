@@ -256,6 +256,7 @@ export const instantiateStage = (
       const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice + LANE_SALT_STRIDE * lane, lane } : setup)
       if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
       if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
+      if (node.tuningId !== undefined) dsp.setTuning?.(node.tuningId)
       return dsp
     })
     // A lifted instance gets its own channel of every port that follows the node's channels; a port that declares its count

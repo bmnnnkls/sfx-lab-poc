@@ -141,6 +141,8 @@ export const sanitizePatch = (
       params: sanitizeParams(definition.params, rawNode.params, type === MODULE_NODE_TYPE),
       ...(sampleId === undefined ? {} : { sampleId }),
       ...(definition.usesTrack !== undefined && typeof rawNode.trackId === 'string' ? { trackId: rawNode.trackId } : {}),
+      // Whether the project holds the file is not checked here: a node that names a missing one plays 12-TET.
+      ...(definition.usesTuning === true && typeof rawNode.tuningId === 'string' && rawNode.tuningId !== '' ? { tuningId: rawNode.tuningId } : {}),
       ...(definition.bypassable === true && rawNode.bypassed === true ? { bypassed: true } : {}),
       ...(rawNode.locked === true ? { locked: true as const } : {}),
       ...(definition.hasChannelOverride === true ? readChannels(rawNode) : {}),

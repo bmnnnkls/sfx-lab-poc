@@ -117,6 +117,8 @@ export interface InstrumentTrack extends TrackBase {
   readonly midiInput?: MidiTrackInput
   /** How far the pitch wheel bends, in whole semitones either way (0 to 24); absent is 2. */
   readonly bendRange?: number
+  /** The track's own tuning; absent follows the project's. */
+  readonly tuning?: import('./tuning-settings').TuningChoice
 }
 
 /** Plays audio clips (library samples) straight to the mix. */
@@ -217,6 +219,10 @@ export interface Project {
   /** Values of controls inside a particular nested module use; shared definitions stay unchanged. */
   readonly controlValues?: readonly ControlValue[]
   readonly name: string
+  /** The Scala tuning files the project holds (ADR-0003 "Pitch"); absent when none are. */
+  readonly tunings?: readonly import('../tuning').TuningFile[]
+  /** The project's tuning; absent is 12-TET at A4 = 440 Hz. */
+  readonly tuning?: import('./tuning-settings').TuningChoice
   /**
    * The master bus's layout and the device output's channel count (ADR-0006 rule 5). Only `stereo`, the default, can be chosen
    * in the PI, so it is never saved: the field is sanitized to it.

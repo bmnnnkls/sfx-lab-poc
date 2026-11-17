@@ -105,6 +105,10 @@ export class NodeProbe {
     this.node.setTrack?.(trackId)
   }
 
+  setTuning(tuningId: string | null): void {
+    this.node.setTuning?.(tuningId)
+  }
+
   /** Sets a parameter by id, unclamped (the node clamps to its range); an unknown id is ignored. */
   set(id: string, value: number): void {
     const at = this.index.get(id)

@@ -45,6 +45,8 @@ export interface PatchNode {
   readonly sampleId?: string
   /** For `trackNotes` nodes: which track the notes are taken from. For `send` nodes: which return track they send to. */
   readonly trackId?: string
+  /** For *Tuning* nodes: id of the project tuning file the node maps through (`Project.tunings`). Absent: 12-TET at 440 Hz. */
+  readonly tuningId?: string
   /**
    * The node's channel override (ADR-0006 rule 6): absent is auto, what reaches it; a whole count from 1 to 16 fixes what the
    * node runs at, 1 downmixing its inputs by the table. Only on a node whose definition leaves a port to follow it

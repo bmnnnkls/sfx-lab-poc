@@ -35,9 +35,10 @@ interface DspNode {
   reset(): void
   /** Optional: this block's outputs are known silent, so downstream may skip (ADR-0008). */
   readonly silent?: boolean
-  /** Typed settings, as today: only for `usesSample` and `usesTrack` nodes; `readout` only for indicators. */
+  /** Typed settings, as today: only for `usesSample`, `usesTrack` and `usesTuning` nodes; `readout` only for indicators. */
   setSample?(sampleId: string | null): void
   setTrack?(trackId: string | null): void
+  setTuning?(tuningId: string | null): void
   readout?(): number
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
@@ -75,7 +76,10 @@ interface NodeSetup {
 
 * `ProcessContext` keeps `frames`, `sampleRate`, `tempo`, `samples`, `expression`, `input`, `sends` and `taps` as
   today, and replaces `note` with `voice?: Readonly<VoiceState>` (ADR-0007). It gains `hop`: how many frames of time
-  each rendered frame stands for, 1 except in block mode (below). One context object per stage, reused.
+  each rendered frame stands for, 1 except in block mode (below). One context object per stage, reused. `samples`
+  (`SampleLookup`) also holds the project's tuning files, `tunings` (`TuningData` by id, as `tuning/setFile` sent them),
+  which a *Tuning* node reads by the `tuningId` its patch node carries (`PatchNode.tuningId`, beside `sampleId` and
+  `trackId`); a file not there is 12-TET at 440 Hz.
 * Parameters are addressed **by index** (the order of `params` in the definition), not by string id. Saved files and
   commands keep ids; the compiler maps them.
 * **There is no `setParam`.** A `structural` parameter (one whose change reallocates: a delay's maximum time, a table
@@ -107,7 +111,7 @@ interface NodeSetup {
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
 | `unisonScope` | `true`: the node could take a voice's unison lanes internally, running once for all of them (ADR-0007 rule 3's fast path). A hook only: nothing reads it in the PI, and every node runs once per lane |
 | `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames exactly as the full render would, bit for bit (an LFO adds `hop` increments with the same wraps and draws; an envelope takes its `hop` steps; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
-| `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
+| `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `usesTuning`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 
 `active` and `whenInactive` are not declared: the engine generates `active` for every node and module use, as it
 generates parameter sockets, and `whenInactive` is a field of the node in the patch (ADR-0008).

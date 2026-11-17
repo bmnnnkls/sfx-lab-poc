@@ -38,7 +38,7 @@ export interface ShapePort {
 }
 
 /** What the editor and the connection rules need to know about a node: its ports and parameters. */
-export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords' | 'panelKind' | 'indicator' | 'inNotes' | 'params' | 'usesSample'> & {
+export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords' | 'panelKind' | 'indicator' | 'inNotes' | 'params' | 'usesSample' | 'usesTuning'> & {
   readonly inputs: readonly ShapePort[]
   readonly outputs: readonly ShapePort[]
   /** `PatchNode.channels` applies to the node (`hasChannelOverride`). */

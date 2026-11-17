@@ -35,6 +35,7 @@ import {
   setNodeSample,
   setNodeChannels,
   setNodeTrack,
+  setNodeTuning,
   setNodeUnit,
   setRoutePolarity,
   setWireRole,
@@ -46,6 +47,7 @@ import { EffectiveValue } from '../controls/EffectiveValue'
 import { useMemo } from 'react'
 import { ParamRow } from './ParamRow'
 import { SamplePicker } from './SamplePicker'
+import { TuningPicker } from './TuningPicker'
 import { TextField } from './TextField'
 import { TrackPicker } from './TrackPicker'
 import { drivenParams } from './visible-shape'
@@ -208,6 +210,7 @@ const NodeProperties = ({ node, patch, modules, scope, domain, routesIgnoredInNo
       </div>
 
       {shape.usesSample && <SamplePicker sampleId={sampleChoice?.status === 'available' ? sampleChoice.sampleId ?? undefined : node.sampleId} onChange={(sampleId) => sampleTarget ? editPresetProject(p => editSampleBinding(p, { target: sampleTarget, sampleId })) : edit((current) => setNodeSample(current, node.id, sampleId))} />}
+      {shape.usesTuning && <TuningPicker tuningId={node.tuningId} onChange={(tuningId) => edit((current) => setNodeTuning(current, node.id, tuningId))} />}
       {shape.usesTrack && (
         <TrackPicker pick={shape.usesTrack} ownerTrackId={ownerTrackId} trackId={node.trackId} onChange={(trackId) => edit((current) => setNodeTrack(current, node.id, trackId))} />
       )}

@@ -62,6 +62,16 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       tune: 'Fine tuning in cents.',
     },
   },
+  tuning: {
+    category: 'Math',
+    description: 'Retunes a pitch through one of the project\'s tuning files (a Scala scale): another tuning for one oscillator, or a pitch held on a scale. With no file it is 12-TET at 440 Hz.',
+    keywords: ['tuning', 'scale', 'scala', 'scl', 'kbm', 'microtonal', 'quantize', 'snap', 'just intonation', 'temperament', 'pitch'],
+    inputs: { in: 'The pitch, as a note number: a key (the Note\'s Note output) in Keys mode, any pitch in Snap mode.' },
+    outputs: { out: 'The pitch after the table, as a note number: wire it into a pitch.' },
+    params: {
+      mode: 'Keys looks the input up as a key (a key the file leaves out follows the line between its nearest mapped keys). Snap moves a pitch to the nearest step of the table.',
+    },
+  },
 
   noise: {
     category: 'Sources',

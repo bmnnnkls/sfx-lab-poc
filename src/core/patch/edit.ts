@@ -72,6 +72,16 @@ export const setNodeTrack = (patch: Patch, nodeId: string, trackId: string | nul
   }),
 })
 
+/** Points a *Tuning* node at one of the project's tuning files (or none, which is 12-TET). */
+export const setNodeTuning = (patch: Patch, nodeId: string, tuningId: string | null): Patch => ({
+  ...patch,
+  nodes: patch.nodes.map((node) => {
+    if (node.id !== nodeId) return node
+    const { tuningId: _previous, ...rest } = node
+    return tuningId === null ? rest : { ...rest, tuningId }
+  }),
+})
+
 /** Clears every node's reference to a track (when it is removed from the project). */
 export const clearTrackReferences = (patch: Patch, trackId: string): Patch =>
   patch.nodes.some((node) => node.trackId === trackId)

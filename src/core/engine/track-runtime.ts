@@ -108,6 +108,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     /** The engine's running total of frames replaced at the stage boundaries; every instrument and graph built here adds to it. */
     private readonly nonFinite: NonFiniteCount,
     layout: EndLayout = DEFAULT_END_LAYOUT,
+    /** The pitch each key plays (`track/setTuning`); each key itself when not given. */
+    private tuning?: Float64Array,
   ) {
     this.layout = layout
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
@@ -267,7 +269,14 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private buildInstrument(patch: Patch, tempo: number): Instrument {
     const instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, tempo, this.expression, this.nonFinite, this.run)
     instrument.setVoiceSettings(this.voices)
+    instrument.setTuning(this.tuning)
     return instrument
+  }
+
+  /** The table of pitches the track's keys play (undefined: each key itself), kept for the instruments built after this one. */
+  setTuning(table: Float64Array | undefined): void {
+    this.tuning = table
+    this.instrument.setTuning(table)
   }
 
   setPatch(patch: Patch): void {

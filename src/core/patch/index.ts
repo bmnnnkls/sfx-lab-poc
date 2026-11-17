@@ -79,6 +79,7 @@ export {
   setNodeParam,
   setNodeSample,
   setNodeTrack,
+  setNodeTuning,
   setNodeBypassed,
   setNodeLocked,
   setNodeName,

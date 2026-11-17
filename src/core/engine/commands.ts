@@ -3,6 +3,7 @@ import type { ControlValue } from '../control'
 import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { Patch } from '../patch'
+import type { TuningData } from '../tuning'
 import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels, VoiceSettings } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
 
@@ -65,6 +66,8 @@ export type EngineCommand =
       readonly voices: VoiceSettings
       /** How far the pitch wheel bends, in semitones either way; absent is 2. */
       readonly bendRange?: number
+      /** The pitch each key plays (`core/tuning`: 128 entries, NaN for a key that plays nothing); absent is each key itself. */
+      readonly tuning?: Float64Array
       /** Absent means nothing is sent. */
       readonly sends?: SendLevels
       /** The bus it sums into; absent = the master. */
@@ -131,6 +134,10 @@ export type EngineCommand =
   | { readonly type: 'track/setNoteGraph'; readonly trackId: string; readonly graph: Patch }
   | { readonly type: 'track/setVoices'; readonly trackId: string; readonly voices: VoiceSettings }
   | { readonly type: 'track/setBendRange'; readonly trackId: string; readonly bendRange: number }
+  /** The track's table of pitches (`core/tuning`), or null for each key itself: heard from the next note, the notes that sound keep their pitch. */
+  | { readonly type: 'track/setTuning'; readonly trackId: string; readonly tuning: Float64Array | null }
+  /** A tuning file of the project, as `tuningDataOf` worked it out (`core/tuning`; its sorts and arrays are made by the sender), for the *Tuning* node; null forgets it. */
+  | { readonly type: 'tuning/setFile'; readonly tuningId: string; readonly data: TuningData | null }
   | { readonly type: 'track/setClips'; readonly trackId: string; readonly clips: readonly (Clip | null)[] }
   | { readonly type: 'track/setAudioClips'; readonly trackId: string; readonly clips: readonly (AudioClip | null)[] }
   | { readonly type: 'track/setVolume'; readonly trackId: string; readonly volume: number }
