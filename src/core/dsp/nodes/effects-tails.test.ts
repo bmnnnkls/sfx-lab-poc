@@ -29,6 +29,7 @@ const setupAt = (definition: NodeDefinition, params: Readonly<Record<string, num
   channel,
   quality: 'normal',
   voiceSalt: 0,
+  lane: 0,
 })
 
 /** The tail `type` declares at `params` (the others at their defaults), at 48 kHz, for the instance of `channel`. */

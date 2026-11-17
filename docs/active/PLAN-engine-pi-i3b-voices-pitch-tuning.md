@@ -171,9 +171,10 @@ the payload (a library insert, a save, *Duplicate*), and a preset recall, which 
 leaves them as the track has them. Old library catalogs and bundles get a reader in front of their strict comparison
 (`readLegacyVoices`, beside `readLegacyChannels`).
 
-`track/setVoices` carries the settings. A change of `count`, of `lanes`, or of `spread` across 0 is structural
-(ADR-0010; decision 8) and rebuilds the instrument as today; any other change is set on the running pool and is heard
-from the next note or block. The rebuild writes a live sample change into the patch first (BACKLOG X19's gap).
+`track/setVoices` carries the settings. A change of `count`, of `lanes`, or of `spread` across 0 with more than one lane
+is structural (ADR-0010; decision 8) and rebuilds the instrument as today; any other change is set on the running pool
+and is heard from the next note or block. The rebuild writes a live sample change into the patch first (BACKLOG X19's
+gap).
 
 ### The pool
 
@@ -305,7 +306,8 @@ conversion in the node, so every pitched render moves in its last bits and the f
 * **Per-lane seeds and phases.** A lane's `random` is drawn from the note's number and the lane's index. Seeded sources
   get `voiceSalt = slot + 64 × lane`, so lane 0 is as today. `NodeSetup` gains `lane`, and **an oscillator's phase after
   creation and after `reset()` is the lane's own**, a fixed value per lane index from `dsp/random.ts` and 0 for lane 0
-  (decision 13); the same offset for every oscillator of a lane, so a patch's oscillators keep their relation.
+  (decision 13); the same fraction of a cycle for every oscillator of a lane, so oscillators at one frequency keep
+  their relation (a stack at another ratio starts at another relative phase in each lane).
   ADR-0005's listing takes `lane`, the salt's sentence and the hook below with the step, as it took `NodeSetup.channel`
   in I3a.
 * **The cap** (decision 6): `count × lanes ≤ 128`, enforced by the sanitizer and the editor. The step measures the build
@@ -790,3 +792,64 @@ geomean 1.002 and 1.006, 43 and 44 of 309 rows over 10% (*stab* held 108 to 111 
 `node/oscillator` 1.17 µs (2.0), `route/oscillator/pitch` 5.92 (the frequency row 5.79). Golden before the retake with
 exact mode off: 12 failing, each named in `changed-renders.md`; after it 62 of 62 exact, `render-references.ts --verify`
 61 of 61. Typecheck clean; 4680 unit tests; smoke 271, audio 36. Commit `7d87cc2`.
+
+**Step 6: lanes** (senior; one engineer; two rework rounds, no *blocker*). `src/core/instrument/lanes.ts` holds the
+lanes: lane 0 is the centre, or the first right of it for an even count, then left before right outwards; positions
+spread evenly over −1 to 1 are the `lane` fact; a lane's detune is `position × detune / 100` semitones (exactly 0 for a
+centre lane); its level is its weight (1 for the centre lane or pair, `blend` for the others) over the root of the sum
+of the squared weights, through one element-form `levelsInto` the engine and the tests share. The `BufferPool` takes a
+`'lanes'` region, each voice's lane stages followed by its sum region (one lane is the old layout, byte for byte);
+`instantiateStage(…, voice, lane)` puts a stage in copy `voice × lanes + lane` with `voiceSalt = slot + 64 × lane` and
+`NodeSetup.lane`; automation and every set reach every lane; lane 0 is what the `newest` boundaries, the readouts, the
+effective values and the no-audio-path check read. Each lane has its own facts, its `RANDOM` from the note's number and
+the lane's index; start, legato, release, reset, the steal, the fade, the silence check and the steal's peak cover every
+lane, the last three reading the sum. With more than one lane each voice adds its lanes into a `LaneSum` per distinct
+buffer a sink or `sum` boundary reads: at spread 0 at the stage's width, above it at two channels on
+`balanceGains(position × spread)` (a stage wider than stereo by level only), `PlanSettings.voiceWidth` and
+`ChannelEnds.least` widening the voice sum and the shared nodes behind it. Live `blend` and `spread` ramp the lane gains
+over 10 ms (the engineer's call, as a mixer level under ADR-0004 rule 4), a live detune reaches each lane through the
+128-frame pitch ramp, and `Lanes.configure` does only what a set changed, in element form. An oscillator starts and
+resets at `lanePhase(lane)` (`dsp/random.ts`, seed 127147: 0 for lane 0, the eight phases at least 0.074 of a cycle
+apart, the first N starting the fundamental at 0.93 to 1.28 × √N); it is a fraction of a cycle, so oscillators at one
+frequency keep their relation and a stack at another ratio does not (the Design's sentence corrected).
+`NodeDefinition.unisonScope` is declared and set on no node. A spread change across 0 rebuilds only with more than one
+lane (with one the new instrument was identical and the cut was for nothing; the Design's sentence says so now).
+ADR-0007 rule 3 takes the width sentence and `blend`'s meaning beside 1/√N, rule 5 the cap; ADR-0015 rule 6 decision 7's
+words; ADR-0005's listing `lane`, the salt and `unisonScope`. The oscillator's `private phase` gained an initializer (it
+boxed every store, about 1 µs a voice a block).
+The cap of 128 copies is confirmed: a build is linear at about 45 to 50 µs and 65 to 85 KB a copy, so lowering it
+removes no cliff. At the cap a rebuild takes 6.3 to 7.2 ms, about 2.6 blocks on the audio thread, until I4's sliced
+builds (ADR-0010), and an instrument holds about 3 MB of arrays and 9 MB of heap.
+Expectations changed on purpose: the presets runner's reference ids gain `flagship-4-lanes` and `flagship-8-lanes`;
+every `NodeSetup` literal gains `lane: 0`; the `held-notes` case of a one-lane spread change to 0 moved from "rebuilds"
+to "live". Review: a live set allocated about 84 B a call, one lane included (performance, *should*, rewritten in
+element form: one lane 16 B as at HEAD, and a new probe row *unison-sets*); the one-lane rebuild on spread (DSP,
+*should*, fixed); the random test passing with `random` from the slot (correctness, *should*, 16 notes on 8 against 32
+voices with the slots asserted different); the lane-phase comments overclaiming (DSP, *should*, corrected);
+`configure`'s change paths unpinned and the level formula in two copies (correctness, *should*s of round 2, tested, each
+failing under its mutant, and one copy); ADR-0007 rule 3's 1/√N and width sentences without `blend` and the lane
+condition, a round tag in `verification.md`, a comment on lane 0's detune (docs and correctness, *should*s and *nits*,
+done). For the owner, from the DSP review: with more than one lane a spread change across 0 rebuilds, which cuts the
+held notes in one sample and, on a mono patch, the insert graph's tails (`matchFx`), as decision 8 accepts, until I4's
+swaps fade; with an even count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the `newest` voice (a
+shared oscillator, a key-tracked shared filter) is that sharp (the Design's choice of lane 0). For I5: a per-lane time
+offset in place of a phase fraction, so a stack at another ratio keeps its relation. Kept as *nits*: at detune 0 random
+lane phases sum a fixed comb in the harmonics, not √N (h7 at three lanes −22 dB); a gate-only patch clicks at its first
+note's onset on lanes other than 0 (both in `lanes.ts`'s header); step 2's steal criterion (−60 dBFS absolute) is −59.5
+to −59.9 with lanes, −42.5 to −42.9 dB under the voice's peak as with one; *unison-sets* reads 7.02 B a block beyond its
+note events, about 37 B a set (16 of them the pool's `configure`, as at HEAD), unoptimised on a rare path; `LaneSum.sum`
+zero-fills before adding the first lane; the `cpu-build` harness header names decision 6.
+Check: one lane bit for bit (golden 62 of 62 exact against step 5's references; a one-lane `{ count, unison }`
+instrument sample-identical to the numeric build, and to HEAD over 40 notes with steals at blocks of 128 and 100/28/7);
+N lanes at detune 0, spread 0 and equal phases within N·2⁻²³ of √N times one lane for 2 to 8; the positions, detunes and
+`lane` values for 1 to 8 lanes; `blend` 0 bit-identical to one lane at 3, 5 and 7 lanes, an even count's centre pair at
+1/√2; spread 0 keeping one channel, above it the channels at the lanes' `balanceGains`, a hard-spread pair of
+`Note.lane` at −1 and 1; a spread change across 0 rebuilding and one on the same side not; lane phases equal in two
+builds and distinct; lane `random` identical with 8 and 32 voices and four values a note; release and reset covering
+every lane; the cap in the sanitizer and the editor (32 × 8 becomes 16). The harness (load about 4): the flagship per
+voice 12.1 µs at one lane (HEAD 12.1 to 13.3), 47 at 4 lanes, 94 at 8; held 19.5, 56.3 and 106.5; chord 52.3, 193 and
+380; scenes and presets against HEAD within ±2%, no preset row over 10% on the mean of two runs; build `8×1` 0.9 ms,
+`32×1` 2.3, `32×4` (136 copies) 6.3 to 6.9, `16×8` (144) 6.4 to 7.2, `32×8` 11.0 to 12.1. Allocation probe: all 150 node
+and graph rows 0; *unison* 43.75 B a block (*bent-still*'s note events), *unison-sets* 50.77; *steal* 80.15 (HEAD 79.81,
+its sites the clip launcher's events and a sort; alone 81.46 against 82.28), the other scenes as at step 5. Typecheck
+clean; 4704 unit tests; smoke 271, audio 36. Commit `TBD`.

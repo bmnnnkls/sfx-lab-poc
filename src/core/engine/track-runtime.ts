@@ -265,7 +265,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /** An instrument of the track's voice settings, its expression and its run. */
   private buildInstrument(patch: Patch, tempo: number): Instrument {
-    const instrument = new Instrument(patch, this.sampleRate, this.voices.count, this.samples, tempo, this.expression, this.nonFinite, this.run)
+    const instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, tempo, this.expression, this.nonFinite, this.run)
     instrument.setVoiceSettings(this.voices)
     return instrument
   }
@@ -279,8 +279,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   /**
-   * A change of the count, of the unison's lanes, or of its spread across 0 is structural (ADR-0010; decision 8): it rebuilds the
-   * instrument, from the patch with the values and samples set since, and returns true, so the engine ends the track's notes. Any
+   * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; decision
+   * 8): it rebuilds the instrument, from the patch with the values and samples set since, and returns true, so the engine ends the
+   * track's notes. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it never rebuilds. Any
    * other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard from the next
    * note or block, and the sounding voices go on.
    */
@@ -288,7 +289,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     const before = this.voices
     this.voices = settings
     const rebuilds =
-      settings.count !== before.count || settings.unison.lanes !== before.unison.lanes || (settings.unison.spread > 0) !== (before.unison.spread > 0)
+      settings.count !== before.count ||
+      settings.unison.lanes !== before.unison.lanes ||
+      (settings.unison.lanes > 1 && (settings.unison.spread > 0) !== (before.unison.spread > 0))
     if (!rebuilds) {
       this.instrument.setVoiceSettings(settings)
       return false

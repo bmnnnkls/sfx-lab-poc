@@ -54,7 +54,8 @@ within today's bounds (`factory.test.ts`: audible, under 0.97), CPU and stable.
    * **peak level**: −6 to 0 dBFS for Bass, Lead and Pluck at full velocity, and −12 to −3 dBFS for Pad, Keys and
      Texture;
    * **tuning**: the pitch detector (YIN) says the held note is within ±5 cents, for pitched categories;
-   * **CPU**: at most 40 µs per voice per block, as the harness measures it in Node;
+   * **CPU**: at most 40 µs per voice per block, as the harness measures it in Node, a voice with all of the preset's
+     unison lanes (ADR-0007 rule 3): a voice of the flagship's weight fits three lanes, a light one eight;
    * **every used macro and the mod wheel audible**: the render at macro 0 differs from the render at 1 by a
      spectral or level distance above a threshold;
    * **no idle parts**, as a lint: no switched-on branch that nothing hears. Since ADR-0008 such a branch costs

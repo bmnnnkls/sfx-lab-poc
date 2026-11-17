@@ -51,6 +51,11 @@ export interface ChannelEnds {
   readonly input?: number
   /** The width of the graph's *Track out*, the owner's layout; undefined is two (a stereo owner). */
   readonly output?: number
+  /**
+   * The fewest channels a wire brings, whatever its source makes, by the wire (0 or 1: what the source makes): an instrument's voice
+   * outputs into its shared stage while its unison spreads its lanes, two (ADR-0007 rule 3). Undefined: what every source makes.
+   */
+  readonly least?: (connection: PatchConnection) => number
 }
 
 const NO_ENDS: ChannelEnds = {}
@@ -96,12 +101,14 @@ export const channelCounts = (
   const into = new Map<string, PatchConnection[]>()
   for (const connection of patch.connections) into.set(connection.to.node, [...(into.get(connection.to.node) ?? []), connection])
 
-  /** The channels a wire brings: its source port's; 1 for a source not (yet) worked out. */
+  /** The channels a wire brings: its source port's, or `ends.least` of it when that is more; 1 for a source not (yet) worked out. */
+  const least = ends.least
   const delivered = (connection: PatchConnection): number => {
     const source = nodesById.get(connection.from.node)
     const definition = source && definitions(source.type)
     const at = definition ? definition.outputs.findIndex((port) => port.id === connection.from.port) : -1
-    return counts.get(connection.from.node)?.outputs[at] ?? 1
+    const made = counts.get(connection.from.node)?.outputs[at] ?? 1
+    return least === undefined ? made : Math.min(MAX_CHANNELS, Math.max(made, least(connection)))
   }
   /** What reaches a *Track in* from the graph's owner: a whole count from 1 to `MAX_CHANNELS`, one when it is not a finite number. */
   const given = ends.input

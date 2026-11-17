@@ -294,6 +294,7 @@ const makeDsp = (definition: NodeDefinition, channels: number, channel = 0): Dsp
     channel,
     quality: 'normal',
     voiceSalt: 0,
+    lane: 0,
   })
   if (definition.usesSample === true) dsp.setSample?.(SAMPLE_ID)
   if (definition.usesTrack !== undefined) dsp.setTrack?.(definition.usesTrack === 'return' ? RETURN_ID : TRACK_ID)

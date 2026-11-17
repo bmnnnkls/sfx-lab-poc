@@ -214,10 +214,14 @@ const wiredOf = (node: PlanNode, count: number): WiredParams => {
   return wired
 }
 
+/** How far apart two lanes of one voice put their nodes' salts (`NodeSetup.voiceSalt`): above any slot, so no two copies share one. */
+export const LANE_SALT_STRIDE = 64
+
 /**
- * Creates every node of `plan` and resolves its buffers to views of `pool`: `voice` is the voice instantiated (its slot is
- * its nodes' salt, ADR-0012), -1 outside a voice stage. Nodes are created in plan order, each instance with its setup,
- * then given its sample and track, as `compileStage` did.
+ * Creates every node of `plan` and resolves its buffers to views of `pool`: `voice` is the voice instantiated, -1 outside a voice
+ * stage, and `lane` its unison lane (ADR-0007 rule 3), whose copy of the voice region the stage's buffers are in. Its nodes' salt is
+ * the slot plus `LANE_SALT_STRIDE` times the lane, so lane 0's is the slot (ADR-0012), and their `NodeSetup.lane` the lane. Nodes are
+ * created in plan order, each instance with its setup, then given its sample and track, as `compileStage` did.
  */
 export const instantiateStage = (
   plan: PlanStage,
@@ -225,15 +229,17 @@ export const instantiateStage = (
   pool: BufferPool,
   context: StageContext,
   voice = -1,
+  lane = 0,
 ): RunningStage => {
   const at = (index: number): PlanBuffer => buffers[index] as PlanBuffer
+  const copy = voice < 0 ? 0 : voice * pool.lanes + lane
   // One view per channel of a buffer, however many readers it has.
   const cache = new Map<number, Float32Array>()
   const view = (index: number, channel: number): Float32Array => {
     const key = index * MAX_CHANNELS + Math.min(channel, at(index).channels - 1)
     let found = cache.get(key)
     if (!found) {
-      found = pool.channel(at(index), channel, Math.max(0, voice))
+      found = pool.channel(at(index), channel, copy)
       cache.set(key, found)
     }
     return found
@@ -247,7 +253,7 @@ export const instantiateStage = (
   const nodes = plan.nodes.map((node): RunningNode => {
     const definition = requireNodeDefinition(node.type)
     const runs = node.setups.map((setup) => {
-      const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice } : setup)
+      const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice + LANE_SALT_STRIDE * lane, lane } : setup)
       if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
       if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
       return dsp

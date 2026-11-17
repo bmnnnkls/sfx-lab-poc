@@ -38,6 +38,8 @@ export interface ProbeSetup {
   readonly sampleRate: number
   /** Which voice slot the node is made for (`NodeSetup.voiceSalt`); 0 by default. */
   readonly voiceSalt?: number
+  /** The unison lane the node is made for (`NodeSetup.lane`); 0 by default. */
+  readonly lane?: number
   /** The channels of a `layout` node's following ports (`NodeSetup.channels`): 1 (mono) by default, 2 makes it stereo, up to 16. */
   readonly channels?: number
   /** The instance's channel in a lifted node (`NodeSetup.channel`); 0 by default. */
@@ -73,6 +75,7 @@ export class NodeProbe {
       channel: options.channel ?? 0,
       quality: 'normal',
       voiceSalt: options.voiceSalt ?? 0,
+      lane: options.lane ?? 0,
     }
     this.node = definition.create(setup)
     this.index = new Map(params.map((param, at) => [param.id, at]))

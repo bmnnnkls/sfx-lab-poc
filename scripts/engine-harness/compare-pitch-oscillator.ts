@@ -213,7 +213,7 @@ const SAW = 1
       edges.add(increments.length)
       let last = call.phase
       for (let f = 1; f <= call.frames; f++) {
-        const shadow = definition.create({ sampleRate: RATE, structural: new Float64Array(8), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0 }) as unknown as typeof node
+        const shadow = definition.create({ sampleRate: RATE, structural: new Float64Array(8), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0, lane: 0 }) as unknown as typeof node
         shadow.phase = call.phase
         shadow.derived.set(call.derived)
         shadow.fast = call.fast

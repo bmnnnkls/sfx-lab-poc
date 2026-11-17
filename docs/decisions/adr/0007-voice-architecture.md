@@ -47,10 +47,13 @@ These are table stakes for a flagship, and the flagship's voice-core contract (A
    new voice glides from the last played pitch.
 3. **Unison is lanes inside a voice**, not extra voices. The voice runs its whole stage **once per lane**, envelopes
    included; lanes differ only by detune (in each lane's `pitch`), phase, `lane` and their own `random`. One note-on,
-   release and steal covers all lanes. The lanes' outputs are summed with a gain of 1/√N and spread with the balance
-   curve (ADR-0006).
-   * Lane copies cost memory and build time: voices × lanes, up to 256 copies of a voice stage. Copies are built for
-     the lane count in use; changing it is a structural change (ADR-0010).
+   release and steal covers all lanes. The lanes' outputs are summed with a gain of 1/√N (at `blend` 1; the outer lanes'
+   weight is `blend` against the centre's 1, power-normalized) and spread with the balance curve (ADR-0006).
+   * With more than one lane, a voice's width follows `spread`: at 0 the lanes' sum keeps the stage's width, above 0 it
+     is at least stereo, and a change of `spread` across 0 is a structural change (ADR-0010). A voice of one lane keeps
+     its stage's width whatever the spread.
+   * Lane copies cost memory and build time: voices × lanes, at most 128 copies of a voice stage, the spares' on top
+     (rule 5). Copies are built for the lane count in use; changing it is a structural change (ADR-0010).
    * A unison-aware oscillator may later handle lanes internally for speed. In the PI that is a hook only; the generic
      per-lane path works for any patch.
 4. **Stealing.** In order: a released voice, the quietest first (a voice already measures its peak); otherwise the
@@ -59,7 +62,8 @@ These are table stakes for a flagship, and the flagship's voice-core contract (A
    this, and when neither is free cuts the voice, reset and restarted in place. A stolen voice's state is reset with
    `reset()` (ADR-0005), not inherited. In mono and legato modes a new note keeps the voice and its state.
 5. **Voice count** up to 32 (`MAX_VOICES` and the sanitizer; unison lanes don't count, but cost memory, point 3).
-   Allocation never allocates memory.
+   `count × lanes` is at most 128 copies of the voice stage (32 voices up to 4 lanes, 16 at 8), with the spares' copies
+   on top; the sanitizer and the editor lower the count to keep it there. Allocation never allocates memory.
 6. **Per-voice facts.** The voice holds a `VoiceState` the Note node outputs:
 
    | Fact | Meaning (ADR-0003) | What it is |

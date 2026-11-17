@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lanePhase } from '../random'
 import { requireNodeDefinition } from '../registry'
 import type { DspNode, ProcessContext } from '../types'
 
@@ -14,7 +15,7 @@ import type { DspNode, ProcessContext } from '../types'
 const SAMPLE_RATE = 48000
 const FRAMES = 128
 const definition = requireNodeDefinition('oscillator')
-const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0 }
+const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0, lane: 0 }
 const samples = { get: () => undefined, loopOf: () => undefined }
 const contextOf = (frames: number): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples })
 const indexOf = (id: string): number => definition.params.findIndex((spec) => spec.id === id)
@@ -305,5 +306,32 @@ describe('rule 4: a NaN frame on an input', () => {
         expect(bits(next)).toEqual(bits(expected))
       }
     }
+  })
+})
+
+describe('the oscillator in a unison lane (ADR-0007 rule 3, I3b decision 13)', () => {
+  it('starts, and starts again after reset(), at its lane’s phase: 0 for lane 0, its own for each other, the same in two builds', () => {
+    const firstFrames = (lane: number): number[] => {
+      const values = Float64Array.from(definition.params, (spec) => spec.default)
+      values[WAVEFORM] = 1
+      const dsp = definition.create({ ...setup, lane })
+      const out = new Float32Array(FRAMES)
+      const frame = { values, buffers: definition.params.map(() => null), latched: new Uint16Array(values.length) }
+      const io = { inputs: [null], outputs: [[out]] }
+      dsp.process(contextOf(FRAMES), io, frame)
+      const first = out[0]!
+      dsp.reset()
+      dsp.process(contextOf(FRAMES), io, frame)
+      return [first, out[0]!, (dsp as unknown as { phase: number }).phase]
+    }
+    for (let lane = 0; lane < 8; lane++) {
+      const [created, reset] = firstFrames(lane)
+      // A saw's first frame is 2 · phase − 1.
+      expect(created, `lane ${lane}`).toBe(Math.fround(2 * lanePhase(lane) - 1))
+      expect(reset, `lane ${lane}`).toBe(created)
+      expect(firstFrames(lane)).toEqual(firstFrames(lane))
+    }
+    expect(firstFrames(0)[0]).toBe(-1)
+    expect(new Set(Array.from({ length: 8 }, (_, lane) => firstFrames(lane)[0])).size).toBe(8)
   })
 })

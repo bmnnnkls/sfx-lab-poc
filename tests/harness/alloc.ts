@@ -3,7 +3,7 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
+import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, defaultVoiceSettings, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
@@ -1147,6 +1147,43 @@ export const bentScene = (moving = true): SceneRun => {
 /** `bentScene` with the keyboard at rest: the same notes, so the same note events, and nothing else. */
 export const bentStillScene = (): SceneRun => bentScene(false)
 
+/** The unison scene's lanes (I3b step 6): spread, so every voice sums its lanes into two channels on the balance curve. */
+export const UNISON_LANES = 4
+
+/** How often the unison scene sets its voices from outside: a cycle of this many blocks. */
+export const UNISON_SET_CYCLE = 16
+
+/**
+ * The flagship voice in unison (ADR-0007 rule 3, I3b step 6): `UNISON_LANES` lanes, spread, a held chord and a clip note every beat,
+ * the clip's notes those of `bentScene`, so its note events are the same: every lane's stage run, each with its own facts and its own
+ * random value, the lanes summed per voice into a stereo sum, the shared stage widened behind it. Probed after the wired inputs, so
+ * every earlier row keeps its place; it must read the note events' bytes (*bent-still*'s) and nothing beyond.
+ *
+ * `live` (*unison-sets*, probed after it) also sets the voices from outside (`track/setVoices`, the same three objects every cycle of
+ * `UNISON_SET_CYCLE` blocks): the detune, the spread (on one side of 0) and the blend at block 0, again at block 2 while the gains
+ * still ramp, and at block 8 once they have arrived, so the live set (`Lanes.configure`) and the gains' ramp (`addRamped`) run. A set
+ * is rare, a path that runs unoptimised (ADR-0005 rule 1's caveat), so the row reads the note events and what the sets box.
+ */
+export const unisonScene = (live = false): SceneRun => {
+  const base = emptyBase()
+  const notes = [0, 1, 2, 3].map((beat) => ({ ...createNote(60 + 2 * beat, beat, 0.5, 0.8), id: `unison-${beat}` }))
+  const clip = { ...createClip('unison', SESSION_LOOP_BEATS, notes), id: 'unison-clip' }
+  const settings = defaultVoiceSettings(8)
+  const voices = { ...settings, unison: { lanes: UNISON_LANES, detune: 20, spread: 0.5, blend: 1 } }
+  const sets = [
+    { ...voices, unison: { ...voices.unison, detune: 35, spread: 0.8, blend: 0.6 } },
+    { ...voices, unison: { ...voices.unison, detune: 10, spread: 0.3, blend: 0.9 } },
+    voices,
+  ].map((each): EngineCommand => ({ type: 'track/setVoices', trackId: 'unison', voices: each }))
+  const at: Array<EngineCommand | undefined> = Array.from({ length: UNISON_SET_CYCLE }, (_, block) => (block === 0 ? sets[0] : block === 2 ? sets[1] : block === 8 ? sets[2] : undefined))
+  const track = instrumentTrack({ id: 'unison', name: 'Unison', patch: flagshipPatch(), voices, clips: { 0: clip } }, base.sceneCount)
+  return new SceneRun(live ? 'scene/unison-sets' : 'scene/unison', { ...base, tracks: [track] }, 0, [held('unison', 48), held('unison', 52), held('unison', 55)], {
+    loopBeats: SESSION_LOOP_BEATS,
+    ...(live ? { everyBlock: (block: number) => at[block % UNISON_SET_CYCLE] } : {}),
+  })
+}
+
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1254,7 +1291,7 @@ const handNode = (id: string, type: string, instances: number, inputs: number[],
     id,
     type,
     lifted: instances > 1,
-    setups: Array.from({ length: instances }, (_, channel) => ({ sampleRate: SAMPLE_RATE, structural, channels: 1, layout: 'mono' as const, channel, quality: 'normal' as const, voiceSalt: channel })),
+    setups: Array.from({ length: instances }, (_, channel) => ({ sampleRate: SAMPLE_RATE, structural, channels: 1, layout: 'mono' as const, channel, quality: 'normal' as const, voiceSalt: channel, lane: 0 })),
     inputs,
     outputs,
     sums,
@@ -1586,8 +1623,13 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const wired = wiredCases()
   const wiredRows = await measureNodeAllocations(wired)
   rows.push(...wiredRows)
+  // The unison scene (I3b step 6) and its twin with live sets, after everything, so every row above keeps its place.
+  const unison = unisonScene()
+  rows.push(await measureSceneAllocation(unison))
+  const unisonSets = unisonScene(true)
+  rows.push(await measureSceneAllocation(unisonSets))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

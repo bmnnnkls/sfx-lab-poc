@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { InstrumentTrack } from '../../src/core'
 import { createFactoryCatalog } from '../../src/core/examples/factory'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import {
@@ -33,7 +34,18 @@ describe('preset cpu harness', () => {
     expect(new Set(cases.map((preset) => preset.id)).size).toBe(cases.length)
     expect(new Set(cases.map((preset) => preset.source))).toEqual(new Set(['factory', 'low-light', 'glass-rain', 'starters', 'reference']))
     for (const preset of cases) expect(phraseTrack(preset)?.kind, preset.id).toBe('instrument')
-    expect(cases.filter((preset) => preset.source === 'reference').map((preset) => preset.id)).toEqual(['preset/reference/flagship', 'preset/reference/unison-7'])
+    expect(cases.filter((preset) => preset.source === 'reference').map((preset) => preset.id)).toEqual([
+      'preset/reference/flagship',
+      'preset/reference/unison-7',
+      'preset/reference/flagship-4-lanes',
+      'preset/reference/flagship-8-lanes',
+    ])
+    // The flagship at its lanes: the same patch, the default unison but the lane count (I3b step 6).
+    for (const lanes of [4, 8]) {
+      const preset = cases.find((candidate) => candidate.id === `preset/reference/flagship-${lanes}-lanes`)!
+      const track = preset.project.tracks.find((candidate) => candidate.id === preset.trackId) as InstrumentTrack
+      expect(track.voices).toMatchObject({ count: 8, unison: { lanes, detune: 20, spread: 0.5, blend: 1 } })
+    }
   })
 
   it('plays one instrument track of an example or of the Starters, with no other track, no return and no send', () => {

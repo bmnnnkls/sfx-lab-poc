@@ -153,7 +153,7 @@ describe('a route on the filter’s cutoff, audio rate (O1’s slow cutoff sweep
    */
   const direct = (depth: number, perFrame: boolean): Float32Array => {
     const filter = requireNodeDefinition('filter')
-    const dsp = filter.create({ sampleRate: RATE, structural: new Float64Array(filter.params.length), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0 })
+    const dsp = filter.create({ sampleRate: RATE, structural: new Float64Array(filter.params.length), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0, lane: 0 })
     const values = Float64Array.from(filter.params, (spec) => spec.default)
     values[1] = 1000
     const buffers: Array<Float32Array | null> = filter.params.map(() => null)

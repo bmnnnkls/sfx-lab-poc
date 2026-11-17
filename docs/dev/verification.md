@@ -120,7 +120,7 @@ dependency caching and smaller individual chunks, not lazy loading. The default 
 
 `npm run measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`: every file under `tests/measure/` runs,
 one at a time and each in its own process, so the cost of one measurement does not leak into the next. Pass a file to run
-one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the five
+one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the six
 engine runners prints one JSON object (the environment, the load average before and after, whether the run is a
 baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
 `timeline-automation` prints a JSON object of its own, without those fields, and ignores `MEASURE_OUT_DIR`.
@@ -129,8 +129,9 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 |---|---|
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`), then the inputs those rows leave unconnected, wired (`node/oscillator/fm`) |
-| `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by fourteen scenes (eleven of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, and, last, by the oscillator with its `fm` wired ([the allocation probe](#the-allocation-probe)) |
+| `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters, the two reference patches and the flagship voice at 4 and 8 unison lanes (`flagship-4-lanes`, `flagship-8-lanes`, after the two reference patches), and µs per voice per block, a voice with all its lanes (ADR-0015 rule 6): (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
+| `engine-alloc` | bytes allocated per block by sixteen scenes (thirteen of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, by the oscillator with its `fm` wired, and, last, by the unison scene and its twin with live sets ([the allocation probe](#the-allocation-probe)) |
+| `engine-build` | ms to build the flagship voice's instrument (`new Instrument`: the plan, every copy of the voice stage, the pool) and the memory one holds (typed arrays' backing stores and heap, each the growth over four kept between forced collections), at 8 voices, 32, the cap's 32 at 4 lanes and 16 at 8, and 32 at 8 for scale (`build/flagship/<count>x<lanes>`, `cpu-build.ts`; the cap of ADR-0007 rule 5) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `pitch` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
@@ -205,8 +206,9 @@ reach narrower inputs (`graph/downmix`: stereo into mono, alone, beside a mono s
 an instrument whose voice output is stereo (`graph/stereo-voice`: four held voices, a *Pan*'s two channels into a voice
 Output and across a `sum` boundary at two channels into a lifted *Delay* and a shared Output, and into a `newest` one downmixed
 by the table, the two-channel mix then through the default insert graph compiled for two); all read 0, and they run after
-every scene but *bent* and *bent-still* so that every earlier row keeps its place. Last of all, after *bent-still*, the inputs the
-node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0.
+every scene but *bent* and *bent-still* so that every earlier row keeps its place. After *bent-still*, the inputs the
+node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0. Last of all *unison* and
+*unison-sets* (below).
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
@@ -266,11 +268,17 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   block, on a patch that binds a saw's pitch to the Note node's (a moving pitch: `exp2` per frame) and routes its pressure, slide and
   bend into audio-rate parameters; *bent-still* is the same scene with the keyboard at rest. The clip's notes are note events, so neither reads 0, and the two must read the same: nothing
   beyond the note events. They run after the channel rows, so every earlier row keeps its place.
+* *Unison* is the flagship voice at four unison lanes, spread (ADR-0007 rule 3): a held chord and *bent*'s clip notes, so the same note
+  events, every lane's stage run with its own facts, each voice summing its lanes into two channels on the balance curve and the
+  shared stage widened behind it. It must read *bent-still*'s bytes, the note events', and nothing beyond. *Unison-sets*, after it,
+  is the same scene with the voices set from outside three times every 16 blocks (`track/setVoices`: the detune, the spread and the
+  blend, once while the lanes' gains still ramp): a set is rare and runs unoptimised (ADR-0005 rule 1), so it reads the note events
+  and what the sets box. The two run last.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, a command for each block (the keyboard's), always the same objects, and a call after each block's render (the telemetry scene's read).
 
-`ALLOC_SITES=1` samples the fourteen scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the sixteen scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.

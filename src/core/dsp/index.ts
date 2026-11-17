@@ -64,7 +64,7 @@ export {
   toSlider,
 } from './param-scale'
 export { instanceMeaning, meaningPolarity } from './port-meaning'
-export { createRng, noteRandom, noteRandomInto, type Rng } from './random'
+export { createRng, lanePhase, noteRandom, noteRandomInto, type Rng } from './random'
 export {
   AGE,
   BEND,

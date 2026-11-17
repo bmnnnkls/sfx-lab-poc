@@ -1,4 +1,4 @@
-import { Engine, EFFECT_INPUTS, createClip, createReturnTrack, diffProject, exampleProjects, insertLibraryAsset } from '../../src/core'
+import { Engine, EFFECT_INPUTS, createClip, createReturnTrack, defaultVoiceSettings, diffProject, exampleProjects, insertLibraryAsset } from '../../src/core'
 import type { Clip, InstrumentTrack, LibraryCatalog, LibraryItem, Note, Project } from '../../src/core'
 import { createFactoryCatalog } from '../../src/core/examples/factory'
 import { createStarters } from '../../src/core/examples/factory/starters'
@@ -11,7 +11,7 @@ import { type MeasuredRow, measuredRow, median, spread, timeInterleaved } from '
 /*
  * The engine's CPU cost per preset: ADR-0013 rule 4's "per preset", µs per voice per block for a patch playing ADR-0015's
  * reference phrase. Each Factory instrument item, each Factory effect item over a sine, each instrument track of the two
- * examples alone, each Starters track, and the two reference patches (`patches.ts`) are a case. The three parts of the
+ * examples alone, each Starters track, the two reference patches (`patches.ts`) and the flagship voice at 4 and 8 unison lanes are a case. The three parts of the
  * phrase, and a fourth, `idle` (the same track with an empty clip: launched, no notes), are measured one after another,
  * each as its own row: a fresh engine takes the case's project, launches scene 1, which holds the part as a clip, renders
  * 1 s untimed and then five trials of 1 s, then 1 s more untimed to inspect. Only an instrument case has an idle row.
@@ -226,14 +226,28 @@ const starterCases = (): PresetCase[] => {
   })
 }
 
-/** The reference patches of `patches.ts` on a plain track. */
+/**
+ * The lane counts the flagship voice is measured at beside its one (ADR-0007 rule 3, I3b step 6): the voice with all its lanes is
+ * what ADR-0015 rule 6's 40 µs reads (decision 7). The default unison otherwise (20 cents, spread 0.5, blend 1), so a voice is
+ * stereo.
+ */
+export const FLAGSHIP_LANES = [4, 8] as const
+
+/** The reference patches of `patches.ts` on a plain track, then the flagship voice at `FLAGSHIP_LANES`, after them so no row moves. */
 export const referenceCases = (): PresetCase[] =>
   [
     { key: 'flagship', name: 'Flagship reference voice', patch: flagshipPatch() },
     { key: 'unison-7', name: '7-saw unison', patch: unison7Patch() },
-  ].map(({ key, name, patch }): PresetCase => {
+    ...FLAGSHIP_LANES.map((lanes) => ({
+      key: `flagship-${lanes}-lanes`,
+      name: `Flagship reference voice, ${lanes} lanes`,
+      patch: flagshipPatch(),
+      voices: { ...defaultVoiceSettings(), unison: { ...defaultVoiceSettings().unison, lanes } },
+    })),
+  ].map(({ key, name, patch, ...rest }): PresetCase => {
     const base = emptyBase()
-    const track = instrumentTrack({ id: key, name, patch, clips: {} }, base.sceneCount)
+    const voices = 'voices' in rest ? rest.voices : undefined
+    const track = instrumentTrack({ id: key, name, patch, clips: {}, ...(voices ? { voices } : {}) }, base.sceneCount)
     return { id: `preset/reference/${key}`, source: 'reference', name, category: 'reference patch', kind: 'instrument', project: { ...base, tracks: [track] }, trackId: key }
   })
 

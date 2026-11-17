@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene } from '../harness/alloc'
+import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene, unisonScene } from '../harness/alloc'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReportAsync } from '../harness/report'
 
@@ -22,7 +22,10 @@ import { takeReportAsync } from '../harness/report'
  * channel rows (`node/<type>/4`, `graph/lifted-4`, `graph/downmix`), which must read 0; and after them the bent scene (`bentScene`: a
  * held chord and a note-on every beat under a moving wheel, pressure and CC 74) and its twin at rest, which must read the same: the
  * note events' bytes and nothing beyond them. Last of all the inputs the node rows leave unconnected, wired (`node/oscillator/fm`,
- * `cpu-nodes.ts`'s `wiredCases`), which must read 0. docs/dev/verification.md. About 4 minutes.
+ * `cpu-nodes.ts`'s `wiredCases`), which must read 0; and after them the unison scene (`unisonScene`: the flagship voice at four
+ * spread lanes, a held chord and *bent*'s clip notes), which must read *bent-still*'s note events and nothing beyond, and its twin
+ * with the voices set from outside every few blocks (*unison-sets*), which reads the note events and what a set boxes.
+ * docs/dev/verification.md. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.
@@ -71,7 +74,7 @@ describe.runIf(process.env.MEASURE)('engine allocation measure', () => {
   // audio only if the engine is deterministic: every sample of both channels of the three trial windows of each scene, at the
   // blocks the measured trials started at (the row's `warmUpBlocks`) and as long as they were (`trialBlocks`).
   it('renders every scene the same on a fork advanced to each trial window', () => {
-    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene(), bentScene(), bentStillScene()]) {
+    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene(), bentScene(), bentStillScene(), unisonScene(), unisonScene(true)]) {
       const from = warmUps.get(`alloc/${scene.id}`)
       expect(from).toBeGreaterThan(0)
       expect({ scene: scene.id, difference: forkDifference(scene, from as number) }).toEqual({ scene: scene.id, difference: 0 })

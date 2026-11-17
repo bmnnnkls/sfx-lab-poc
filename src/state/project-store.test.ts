@@ -1,4 +1,4 @@
-import { clipAt, createDemoProject, createEmptyProject, createNote, regionClipRef, sessionClipRef, setNodeParam, type InstrumentTrack } from '@core'
+import { MAX_VOICE_COPIES, clipAt, createDemoProject, createEmptyProject, createNote, regionClipRef, sessionClipRef, setNodeParam, type InstrumentTrack } from '@core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectCanRedo, selectCanUndo, useProjectStore } from './project-store'
 
@@ -114,5 +114,20 @@ describe('project store undo/redo', () => {
     store().setArrangementLoop({ from: 0, to: 8 })
     store().undo()
     expect(store().project.arrangementLoop).toEqual({ from: 0, to: 4, enabled: true })
+  })
+})
+
+describe('project store voice settings', () => {
+  beforeEach(() => store().resetProject(createDemoProject()))
+
+  it('keeps count × lanes within the cap when the editor sets the voices (decision 6): the count is lowered', () => {
+    const track = store().project.tracks.find((candidate): candidate is InstrumentTrack => candidate.kind === 'instrument')!
+    // What the Voices select sends: the track's settings with another count, here on a track whose unison holds 8 lanes.
+    store().setTrackVoices(track.id, { ...track.voices, count: 32, unison: { ...track.voices.unison, lanes: 8 } })
+    const after = store().project.tracks.find((candidate) => candidate.id === track.id) as InstrumentTrack
+    expect(after.voices.count * after.voices.unison.lanes).toBeLessThanOrEqual(MAX_VOICE_COPIES)
+    expect(after.voices).toMatchObject({ count: 16, unison: { lanes: 8 } })
+    store().setTrackVoices(track.id, { ...after.voices, count: 12 })
+    expect((store().project.tracks.find((candidate) => candidate.id === track.id) as InstrumentTrack).voices.count).toBe(12)
   })
 })

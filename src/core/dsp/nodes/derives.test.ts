@@ -14,7 +14,7 @@ import { voiceFacts } from '../voice-facts'
  */
 
 const SAMPLE_RATE = 48000
-const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0 }
+const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0, lane: 0 }
 const samples = { get: () => undefined, loopOf: () => undefined }
 const contextOf = (frames: number, sends?: SendSink, voice?: VoiceState): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples, ...(sends ? { sends } : {}), ...(voice ? { voice } : {}) })
 

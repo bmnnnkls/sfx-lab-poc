@@ -130,6 +130,31 @@ export const noteRandomInto = (target: Float64Array, index: number, note: number
   target[index] = ((t ^ (t >>> 14)) >>> 0) / 0x100000000
 }
 
+/**
+ * The seed the lane phases are drawn from: a fixed number, so every build of every project gives each lane the same phase. Of the
+ * seeds below 200 000, one whose eight phases lie at least 0.07 of a cycle apart and whose first N phases (N = 2 to 8) start a
+ * unison's fundamental at 0.93 to 1.28 times √N, the level N unrelated oscillators add up to: lanes 1 to 7 at about 0.807, 0.615,
+ * 0.078, 0.923, 0.261, 0.734 and 0.165.
+ */
+const LANE_PHASE_SEED = 127147
+
+/**
+ * The phase in [0, 1) an oscillator of unison lane `lane` starts at, after its creation and after `reset()` (ADR-0007 rule 3, I3b
+ * decision 13): 0 for lane 0, so one lane is as it always was, and for each other lane a fixed draw of the lane's own seed, the same
+ * in every build and every voice, and for every oscillator of the lane. It is a fraction of a cycle, not a time: oscillators at one
+ * frequency keep their relation in every lane, but a stack at other ratios (a 2:1 pair) starts at another relative phase in each
+ * lane (a time offset per lane, which keeps it, is I5's to weigh). Drawn rather than spread evenly: N phases spread evenly cancel the
+ * fundamental of a unison's first cycles, where drawn ones add up as unrelated oscillators do.
+ */
+export const lanePhase = (lane: number): number => {
+  const whole = Number.isFinite(lane) ? Math.trunc(lane) : 0
+  if (whole <= 0) return 0
+  let t = (mix(Math.imul(whole, 0x9e3779b1) ^ LANE_PHASE_SEED) + 0x6d2b79f5) >>> 0
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 0x100000000
+}
+
 /** The `voices` choice of a seeded source: index 0 is `differ`, 1 is `same`. `byDefault` is the index a new node starts with. */
 export const voicesParam = (byDefault: 0 | 1): ParamSpec => ({
   id: 'voices',

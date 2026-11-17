@@ -37,7 +37,7 @@ const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, 
   const instances = (definition.channels ?? 'lift') === 'lift' ? count : 1
   let longest = 0
   for (let channel = 0; channel < instances; channel++) {
-    const seconds = declaration({ sampleRate, structural, channels: 1, layout: 'mono', channel, quality: 'normal', voiceSalt: 0 }, values)
+    const seconds = declaration({ sampleRate, structural, channels: 1, layout: 'mono', channel, quality: 'normal', voiceSalt: 0, lane: 0 }, values)
     if (seconds > longest) longest = seconds
   }
   return longest

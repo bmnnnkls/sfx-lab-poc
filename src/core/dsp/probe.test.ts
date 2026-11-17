@@ -159,7 +159,7 @@ describe('a call of no frames is neutral for every node with a latched parameter
 
   /** Renders 30 blocks with presses at blocks 5 and 25 (the first, of the default 0.05 s, runs from 5 to 23); a call of no frames before block 10 when `zeroAt` says so. Returns every output frame, readout and send. */
   const render = (definition: NodeDefinition, zeroAt: number): number[] => {
-    const setup = { sampleRate: 48000, structural: Float64Array.from(definition.params, (spec) => (spec.structural ? spec.default : 0)), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0 }
+    const setup = { sampleRate: 48000, structural: Float64Array.from(definition.params, (spec) => (spec.structural ? spec.default : 0)), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0, lane: 0 }
     const node = definition.create(setup)
     node.setTrack?.('t')
     let seed = 7

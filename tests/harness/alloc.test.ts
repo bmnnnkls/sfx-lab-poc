@@ -4,7 +4,7 @@ import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene, unisonScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -241,6 +241,30 @@ describe('allocation probe', () => {
     expect(channels).toHaveLength(4)
     for (const channel of channels) expect(Math.max(...channel.map(Math.abs))).toBeGreaterThan(0.01)
     expect(new Set(channels.map((channel) => channel.join(','))).size).toBe(4)
+  })
+
+  it('plays the unison scene with its live sets: the flagship at four spread lanes, its two channels apart, the same on a fork', () => {
+    const scene = unisonScene(true)
+    expect(scene.id).toBe('scene/unison-sets')
+    expect(unisonScene().id).toBe('scene/unison')
+    expect(scene.trialBlocks).toBe(1500)
+    const sound = scene.record(200)
+    let apart = 0
+    let loudest = 0
+    for (let block = 0; block < 200; block++) {
+      for (let i = 0; i < 128; i++) {
+        const left = sound[block * 256 + i]!
+        const right = sound[block * 256 + 128 + i]!
+        loudest = Math.max(loudest, Math.abs(left))
+        apart = Math.max(apart, Math.abs(left - right))
+      }
+    }
+    expect(loudest).toBeGreaterThan(0.01)
+    // The lanes are spread: the two channels differ.
+    expect(apart).toBeGreaterThan(0.001)
+    const fork = scene.forkAt(150)
+    fork.run(50)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
   })
 
   it('runs the stereo-voice row: four held voices whose stereo output crosses into the shared stage', () => {

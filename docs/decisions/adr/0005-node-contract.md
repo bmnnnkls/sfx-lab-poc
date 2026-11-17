@@ -66,8 +66,10 @@ interface NodeSetup {
   readonly channel: number
   /** The project's quality setting (ADR-0011). */
   readonly quality: 'draft' | 'normal' | 'high'
-  /** The voice's slot, 0 outside a voice: only seeded sources read it (ADR-0012). */
+  /** The voice's slot plus 64 × its unison lane, 0 outside a voice: only seeded sources read it (ADR-0012), so lane 0's is the slot. */
   readonly voiceSalt: number
+  /** The instance's unison lane in its voice (ADR-0007 rule 3), ordered from the centre outwards; 0 outside a voice and without unison. An oscillator starts, and restarts after `reset()`, at its lane's fixed phase, 0 for lane 0. */
+  readonly lane: number
 }
 ```
 
@@ -103,6 +105,7 @@ interface NodeSetup {
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
 | `fadeMs` | The crossfade when `active` changes, 0 to 20 ms (5 by default; ADR-0008) |
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008) |
+| `unisonScope` | `true`: the node could take a voice's unison lanes internally, running once for all of them (ADR-0007 rule 3's fast path). A hook only: nothing reads it in the PI, and every node runs once per lane |
 | `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames exactly as the full render would, bit for bit (an LFO adds `hop` increments with the same wraps and draws; an envelope takes its `hop` steps; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 

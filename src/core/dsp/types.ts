@@ -202,8 +202,16 @@ export interface NodeSetup {
   readonly channel: number
   /** The project's quality setting (ADR-0011). */
   readonly quality: 'draft' | 'normal' | 'high'
-  /** The voice's slot, 0 outside a voice: only seeded sources read it (ADR-0012). */
+  /**
+   * The voice's slot plus 64 times the unison lane's index (ADR-0007 rule 3), 0 outside a voice: only seeded sources read it
+   * (ADR-0012), so lane 0 has the slot as its salt and every lane of every voice its own.
+   */
   readonly voiceSalt: number
+  /**
+   * The instance's unison lane in its voice, 0 to the lane count − 1, ordered from the centre outwards (ADR-0007 rule 3); 0 outside a
+   * voice and without unison. An oscillator starts at its lane's phase (`lanePhase`, `dsp/random.ts`), 0 for lane 0.
+   */
+  readonly lane: number
 }
 
 /** A processor of the node contract (ADR-0005). */
@@ -304,9 +312,14 @@ export interface NodeDefinition {
   /** Can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames. */
   readonly blockMode?: true
   /**
-   * `setup.voiceSalt` is a small whole number saying which voice the node is made for: its slot in the voice pool, and 0 for every
-   * node that is not in a voice (global, shared, insert and master graphs). Only the seeded sources look at it (so a chord is not N
-   * copies of one noise); the others ignore it.
+   * The node could take a voice's unison lanes internally, run once for all of them (ADR-0007 rule 3's fast path, a "unison scope"):
+   * a hook only, which nothing reads yet; every node runs once per lane.
+   */
+  readonly unisonScope?: true
+  /**
+   * `setup.voiceSalt` is a small whole number saying which voice the node is made for: its slot in the voice pool plus 64 times its
+   * unison lane, and 0 for every node that is not in a voice (global, shared, insert and master graphs). Only the seeded sources look
+   * at it (so a chord, or a unison, is not N copies of one noise); the others ignore it. `setup.lane` is the lane itself.
    */
   create(setup: NodeSetup): DspNode
 }

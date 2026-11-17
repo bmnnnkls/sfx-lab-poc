@@ -6,13 +6,25 @@ import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
 import { type EffectiveSource, fillNoVoice, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
+import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } from './lanes'
 import { compileInstrumentPlan } from './plan'
-import { BufferPool, type PlanBuffer } from './pool'
+import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable } from './tune-table'
 import { Voice } from './voice'
 import { type PoolSettings, SPARE_VOICES, VoicePool } from './voice-pool'
 import { VoiceRun } from './voice-run'
+
+/** What an instrument is built for: its voices and their unison (`VoiceSettings` but what the pool sets live, ADR-0007 rule 1). */
+export interface InstrumentVoices {
+  readonly count: number
+  readonly unison: UnisonSettings
+}
+
+/** The settings set on a running instrument: the pool's, and the unison's detune, blend and spread (decision 8). */
+export interface InstrumentSettings extends PoolSettings {
+  readonly unison?: UnisonSettings
+}
 
 /**
  * A polyphonic synth built from a patch. The patch is split in three (see `planStages`):
@@ -23,12 +35,16 @@ import { VoiceRun } from './voice-run'
  * two for a voice with a *Pan* inside, each voice's placement summed per channel at the boundaries and in the mix.
  *
  * The patch is compiled to a plan (`plan.ts`) and run by the executor (`executor.ts`) over one buffer pool: the global
- * and shared stages' buffers, then one region per voice.
+ * and shared stages' buffers, then per voice one region per unison lane and, with more than one lane, the voice's sums of its lanes
+ * (`lanes.ts`, ADR-0007 rule 3): `(count + 2) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
+ * above 0) makes the voice sum, the `sum` boundaries and the shared nodes behind them two channels at least (decision 8).
  */
 export class Instrument implements EffectiveSource {
   private readonly pool: VoicePool<Voice>
   /** The voices, the pool's: `voiceCount` of them and `SPARE_VOICES` more. */
   private readonly voices: readonly Voice[]
+  /** The unison's lanes: their positions, detunes and gains, shared by every voice. */
+  private readonly lanes: Lanes
   /** The track's run: its note-on counter and its last note's glide, moved on with every render. */
   private readonly run: VoiceRun
   /**
@@ -71,7 +87,8 @@ export class Instrument implements EffectiveSource {
   constructor(
     patch: Patch,
     sampleRate: number,
-    voiceCount: number,
+    /** The voices (a count, one lane each), or the count and the unison (`VoiceSettings` is one). */
+    voiceSettings: number | InstrumentVoices,
     samples: SampleLookup,
     tempo = DEFAULT_TEMPO,
     /**
@@ -90,21 +107,37 @@ export class Instrument implements EffectiveSource {
     this.tempo = tempo
     this.nonFinite = nonFinite
     this.run = run
-    const plan = compileInstrumentPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) })
+    const voiceCount = typeof voiceSettings === 'number' ? voiceSettings : voiceSettings.count
+    const lanes = new Lanes(typeof voiceSettings === 'number' ? NO_UNISON : voiceSettings.unison, sampleRate)
+    this.lanes = lanes
+    const plan = compileInstrumentPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}), ...(lanes.spreads ? { voiceWidth: 2 } : {}) })
+    const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
+    const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => at(node.sink))
+    const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
+    // With more than one lane, each voice sums its lanes into buffers of its own beside them: one per voice buffer a sink or a `sum`
+    // boundary reads, two channels at least when the lanes are spread (`sumWidth`).
+    const summed = new BufferTable()
+    const sumOf = new Map<number, number>()
+    if (lanes.count > 1) {
+      const read = [...plan.voice.nodes.filter((node) => node.sink >= 0).map((node) => node.sink), ...sums.map(({ source }) => source).filter((source) => source >= 0)]
+      for (const buffer of read) if (!sumOf.has(buffer)) sumOf.set(buffer, summed.add('lanes', sumWidth(lanes, at(buffer).channels)))
+    }
+    /** What a voice adds of a voice buffer: its own with one lane, its sum of its lanes with more. */
+    const added = (buffer: number): PlanBuffer => {
+      const sum = sumOf.get(buffer)
+      return sum === undefined ? at(buffer) : (summed.buffers[sum] as PlanBuffer)
+    }
     // The count, and two spares a stolen voice fades out in while its stealer starts (ADR-0007 rule 4).
     const voices = Math.max(1, Math.floor(voiceCount)) + SPARE_VOICES
-    const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices)
-    const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
+    const buffers = new BufferPool(plan.graphFrames, plan.voiceFrames, voices, lanes.count, summed.laneSumFrames)
 
     // The global stage first: its buffers are what the other two stages read, shared by all voices.
     this.global = instantiateStage(plan.global, plan.buffers, buffers, stageContext(sampleRate, samples, expression))
     this.shared = instantiateStage(plan.shared, plan.buffers, buffers, stageContext(sampleRate, samples, expression))
-    // The slot is the voice's salt: it depends only on the order of the notes, so a render is still the same every time.
+    // The slot and the lane are the stage's salt: they depend only on the order of the notes, so a render is still the same every time.
     const voiceStages = Array.from({ length: voices }, (_, slot) =>
-      instantiateStage(plan.voice, plan.buffers, buffers, stageContext(sampleRate, samples, expression), slot),
+      Array.from({ length: lanes.count }, (_, lane) => instantiateStage(plan.voice, plan.buffers, buffers, stageContext(sampleRate, samples, expression), slot, lane)),
     )
-    const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => at(node.sink))
-    const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
     const newest = plan.boundaries.filter(({ kind }) => kind === 'newest')
     const voiceSum = buffers.channels(at(plan.voiceSum))
     const mix = buffers.channels(at(plan.mix))
@@ -113,22 +146,32 @@ export class Instrument implements EffectiveSource {
     // what is added into it (the plan makes the voice sum, the boundaries and the mix as wide as their widest source).
     const pairs = (from: number, to: number): Array<[number, number]> =>
       Array.from({ length: to }, (_, target) => [from === 1 ? 0 : target < from ? target : -1, target] as [number, number]).filter(([source]) => source >= 0)
-    // Each voice-stage sink's channels into the voice sum's, sink by sink: per channel the voices' sinks add up in the patch's order.
-    const outputPairs = sinks(plan.voice).flatMap((buffer, sink) => pairs(buffer.channels, voiceSum.length).map(([source, target]) => ({ sink, source, target })))
-    // Each `sum` boundary channel by channel into its target, which has the voice output's channels.
+    const sinkSlots = plan.voice.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
+    // Each voice-stage sink's channels (or its sum of the lanes') into the voice sum's, sink by sink: per channel the voices' sinks add
+    // up in the patch's order.
+    const outputPairs = sinkSlots.flatMap((buffer, sink) => pairs(added(buffer).channels, voiceSum.length).map(([source, target]) => ({ sink, source, target })))
+    // Each `sum` boundary channel by channel into its target, which has the voice output's channels (or more, a spread unison's).
     const crossPairs = sums.flatMap(({ source, target }, boundary) =>
-      source < 0 ? [] : pairs(at(source).channels, at(target).channels).map(([from, to]) => ({ boundary, from, to })),
+      source < 0 ? [] : pairs(added(source).channels, at(target).channels).map(([from, to]) => ({ boundary, from, to })),
     )
-    this.voices = voiceStages.map((stage, slot) => {
-      const sinkViews = sinks(plan.voice).map((buffer) => buffers.channels(buffer, slot))
-      const crossViews = sums.map(({ source }) => (source < 0 ? [] : buffers.channels(at(source), slot)))
+    /** A voice's channels of a voice buffer as it adds them: lane 0's with one lane, its sum's with more. */
+    const viewsOf = (buffer: number, slot: number): Float32Array[] => (sumOf.has(buffer) ? buffers.channels(added(buffer), slot) : buffers.channels(at(buffer), slot * lanes.count))
+    this.voices = voiceStages.map((stages, slot) => {
+      const sinkViews = sinkSlots.map((buffer) => viewsOf(buffer, slot))
+      const crossViews = sums.map(({ source }) => (source < 0 ? [] : viewsOf(source, slot)))
       return new Voice(
-        stage,
+        stages,
         outputPairs.map(({ sink, source }) => (sinkViews[sink] as Float32Array[])[source] as Float32Array),
         crossPairs.map(({ boundary, from }) => (crossViews[boundary] as Float32Array[])[from] as Float32Array),
-        newest.map(({ source }) => (source < 0 ? null : buffers.channels(at(source), slot))),
+        // Lane 0's: what a `newest` boundary reads (ADR-0004 "Voices and visibility").
+        newest.map(({ source }) => (source < 0 ? null : buffers.channels(at(source), slot * lanes.count))),
         sampleRate,
         expression,
+        lanes,
+        lanes.count > 1 ? laneSumOf(lanes, [...sumOf.entries()].map(([buffer, sum]) => ({
+          target: buffers.channels(summed.buffers[sum] as PlanBuffer, slot),
+          sources: stages.map((_, lane) => buffers.channels(at(buffer), slot * lanes.count + lane)),
+        }))) : null,
       )
     })
     this.pool = new VoicePool(this.voices, { spares: SPARE_VOICES, run, sampleRate, tune: this.tune })
@@ -159,7 +202,7 @@ export class Instrument implements EffectiveSource {
       [
         [plan.global, [this.global]],
         [plan.shared, [this.shared]],
-        [plan.voice, voiceStages],
+        [plan.voice, voiceStages.flat()],
       ],
       plan.buffers,
       buffers,
@@ -175,9 +218,19 @@ export class Instrument implements EffectiveSource {
     return this.pool.activeCount
   }
 
-  /** Mode, priority and glide (`VoiceSettings` but the count and the unison, which rebuild), heard from the next note or block. */
-  setVoiceSettings(settings: PoolSettings): void {
+  /**
+   * Mode, priority and glide, and the unison's detune, blend and spread (`VoiceSettings` but the count, the lanes and a spread across
+   * 0, which rebuild; decision 8), heard from the next note or block: the detune through each lane's pitch ramp, the blend and the
+   * spread through the gains' ramp (`Lanes.configure`).
+   */
+  setVoiceSettings(settings: InstrumentSettings): void {
     this.pool.configure(settings)
+    if (settings.unison !== undefined) this.lanes.configure(settings.unison)
+  }
+
+  /** Each lane's facts of the voice in `slot`, copies (for tests and tools; allocates). */
+  laneFacts(slot: number): Float64Array[] {
+    return (this.voices[slot]?.laneFacts ?? []).map((facts) => Float64Array.from(facts))
   }
 
   /** Each sounding voice's key, note number and slot, a fading one included (for tests and tools; allocates). */
@@ -316,6 +369,8 @@ export class Instrument implements EffectiveSource {
       const crossing = voice.boundarySources
       for (let b = 0; b < crossing.length; b++) accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, frames)
     }
+    // Every voice has summed its lanes at the gains' ramp as it stood: it moves on.
+    this.lanes.advance(frames)
     if (newest >= 0) copyNewest((voices[newest] as Voice).newestSources, this.newestTargets, this.newestLists, this.newestMatrices, frames)
     else holdNewest(this.held, this.newestTargets, frames)
 
@@ -348,6 +403,20 @@ export class Instrument implements EffectiveSource {
     this.nonFinite.frames += replaced
     return mix
   }
+}
+
+/** A voice's `LaneSum`: each of its sum buffers (`target`, every channel) fed by each lane's channels of the buffer it sums (`sources`, lane by lane). */
+const laneSumOf = (lanes: Lanes, sums: ReadonlyArray<{ readonly target: readonly Float32Array[]; readonly sources: ReadonlyArray<readonly Float32Array[]> }>): LaneSum => {
+  const targets: Float32Array[] = []
+  const sources: Float32Array[] = []
+  const gains: number[] = []
+  for (const sum of sums) {
+    const taps = sumTaps(lanes, sum.target, sum.sources)
+    targets.push(...taps.targets)
+    sources.push(...taps.sources)
+    gains.push(...taps.gains)
+  }
+  return new LaneSum(lanes, sums.flatMap((sum) => [...sum.target]), targets, sources, Int32Array.from(gains))
 }
 
 const accumulate = (target: Float32Array, source: Float32Array, frames: number): void => {

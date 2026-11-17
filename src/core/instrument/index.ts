@@ -1,4 +1,5 @@
-export { Instrument } from './instrument'
+export { Instrument, type InstrumentSettings, type InstrumentVoices } from './instrument'
+export type { UnisonSettings } from './lanes'
 export { type PoolSettings, SPARE_VOICES } from './voice-pool'
 export { VoiceRun } from './voice-run'
 export { MAX_BLOCK_FRAMES } from '../dsp'

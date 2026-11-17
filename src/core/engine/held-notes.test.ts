@@ -398,13 +398,32 @@ describe('track/setVoices and held notes', () => {
       { ...base, mode: 'legato' as const, priority: 'high' as const },
       { ...base, glide: { mode: 'always' as const, time: 2, unit: 'perOctave' as const } },
       { ...base, unison: { ...base.unison, detune: 60, blend: 0.2, spread: 0.9 } },
+      // With one lane the spread sums nothing: across 0 it rebuilds nothing either.
+      { ...base, unison: { ...base.unison, spread: 0 } },
     ]
     for (const voices of live) expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
   })
 
-  it('ends the track’s notes when the count, the lanes or the spread across 0 change: those rebuild (ADR-0010)', () => {
+  it('with unison lanes, a spread change across 0 rebuilds and one on the same side of it does not (decision 8)', () => {
+    const lanes = { ...defaultVoiceSettings(8), unison: { lanes: 4, detune: 20, spread: 0.5, blend: 1 } }
+    const engine = new Engine(RATE)
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'a', patch: gatePatch, noteGraph: createDefaultNoteGraph(), voices: lanes, fx: createDefaultFxGraph(), clips: [], volume: 0.1 })
+    on(engine, address('n'))
+    render(engine)
+    const sounding = level(engine)
+    expect(sounding).toBeGreaterThan(0.05)
+    // The gains ramp to the new spread over 10 ms, and the note goes on.
+    engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0.9, detune: 40 } } })
+    render(engine, 1024)
+    expect(level(engine)).toBeGreaterThan(0.05)
+    // Across 0 the instrument is rebuilt, and the track's notes end.
+    engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0 } } })
+    expect(peak(render(engine, 1024))).toBe(0)
+  })
+
+  it('ends the track’s notes when the count or the lanes change: those rebuild (ADR-0010)', () => {
     const base = defaultVoiceSettings(8)
-    for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }, { ...base, unison: { ...base.unison, spread: 0 } }]) {
+    for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }]) {
       expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }))).toBe(0)
     }
   })

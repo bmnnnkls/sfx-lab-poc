@@ -220,6 +220,12 @@ export interface PlanSettings {
    * (they agree within 1e-6); absent, the process's default (`setBlockModeDefault`), on.
    */
   readonly blockMode?: boolean
+  /**
+   * The fewest channels a voice's audio reaches the voice sum and the `sum` boundaries with (ADR-0007 rule 3, I3b decision 8): two
+   * while the instrument's unison spreads its lanes (more than one lane, `spread` above 0), so the voice sum, those boundaries and the
+   * shared nodes behind them are at least stereo; 1 (absent) otherwise, every width what the patch makes. An instrument's plan only.
+   */
+  readonly voiceWidth?: number
 }
 
 let blockModeDefault = true
@@ -448,6 +454,7 @@ const compileStage = (
       channel,
       quality: 'normal',
       voiceSalt: 0,
+      lane: 0,
     }))
 
     nodes.push({
@@ -483,14 +490,18 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], crosses) : NO_BLOCK_MODE
   // The voice→shared boundaries carry what reaches them (ADR-0006 rule 4): a wire across one delivers its source's channels, so a
   // shared node behind a stereo voice output runs at two.
-  const counts = channelCounts(patch, requireNodeDefinition, undefined, settings.samples)
+  // A spread unison's voice reaches the shared stage at two channels at least (`PlanSettings.voiceWidth`), so a shared node behind it
+  // runs at that width.
+  const least = Math.max(1, Math.round(settings.voiceWidth ?? 1))
+  const ends = least > 1 ? { least: (wire: PatchConnection) => (crosses(wire.from.node, wire.to.node) ? least : 1) } : undefined
+  const counts = channelCounts(patch, requireNodeDefinition, ends, settings.samples)
   const table = new BufferTable()
   const globalOutputs = new Map<string, number>()
   const global = compileStage(patch, stages.globalOrder, 'graph', table, globalOutputs, settings, blockMode, counts)
 
   // A `sum` target has its voice output's channels, the voices added channel by channel; a `newest` one is one channel, what a
   // parameter socket reads (a wider output downmixed into it by the table).
-  const sums = stages.boundaries.map((key) => [key, table.add('graph', outputChannels(patch, counts, key))] as const)
+  const sums = stages.boundaries.map((key) => [key, table.add('graph', Math.max(least, outputChannels(patch, counts, key)))] as const)
   const newest = stages.newest.map((key) => [key, table.add('graph', 1)] as const)
   const sharedOutputs = new Map([...globalOutputs, ...sums])
   const shared = compileStage(patch, stages.sharedOrder, 'graph', table, sharedOutputs, settings, blockMode, counts, new Map(newest))
@@ -500,7 +511,8 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
   const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
   const sinkChannels = (stage: PlanStage): number => stage.nodes.reduce((widest, node) => (node.sink >= 0 ? Math.max(widest, (table.buffers[node.sink] as PlanBuffer).channels) : widest), 1)
-  const voiceChannels = sinkChannels(voice)
+  // A spread unison's voice sum is two channels at least, when the voice has a sink to sum.
+  const voiceChannels = voice.nodes.some((node) => node.sink >= 0) ? Math.max(least, sinkChannels(voice)) : sinkChannels(voice)
   const voiceSum = table.add('graph', voiceChannels)
   const mix = table.add('graph', Math.max(voiceChannels, sinkChannels(shared)))
 
