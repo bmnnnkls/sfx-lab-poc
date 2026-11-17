@@ -73,16 +73,21 @@ Each is 0 at rest.
   controls an input and channel set on each track that no longer hears it; a track that starts hearing it takes the
   next message. Two sources on one track: the last message wins.
 * **In the engine** (`TrackRuntime`): one `TrackExpression` per instrument track, kept across instrument rebuilds
-  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each block, a sounding voice's `VoiceState.frequency` is
-  `bentFrequency(pitch, bend, bendRange)` and its `pressure` and `bend` are the track's, so a note started while bent
-  starts bent. Values change once per block (at most 128 frames), unsmoothed. `ProcessContext.expression` reaches the
-  three stages of an instrument's patch and nothing else.
+  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each render, a sounding voice fills its facts from it
+  ([ADR-0007](../decisions/adr/0007-voice-architecture.md) rules 6 and 7; the facts are one typed array,
+  `dsp/voice-facts.ts`): `bend` is the wheel, `pressure` the track's pressure and `slide` its CC 74 (`SLIDE_CC`, the CC
+  MPE uses for it), each the track's value until MPE fills them per note; the voice's `pitch` is its glided pitch plus
+  `bend × bendRange`, and its `frequency` that pitch in Hz, so a note started while bent starts bent. The values are
+  read once per render (at most 128 frames), and a new one is not a step: each of `pitch`, `pressure`, `bend` and
+  `slide` moves to it over 128 frames from where it was, carried across the renders the engine splits, and is a constant
+  once it has arrived ([graphs and nodes](graphs-and-nodes.md#the-note-nodes-facts)). `ProcessContext.expression`
+  reaches the three stages of an instrument's patch and nothing else.
 * **The bend range** (`InstrumentTrack.bendRange`, whole semitones 0 to 24, absent meaning 2) is *Bend ±* in each
   *Track inputs* row of MIDI settings (`setTrackBendRange`, one undo step) and reaches the engine on `track/add` and
   `track/setBendRange` from `diffProject`. It is an optional field with no format bump: an older build drops it and
   bends ±2. The sanitizer drops anything but an integer 0 to 24, with a warning. *Duplicate* keeps it; library
   instrument items (a patch, a note graph and voices) and presets don't carry it.
-* **In patches:** the Note node's *Pressure* and *Bend* outputs and the MIDI CC node
+* **In patches:** the Note node's *Pressure*, *Bend* and *Slide* outputs and the MIDI CC node
   ([graphs and nodes](graphs-and-nodes.md#the-keyboards-wheel-pressure-and-ccs)).
 * **Lanes.** Clips, regions and the timeline can hold pitch bend, pressure and CC lanes, which write the same
   expression from the engine under a source of their own (`LANE_SOURCE`), so a keyboard's release leaves them

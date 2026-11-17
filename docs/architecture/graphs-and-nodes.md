@@ -5,9 +5,8 @@ note graph and tempo-synced delay timing.
 
 ## Polyphony
 
-* **Each track has a voice pool** (`Track.voices`, 1–16, default 8; set in the Instrument tab). A chord or
-  overlapping notes play on separate voices; when all are busy the new note **steals** a voice: first one that is
-  already releasing, otherwise the oldest.
+* **Each track has a voice pool** (`InstrumentTrack.voices`, a `VoiceSettings`; set in the Instrument tab). A chord or
+  overlapping notes play on separate voices; when all are busy the new note **steals** one ("The pool" below).
 * **A patch is split into stages** (`instrument/stages.ts`; a third, *global*, is described under "Control nodes" below). *Voice* nodes are instantiated once per voice;
   *shared* nodes (effects) are instantiated once and fed the **sum of all voices**. A node is shared if its
   `NodeDefinition.shared` is true (today: delay, reverb) **or anything upstream of it is shared**, which makes the split a
@@ -18,7 +17,7 @@ note graph and tempo-synced delay timing.
   an input of a shared node is a `sum` boundary, added up over the sounding voices; one wired to a shared node's parameter
   socket, as a binding or a route, is a `newest` boundary (`planStages`, `PlanBoundary`): `Instrument.render` copies the
   **newest sounding voice**'s buffer into it, the active voice whose note started last (`VoicePool.newest`, the largest
-  `startedAt`; a releasing voice counts until it is freed, below, and a stolen voice that restarts is the
+  `startedAt`; a releasing voice counts until it is freed, below, and the voice a stealing note starts in is the
   newest), and while no voice sounds the socket holds the last frame it read, through the whole block (0 before any voice has
   sounded). An output wired
   to both has a target of each kind. A `sum` boundary carries the channels its source has (the voices add channel by
@@ -28,14 +27,15 @@ note graph and tempo-synced delay timing.
   the same voice.
 * **Freeing voices:** `Voice` is done once it has been released and its audio stayed below −80 dB for 50 ms
   (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet). Its audio is
-  its Output nodes' inputs and what it adds into the shared stage's inputs; its outputs into shared parameters don't count,
+  its Output nodes' inputs and what it adds into the shared stage's inputs (with unison, the lanes' sums); its outputs into shared parameters don't count,
   unless it has no audio path at all: then it lives while they still move, and is freed once they have all held still, bit for
   bit, for 50 ms (a released envelope that only modulates runs to its end).
   Idle voices cost nothing: only active voices are rendered.
 * **Files:** `stages.ts` plans the split; `plan.ts` compiles a patch to a plan (pure data: every node's buffers,
   sums, parameter feeds and automation slots, ADR-0005); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
   graph's region then one per voice; `executor.ts` instantiates a stage of the plan and runs it (a flat loop, no
-  closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals;
+  closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals (with `note-stack.ts`, `glide.ts`,
+  `voice-run.ts` and `tune-table.ts`); `lanes.ts` places and sums the unison lanes;
   `instrument.ts` ties them together and sums the output. Every node is a Node API v2 definition (ADR-0005) from
   `dsp/registry.ts`; `dsp/probe.ts` runs one outside an engine, for `patch/resolve.ts` and the unit tests.
 * **The node contract** ([ADR-0005](../decisions/adr/0005-node-contract.md)). A node is `process(ctx, io, params)` and
@@ -59,10 +59,161 @@ note graph and tempo-synced delay timing.
   unchecked. A finite sample is never written. The
   engine counts them in one total, `EngineStatus.nonFinite`, in samples, kept across rebuilds and shown nowhere yet. Nodes
   with feedback state clear it when it stops being finite.
-* `voices` is saved in the project; older files without it load with the default and no warning (a new
-  optional field with a safe default needs no format-version bump).
-* Measured on the engine alone (Node, this container): 3 tracks / ~3 voices ≈ 2 % of the real-time budget, 8 tracks ×
-  16 voices ≈ 25 %.
+* `voices` is saved in the project, an object (below); a file or preset that holds a number reads it as the count with
+  the other settings at their defaults, and one without it loads with the defaults and no warning (a new optional field
+  with a safe default needs no format-version bump).
+
+## Voices: the pool, the modes, glide and unison
+
+A track's `voices` is a `VoiceSettings` ([ADR-0007](../decisions/adr/0007-voice-architecture.md);
+`core/project/voice-settings.ts` holds its defaults, limits and sanitizer): `count` (1 to 32, default 8), `mode`
+(`poly`, `mono`, `legato`), `priority` (`last`, `low`, `high`; which held note sounds in mono and legato), `glide`
+(`mode` `off`, `always` or `legato`, `time` 0 to 10 s, `unit` `seconds` or `perOctave`) and `unison` (`lanes` 1 to 8,
+`detune` 0 to 100 cents, `spread` and `blend` 0 to 1). The sanitizer clamps each field, falls back to the default for
+one of the wrong kind, and lowers the count so that count times lanes stays within 128 copies of the voice stage.
+
+* **The pool** (`voice-pool.ts`) holds `count + 2` voices, the last two **spares**. In poly mode a note takes the first
+  free voice that is not a spare. With none free it **steals**, in this order: a released voice, the quietest first (a
+  peak window each sounding voice keeps over its last block or more, `Voice.level`); otherwise the oldest held voice,
+  leaving out the lowest and the highest held notes when more than two are held. The victim fades out over 3 ms on a
+  path of its own in the instrument's add (`addFading`) while the note starts in a spare; when the fade ends the victim
+  is `reset()` (every node, [ADR-0005](../decisions/adr/0005-node-contract.md)) and becomes the spare. With both spares
+  fading, or a victim that never rendered a frame (a chord on too few voices), the victim is cut, reset and restarted in
+  place. The pool keeps each voice's note identity, so the note-off of a stolen note finds nothing.
+* **Mono and legato** play one voice and a stack of held notes (`NoteStack`, 64 entries, made once; the oldest is
+  dropped when one more arrives); `priority` picks which held note sounds, and releasing a key returns to the previous
+  one. Mono restarts the voice on every change of note, at the new (or returned-to) note's velocity and number, with its
+  gate dipped and its envelopes retriggered. Legato changes only the key while a key is held, keeping the phrase's first
+  velocity and number, and restarts when no key is held. Neither fades or resets a voice. A change of mode to poly hands
+  the sounding note over and forgets the stack.
+* **Glide** (`glide.ts`) slews the tuned pitch at a constant rate in semitones a frame, from where the track's last
+  started note is now to the new key: `seconds` is the time to the target, `perOctave` seconds per octave. It works in
+  poly mode too, and the track's first note does not glide. The bend is added after it. What is heard is the pitch fact
+  (next section): it ramps over 128 frames to the glide's position at each render's end, so it trails the line by up to
+  a block, and its shape and arrival follow how the engine splits renders at any track's note events
+  ([BACKLOG](../BACKLOG.md) X21). Where the last note is, glide included, is part of the track's **run** (`VoiceRun`,
+  `voice-run.ts`): with the **note-on counter** (`notes`, whose value at a note-on is the note's number, the seed of its
+  `random`, never the slot) it belongs to the track's runtime, outlives a rebuild of the instrument, and is put back by
+  the transport's restart (`newRun()`) and a new engine.
+* **Unison lanes** (`lanes.ts`) are the voice's stage run once per lane, in the same voice: one note-on, release and
+  steal covers every lane. Each lane has its own facts, parameter tables and buffers, and seeded sources are salted by
+  `slot + 64 × lane`, so the lanes differ in what they are told: their `lane` fact, a detune and, in an oscillator, a
+  phase. Lanes are ordered from the centre outwards, right before left (with an odd count lane 0 is the centre, then +1 and −1 of the
+  three; with four, lane 0 is the first right of the centre, at +⅓, then −⅓, +1 and −1); their positions are spread evenly over −1 to 1 and are the `lane` fact. A lane's
+  detune is `position × detune` cents, through the pitch's ramp, and its level is its weight (1 for the centre lane or
+  pair, `blend` for the others) over the root of the sum of the squared weights, so `blend` 1 is 1/√N and 0 is the
+  centre alone. An oscillator starts, and starts again after `reset()`, at its lane's phase (`lanePhase`: 0 for lane 0,
+  then fixed fractions of a cycle). With more than one lane each voice adds its lanes into a sum buffer of its own, one
+  per sink and per `sum` boundary: at `spread` 0 at the stage's width, above 0 at two channels at least, each lane
+  placed at `position × spread` on the balance curve ([mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)).
+  `blend` and `spread` ramp the lane gains over 10 ms when set live.
+* **What a change rebuilds.** A change of `count`, of `unison.lanes`, or of whether `spread` is above 0 when there is
+  more than one lane builds the instrument again from the patch with the values set since, and ends the track's notes
+  (`TrackRuntime.setVoices`, [ADR-0010](../decisions/adr/0010-graph-swaps.md)). Every other field is set on the running
+  pool and heard from the next note or block: the sounding voices go on. A `blend`, a `detune` and a `spread` on one
+  side of 0 are values, as a knob is.
+* **Memory and build time** are linear in the copies of the voice stage: about 45 to 50 µs a copy, so a rebuild
+  at the cap of 128 copies takes 6 to 7 ms, and the instrument holds about 12 MB at the cap (about 3 MB of it arrays, the
+  rest heap), roughly 94 KB a copy.
+* **A voice's facts.** Each lane's voice holds the facts the Note node outputs (next section) as one `Float64Array`
+  (`VoiceState`), written by the voice before each render. They are never an object with optional fields: every read has
+  one shape and nothing is boxed (ADR-0005 rule 1).
+
+## The Note node's facts
+
+The **Note node** (`dsp/nodes/note.node.ts`, *Sources*) outputs the facts of the voice it is in, as signals
+([ADR-0007](../decisions/adr/0007-voice-architecture.md) rule 6; the meaning each carries is ADR-0003's):
+
+| Output | Carries | Fact |
+|---|---|---|
+| `pitch` (*Pitch*) | `pitch` | The sounding pitch, a note number: the key through the tuning, glided, plus the bend |
+| `note` (*Note*) | `pitch` | The key as played, before tuning, glide and bend |
+| `gate` (*Gate*) | `gate` | 1 while the key is held, 0 after its release; 0 on a note's first frame, a fresh voice's too |
+| `velocity` (*Vel*) | `unipolar` | The note's velocity |
+| `pressure` (*Press*) | `unipolar` | The track's pressure |
+| `bend` (*Bend*) | `bipolar` | The track's pitch wheel |
+| `slide` (*Slide*) | `unipolar` | The track's CC 74 |
+| `random` (*Rand*) | `unipolar` | From the note's number and its lane, the same for the same notes in the same order |
+| `lane` (*Lane*) | `bipolar` | The unison lane's position, −1 to 1; 0 with one lane |
+| `age` (*Age*) | `value` | Seconds since the note started, counting on through its release |
+| `frequency` (*Freq*) | `value` | The pitch in Hz, for math |
+
+* **Where they live.** `dsp/voice-facts.ts` gives each fact its fixed index in the voice's `Float64Array` (`NOTE`,
+  `PITCH`, `GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`), and to
+  each of the five that ramp two more: where its running ramp started and how many of its frames have played. Outside a
+  voice (a shared, global or insert stage) the Note node reads `NO_VOICE`, every fact 0, so *Pitch* there is note 0;
+  `voiceFacts({…})` builds facts by name for tests and tools.
+* **Five ramp, over 128 frames.** `pitch`, `velocity`, `pressure`, `bend` and `slide` move to a new value over a block's
+  length (`RAMP_FRAMES`) from where they are, carried across the renders the engine splits at any track's note event,
+  and are a constant once they have arrived, so an audio-rate parameter fed from them does not step
+  ([ADR-0004](../decisions/adr/0004-modulation-model.md) "Rates and smoothing" rule 5). A note's first render starts at
+  its own values. A mono retrigger carries the velocity, pressure, bend and slide ramps on; legato carries all but the
+  velocity, which keeps the phrase's. The other facts are constants. `frequency` does not ramp: it is the pitch's target
+  in Hz at the render's end, which is what key tracking and math on the frequency read.
+* **Every output is written every block**, wired or not (the plan gives every output a buffer, so the node cannot tell).
+  Their cost is 0.1 to 0.4 µs a block per voice.
+* **`random`** is drawn from the note's number (the run's note-on counter, never the slot) and the lane's index
+  ([ADR-0012](../decisions/adr/0012-determinism.md) rule 1), so the same notes in the same order give the same values
+  with 8 voices or 32.
+
+## Pitch and tuning
+
+A pitch is a **note number** ([ADR-0003](../decisions/adr/0003-signal-conventions.md) "Pitch"): 69 is 440 Hz and one
+unit a semitone of 12-TET. The Note node's `pitch` carries it, and every node that plays a pitch takes it as a
+parameter.
+
+* **The pitch parameters.** The oscillator's, the sampler's and the comb's `pitch` are audio-rate parameters (0 to 135,
+  with `format: 'midiNote'`, which makes their socket carry `pitch`), defaulting to 57 (220 Hz) on the oscillator and
+  the comb and 60 on the sampler. Bound to `Note.pitch` they play the notes, and the bend and the glide with them;
+  unwired, at their stored value, a drone. There is no Hz input. The oscillator's frequency is `440 · 2^((pitch − 69)/12
+  + detune/1200)` plus its `fm` input; the sampler plays at `2^((pitch − root)/12)` times Tune's ratio and the sample's
+  rate ratio, exactly 1 at a pitch equal to the root; the comb rings at `pitch + transpose` (±36 semitones), held to 20
+  Hz to 8 kHz.
+* **Conversion.** The exponential is worked out with `2 **` while no buffer feeds the parameter and per frame through `exp2`
+  or `exp2At` ([ADR-0005](../decisions/adr/0005-node-contract.md) rule 7) when one does. The oscillator and the sampler do it
+  only when the pitch, the detune or the root differs from the last one converted; the comb's per-block `derive` converts
+  every block, and only its per-frame `deriveFrame` checks for a change. A node that takes a pitch does the same.
+* **Where its socket is.** `ParamSpec.mainInput` marks the parameter whose socket takes the place of the node's main
+  input; the patcher draws it after the audio inputs and before the gate, the trigger and `fm` (`drawnInputs` in
+  `dsp/param-sockets.ts`), and keeps it with *Sockets* off.
+* **Modulation is a route** on `pitch` (a vibrato, an envelope sweep), its depth shown in semitones, and on the filter's
+  `cutoff` (octaves); a route's source is read at the parameter's rate
+  ([ADR-0004](../decisions/adr/0004-modulation-model.md)). The filter's key tracking reads the voice's pitch fact.
+* **Drawing a pitch wire.** A wire drawn from a `pitch` output into a pitch parameter is a **binding** (the pitch is the
+  parameter's value), any other source a route (ADR-0004 rule 8: `isPitchIntoPitch` in `core/patch/draw-wire.ts`); a
+  signal dropped on a new node lands on its first pitch parameter (`targetInput`, `ui/patcher/wire-drop.ts`).
+* **Outside a voice** `Note.pitch` is 0, so a pitch parameter bound to it plays note 0 (8.2 Hz) there.
+
+### Tuning
+
+A track plays by a tuning, a **table of 128 pitches**, the pitch each MIDI key plays, in note numbers with NaN for a key
+the tuning leaves out (`core/tuning`, `tune-table.ts`). The project has a tuning (`Project.tuning`), a track may
+override it (`InstrumentTrack.tuning`), and the project holds the Scala files (`Project.tunings`,
+[formats](../reference/formats-and-versions.md)):
+
+* **A choice is 12-TET at a reference pitch** (A4 from 400 to 480 Hz, default 440; the table is each key plus `12 ·
+  log2(a4 / 440)`, so 440 is the identity exactly) **or a project file**: a `.scl` scale and optionally a `.kbm`
+  keyboard mapping, parsed (`tuning/scala.ts`) into the table. A bare `.scl` puts key 60 at degree 0, Scala's middle C;
+  a `.kbm` gives the reference key and frequency, the mapping's size, the first and last key, the middle key and the
+  degree for each key (`x` for none), and keys it leaves out are unmapped. A key whose pitch is not finite or outside
+  −240 to 375 is unmapped too. A track follows the first of its own choice, the project's choice and 12-TET at 440 whose
+  file the project holds (`resolveTuning`).
+* **The commands.** `diffProject` sends `track/setTuning` with a track's table (`null` for 12-TET at 440; `track/add`
+  carries it too) and `tuning/setFile` with a file's `TuningData` (`table`, `keys`, `steps`, built off the audio thread;
+  `null` for a file that left or doesn't parse). `TrackRuntime` keeps the table across rebuilds of the instrument and
+  `setTuneTable` copies it in place, so the pool reads one array.
+* **The lookup is at the note-on** (`tuneInto`, called by `VoicePool.noteOn`): the note takes its number first, then
+  plays the table's pitch for its key, which glide slews and the bend is added to. An unmapped key plays nothing: no
+  voice, no place in a mono stack, and its note-off finds nothing. Sounding notes keep their pitch when the table
+  changes; a change is heard from the next note.
+* **The *Tuning* node** (`dsp/nodes/tuning.node.ts`, *Math*; `in` and `out` carry `pitch`) maps a pitch through a
+  project file, chosen in a picker beside the sampler's (a typed setting, `tuningId`, set with `setTuning` and declared
+  with `usesTuning`; ADR-0005). With no file, or one the project no longer holds, it is 12-TET at 440. *Keys* looks the
+  input up as a key: the table's pitch for a whole key, the line between the neighbours' for a fraction, and for a key
+  the file leaves out the line between the nearest mapped keys' pitches, so a sweep stays continuous. *Snap* moves a
+  pitch to the nearest step the table holds (the lower on a tie; 0 to 135 with no file). A non-finite input holds the
+  last output. The node reads the file's data every block through `SampleLookup.tunings`, so editing a file is heard at
+  once, while choosing another file rebuilds the graph, as a send's `trackId` does.
 
 ## Channels
 
@@ -104,23 +255,25 @@ A definition says how it handles them, the plan works out the count of every por
 
 An instrument track's patch hears what the keyboard does besides notes ([midi](midi.md#pitch-bend-pressure-and-cc)).
 
-* **The pitch wheel bends every voice** by the track's bend range (±2 semitones by default): `Voice` sets
-  `VoiceState.frequency` from the pitch and the wheel every block, so whatever follows the note bends with it (key tracking,
-  math on the Note's frequency), with no change to the patch. The oscillator, the sampler and the comb read no voice: they
-  bend through a `Note.pitch` bound to their *Pitch*, which carries the bend.
-* **The Note node** has *Pressure* (0 to 1) and *Bend* (−1 to 1) after *Freq*, *Gate* and *Vel*; ports are saved by id,
-  so old patches are unchanged. To use the wheel for something else than pitch, set the track's bend range to 0 and
-  wire *Bend*. Outside a voice (shared, global and insert stages) they are 0, like the note.
+* **The pitch wheel bends every voice** by the track's bend range (±2 semitones by default): the voice adds the wheel
+  times the range to its pitch fact (`PITCH`, and so the Note's *Pitch*, key tracking, and `FREQUENCY` in Hz), so
+  whatever follows the note bends with it, with no change to the patch. The oscillator, the sampler and the comb read no
+  voice: they bend through a `Note.pitch` bound to their *Pitch*, which carries the bend.
+* **The Note node's** *Pressure* (0 to 1), *Bend* (−1 to 1) and *Slide* (CC 74, 0 to 1) are the track's values, per
+  voice; to use the wheel for something else than pitch, set the track's bend range to 0 and wire *Bend*. Outside a
+  voice (shared, global and insert stages) they are 0, like the note. They move to a new value over 128 frames, not in a
+  step ("The Note node's facts").
 * **MIDI CC** (`dsp/nodes/midi-cc.node.ts`, *Sources*, global): *CC* (0 to 119, default 1, shown with its common
   name, `format: 'midiCC'`, no socket) and one output, *Value*, the track's value of that CC from 0 to 1, from
   `ProcessContext.expression`; 0 outside an instrument's patch. Being global it reads the same in every voice. An
   output fed only by it still sounds only while a note does, since the Output node runs per voice.
-* These values change once per block. A block-rate parameter they reach reads them at the block's end and ramps across that
-  block from the value the previous block ended on (ADR-0004), so a 7-bit CC does not step it at the block's edge. An audio-rate
-  parameter (a filter's `cutoff`, an oscillator's `pitch` or `detune`, a gain's `gain`) gets no buffer from a source that
-  holds still through the block, so it takes the new value at the block's start and steps (`RunningTable.runAudio`): a cutoff
-  swept by a 7-bit CC steps at each new value. A patch where that steps audibly, or that wants a longer glide, puts a *Smooth*
-  node after them.
+* The Note's facts ramp (above), so an audio-rate parameter they reach does not step. The MIDI CC node's value changes
+  once per block. A block-rate parameter it reaches reads it at the block's end and ramps across that block from the
+  value the previous block ended on (ADR-0004), so a 7-bit CC does not step it at the block's edge. An audio-rate
+  parameter (a filter's `cutoff`, an oscillator's `pitch` or `detune`, a gain's `gain`) gets no buffer from a source
+  that holds still through the block, so it takes the new value at the block's start and steps
+  (`RunningTable.runAudio`): a cutoff swept by a 7-bit CC steps at each new value. A patch where that steps audibly, or
+  that wants a longer glide, puts a *Smooth* node after it.
 
 ## Modulation and effects nodes
 

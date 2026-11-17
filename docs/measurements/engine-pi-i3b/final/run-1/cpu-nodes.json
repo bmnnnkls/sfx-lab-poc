@@ -1,0 +1,1930 @@
+{
+  "environment": {
+    "commit": "e5b51e45747d0606fea1c3816383262b16d88a3d",
+    "dirtyFiles": [
+      " M docs/BACKLOG.md",
+      " M docs/STATUS.md",
+      " M docs/architecture/control-nodes-and-panels.md",
+      " M docs/architecture/graphs-and-nodes.md",
+      " M docs/architecture/midi.md",
+      " M docs/architecture/mixing-and-routing.md",
+      " M docs/architecture/workbench.md",
+      " M docs/decisions/README.md",
+      " M docs/decisions/adr/0003-signal-conventions.md",
+      " M docs/decisions/adr/0004-modulation-model.md",
+      " M docs/decisions/adr/0007-voice-architecture.md",
+      " M docs/dev/common-changes.md",
+      " M docs/dev/gotchas.md",
+      " M docs/dev/verification.md",
+      " M docs/guide/tour.md",
+      " M docs/reference/baselines.md",
+      " M docs/reference/formats-and-versions.md",
+      " M docs/reference/limits.md",
+      " M scripts/engine-harness/compare-pitch-oscillator.ts",
+      " M src/core/dsp/node-docs.ts",
+      " M src/core/dsp/nodes/oscillator.node.test.ts",
+      " M src/core/instrument/lanes.ts",
+      " M src/core/library/wire-signatures.test.ts",
+      " M src/state/project-store.test.ts",
+      " M src/state/project-store.ts",
+      " M src/ui/commands/CommandHost.tsx",
+      " M src/ui/commands/dialogs.ts",
+      " M src/ui/commands/menu-entries.test.ts",
+      " M src/ui/commands/menus.ts",
+      " M src/ui/commands/ui-commands.ts",
+      " M src/ui/patcher/GraphEditor.tsx",
+      " M src/ui/patcher/ParamControl.tsx",
+      " M src/ui/patcher/ParamRow.tsx",
+      " M src/ui/patcher/PatchCanvas.tsx",
+      " M src/ui/patcher/Patcher.module.css",
+      " M src/ui/patcher/PropertyEditor.module.css",
+      " M src/ui/patcher/WireLayer.test.ts",
+      " M src/ui/patcher/WireLayer.tsx",
+      " M src/ui/shared/param-scale.ts",
+      "?? docs/measurements/engine-pi-i3b/final/",
+      "?? src/ui/patcher/VoicesPopover.module.css",
+      "?? src/ui/patcher/VoicesPopover.tsx",
+      "?? src/ui/patcher/voices-model.test.ts",
+      "?? src/ui/patcher/voices-model.ts",
+      "?? src/ui/shared/display-units.test.ts",
+      "?? src/ui/shared/display-units.ts",
+      "?? src/ui/tuning/",
+      "?? tests/browser/pulse/voices-pitch.smoke.spec.ts",
+      "?? tests/browser/workbench/tuning.smoke.spec.ts"
+    ],
+    "node": "v24.22.1",
+    "v8": "13.6.233.17-node.58",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    4.33984375,
+    9.673828125,
+    9.0732421875
+  ],
+  "loadAfter": [
+    4.33984375,
+    9.673828125,
+    9.0732421875
+  ],
+  "baseline": true,
+  "nodes": [
+    {
+      "id": "node/note",
+      "unit": "us/block",
+      "median": 0.2388711111111039,
+      "spread": 0.09310460313327149,
+      "trials": [
+        0.26048076923077257,
+        0.2388711111111039,
+        0.23824076923076964,
+        0.24133196581194488,
+        0.23856128205127003
+      ],
+      "type": "note",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 11700,
+      "atFloor": false
+    },
+    {
+      "id": "node/midiCC",
+      "unit": "us/block",
+      "median": 0.027244493996569145,
+      "spread": 0.20618829303790795,
+      "trials": [
+        0.03222591766723794,
+        0.027244493996569145,
+        0.027516080617497083,
+        0.026608421955403815,
+        0.026788885077186426
+      ],
+      "type": "midiCC",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 116600,
+      "atFloor": true
+    },
+    {
+      "id": "node/oscillator",
+      "unit": "us/block",
+      "median": 1.1684919047618656,
+      "spread": 0.04453074027442437,
+      "trials": [
+        1.2202083333333273,
+        1.1684919047618656,
+        1.1790576190476476,
+        1.1682042857143773,
+        1.1681745238096093
+      ],
+      "type": "oscillator",
+      "stereo": false,
+      "inputs": {
+        "fm": "unconnected"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 4200,
+      "atFloor": false
+    },
+    {
+      "id": "node/noise",
+      "unit": "us/block",
+      "median": 0.28410958333332864,
+      "spread": 0.04578674266574991,
+      "trials": [
+        0.2945014880952391,
+        0.2814930357142825,
+        0.28305553571428954,
+        0.28410958333332864,
+        0.2859747023809621
+      ],
+      "type": "noise",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 16800,
+      "atFloor": false
+    },
+    {
+      "id": "node/geiger",
+      "unit": "us/block",
+      "median": 0.6225587179487309,
+      "spread": 0.050118843696779034,
+      "trials": [
+        0.6478525641025703,
+        0.6178151282051366,
+        0.6225587179487309,
+        0.6228846153845925,
+        0.6166506410256307
+      ],
+      "type": "geiger",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7800,
+      "atFloor": false
+    },
+    {
+      "id": "node/sampler",
+      "unit": "us/block",
+      "median": 1.6261829032258344,
+      "spread": 0.06819670921435536,
+      "trials": [
+        1.7254032258064869,
+        1.6261829032258344,
+        1.6145029032258384,
+        1.7038170967741955,
+        1.625040322580624
+      ],
+      "type": "sampler",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3100,
+      "atFloor": false
+    },
+    {
+      "id": "node/sampler/stereo",
+      "unit": "us/block",
+      "median": 1.4669729411765033,
+      "spread": 0.009673782025719564,
+      "trials": [
+        1.4795588235294002,
+        1.4688970588235861,
+        1.4669729411765033,
+        1.46536764705883,
+        1.465637352941271
+      ],
+      "type": "sampler",
+      "stereo": true,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3400,
+      "atFloor": false
+    },
+    {
+      "id": "node/tuning",
+      "unit": "us/block",
+      "median": 0.5450230555555259,
+      "spread": 0.08423242034102055,
+      "trials": [
+        0.5791377777777661,
+        0.5480845833333269,
+        0.5380555555555273,
+        0.5450230555555259,
+        0.5332291666666656
+      ],
+      "type": "tuning",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7200,
+      "atFloor": false
+    },
+    {
+      "id": "node/envelope",
+      "unit": "us/block",
+      "median": 0.21615982683983162,
+      "spread": 0.008436117895780483,
+      "trials": [
+        0.21662701298701448,
+        0.21764246753246444,
+        0.21581891774891213,
+        0.21590004329003956,
+        0.21615982683983162
+      ],
+      "type": "envelope",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 23100,
+      "atFloor": false
+    },
+    {
+      "id": "node/gain",
+      "unit": "us/block",
+      "median": 0.1190594951923092,
+      "spread": 0.011583979002136773,
+      "trials": [
+        0.1190594951923092,
+        0.11944610576923455,
+        0.11887721153846414,
+        0.12025639423077686,
+        0.1189793749999961
+      ],
+      "type": "gain",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cv": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 41600,
+      "atFloor": false
+    },
+    {
+      "id": "node/gain/stereo",
+      "unit": "us/block",
+      "median": 0.24197098039216072,
+      "spread": 0.04705028637367366,
+      "trials": [
+        0.2410804901960791,
+        0.25246529411764884,
+        0.24190362745098712,
+        0.24197098039216072,
+        0.24238769607842525
+      ],
+      "type": "gain",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cv": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 20400,
+      "atFloor": false
+    },
+    {
+      "id": "node/filter",
+      "unit": "us/block",
+      "median": 0.47680161904762436,
+      "spread": 0.011618488831461495,
+      "trials": [
+        0.47608333333333314,
+        0.47766666666666424,
+        0.47680161904762436,
+        0.4810873333333456,
+        0.475547619047618
+      ],
+      "type": "filter",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 10500,
+      "atFloor": false
+    },
+    {
+      "id": "node/filter/stereo",
+      "unit": "us/block",
+      "median": 0.9534041509433971,
+      "spread": 0.032224746993962064,
+      "trials": [
+        0.9534041509433971,
+        0.9497720754716884,
+        0.9490094339622923,
+        0.9556367924528357,
+        0.9797326415094365
+      ],
+      "type": "filter",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5300,
+      "atFloor": false
+    },
+    {
+      "id": "node/comb",
+      "unit": "us/block",
+      "median": 1.0994384782608666,
+      "spread": 0.006426205313948724,
+      "trials": [
+        1.0996647826087145,
+        1.0994384782608666,
+        1.0964493478260682,
+        1.1026902173913462,
+        1.0956249999999865
+      ],
+      "type": "comb",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 4600,
+      "atFloor": false
+    },
+    {
+      "id": "node/comb/stereo",
+      "unit": "us/block",
+      "median": 2.2026086956521875,
+      "spread": 0.0016695617844714845,
+      "trials": [
+        2.2035508695652246,
+        2.2026086956521875,
+        2.199873478260819,
+        2.203460000000039,
+        2.2001269565217902
+      ],
+      "type": "comb",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2300,
+      "atFloor": false
+    },
+    {
+      "id": "node/lfo",
+      "unit": "us/block",
+      "median": 2.5114580000000615,
+      "spread": 0.024437995777750087,
+      "trials": [
+        2.5300210000000334,
+        2.505125000000021,
+        2.5114580000000615,
+        2.5643749999999272,
+        2.502999999999929
+      ],
+      "type": "lfo",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/perlin",
+      "unit": "us/block",
+      "median": 2.2202895652173993,
+      "spread": 0.020226699768478993,
+      "trials": [
+        2.2202895652173993,
+        2.230253478260831,
+        2.2547643478260992,
+        2.20985521739136,
+        2.213169999999991
+      ],
+      "type": "perlin",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2300,
+      "atFloor": false
+    },
+    {
+      "id": "node/random",
+      "unit": "us/block",
+      "median": 0.3278755263157731,
+      "spread": 0.007056191895673905,
+      "trials": [
+        0.3271765789473591,
+        0.32740684210526333,
+        0.32949013157893825,
+        0.3278755263157731,
+        0.329440789473695
+      ],
+      "type": "random",
+      "stereo": false,
+      "inputs": {
+        "roll": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 15200,
+      "atFloor": false
+    },
+    {
+      "id": "node/delay",
+      "unit": "us/block",
+      "median": 1.3178839473684285,
+      "spread": 0.038214170683082506,
+      "trials": [
+        1.3291665789473714,
+        1.3175657894736872,
+        1.3178839473684285,
+        1.3048355263157119,
+        1.3551973684209435
+      ],
+      "type": "delay",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3800,
+      "atFloor": false
+    },
+    {
+      "id": "node/delay/stereo",
+      "unit": "us/block",
+      "median": 2.6529375000000073,
+      "spread": 0.0746734515984426,
+      "trials": [
+        2.781458499999985,
+        2.5833545000000413,
+        2.6529375000000073,
+        2.68356249999988,
+        2.606604000000061
+      ],
+      "type": "delay",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/reverb",
+      "unit": "us/block",
+      "median": 3.9982294999999795,
+      "spread": 0.007972278729847829,
+      "trials": [
+        4.02862499999992,
+        3.997583500000019,
+        4.0108960000000025,
+        3.9982294999999795,
+        3.99675000000002
+      ],
+      "type": "reverb",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/reverb/stereo",
+      "unit": "us/block",
+      "median": 8.080125000000066,
+      "spread": 0.01181132717624373,
+      "trials": [
+        8.025396,
+        8.054354000000103,
+        8.080125000000066,
+        8.095937499999991,
+        8.120832999999948
+      ],
+      "type": "reverb",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/compressor",
+      "unit": "us/block",
+      "median": 3.608000000000061,
+      "spread": 0.002153824833684622,
+      "trials": [
+        3.6055000000000064,
+        3.608000000000061,
+        3.6119999999999663,
+        3.607520999999906,
+        3.6132709999999406
+      ],
+      "type": "compressor",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "sidechain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/compressor/stereo",
+      "unit": "us/block",
+      "median": 4.152604500000052,
+      "spread": 0.047354738453885735,
+      "trials": [
+        4.152604500000052,
+        4.178937499999961,
+        3.9822920000000295,
+        4.169853999999987,
+        3.992396000000099
+      ],
+      "type": "compressor",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "sidechain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/eq",
+      "unit": "us/block",
+      "median": 0.5156974999999875,
+      "spread": 0.060448522969206886,
+      "trials": [
+        0.5449276086956507,
+        0.5139356521739372,
+        0.5162273913043444,
+        0.5137544565217389,
+        0.5156974999999875
+      ],
+      "type": "eq",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 9200,
+      "atFloor": false
+    },
+    {
+      "id": "node/eq/stereo",
+      "unit": "us/block",
+      "median": 1.036413043478245,
+      "spread": 0.02746030414267084,
+      "trials": [
+        1.0510236956521686,
+        1.0614130434782965,
+        1.0329528260869527,
+        1.0330343478261492,
+        1.036413043478245
+      ],
+      "type": "eq",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 4600,
+      "atFloor": false
+    },
+    {
+      "id": "node/output",
+      "unit": "us/block",
+      "median": 0.011220041574957611,
+      "spread": 0.07884914039719672,
+      "trials": [
+        0.011978887258497996,
+        0.01109419662509178,
+        0.01133498410369275,
+        0.011218104671069573,
+        0.011220041574957611
+      ],
+      "type": "output",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 408900,
+      "atFloor": true
+    },
+    {
+      "id": "node/trackIn",
+      "unit": "us/block",
+      "median": 0.11076371937639237,
+      "spread": 0.04916261686678204,
+      "trials": [
+        0.11592797327394126,
+        0.11083425389755219,
+        0.11076371937639237,
+        0.11048253897549992,
+        0.11048347438752935
+      ],
+      "type": "trackIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 44900,
+      "atFloor": false
+    },
+    {
+      "id": "node/trackIn/stereo",
+      "unit": "us/block",
+      "median": 0.12661060913705677,
+      "spread": 0.05210347566321568,
+      "trials": [
+        0.1330922081218273,
+        0.12652177664974634,
+        0.12661060913705677,
+        0.12666878172588666,
+        0.12649535532994974
+      ],
+      "type": "trackIn",
+      "stereo": true,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 39400,
+      "atFloor": false
+    },
+    {
+      "id": "node/trackOut",
+      "unit": "us/block",
+      "median": 0.011201824519230942,
+      "spread": 0.026448515963334737,
+      "trials": [
+        0.01141025480769232,
+        0.011113983173076965,
+        0.011201824519230942,
+        0.011227963942308005,
+        0.011184194711538873
+      ],
+      "type": "trackOut",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 416000,
+      "atFloor": true
+    },
+    {
+      "id": "node/pan",
+      "unit": "us/block",
+      "median": 0.13239161849711215,
+      "spread": 0.06910265786165888,
+      "trials": [
+        0.1409320809248563,
+        0.13216401734103583,
+        0.13239161849711215,
+        0.13178346820809908,
+        0.1326252312138669
+      ],
+      "type": "pan",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 34600,
+      "atFloor": false
+    },
+    {
+      "id": "node/width",
+      "unit": "us/block",
+      "median": 0.1585423322683727,
+      "spread": 0.010613264817739197,
+      "trials": [
+        0.15763709265175652,
+        0.1585423322683727,
+        0.15857028753992936,
+        0.1578567731629361,
+        0.15931974440894275
+      ],
+      "type": "width",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 31300,
+      "atFloor": false
+    },
+    {
+      "id": "node/pingPong",
+      "unit": "us/block",
+      "median": 2.194692173912976,
+      "spread": 0.05347229045889491,
+      "trials": [
+        2.256648695652174,
+        2.1819926086956674,
+        2.169329565217397,
+        2.194692173912976,
+        2.2866847826087353
+      ],
+      "type": "pingPong",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2300,
+      "atFloor": false
+    },
+    {
+      "id": "node/downmix",
+      "unit": "us/block",
+      "median": 0.09715753424657719,
+      "spread": 0.02552998640412895,
+      "trials": [
+        0.09753015655577515,
+        0.09715753424657719,
+        0.09655332681017502,
+        0.0963095303326814,
+        0.09878996086105521
+      ],
+      "type": "downmix",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 51100,
+      "atFloor": false
+    },
+    {
+      "id": "node/returnIn",
+      "unit": "us/block",
+      "median": 0.04214706700379445,
+      "spread": 0.05504174924188296,
+      "trials": [
+        0.042472616940582054,
+        0.04121681415929256,
+        0.04214706700379445,
+        0.04145754740834025,
+        0.043536662452596256
+      ],
+      "type": "returnIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 79100,
+      "atFloor": false
+    },
+    {
+      "id": "node/masterIn",
+      "unit": "us/block",
+      "median": 0.04168903803131836,
+      "spread": 0.08009122618737388,
+      "trials": [
+        0.042058635346754865,
+        0.04025027964205853,
+        0.04168903803131836,
+        0.0406077628635341,
+        0.04358920581655888
+      ],
+      "type": "masterIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 89400,
+      "atFloor": false
+    },
+    {
+      "id": "node/groupIn",
+      "unit": "us/block",
+      "median": 0.04164848993288627,
+      "spread": 0.03873045288223414,
+      "trials": [
+        0.0417174720357946,
+        0.04030760626398143,
+        0.04164848993288627,
+        0.040559753914992454,
+        0.041920671140943284
+      ],
+      "type": "groupIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 89400,
+      "atFloor": false
+    },
+    {
+      "id": "node/send",
+      "unit": "us/block",
+      "median": 0.04893883561643754,
+      "spread": 0.08896973717549067,
+      "trials": [
+        0.05218988584474978,
+        0.04893883561643754,
+        0.050614543378994674,
+        0.04783581050228079,
+        0.04887699771689585
+      ],
+      "type": "send",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 87600,
+      "atFloor": false
+    },
+    {
+      "id": "node/trackAudio",
+      "unit": "us/block",
+      "median": 0.04201513176144008,
+      "spread": 0.297732043570579,
+      "trials": [
+        0.0544596671289865,
+        0.041950416088765805,
+        0.042524854368931,
+        0.04197642163662131,
+        0.04201513176144008
+      ],
+      "type": "trackAudio",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 72100,
+      "atFloor": false
+    },
+    {
+      "id": "node/control",
+      "unit": "us/block",
+      "median": 0.07247872372372567,
+      "spread": 0.002650047658227086,
+      "trials": [
+        0.07258821321321526,
+        0.07239614114113992,
+        0.07239801801801718,
+        0.07247872372372567,
+        0.0725613063063046
+      ],
+      "type": "control",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 66600,
+      "atFloor": false
+    },
+    {
+      "id": "node/xyPad",
+      "unit": "us/block",
+      "median": 0.13591428571428749,
+      "spread": 0.005614673113303023,
+      "trials": [
+        0.13591428571428749,
+        0.13641785714285756,
+        0.13565474285714377,
+        0.13574762857142558,
+        0.13640954285714801
+      ],
+      "type": "xyPad",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 35000,
+      "atFloor": false
+    },
+    {
+      "id": "node/switch",
+      "unit": "us/block",
+      "median": 0.04850317567567353,
+      "spread": 0.6138731512425623,
+      "trials": [
+        0.07806777027026882,
+        0.04829297297297151,
+        0.04850317567567353,
+        0.048575450450452744,
+        0.04843655405405624
+      ],
+      "type": "switch",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 44400,
+      "atFloor": false
+    },
+    {
+      "id": "node/selector",
+      "unit": "us/block",
+      "median": 0.0449495796178346,
+      "spread": 0.1265749422849545,
+      "trials": [
+        0.05031263694267599,
+        0.044623146496815605,
+        0.04478343949044553,
+        0.0449495796178346,
+        0.046239910828025
+      ],
+      "type": "selector",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 78500,
+      "atFloor": false
+    },
+    {
+      "id": "node/led",
+      "unit": "us/block",
+      "median": 0.011931949066214307,
+      "spread": 0.04226002636912046,
+      "trials": [
+        0.01240478438030581,
+        0.011931949066214307,
+        0.01190053989813259,
+        0.011913979626485771,
+        0.012004526315790371
+      ],
+      "type": "led",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true,
+      "nonFinite": false,
+      "blocksPerTrial": 294500,
+      "atFloor": true
+    },
+    {
+      "id": "node/display",
+      "unit": "us/block",
+      "median": 0.011869515762106255,
+      "spread": 0.04930741323846684,
+      "trials": [
+        0.011868839779006062,
+        0.011869515762106255,
+        0.011839047773805667,
+        0.011988137796555914,
+        0.012424302892428336
+      ],
+      "type": "display",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true,
+      "nonFinite": false,
+      "blocksPerTrial": 307700,
+      "atFloor": true
+    },
+    {
+      "id": "node/bar",
+      "unit": "us/block",
+      "median": 0.011914119752684254,
+      "spread": 0.010003799291455437,
+      "trials": [
+        0.011944220631304708,
+        0.011888490074845347,
+        0.01182503416856449,
+        0.011914119752684254,
+        0.011942050113895682
+      ],
+      "type": "bar",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true,
+      "nonFinite": false,
+      "blocksPerTrial": 307300,
+      "atFloor": true
+    },
+    {
+      "id": "node/add",
+      "unit": "us/block",
+      "median": 0.3378547297297332,
+      "spread": 0.012582970851382696,
+      "trials": [
+        0.3378547297297332,
+        0.33690878378377886,
+        0.34005635135132695,
+        0.33580513513513593,
+        0.33879513513511483
+      ],
+      "type": "add",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7400,
+      "atFloor": false
+    },
+    {
+      "id": "node/multiply",
+      "unit": "us/block",
+      "median": 0.3369389108911041,
+      "spread": 0.00908499733919024,
+      "trials": [
+        0.338226138613857,
+        0.3369389108911041,
+        0.3387665346534698,
+        0.33570544554455445,
+        0.33652643564356266
+      ],
+      "type": "multiply",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 10100,
+      "atFloor": false
+    },
+    {
+      "id": "node/invert",
+      "unit": "us/block",
+      "median": 0.2716366906474668,
+      "spread": 0.003343971396399453,
+      "trials": [
+        0.2716935971222987,
+        0.27092920863309794,
+        0.2718375539568357,
+        0.27098323741006264,
+        0.2716366906474668
+      ],
+      "type": "invert",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 13900,
+      "atFloor": false
+    },
+    {
+      "id": "node/min",
+      "unit": "us/block",
+      "median": 0.3362735849056559,
+      "spread": 0.007761817926732578,
+      "trials": [
+        0.3362735849056559,
+        0.3360338679245392,
+        0.3384316037735911,
+        0.33582150943398376,
+        0.33691433962264955
+      ],
+      "type": "min",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 10600,
+      "atFloor": false
+    },
+    {
+      "id": "node/max",
+      "unit": "us/block",
+      "median": 0.3355040000000199,
+      "spread": 0.006517273798708391,
+      "trials": [
+        0.3360198095238047,
+        0.337226190476204,
+        0.3350675238095305,
+        0.335039619047642,
+        0.3355040000000199
+      ],
+      "type": "max",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 10500,
+      "atFloor": false
+    },
+    {
+      "id": "node/clamp",
+      "unit": "us/block",
+      "median": 0.28258877049179465,
+      "spread": 0.002598632143157945,
+      "trials": [
+        0.28253073770490683,
+        0.28258877049179465,
+        0.28291327868852606,
+        0.28258532786885254,
+        0.2832650819672023
+      ],
+      "type": "clamp",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 12200,
+      "atFloor": false
+    },
+    {
+      "id": "node/mapRange",
+      "unit": "us/block",
+      "median": 0.39649808988762353,
+      "spread": 0.011016389837649864,
+      "trials": [
+        0.3956226966292224,
+        0.39649808988762353,
+        0.399990674157308,
+        0.3964371910112451,
+        0.39668067415732366
+      ],
+      "type": "mapRange",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 8900,
+      "atFloor": false
+    },
+    {
+      "id": "node/quantize",
+      "unit": "us/block",
+      "median": 0.7139274074073977,
+      "spread": 0.2965471642516324,
+      "trials": [
+        0.6611187037036937,
+        0.8728318518518774,
+        0.6760570370370176,
+        0.872330185185193,
+        0.7139274074073977
+      ],
+      "type": "quantize",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5400,
+      "atFloor": false
+    },
+    {
+      "id": "node/smooth",
+      "unit": "us/block",
+      "median": 0.5164638157894411,
+      "spread": 0.02468074265149792,
+      "trials": [
+        0.5283003947368426,
+        0.5170997368421276,
+        0.5155536842105328,
+        0.5160306578947209,
+        0.5164638157894411
+      ],
+      "type": "smooth",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7600,
+      "atFloor": false
+    },
+    {
+      "id": "node/mix",
+      "unit": "us/block",
+      "median": 0.40087731707317065,
+      "spread": 0.012962828884847724,
+      "trials": [
+        0.40087731707317065,
+        0.40165650406503284,
+        0.4004133333333309,
+        0.4048678861788612,
+        0.39967138211382486
+      ],
+      "type": "mix",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS",
+        "t": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 12300,
+      "atFloor": false
+    },
+    {
+      "id": "node/compare",
+      "unit": "us/block",
+      "median": 0.592243538461529,
+      "spread": 0.310823795720193,
+      "trials": [
+        0.7397115384615063,
+        0.592243538461529,
+        0.575948769230763,
+        0.5922307692307396,
+        0.7600321538461335
+      ],
+      "type": "compare",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 6500,
+      "atFloor": false
+    },
+    {
+      "id": "node/midiToHz",
+      "unit": "us/block",
+      "median": 0.9090476785714584,
+      "spread": 0.027337478566243346,
+      "trials": [
+        0.9336607142857442,
+        0.9090476785714584,
+        0.910520892857148,
+        0.9088096428571036,
+        0.9088689285714021
+      ],
+      "type": "midiToHz",
+      "stereo": false,
+      "inputs": {
+        "note": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5600,
+      "atFloor": false
+    },
+    {
+      "id": "node/hzToMidi",
+      "unit": "us/block",
+      "median": 0.9828758823529343,
+      "spread": 0.02242658449086114,
+      "trials": [
+        0.9873609803921503,
+        0.9791011764705931,
+        0.9821078431372477,
+        0.9828758823529343,
+        1.001143725490211
+      ],
+      "type": "hzToMidi",
+      "stereo": false,
+      "inputs": {
+        "hz": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5100,
+      "atFloor": false
+    },
+    {
+      "id": "node/subtract",
+      "unit": "us/block",
+      "median": 0.3364122147650966,
+      "spread": 0.005070680704578397,
+      "trials": [
+        0.33732382550336193,
+        0.3362835570469878,
+        0.3360122818791855,
+        0.3377181208053794,
+        0.3364122147650966
+      ],
+      "type": "subtract",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 14900,
+      "atFloor": false
+    },
+    {
+      "id": "node/divide",
+      "unit": "us/block",
+      "median": 0.37018829629630123,
+      "spread": 0.024053424663528455,
+      "trials": [
+        0.3772253333333235,
+        0.36921296296296297,
+        0.36832103703704044,
+        0.3708858518518725,
+        0.37018829629630123
+      ],
+      "type": "divide",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 13500,
+      "atFloor": false
+    },
+    {
+      "id": "node/abs",
+      "unit": "us/block",
+      "median": 0.2725614754098378,
+      "spread": 0.01549597774602254,
+      "trials": [
+        0.27285519125683,
+        0.2725614754098378,
+        0.2708651912568409,
+        0.2750887978142148,
+        0.2713934426229506
+      ],
+      "type": "abs",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 18300,
+      "atFloor": false
+    },
+    {
+      "id": "node/constant",
+      "unit": "us/block",
+      "median": 0.04625782894736942,
+      "spread": 0.005198063404468963,
+      "trials": [
+        0.04637022556391015,
+        0.04625782894736942,
+        0.04615522556390804,
+        0.04628485902255539,
+        0.04612977443608864
+      ],
+      "type": "constant",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 106400,
+      "atFloor": false
+    },
+    {
+      "id": "node/semitonesToRatio",
+      "unit": "us/block",
+      "median": 1.4333808571428952,
+      "spread": 0.030796321105385455,
+      "trials": [
+        1.440869142857147,
+        1.426737999999984,
+        1.4708808571428693,
+        1.4333808571428952,
+        1.4292262857143214
+      ],
+      "type": "semitonesToRatio",
+      "stereo": false,
+      "inputs": {
+        "st": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3500,
+      "atFloor": false
+    },
+    {
+      "id": "node/ratioToSemitones",
+      "unit": "us/block",
+      "median": 0.9389415999999983,
+      "spread": 0.008422462057299325,
+      "trials": [
+        0.9382500000000163,
+        0.9345917999999983,
+        0.9389415999999983,
+        0.9425000000000182,
+        0.9399334000000635
+      ],
+      "type": "ratioToSemitones",
+      "stereo": false,
+      "inputs": {
+        "ratio": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5000,
+      "atFloor": false
+    },
+    {
+      "id": "node/dbToGain",
+      "unit": "us/block",
+      "median": 1.703095357142875,
+      "spread": 0.025094434146887282,
+      "trials": [
+        1.7016071428572235,
+        1.703095357142875,
+        1.7141517857143234,
+        1.7402382142855848,
+        1.6974999999998934
+      ],
+      "type": "dbToGain",
+      "stereo": false,
+      "inputs": {
+        "db": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2800,
+      "atFloor": false
+    },
+    {
+      "id": "node/gainToDb",
+      "unit": "us/block",
+      "median": 1.5133712121212628,
+      "spread": 0.012256201036255169,
+      "trials": [
+        1.5207072727273017,
+        1.5150378787878556,
+        1.5098357575757428,
+        1.5133712121212628,
+        1.5021590909090623
+      ],
+      "type": "gainToDb",
+      "stereo": false,
+      "inputs": {
+        "gain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3300,
+      "atFloor": false
+    },
+    {
+      "id": "node/hzToMs",
+      "unit": "us/block",
+      "median": 0.5843483333333447,
+      "spread": 0.0247920267086536,
+      "trials": [
+        0.5843429487179446,
+        0.5787606410256512,
+        0.5932478205128087,
+        0.5843483333333447,
+        0.5868910256410158
+      ],
+      "type": "hzToMs",
+      "stereo": false,
+      "inputs": {
+        "hz": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7800,
+      "atFloor": false
+    },
+    {
+      "id": "node/msToHz",
+      "unit": "us/block",
+      "median": 0.6139747368420881,
+      "spread": 0.009152613856893897,
+      "trials": [
+        0.6124560526315667,
+        0.6139747368420881,
+        0.6141173684210642,
+        0.6153727631578931,
+        0.6097532894736895
+      ],
+      "type": "msToHz",
+      "stereo": false,
+      "inputs": {
+        "ms": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 7600,
+      "atFloor": false
+    },
+    {
+      "id": "node/sampleHold",
+      "unit": "us/block",
+      "median": 0.48780303030305344,
+      "spread": 0.0051596003519658535,
+      "trials": [
+        0.48900676767677187,
+        0.4867929292929304,
+        0.48780303030305344,
+        0.48784929292926815,
+        0.4864898989899302
+      ],
+      "type": "sampleHold",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "trigger": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 9900,
+      "atFloor": false
+    },
+    {
+      "id": "node/schmitt",
+      "unit": "us/block",
+      "median": 1.1192175609756128,
+      "spread": 0.1434384038326793,
+      "trials": [
+        1.1224897560975655,
+        0.9723982926829106,
+        1.1329370731707569,
+        1.000203170731699,
+        1.1192175609756128
+      ],
+      "type": "schmitt",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "high": "noise -12 dBFS",
+        "low": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 4100,
+      "atFloor": false
+    },
+    {
+      "id": "node/edge",
+      "unit": "us/block",
+      "median": 0.435212181818191,
+      "spread": 0.003664252379356727,
+      "trials": [
+        0.4359090909090975,
+        0.4343143636363452,
+        0.434666636363669,
+        0.435212181818191,
+        0.4354470000000054
+      ],
+      "type": "edge",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 11000,
+      "atFloor": false
+    },
+    {
+      "id": "node/flipFlop",
+      "unit": "us/block",
+      "median": 0.5660901162790715,
+      "spread": 0.0063076488561386625,
+      "trials": [
+        0.5693265116278939,
+        0.5658284883720943,
+        0.5660901162790715,
+        0.5674805813953563,
+        0.5657558139534749
+      ],
+      "type": "flipFlop",
+      "stereo": false,
+      "inputs": {
+        "trigger": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 8600,
+      "atFloor": false
+    },
+    {
+      "id": "node/counter",
+      "unit": "us/block",
+      "median": 0.6110625000000027,
+      "spread": 0.007347243530720373,
+      "trials": [
+        0.610400999999996,
+        0.6110625000000027,
+        0.6106250000000273,
+        0.6148906249999868,
+        0.6120572499999639
+      ],
+      "type": "counter",
+      "stereo": false,
+      "inputs": {
+        "trigger": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 8000,
+      "atFloor": false
+    },
+    {
+      "id": "node/clock",
+      "unit": "us/block",
+      "median": 0.4034687500000018,
+      "spread": 0.007203160096100711,
+      "trials": [
+        0.4033507499999966,
+        0.4034687500000018,
+        0.40591316666670235,
+        0.4060937500000061,
+        0.40318749999998243
+      ],
+      "type": "clock",
+      "stereo": false,
+      "inputs": {
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 12000,
+      "atFloor": false
+    },
+    {
+      "id": "node/divider",
+      "unit": "us/block",
+      "median": 0.5565278160919211,
+      "spread": 0.016789651434810426,
+      "trials": [
+        0.5568629885057566,
+        0.556082298850569,
+        0.5645545977011708,
+        0.5552106896552111,
+        0.5565278160919211
+      ],
+      "type": "divider",
+      "stereo": false,
+      "inputs": {
+        "in": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 8700,
+      "atFloor": false
+    },
+    {
+      "id": "node/controlDelay",
+      "unit": "us/block",
+      "median": 0.6058386249999899,
+      "spread": 0.004573618923703009,
+      "trials": [
+        0.6048749999999927,
+        0.6058386249999899,
+        0.6071093749999932,
+        0.6063020000000279,
+        0.604338499999983
+      ],
+      "type": "controlDelay",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 8000,
+      "atFloor": false
+    },
+    {
+      "id": "node/follower",
+      "unit": "us/block",
+      "median": 0.7992887931034383,
+      "spread": 0.011324722948646105,
+      "trials": [
+        0.7992887931034383,
+        0.7936134482758916,
+        0.8026651724137458,
+        0.7957613793103613,
+        0.8020401724138537
+      ],
+      "type": "follower",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 5800,
+      "atFloor": false
+    },
+    {
+      "id": "node/level",
+      "unit": "us/block",
+      "median": 1.5602734374999727,
+      "spread": 0.009321483113378007,
+      "trials": [
+        1.5565496874999951,
+        1.5602734374999727,
+        1.5710937499999034,
+        1.5583331250000754,
+        1.56385437499992
+      ],
+      "type": "level",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 3200,
+      "atFloor": false
+    },
+    {
+      "id": "node/pitch",
+      "unit": "us/block",
+      "median": 11.01579199999992,
+      "spread": 0.013853202747452801,
+      "trials": [
+        11.150270499999918,
+        11.01579199999992,
+        11.005895499999951,
+        10.99766650000015,
+        11.017145999999912
+      ],
+      "type": "pitch",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 2000,
+      "atFloor": false
+    },
+    {
+      "id": "node/oscillator/fm",
+      "unit": "us/block",
+      "median": 1.2292915000000448,
+      "spread": 0.020192932270356817,
+      "trials": [
+        1.2495104999999853,
+        1.2502917500000308,
+        1.2292915000000448,
+        1.2254687500000045,
+        1.2265312499999936
+      ],
+      "type": "oscillator",
+      "stereo": false,
+      "inputs": {
+        "fm": "sine 220 Hz -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false,
+      "nonFinite": false,
+      "blocksPerTrial": 4000,
+      "atFloor": false
+    }
+  ]
+}

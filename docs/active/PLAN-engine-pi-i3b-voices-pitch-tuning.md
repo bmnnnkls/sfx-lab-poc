@@ -899,3 +899,63 @@ the sounding one keeps its pitch, a table change mid-glide keeping the glide's t
 128, 7 and 1 identical; 8 against 32 voices identical. Allocation probe: `node/tuning` 0 (0.98 µs a block), every node
 and graph row 0, the scenes as at step 6. Golden 62 of 62 exact. Typecheck clean; 4784 unit tests; smoke 271, audio 36.
 Commit `6e2983b`.
+
+**Step 8: the UI, the docs, the baselines** (junior; two engineers in parallel, the UI in the main checkout and the
+docs in a worktree, merged before the gate with no shared file; two rework rounds for the UI, one for the docs, no
+*blocker*). **UI.** *Voices · N* in the graph editor's toolbar opens a popover (`VoicesPopover.tsx`, `voices-model.ts`):
+count, mode, priority (mono and legato), glide (mode, time, unit), unison (lanes, detune, spread, blend) with the count
+the cap allows beside the lanes, and the track's tuning (Follow project, 12-TET at the track's reference, a project
+file). Every field goes through `setTrackVoices`, which sanitizes, and shows what came back (32 at 8 lanes reads 16); a
+number commits on Enter, on leaving the field and on a click outside; Escape inside the popover closes it and commits
+nothing, and an Escape elsewhere reaches its own view. A pitch row has a unit select (note name with cents, Hz, note
+number; `display-units.ts`, per browser under `sfxlab:pitch-unit`, reads and writes guarded); a key row (`midiNote`
+with `step: 1`: the sampler's root, *Range split*'s keys) is never shown or typed in Hz (ADR-0003). The phase formatter
+(0 to 1, degrees, `sfxlab:phase-unit`) is in with its test and offered by no row. Wires take the six `--signal-*`
+tokens from what their source carries (`carriesClass`: audio, pitch, gate and trigger, the modulation meanings, `value`
+as control, notes), a route in `--signal-mod`; `.noteWire` and `.controlWire` keep their dashes and take the colour.
+The store has `setProjectTuning`, `setTrackTuning`, `importTuning` and `removeTuning` through the core's setters, one
+undo step each; `setTrackVoices` and `setProjectTuning` are no edit when the result equals what the track or project
+holds (an absent project tuning counting as 12-TET at 440). *Project tuning…* (`TuningDialog.tsx`, `tuning-model.ts`)
+opens from the File menu and the palette (there is no Project menu; the menu test's labels moved by the entry and a
+separator): the reference pitch, file import with the parser's refusal shown, removal. The Note node's 11 outputs fit.
+**Docs.** `graphs-and-nodes.md` (the voice layer, the Note node's facts, pitch and tuning), `mixing-and-routing.md`
+(unison's width), `midi.md`, `control-nodes-and-panels.md` (the popover, the units, the wire colours, the *Tuning*
+node), `workbench.md`, the guide, `common-changes.md` (a pitched node; an optional field under the current version),
+`limits.md`, `formats-and-versions.md`, `verification.md` (the new specs; comparing with the commit before and its
+scripts), `gotchas.md`, ADR-0003 ("Pitch" on the table, the wire colours), ADR-0004's Context, ADR-0007 rules 4 and 6,
+decisions 152 and 194, STATUS's I2 paragraph, BACKLOG X14 rewritten and X20 to X22 for what the steps left (the tails
+from stored values and the routed cutoff's stride, I4; the glide's shape following the render splits, I4; the lane,
+tuning and sampler items). From the earlier steps' lists: the oscillator's `phase >= 1` branch tested (two tests, at
+1e30 Hz and at 48 kHz, each failing with the branch taken out of either loop), the frozen signature guard extended to
+three lane graph signatures and three instrument payloads, the vibrato comment, the Note's docs. The ADR check: rows 6,
+7, 8, 12, 14, 15 and 16 each read as decided (ADR-0007 rules 3 and 5, ADR-0015 rule 6, ADR-0003's `fm`, ADR-0004 rules
+5 and 8, ADR-0012 rule 1). Left for the owner at the landing: ADR-0007's and ADR-0003's Contexts describe the state
+before I3b.
+Review: the popover's Escape swallowed every Escape in the app and committed a typed field; Hz on key rows stored a
+fractional key; a sanitized-back commit pushed an empty undo step; the key-row path untested (correctness, *should*s,
+fixed, each test failing with its fix taken out); a typed number dropped by an outside click, the 12-TET label, the
+storage keys' names (*nits*, done); the *Tuning* node in the math nodes' sentence, X14 stale, the ledger's open items
+not in BACKLOG, an undated measurement, the glide described as a constant rate, the oscillator test's phase assertion
+blind at 128 frames and its triangle cases passing without the branch (docs and DSP, *should*s, fixed); the gate's
+first frame, lane order, the comb's conversion, the memory figures and smaller wording (*nits*, done); the uncaused
+preset rows counted 29 where they are 30 to 43, and step 7's pattern rows at 1.050 in one run (performance, *should*s:
+recounted; step 7 against step 6 A B A B reads 1.002 on the pattern rows, run-to-run 0.3 to 0.6%, so noise). Kept:
+"Project tuning…" lives under File; moving the project from a file back to 12-TET forgets an earlier reference;
+`automation/oscillator/constant` 1.92 to 2.06 µs, cause unknown, under the bar.
+**Baselines** (`docs/measurements/engine-pi-i3b/final/`, `reference/baselines.md` "Engine PI, I3b"): ten runs, the
+1-minute load 3.1 to 4.8 before each. Scenes: none more than 10% slower than I3a, geomean 1.033 (Low Light *4-hook*
+1.080 and *5-break* 1.068, step 2's two, measured quietly as it asked). **Presets: 93 of 309 rows more than 10% slower
+than I3a, geomean 1.066** (15 faster, the legato presets' chords); by step, from the runner at each commit (I3a's code
+reproducing its baseline at 0.999): 8 rows the 16-voice *stab* and *organ-stab* (1.37 to 2.71, the owner's call), 42
+with a step of 1.10 or more whose cause the ledger records (32 step 5's rewire, 10 step 3's Note node), and **43 (30 at
+1.08 or below) that add up from steps 2, 3, 5 and 6 with no recorded cause** of their own. Nodes 0.989 (`note` 0.091 to
+0.243 µs, step 3; `oscillator` 1.18 against 1.98, `filter` 0.48 against 0.91, `tuning` 0.57). The modulated parameter
+1.005 over 308 rows; the oscillator's pitch 1.21 µs constant, 2.29 under a curve, 6.05 under a route;
+`automation/oscillator/automated` 2.70 to 3.25, the per-frame conversion by design. Unison: the flagship voice 11.6,
+45.5 and 90.1 µs at 1, 4 and 8 lanes. Build at the cap: 32 × 4 6.62 ms and 12.1 MB, 16 × 8 6.79 ms and 9.5 MB.
+Allocation: all 148 node and 3 graph rows 0; *no-notes*, *count-in*, *routed*, *sets*, *newest*, *telemetry* 0; *bent*
+43.90, *bent-still* 43.75, *unison* 43.75, every site the clip launcher's note scheduling; *steal* 80.08 (I3a 79.64,
+inside the probe's 1 B tolerance), *Drop* 1160.7, *arrangement* 1.43 (96.4), *session-audio* 0 (32), *arp* 140.58
+rebaselined. Check: typecheck clean; 4811 unit tests; golden 62 of 62 exact; `render-references.ts --verify` 61 of 61
+against step 5's manifest; smoke 278 (the popover, the unit switch, a pitch wire's colour, the tuning dialog, a key row
+without Hz, Escape and the outside click among them), audio 36; link check 154 files.

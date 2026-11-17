@@ -5,7 +5,7 @@ import { smoothingFrames } from './smoothing'
  * with its own facts (`Voice`), parameter tables and buffers; this module places the lanes and sums them.
  *
  * * **Order and position.** Lanes are ordered from the centre outwards: lane 0 is the centre, or with an even count the first right
- *   of it, then the first left, the next right, and so on, so one lane is the voice as it always was. Their positions are spread
+ *   of it, then outwards, right before left (three lanes: 0, +1, −1; four: +⅓, −⅓, +1, −1), so one lane is the voice as it always was. Their positions are spread
  *   evenly over −1 to 1 (0 alone); the `lane` fact is the position, and the lane's detune is `position × detune` cents.
  * * **Level.** A lane's weight is 1 for the centre lane (or the centre pair) and `blend` for the others; its level is its weight over
  *   the root of the sum of the squared weights, so `blend` 1 is ADR-0007's 1/√N and `blend` 0 the centre alone.
@@ -46,7 +46,7 @@ export const LANE_GAIN_MS = 10
 /** A lane count from any value: a whole number from 1 to `MAX_LANES`, 1 when it is not a finite number. */
 export const laneCount = (lanes: number): number => (Number.isFinite(lanes) ? Math.min(MAX_LANES, Math.max(1, Math.round(lanes))) : 1)
 
-/** The place, from left to right (0 to `count` − 1), of lane `lane` of `count`: the centre (or the first right of it) first, then outwards, right before left. */
+/** The place, from left to right (0 to `count` − 1), of lane `lane` of `count`: the centre (or the first right of it) first, then outwards, right before left (three lanes: 0, +1, −1; four: +⅓, −⅓, +1, −1). */
 const placeOf = (lane: number, count: number): number => {
   const centre = count >> 1
   if (count % 2 === 1) return lane % 2 === 1 ? centre + (lane + 1) / 2 : centre - lane / 2

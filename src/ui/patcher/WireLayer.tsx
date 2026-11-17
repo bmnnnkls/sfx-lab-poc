@@ -1,4 +1,4 @@
-import type { NodeShape, Patch, PortRef, ShapePort, WireWidth } from '@core'
+import { type ModuleLibrary, type NodeShape, type Patch, type PortMeaning, type PortRef, type ShapePort, type WireWidth, sourceMeaning } from '@core'
 import { type Point, portPosition, wirePath } from './geometry'
 import { depthTag } from './route-rows'
 import styles from './Patcher.module.css'
@@ -14,6 +14,8 @@ interface WireLayerProps {
   widths?: ReadonlyMap<string, WireWidth>
   /** A wire currently being dragged from an output port to the pointer. */
   pending: { from: PortRef; pointer: Point } | null
+  /** The module definitions, which a wire from a module use is followed through to what it carries. */
+  modules?: ModuleLibrary
   onDisconnect(connectionId: string): void
 }
 
@@ -46,7 +48,32 @@ const wireClass = (port: ShapePort | undefined, channels: number | undefined): s
         ? styles.wideWire ?? ''
         : ''
 
-export const WireLayer = ({ patch, shapes, widths, pending, onDisconnect }: WireLayerProps) => {
+/**
+ * The colour a wire takes from what its source carries (ADR-0003 "Meaning"): audio, pitch, gates and triggers, the modulation
+ * colour for bipolar, unipolar and phase, notes, and a plain value. A wire of notes is notes whatever the port declares.
+ */
+export const carriesClass = (meaning: PortMeaning | undefined, notes: boolean): string => {
+  if (notes) return styles.carriesNotes ?? ''
+  switch (meaning) {
+    case 'audio':
+      return styles.carriesAudio ?? ''
+    case 'pitch':
+      return styles.carriesPitch ?? ''
+    case 'gate':
+    case 'trigger':
+      return styles.carriesGate ?? ''
+    case 'bipolar':
+    case 'unipolar':
+    case 'phase':
+      return styles.carriesMod ?? ''
+    case 'value':
+      return styles.carriesControl ?? ''
+    default:
+      return ''
+  }
+}
+
+export const WireLayer = ({ patch, shapes, widths, pending, modules = [], onDisconnect }: WireLayerProps) => {
   const pendingStart = pending ? portPoint(patch, shapes, pending.from, 'outputs') : null
 
   return (
@@ -59,9 +86,11 @@ export const WireLayer = ({ patch, shapes, widths, pending, onDisconnect }: Wire
         // A route adds to a parameter and is drawn as one, whatever its source carries: dashed in the modulation colour, its depth at the socket.
         const route = connection.role === 'route'
         const width = widths?.get(connection.id)
+        const source = outputOf(shapes, connection.from)
+        const meaning = route ? 'bipolar' : sourceMeaning(patch, connection.from, modules)
         return (
-          <g key={connection.id}>
-            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(outputOf(shapes, connection.from), width?.channels)}`} />
+          <g key={connection.id} className={carriesClass(meaning, source?.kind === 'notes')} data-carries={source?.kind === 'notes' ? 'notes' : meaning}>
+            <path d={path} className={`${styles.wire} ${route ? styles.routeWire : wireClass(source, width?.channels)}`} />
             <path
               d={path}
               className={styles.wireHit}

@@ -285,6 +285,54 @@ describe('the `fm` input (I3b decision 12): Hz added to the frequency the pitch 
   })
 })
 
+describe('the phase wrapped below 0', () => {
+  /** One `process` of `fm.length` frames at `rate`, pitch 69 (440 Hz) and no detune, the phase starting at 0. */
+  const play = (waveform: number, buffered: boolean, rate: number, fm: Float32Array): { osc: Osc; out: Float32Array } => {
+    const osc = oscillator(waveform)
+    osc.values[PITCH] = 69
+    osc.values[DETUNE] = 0
+    if (buffered) osc.buffers[DETUNE] = new Float32Array(fm.length)
+    const out = new Float32Array(fm.length)
+    osc.dsp.process(
+      { ...contextOf(fm.length), sampleRate: rate },
+      { inputs: [[fm]], outputs: [[out]] },
+      { values: osc.values, buffers: osc.buffers, latched: new Uint16Array(osc.values.length) },
+    )
+    return { osc, out }
+  }
+
+  it('a phase a hair below 0 comes back as 0, not as 1: the saw does not play its top, the square its high half, the sine its −2.4e-16', () => {
+    // `fm` of −440.00003 (a float32 step below −440) takes the phase to about −3e-35 at a rate of 1e30, which `phase -= floor(phase)`
+    // turns into exactly 1 in a double: the branch under test puts it back to 0. Without it the phase alternates 1, 0, 1, 0 a frame, so
+    // an odd count of frames ends on 1 and an even count on 0.
+    const rate = 1e30
+    const fm = new Float32Array(127).fill(Math.fround(-440.00003))
+    expect(fm[0]).toBeLessThan(-440)
+    for (const waveform of [0, 1, 2, 3]) {
+      for (const buffered of [false, true]) {
+        const { osc, out } = play(waveform, buffered, rate, fm)
+        const label = `waveform ${waveform}${buffered ? ', buffered' : ''}`
+        expect(phaseOf(osc), label).toBe(0)
+        // Every frame plays phase 0. The triangle reads the same at phase 1 as at 0, so only the others tell the branch apart here.
+        if (waveform !== 3) expect(Array.from(out).every((value) => value === out[0]), label).toBe(true)
+      }
+    }
+  })
+
+  it('and at 48 kHz, from `fm` frames that are exact in float32 (−440 plus k · 2^-15 Hz, k = 8, −1, −1, −1, −1, −4, 0): the seventh plays phase 0', () => {
+    // The six steps take the phase to about −4e-25, then 1 without the branch.
+    const fm = Float32Array.from([8, -1, -1, -1, -1, -4, 0], (k) => -440 + k * 2 ** -15)
+    for (const waveform of [0, 1, 2]) {
+      for (const buffered of [false, true]) {
+        const { osc, out } = play(waveform, buffered, SAMPLE_RATE, fm)
+        const label = `waveform ${waveform}${buffered ? ', buffered' : ''}`
+        expect(out[6], label).toBe(waveform === 0 ? 0 : waveform === 1 ? -1 : 1)
+        expect(phaseOf(osc), label).toBe(0)
+      }
+    }
+  })
+})
+
 describe('rule 4: a NaN frame on an input', () => {
   it('leaves the next block finite: the phase starts it at 0, on every waveform, with and without a buffer', () => {
     for (const waveform of [0, 1, 2, 3]) {

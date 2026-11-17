@@ -383,8 +383,36 @@
   color: var(--text-dim);
 }
 
+/*
+ * A wire's colour is the one its source's meaning names (ADR-0003 "Meaning"), set as `--wire` on the wire's group so that the line
+ * and its downmix mark take it together. A route keeps the modulation colour of its own class.
+ */
+.carriesAudio {
+  --wire: var(--signal-audio);
+}
+
+.carriesPitch {
+  --wire: var(--signal-pitch);
+}
+
+.carriesGate {
+  --wire: var(--signal-gate);
+}
+
+.carriesMod {
+  --wire: var(--signal-mod);
+}
+
+.carriesNotes {
+  --wire: var(--signal-notes);
+}
+
+.carriesControl {
+  --wire: var(--signal-control);
+}
+
 .noteWire {
-  stroke: var(--accent);
+  stroke: var(--wire);
 }
 
 .wideWire {
@@ -411,7 +439,7 @@
 
 /* A knob's value or a parameter socket: a slow signal, drawn thinner and dashed so it reads as "setting", not "sound". */
 .controlWire {
-  stroke: var(--play);
+  stroke: var(--wire);
   stroke-width: 1.5;
   stroke-dasharray: 5 3;
 }

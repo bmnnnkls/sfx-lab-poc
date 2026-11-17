@@ -49,6 +49,7 @@ import { QuickAdd } from './QuickAdd'
 import { NODE_WIDTH, type Point } from './geometry'
 import { paletteFor } from './palette'
 import { RandomizeBar } from './RandomizeBar'
+import { VoicesPopover } from './VoicesPopover'
 import { PropertyEditor } from './PropertyEditor'
 import { wireKey } from './wire-key'
 import { centredOn, freeSpot } from './placement'
@@ -61,8 +62,6 @@ const SUFFIX: Record<TrackGraph, string> = { patch: '', fx: ' effects', notes: '
 
 const graphOf = (track: Track, graph: TrackGraph): Patch =>
   graph === 'fx' || track.kind !== 'instrument' ? track.fx : graph === 'notes' ? track.noteGraph : track.patch
-
-const VOICE_OPTIONS = [1, 2, 3, 4, 6, 8, 12, 16]
 
 /**
  * The layouts the Layout select lists (ADR-0006 rule 5): mono and stereo can be chosen; the others are in the engine's tables but
@@ -116,7 +115,6 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   useWatchParams(graph === 'notes' ? null : ownerId)
   const modules = useProjectStore((state) => state.project.modules)
   const store = useProjectStore.getState
-  const setTrackVoices = useProjectStore((state) => state.setTrackVoices)
   const setTrackLayout = useProjectStore((state) => state.setTrackLayout)
   const setGroupLayout = useProjectStore((state) => state.setGroupLayout)
 
@@ -326,16 +324,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
         <div className={styles.toolbar}>
           {!definition && <strong>{title}</strong>}
           {!definition && graph === 'patch' && track?.kind === 'instrument' && (
-            <label className={styles.voices} title="Maximum simultaneous notes for this instrument">
-              Voices
-              <select value={track.voices.count} onChange={(event) => setTrackVoices(track.id, { ...track.voices, count: Number(event.target.value) })}>
-                {VOICE_OPTIONS.map((count) => (
-                  <option key={count} value={count}>
-                    {count}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <VoicesPopover track={track} />
           )}
           {!definition && graph !== 'notes' && (
             <label

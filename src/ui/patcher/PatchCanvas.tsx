@@ -378,7 +378,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
           data-testid="patch-surface"
         >
-          <WireLayer patch={patch} shapes={shapes} widths={widths} pending={pending} onDisconnect={onDisconnect} />
+          <WireLayer patch={patch} shapes={shapes} widths={widths} modules={modules} pending={pending} onDisconnect={onDisconnect} />
           {visible.map((node) => (
             <NodeView
               key={node.id}

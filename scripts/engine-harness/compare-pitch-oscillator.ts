@@ -376,8 +376,8 @@ const out = (): Spec => ({ id: 'out', type: 'output' })
       }
     }
   }
-  // The rule's own error, the bound: (1 + d)^s against 1 + d · s is d² · s(s − 1) / 2 in nepers to second order, an even term in
-  // s around its middle, so no linear depth cancels it; at s = −1 it is log2(1 / (1 − d²)), 0.0212 cent. With a float32 step of
+  // The rule's own error, the bound: (1 + d)^s against 1 + d · s is d² · s(s − 1) / 2 in nepers to second order, quadratic in s and
+  // worst at s = −1 (d² nepers), so no linear depth cancels it; there it is 1200 · log2(1 / (1 − d²)) cent, 0.0212. With a float32 step of
   // the pitch (the Note's buffer and the Add's output hold it) on top: 100 · 2^-17 cent for a pitch under 128.
   const bound = 1200 * Math.log2(1 / (1 - d * d)) + 100 * 2 ** -17
   report(worst <= bound, `rewire, the organ's vibrato as lfo · 12 · log2(1.0035) semitones on the pitch against ${commit}'s note.frequency × (1 + lfo · 0.0035), the LFO from −1 to 1: within ${worst.toFixed(4)} cent (worst at lfo ${worstAt}), inside the rule's own ${bound.toFixed(4)}: 1200 · log2(1 / (1 − d²)) at the trough, where the exponential vibrato is sharp of the linear one, and a float32 step of the pitch`)

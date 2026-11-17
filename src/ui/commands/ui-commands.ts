@@ -89,6 +89,14 @@ export const UI_COMMANDS: readonly Command[] = [
     run: () => showDialog({ kind: 'export-audio' }),
   },
   {
+    id: 'file.tuning',
+    category: 'File',
+    title: 'Project tuning…',
+    tooltip: 'The reference pitch, or a Scala tuning file, for the keys of this project',
+    takesFocus: true,
+    run: () => showDialog({ kind: 'tuning' }),
+  },
+  {
     id: 'view.theme',
     category: 'View',
     title: 'Theme',

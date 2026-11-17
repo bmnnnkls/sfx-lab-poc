@@ -9,6 +9,8 @@ export const FILE_MENU: readonly CommandMenuItem[] = [
   'file.export-audio',
   'file.import',
   SEPARATOR,
+  'file.tuning',
+  SEPARATOR,
   'file.new',
   SEPARATOR,
   'file.open-example',

@@ -4,8 +4,8 @@ import { enumerateControlTargets } from '../control'
 import { exampleProjects } from '../examples'
 import { type AssetPayload, assetSignature } from '../preset'
 import type { Patch, PatchNode } from '../patch'
-import type { InstrumentTrack, Project } from '../project'
-import { captureLibraryClip } from './clips'
+import { createEmptyProject, defaultVoiceSettings, type InstrumentTrack, type Project, type VoiceSettings } from '../project'
+import { captureLibraryClip, graphShape } from './clips'
 import { emptyLibrary } from './types'
 import { stableHash64 } from './link'
 
@@ -69,6 +69,56 @@ describe('signatures of graphs without routes', () => {
     const { kind, graph } = ROUTE_FREE['insert-chain']!
     const routed = { ...graph, connections: graph.connections.map((wire) => (wire.id === 'w5' ? { ...wire, role: 'route' as const, depth: 0.5 } : wire)) }
     expect(signOf(kind, routed)).not.toBe(BEFORE_ROUTE_FIELDS['insert-chain'])
+  })
+})
+
+/**
+ * The same frozen graphs as a lane's graph signature (`graphShape`, hashed) and as the parts of an instrument payload, pinned at the
+ * values the code had when this was added (I3b step 8). The fixture holds no sound patch, so a frozen graph stands in for one: a
+ * signature holds a graph's nodes and wires and no parameter value, whatever the graph is for. An instrument's signature also holds
+ * its voices (`voicesShape`: the count alone at one lane, so a track saved before the settings signs as it did).
+ */
+const FROZEN_CURRENT: Readonly<{
+  lanes: Readonly<Record<string, string>>
+  instruments: Readonly<Record<string, string>>
+}> = {
+  lanes: { 'insert-chain': 'f1e80448ae624325', 'insert-tone': '01d9d01dc252dc01', 'notes-transpose': 'e0d04f2fd5061c07' },
+  instruments: { 'eight voices': 'de083aba41753d18', 'twelve voices': 'd5bd6802742c9eac', 'two lanes': 'b9e2846c680c4aef' },
+}
+
+describe('signatures of frozen graphs as a lane and as an instrument', () => {
+  const laneOf = (kind: 'audio-effect' | 'note-effect', graph: Patch): string => {
+    const base = createEmptyProject()
+    const track = base.tracks[0] as InstrumentTrack
+    const project = { ...base, tracks: [kind === 'audio-effect' ? { ...track, fx: graph } : { ...track, noteGraph: graph }] }
+    return stableHash64(graphShape(project, { kind: 'track', trackId: track.id }, kind === 'audio-effect' ? 'fx' : 'notes')!.signature)
+  }
+
+  it('a lane\'s graph signature is what it was when it was pinned', () => {
+    expect(Object.fromEntries(Object.entries(ROUTE_FREE).map(([name, { kind, graph }]) => [name, laneOf(kind, graph)]))).toEqual(FROZEN_CURRENT.lanes)
+  })
+
+  it('an instrument payload signs as it did: eight voices, twelve, and two lanes', () => {
+    const patch = ROUTE_FREE['insert-chain']!.graph
+    const noteGraph = ROUTE_FREE['notes-transpose']!.graph
+    const signOf = (voices: VoiceSettings) => stableHash64(assetSignature({ kind: 'instrument', patch, noteGraph, voices, modules: [], sampleIds: [] }))
+    const settings = defaultVoiceSettings(12)
+    expect({
+      'eight voices': signOf(defaultVoiceSettings()),
+      'twelve voices': signOf(settings),
+      'two lanes': signOf({ ...settings, unison: { ...settings.unison, lanes: 2 } }),
+    }).toEqual(FROZEN_CURRENT.instruments)
+  })
+
+  it('and a route, another count or a lane makes one sign otherwise: the guard can fail', () => {
+    const { kind, graph } = ROUTE_FREE['insert-chain']!
+    const routed = { ...graph, connections: graph.connections.map((wire) => (wire.id === 'w5' ? { ...wire, role: 'route' as const, depth: 0.5 } : wire)) }
+    expect(laneOf(kind, routed)).not.toBe(FROZEN_CURRENT.lanes['insert-chain'])
+    const patch = graph
+    const noteGraph = ROUTE_FREE['notes-transpose']!.graph
+    const sign = (count: number, lanes: number) => stableHash64(assetSignature({ kind: 'instrument', patch, noteGraph, voices: { ...defaultVoiceSettings(count), unison: { ...defaultVoiceSettings().unison, lanes } }, modules: [], sampleIds: [] }))
+    expect(sign(8, 1)).not.toBe(sign(12, 1))
+    expect(sign(12, 1)).not.toBe(sign(12, 2))
   })
 })
 

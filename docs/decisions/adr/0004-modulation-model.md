@@ -7,22 +7,26 @@ deciders: project owner
 
 ## Context
 
-* Today a wire into a parameter socket **replaces** the parameter. Several wires add up, and "to add on top of a stored
+What the model starts from, and what it keeps:
+
+* A wire into a parameter socket **replaces** the parameter. Several wires add up, and "to add on top of a stored
   value use an *Add* node" ([control nodes](../../architecture/control-nodes-and-panels.md)).
-* Sockets are read **once per 128-frame block**: the first frame of each source is summed and delivered as the parameter's
-  value (a `setParam` call before I1, a `ParamFrame` value since). A modulated cutoff or level steps every 2.67 ms.
-* Only automation curves, and wires downstream of one, reach a node per frame. The stage loop did it by re-running the
+* Sockets were read **once per 128-frame block**: the first frame of each source was summed and delivered as the
+  parameter's value (a `setParam` call before I1, a `ParamFrame` value since). A modulated cutoff or level stepped every
+  2.67 ms.
+* Only automation curves, and wires downstream of one, reached a node per frame. The stage loop did it by re-running the
   whole node once per frame with `frames = 1`, allocating a buffer, a `Map` and closures per call. Automation of a wired
-  parameter is dropped.
+  parameter was dropped.
 * Three nodes had dedicated audio-rate modulation inputs, each in its own unit: the oscillator's `pitch` (semitones ×
-  *Pitch CV*), the filter's `cutoff` (octaves × *CV amt*) and the gain's `cv` (a multiplier).
+  *Pitch CV*), the filter's `cutoff` (octaves × *CV amt*) and the gain's `cv` (a multiplier). The first two went, their
+  work a route (below); the gain's `cv` stays, an audio multiplier and not a parameter.
 * Voice outputs wired into a shared node are summed across voices (`src/core/instrument/stages.ts`), into a socket as
   into an input.
 * Flagships (Serum, Vital, Phase Plant, Bitwig) apply modulation the same way: *source × depth*, added to the knob's
-  position on the knob's own scale, clamped, and shown as a ring on the knob. Depth and polarity sit on the route. Our
-  model can't express "the knob, plus an LFO, plus the mod wheel" without three helper nodes per parameter, and it
-  can't show it.
-* Panels rely on the replace model: a panel knob is a control node wired into a socket. That must keep working.
+  position on the knob's own scale, clamped, and shown as a ring on the knob. Depth and polarity sit on the route. The
+  replace model alone can't express "the knob, plus an LFO, plus the mod wheel" without three helper nodes per
+  parameter, and can't show it.
+* Panels rely on the replace model: a panel knob is a control node wired into a socket. That keeps working.
 
 ## Decision
 

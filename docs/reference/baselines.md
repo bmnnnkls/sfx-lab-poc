@@ -157,7 +157,7 @@ threshold for building it in an idle callback is 150 ms.
 
 ## Audio engine
 
-The newest engine figures are [Engine PI, I1](#engine-pi-i1), below, taken against [I0](#engine-pi-i0). The F1 capacity campaign (2026-10-19) set the
+The newest engine figures are [Engine PI, I3b](#engine-pi-i3b), below, taken against [I3a](#engine-pi-i3a). The F1 capacity campaign (2026-10-19) set the
 accepted worklet results (first callback 3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead), which are in
 [STATUS](../STATUS.md#accepted-limits); the method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md)
 and [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
@@ -449,15 +449,77 @@ The rows above that name `stereoReverb` (the node rows of I0 and I1, I2's modula
 measured: the node was replaced by *Reverb* at `spread` 1 in I3a, and a file that still holds one loses it on load (the reader
 skips a node of an unknown type with a warning).
 
+## Engine PI, I3b
+
+What a block costs and allocates after the voices, pitch and tuning work (the engine PI's I3b: a pool with two spare
+voices and fading steals, the voice's facts as one typed array, pitch as a note number on the oscillator, the sampler
+and the comb, `fm`, unison lanes, tuning), against [I3a](#engine-pi-i3a). Taken on 2026-11-17 on the same Apple M3 Pro
+(12 cores), Node v24.22.1, darwin arm64, 48 kHz, 128-frame blocks, through `npm run measure` (the native runner), at
+HEAD `e5b51e4` with the uncommitted tree of I3b's step 8 (the commit that follows holds that tree). All ten runs started
+below a 1-minute load of 6 (3.1 to 4.8 before and after; the 5-minute load was 7 to 10 at the start). Two runs back to
+back of the scenes, nodes, presets and modulated-parameter runners, one of the allocation probe and one of the build
+runner; `compare-runs.ts` flags one scene (`starters/1-start`, 0.03 ms), four of 81 node rows (the jumpers `follower`,
+`controlDelay`, `schmitt` and `quantize`), one of 319 preset rows (`glass-rain/ticks/pattern`) and two of 317
+modulated-parameter rows (`sampler/tune`, the 0.05 µs `msToHz/unwired`), so it is not a baseline by the strict test of
+two runs with no flagged row; the means of two are used. Full tables, the per-step costs and the commands are in
+[measurements/engine-pi-i3b/final](../measurements/engine-pi-i3b/final/README.md).
+
+**Scenes** (ms per block, mean of two runs, against I3a's mean). No scene is more than 10% slower; the geometric mean of the 19
+ratios is 1.033, the sum 2.388 ms (I3a) to 2.479:
+
+| Scene | I3b | I3a | Ratio |
+|---|---|---|---|
+| Low Light 4 Hook | 0.194 | 0.180 | 1.08 |
+| Glass Rain 5 Storm | 0.187 | 0.173 | 1.08 |
+| Glass Rain 6 Clearing | 0.157 | 0.147 | 1.07 |
+| Low Light 5 Break | 0.166 | 0.155 | 1.07 |
+| Low Light 6 Build | 0.236 | 0.233 | 1.01 |
+| Low Light 7 Drop | 0.200 | 0.193 | 1.03 |
+
+**Presets** (319 rows, 309 of them I3a's, mean of two runs): the geometric mean of the 309 ratios is 1.066 (held 1.060,
+chord 1.052, pattern 1.069, idle 1.033, per voice 1.122), and **93 rows are more than 10% slower** (15 are more than 10%
+faster, the legato presets' chords). Run at I3a's step 7 and at each of I3b's steps in one session, the cost builds up
+by 1.020 (step 2, the pool), 1.027 (step 3, the facts), 0.995, 1.012 (step 5, the rewire) and 1.015 (step 6, lanes);
+step 7 (tuning) measured A B A B against step 6 reads 0.997 and 1.006 on the pattern rows, no cost. The 93 rows: 8 of
+the *stab* and *organ-stab* at 16 voices (1.37 to 2.71, the owner's call); 42 whose largest single step is 1.10 or more,
+with the cause the ledger records, 32 from step 5's rewire (routed cutoffs and the rewire's math nodes: *riser*, *wind*,
+*basic-synth*, *noise-sweep*, *heart*, *pad*, *pluck*, *drone*, *arp*, 1.10 to 1.42) and 10 from step 3's Note node
+(0.09 to 0.24 µs a block a voice, on short presets); and 43 with every step below 1.10 (30 of them at 1.08 or below), a
+sum of small steps **to which the ledger gives no cause of their own**. The flagship voice per voice (µs a block): 11.6
+at 1 lane, 45.5 at 4, 90.1 at 8 (ADR-0015's 40 µs fits three lanes).
+
+**Nodes** (µs per block, mean of two runs): 81 rows, 79 of them I3a's, geometric mean of the ratios 0.989, three more than 10%
+slower: `note` 0.243 (I3a 0.091, eleven outputs written every block), and the jumpers `follower` and `schmitt`. `oscillator` 1.18
+(1.98), `oscillator/fm` 1.22, `filter` 0.48 (0.91) and `filter/stereo` 0.96 (1.83), `sampler` 1.63 (1.71), `comb` 1.09, `tuning` 0.57.
+
+**A modulated parameter** (mean of two runs): of 160 node rows (I3a's 161) 122 are above 1.2× and 64 above 2×, the
+geometric mean of the ratios 2.40 (2.33); against I3a's 308 common rows the geometric mean is 1.005 and three are more
+than 10% slower (`automation/oscillator/automated` 2.70 to 3.25 µs, the curve moves the pitch every frame and a moving
+pitch is converted per frame; `hzToMidi/unwired` and `msToHz/unwired`, 0.05 to 0.07 µs rows; the constant row beside it,
+1.92 to 2.06, is +7% with no known cause). The oscillator's `pitch` is 1.21 µs constant and 2.29 under a curve; under an
+LFO route 6.05 (I3a's `frequency` 5.65), the sampler's `pitch` 8.09 and the comb's 7.57.
+
+**Build and memory at the cap** (the flagship voice, `new Instrument`): 8 voices × 1 lane 0.89 ms and 1.0 MB, 32 × 1 2.36 ms and
+3.1 MB, 32 × 4 (136 copies with the spares') 6.62 ms and 12.1 MB, 16 × 8 (144) 6.79 ms and 9.5 MB, 32 × 8 (272, above the cap) 11.74 ms
+and 23.9 MB.
+
+**Allocation** (bytes per block after warm-up): Low Light *Drop* **1 161**, *steal* **80**, *automation* **36**, *arrangement* **1.4**
+(I3a 96), *session-audio* **0** (32), *arp* **141** (145, baselined again, BACKLOG X18); *no-notes*, *count-in*, *routed*, *sets*, *newest*
+and *telemetry* read **0**; *bent*, *bent-still* and *unison* 43.8 to 43.9, the clip launcher's note events and nothing beyond them
+(*unison-sets* 50.8); no collection in any window, and **all 148 node rows** and **3 graph rows** read 0.
+
 ## Bit-for-bit references
 
-The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's, the
-Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I3a's set, the current one, is in
-[measurements/engine-pi-i3a](../measurements/engine-pi-i3a/changed-renders.md) (ten renders changed from I2's, the Hall returns on
-*Reverb*); I2's is in [measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md); I0's stays in
-[measurements/engine-pi-i0](../measurements/engine-pi-i0/README.md#the-reference-set-step-6), for I6's listening pass. The
-sampler's output is held by the two hashes in `sampler.node.test.ts`.
+The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
+the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
+([verification](../dev/verification.md#golden-renders)). I3b's set, the current one, is in
+[measurements/engine-pi-i3b](../measurements/engine-pi-i3b/changed-renders.md) (60 renders changed from I3a's: 26 steals
+that now fade and reset, the cutoff's read point, the voice settings given to presets, the pitch in the last bits);
+I3a's is in [measurements/engine-pi-i3a](../measurements/engine-pi-i3a/changed-renders.md) (ten renders changed from
+I2's, the Hall returns on *Reverb*); I2's is in
+[measurements/engine-pi-i2](../measurements/engine-pi-i2/changed-renders.md); I0's stays in
+[measurements/engine-pi-i0](../measurements/engine-pi-i0/README.md#the-reference-set-step-6), for I6's listening pass.
+The sampler's output is held by the hashes in `sampler.node.test.ts`.
 
 ## Bundle
 
@@ -505,3 +567,4 @@ The main development machine (12 logical cores), on `feat/library-improvements`:
   adapter and `old-projects.test.ts` (406 tests in 7 files) are gone. `npm run golden` takes 27 to 36 s (62 tests, exact mode with the WAVs).
 * **`npm test` after I3a** (2026-11-16, `414d33a` with step 7): 369 files (8 skipped) and 4534 tests (7 skipped) in 18 s. `npm run golden` takes
   about 35 s (62 tests, exact mode with the WAVs).
+* **`npm test` after I3b** (2026-11-17, `e5b51e4` with step 8): 389 files (9 skipped) and 4809 tests (8 skipped) in about 24 s.

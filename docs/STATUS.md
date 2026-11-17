@@ -84,7 +84,8 @@ control. 12 renders changed (Perlin-fed pans, random-fed cutoffs): the three aud
 are under −94 dBFS, and the references were retaken. Scenes cost 1.02 of I1; presets 1.04 (19 of 309 rows more than 10% slower, accepted); the flagship voice,
 now with routes, 13.1 µs against the 40 µs budget; the allocation probe as I1 left it
 ([baselines](reference/baselines.md#engine-pi-i2), [campaign](measurements/engine-pi-i2/final/README.md)). Not done:
-routes in shipped content and the route list (I6); a held source's change on an audio-rate parameter still steps
+the route list (I6) and routes in the content beyond the pitch and cutoff CVs I3b put on them; a held source's change on an
+audio-rate parameter still steps unless it comes from the Note node, whose pitch, pressure, bend and slide ramp since I3b
 (BACKLOG X14); the golden check in CI (T12); 117 of 164 modulated-parameter rows still above 1.2× (I5).
 
 **I3a, channels and layouts, is done** (2026-11-16, landed the same day, on `feat/engine-pi`, not yet merged;

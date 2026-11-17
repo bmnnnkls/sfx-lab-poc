@@ -1,5 +1,6 @@
 import { CC_NAMES, type ParamSpec, type RoutePolarity } from '@core'
 import { useEffect, useRef, useState } from 'react'
+import { PITCH_UNITS, hzToNote, isKeyParam, isPitchUnit, noteToHz, pitchUnitFor, setPitchUnit, useDisplayUnits } from '../shared/display-units'
 import { Icon } from '../shared/icon'
 import { formatParam, fromSlider, snapToStep, toSlider } from '../shared/param-scale'
 import { paramTooltip } from '../shared/tooltip/tooltip-text'
@@ -167,6 +168,11 @@ const ReleaseSlider = ({ spec, value, disabled, onChange }: SliderProps) => {
 export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, canUnwire = true }: ParamRowProps) => {
   const { spec, value, drivenBy } = row
   const driven = drivenBy !== undefined
+  const units = useDisplayUnits()
+  // A pitch row's field is typed in the browser's unit: Hz when it chose Hz, else the note number (the name is shown beside it).
+  const pitch = spec.format === 'midiNote'
+  const unit = pitchUnitFor(spec, units.pitch)
+  const inHz = pitch && unit === 'hz'
   return (
     <div className={styles.row} data-param={spec.id} data-driven={driven} data-tooltip={paramTooltip(spec, drivenBy)}>
       <span className={styles.rowLabel}>{spec.label}</span>
@@ -180,9 +186,30 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, can
         </select>
       ) : (
         <div className={styles.rowControl}>
-          <NumberField className={styles.number} label={`${spec.label} value`} value={value} disabled={driven} onRelease={spec.structural === true} onChange={(next) => onChange(clampToSpec(spec, next))} />
+          <NumberField
+            className={styles.number}
+            label={`${spec.label} value`}
+            value={inHz ? noteToHz(value) : value}
+            disabled={driven}
+            onRelease={spec.structural === true}
+            onChange={(next) => {
+              if (inHz && !(next > 0)) return
+              onChange(clampToSpec(spec, inHz ? hzToNote(next) : next))
+            }}
+          />
           {spec.unit && !spec.format && <span className={styles.unit}>{spec.unit}</span>}
-          {spec.format === 'midiNote' && <span className={styles.unit}>{formatParam(spec, value)}</span>}
+          {pitch && (
+            <span className={styles.pitchUnit}>
+              {unit === 'name' && <span className={styles.unit}>{formatParam(spec, value, units)}</span>}
+              <select aria-label={`${spec.label} unit`} data-tooltip="How pitches are shown in this browser. The value in the patch is a note number either way." value={unit} onChange={(event) => isPitchUnit(event.target.value) && setPitchUnit(event.target.value)}>
+                {PITCH_UNITS.filter((choice) => choice.value !== 'hz' || !isKeyParam(spec)).map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
           {spec.format === 'midiCC' && CC_NAMES[Math.round(value)] && <span className={styles.unit}>{CC_NAMES[Math.round(value)]}</span>}
           {showsSlider(spec) &&
             (spec.structural === true ? (

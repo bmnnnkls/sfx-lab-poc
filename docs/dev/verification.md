@@ -26,8 +26,8 @@ load-sensitive, and `test:browser` runs them after the smoke groups, so the two 
 
 | Group | What it covers | Run it for changes in |
 |---|---|---|
-| `pulse` | Startup, saving and opening projects, commands and keys, graph navigation, drawing routes in the patcher, linked selection, tempo, MIDI | Always, before every commit |
-| `workbench` | Docking and layout, every view at its minimum size, context menus, pinned panels, drag and drop between views | `ui/layout`, `ui/commands`, `ui/file-menu`, `ui/shared`, `ui/controls`, `ui/panel`, `ui/pinned`, any `.css` |
+| `pulse` | Startup, saving and opening projects, commands and keys, graph navigation, drawing routes in the patcher, the Voices popover, pitch units, wire colours, linked selection, tempo, MIDI | Always, before every commit |
+| `workbench` | Docking and layout, every view at its minimum size, context menus, pinned panels, drag and drop between views, the tuning dialog | `ui/layout`, `ui/tuning`, `ui/commands`, `ui/file-menu`, `ui/shared`, `ui/controls`, `ui/panel`, `ui/pinned`, any `.css` |
 | `timeline` | The arrangement and its marks, automation, the Tracks tree, group buses | `ui/arrangement`, the clip editors, `ui/automation`, `ui/tracks`, `ui/mixer`, `core/automation`, clips and groups in `core/project` |
 | `samples` | The wave editor, its marks, panes and spectrogram | `ui/wave-editor`, `ui/samples`, `state/wave-*`, `core/sample`, `core/spectrum`, `audio/spectrum*` |
 | `library` | The Library tree, *This project*, the Factory, Sounds and presets, bundles | `ui/library`, `ui/presets`, `core/library`, `core/preset`, `core/examples/factory`, `storage/library-*`, `app/library*`, `app/factory-library.ts` |
@@ -330,3 +330,22 @@ and not in CI. It is part of the gate for a change to an engine path (`core/engi
 `audio/`: run `npm run golden` beside the audio specs). The references are retaken on purpose, after a
 listening check, when a change is meant to alter the sound ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8); a
 reseed moves the *stochastic* renders the same way.
+
+## Comparing with the commit before
+
+A step that rewires how a node plays, and must sound the same where it can, is checked against the commit before it: the old code is
+read through `git archive <commit> src/core` into `$TMPDIR` and imported beside the new (ADR decision 205), and each case runs on
+both, bit for bit where the arithmetic is the same and within a stated bound in cents where it is not. The scripts in
+`scripts/engine-harness/` are the models:
+
+* `compare-pitch-nodes.ts [<commit>]`: the sampler and the comb on `Note.pitch` against their old `freq` and follow paths, over the 128
+  keys and several roots, held and on a moving pitch.
+* `compare-pitch-oscillator.ts <commit>`: the oscillator, the filter's key tracking and each rule of the content's rewire, with the
+  conversions counted.
+* `count-steals.ts [<out folder>]`: renders the reference set with the code as it is, counts the steals and the LFOs on a random
+  shape in each render, and compares each with its reference WAV: which renders a change of the steal moved.
+* `compare-render-sets.ts <before> <after>`: two folders of renders compared render by render, with the levels, for a listening check.
+* `pin-route-free-signatures.ts [<commit>]`: the preset signatures of the frozen route-free graphs as the code at a commit signs them
+  (the values `wire-signatures.test.ts` pins).
+* `probe-bent-first.ts`: the allocation probe's *bent*, *bent-still* and *routed* scenes in a fresh process, the order in which a
+  moving pitch's per-frame conversion is met before the node rows have warmed the code.

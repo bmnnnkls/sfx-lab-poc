@@ -1,6 +1,7 @@
 import { useLayoutStore, useProjectFiles } from '@state'
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { ExportAudioDialog } from '../file-menu/ExportAudioDialog'
+import { TuningDialog } from '../tuning/TuningDialog'
 import { SaveLayoutDialog } from '../layout/SaveLayoutDialog'
 import type { LayoutPersistence } from '../layout/use-layout-persistence'
 import { useActionContext } from '../shared/menu'
@@ -68,6 +69,8 @@ const HostDialogs = () => {
       return <SaveLayoutDialog names={names} onSave={saveLayout} onClose={close} />
     case 'export-audio':
       return <ExportAudioDialog onClose={close} />
+    case 'tuning':
+      return <TuningDialog onClose={close} />
     case 'shortcuts':
       return <KeyboardShortcuts onClose={close} />
     default:

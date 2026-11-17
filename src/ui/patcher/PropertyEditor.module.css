@@ -183,3 +183,10 @@
   font-size: 11px;
   line-height: 18px;
 }
+
+/* A pitch row's value as a name, and the choice of how pitches are shown. */
+.pitchUnit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

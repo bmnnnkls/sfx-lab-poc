@@ -209,7 +209,11 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   `control` (read from the source's last frame once per block at block rate, every frame at audio rate, so an LFO can drive a socket; a wider source is downmixed by the table first, ADR-0006 rule 3); never to or from `notes`. The patcher's list of the
   ports it draws as controls is `CONTROL_PORTS` (`patch/node-shape.ts`); a modulation *input* that stays one mono signal in a
   lifted node declares `channels: 1` (sockets are mono either way).
-  Wires from a control output are drawn dashed green; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
+  A wire takes its colour from what its source carries (`PortSpec.carries`, ADR-0003; `WireLayer`, `sourceMeaning` through module uses):
+  `--signal-audio` for audio, `--signal-pitch` for a pitch, `--signal-gate` for a gate or a trigger, `--signal-mod` for bipolar,
+  unipolar and phase, `--signal-control` for a plain value and `--signal-notes` for a stream of notes, set as `--wire` on the wire's
+  group so the downmix mark follows it; the group says the meaning in `data-carries`. A wire from a control output is also drawn dashed
+  and thin; a route, whatever it comes from, is drawn dashed in the modulation colour (`--signal-mod`)
   with its depth as a signed percent of the travel at its socket; a route's hit path and its row in the editor's list say what it is.
   `CONTROL_PORTS` is a list, not derived from the ports' meanings: the meanings (ADR-0003) do not separate a knob's or a meter's `value`
   port from the gain's `cv` or the filter's `cutoff`, which carry the same, and the confidence of the pitch analyser and the MIDI CC node's output are
@@ -240,6 +244,10 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   once per stretch of 16 for the settings the spec names `sampled` (a costly derive), so a moving setting follows its source. A rule marked `pure` (no state: arithmetic,
   conversions, Map range, Quantize, Mix, MIDI to Hz) with nothing wired into it runs once per block and fills the buffer. Together about
   2.4 times cheaper per audio-rate math node (2.7 % to 1.1 % of real time each in the test container), with output identical to the bit.
+* **Tuning** (`dsp/nodes/tuning.node.ts`, category *Math*, not a `mathNode`: it keeps its last output through a non-finite input, so it is not
+  elementwise, and it declares no `global`). It maps a pitch through one of the project's tuning files: `mode` *keys* looks the input up as a
+  key, *snap* moves it to the nearest step of the table; `in` and `out` carry `pitch`. The file is chosen in the property editor's picker beside
+  the sampler's, and with none the node is 12-TET at 440 Hz ([graphs and nodes](graphs-and-nodes.md#tuning)).
 * **Sources of sound and chance** (`dsp/random.ts`, `dsp/nodes/{noise,perlin,geiger,random}.node.ts`). Everything random is **seeded**
   (`createRng`, mulberry32; `hashSigned` for lattice points), never `Math.random` or the clock, so a render comes out the same every
   time (exports, tests, a sound you want back); each has a `seed` parameter (no socket: `socket: false`). **A seed per voice:** a voice
@@ -384,9 +392,27 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   Auto draws what reaches it). Where a wider signal meets a narrower input, a parameter socket or the graph's end, the wire
   carries a **downmix marker**, a small dot with an arrowhead just before the input, whose tooltip reads "Downmixed: N channels
   into M" (by the table, [mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)); the patch plays either way. Inside an open module, wires are drawn by their ports' declared counts and carry no downmix marks: a module is one definition used in many places, each handing it something different. The marks show in the track's, return's, group's or master's own graph, where the owner's layout and what it hands the graph are known. The
-  graph editor's toolbar has a **Layout** select after the title (after Voices on an instrument's patch tab), on the patch and
+  graph editor's toolbar has a **Layout** select after the title (after the Voices button on an instrument's patch tab), on the patch and
   fx tabs of every kind of track and on a group bus's graph: Mono and Stereo, with "Quad (later)", "5.1 (later)", "7.1 (later)"
   and "7.1.4 (later)" disabled; the master's is disabled at Stereo. It is hidden inside a module and on a notes tab. A change is `track/setLayout` and rebuilds the graph.
+* **Voices and tuning** (`VoicesPopover`, `voices-model.ts`). The **Voices · N** button at the start of an instrument's patch toolbar opens a popover
+  (a `dialog` that Escape and a click outside close) with the track's `VoiceSettings` (ADR-0007 rule 1): the count (1 to 32), the mode
+  (poly, mono, legato), the priority (enabled in mono and legato), the glide (off, always, legato only; its time and whether it is seconds to arrive
+  or seconds per octave) and the unison (lanes 1 to 8, detune in cents, spread, blend; the last three disabled at one lane). Each field sends the
+  whole settings through `setTrackVoices`, which sanitizes, and shows what came back: the line beside the lanes says the count the cap allows
+  (`floor(128 / lanes)`, at most 32; `data-cap`), and a count typed above it is lowered in its field. Numbers commit when the field is left or Enter is
+  pressed, so a half-typed count does not rebuild the voices. The popover's *Tuning* select is the track's own tuning: *Follow project*,
+  *12-TET, 440 Hz* (a kit) or one of the project's files (`setTrackTuning`; a file the project no longer holds shows as "missing file").
+  The project's is in **File → Project tuning…** (`TuningDialog`, a host dialog, `file.tuning` in the palette): the tuning (12-TET or a file),
+  the reference pitch A4 (400 to 480 Hz, held to it before it is sent), the files the project holds with *Remove*, and an *Import* that takes one
+  `.scl` and optionally its `.kbm` (`pairTuningFiles`; the tuning is named after the scale's file); a file the core refuses shows its message,
+  which names the line, under the list. The store's `importTuning`, `removeTuning`, `setProjectTuning` and `setTrackTuning` are one undo step each.
+* **Pitch and phase units** (`ui/shared/display-units.ts`). A parameter shown as a MIDI note (`format: 'midiNote'`) is shown in the unit the browser
+  chose: a note name with the cents off the nearest note ("A3", "C4 +25 ct"), Hz, or the note number. Each pitch row of the property editor has the
+  select (*Pitch unit*), and its field is typed in Hz when Hz is chosen and as a note number otherwise; the patch always holds the note number. The
+  choice is per browser (`sfxlab:pitch-unit`, `sfxlab:phase-unit` in `localStorage`, read and written inside `try`, shared by every row through
+  `useDisplayUnits`), read by `formatParam`. `formatPhase` shows a phase as 0 to 1 or in degrees; no node has a phase parameter yet, so no row
+  offers the choice.
 * **Controls inside modules** (`core/patch/module-controls.ts`, `ModuleControl`). Two ways in, both from the plan. **Exposed inputs:** any inner
   socket, `param:` ones included, can be ticked in the module's interface (its row says *socket*); it becomes an input of kind `control` on
   the use, the parent wires a control or a signal into it, and flattening turns that into a wire into the inner node's socket (nothing

@@ -2,7 +2,7 @@ import { type NodeShape, type Patch, addNode, createNode, describeNode, drawWire
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { WireLayer } from './WireLayer'
+import { WireLayer, carriesClass } from './WireLayer'
 
 /* A route is drawn dashed in the modulation colour with its depth at the socket; a binding is drawn as before. */
 
@@ -72,5 +72,42 @@ describe('wires by width', () => {
     expect(html).toContain(`data-testid="downmix-${intoEnd!.id}"`)
     expect(html).toContain('Downmixed: 2 channels into 1')
     expect(draw(wired, wireWidths(wired, [], { input: 1, output: 2 }))).not.toContain('downmix-')
+  })
+})
+
+/* A wire takes its colour from what its source carries (ADR-0003 "Meaning"): one class per token, and the meaning on the group. */
+describe('wires by what they carry', () => {
+  const patch = ['note', 'oscillator', 'lfo', 'filter', 'control', 'trackOut'].reduce(
+    (current, type, index) => addNode(current, { ...createNode(type, index * 200, 0), id: type }),
+    { nodes: [], connections: [] } as Patch,
+  )
+  const wire = (from: [string, string], to: [string, string]) => drawWire(patch, { node: from[0], port: from[1] }, { node: to[0], port: to[1] })
+  // The class names are the module's, hashed; the group's own class is the one that names a token.
+  const group = (html: string) => {
+    const [, classes, carries] = html.match(/<g class="([^"]*)" data-carries="([^"]*)"/) ?? []
+    return [classes?.match(/carries\w+?(?=_[0-9a-f]{6}|$)/)?.[0]?.replace(/^_/, ''), carries]
+  }
+  const draw = (drawn: Patch) =>
+    renderToStaticMarkup(createElement(WireLayer, { patch: drawn, shapes: new Map(drawn.nodes.map((node) => [node.id, describeNode(node)!])), pending: null, onDisconnect: () => undefined }))
+
+  it('pitch, gate, audio and a plain value each take their own colour', () => {
+    expect(group(draw(wire(['note', 'pitch'], ['oscillator', 'param:pitch'])))).toEqual(['carriesPitch', 'pitch'])
+    expect(group(draw(wire(['note', 'gate'], ['filter', 'in'])))).toEqual(['carriesGate', 'gate'])
+    expect(group(draw(wire(['oscillator', 'out'], ['filter', 'in'])))).toEqual(['carriesAudio', 'audio'])
+    expect(group(draw(wire(['note', 'velocity'], ['filter', 'in'])))).toEqual(['carriesMod', 'unipolar'])
+    expect(group(draw(wire(['note', 'frequency'], ['filter', 'in'])))).toEqual(['carriesControl', 'value'])
+  })
+
+  it('a modulator’s wire is the modulation colour, a route too', () => {
+    expect(group(draw(wire(['lfo', 'out'], ['filter', 'param:cutoff'])))?.[0]).toBe('carriesMod')
+  })
+
+  it('every meaning has a class of its own token, and a stream of notes is notes whatever the port declares', () => {
+    const named = (meaning: Parameters<typeof carriesClass>[0], notes = false) => carriesClass(meaning, notes).replace(/^_|_[0-9a-f]{6}$/g, '')
+    expect(['audio', 'pitch', 'gate', 'trigger', 'bipolar', 'unipolar', 'phase', 'value'].map((meaning) => named(meaning as never))).toEqual([
+      'carriesAudio', 'carriesPitch', 'carriesGate', 'carriesGate', 'carriesMod', 'carriesMod', 'carriesMod', 'carriesControl',
+    ])
+    expect(named('audio', true)).toBe('carriesNotes')
+    expect(named(undefined)).toBe('')
   })
 })

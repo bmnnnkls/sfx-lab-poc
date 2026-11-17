@@ -130,4 +130,69 @@ describe('project store voice settings', () => {
     store().setTrackVoices(track.id, { ...after.voices, count: 12 })
     expect((store().project.tracks.find((candidate) => candidate.id === track.id) as InstrumentTrack).voices.count).toBe(12)
   })
+
+  it('is no edit when the sanitizer maps what is sent back to what the track has: the same value, or a count the cap lowers to where it is', () => {
+    const track = store().project.tracks.find((candidate): candidate is InstrumentTrack => candidate.kind === 'instrument')!
+    store().setTrackVoices(track.id, { ...track.voices, count: 16, unison: { ...track.voices.unison, lanes: 8 } })
+    const before = store().history
+    const now = (store().project.tracks.find((candidate) => candidate.id === track.id) as InstrumentTrack).voices
+    store().setTrackVoices(track.id, now)
+    store().setTrackVoices(track.id, { ...now, count: 32 })
+    expect(store().history).toBe(before)
+    expect(store().history.past).toHaveLength(before.past.length)
+  })
+})
+
+describe('project store tuning', () => {
+  const SCL = '! just\nfive notes\n 5\n 9/8\n 5/4\n 4/3\n 3/2\n 2/1\n'
+  const track = () => store().project.tracks.find((candidate): candidate is InstrumentTrack => candidate.kind === 'instrument')!
+  beforeEach(() => store().resetProject(createDemoProject()))
+
+  it('imports a file, chooses it for the project and a track, and removing it puts both back', () => {
+    const imported = store().importTuning('Five', SCL)
+    if (!imported.ok) throw new Error(imported.error)
+    const id = imported.value.id
+    expect(store().project.tunings).toEqual([{ id, name: 'Five', scl: SCL }])
+    store().setProjectTuning({ kind: 'scala', tuningId: id })
+    store().setTrackTuning(track().id, { kind: 'scala', tuningId: id })
+    expect(store().project.tuning).toEqual({ kind: 'scala', tuningId: id })
+    expect(track().tuning).toEqual({ kind: 'scala', tuningId: id })
+    store().removeTuning(id)
+    expect(store().project.tunings).toBeUndefined()
+    expect(store().project.tuning).toBeUndefined()
+    expect(track().tuning).toBeUndefined()
+  })
+
+  it('refuses a file that is not a tuning with the message, and leaves the project and its history alone', () => {
+    const before = store().project
+    const refused = store().importTuning('Bad', '! bad\nfour\n x\n')
+    expect(refused.ok).toBe(false)
+    expect(!refused.ok && refused.error).toMatch(/line/i)
+    expect(store().project).toBe(before)
+  })
+
+  it('is not an edit to choose what the project already has: 12-TET at 440 for none, or the same reference', () => {
+    const before = store().history
+    store().setProjectTuning(undefined)
+    store().setProjectTuning({ kind: '12tet', a4: 440 })
+    expect(store().history).toBe(before)
+    store().setProjectTuning({ kind: '12tet', a4: 432 })
+    const set = store().history
+    store().setProjectTuning({ kind: '12tet', a4: 432 })
+    expect(store().history).toBe(set)
+  })
+
+  it('sets the reference pitch, refuses one out of range and a file the project does not hold, and one undo takes a change back', () => {
+    store().setProjectTuning({ kind: '12tet', a4: 432 })
+    expect(store().project.tuning).toEqual({ kind: '12tet', a4: 432 })
+    store().setProjectTuning({ kind: '12tet', a4: 500 })
+    store().setProjectTuning({ kind: 'scala', tuningId: 'nothing' })
+    expect(store().project.tuning).toEqual({ kind: '12tet', a4: 432 })
+    store().setTrackTuning(track().id, { kind: '12tet', a4: 440 })
+    expect(track().tuning).toEqual({ kind: '12tet', a4: 440 })
+    store().setTrackTuning(track().id, undefined)
+    expect(track().tuning).toBeUndefined()
+    store().undo()
+    expect(track().tuning).toEqual({ kind: '12tet', a4: 440 })
+  })
 })

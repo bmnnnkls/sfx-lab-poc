@@ -28,7 +28,7 @@ work in it unchanged (a module whose ports are `signal` goes anywhere sound goes
   domain, so a note node or an unknown node in it is dropped with a warning. No format-version bump was needed.
 * **UI.** The **Effects** tab sits beside Instrument and Notes and works for every track. A track header shows **fx N**
   (sound effects, opens the Effects tab) and **notes N** (note-graph processing, opens the Notes tab). The graph editor's
-  toolbar has a **Layout** select after the title (after Voices on an instrument's patch tab), on the patch and fx tabs of
+  toolbar has a **Layout** select after the title (after the **Voices** button on an instrument's patch tab), on the patch and fx tabs of
   every kind of track and on a group bus's graph: Mono and Stereo, with "Quad (later)", "5.1 (later)", "7.1 (later)" and
   "7.1.4 (later)" disabled; the master's is disabled at Stereo. It is hidden inside a module and on a notes tab.
 
@@ -142,6 +142,16 @@ rules are ADR-0006's.
   channel: a wider voice output is downmixed into it by the table, once a block, for the newest voice. The voice sum is
   as wide as the widest voice sink, and the mix as the voice sum and the widest shared sink. A track rebuilds its insert
   graph when an edit changes the instrument's width, from the graph's patch and the values set on it since.
+* **Unison's width** ([ADR-0007](../decisions/adr/0007-voice-architecture.md) rule 3). A voice with more than one unison
+  lane adds its lanes into a sum of its own, and the sum's width follows `spread`. At 0 it keeps the stage's width: a
+  mono patch stays one channel, every lane added at its level, and what follows runs once. Above 0 it is at least
+  stereo: a lane is placed at `position × spread` on `balanceGains` (a mono lane into both channels, a stereo one
+  balanced; a stage wider than stereo is summed by level only), and the voice sum and the shared nodes behind it widen
+  to match (`PlanSettings.voiceWidth`, `ChannelEnds.least`). A change of `spread` across 0 therefore changes the
+  instrument's width and rebuilds it, with more than one lane only; a voice of one lane keeps its stage's width whatever
+  the spread, and any other change of `spread`, `blend` or `detune` is a value (the first two ramp over 10 ms, the
+  detune through the pitch's 128-frame ramp). A rebuild ends the track's notes and, on a mono patch, restarts the insert
+  graph and its tails (as any change of the instrument's width does).
 * **The nodes that need a word.** *Pan* places a one-channel input (constant power, -3 dB in each channel at the centre)
   and balances a two-channel one on the strip's curve (unity at the centre); more than two are downmixed to stereo first.
   *Width* (mid/side; 0 mono, 1 unchanged, 2 wider) and *Ping-pong delay* take two channels. *Downmix* turns what reaches it

@@ -339,9 +339,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   read 64 B a block. What held: a function that fills a caller-owned `Float64Array` (`placeGains`, `balanceGains`), or
   the arithmetic written out in the loop; `ALLOC_SITES=1` names the site. *(engine PI I3a, steps 1 and 5)*
 * **A probe row can follow V8's tiering, not the code under test.** The *arp* scene read 140.58, 161.77 or 177.32 B a
-  block at one commit by its place in the process: `express` on the note-on path is optimised again after a
-  `VoiceState` field generalises, and the row lands on whichever tier ran in the window. Before blaming a step for a
-  moved scene row, run the row alone and in another order at the commit before (BACKLOG X18). *(engine PI I3a, step 4)*
+  block at one commit by its place in the process, and a row lands on whichever tier ran in the window. The cause then
+  was a voice's state as an object: `express` on the note-on path was optimised again after one of its fields
+  generalised, and its boxed reads moved. The facts are one typed array, which fixed it. What still varies in
+  the *arp* row (120 to 189 B a block with the same code, by order) is the arpeggiator's note events, which allocate on
+  their own (BACKLOG X18). Before blaming a step for a moved scene row, run the row alone and in another order at the
+  commit before. *(engine PI I3a, step 4; I3b, step 3)*
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*

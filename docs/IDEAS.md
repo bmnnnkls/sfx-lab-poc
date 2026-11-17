@@ -26,6 +26,7 @@ weighs the Rust engine against fixing the current one.
 | Pure Data patches as nodes | [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
 | A message runtime in the worklet (Max/Pd-style events, typed values) | [idea](active/IDEA-message-runtime.md) (2026-11-07) |
 | WebPd: compiled Pd patches in the worklet | [idea](active/IDEA-webpd.md) (2026-11-07), route A of [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
+| WebMCP agent tools and a learning lab (lessons, masteries, an AI tutor), apart and fused | [idea](active/IDEA-webmcp-and-learning-lab.md) (2026-11-17) |
 | Band-limited oscillators, oversampling | [reference/limits.md](reference/limits.md) |
 
 ## Nodes, controls and modules: the pick list

@@ -25,6 +25,14 @@ Select a track name, then edit its instrument in **Instrument**:
   oscillator `Pitch` or a gain `CV`) and a **Reverb**.
 * Select nodes (Shift-click, or drag a box) and choose **Group into module** to make a reusable module: edit it once
   and every use changes, or **Unlink** a use to make it independent.
+* Wires are coloured by what they carry: audio, pitch, gates and triggers, modulation (bipolar, unipolar, phase), plain
+  values and notes each have their own colour in every theme.
+* **Voices** in an instrument's toolbar opens how the track plays its notes: how many sound at once, **Poly**, **Mono** or
+  **Legato** (with which held note wins), **Glide** between notes, and **Unison** lanes with their detune, spread and blend.
+  Beside the lanes it says how many voices fit (a track holds at most 128 copies of its voice: 8 lanes leave 16 voices).
+  A **Tuning** select there lets a track follow the project, play plain 12-TET (a drum kit), or use a tuning file.
+* A pitch is shown as a note name with cents ("A3", "C4 +25 ct"), in Hz, or as a note number: the select beside a pitch
+  in a node's properties chooses, per browser. The patch holds the note number either way.
 
 Beyond the sound nodes there are:
 * **control nodes**: knobs, sliders, XY pads, switches and push buttons, selectors
@@ -134,5 +142,8 @@ one. Drag regions to move them and drag an edge to resize, then press **▶ Arra
 * **Undo / redo**: ⌘Z / ⇧⌘Z. Dragging a slider or a node is a single step.
 * Your project **autosaves in this browser**. **File → Export / Import** moves projects as `.sfxlab.json` files, or
   `.sfxlab` packages when they have samples. **File → Restore previous** swaps back after a replace.
+* **File → Project tuning…** sets the project's reference pitch (A4 from 400 to 480 Hz, 440 by default) or imports a Scala
+  tuning (a `.scl` file, with its `.kbm` keyboard mapping if it has one) that every instrument then plays by; a file that
+  is not a tuning is refused with the line that is wrong. A track can choose its own in **Voices**.
 * **File → Export audio (WAV)…** renders the open clip or a scene offline to a stereo WAV (16-bit or 32-bit float,
   44.1 or 48 kHz), with a tail and optional normalize. The same project always gives the same file.

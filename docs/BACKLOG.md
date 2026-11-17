@@ -297,12 +297,11 @@ Things that shipped without the check their plan asked for.
   `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
   `npm run golden` in exact mode.
 - **X14 An audio-rate parameter steps when a held source changes.** A source that holds still through a block hands an
-  audio-rate parameter (`frequency`, `detune`, `cutoff`, `gain`) no buffer, so a new value from the MIDI CC node, the
-  Note node's pressure or bend, or a knob without smoothing lands as a step at the block's start, where a block-rate
-  parameter ramps across the block (ADR-0004 rule 5, amended at I2's landing: the owner, 2026-11-15). Ramp a held
-  source's change across the block on an audio-rate parameter, or keep the step and the advice to put a *Smooth* after
-  the source. I3b's plan takes the Note node's part (its decision 14: `pitch`, `bend`, `pressure` and `slide` ramp across
-  the block); the MIDI CC node and a knob without smoothing stay open here.
+  audio-rate parameter (`pitch`, `detune`, `cutoff`, `gain`) no buffer, so a new value from the MIDI CC node or a knob
+  without smoothing lands as a step at the block's start, where a block-rate parameter ramps across the block. The Note
+  node's `pitch`, `bend`, `pressure` and `slide` no longer step: they ramp over 128 frames (ADR-0004 "Rates and
+  smoothing" rule 5). What is left: ramp a held source's change across the block on an audio-rate parameter for the CC
+  node and a knob too, or keep the step and the advice to put a *Smooth* after the source.
 - **X15 Small things I2 left in the engine**, none reached by shipped content or measured as a real cost:
   * allocation and cost: starting a ramp on a log knob boxes `log2`'s result (32 B a ramp start, about 3.4 B a block
     with a set every few blocks; the *arrangement* row reads 96.4 against 95.5 for it, and `smoothing.ts` says nothing
@@ -384,6 +383,32 @@ Things that shipped without the check their plan asked for.
     or a panel kind); an outside change arriving while the Spread slider is dragged can leave it showing its draft
     until it loses focus (Chromium fires no `change` when a drag ends where it started), and the draft resets after
     paint, not during render.
+- **X20 The tails a node declares are worked out from stored values.** The filter's tail is declared from its stored
+  cutoff and key tracking, the comb's from its stored `pitch + transpose`, and `nodeTailSeconds` passes stored values,
+  so a tail is short under a route on the cutoff or a pitch bound to `Note.pitch` (6.7 times short for a bound comb
+  playing C1). Nothing reads it at runtime yet; the bounce's budget and the install and duck of I4 (ADR-0010) do. Due:
+  I4. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
+  block); decide it with the filter's per-frame read. Due: I4.
+- **X21 A glide is heard through the pitch fact's ramps, so its shape follows how the engine splits renders.** The glide
+  state slews in semitones a frame, but the voice hands the Note node a pitch that ramps over 128 frames to each
+  render's target, restarted at every render, and the engine splits renders at any track's note events (ADR-0005 says
+  only the instrument whose event it is splits its voice stage, which is not yet so). A mono glide of 0.05 s from 48 to
+  60 follows the line within 0.12 st at renders of 128 frames and 0.6 st at renders of 7, and arrives 32 to 122 frames
+  late. Split a render only for the instrument whose event it is, or let the glide write its own per-frame pitch. Due:
+  I4.
+- **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
+  * lanes: a change of `spread` across 0 with more than one lane rebuilds the instrument, which cuts the held notes in
+    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4's swaps fade (decision 8 accepts
+    it); with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
+    shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at
+    another frequency ratio does not keep its relation (a per-lane time offset in place of a phase fraction, due: I5);
+    at detune 0 random lane phases sum a fixed comb in the harmonics, not √N; a gate-only patch clicks at its first
+    note's onset on lanes other than 0 (`lanes.ts`'s header);
+  * tuning: a preset recall and the signatures hold no node's `tuningId` (as `trackId`), so a recall leaves a *Tuning*
+    node on its file and a library item plays 12-TET in another project; a key held in a mono stack that a retune
+    unmapped comes back at its own 12-TET pitch; a dangling `tuningId` after a file's removal plays 12-TET;
+  * cost: the sampler's `deriveFrame` redoes the start's floor and Tune's ratio every frame under any buffer
+    (`route/sampler/pitch` 8.16 µs a block against 3.00 on a constant).
 
 ## Effects and audio editing
 

@@ -63,7 +63,7 @@ generated parameter socket carries the parameter's meaning (`pitch` for a pitch 
 other port declares its meaning in its definition; `audio` is the default for an undeclared `audio` port.
 
 Wire colours use round 13a's tokens: `--signal-audio`, `--signal-pitch`, `--signal-gate` (gates and triggers),
-`--signal-mod` (bipolar, unipolar, phase), `--signal-notes`, `--signal-control` (value).
+`--signal-mod` (bipolar, unipolar, phase), `--signal-notes`, `--signal-control` (a plain `value`). A route is drawn in the modulation colour, `--signal-mod`, dashed, whatever its source carries.
 
 **Value types stay on the receiver.** Integers, booleans and choices are parameter properties (`step`, `options`,
 toggles); the receiving parameter rounds what arrives (ADR-0004). Audio inputs are never clamped. Strings (a sample, a
@@ -74,6 +74,10 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 * **The Note node outputs `pitch`** (the sounding pitch: the key through the track's tuning, plus glide and the bend;
   ADR-0007) and **`note`** (the key, before tuning and bend: for splits, kits and velocity layers). `frequency` stays as
   an output for math recipes; it is `pitch` in Hz.
+* **A tuning is a table of 128 pitches**, one per MIDI key, read at the note-on: the note takes its number (ADR-0012)
+  first, so a tuning renumbers nothing, then the table's pitch for its key, which glide slews and the bend is added to.
+  A key the table leaves out (a `.kbm` mapping leaves keys unmapped) plays nothing, and its note-off finds nothing. A
+  change of tuning is heard from the next note: sounding notes keep their pitch.
 * **Oscillators, the sampler, the comb or string, and key tracking read `pitch` only.** An oscillator's `pitch` is an
   audio-rate **parameter** (ADR-0004): its stored value sounds when nothing is wired (a drone), and `Note.pitch` is its
   usual binding. There is no Hz input. Linear FM goes through the `fm` input, Hz added to the frequency the pitch makes
@@ -87,9 +91,10 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 * **Tuning works at two levels, together:**
   * **Project and track tuning.** The project has a tuning: 12-TET at A4 = 440 Hz by default, a reference pitch, or a
     Scala table (`.scl`, with a `.kbm` keyboard mapping). Each track follows it or overrides it (12-TET for a drum kit,
-    where a key picks a sound). It is applied where a key becomes a sounding pitch, at the voice's note-on
-    (`src/core/instrument/voice.ts`, where the bend is added today): one lookup per note-on, so every instrument is
-    retuned without changing a patch. Examples it must handle: 5-limit just intonation, 24-TET, quarter-comma meantone.
+    where a key picks a sound). It is applied where a key becomes a sounding pitch, at the note-on
+    (`src/core/instrument/voice-pool.ts`, before the glide and the bend): one lookup in a table of 128 pitches
+    (a note number each, 69 = 440 Hz), built off the audio thread, so every instrument is retuned without changing a
+    patch. Examples it handles: 5-limit just intonation, 24-TET, quarter-comma meantone.
   * **The *Tuning* node**, inside a patch, for what a track's tuning can't say: one oscillator in another tuning, a
     sequenced or modulated pitch snapped to a scale. Fed a key (`Note.note`), it maps it through its own table; fed a
     pitch, it snaps it to the nearest step of its table.

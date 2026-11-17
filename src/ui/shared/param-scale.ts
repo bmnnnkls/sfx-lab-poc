@@ -1,4 +1,5 @@
-import { type ParamSpec, ccLabel, fromSlider, isLogarithmic, pitchName, snapToStep, toSlider } from '@core'
+import { type ParamSpec, ccLabel, fromSlider, isLogarithmic, snapToStep, toSlider } from '@core'
+import { type DisplayUnits, displayUnits, formatPitch, pitchUnitFor } from './display-units'
 
 // How a parameter's value maps onto a 0..1 slider position lives in core (`dsp/param-scale.ts`), since randomizing needs the same feel; the words stay here.
 export { fromSlider, isLogarithmic, snapToStep, toSlider }
@@ -16,9 +17,10 @@ export const displayValue = (spec: ParamSpec, value: number): number =>
 export const fromDisplayValue = (spec: ParamSpec, shown: number): number =>
   spec.format === 'bend' ? (spec.displayScale ? shown / spec.displayScale : 0) : spec.format === 'midi7' ? shown / MIDI_STEPS : shown
 
-export const formatParam = (spec: ParamSpec, value: number): string => {
+/** A parameter's value as text; a pitch in the unit the browser chose (`units` when a component has it from `useDisplayUnits`). */
+export const formatParam = (spec: ParamSpec, value: number, units: DisplayUnits = displayUnits()): string => {
   if (spec.options) return spec.options[Math.round(value)] ?? String(value)
-  if (spec.format === 'midiNote') return pitchName(Math.round(value))
+  if (spec.format === 'midiNote') return formatPitch(value, pitchUnitFor(spec, units.pitch))
   if (spec.format === 'midiCC') return ccLabel(Math.round(value))
   if (spec.format === 'midi7') return String(displayValue(spec, value))
   if (spec.format === 'bend') {
