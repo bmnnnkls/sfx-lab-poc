@@ -898,4 +898,4 @@ against a closed form within 1.7e-12 cent; 12-TET at 432 Hz exactly the identity
 the sounding one keeps its pitch, a table change mid-glide keeping the glide's target; the node in both modes, blocks of
 128, 7 and 1 identical; 8 against 32 voices identical. Allocation probe: `node/tuning` 0 (0.98 µs a block), every node
 and graph row 0, the scenes as at step 6. Golden 62 of 62 exact. Typecheck clean; 4784 unit tests; smoke 271, audio 36.
-Commit `TBD`.
+Commit `6e2983b`.
