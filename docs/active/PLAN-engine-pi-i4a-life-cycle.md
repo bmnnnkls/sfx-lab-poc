@@ -1,0 +1,457 @@
+---
+status: active
+date: 2026-11-17
+note: "Iteration 4a of the engine PI (BACKLOG X1): the graph's life cycle (plans in the commands, builds in slices, installs by identity with a duck, voices built in the background) and note events at their frames, pooled. The full plan, its decisions signed off on 2026-11-17. I4 is planned as two halves: switching parts off (ADR-0008) is I4b."
+---
+# Plan: engine PI, I4a, the graph's life cycle
+
+Builds [ADR-0010](../decisions/adr/0010-graph-swaps.md) (plans from the command builder, sliced instantiation, installs
+by identity with a duck, voices built in the background) and the "Blocks and events" and note-scheduling rules of
+[ADR-0005](../decisions/adr/0005-node-contract.md) (EG12, EG13, EG19), on I1's plans and executor and I3b's voice pool.
+The first half of the report's I4; the second, switching parts off
+([ADR-0008](../decisions/adr/0008-switching-parts-off.md)), is [I4b](PLAN-engine-pi-i4b-switching-off.md). Nothing
+here has a UI.
+
+## Goal
+
+When I4a is done:
+
+* The plan of a graph is compiled where its command is built. `track/add`, `track/setPatch`, `track/setFx`,
+  `track/setLayout`, `master/setFx` and a structural `track/setVoices` carry plans; the worklet's engine never sorts,
+  plans stages or flattens, and refuses a command that would make it.
+* The worklet builds a new plan's instances across render quanta within a budget, while the running graph plays on.
+  Before the engine's first render, in a bounce and in the tests a build finishes inside the command.
+* A new plan is installed by node identity: an instance whose id, type and setup are unchanged moves into it with its
+  state, so held notes go on, envelopes continue from their level and a reverb keeps its buffers; a new or rebuilt
+  instance starts from its created state; an edit on a sounding path ducks the graph's output for 5 ms either side.
+  A structural edit no longer ends the track's notes.
+* Voices and lanes are built in the background. A change of the voice count, of the lanes or of the spread across 0
+  adds or removes copies of the voice stage and keeps the notes that sound.
+* The mix renders whole 128-frame blocks. An event is run at its frame inside its own track: an instrument splits its
+  global and voice stages there and nothing else, an audio track its clip playback. A glide's pitch no longer depends
+  on where renders are split.
+* Note events are records in reused lists, with numeric identities, from the clip launchers, the arrangement and the
+  keyboard through the note effects to the voice pool: a block that schedules notes allocates nothing.
+
+Exit criteria (the report's I4 row, its O3 half and its events): a held note survives a rewire; a reverb tail survives
+an insert-graph edit off its path bit for bit, and one on its path with one dip; no swap puts a step into the output
+above −60 dBFS (the measure of I3b's steal); a changed delay maximum rebuilds that node alone; while a 32-voice patch
+of 80 voice nodes is built and rebuilt in the worklet no callback exceeds the quantum, by the worklet trace; a dense
+arpeggio on one track leaves every other track rendering whole blocks; the allocation probe reads 0 over every scene,
+note events included; the arrangement-loop audio spec and the MIDI recording timing specs pass unchanged; no scene and
+no preset more than 10% slower than I3b's baseline without a note.
+
+Not I4a's work: `active`, `whenInactive`, bypass pairs, module scopes, dormancy, sleep and the routing nodes (I4b,
+ADR-0008), and with them the tails read at runtime (BACKLOG X20) and the preset rows of X23; the note graph's own
+restart on a structural change (`NoteGraph.sync` keeps its rule; I4b changes what counts as structural there); a
+press or a live note at its own frame (BACKLOG X3: commands still land at the next block's start); muted-track
+suspension (P2); the quality setting as a rebuild (I5).
+
+## Inventory
+
+**Where a graph is built.** `new Instrument(patch, …)` compiles its plan (`compileInstrumentPlan`,
+`instrument/instrument.ts` 113), allocates one `BufferPool` and instantiates the global and shared stages and
+`(count + 2) × lanes` copies of the voice stage (`instantiateStage`, `executor.ts` 226); `new FxGraph(patch, …)` does
+the same for one stage (`fx-graph.ts` 49 to 52), and `NoteControlGraph` for a note graph's helpers. The engine makes
+them inside `Engine.apply`: `track/add` (`createTrack`), `track/setPatch` (after `cancelTrackNotes`, `engine.ts` 365),
+`track/setFx`, `track/setLayout`, `master/setFx` (and the default master in the constructor), and `track/setVoices`
+when the count, the lanes or the spread across 0 changed (`TrackRuntime.setVoices`, which then ends the track's notes).
+`TrackRuntime.matchFx` builds the insert graph again when the instrument's output width changed; `StereoBus.setFx` and
+`AudioTrackRuntime.setFx` build theirs. In the browser `apply` runs in the worklet's `port.onmessage`
+(`audio/worklet/engine-processor.ts` 18), on the audio thread between two `process` calls. Until `prepare` the
+processor renders silence, keeps every command in `initialCommands`, and `prepareEngine` replays them through a second
+engine to warm the code.
+
+**What the command builder sends.** `diffProject(prev, next, syncAutomation)` (`sync/diff-project.ts`) flattens each
+graph (`flattenPatch`), and compares `structureOf`: every node's id, type, channel override, `trackId`, `tuningId` and
+what it is built with (`builtWith`: its structural parameters and a sampler's played channels), and every wire with a
+route's id. A different structure sends the whole flat patch (`track/setPatch`, `track/setFx`, `master/setFx`) and
+nothing else; the same structure sends `track/setParam`, `track/setRouteDepth` and `track/setSample` per change. It
+knows the samples' channels (`sampleChannels`) and the modules, and no sample rate. The host sends each command through
+`host.send` (`app/project-sync.ts`); the bounce applies `diffProject(null, project)` to its own engine
+(`engine/bounce.ts` 176). About 150 structural commands are written by hand in some 40 test and harness files (89
+`track/add`, 18 `track/setVoices`, 14 `master/setFx`, 11 `track/setPatch`, 10 `track/setFx`, 7 `track/setLayout`), and
+24 files construct an `Instrument` and 19 an `FxGraph` from a patch.
+
+**What a rebuild keeps and loses.** The track's runtime keeps the expression, the run's record (`VoiceRun`), the tuning
+table, the tempo, the strip and the note graph, and hands them to the new instrument. It keeps the patch it was given
+and the values set since (`PatchSets`, `engine/patch-sets.ts`; a sample set since is written into the patch), so a
+rebuild for another voice count or instrument width plays them. Everything else goes: every voice and its note, every
+node's state (envelopes, oscillator phases, delay lines, reverb buffers), the parameter ramps in flight, the tables'
+last values, the latch counts.
+
+**The plan and the executor.** A plan (`instrument/plan.ts`) is plain data: `PlanNode`s in execution order with their
+`setups` (one `NodeSetup` per instance, `structural` a `Float64Array`), buffer indices, sums, tables, values and
+latches; `PlanBuffer`s placed in a `graph`, `voice` or `lanes` region; boundaries, sanitizing points and a `Map` of
+outputs. It holds no function and no instance, so it survives a structured clone; `wiredOf` caches per `PlanNode`
+object in a `WeakMap`. Compiling the flagship's plan takes 0.12 to 0.15 ms. A `RunningNode` holds its `DspNode`
+instances (`runs`), their `NodeIO` views, the parameter values and buffers, the tables' state (`RunningTable`), the
+latch counts and the curves; a `DspNode` gets its views with every `process` call (`create` is handed no buffer). A stage has
+one `fresh` flag (its next block ramps every parameter from its sources' frame 0) and `fullRate`. `resetStage` calls
+every instance's `reset()`. The pool is "sized for one generation of the plan; I4 adds the second" (`pool.ts`).
+
+**The voice layer's state.** A `Voice` (`instrument/voice.ts`) holds its stages (one per lane), each lane's facts, its
+glide, its age, its fade, its level and the frames it has been silent, and the views it adds into the voice sum and
+the boundaries. `VoicePool` holds each voice's owner (a `NoteIdentity`), the spares, the mono stack, `clock` and
+`started`. `Lanes` holds the unison's gains and their ramp; `Automation` the ramps of values set from outside, per
+stage.
+
+**How a block is rendered.** `Engine.render` cuts its output into blocks of at most 128 frames, and at a loop's end
+and a count-in's. `renderBlock` (`engine.ts` 743 to 862) has every track schedule its events
+(`TrackRuntime.schedule`, `AudioTrackRuntime.schedule`) into two engine-wide `ScheduledEvents` lists, gives each
+record its frame (`eventFrame`: the beat rounded to a frame of the block) and its track's rank, sorts them by frame
+and rank, and calls `mixSegment` for the frames between two events: every track's `mixInto` (the instrument's
+`render(frames)`, its insert graph, its strip), the boards, the automation curves' segments and the master, each from
+index 0 of its own buffers. So any event of any track splits every track, every insert graph and the master. A second
+path cuts the block into horizons at audio events and clip ends, and collects once per frame for the tracks with note
+controls. `Instrument.render(frames)` takes no offset; "no note starts inside a render (the engine splits at note
+events)". A voice's ramped facts restart a 128-frame ramp at every render where their target moved, and the glide
+steps by the render's frames, so a glide's heard shape follows the splits (BACKLOG X21). A live note has no frame: a
+command queues it and it lands at the start of the next block's first scheduling range.
+
+**Note events and identities.** `NoteEvent` (`session/types.ts`) is an object per event: a beat, a kind, a pitch, a
+velocity and an optional `NoteIdentity` (`source` and `id` strings, a channel, a `path` array); `allOff` carries a
+`NoteScope` (a source, perhaps a channel). The clip launcher builds an identity per emitted note with
+`JSON.stringify([clip.id, startBeat, loop, note.id])` (`session/clip-launcher.ts` 195), the arrangement with
+`['arr', region.id, pass, note.id]` (`engine/arrangement-player.ts` 156), the keyboard from its address
+(`engine/live-notes.ts`); a note effect derives a child with `childIdentity` (three objects a call): `qualify` for
+every event leaving an effect (`notefx/graph.ts` 79), the mapping effects per interval, the arpeggiator with
+`arp:${beat}`, the echo with `echo:${repeat}:${beat}`. Identities are compared with `sameNote` and `inNoteScope`
+(the pool's owners, the mono stack) and turned into string keys with `noteKey` for the maps of `LiveNotes`,
+`MappingProcessor`, `Merger`, `RangeSplit`, the arpeggiator's held list and `heardNotes`. A note effect is a
+`NoteProcessor` whose `process` takes and returns arrays (`notefx/types.ts`).
+
+**Where a block with notes allocates.** `collect` of the launcher and the arrangement (a list, the identities, the
+event objects, a sort); `onRenderClock` (a copy of every event, `engine/track-runtime.ts` 570); the merge with live
+notes; `withCancellations`; `qualify`, `childIdentity` and every processor's lists, sorts and maps; `EventQueue`'s
+filters; `ScheduledEvents.sort` above 512 records. The probe after I3b: *Drop* 1161 bytes a block, *steal* 80,
+*automation* 36, *arp* 141 (BACKLOG X18), *bent*, *bent-still* and *unison* 44, *arrangement* 1.4; the other scenes
+and all 148 node rows 0 ([baselines](../reference/baselines.md#engine-pi-i3b)).
+
+**Measures.** The build harness (`tests/harness/cpu-build.ts`) times `new Instrument` of the flagship voice: 0.89 ms
+at 8 voices, 2.36 at 32, 6.62 at 32 × 4 lanes (136 copies, 12.1 MB, 3.0 of them the pool) and 6.79 at 16 × 8, about
+48 µs a copy. The worklet trace (`scripts/review-benchmark/worklet-capacity.ts`, run by hand against the production
+bundle) times `prepare`, the engine's render and the callback from marks read out of a Chromium trace, with the
+activities `interactive`, `steady` and `arrangement`; it times no command and no gap between callbacks, and its last
+runs are I0's (the first callback 1.14 to 1.47 ms against the accepted 3.265; BACKLOG P7). Nothing in `src/audio` or
+the engine reads a clock.
+
+**Tests that pin the timing.** `engine.test.ts` (a note on the exact sample of its beat; the same render however the
+output is chunked), `arrangement-loop.test.ts` (render sizes 1, 97, 128 and 4096), `scheduled-events.test.ts`,
+`note-components.test.ts`, `voice-run.test.ts` (same-frame note-ons numbered in the clip's order),
+`held-notes.test.ts` (the identity cases), `voice-facts.test.ts` and `voice-modes.test.ts` (ramps and glides across
+splits), `smoothing.test.ts`, `notefx/graph.test.ts` (the same events however the time is cut); in the browser the
+arrangement-loop audio spec (three passes against an offline engine, sample for sample), the MIDI recording and touch
+specs. Recording reads neither frames nor identities from the engine: it places takes by the host's clock.
+
+**Left for I4 by earlier iterations.** Decision 209 (note events are outside "no allocation per block" until they
+are pooled here) and 211 (one `ArrayBuffer` per graph until the plan is in the command); 245 and 263 and BACKLOG X19
+and X22 (a change of an instrument's width, of a layout, of a structural parameter or of the spread across 0 rebuilds
+the whole graph and cuts its tails); X18 (the *arp* row); X21 (the glide's shape); P7 (the first callback gated from
+I4 on, five runs a scene).
+
+## Design
+
+### Commands and plans
+
+A structural command carries the plan of each graph it names, in place of the flat patch: **the plan form**
+(decision 1). `diffProject` takes the engine's settings as a further argument (`{ sampleRate }`; I5 adds the quality;
+decision 2) and compiles: an instrument's plan with its voice width, and its insert graph's plan at the instrument's
+output width and the track's layout. Since the builder now knows that width, it sends the insert graph again in the
+same diff when an edit of the patch or of the voices changes it, and `matchFx` goes. `track/setVoices` carries the
+instrument's plan when the change is structural. Given no settings, `diffProject` sends patches as today: **the patch
+form**, which an engine compiles where it applies the command, for the tests and tools that write commands by hand.
+The worklet's engine is made strict and throws on a patch-form structural command; the host and the bounce always
+pass settings, so the golden renders run the plan form.
+
+The engine reads everything from the plan: a node's type, sample, track and tuning; the sends and the *Track audio*
+sources of an insert graph (for the mix order) from its nodes. `TrackRuntime` no longer keeps the patch, the insert
+graph or `PatchSets`. `Instrument` and `FxGraph` are made from a plan; a helper compiles one from a patch for the
+tests and the harness. The engine's own default master is compiled once in its constructor, before any block.
+
+The plan gains what the install reads (step 3): per node a `wiring` signature (its incoming wires and its tables'
+sources, by the sources' node and port ids, with each route's id, polarity and rate) and `heard` (the node has a path
+to a sink or to a `sideEffects` node).
+
+### Builds
+
+A **build** is a plan being instantiated beside the running graph: a new `BufferPool` (decision 4), the stages made
+so far and a cursor over stage, copy and node. Each owner of a graph (a track's instrument and its insert graph, a
+bus's, the master's) has at most one pending build.
+
+* **The budget is counted in work** (decision 3): a number of node instances placed per engine block, a created
+  instance one unit, or what its definition declares (`NodeDefinition.buildUnits(setup)`, for a node whose `create`
+  is heavy), a kept instance's place in the new stage what its views cost. The harness measures the units and sets the
+  constant so that a slice of the flagship's build stays under 0.3 ms on the reference machine. A single `create` is
+  the smallest slice.
+* **With no budget set a build finishes inside `apply`** (decision 5): the default, so the bounce, the tests and
+  `prepareEngine` are deterministic and build as before. The worklet sets the budget when it has prepared, so the
+  commands before `prepare` are built at once, before the first block.
+* **The running graph plays on** while a build is pending, bit for bit as without it, notes included.
+* **Sets during a build** (`setParam`, `setRouteDepth`, `setSample`, a curve) go to the running graph, and those for
+  nodes the build rebuilds are kept in a list and played onto them at the install (decision 6). A second structural
+  command for the same graph drops the pending build and starts its own against the running graph.
+* **A graph with nothing running** (a track added while the engine renders) is silent until its first build is
+  installed; notes that reach it before are not played.
+
+### Installing by identity
+
+At a block's edge, when the build is ready, each of its nodes is matched with the running graph's node of the same
+flat id:
+
+* **Kept**: the same type, the same stage, and the same `setups` (structural values, channels, layout, quality, sample
+  rate), compared value by value. Its instances move into the new stage, copy by copy for a voice node (voice slot and
+  lane), with their state. Its parameter values, ramps in flight, latch counts and curves carry on. A table whose
+  `wiring` is unchanged carries its state; a changed one starts afresh. Where the new plan stores another value than
+  the running plan did, the value is set as `setParam` sets it, ramped (decision 10).
+* **Rebuilt or new**: created by the build from the plan's values, in its created state. It sees a held note as a
+  note-on. A new copy of a kept node (a new voice or lane) takes the node's running values from copy 0.
+* **Removed**: dropped with the old generation.
+
+What outlives the install beside the instances: every voice with its note, facts, glide, age, fade and level; the
+pool's owners, spares, stack and clock; the lanes' gains; the run; the automation's ramps for kept nodes; the `newest`
+boundaries' held frames. The first block after an install renders every stage at full rate (block mode's frame is the
+full render's last, bit for bit, so a kept node does not move), and only new and changed tables ramp from their
+sources' frame 0.
+
+**A kept node with no changed node upstream of it renders bit for bit as if nothing had been installed.** That is the
+invariant the tests hold, and what "a reverb tail survives an unrelated edit" means.
+
+A build that cannot be matched safely (a plan the running graph's ids contradict, an instance that throws in
+`create`) falls back to a whole replacement under the duck, with the track's notes ended, as before I4a; the status
+counts the fallbacks.
+
+### The duck
+
+A node is **changed** when it is new, rebuilt or removed, or its `wiring` differs. An install ducks when a changed
+node is `heard`, in the new plan or the running one (decision 9); otherwise it happens at the next block edge with
+nothing to hear. The duck is on the output of the graph that swaps (decision 7): an instrument's mix before its insert
+graph and its tap, an insert graph's output before the strip, the master's output. It is a linear fade to 0 over 5
+ms, started when the build is ready, the install at the first block edge after it reaches 0, and a linear fade back
+over 5 ms (decision 8): one dip of 10 ms and at most a block more. A build replaced during its fade-out lets the
+output come back up; the new one ducks when it is ready.
+
+An instrument and its insert graph install each on their own. Between the two the insert graph may be handed another
+width than it was compiled for, which it plays through *Track in*'s downmix or widening, as it always has.
+
+### Voices in the background
+
+* **Order.** The global and shared stages; then the copies of every voice that sounds, or of the first when none
+  does; then the spares; then the other voices in slot order.
+* **When it installs** (decision 11): once the stages and the sounding voices' copies are built. The rest are built
+  after the install, within the same budget.
+* **The pool hands out built voices only.** A note that finds none free steals among the built ones by ADR-0007's
+  rules; until the spares are built a steal cuts, as it does today with both spares fading.
+* **A count, lane or spread change** is a build like any other in which every node of every existing copy is kept: the
+  pool is laid out again, the views are made again, the new copies are created, and nothing ducks unless the plan's
+  widths changed a shared node's setup. A voice the new count no longer has releases its note and fades over 3 ms, as
+  a stolen voice does (decision 12). `track/setVoices` no longer ends the track's notes.
+
+### Whole blocks, events at their frames
+
+The events of a block are collected first, as today (the horizons, and the per-frame cadence of the tracks with note
+controls, stay as they are for scheduling), each with its frame, into a list per track. Then every track renders the
+block once, in the mix order.
+
+* **An instrument** runs its events as it renders (decision 13): it renders its global and voice stages for the frames
+  up to the next event, runs the event, and goes on. The voices add into the voice sum and the `sum` boundaries at the
+  segment's offset, and the newest voice's buffers are copied there; the global outputs the shared stage reads are
+  assembled the same way into the frames they belong to. Then the shared stage runs the whole block, and the insert
+  graph, the strip, the sends, the boards and the master after it. A block without an event of its own is one segment,
+  with no copy.
+* **An audio track** starts and stops its clips at their frames inside its own playback and runs its insert graph over
+  the whole block.
+* **Automation** hands each curve's block over once; the hand-back at a lane's end keeps its rule.
+* **The glide** (decision 15): the pitch fact ramps to the glide's position over the frames of the render it is in,
+  so the heard pitch is the glide's own line whatever the split; the bend's, the pressure's and the slide's ramps keep
+  their 128 frames.
+* **A live note** still lands at the start of the next block.
+
+The renders move (decision 14): a block-rate parameter's ramp, the filter's and the EQ's 16-frame cadence and the
+sets' ramps were restarted at every event of any track and now run a whole block in every stage but an instrument's
+own global and voice stages. Every render with a modulated parameter and notes off the block grid is expected to
+change, by little; the step lists them for the owner's listening check and the references are retaken after it.
+
+### Note events as records
+
+* **Lists.** An event list is columns of typed arrays, a row per event: beat, frame, kind, pitch, velocity and the
+  identity's fields (decision 16). A list is owned by what fills it (a launcher, the arrangement, the live notes, each
+  note-graph node's outputs, the track's schedule) and reused every range; it grows by doubling, outside the steady
+  state. `toArray()` gives objects to the tests, the tools and `heardNotes`.
+* **Identity** (decision 17) is numbers: a source (0 for the track's own clips; a live source's number, given when a
+  command first names it), a channel, two exact numbers for where the note comes from (a clip launch's serial and the
+  note's index in its clip; a region's number, its pass and the note's index; a press's number), and a 64-bit path, two
+  32-bit hashes, into which a note effect mixes its token for each child (the effect and its output; an interval's
+  index; the arpeggiator's and the echo's beats and repeats). Clips, regions and their notes are numbered when they
+  are set, at command time. A scope is a source number and a channel or none. Two identities are the same when every
+  field is.
+* **The note effects** read a list and write a list (`NoteProcessor`), keep their sounding and pending notes in
+  typed tables keyed by identity, sort in place, and allocate nothing in a range. `qualify`, the merger, the pending
+  queue and the cancellations work on rows.
+* **The pool and the stack** keep each voice's and each held note's identity as numbers in typed arrays.
+* **Commands may allocate**: a live note, a sustain or a release arrives as a cloned object and numbers its source
+  there; taking the queued notes into the block's list does not.
+
+## Steps
+
+Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Steps 1 to 4 leave every
+reference render exact: a bounce builds inside its commands and never swaps. Step 5 changes renders on purpose and
+lists them with their before and after for the owner's listening check; the references are retaken at its end, so
+steps 6 and 7 have an exact baseline.
+
+1. **Plans in the commands.** `diffProject`'s settings and the plan form of `track/add` (all four kinds),
+   `track/setPatch`, `track/setFx`, `track/setLayout`, `master/setFx` and a structural `track/setVoices`; the insert
+   graph sent again when the instrument's width changes; `Instrument` and `FxGraph` made from a plan, with the helper
+   that compiles one from a patch; the engine reading sends, sources and node settings from plans; the patch form
+   compiled by an engine made for it and refused by a strict one; the worklet's engine strict, the host and the bounce
+   passing settings; `PatchSets`, `matchFx` and the runtime's kept patches gone. Builds and rebuilds are otherwise as
+   today: at once, cutting. ADR-0010 rule 1 takes the patch form's sentence (decision 1).
+   *Check:* a plan equals its structured clone, and an instrument made from the clone renders bit for bit as one made
+   from the plan; the plan form and the patch form of every shipped project give the same render; `diffProject` with
+   settings sends no patch in any structural command, and with a width change sends the insert graph too (a mono
+   patch gaining a *Pan*; unison spread across 0); a strict engine throws on a patch-form `track/setPatch`, and
+   through a session of every structural command in the plan form never calls `compileInstrumentPlan`,
+   `compileGraphPlan`, `planStages` or `topologicalOrder` (spies); an architecture test: the engine imports them in
+   the one module that serves the patch form, and nothing under `src/audio/worklet` imports `flattenPatch`; the size of the flagship's cloned plan and the time of its clone
+   in the ledger; golden exact; every smoke group and the audio specs.
+2. **Builds in slices.** The pending build per graph, its cursor and its budget in units; `buildUnits` in the
+   definition's fields (ADR-0005's listing); the build rows of the harness per node type and the constant set from
+   them; no budget by default, the worklet setting it after `prepare`; sets kept during a build and played at the
+   install; the latest command winning. The install is still a whole replacement, at a block's edge when the build is
+   ready, ending the track's notes there. ADR-0010 rule 2 follows decisions 3 and 5, ADR-0005's pool sentence
+   decision 4.
+   *Check:* with a budget of N units no block places more than N (a counter), and the flagship at 32 × 4 is ready
+   after the blocks its units divide into, the same number in two runs; while a build is pending the output is bit for
+   bit the running graph's, a note-on included; a knob turned and a sample set during a build are heard on the old
+   graph at once and on the new one from its first block; a second edit during a build installs only its own plan;
+   with no budget every existing test builds as before (the suite); the harness: units per node type, the heaviest
+   `create`, the pool's allocation at the cap, a slice's time at the chosen constant, in the ledger and the
+   measurements; a probe in the built worklet records whether its scope has `performance.now` (decision 3's premise);
+   the allocation probe's scenes unmoved (a build allocates in its own blocks, never in a steady one); golden exact.
+3. **The install by identity, and the duck.** `PlanNode.wiring` and `heard`; the match and what is kept; the state
+   that moves (instances, values, ramps, tables, latches, curves; voices, pool, lanes, run, automation, held frames);
+   values that differ between the plans set with their ramp; the first block at full rate with only new tables
+   afresh; the duck on the swapping graph's output, the install at the edge after it; the fallback and its counter;
+   `cancelTrackNotes` gone from `track/setPatch`. ADR-0010 rule 3 follows decision 7.
+   *Check:* **held notes**: a held chord under a wire added to an unconnected node, to a voice node and to a shared
+   node goes on and its note-offs still release it: against the same render without the edit the output is bit for bit for
+   the unconnected node, and for the others no envelope restarts (each kept envelope's level after the dip continues
+   the one before it) and every voice keeps its note, its age and its oscillators' phases; **tails**: a reverb's tail in an insert graph under an edit off its path is bit for bit the unedited
+   render, with no duck; under an edit on its path it dips once, 10 ms and at most a block, and continues from its
+   state; **no click**: for each kind of edit (a wire, a node added, removed, retyped, a structural parameter, a
+   channel override, a layout, a module's definition) on a 110 Hz sine at −20 dBFS the output's largest second
+   difference stays under −60 dBFS; **that node alone**: a changed delay maximum keeps every other node's instance
+   (by identity of the objects) and a layout change keeps the nodes whose setup did not change; a new voice-stage
+   envelope attacks under a held note; a build replaced during its fade-out leaves no step; a knob turned between the
+   two plans ramps; the fallback ends the notes under one duck and is counted; a swap in the master ducks the mix
+   once; golden exact; the allocation probe's scenes unmoved; scenes and presets against I3b's baseline.
+4. **Voices in the background, and their count.** The build order; the install when the sounding voices are built;
+   built flags in the pool and the steal among built voices; the count, lane and spread changes as builds that keep
+   every copy; the fade of a voice the count no longer has; `track/setVoices` no longer ending notes; the worklet
+   trace's `swap` activity (structural edits posted while a scene plays) and its report of the gaps between callback
+   starts; an 80-node voice patch in the harness.
+   *Check:* a held chord survives 8 to 16 voices, 16 to 8 (the notes on slots that remain), 1 to 4 lanes and a spread
+   across 0, with the pitch, the age and the envelopes going on; a voice above the new count fades in 3 ms under the
+   steal's bound; a note during a build takes a built voice, and with one built and none free steals it; the copies
+   are built in the order above, the same in two runs; the harness: the 80-node patch at 32 voices built within the
+   budget in the blocks its units give; **the worklet trace**, five runs: while the 80-node patch at 32 voices is
+   added and then edited every 200 ms (a wire, a node, the count) under a playing scene, no callback over the quantum
+   and no gap between callback starts over two quanta, with the callback's p99 beside the steady run's in the ledger;
+   golden exact.
+5. **Whole blocks.** The per-track event lists with frames; the instrument's split of its global and voice stages,
+   the offsets at the voice sum and the boundaries and the assembled global outputs; the audio track's own events;
+   curves once a block; the mix, the boards and the master whole; the glide's ramp over its render. ADR-0005's
+   "Blocks and events" takes the global stage's words (decision 13).
+   *Check:* a counter: in a block where one track has five events every other track's `mixInto`, insert graph and
+   strip run once, and the master once; a note still starts on the exact sample of its beat; an event at frame 0 and
+   at frame 127; the same render however the output is chunked, where the tests held it (their cases and sizes kept);
+   an instrument's render with its own events against the same instrument split by hand at those frames: the voice
+   sum bit for bit; a mono glide of 0.05 s from 48 to 60 follows its line within 0.01 semitone at renders of 128,
+   100 and 7 frames and arrives within one frame (BACKLOG X21 closes); same-frame note-ons numbered as before; the
+   harness: a new scene, an arpeggio in 32nd notes on one track beside eight held pads, against the same at the
+   commit before, and the scenes against I3b's baseline; golden with exact mode off passes or names the renders
+   beyond *settled*, each explained; every render's before and after listed for the owner's listening check, then the
+   references retaken into `docs/measurements/engine-pi-i4a/`; the arrangement-loop audio spec, the MIDI recording,
+   touch and held-notes specs; every smoke group.
+6. **Note events as records.** The event list and its columns; numeric identities, the numbering of sources, clips,
+   regions and notes; the launcher, the arrangement, the live notes, the cancellations, the schedule and the taps on
+   lists; every note effect, the merger and the pending queue on rows and typed tables; the pool's owners and the
+   stack; `toArray()` for the tests, the tools and `heardNotes`; `ScheduledEvents`' allocating sort gone. ADR-0005's
+   note-scheduling sentence follows decisions 16 and 17. The step that moves to a plan of its own if time runs short
+   (decision 19).
+   *Check:* the note effects' and the note graph's tests pass on lists with their cases unchanged (the same events
+   however the time is cut; the identity cases of `held-notes.test.ts`, a delayed off for a stolen voice among them);
+   two different notes never share an identity over the shipped content's renders, and a child's path differs from
+   its parent's and its siblings' (a sweep); a scoped cancel releases its source's notes and no others; the
+   allocation probe: **every scene 0**, *Drop*, *steal*, *automation*, *arp*, *bent* and *unison* among them (BACKLOG
+   X18 closes), with a new scene for live notes through an arpeggiator and an echo; the scenes' CPU against step 5;
+   golden exact against step 5's references; the MIDI and held-notes audio specs.
+7. **The docs, the baselines, the first callback.** `architecture/graphs-and-nodes.md` (plans in the commands,
+   builds, the install, the duck, background voices), `mixing-and-routing.md` (whole blocks, where events split),
+   `clips-and-arrangement.md` and `midi.md` (events as records, identities), `dev/common-changes.md` (a structural
+   command; a node with a heavy `create`), `dev/verification.md` (the trace's `swap` activity, the build harness),
+   `reference/limits.md`; a check that every ADR sentence a decision row names was edited by its step;
+   `reference/baselines.md` with the harness after I4a; the worklet trace's steady runs, five a scene, and the first
+   callback's limit set from them (decision 18; BACKLOG P7); `render-references.ts --verify` against step 5's set.
+   *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
+
+## Behavior changes
+
+Editing a patch, an insert graph or the master while it plays no longer cuts it: held notes go on, tails ring on, and
+only what the edit changed starts anew, under a dip of about 10 ms when the edit is on a path that can be heard.
+Changing the voice count, the unison's lanes or its spread keeps the notes that sound. A big patch added or edited
+while the engine runs is heard a few blocks later, when it is built, where it was heard at once after one long
+callback; a track added while playing is silent until then. A note played while an instrument's voices are still
+being built may steal earlier than its count suggests. An event on one track no longer splits the others: parameter
+ramps in insert graphs, shared effects, strips and the master run over whole blocks, so every render with modulation
+there changes by little; the shipped content sounds the same to the ear. A glide follows its line whatever else plays.
+A note effect's generated notes are told apart by numbers: nothing to hear, nothing in a file.
+
+## Verification
+
+* The exit criteria above.
+* The harness after step 7 against I3b's baseline
+  ([final](../measurements/engine-pi-i3b/final/README.md)): no scene and no preset more than 10% slower without a note
+  in "Changes made while implementing"; the build rows and the constant; the arpeggio scene.
+* The allocation probe: every scene and every node row 0.
+* Golden: exact against I3b's references through step 4, against step 5's from step 6 on; the renders step 5 changed
+  listened to before the retake.
+* The worklet trace: the `swap` activity's five runs and the steady runs' first callback under its limit.
+* Every smoke group and the audio specs before the last commit.
+* Not verified: the worklet on another machine and in Firefox and Safari; a real keyboard (BACKLOG V5); a build
+  under memory pressure.
+
+## Decisions to sign off
+
+Signed off on 2026-11-17, every row as recommended. Rows 1, 3, 4, 5, 7, 13, 16 and 17 each change a sentence of an ADR, named in the row and edited
+in place by the step that builds it. Written into the Design without a row: the engine's default master compiled in
+its constructor; a graph with nothing running is silent until its first install; a kept node is matched by flat id,
+type, stage and setups; the first block after an install at full rate; an instrument and its insert graph installing
+each on their own; the build order (sounding voices, the first, the spares, the rest); the fallback to a whole
+replacement; scheduling keeping its horizons; live notes still at the block's start; commands may allocate.
+
+| # | Decision | Recommendation | Alternative |
+|---|---|---|---|
+| 1 | What a structural command carries | The plan in place of the flat patch. The patch form stays for an engine in the same process that is made to compile (the tests' and tools' hand-written commands, about 150 in 40 files); the worklet's engine refuses it. ADR-0010 rule 1 gains the sentence | Plans only: every hand-written command goes through a helper. Or both in every command: the patch cloned onto the audio thread for nothing |
+| 2 | Where the plan's settings come from | `diffProject` is given them (`{ sampleRate }` from the host's context and the bounce; the quality in I5) | The plan compiled without a rate and the worklet filling it in: latency and tails worked out at compile time need it, and the plan would differ from what runs |
+| 3 | The build budget | Counted in work: node instances per block, a heavy `create` declaring its units, the constant set by the harness for 0.3 ms a slice on the reference machine. Deterministic, and the worklet's scope has no clock (step 2 confirms). ADR-0010 rule 2 reads "a budget of work per quantum, calibrated to 0.3 ms"; the outline's "raised when render time leaves room" goes | A time budget: needs a clock, and makes a swap's block differ from run to run, so no test could pin one |
+| 4 | The memory of a build | A fresh `ArrayBuffer` per graph and build, one per instrument and per insert graph as I1 has, the old one dropped at the install. ADR-0005 reads "one `ArrayBuffer` per graph" and decision 211 follows | One per track sized for two generations (the outline): nothing allocated at a swap, but twice the memory (24 MB at the cap), an insert graph laid out again at every patch edit, and a plan that outgrows it allocates anyway |
+| 5 | When a build finishes at once | With no budget set: before the engine's first render, in a bounce, in the tests. The worklet sets the budget after `prepare`. ADR-0010 rule 2 gains the sentence | Always in slices: a bounce and every test would render blocks of silence first |
+| 6 | Sets while a build is pending | Heard on the running graph at once, and played onto the rebuilt nodes at the install; a second structural command replaces the pending build | Hold every set until the install: a knob is dead for the build's blocks |
+| 7 | Where the duck sits | On the output of the graph that swaps: the instrument's mix before its insert graph, an insert graph's output, the master's. ADR-0010 rule 3 reads "the graph's output" where it says the track's | The track's output always: an edit of the patch dips the tails of its insert graph too |
+| 8 | The duck's length | 5 ms down, the install at the next block edge, 5 ms up, for every graph. A kept node's tail survives it and a rebuilt node's is lost at any length | A longer dip for insert graphs with long tails (the outline's question): it hides nothing more |
+| 9 | When an install ducks | When a new, rebuilt, removed or rewired node has a path to a sink or a `sideEffects` node in either plan, whether or not it sounds now | Only while the graph's output is above a threshold: saves 5 ms on a silent track, needs a level per graph |
+| 10 | A kept node's values | Its running values and ramps stay; a value the new plan stores differently is set with its ramp; a new copy takes copy 0's values | The differ sends the value commands beside the plan: two commands that must stay in order across a pending build |
+| 11 | When an instrument installs | When its stages and the copies of every sounding voice are built; the other voices after. An edit of a 32 × 4 instrument is heard after the sounding voices' blocks, not all 136 copies' | When every copy is built: simpler, and an edit at the cap is heard some hundred blocks late |
+| 12 | A voice the count no longer has | Releases its note and fades over 3 ms, as a stolen voice | Cut at the install |
+| 13 | What splits at an instrument's event | Its global and voice stages; the shared stage, the insert graph, the strip and the mix run the block whole, the global outputs they read assembled. ADR-0005's "Blocks and events" gains "and the global stage its voices read" | The global stage whole too: voices read a moving knob up to 127 frames early in a split block. Or only the voice the event touches: every voice node would need to render at an offset |
+| 14 | The renders step 5 changes | Accepted by the owner's listening check, the references retaken, as at I3b's step 5 | Keep the per-event ramps inside whole blocks, bit for bit: the engine would still do the splitting's work |
+| 15 | The glide under splits (X21) | The pitch fact ramps over the frames of its render while a glide moves, so the ramp is the glide's line | Leave it to the fewer splits: a glide would still bend at its own track's events |
+| 16 | A note event's shape | A row in columns of typed arrays, no object per event; `toArray()` for tests and tools. ADR-0005 reads "rows of reused lists" where it says pooled records | Pooled objects: easier to read, an identity needs a second pooled object and every field read is a property load |
+| 17 | A note's identity | Numbers: source, channel, two exact numbers for the origin, and a 64-bit hashed path for a note effect's children. ADR-0005's note-scheduling sentence names it | An exact list of path tokens with a depth cap: no hash, a cap to choose and to hit. Or a serial number given at the note-on, which every producer must remember for its note-off (the arrangement keeps no such state) |
+| 18 | The first callback's limit (P7) | Set at step 7: one and a half times the worst first callback of five steady runs a scene, and at most the accepted 3.265 ms | Keep 3.265 ms as the only limit |
+| 19 | What I4a defers if time runs short | Step 6: note events as records move behind I4b as a plan of their own, the probe's note-event rows staying as they are; nothing in I4b builds on them | All of it in I4a, whatever it takes |
+
+## Changes made while implementing
+
+(none yet)

@@ -136,8 +136,8 @@ Things that shipped without the check their plan asked for.
 - **P5 The in-place edit of a long sample blocks the main thread**: on 120 s of stereo, one task of 100 to 130 ms
   (applying the edit, encoding the WAV and hashing it), with the spectrogram on or off (round 11d-1's measure). Move
   the encode and the hash to a worker, or split them into tasks.
-- **P7 The worklet's tails are a baseline, not a gate, until I4.** *Drop*'s callback p99 and first callback moved 23%
-  between two 30 s runs ([baselines](reference/baselines.md#engine-pi-i0)); the p50 repeats within 4%. I4, the first
+- **P7 The worklet's tails are a baseline, not a gate, until I4a.** *Drop*'s callback p99 and first callback moved 23%
+  between two 30 s runs ([baselines](reference/baselines.md#engine-pi-i0)); the p50 repeats within 4%. I4a, the first
   iteration to gate the first callback, takes at least five runs per scene before it sets a limit (the owner,
   2026-11-07).
 
@@ -218,8 +218,9 @@ Things that shipped without the check their plan asked for.
   half, I3a, channels and layouts, and I3b, voices, pitch and tuning, are done
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
-  [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4, the life cycle, is next (its
-  [plan](active/PLAN-engine-pi-i4-life-cycle.md) is a draft); I5 and I6 are outlines. Open: what I5 drops if time runs
+  [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4 is next, in two halves: I4a, the graph's
+  life cycle ([plan](active/PLAN-engine-pi-i4a-life-cycle.md), in full, signed off on 2026-11-17), and I4b, switching
+  parts off ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft); I5 and I6 are outlines. Open: what I5 drops if time runs
   short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback
   pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
@@ -245,7 +246,7 @@ Things that shipped without the check their plan asked for.
     end per block; clip settings are cached by object identity (clips are immutable today);
   * the Send copies both 128-frame channels every block; `FxGraph` clears 128 frames, not `frames`, and sanitizes both
     channels of a mono graph; `Automation.set` copies 128 values per stretch; every unwired parameter has a 512-byte
-    automation buffer (I4's sizing changes this);
+    automation buffer;
   * behaviour that differs from before I1: a curve on a Switch's `on` presses nothing, and a `pulse` set before `on`
     between two blocks times that press by the old length; the pitch detector reads a non-finite input as 0; the
     follower's state drops to 0 below 1e-300; a Sample and hold keeps a non-finite input until its next trigger and a
@@ -360,7 +361,7 @@ Things that shipped without the check their plan asked for.
   tiering.** In the probe's own order it reads 140.58 to 145.59. Its voice part is gone: I3b's voice facts (one typed array, decision
   260) left no site in the voice, the instrument or the Note node, and took *routed* to 0 and *arrangement* from 96.84 to 1.43.
   What the row still allocates is the arpeggiator's note events (`childIdentity`, the `sort` in `arpSequence`, `qualify`,
-  `fire`), which I4 pools with numeric identities (ADR-0005, "Note scheduling"); re-baseline the row then
+  `fire`), which I4a pools with numeric identities (ADR-0005, "Note scheduling"); re-baseline the row then
   ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation) for the earlier readings).
 - **X19 Small things I3a left in the engine and the patcher**, none reached by shipped content or measured as a real
   cost:
@@ -379,7 +380,7 @@ Things that shipped without the check their plan asked for.
     insert graph records into `fxSets`; no runner and no probe scene has a mono layout, so "mono stays cheap" (ADR-0006
     rule 6) is unmeasured at the ends;
   * behaviour: a change of an instrument's width, of a layout or of a structural parameter rebuilds the whole graph and
-    cuts its tails ("that node alone" waits for I4's install and duck, ADR-0010); a compressor with a mono `in` and a
+    cuts its tails ("that node alone" waits for I4a's install and duck, ADR-0010); a compressor with a mono `in` and a
     stereo `sidechain` makes two identical channels (the widest of its inputs; ADR-0006 rule 6 says nothing of a
     sidechain); a stereo send into a mono return is the average within 5.7e-8, not bit for bit (the *Send* node still
     declares two channels); `ReadChannel 'mono'` and `valueAt`'s `monoAt` branch in `audio-clip-playback.ts` have no
@@ -395,19 +396,19 @@ Things that shipped without the check their plan asked for.
 - **X20 The tails a node declares are worked out from stored values.** The filter's tail is declared from its stored
   cutoff and key tracking, the comb's from its stored `pitch + transpose`, and `nodeTailSeconds` passes stored values,
   so a tail is short under a route on the cutoff or a pitch bound to `Note.pitch` (6.7 times short for a bound comb
-  playing C1). Nothing reads it at runtime yet; the bounce's budget and the install and duck of I4 (ADR-0010) do. Due:
-  I4. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
-  block); decide it with the filter's per-frame read. Due: I4.
+  playing C1). Nothing reads a tail at runtime yet (the bounce asks only whether a gap is declared, and I4a's duck is a
+  fixed 5 ms); I4b's sleep and wake do (ADR-0008). Due: I4b. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
+  block); decide it with the filter's per-frame read. Due: I4b.
 - **X21 A glide is heard through the pitch fact's ramps, so its shape follows how the engine splits renders.** The glide
   state slews in semitones a frame, but the voice hands the Note node a pitch that ramps over 128 frames to each
   render's target, restarted at every render, and the engine splits renders at any track's note events (ADR-0005 says
   only the instrument whose event it is splits its voice stage, which is not yet so). A mono glide of 0.05 s from 48 to
   60 follows the line within 0.12 st at renders of 128 frames and 0.6 st at renders of 7, and arrives 32 to 122 frames
   late. Split a render only for the instrument whose event it is, or let the glide write its own per-frame pitch. Due:
-  I4.
+  I4a.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
   * lanes: a change of `spread` across 0 with more than one lane rebuilds the instrument, which cuts the held notes in
-    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4's swaps fade (decision 263 accepts
+    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4a's installs keep them (decision 263 accepts
     it); with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
     shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at
     another frequency ratio does not keep its relation (a per-lane time offset in place of a phase fraction, due: I5);
@@ -429,10 +430,10 @@ Things that shipped without the check their plan asked for.
 - **X23 The presets' per-voice and pattern rows that I3b made slower.** 43 of the 93 preset rows more than 10% slower
   than I3a's have no single step of 1.10 or more and no cause the ledger records (the per-voice geometric mean is 1.122
   against I3a; [campaign](measurements/engine-pi-i3b/final/README.md)); the owner accepted them (decision 271). Profile
-  them in I4. The main suspect is the Note node writing all 11 outputs every block whether wired or not (0.09 to 0.24 µs
+  them in I4b. The main suspect is the Note node writing all 11 outputs every block whether wired or not (0.09 to 0.24 µs
   a block a voice, accepted in decision 260): skipping the unwired ones needs ADR-0005's contract to say that an output
   the plan leaves unwired gets no buffer. The other, a suspect and not measured, is the oscillator copying its unbuffered
-  `waveform` and `detune` into its lanes whenever any parameter has a buffer. Due: I4.
+  `waveform` and `detune` into its lanes whenever any parameter has a buffer. Due: I4b.
 
 ## Effects and audio editing
 

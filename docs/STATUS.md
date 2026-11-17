@@ -132,8 +132,11 @@ the UI is the plan's coarse proposal, left to the UI review (*Project tuning…*
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I4**, the graph's life cycle (its [plan](active/PLAN-engine-pi-i4-life-cycle.md) is a draft outline):
-   plans from the command builder, sliced builds, swaps by identity with a duck, and switching parts off. I5 and I6 are
+   `main`. **Now: I4**, planned as two halves (2026-11-17). **I4a**, the graph's life cycle
+   ([plan](active/PLAN-engine-pi-i4a-life-cycle.md), written in full and signed off on 2026-11-17, every row as recommended): plans in the commands,
+   builds in slices, installs by identity with a duck, voices built in the background, whole blocks with events at
+   their frames, note events pooled. **I4b**, switching parts off
+   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline completed when I4a lands). I5 and I6 are
    planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
