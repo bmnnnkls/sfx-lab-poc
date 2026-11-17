@@ -253,6 +253,21 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   `findNodeDefinition` while the modules load, before a plain `const` registry in the test file exists; and a test that
   mocks only `requireNodeDefinition` breaks as soon as the compiler looks a definition up another way. *(engine PI I3a,
   step 2)*
+* **The engine renders an instrument once per segment, split at any track's event.** A voice's ramps and a glide are
+  therefore measured at renders of 128, 100, 7 and 1 frames, and a ramp that restarts at every render shrinks to a step
+  (a mono retrigger at frame 127 of a block read −17.2 dBFS); the facts' ramps run 128 frames carried across renders.
+  Under split renders `Note.pitch` trails a glide by up to 128 frames, never overshooting, while `Note.frequency` is
+  already at the target (BACKLOG X21). *(engine PI I3b, step 3)*
+* **A bound pitch outside a voice plays note 0.** `NO_VOICE` is all zeros, so `Note.pitch` there is MIDI 0 (8.18 Hz)
+  where `Note.frequency` was 0 Hz and froze an oscillator or a sampler. No shipped graph plays a Note-bound pitch
+  outside a voice (a sweep of 76), but a patch that does is a bug to look for here. *(engine PI I3b, steps 3 and 5)*
+* **A routed cutoff is read at each 16-frame stretch's last frame**, where the cutoff input it replaced read the
+  stretch's first. A kick's or the heart's resonant ring rendered +0.4 to +0.7 dB louder and 0.3 ms earlier, which the
+  owner accepted; with the read patched to the first frame the renders matched within 7.5e-7. A rewire that moves a
+  parameter from an input to a route moves its renders by this much before anything else. *(engine PI I3b, step 5)*
+* **A test of a branch the usual inputs never take passes without the branch.** The oscillator's phase wrap at 1 was
+  tested at 128 frames and a triangle case, and both passed with the branch taken out; a phase that reaches 1 needs 1e30
+  Hz or 48 kHz. Every test added with a fix is run once without the fix. *(engine PI I3b, steps 5 and 8)*
 
 ## Measuring
 
@@ -345,6 +360,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   the *arp* row (120 to 189 B a block with the same code, by order) is the arpeggiator's note events, which allocate on
   their own (BACKLOG X18). Before blaming a step for a moved scene row, run the row alone and in another order at the
   commit before. *(engine PI I3a, step 4; I3b, step 3)*
+* **A double stored in a field or passed to a call boxes unless V8 inlines it.** The oscillator's `private phase`
+  without an initializer boxed every store (about 1 µs a voice a block), and its per-frame `exp2` boxed a result a frame
+  (4994 B a block in a fresh process with *bent* first, 0 in the probe's order). What held: an initializer on the field,
+  and `exp2At(values, at)`, which converts in place so no number crosses the call. Run the probe's scenes in a fresh
+  process (`probe-bent-first.ts`) as well as in its own order. *(engine PI I3b, steps 3, 5 and 6)*
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*

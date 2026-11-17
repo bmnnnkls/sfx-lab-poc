@@ -1,13 +1,14 @@
 ---
-status: active
-date: 2026-11-16
-note: "Iteration 3b of the engine PI (BACKLOG X1): voices, pitch and tuning. A full plan, written, reviewed and signed off on 2026-11-16, after I3a landed."
+status: done
+date: 2026-11-17
+shipped_in: architecture/graphs-and-nodes.md
+note: "Done 2026-11-17 on feat/engine-pi (last commit 5a532da; landed 2026-11-17; not merged to main, which happens once at the PI's end). Iteration 3b of the engine PI (BACKLOG X1): voice settings (count to 32, poly, mono and legato, priority, glide, unison lanes, stealing with a fade), pitch as a note number on the oscillator, the sampler and the comb, the voice's facts and the Note node's outputs, the content's rewire, and project and track tuning (Scala files, the Tuning node). 60 of 61 reference renders changed, accepted by ear, and the references retaken. Numbers in reference/baselines.md and measurements/engine-pi-i3b/."
 ---
 # Plan: engine PI, I3b, voices, pitch and tuning
 
-Builds [ADR-0007](../decisions/adr/0007-voice-architecture.md) (voice settings, modes, glide, unison, stealing,
-per-voice facts), the pitch and tuning rules of [ADR-0003](../decisions/adr/0003-signal-conventions.md), and the note-on
-counter of [ADR-0012](../decisions/adr/0012-determinism.md), on I2's parameter tables and I3a's channels. The second
+Builds [ADR-0007](../../decisions/adr/0007-voice-architecture.md) (voice settings, modes, glide, unison, stealing,
+per-voice facts), the pitch and tuning rules of [ADR-0003](../../decisions/adr/0003-signal-conventions.md), and the note-on
+counter of [ADR-0012](../../decisions/adr/0012-determinism.md), on I2's parameter tables and I3a's channels. The second
 half of the report's I3. The voice settings and tuning UI are not specified: a coarse proposal is below, refined in the
 UI review.
 
@@ -464,7 +465,7 @@ track can be tuned. The shipped content sounds the same to the ear; every pitche
 ## Verification
 
 * The exit criteria above.
-* The harness after step 8 against I3a's baseline ([final](../measurements/engine-pi-i3a/final/README.md)): no scene and
+* The harness after step 8 against I3a's baseline ([final](../../measurements/engine-pi-i3a/final/README.md)): no scene and
   no preset more than 10% slower without a note in "Changes made while implementing"; the oscillator's rows on a still
   and a moving pitch; the unison rows; the build time and memory at the cap.
 * The allocation probe: every node row 0, *no-notes* and *count-in* 0, the scenes at I3a's figures or below, the
@@ -958,4 +959,4 @@ Allocation: all 148 node and 3 graph rows 0; *no-notes*, *count-in*, *routed*, *
 inside the probe's 1 B tolerance), *Drop* 1160.7, *arrangement* 1.43 (96.4), *session-audio* 0 (32), *arp* 140.58
 rebaselined. Check: typecheck clean; 4811 unit tests; golden 62 of 62 exact; `render-references.ts --verify` 61 of 61
 against step 5's manifest; smoke 278 (the popover, the unit switch, a pitch wire's colour, the tuning dialog, a key row
-without Hz, Escape and the outside click among them), audio 36; link check 154 files. Commit `5a532da`.
+without Hz, Escape and the outside click among them), audio 36; link check 154 files. The owner accepted the 43 uncaused rows on 2026-11-17, in the landing session, with the note in `reference/baselines.md` and X23 to profile them in I4. Commit `5a532da`.

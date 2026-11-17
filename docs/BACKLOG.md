@@ -112,6 +112,10 @@ Things that shipped without the check their plan asked for.
 - **V17 What I3a did not verify**: a layout beyond stereo outside unit tests (no picker reaches one); the device
   request on `context.destination` and its `outputDownmix` fallback on a real multichannel interface and on a mono
   device; Firefox and Safari, once V3 is done.
+- **V18 What I3b did not verify**: Scala files beyond the three examples and the parser's cases (real `.scl` and `.kbm`
+  files from a collection); tuning, glide and the ramped wheel on a real keyboard (V5); a unison stack or a 32-voice
+  patch on a real device and the build's 6 to 7 ms at the cap on the audio thread in the worklet; Firefox and Safari,
+  once V3 is done.
 
 ## Performance
 
@@ -156,7 +160,7 @@ Things that shipped without the check their plan asked for.
   harness's scripts (`render-references.ts`, `compare-runs.ts`) or the review benchmark's; they are checked by hand.
 - **T5 The golden stochastic guard is coarse.** It misses a muted bass or hat in a scene (2.4 and 3.0 dB against its
   6 dB), and it reads stored parameters only, so a shape or pattern that a wire switches to random is missed. Look at both
-  before I3b retakes goldens ([verification](dev/verification.md#golden-renders)).
+  before the next golden retake ([verification](dev/verification.md#golden-renders)); I3b's retake did not.
 - **T7 Low Light's `arp` falls silent after about 4 s** in the CPU harness's window (no loop there; its arpeggiator on
   0.2-beat notes). Not investigated: the harness's clip or the content. Its preset rows price a silent track from
   then on.
@@ -200,6 +204,10 @@ Things that shipped without the check their plan asked for.
   its audio loads (`keptChannels`, which also sizes Insert silence); the structural parameter's smoke spec doesn't
   exercise `pointercancel` or `blur` alone; nothing pins the frame at which a hard-panned voice is freed; the edited
   `docs/browser-checks/` scripts (`properties`, `master`, `stereo`) pass `node --check` and were not run.
+- **T17 Test gaps I3b left.** The held-note test of a settings-only change varies mode, glide and lanes and not every
+  field (one path today); no test pins the dropped-wire sentence for a file that holds the sampler's old `freq`; the
+  probe's `noinline` pass was not run on the sampler's and the comb's per-frame `exp2`; `compare-pitch-nodes.ts`'s comb
+  cases at the 20 Hz and 8 kHz clamps measure nothing (the worst case is unaffected).
 
 ## Engine
 
@@ -207,12 +215,13 @@ Things that shipped without the check their plan asked for.
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
-  half, and I3a, channels and layouts, are done ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md),
-  [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md), [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md),
-  [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)); I3b, voices, pitch and tuning, is next
-  (full [plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md) signed off 2026-11-16); I4 to I6 are outlines. Open: what I5 drops if time runs
-  short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback pair (G5) are
-  not in it.
+  half, I3a, channels and layouts, and I3b, voices, pitch and tuning, are done
+  ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
+  [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
+  [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4, the life cycle, is next (its
+  [plan](active/PLAN-engine-pi-i4-life-cycle.md) is a draft); I5 and I6 are outlines. Open: what I5 drops if time runs
+  short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback
+  pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
 - **X3 Presses and per-set actions as sample-accurate events.** I1 keeps a switch's press and a source's reseed
@@ -248,7 +257,7 @@ Things that shipped without the check their plan asked for.
   on options, booleans and stepped counts, and it knows a count by `step` with `smoothMs: 0` (ADR-0004 "The value of a
   parameter" rule 6), which borrows the smoothing field for a second meaning: a count that should smooth, or a setting
   with `smoothMs: 0` that isn't a count, can't be said. Reconsider an explicit `ParamSpec` field (`discrete: true`, ADR-0005's
-  table) with I3b's parameter work or when a node needs it (the owner, 2026-11-14). Since I2 step 6 a control whose
+  table) when a node needs it (the owner, 2026-11-14). Since I2 step 6 a control whose
   own `step` parameter is above 0 also counts, a per-instance mark the same field would carry.
 - **X8 The filter's cadence lines under a moving cutoff.** The filter and the EQ redesign once per 16 frames under a
   parameter buffer (ADR-0005 rule 3, I2 decision 5), and a stretch rate of 3000 Hz is a multiple of the block rate's
@@ -349,7 +358,7 @@ Things that shipped without the check their plan asked for.
   played count follow (the owner, 2026-11-16).
 - **X18 The allocation probe's *arp* scene reads 120 to 189 B a block by its order in the process, depending on V8's
   tiering.** In the probe's own order it reads 140.58 to 145.59. Its voice part is gone: I3b's voice facts (one typed array, decision
-  9) left no site in the voice, the instrument or the Note node, and took *routed* to 0 and *arrangement* from 96.84 to 1.43.
+  260) left no site in the voice, the instrument or the Note node, and took *routed* to 0 and *arrangement* from 96.84 to 1.43.
   What the row still allocates is the arpeggiator's note events (`childIdentity`, the `sort` in `arpSequence`, `qualify`,
   `fire`), which I4 pools with numeric identities (ADR-0005, "Note scheduling"); re-baseline the row then
   ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation) for the earlier readings).
@@ -398,7 +407,7 @@ Things that shipped without the check their plan asked for.
   I4.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
   * lanes: a change of `spread` across 0 with more than one lane rebuilds the instrument, which cuts the held notes in
-    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4's swaps fade (decision 8 accepts
+    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4's swaps fade (decision 263 accepts
     it); with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
     shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at
     another frequency ratio does not keep its relation (a per-lane time offset in place of a phase fraction, due: I5);
@@ -406,9 +415,24 @@ Things that shipped without the check their plan asked for.
     note's onset on lanes other than 0 (`lanes.ts`'s header);
   * tuning: a preset recall and the signatures hold no node's `tuningId` (as `trackId`), so a recall leaves a *Tuning*
     node on its file and a library item plays 12-TET in another project; a key held in a mono stack that a retune
-    unmapped comes back at its own 12-TET pitch; a dangling `tuningId` after a file's removal plays 12-TET;
+    unmapped comes back at its own 12-TET pitch; a dangling `tuningId` after a file's removal plays 12-TET; keys
+    outside a `.kbm`'s first and last play nothing where Scala's words ("to retune") may mean untuned; moving the
+    project from a file back to 12-TET forgets an earlier reference pitch; *Project tuning…* is under File while there
+    is no Project menu (the UI review decides);
+  * voices: the quietest steal measures a note younger than a block on its frames, so a loud one released within 4
+    frames of its start can read as the quietest; `age` is float32 and repeats frames on a note past about 300 s;
+    `random` is worked out every render (done once at the note-on it ran unoptimised and boxed); a live unison set
+    allocates about 37 B (16 of them the pool's `configure`), on a rare path;
   * cost: the sampler's `deriveFrame` redoes the start's floor and Tune's ratio every frame under any buffer
-    (`route/sampler/pitch` 8.16 µs a block against 3.00 on a constant).
+    (`route/sampler/pitch` 8.16 µs a block against 3.00 on a constant); `automation/oscillator/constant` reads 1.92 to
+    2.06 µs a block, +7% with no known cause.
+- **X23 The presets' per-voice and pattern rows that I3b made slower.** 43 of the 93 preset rows more than 10% slower
+  than I3a's have no single step of 1.10 or more and no cause the ledger records (the per-voice geometric mean is 1.122
+  against I3a; [campaign](measurements/engine-pi-i3b/final/README.md)); the owner accepted them (decision 271). Profile
+  them in I4. The main suspect is the Note node writing all 11 outputs every block whether wired or not (0.09 to 0.24 µs
+  a block a voice, accepted in decision 260): skipping the unwired ones needs ADR-0005's contract to say that an output
+  the plan leaves unwired gets no buffer. The other, a suspect and not measured, is the oscillator copying its unbuffered
+  `waveform` and `detune` into its lanes whenever any parameter has a buffer. Due: I4.
 
 ## Effects and audio editing
 

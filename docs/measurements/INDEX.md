@@ -6,6 +6,7 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i3b](engine-pi-i3b/README.md) | 2026-11-17 | I3b, the folder's overview: what `changed-renders.md`, `references.json`, `fingerprints/` and `final/` hold |
 | [engine-pi-i3b/final](engine-pi-i3b/final/README.md) | 2026-11-17 | I3b step 8, the engine after I3b: the scene, node, per-preset and modulated-parameter runners twice, the allocation probe and the build runner once, against I3a's (no scene more than 10% slower; 93 of 309 preset rows are, each with its cause; every node and graph row 0 bytes), with the preset runner at each of I3b's steps for where the cost came from |
 | [engine-pi-i3b/changed-renders](engine-pi-i3b/changed-renders.md) | 2026-11-17 | I3b step 5, the 60 of the 61 reference renders that changed since I3a (step 2's 26 steals; step 5's kicks and *Heart* at the cutoff's read point, the voice settings, the pitch in the last bits), accepted by the owner's listening check, and the retaken reference set (manifest and fingerprints) |
 | [engine-pi-i3a/final](engine-pi-i3a/final/README.md) | 2026-11-16 | I3a step 7, the engine after I3a: the scene, node, per-preset and modulated-parameter runners twice and the allocation probe once, against I2's (no scene or preset more than 10% slower; every node and graph row 0 bytes) |

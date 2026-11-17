@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-16. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-17. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -15,7 +15,8 @@ Where the project stands, in one page. Updated 2026-11-16. Update it whenever a 
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
-  executor, I2's modulation model (engine half, format v16) and I3a's channels and layouts. It merges to `main` once,
+  executor, I2's modulation model (engine half, format v16), I3a's channels and layouts and I3b's voices, pitch and
+  tuning. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -28,6 +29,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 | Instrument, effects and note graphs; modules; the DSP nodes (compressor, EQ and filter modes among them) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md) |
 | Control nodes, front panels, pinned panels | Shipped | [control-nodes-and-panels](architecture/control-nodes-and-panels.md) |
 | Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
+| Voice settings (poly, mono and legato, glide, unison, up to 32 voices, stealing with a fade), pitch as a note number, project and track tuning (12-TET at a reference pitch, Scala files) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) |
 | Track groups, group buses, Tracks tree | Shipped (redesign rounds 7–8) | [tracks-and-groups](architecture/tracks-and-groups.md) |
 | Automation (clip, return and master, and on the arrangement's timeline for every owner, group buses included), touch recording into clips, slots and the timeline | Shipped (the timeline lanes in round 12c, touch into them in 12d) | [control-and-automation](architecture/control-and-automation.md) |
 | Browser MIDI input and learn; recording into Session slots and the Arrangement, overdub, count-in, the metronome; pitch bend, pressure and unmapped CCs played live, drawn as lanes and recorded with the notes | Shipped ([spec](archive/midi-expression/SPEC-midi-expression.md)); physical hardware not verified | [midi](architecture/midi.md) |
@@ -103,15 +105,36 @@ bit for bit as at I2. Scenes cost 1.006 of I2 and presets 1.007; the allocation 
 request on a real multichannel interface (V17); a file of more than two channels plays mono (X17); a structural edit
 still cuts the graph's tails (I4).
 
+**I3b, voices, pitch and tuning, is done** (2026-11-17, landed the same day, on `feat/engine-pi`, not yet merged;
+[plan](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)): an instrument has voice settings (up to 32 voices;
+poly, mono and legato with a note priority; glide by time or per octave; unison of 1 to 8 lanes with detune, spread and
+blend, 128 copies of a voice at most) that a preset recall leaves alone and a library insert brings. A stolen voice
+fades over 3 ms in a spare while the note starts clean, where it was cut and carried its state on. A voice's facts (key,
+pitch, slide, a random value of the note's own, lane, age) are one typed array the Note node outputs, with the pitch,
+wheel, pressure and slide ramping over a block. Pitch is a note number: the oscillator, the sampler and the comb have a
+`pitch` parameter bound to the Note node, linear FM goes into `fm`, pitch and cutoff modulation are routes, and the
+shipped content is rewired. The project and each track have a tuning, 12-TET at a reference pitch or a Scala file, and
+the *Tuning* node snaps or looks up a pitch in a patch. The golden renders were retaken at step 5: 60 of 61 changed (26
+steals that now fade, the kicks and *Heart* at +0.6 dB, the Factory's voice settings, the pitch in the last bits) and
+passed the listening check. Scenes cost 1.033 of I3a, none more than 10% slower; presets 1.066, 93 of 309 rows more
+than 10% slower, sorted in the baselines (8 the 16-voice stabs, 42 with a recorded cause, 43 a sum of small
+steps the owner accepted, BACKLOG X23); the allocation probe is at I3a's figures or below, *arrangement* 96 to 1.4 and
+*session-audio* 32 to 0. The flagship voice costs 11.6, 45.5 and 90.1 µs at 1, 4 and 8 lanes; a build at the cap takes
+6.6 ms and 12.1 MB ([baselines](reference/baselines.md#engine-pi-i3b),
+[campaign](measurements/engine-pi-i3b/README.md)). Not done: MPE (D2) and release velocity; Scala files beyond the
+parser's examples, a real keyboard and Firefox and Safari (V18); the build at the cap on the audio thread, a structural
+edit that cuts the tails and a glide's shape under split renders (I4; X21, X22); the 43 preset rows to profile (X23);
+the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File).
+
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I3b**, voices, pitch and tuning ([plan](active/PLAN-engine-pi-i3b-voices-pitch-tuning.md), signed off 2026-11-16): voice
-   settings (modes, glide, unison, stealing with a fade, 32 voices), pitch as a note number, and project and track
-   tuning. I4 to I6 are planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
+   `main`. **Now: I4**, the graph's life cycle (its [plan](active/PLAN-engine-pi-i4-life-cycle.md) is a draft outline):
+   plans from the command builder, sliced builds, swaps by identity with a duck, and switching parts off. I5 and I6 are
+   planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).

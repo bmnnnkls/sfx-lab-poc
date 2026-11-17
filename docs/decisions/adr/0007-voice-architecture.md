@@ -7,27 +7,30 @@ deciders: project owner
 
 ## Context
 
-What the voice layer does today (`src/core/instrument/voice-pool.ts`, `voice.ts`):
+A flagship synth needs the voice behaviours players expect, and the voice-core contract (ADR-0003) depends on them:
 
-* **Allocation.** Up to 16 voices per track (`MAX_VOICES` in `src/core/project/edit.ts`, clamped by
-  `persistence/sanitize-project.ts`). A new note takes a free voice; otherwise it steals the oldest one that is
-  releasing, else the oldest (`VoicePool.allocate` sorts a copy of the voices to do it).
-* **`voices` is a number** on the track, carried by instrument presets and library items (`src/core/preset/types.ts`).
-* **Stealing is a hard cut.** The stolen voice's state carries on into the new note: its envelope retriggers from its
-  current level, and its filter keeps its state.
-* **There is no mono mode, legato, glide, note priority or unison** ([limits](../../reference/limits.md)).
-* **A voice knows little.** `VoiceState` holds frequency, gate, velocity, a trigger counter, and the track's pressure
-  and bend. It doesn't know its key, a random value of its own, or its unison lane. Note-offs carry no velocity, in the
-  engine or in clips.
-* **Expression is per track** (`TrackExpression`). The wheel and pressure bend every voice alike, so MPE is impossible
-  (BACKLOG D2).
-
-These are table stakes for a flagship, and the flagship's voice-core contract (ADR-0003) depends on them.
+* **Allocation and stealing.** A track has a fixed number of voices, and a new note on a full pool must take one. A hard
+  cut clicks, and a stolen voice that carries its envelope and filter state into the new note makes a note's start
+  depend on what the voice played before. Which voice is taken has to be a musical choice (a released one, the quiet
+  one, never the bass or the top line).
+* **Voice settings are one thing.** The count, the mode, glide and unison travel together through files, library items,
+  presets and *Duplicate*, and turning a setting that changes no graph must not break a saved preset.
+* **Monophonic playing.** Mono and legato leads and basses need a stack of held notes, a priority that picks the
+  sounding one, and a rule for what a returning note takes (envelope, velocity, pitch).
+* **Glide and unison are voice-level.** Glide is a slew of the pitch; unison runs one voice as several detuned copies
+  with their own phase and place in the stereo field. Both must work for any patch without the patch knowing, and
+  unison multiplies cost and memory.
+* **A voice knows its note.** A patch needs the key, the sounding pitch, a random value of the note's own, its unison
+  lane and its age; note-offs carry no velocity, in the engine or in clips.
+* **Expression is per track.** The wheel and pressure bend every voice alike, so MPE is impossible until bend, pressure and
+  slide are filled per note rather than from the track (BACKLOG D2).
+* **A key is not always a pitch.** A project may be tuned other than 12-TET, so the voice must turn a key into a pitch
+  through a table before glide and bend, and a key the tuning leaves out must not sound.
 
 ## Decision
 
-1. **Voice settings per instrument.** `voices` becomes one object, carried everywhere the number is today
-   (instrument presets, library items, *Duplicate*):
+1. **Voice settings per instrument.** `voices` is one object, carried by instrument presets, library items and
+   *Duplicate* (a plain number is read as its count):
 
    ```ts
    interface VoiceSettings {

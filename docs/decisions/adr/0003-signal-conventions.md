@@ -8,19 +8,19 @@ deciders: project owner
 ## Context
 
 Every signal is a `Float32Array` block, so the engine itself has no units. The conventions are whatever each node
-assumes, and today they differ:
+assumes, and without a rule they drift apart:
 
-* **Pitch is carried in hertz** (`Note.frequency` → `oscillator.freq`), and pitch modulation in three other units: the
-  oscillator's `pitch` input is "×*Pitch CV* semitones per unit" (`pitchAmount`), the filter's `cutoff` input is
-  "×*CV amt* octaves per unit" (`cvAmount`), and key tracking divides by middle C in Hz (`KEY_TRACK_CENTRE` in
-  `src/core/dsp/nodes/filter.node.ts`). Glide, scale quantizing, unison detune, microtuning and MPE bends are all
-  linear in semitones; in Hz they need a conversion on every wire.
+* **Pitch has one unit.** Glide, scale quantizing, unison detune, microtuning and MPE bends are all linear in semitones;
+  in hertz each needs a conversion on every wire, and pitch modulation in an oscillator's own scaled input, a filter's
+  in octaves and key tracking around a frequency would be three more units.
 * **Modulation ranges vary.** The LFO has `out` (±depth) and `uni` (0..depth); the envelope is 0..1; velocity and
-  pressure are 0..1, bend is −1..1, a CC is 0..1.
-* **`PortSpec.kind` mixes two things**: how data moves and how wide it is (`'signal' | 'stereo' | 'notes' |
-  'control'`, `src/core/dsp/types.ts`). With N channels (ADR-0006) `stereo` stops being a kind of its own, and
-  `control` is already "a buffer constant over a block", not a second transport.
-* There is no rule for port order or names, nothing about NaN, and nothing about levels above 1.
+  pressure are 0..1, bend is −1..1, a CC is 0..1. A port's range has to be readable from its declaration.
+* **A port's kind must say one thing.** How data moves and how wide it is are different questions: with N channels
+  (ADR-0006) a stereo wire is not a kind of its own, and a control is a buffer constant over a block, not a second
+  transport.
+* **A key is not always a pitch.** Microtonal scales and a reference pitch other than 440 Hz turn a key into a pitch
+  through a table, so a note number and the pitch that sounds are two things.
+* Port order and names need a rule, and so do NaN and levels above 1.
 
 Reaktor Blocks, Bitwig Grid and VCV Rack keep every wire a float signal and converge on a small set of meanings with one
 pitch unit; that is what makes modules interchangeable
@@ -36,7 +36,7 @@ transport, except that a parameter socket takes any `audio` wire (ADR-0004).
 
 | Transport | What travels |
 |---|---|
-| `audio` | A buffer per frame, with N channels (ADR-0006). Replaces today's `signal`, `stereo` and `control`. A control node writes its value, ramped (ADR-0004), into its buffer, so a knob and an oscillator travel the same wire. |
+| `audio` | A buffer per frame, with N channels (ADR-0006). Takes the place of the former `signal`, `stereo` and `control` kinds. A control node writes its value, ramped (ADR-0004), into its buffer, so a knob and an oscillator travel the same wire. |
 | `notes` | Streams of note events (the note graph). |
 
 There is no block-rate transport. A second buffer type in every node would cost more in complexity than it saves, and
@@ -108,7 +108,7 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 ### Port order and names
 
 1. Inputs, in this order: audio (`in`, `in2`…), `pitch`, `gate` and `trigger`, dedicated audio-rate inputs (`pm`,
-   `fm`, `sync`), sidechains. Parameter sockets come after, generated as today, except that a parameter which is a
+   `fm`, `sync`), sidechains. Parameter sockets come after, generated as usual, except that a parameter which is a
    node's main input (the oscillator's `pitch`) shows its socket in that input's place.
 2. Outputs: the main output first (`out`), then the others.
 3. Fixed names: `pitch`, `gate`, `trigger`, `velocity`, `pressure`, `in`, `out`. A voice core's module interface is
@@ -125,7 +125,7 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 
 ## Options considered
 
-* **Pitch in Hz (status quo).** Every musical operation needs a conversion; exponential FM and linear pitch modulation
+* **Pitch in Hz.** Every musical operation needs a conversion; exponential FM and linear pitch modulation
   get mixed up.
 * **Pitch in octaves (V/oct, Bitwig's 0.1/oct).** Equivalent, but users and MIDI think in notes.
 * **A unit choice on every pitch input, or Hz and pitch oscillator twins.** The same wire would mean different things

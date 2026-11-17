@@ -113,7 +113,7 @@ step is under 1.10 sits inside a single run's ±5%, so it has no step of its own
   1 to 9%, the facts' 2 to 8% and the rewire's 3 to 10% add up to 10 to 15% on a 7 to 30 µs row (*tok*, *drops*, *knocks*, *kick*,
   *bass*, *sub*, *arp*, the held rows of *drone*, *pad*, *heart*, *basic-synth*, *noise-sweep*, the patterns of *riser*, *sine-sub*,
   *expressive-lead*). The ledger prices each of the three steps (the pool's "1 to 3%" for the spares' regions and the held voices'
-  peak scan, the Note node, the rewire); **it does not give these rows a cause, and this campaign does not either**. The range is
+  peak scan, the Note node, the rewire); **it does not give these rows a cause, and this campaign does not either**. The owner accepted them on 2026-11-17, with BACKLOG X23 to profile them in I4. The range is
   the threshold: 30 rows if a step must be 1.08 or below to count as small, 43 if 1.10.
 
 **Step 7.** The one run per commit puts step 7 (`6e2983b`, tuning, which the ledger gives no engine path) at 1.050 against

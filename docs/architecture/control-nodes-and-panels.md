@@ -409,7 +409,9 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   which names the line, under the list. The store's `importTuning`, `removeTuning`, `setProjectTuning` and `setTrackTuning` are one undo step each.
 * **Pitch and phase units** (`ui/shared/display-units.ts`). A parameter shown as a MIDI note (`format: 'midiNote'`) is shown in the unit the browser
   chose: a note name with the cents off the nearest note ("A3", "C4 +25 ct"), Hz, or the note number. Each pitch row of the property editor has the
-  select (*Pitch unit*), and its field is typed in Hz when Hz is chosen and as a note number otherwise; the patch always holds the note number. The
+  select (*Pitch unit*), and its field is typed in Hz when Hz is chosen and as a note number otherwise; the patch always
+  holds the note number. A key row (`midiNote` with `step: 1`: the sampler's root, *Range split*'s keys) is never shown
+  or typed in Hz, since a key is a whole note and not a pitch (ADR-0003). The
   choice is per browser (`sfxlab:pitch-unit`, `sfxlab:phase-unit` in `localStorage`, read and written inside `try`, shared by every row through
   `useDisplayUnits`), read by `formatParam`. `formatPhase` shows a phase as 0 to 1 or in degrees; no node has a phase parameter yet, so no row
   offers the choice.

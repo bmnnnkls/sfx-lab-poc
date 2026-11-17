@@ -2,7 +2,7 @@
 
 **Question.** Which of the 61 reference renders sound different after I3b's pitch and voices (steps 2 to 5) than they did
 after I3a, by how much, and why? The owner listens to those before the references are retaken
-([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the plan's [step 5](../../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md):
+([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the plan's [step 5](../../archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md):
 "every render's before and after listed for the owner's listening check, then the references retaken into
 `docs/measurements/engine-pi-i3b/`").
 
@@ -20,7 +20,7 @@ against I3a's fingerprints) 12 of 61 failed before the retake, listed below. Mac
 
 * **Step 2's steals (26 renders).** A stolen voice fades over 3 ms while the new note starts from silence in a spare voice, and is
   reset, where it was cut and carried its envelope into the new note
-  ([step 2's ledger](../../active/PLAN-engine-pi-i3b-voices-pitch-tuning.md#changes-made-while-implementing)): Low Light's
+  ([step 2's ledger](../../archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md#changes-made-while-implementing)): Low Light's
   *5-break*, Glass Rain's six scenes, the FM bell twice, and the Factory's *kick*, *hat*, *open-hat*, *shaker*, *knocks*, *crash*,
   *heart*, *bass*, *organ-stab*, *bells*, *drops*, *ticks*, *dust*, *sub*, *rain*, *wind* and *riser*. None changed before its
   first steal (`count-steals.ts`). Steps 3 and 4 changed no render.
