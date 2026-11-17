@@ -1,5 +1,6 @@
 import { createEmptyProject, noteGraphFrom, serializeProject, diffProject, Engine, type EngineCommand, type AudioClip } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
+import { inPlanForm, installPlanDecoder } from '../support/plan-form'
 
 declare global {
   interface Window {
@@ -18,6 +19,7 @@ declare global {
 for (const type of ['delay', 'pingPong']) test(`${type} real stereo output follows tempo edits with running tails and matches offline`, async ({ page }) => {
   const blank = { ...createEmptyProject(), tracks: [] }
   await page.addInitScript(saved => localStorage.setItem('sfxlab:project', saved), serializeProject(blank))
+  await installPlanDecoder(page)
   await page.addInitScript(() => {
     const Original = window.AudioWorkletNode
     window.AudioWorkletNode = class extends Original {
@@ -69,12 +71,13 @@ for (const type of ['delay', 'pingPong']) test(`${type} real stereo output follo
     { type: 'sample/add', sample: { id: 'impulse', sampleRate: 48000, channels: [data] } },
     { type: 'track/add', kind: 'audio', trackId: 'tempo', fx: stereoFx, clips: [clip], volume: 1, pan: -0.25 },
   ]
+  // The worklet's engine is strict: the track's graph goes as its plan, compiled at the rate of the app's context.
   await page.evaluate(commands => {
     window.__tempoCapture.chunks = []; window.__tempoCapture.clocks = []
     window.__tempoCapture.edits = [{ after: 26400, command: { type: 'transport/setTempo', bpm: 60 } }, { after: 55200, command: { type: 'transport/setTempo', bpm: 240 } }]
-    for (const command of commands) window.__tempoCapture.send(command)
+    for (const command of commands) window.__tempoCapture.send(window.__planCommand(command))
     window.__tempoCapture.send({ type: 'scene/launch', scene: 0 })
-  }, commands)
+  }, await inPlanForm(page, commands))
   const elapsed = () => page.evaluate(() => {
     const c = window.__tempoCapture, first = c.clocks.find(c => c.playing && c.beat === 0)
     return first ? (c.chunks.at(-1)?.frame ?? first.frame) - first.frame : 0

@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES, createRng } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
-import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { type PlanNode, compileGraphPlan, compileInstrumentPlan, setBlockModeDefault } from './plan'
 import { createNonFiniteCount } from './sanitize'
 
@@ -64,7 +63,7 @@ const MODULATORS = ['e', 'kr', 'l0', 'l1', 'l2', 'l3', 'l4', 'n', 'r', 'sel', 's
 
 const renderInsert = (on: boolean, sampleRate: number, lengths: readonly number[]): Float32Array => {
   setBlockModeDefault(on)
-  const graph = new FxGraph(insertGraph(), sampleRate, new SampleBank(), 120, createNonFiniteCount())
+  const graph = fxGraphFromPatch(insertGraph(), sampleRate, new SampleBank(), 120, createNonFiniteCount())
   setBlockModeDefault(true)
   const draw = createRng(0x77).next
   const input = new Float32Array(MAX_BLOCK_FRAMES)
@@ -123,7 +122,7 @@ const voicePatch = (): Patch => ({
 
 const renderInstrument = (on: boolean, sampleRate: number, lengths: readonly number[]): number[] => {
   setBlockModeDefault(on)
-  const instrument = new Instrument(voicePatch(), sampleRate, 2, new SampleBank(), 120, undefined, createNonFiniteCount())
+  const instrument = instrumentFromPatch(voicePatch(), sampleRate, 2, new SampleBank(), 120, undefined, createNonFiniteCount())
   setBlockModeDefault(true)
   const draw = createRng(0x5eed).next
   const out: number[] = []

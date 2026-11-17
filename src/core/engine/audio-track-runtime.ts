@@ -1,6 +1,5 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
-import { FxGraph, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
-import { type Patch, audioSources, sendTargets } from '../patch'
+import { FxGraph, type GraphPlan, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
 import { type ArrangementClip, type AudioClip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, endChannelsOf } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
@@ -28,12 +27,6 @@ interface Playing {
   /** Started after its timeline start (a seek or the loop's jump into it), so it reads from mid-region. */
   joined: boolean
 }
-
-/**
- * What an audio track hands its insert graph's *Track in* (ADR-0006 rule 4, the I3a plan's decision 12): two channels, a mono
- * clip heard in both. On auto *Track in* is stereo; set to 1 it gives their average.
- */
-const AUDIO_TRACK_CHANNELS = 2
 
 /** What fades out after a clip stops or is replaced: one record the track reuses. */
 interface Tail {
@@ -76,7 +69,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
 
   constructor(
     private readonly trackId: string,
-    fx: Patch,
+    /** The insert graph's plan, compiled for two channels in (`AUDIO_TRACK_CHANNELS`) and the track's layout out. */
+    fx: GraphPlan,
     clips: readonly (AudioClip | null)[],
     volume: number,
     private readonly samples: SampleLookup,
@@ -90,9 +84,9 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
     this.tailFrames = Math.max(1, Math.round(TAIL_SECONDS * sampleRate))
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, AUDIO_TRACK_CHANNELS, endChannelsOf(layout))
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -116,10 +110,10 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, AUDIO_TRACK_CHANNELS, this.channels)
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+  setFx(fx: GraphPlan): void {
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
   }
 
   /** The channels of the track's layout: its graph's output and what its strip takes. */
@@ -127,8 +121,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, the graph as the project has it now. */
-  setLayout(layout: EndLayout, fx: Patch): void {
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width. */
+  setLayout(layout: EndLayout, fx: GraphPlan): void {
     this.layout = layout
     this.setFx(fx)
   }

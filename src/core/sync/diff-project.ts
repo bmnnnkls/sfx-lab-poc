@@ -1,9 +1,10 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
 import { findNodeDefinition } from '../dsp'
-import type { EngineCommand } from '../engine'
+import type { EngineCommand, EngineSettings } from '../engine'
+import { type GraphPlan, type InstrumentPlan, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
 import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
-import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InstrumentTrack, type Project, type SendLevels, type Track, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
+import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
 import { tuningDataOf, tuningTableOf } from '../tuning'
 
 /**
@@ -30,13 +31,37 @@ const structureOf = (patch: Patch, samples: SampleChannels): string =>
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
 
-/** The two sides of a diff: the project's modules and its samples (`SampleInfo` by id), before and after. */
+/**
+ * The two sides of a diff: the project's modules and its samples (`SampleInfo` by id), before and after; and the engine's settings,
+ * with which every structural command carries its graphs' plans (the plan form, ADR-0010 rule 1), or none, with which it carries flat
+ * patches (the patch form, for an engine in the same process made to compile them).
+ */
 interface Sides {
   readonly before: ModuleLibrary
   readonly after: ModuleLibrary
   readonly samplesBefore: SampleChannels
   readonly samplesAfter: SampleChannels
+  readonly settings?: EngineSettings
 }
+
+/** An instrument's plan, compiled for its voices (`voiceWidthOf`) as the engine builds it. */
+const instrumentPlanOf = (flat: Patch, voices: VoiceSettings, samples: SampleChannels, settings: EngineSettings): InstrumentPlan =>
+  compileInstrumentPlan(flat, { sampleRate: settings.sampleRate, samples, voiceWidth: voiceWidthOf(voices) })
+
+/** An insert graph's plan, compiled for what its owner hands it and its owner's layout (`insertWidths`). */
+const insertPlanOf = (flat: Patch, owner: InsertOwner, samples: SampleChannels, settings: EngineSettings): GraphPlan => {
+  const { input, output } = insertWidths(owner)
+  return compileGraphPlan(flat, { sampleRate: settings.sampleRate, samples }, input, output)
+}
+
+/** `make()`, worked out once, the first time it is asked for. */
+const once = <T>(make: () => T): (() => T) => {
+  let made: { readonly value: T } | undefined
+  return () => (made ??= { value: make() }).value
+}
+
+/** The structural command that replaces a graph, given the graph flattened: in the plan form or the patch form. */
+type Replace = (flat: Patch) => EngineCommand
 
 /**
  * The engine only knows plain nodes, so module uses are expanded first. A knob on a module then reaches the
@@ -50,20 +75,17 @@ const diffPatch = (
   prevPatch: Patch,
   nextPatch: Patch,
   { before: prevModules, after: nextModules, samplesBefore, samplesAfter }: Sides,
+  /** The command that replaces the graph when its structure changed. */
+  replace: Replace,
+  /** Replace it whatever changed: an insert graph whose instrument's width changed (its plan is compiled for that width). */
+  forced = false,
 ): EngineCommand[] => {
+  if (forced) return [replace(flattenPatch(nextPatch, nextModules))]
   if (prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
   const prev = flattenPatch(prevPatch, prevModules)
   const next = flattenPatch(nextPatch, nextModules)
   if (prev === next && samplesBefore === samplesAfter) return []
-  if (structureOf(prev, samplesBefore) !== structureOf(next, samplesAfter)) {
-    return [
-      slot === 'master'
-        ? { type: 'master/setFx', graph: next }
-        : slot === 'fx'
-          ? { type: 'track/setFx', trackId, graph: next }
-          : { type: 'track/setPatch', trackId, patch: next },
-    ]
-  }
+  if (structureOf(prev, samplesBefore) !== structureOf(next, samplesAfter)) return [replace(next)]
 
   // Same wiring: push only what changed so knobs, pickers and routes' depths work without rebuilding the voice.
   const commands: EngineCommand[] = []
@@ -108,9 +130,20 @@ const behaviourOf = (graph: Patch): string =>
     graph.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
   ])
 
-const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides: Sides): EngineCommand[] => {
-  const { before, after } = sides
-  const commands = diffPatch('patch', next.id, prev.patch, next.patch, sides)
+/**
+ * An instrument track's patch, clips, note graph, voices and bend range. In the plan form the instrument's plan is compiled once, for
+ * the new voices, and carried by `track/setPatch` or, when the voices change too, by `track/setVoices` alone (one build, not two);
+ * `width` says whether the instrument's width changed with it, so its insert graph is sent again at the new width (`diffTrack`).
+ */
+const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides: Sides, plan: () => InstrumentPlan): { readonly commands: EngineCommand[]; readonly rebuilt: boolean } => {
+  const { before, after, settings } = sides
+  const voices = !sameVoiceSettings(prev.voices, next.voices)
+  // A change of the count, the lanes or the spread across 0 builds the instrument again, from the patch as it is now.
+  const rebuildsVoices = voices && rebuildsInstrument(prev.voices, next.voices)
+  const replace: Replace = (flat) => (settings ? { type: 'track/setPatch', trackId: next.id, plan: plan() } : { type: 'track/setPatch', trackId: next.id, patch: flat })
+  const commands = diffPatch('patch', next.id, prev.patch, next.patch, sides, replace)
+  const patched = commands.length === 1 && commands[0]?.type === 'track/setPatch'
+  if (patched && settings && rebuildsVoices) commands.length = 0
   if (!sameClips(prev.clips, next.clips)) {
     commands.push({ type: 'track/setClips', trackId: next.id, clips: next.clips })
   }
@@ -121,13 +154,13 @@ const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides
       commands.push({ type: 'track/setNoteGraph', trackId: next.id, graph })
     }
   }
-  if (!sameVoiceSettings(prev.voices, next.voices)) {
-    commands.push({ type: 'track/setVoices', trackId: next.id, voices: next.voices })
+  if (voices) {
+    commands.push({ type: 'track/setVoices', trackId: next.id, voices: next.voices, ...(settings && rebuildsVoices && { plan: plan() }) })
   }
   if (trackBendRange(prev) !== trackBendRange(next)) {
     commands.push({ type: 'track/setBendRange', trackId: next.id, bendRange: trackBendRange(next) })
   }
-  return commands
+  return { commands, rebuilt: patched || rebuildsVoices }
 }
 
 const diffAudioTrack = (prev: AudioTrack, next: AudioTrack): EngineCommand[] =>
@@ -140,16 +173,40 @@ const sameSends = (a: SendLevels, b: SendLevels): boolean => {
   return a === b || (keys.length === Object.keys(b).length && keys.every((id) => a[id] === b[id]))
 }
 
+/** Who owns a track's insert graph, as `insertWidths` takes it: an instrument's with its width, worked out when it is asked for. */
+const ownerOf = (track: Track | BusGroup, width: () => number): InsertOwner => {
+  if ('bus' in track) return { kind: 'group', layout: endLayoutOf(track.bus) }
+  return track.kind === 'instrument' ? { kind: 'instrument', layout: endLayoutOf(track), width: width() } : { kind: track.kind, layout: endLayoutOf(track) }
+}
+
+/** The command that replaces an insert graph, and the `setLayout` that rebuilds it at a new width: plans in the plan form, flat patches in the patch form. */
+const replaceFx = (trackId: string, sides: Sides, owner: () => InsertOwner): Replace => (flat) =>
+  sides.settings ? { type: 'track/setFx', trackId, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setFx', trackId, graph: flat }
+
+const setLayout = (trackId: string, layout: EndLayout, fx: Patch, sides: Sides, owner: () => InsertOwner): EngineCommand => {
+  const flat = flattenPatch(fx, sides.after)
+  return sides.settings ? { type: 'track/setLayout', trackId, layout, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setLayout', trackId, layout, graph: flat }
+}
+
 const diffTrack = (prev: Track, next: Track, sides: Sides): EngineCommand[] => {
-  const commands =
-    prev.kind === 'instrument' && next.kind === 'instrument'
-      ? diffInstrumentTrack(prev, next, sides)
-      : prev.kind === 'audio' && next.kind === 'audio'
-        ? diffAudioTrack(prev, next)
-        : []
+  const { settings } = sides
+  // The instrument's plan for the new project, compiled once whoever asks first: the patch's or the voices' command, or the insert
+  // graph's plan, which is compiled for its width.
+  const plan = once(() => (next.kind === 'instrument' && settings ? instrumentPlanOf(flattenPatch(next.patch, sides.after), next.voices, sides.samplesAfter, settings) : undefined))
+  const owner = () => ownerOf(next, () => instrumentWidth(plan() as InstrumentPlan))
+  let rebuilt = false
+  let commands: EngineCommand[] = []
+  if (prev.kind === 'instrument' && next.kind === 'instrument') ({ commands, rebuilt } = diffInstrumentTrack(prev, next, sides, plan as () => InstrumentPlan))
+  else if (prev.kind === 'audio' && next.kind === 'audio') commands = diffAudioTrack(prev, next)
+  const relaid = endLayoutOf(prev) !== endLayoutOf(next)
   // A new layout rebuilds the insert graph at the new width, from the graph as it is now (before the knobs, which then reach it).
-  if (endLayoutOf(prev) !== endLayoutOf(next)) commands.push({ type: 'track/setLayout', trackId: next.id, layout: endLayoutOf(next), graph: flattenPatch(next.fx, sides.after) })
-  commands.push(...diffPatch('fx', next.id, prev.fx, next.fx, sides))
+  if (relaid) commands.push(setLayout(next.id, endLayoutOf(next), next.fx, sides, owner))
+  // An instrument built again at another width has its insert graph sent again, compiled for the new width (the plan form only: an
+  // engine compiling the patch form matches it itself).
+  const widened =
+    rebuilt && !relaid && settings !== undefined && prev.kind === 'instrument' &&
+    instrumentWidth(instrumentPlanOf(flattenPatch(prev.patch, sides.before), prev.voices, sides.samplesBefore, settings)) !== instrumentWidth(plan() as InstrumentPlan)
+  commands.push(...diffPatch('fx', next.id, prev.fx, next.fx, sides, replaceFx(next.id, sides, owner), widened))
   if (prev.kind !== 'return' && next.kind !== 'return' && !sameSends(prev.sends, next.sends)) {
     commands.push({ type: 'track/setSends', trackId: next.id, sends: next.sends })
   }
@@ -175,11 +232,17 @@ const diffRoute = (id: string, prev: ChannelRoute, next: ChannelRoute): EngineCo
 /** A layout as the engine takes it: only a mono one is sent, stereo being what a command without one means. */
 const layoutField = (owner: { readonly layout?: EndLayout }) => (endLayoutOf(owner) === 'stereo' ? {} : { layout: endLayoutOf(owner) })
 
-const addBusCommand = (group: BusGroup, route: ChannelRoute, modules: ModuleLibrary): EngineCommand => ({
+/** An insert graph as `track/add` carries it: its plan (`fxPlan`) in the plan form, its flat patch (`fx`) in the patch form. */
+const insertField = (fx: Patch, owner: () => InsertOwner, sides: Sides): { readonly fx: Patch } | { readonly fxPlan: GraphPlan } => {
+  const flat = flattenPatch(fx, sides.after)
+  return sides.settings ? { fxPlan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { fx: flat }
+}
+
+const addBusCommand = (group: BusGroup, route: ChannelRoute, sides: Sides): EngineCommand => ({
   type: 'track/add',
   kind: 'group',
   trackId: group.id,
-  fx: flattenPatch(group.bus.fx, modules),
+  ...insertField(group.bus.fx, () => ownerOf(group, () => 0), sides),
   volume: group.bus.volume,
   pan: group.bus.pan ?? 0,
   ...layoutField(group.bus),
@@ -189,31 +252,27 @@ const addBusCommand = (group: BusGroup, route: ChannelRoute, modules: ModuleLibr
 
 /** A bus's graph, fader, pan and sends, as a track's. */
 const diffBus = (prev: BusGroup, next: BusGroup, sides: Sides): EngineCommand[] => {
-  const commands: EngineCommand[] =
-    endLayoutOf(prev.bus) !== endLayoutOf(next.bus) ? [{ type: 'track/setLayout', trackId: next.id, layout: endLayoutOf(next.bus), graph: flattenPatch(next.bus.fx, sides.after) }] : []
-  commands.push(...diffPatch('fx', next.id, prev.bus.fx, next.bus.fx, sides))
+  const owner = () => ownerOf(next, () => 0)
+  const commands: EngineCommand[] = endLayoutOf(prev.bus) !== endLayoutOf(next.bus) ? [setLayout(next.id, endLayoutOf(next.bus), next.bus.fx, sides, owner)] : []
+  commands.push(...diffPatch('fx', next.id, prev.bus.fx, next.bus.fx, sides, replaceFx(next.id, sides, owner)))
   if (!sameSends(prev.bus.sends, next.bus.sends)) commands.push({ type: 'track/setSends', trackId: next.id, sends: next.bus.sends })
   if (prev.bus.volume !== next.bus.volume) commands.push({ type: 'track/setVolume', trackId: next.id, volume: next.bus.volume })
   if ((prev.bus.pan ?? 0) !== (next.bus.pan ?? 0)) commands.push({ type: 'track/setPan', trackId: next.id, pan: next.bus.pan ?? 0 })
   return commands
 }
 
-const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibrary, tuning?: Float64Array): EngineCommand => {
-  const fx = flattenPatch(track.fx, modules)
+const addTrackCommand = (track: Track, route: ChannelRoute, sides: Sides, tuning?: Float64Array): EngineCommand => {
+  const modules = sides.after
   const mix = { volume: track.volume, pan: panOf(track), ...layoutField(track), ...routeFields(route) }
   switch (track.kind) {
     case 'return':
-      return { type: 'track/add', kind: 'return', trackId: track.id, fx, ...mix }
+      return { type: 'track/add', kind: 'return', trackId: track.id, ...insertField(track.fx, () => ownerOf(track, () => 0), sides), ...mix }
     case 'audio':
-      return { type: 'track/add', kind: 'audio', trackId: track.id, fx, sends: track.sends, clips: track.clips, ...mix }
-    case 'instrument':
-      return {
-        type: 'track/add',
-        kind: 'instrument',
-        trackId: track.id,
-        patch: flattenPatch(track.patch, modules),
-        noteGraph: engineNoteGraph(track.noteGraph, modules),
-        fx,
+      return { type: 'track/add', kind: 'audio', trackId: track.id, ...insertField(track.fx, () => ownerOf(track, () => 0), sides), sends: track.sends, clips: track.clips, ...mix }
+    case 'instrument': {
+      const patch = flattenPatch(track.patch, modules)
+      const noteGraph = engineNoteGraph(track.noteGraph, modules)
+      const rest = {
         sends: track.sends,
         clips: track.clips,
         ...mix,
@@ -222,6 +281,13 @@ const addTrackCommand = (track: Track, route: ChannelRoute, modules: ModuleLibra
         // Absent for the default tuning: the instrument is built as it always was.
         ...(tuning && { tuning }),
       }
+      const settings = sides.settings
+      if (!settings) return { type: 'track/add', kind: 'instrument', trackId: track.id, patch, noteGraph, fx: flattenPatch(track.fx, modules), ...rest }
+      // The plan form: the insert graph compiled for the instrument's width.
+      const plan = instrumentPlanOf(patch, track.voices, sides.samplesAfter, settings)
+      const fxPlan = insertPlanOf(flattenPatch(track.fx, modules), ownerOf(track, () => instrumentWidth(plan)), sides.samplesAfter, settings)
+      return { type: 'track/add', kind: 'instrument', trackId: track.id, plan, noteGraph, fxPlan, ...rest }
+    }
   }
 }
 
@@ -264,7 +330,6 @@ const diffSampleChannels = (prev: Project | null, next: Project): EngineCommand[
   return commands
 }
 
-/** Commands that bring an engine holding `prev` (null = empty) in line with `next`. */
 /**
  * A `sample/setLoop` for each sample whose loop differs from the previous project's: every sample's from nothing (so a
  * loaded project clears a loop another left in the bank), and a cleared one for a looped sample that left.
@@ -284,7 +349,12 @@ const diffLoops = (prev: Project | null, next: Project): EngineCommand[] => {
   return commands
 }
 
-export const diffProject = (prev: Project | null, next: Project, syncAutomation = true): EngineCommand[] => {
+/**
+ * Commands that bring an engine holding `prev` (null = empty) in line with `next`. Given the engine's `settings`, every structural
+ * command carries its graphs' plans, compiled here (the plan form, ADR-0010 rule 1): the host and the bounce pass them, and the
+ * worklet's engine takes nothing else. Without them, flat patches (the patch form), which only an engine made to compile takes.
+ */
+export const diffProject = (prev: Project | null, next: Project, syncAutomation = true, settings?: EngineSettings): EngineCommand[] => {
   const automation = syncAutomation ? compileAutomation(next) : []
   const timeline = syncAutomation ? compileTimelineAutomation(next) : undefined
   const automationChanged = syncAutomation && JSON.stringify(prev && [compileAutomation(prev), compileTimelineAutomation(prev)]) !== JSON.stringify([automation, timeline])
@@ -295,12 +365,13 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   const listed = prev?.samples === next.samples ? samplesAfter : sampleChannels(prev)
   // The graphs are looked at again for their samplers only when a sample's played count changed (one was added, or left).
   const samplesChanged = [...listed.keys(), ...samplesAfter.keys()].some((id) => playedChannels(id, listed) !== playedChannels(id, samplesAfter))
-  const sides: Sides = { before: prev?.modules ?? [], after: next.modules, samplesBefore: samplesChanged ? listed : samplesAfter, samplesAfter }
+  const sides: Sides = { before: prev?.modules ?? [], after: next.modules, samplesBefore: samplesChanged ? listed : samplesAfter, samplesAfter, ...(settings && { settings }) }
   if (prev?.tempo !== next.tempo) commands.push({ type: 'transport/setTempo', bpm: next.tempo })
+  const master: Replace = (flat) => (settings ? { type: 'master/setFx', plan: insertPlanOf(flat, { kind: 'master' }, samplesAfter, settings) } : { type: 'master/setFx', graph: flat })
   commands.push(
     ...(prev === null
-      ? [{ type: 'master/setFx' as const, graph: flattenPatch(next.master.fx, next.modules) }]
-      : diffPatch('master', '', prev.master.fx, next.master.fx, sides)),
+      ? [master(flattenPatch(next.master.fx, next.modules))]
+      : diffPatch('master', '', prev.master.fx, next.master.fx, sides, master)),
   )
   if ((prev?.master.volume ?? 1) !== (next.master.volume ?? 1)) {
     commands.push({ type: 'master/setVolume', volume: next.master.volume ?? 1 })
@@ -326,11 +397,11 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   for (const track of next.tracks) {
     const existing = prevTracks.get(track.id)
     if (!existing) {
-      commands.push(addTrackCommand(track, routeOf(track.id), next.modules, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
+      commands.push(addTrackCommand(track, routeOf(track.id), sides, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
       continue
     }
     if (existing.kind !== track.kind) {
-      commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), next.modules, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
+      commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), sides, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
       continue
     }
     if (existing !== track || before !== next.modules || samplesChanged) commands.push(...diffTrack(existing, track, sides))
@@ -345,7 +416,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   for (const group of nextBuses) {
     const existing = prevBuses.get(group.id)
     if (!existing) {
-      commands.push(addBusCommand(group, routeOf(group.id), next.modules))
+      commands.push(addBusCommand(group, routeOf(group.id), sides))
       continue
     }
     if (existing !== group || before !== next.modules || samplesChanged) commands.push(...diffBus(existing, group, sides))

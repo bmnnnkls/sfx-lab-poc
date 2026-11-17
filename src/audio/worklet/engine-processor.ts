@@ -4,9 +4,12 @@ import { prepareEngine } from './prepare-engine'
 
 const STATUS_INTERVAL_SECONDS = 1 / 30
 
-/** Thin AudioWorklet shell: forwards commands to the Engine and pulls audio from it. */
+/**
+ * Thin AudioWorklet shell: forwards commands to the Engine and pulls audio from it. The engine is strict: every graph comes as the plan
+ * the host compiled (ADR-0010 rule 1), and a command carrying a patch throws.
+ */
 class EngineProcessor extends AudioWorkletProcessor {
-  private readonly engine = new Engine(sampleRate)
+  private readonly engine = new Engine(sampleRate, { strict: true })
   private framesSinceStatus = 0
   private clockChanged = true
   private initialCommands: EngineCommand[] | null = []

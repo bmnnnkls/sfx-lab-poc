@@ -46,6 +46,9 @@ export class AudioHost {
   private readonly failureListeners = new Set<FailureListener>()
   /** The device could not take the output layout's channels: the engine plays two (`EngineStatus.outputDownmix`). */
   private outputDownmix = false
+  /** The context's sample rate, once it is made (`onSampleRate`). */
+  private rate: number | undefined = undefined
+  private readonly rateListeners = new Set<(sampleRate: number) => void>()
 
   private readonly clock = new RecordingClock()
   /** Recent readings of how far `currentTime` was ahead of the output clock, and of the output clock's offset from `performance.now()`. */
@@ -126,6 +129,17 @@ export class AudioHost {
     })
   }
 
+  /**
+   * Calls `listener` with the context's sample rate: at once when the context is made, else when `start` makes it, before any command
+   * queued until then reaches the worklet. The engine's plans are compiled at that rate (`diffProject`'s settings, ADR-0010 rule 1),
+   * so the project's commands wait for it; what the listener sends is queued behind the commands sent before.
+   */
+  onSampleRate(listener: (sampleRate: number) => void): () => void {
+    if (this.rate === undefined) this.rateListeners.add(listener)
+    else listener(this.rate)
+    return () => this.rateListeners.delete(listener)
+  }
+
   /** `transfer` lists buffers to hand over to the audio thread without copying (they become unusable here). */
   send(command: EngineCommand, transfer: Transferable[] = []): void {
     // A failed preparation may already have detached sample buffers from the main thread.
@@ -155,6 +169,14 @@ export class AudioHost {
   private async boot(): Promise<void> {
     const context = new AudioContext({ latencyHint: 'interactive' })
     try {
+      // The project's commands are compiled at the context's rate; they are queued behind what was sent before.
+      this.rate = context.sampleRate
+      const listeners = [...this.rateListeners]
+      this.rateListeners.clear()
+      // A listener that throws is its own failure, not the start's.
+      for (const listener of listeners) {
+        try { listener(context.sampleRate) } catch (error) { console.error('Sample-rate listener failed', error) }
+      }
       // A disconnected running worklet can still process. Suspension and the processor's ready guard
       // jointly prevent the audible engine's clocks from advancing during preparation.
       await context.suspend()

@@ -1,6 +1,5 @@
-import type { EffectiveSource } from '../instrument'
+import type { EffectiveSource, GraphPlan } from '../instrument'
 import type { TapBoard } from '../notefx'
-import type { Patch } from '../patch'
 import type { ArrangementClip, EndLayout, SendLevels } from '../project'
 import type { LauncherStatus } from '../session'
 import type { AudioBoard } from './audio-board'
@@ -53,8 +52,8 @@ export interface PlayableTrack {
   readonly strip: ChannelStrip
   /** The channels of its layout (ADR-0006 rule 5): what its insert graph outputs, its strip takes and, for a return or a group bus, its board slot holds. */
   readonly channels: number
-  /** A new layout, which rebuilds the insert graph (ADR-0010) from `fx`, the graph as the project has it now. */
-  setLayout(layout: EndLayout, fx: Patch): void
+  /** A new layout, which rebuilds the insert graph (ADR-0010) from `fx`, its plan compiled from the graph as the project has it now at the new width. */
+  setLayout(layout: EndLayout, fx: GraphPlan): void
   launchClip(clipId: string): void
   /** Launches the clip in scene slot `scene`, or stops the track if that slot is empty. */
   launchScene(scene: number): void
@@ -83,8 +82,8 @@ export interface PlayableTrack {
   setTempo(bpm: number): void
   /** The beats in a bar, where a launch or a stop waits for (the engine sets it when a track is added and whenever the bar length changes). */
   setBeatsPerBar(beats: number): void
-  /** Replaces the insert graph. Structural changes restart it (its tails are lost); knob changes go through `setParam`. */
-  setFx(fx: Patch): void
+  /** Replaces the insert graph with one made from its plan. Structural changes restart it (its tails are lost); knob changes go through `setParam`. */
+  setFx(fx: GraphPlan): void
   /** Changes a parameter in the named graph (a set from outside: it ramps, ADR-0004 "Rates and smoothing" rule 4). Legacy commands without a graph visit both. */
   setParam(nodeId: string, paramId: string, value: number, graph?: 'patch' | 'fx' | 'notes'): void
   /** `setParam` with the value in `values[0]`, handed on in place: a stream of sets allocates nothing (a double passed to a call is boxed). */

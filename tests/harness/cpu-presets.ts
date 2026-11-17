@@ -290,7 +290,8 @@ export const projectFor = (preset: PresetCase, part: MeasuredPart): Project => {
 
 /** One case playing one part: a fresh engine with the scene launched, and the block loop around it. */
 export class PresetRun {
-  private readonly engine = new Engine(SAMPLE_RATE)
+  // Strict, as the worklet's: the project comes in the plan form (ADR-0010 rule 1).
+  private readonly engine = new Engine(SAMPLE_RATE, { strict: true })
   private readonly left = new Float32Array(BLOCK_SIZE)
   private readonly right = new Float32Array(BLOCK_SIZE)
   readonly project: Project
@@ -300,7 +301,7 @@ export class PresetRun {
     readonly part: MeasuredPart,
   ) {
     this.project = projectFor(preset, part)
-    for (const command of diffProject(null, this.project)) this.engine.apply(command)
+    for (const command of diffProject(null, this.project, true, { sampleRate: SAMPLE_RATE })) this.engine.apply(command)
     this.engine.apply({ type: 'scene/launch', scene: 0 })
   }
 

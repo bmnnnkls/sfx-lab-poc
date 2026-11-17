@@ -73,14 +73,14 @@ const projectCounts = (name: string, project: Project): Array<[string, string]> 
   const found: Array<[string, string]> = []
   let track = 0
   for (const command of diffProject(null, project)) {
-    if (command.type === 'master/setFx') found.push([`${name}/master/fx`, graphCounts(command.graph)])
+    if (command.type === 'master/setFx') found.push([`${name}/master/fx`, graphCounts(command.graph!)])
     if (command.type !== 'track/add') continue
     const at = `${name}/${track++}:${command.kind}`
     if (command.kind === 'instrument') {
-      found.push([`${at}/patch`, instrumentCounts(command.patch)])
+      found.push([`${at}/patch`, instrumentCounts(command.patch!)])
       found.push([`${at}/notes`, helperCounts(command.noteGraph)])
     }
-    found.push([`${at}/fx`, graphCounts(command.fx)])
+    found.push([`${at}/fx`, graphCounts(command.fx!)])
   }
   return found
 }

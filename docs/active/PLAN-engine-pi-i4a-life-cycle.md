@@ -454,4 +454,91 @@ replacement; scheduling keeping its horizons; live notes still at the block's st
 
 ## Changes made while implementing
 
-(none yet)
+The Inventory above describes the code before step 1 (`new Instrument(patch, …)`, `matchFx`, `PatchSets`).
+
+Step 1: plans in the commands (senior engineer; two review rounds).
+* **Commands.** A structural command carries plans or patches, never both: `track/add` a `plan` and `fxPlan` (an
+  instrument) or an `fxPlan`; `track/setPatch`, `track/setFx`, `track/setLayout`, `master/setFx` a `plan`;
+  `track/setVoices` a `plan` when it rebuilds. `EngineSettings` is `{ sampleRate }`, and every plan carries its
+  `sampleRate`.
+* **The builder.** `diffProject(prev, next, syncAutomation, settings?)` compiles with settings. The insert graph is
+  compiled at its owner's widths (`insertWidths`, moved to `core/project/graph-widths.ts`; the patcher's `graphEnds`
+  now uses the same rule) and is sent again when a rebuild changes the instrument's width. A patch edit and a voice
+  change in one diff send one `track/setVoices` with the plan in the plan form; the patch form keeps both commands.
+  Without settings the output is byte for byte the patch form.
+* **The engine.** `new Engine(rate, { strict })`. A strict engine refuses a structural command without a plan, and
+  every engine refuses a plan compiled at another rate, where the command is applied. The worklet's engine, the warm-up
+  engine of `prepareEngine`, the bounce and the harness's scene runners are strict. `engine/patch-form.ts` is the one
+  engine module that compiles: it turns patch-form commands into plans for a compiling engine, keeps each track's
+  patch with the sets since, so it can also widen the insert graph, and throws on a track it was not told of. It also
+  compiles the default master in the constructor. `TrackRuntime`, `StereoBus` and `AudioTrackRuntime` are made from
+  plans and keep no patch. `PatchSets` (and its two tests) and `matchFx` are gone. `GraphPlan` carries `sendTargets`
+  and `audioSources`, so a cyclic insert graph (no nodes) still orders the mix and keeps its return heard under solo.
+  `Instrument` and `FxGraph` take a plan; `instrumentFromPatch` and `fxGraphFromPatch` serve the 27 tests and the
+  harness files that built from a patch.
+* **The host.** `AudioHost.onSampleRate` fires when `boot` makes the context, before the queued commands and
+  `prepare`. `connectEngine` sends the project, then the automation's configure and overrides, once the rate is known.
+  A diff is built whole before anything is sent. A graph that fails to compile is logged, nothing is sent, and the next
+  edit sends the difference from what the engine last took. Configure and overrides always follow the tracks they
+  describe.
+* **The check.**
+  * `plan-clone.test.ts`: a plan equals its structured clone, and the clone renders bit for bit (the flagship at 8 × 4
+    spread lanes, an insert graph with state).
+  * `tests/golden/plan-form.golden.test.ts`: plan form and patch form agree on all 61 reference projects, bit for bit.
+    `sync/plan-form.diff.test.ts` does the same in the suite and adds:
+    * no patch in any structural command;
+    * the width cases (a mono patch gaining a *Pan*; spread across 0);
+    * a knob, a sample and the voices set before a structural edit reach its plan.
+  * `engine/plan-form.test.ts`: the strict refusals, the rate check, the cyclic graph.
+  * `engine/plan-form-session.test.ts`: the four compilers, spied, are never called.
+  * `tests/architecture.test.ts`: the compilers are imported in `patch-form.ts` only, no worklet file imports
+    `flattenPatch`, and every worklet `Engine` is strict.
+  * The five audio specs that post hand-written commands (`held-notes`, `sample-loop`, `arrangement-loop`,
+    `timeline-automation`, `tempo`) post plans through `tests/browser/support/plan-form.ts`. It keeps one `PatchForm`
+    per page and the app context's rate, and carries `Map`s across `page.evaluate`.
+* **Measurements** (`tests/measure/plan-clone.measure.test.ts`; size is `v8.serialize` bytes, time the median
+  `structuredClone` of 1001 runs; two runs, load 8 to 14):
+
+  | | Bytes | Clone, ms |
+  |---|---|---|
+  | The flagship's plan | 9,059 | 0.061 |
+  | Low Light's largest plan | 27,004 | 0.17 |
+  | Low Light's 17 structural commands | 395,231 | 2.4 |
+
+  The worklet deserializes these in `port.onmessage`, a whole project before `prepare`. `diffProject` with settings
+  costs, for Low Light: the whole project 3.2 ms; an insert-graph edit 0.29 ms; a voice change 0.55 ms (it compiles
+  the instrument to learn its width, the previous one too). A knob edit costs what it did.
+* **The gate.** Typecheck clean; 4839 unit tests (4811 before, less `PatchSets`' 2); golden 123 of 123, the 61
+  references exact. The allocation probe equals I3b's row for row (*Drop* 1160 to 1178 within its noise, *arp* 141,
+  *steal* 80, *automation* 36, *bent* and *unison* 44, *unison-sets* 51, *arrangement* 1.4, the rest 0; 0 of 151 node
+  rows). Smoke 278, audio 36. The link check's one failure, `docs/IDEAS.md:29` (the webmcp idea lives on its own
+  branch), was there before this step. The DSP review rendered the 61 references and edit sequences beyond them
+  (widths, voices, spread, layouts, samplers, buses, the master, plans shared by two engines) against HEAD: 0
+  difference in any bit.
+* **Left open, for the owner.** ADR-0010 rule 1 says the worklet never runs a topological sort. Note graphs still do,
+  in the worklet: `NoteGraph.sync` (`dependencyOrder`) on `track/add` and `track/setNoteGraph`, and `NoteControlGraph`
+  calling `compileGraphPlan` on an `automation/configure` that names a note-graph lane. Step 1's spy session has no
+  note graph. Either rule 1 is scoped to the node graphs, or a later step sends the note graph's order and its helpers'
+  plan.
+* **Kept for later.**
+  * A graph that keeps failing to compile freezes every engine update, with only a `console.error` (show it in the
+    UI?).
+  * The patcher's width (`graphEnds`, `patchOutputChannels`) ignores the unison's spread, which `voiceWidthOf`
+    counts. This predates the step; a BACKLOG line.
+  * Nits:
+    * the browser helper's `SampleBank` gets no `sample/setChannels`;
+    * `plan-form.test.ts`'s `setVoices` case passes by construction (the real cover is `plan-form.diff.test.ts`);
+    * the plan-form golden renders only the first build;
+    * a non-strict engine's `PatchForm` allocates per set (tools and tests only);
+    * an insert-graph edit compiles the instrument to read its width.
+* **For step 7's docs:**
+  * `architecture/graphs-and-nodes.md` 34 and 110-112;
+  * `architecture/mixing-and-routing.md` 18-26 (line 25: a set applied to the track's patch);
+  * `architecture/control-nodes-and-panels.md` 281;
+  * `dev/verification.md` 134 and `reference/baselines.md` 502 (`new Instrument` in the build harness);
+  * `BACKLOG.md` 380 (`fxSets`) and 411 (`matchFx`, X22);
+  * `architecture/overview.md` 47 (for I6).
+
+  ADR-0010 rule 1 took the patch form's sentences, and gotchas the one on kept patches.
+
+Commit: (filled in below).

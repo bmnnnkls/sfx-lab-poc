@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { type TrackExpression, noteRandom } from '../dsp'
 import { bentFrequency, createTrackExpression } from '../midi'
 import { type Patch, noteGraphFrom } from '../patch'
@@ -19,7 +20,7 @@ const BLOCK = 128
 type Settings = Partial<Omit<PoolSettings, 'glide'>> & { glide?: Partial<PoolSettings['glide']> }
 
 const instrumentOf = (patch: Patch, voices: number, expression: TrackExpression = createTrackExpression(2), settings: Settings = {}): Instrument => {
-  const instrument = new Instrument(patch, RATE, voices, new SampleBank(), undefined, expression, createNonFiniteCount())
+  const instrument = instrumentFromPatch(patch, RATE, voices, new SampleBank(), undefined, expression, createNonFiniteCount())
   instrument.setVoiceSettings({ mode: settings.mode ?? 'poly', priority: settings.priority ?? 'last', glide: { mode: 'off', time: 0.1, unit: 'seconds', ...settings.glide } })
   return instrument
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Instrument } from './instrument'
@@ -13,7 +14,7 @@ const RATE = 48000
 const BLOCK = 128
 const FADE = Math.round(FADE_SECONDS * RATE)
 
-const instrumentOf = (patch: Patch, voices: number) => new Instrument(patch, RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+const instrumentOf = (patch: Patch, voices: number) => instrumentFromPatch(patch, RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
 
 /** A sine at the note's frequency, its level the note's velocity: velocity 0.1 is −20 dBFS, and a note of velocity 0 is silent. */
 const sinePatch = (): Patch =>

@@ -54,7 +54,8 @@ for (const rate of [8000, 44100, 48000, 96000]) it(`prepares only a throwaway en
   const noteGraph = noteGraphFrom([{ id: 'live', type: 'clipNotes' }, { id: 'v', type: 'control', params: { value: 0 } }, { id: 's', type: 'smooth', params: { time: .01 } }, { id: 'tr', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['v.out>s.in','s.out>tr.param:semitones','live.out>tr.in','tr.out>out.in'])
   const target = { kind: 'graph' as const, owner: { kind: 'track' as const, trackId: t.id }, domain: 'notes' as const, path: [], nodeId: 'v', nodeType: 'control', paramId: 'value' }
   const project = { ...p, tracks: [{ ...t, noteGraph, clips: [{ id: 'c', name: 'install', lengthBeats: 4, notes: [], automation: [{ id: 'l', enabled: false, target, points: [] }] }] }] }
-  const commands = diffProject(null, project), address = { sourceId: 'keyboard', channel: 2, noteId: 'held' }
+  // The plan form, as the host sends it: the worklet's engines are strict (ADR-0010 rule 1).
+  const commands = diffProject(null, project, true, { sampleRate: rate }), address = { sourceId: 'keyboard', channel: 2, noteId: 'held' }
   const asset = new Float32Array([.1,.2,.3,.4]), savedAsset = asset.slice()
   commands.push({ type: 'sample/add', sample: { id: 'asset', sampleRate: rate, channels: [asset] } }, { type: 'track/noteOn', trackId: t.id, note: address, pitch: 60, velocity: .5 })
   const processor = new Processor(), reference = new Engine(rate)

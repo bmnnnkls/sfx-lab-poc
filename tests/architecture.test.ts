@@ -409,6 +409,30 @@ describe('architecture', () => {
     expect(definedInCode("e.style.setProperty('--l', 'x'); const s = { '--m': 1, ['--n' as string]: 2 }; getPropertyValue('--o')")).toEqual(['--l', '--m', '--n'])
   })
 
+  it('compiles a patch in one module of the engine, and never in the worklet, whose engines are strict (ADR-0010 rule 1)', () => {
+    // What sorts, plans stages or flattens a graph, and the helpers that compile through them.
+    const compilers = ['compileInstrumentPlan', 'compileGraphPlan', 'planStages', 'topologicalOrder', 'flattenPatch', 'instrumentFromPatch', 'fxGraphFromPatch']
+    const importedNames = (source: string): string[] =>
+      [...source.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"][^'"]+['"]/g)].flatMap((match) =>
+        match[1]!.split(',').map((name) => name.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]!).filter(Boolean),
+      )
+    const compiling = (folder: string) =>
+      sourceFiles
+        .filter((file) => posix(file).startsWith(folder) && !/\.test\.tsx?$/.test(file))
+        .filter((file) => importedNames(sourceOf(file)).some((name) => compilers.includes(name)))
+        .map(posix)
+    // The patch form, and the engine's own default master, compiled once in its constructor.
+    expect(compiling('core/engine/')).toEqual(['core/engine/patch-form.ts'])
+    expect(compiling('audio/worklet/')).toEqual([])
+    const engines = sourceFiles
+      .filter((file) => posix(file).startsWith('audio/worklet/') && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) => [...sourceOf(file).matchAll(/new Engine\(([^)]*)\)/g)].map((match) => `${posix(file)}: ${match[1]!}`))
+    expect(engines.length).toBeGreaterThan(1)
+    expect(engines.filter((engine) => !/\{\s*strict:\s*true\s*\}/.test(engine))).toEqual([])
+    // The check finds what it looks for.
+    expect(importedNames("import { type Patch, flattenPatch as flat } from '../patch'\nimport type { GraphPlan } from '../instrument'")).toEqual(['Patch', 'flattenPatch', 'GraphPlan'])
+  })
+
   it('draws no randomness from Math.random in the engine, so a render is the same every time (ADR-0012)', () => {
     // `core/dsp/random.ts` (seeded) is the only source. Comments may name it; tests are not the engine.
     const withoutComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')

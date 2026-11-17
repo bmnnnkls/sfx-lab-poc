@@ -1,6 +1,6 @@
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { Instrument, createNonFiniteCount } from '../../src/core/instrument'
+import { Instrument, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
 import { compileInstrumentPlan } from '../../src/core/instrument/plan'
 import { MAX_VOICE_COPIES, defaultVoiceSettings } from '../../src/core/project'
 import type { VoiceSettings } from '../../src/core/project'
@@ -12,7 +12,7 @@ import { type MeasuredRow, measuredRow } from './timing'
 /*
  * What building an instrument costs (I3b step 6, decision 6): the flagship voice's instrument (`patches.ts`) at a voice count and a
  * unison lane count, `(count + 2) × lanes` copies of its voice stage (the two spares' too, ADR-0007 rule 4). A row is the time of
- * `new Instrument(...)` in ms (the plan compiled, every copy instantiated, the pool's one `ArrayBuffer` made), its trials one build
+ * `instrumentFromPatch(...)` in ms (the plan compiled, every copy instantiated, the pool's one `ArrayBuffer` made), its trials one build
  * each after `BUILD_WARM_UP` untimed, with the plan's compile alone beside it (`planMs`), and the memory one instrument holds once
  * built: the typed arrays' backing stores (`arrayBufferBytes`, the buffer pool and every node's tables) and the JavaScript heap
  * (`heapBytes`), each the growth over `HELD` instruments kept alive between two forced collections, divided by `HELD`.
@@ -74,7 +74,7 @@ const forceGc = (): void => {
 }
 
 const build = (shape: BuildShape): Instrument =>
-  new Instrument(flagshipPatch(), SAMPLE_RATE, shapeSettings(shape), new SampleBank(), undefined, undefined, createNonFiniteCount())
+  instrumentFromPatch(flagshipPatch(), SAMPLE_RATE, shapeSettings(shape), new SampleBank(), undefined, undefined, createNonFiniteCount())
 
 /** One shape's row: its build times, its plan's, and what one instrument holds. */
 export const measureBuild = (shape: BuildShape, trials = BUILD_TRIALS, warmUp = BUILD_WARM_UP, held = HELD): BuildRow => {

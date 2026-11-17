@@ -5,7 +5,8 @@ import { Engine, type EngineCommand } from '@core'
  * The temporary engine and command references become collectible when this function returns.
  */
 export const prepareEngine = (commands: readonly EngineCommand[], rate: number): void => {
-  const engine = new Engine(rate)
+  // Strict, as the audible engine: the commands carry the plans the host compiled, which both engines read and neither changes.
+  const engine = new Engine(rate, { strict: true })
   const instruments = new Set<string>()
   for (const command of commands) {
     engine.apply(command)

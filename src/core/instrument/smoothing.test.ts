@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES, scaleTable } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation } from './automation'
 import { type RunningNode, type RunningStage, instantiateStage, restartStage, runStage, stageContext } from './executor'
 import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { compileGraphPlan, compileInstrumentPlan } from './plan'
 import { BufferPool } from './pool'
 import { createNonFiniteCount } from './sanitize'
@@ -224,14 +224,14 @@ describe('a control whose own step is above 0', () => {
   const out = (graph: FxGraph, blocks: number): number[] => Array.from({ length: blocks }, () => Array.from(graph.process([new Float32Array(FRAMES)], FRAMES)[0]!.subarray(0, FRAMES))).flat()
 
   it('counts: a set of its value jumps, from 0 straight to 3 (ADR-0005 `smoothMs`)', () => {
-    const graph = new FxGraph(stepped(1), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(stepped(1), RATE, new SampleBank(), undefined, createNonFiniteCount())
     out(graph, 1)
     graph.setParam('c', 'value', 3)
     expect(out(graph, 5).every((v) => v === 3)).toBe(true)
   })
 
   it('with a step of 0 the value ramps', () => {
-    const graph = new FxGraph(stepped(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(stepped(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
     out(graph, 1)
     graph.setParam('c', 'value', 3)
     const ramp = out(graph, 5)
@@ -247,7 +247,7 @@ describe('a value set from outside', () => {
   })
 
   it('a gain set from 0 to 1 is a 10 ms line, with no step above its slope (the graph’s output)', () => {
-    const graph = new FxGraph(gainOnOne(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(gainOnOne(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const silence = new Float32Array(FRAMES)
     const out = (blocks: number): number[] => Array.from({ length: blocks }, () => Array.from(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES))).flat()
     expect(out(2).every((v) => v === 0)).toBe(true)
@@ -314,7 +314,7 @@ describe('a value set from outside', () => {
     graph.automation.setParam('g', 'gain', 0.7)
     graph.block()
     expect([graph.nodeOf('g').values[0], graph.nodeOf('g').buffers[0]]).toEqual([0.7, null])
-    const fx = new FxGraph(gainOnOne(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const fx = fxGraphFromPatch(gainOnOne(0), RATE, new SampleBank(), undefined, createNonFiniteCount())
     fx.setParam('g', 'gain', 0.7)
     expect(Array.from(fx.process([new Float32Array(FRAMES)], FRAMES)[0]!.subarray(0, FRAMES)).every((v) => v === Math.fround(0.7))).toBe(true)
   })
@@ -526,7 +526,7 @@ describe('every voice reads the one ramp', () => {
   })
 
   it('a note started mid-ramp sounds the ramp from where it is, as the voice that was already sounding does', () => {
-    const instrument = new Instrument(voicePatch, RATE, 2, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const instrument = instrumentFromPatch(voicePatch, RATE, 2, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60, 1)
     instrument.render(FRAMES)
     instrument.setParam('g', 'gain', 1)

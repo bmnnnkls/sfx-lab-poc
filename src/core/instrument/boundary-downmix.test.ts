@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import type { Channels } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
-import { Instrument } from './instrument'
 import { compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
 
@@ -19,7 +19,7 @@ const SAMPLE_RATE = 48000
 const BLOCK = 128
 const BLOCKS = 100
 
-const instrumentOf = (patch: Patch) => new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+const instrumentOf = (patch: Patch) => instrumentFromPatch(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
 
 /** `blocks` of every channel of the instrument's output after a note-on at each velocity (one voice each). */
 const render = (patch: Patch, velocities: readonly number[] = [1]): Float32Array[] => {

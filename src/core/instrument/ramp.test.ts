@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { type RunningNode, instantiateStage, restartStage, runStage, setStageParam, setStageRouteDepth, stageContext } from './executor'
-import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { compileGraphPlan } from './plan'
 import { BufferPool } from './pool'
 import { createNonFiniteCount } from './sanitize'
@@ -122,9 +121,9 @@ describe('no ramp from before', () => {
       // A poly steal fades the stolen voice out and starts the note in a spare (ADR-0007 rule 4), so the voice that keeps its state
       // into a new note is a mono one: it starts again on every note, its nodes as they were.
       it(`a voice’s first block starts where its sources start: a mono voice starting a new note does not glide from the last note’s value (${route ? 'a route' : 'a binding'} on a ${type}, ${rate})`, () => {
-        const instrument = new Instrument(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const instrument = instrumentFromPatch(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.setVoiceSettings({ mode: 'mono', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
-        const fresh = new Instrument(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const fresh = instrumentFromPatch(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.noteOn(60, 1)
         for (let block = 0; block < 3; block++) instrument.render(FRAMES)
         const loud = instrument.render(FRAMES)[0]![FRAMES - 1]!
@@ -165,7 +164,7 @@ describe('no ramp from before', () => {
         : [wire('gt', 'n.gate', 'env.gate'), wire('o', 'env.out', 'out.in')],
     })
     const [viaConstant, envelope] = [true, false].map((bound) => {
-      const instrument = new Instrument(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+      const instrument = instrumentFromPatch(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
       instrument.noteOn(60, 1)
       return Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     })
@@ -188,7 +187,7 @@ describe('no ramp from before', () => {
         : [wire('gt', 'n.gate', 'env.gate'), wire('o', 'env.out', 'out.in')],
     })
     const [viaGain, envelope] = [true, false].map((bound) => {
-      const instrument = new Instrument(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+      const instrument = instrumentFromPatch(patch(bound), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
       instrument.noteOn(60, 1)
       return Array.from(instrument.render(FRAMES)[0]!.subarray(0, FRAMES))
     })
@@ -214,8 +213,8 @@ describe('a depth set by command', () => {
   // blocks 5 to 8 here) at both rates (ADR-0004 "Rates and smoothing" rule 4; `smoothing.test.ts` has the ramp itself), and the
   // graph then renders as one built with the new depth.
   it('on an audio-rate gain, ramps over 10 ms and then renders as a graph built with it (insert graph)', () => {
-    const changed = new FxGraph(routed(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
-    const built = new FxGraph(routed(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const changed = fxGraphFromPatch(routed(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const built = fxGraphFromPatch(routed(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const input = new Float32Array(FRAMES).fill(0.5)
     for (let block = 0; block < 14; block++) {
       if (block === 5) changed.setRouteDepth('r', 0.6)
@@ -231,8 +230,8 @@ describe('a depth set by command', () => {
       nodes: [node('in', 'trackIn'), node('l', 'lfo', { rate: 5 }), node('p', 'pan'), node('out', 'trackOut')],
       connections: [wire('a', 'in.out', 'p.in'), wire('r', 'l.out', 'p.param:pan', { depth }), wire('o', 'p.out', 'out.in')],
     })
-    const changed = new FxGraph(panned(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
-    const built = new FxGraph(panned(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const changed = fxGraphFromPatch(panned(0.2), RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const built = fxGraphFromPatch(panned(0.6), RATE, new SampleBank(), undefined, createNonFiniteCount())
     const input = new Float32Array(FRAMES).fill(0.5)
     for (let block = 0; block < 14; block++) {
       if (block === 5) changed.setRouteDepth('r', 0.6)
@@ -252,8 +251,8 @@ describe('a depth set by command', () => {
       nodes: [node('n', 'note'), node('osc', 'oscillator', { waveform: 1 }), node('l', 'lfo', { rate: 3 }), node('g', 'gain', { gain: 1 }), node('out', 'output')],
       connections: [wire('f', 'n.pitch', 'osc.param:pitch'), wire('a', 'osc.out', 'g.in'), wire('o', 'g.out', 'out.in'), wire('r', 'l.out', 'g.param:gain', { depth })],
     })
-    const changed = new Instrument(patch(-0.3), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
-    const built = new Instrument(patch(0.45), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const changed = instrumentFromPatch(patch(-0.3), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const built = instrumentFromPatch(patch(0.45), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
     for (const instrument of [changed, built]) for (const pitch of [48, 55, 64]) instrument.noteOn(pitch, 0.8)
     for (let block = 0; block < 12; block++) {
       if (block === 3) changed.setRouteDepth('r', 0.45)

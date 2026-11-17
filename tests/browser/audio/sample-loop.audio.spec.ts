@@ -1,6 +1,7 @@
 import { createDefaultFxGraph, createDefaultNoteGraph, createSamplerPatch, setNodeParam, type EngineCommand } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
 import { installAudioTap, listen } from '../support/audio-tap'
+import { inPlanForm, installPlanDecoder } from '../support/plan-form'
 import { defaultVoiceSettings } from '../../../src/core'
 
 /*
@@ -14,13 +15,15 @@ const ID = 'e'.repeat(64)
 
 test('a looped sampler repeats the loop while the note is held, and the silent second half without it', async ({ page }) => {
   await installAudioTap(page)
+  await installPlanDecoder(page)
   await page.goto('/?starter')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await page.waitForFunction(() => !!window.__sendEngineCommand)
+  // The worklet's engine is strict: the track's graphs go as plans, compiled at the rate of the app's context.
   const send = async (commands: EngineCommand[]) => page.evaluate((commands) => {
-    for (const command of commands) window.__sendEngineCommand(command)
-  }, commands)
+    for (const command of commands) window.__sendEngineCommand(window.__planCommand(command))
+  }, await inPlanForm(page, commands))
 
   let patch = createSamplerPatch(ID)
   const sampler = patch.nodes.find((node) => node.type === 'sampler')!

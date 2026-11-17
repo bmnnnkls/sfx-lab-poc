@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createNonFiniteCount } from '../instrument'
+import { createNonFiniteCount, instrumentFromPatch } from '../instrument'
 import { Instrument } from '../instrument'
 import { setNodeSample } from '../patch'
 import { type InstrumentTrack, type Project, addSamplerTrack, addSamples, createEmptyProject, setTrackPatch } from '../project'
@@ -46,7 +46,7 @@ const instrumentOf = (project: Project): Instrument => {
   const bank = new SampleBank()
   for (const sample of [STEREO, MONO, OTHER_STEREO, SIX]) bank.set(sample)
   for (const command of diffProject(null, project)) if (command.type === 'sample/setChannels') bank.setChannels(command.sampleId, command.channels)
-  return new Instrument(trackOf(project).patch, RATE, 1, bank, undefined, undefined, createNonFiniteCount())
+  return instrumentFromPatch(trackOf(project).patch, RATE, 1, bank, undefined, undefined, createNonFiniteCount())
 }
 
 describe('the sampler’s played channels', () => {

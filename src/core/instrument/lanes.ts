@@ -136,6 +136,7 @@ export class Lanes {
     this.count = laneCount(unison.lanes)
     this.positions = lanePositions(this.count)
     this.detunes = new Float64Array(this.count)
+    // `unisonSpreads` (`voice-width.ts`), written out: that file imports this one.
     this.spreads = this.count > 1 && unison.spread > 0
     this.gains = new Float64Array(3 * this.count)
     this.from = new Float64Array(3 * this.count)

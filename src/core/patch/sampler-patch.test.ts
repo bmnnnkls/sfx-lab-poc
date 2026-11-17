@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Instrument, createNonFiniteCount } from '../instrument'
+import { createNonFiniteCount, instrumentFromPatch } from '../instrument'
 import { SampleBank } from '../sample'
 import { createSamplerPatch } from './sampler-patch'
 
@@ -20,7 +20,7 @@ describe('a sample added as a track (`createSamplerPatch`)', () => {
     bank.set({ id: 's', sampleRate: 48000, channels: [Float32Array.from({ length }, (_, i) => i / length)] })
     /** Where the read is after `blocks` blocks of the note `key`, in frames of the sample (the gain is 0.8). */
     const readAfter = (key: number, blocks: number) => {
-      const instrument = new Instrument(createSamplerPatch('s'), 48000, 1, bank, undefined, undefined, createNonFiniteCount())
+      const instrument = instrumentFromPatch(createSamplerPatch('s'), 48000, 1, bank, undefined, undefined, createNonFiniteCount())
       instrument.noteOn(key)
       let last = 0
       for (let block = 0; block < blocks; block++) last = instrument.render(128)[0]![127]!

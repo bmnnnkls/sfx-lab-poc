@@ -1,6 +1,7 @@
 import { createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom, type EngineCommand, type Patch } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
 import { installAudioTap, listen } from '../support/audio-tap'
+import { inPlanForm, installPlanDecoder } from '../support/plan-form'
 import { defaultVoiceSettings } from '../../../src/core'
 
 const patch: Patch = {
@@ -21,13 +22,15 @@ const patch: Patch = {
 // Portable simulated input at the real worklet's public, serializable command boundary. No browser MIDI API.
 test('stopped worklet holds notes, sustains, runs note effects and cancels owned generated events', async ({ page }) => {
   await installAudioTap(page)
+  await installPlanDecoder(page)
   await page.goto('/?starter')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await page.waitForFunction(() => !!window.__sendEngineCommand)
+  // The worklet's engine is strict: the track's graphs go as plans, compiled at the rate of the app's context.
   const send = async (commands: EngineCommand[]) => page.evaluate((commands) => {
-    for (const command of commands) window.__sendEngineCommand(command)
-  }, commands)
+    for (const command of commands) window.__sendEngineCommand(window.__planCommand(command))
+  }, await inPlanForm(page, commands))
   await send([{ type: 'track/add', kind: 'instrument', trackId: 'held', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(8) }])
   const a = { sourceId: 'keyboard', channel: 0, noteId: 'a' }
   const b = { sourceId: 'other', channel: 0, noteId: 'a' }

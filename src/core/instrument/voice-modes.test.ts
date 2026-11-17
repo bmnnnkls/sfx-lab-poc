@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Instrument } from './instrument'
@@ -14,7 +15,7 @@ const RATE = 48000
 const BLOCK = 128
 
 const instrumentOf = (patch: Patch, voices: number, settings: Partial<Omit<PoolSettings, 'glide'>> & { glide?: Partial<PoolSettings['glide']> } = {}) => {
-  const instrument = new Instrument(patch, RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  const instrument = instrumentFromPatch(patch, RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
   instrument.setVoiceSettings({
     mode: settings.mode ?? 'poly',
     priority: settings.priority ?? 'last',

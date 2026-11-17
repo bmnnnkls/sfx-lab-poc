@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { GATE, LANE, PITCH, RANDOM, balanceGains, lanePhase, noteRandom } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
@@ -17,7 +18,7 @@ const BLOCK = 128
 
 const unison = (lanes: number, detune = 0, spread = 0, blend = 1): InstrumentVoices['unison'] => ({ lanes, detune, spread, blend })
 const instrumentOf = (patch: Patch, count: number, lanes = unison(1)) =>
-  new Instrument(patch, RATE, { count, unison: lanes }, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  instrumentFromPatch(patch, RATE, { count, unison: lanes }, new SampleBank(), undefined, undefined, createNonFiniteCount())
 
 /** Noise straight out, no envelope: `same` makes every voice and lane the same noise, `differ` each its own. */
 const noisePatch = (voices: 'differ' | 'same'): Patch =>
@@ -104,7 +105,7 @@ describe('the sum of the lanes', () => {
     const one = play(instrumentOf(sawPatch(), 4), 0)
     expect(one.length).toBe(1)
     const a = instrumentOf(sawPatch(), 4)
-    const b = new Instrument(sawPatch(), RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const b = instrumentFromPatch(sawPatch(), RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     for (const instrument of [a, b]) instrument.noteOn(57)
     expect(same(play(a, 8)[0]!, play(b, 8)[0]!)).toBe(true)
   })

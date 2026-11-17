@@ -1,8 +1,7 @@
 import { controlOwnerId, controlTargetKey, flatControlNodeId, type ControlTarget } from '../control'
 import { type AutomationWrite, EngineAutomation } from './automation'
-import { type Channels, DEFAULT_TEMPO, channelsOf } from '../dsp'
-import { FxGraph, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, sanitizeFrames, smoothingFrames } from '../instrument'
-import { createDefaultMasterGraph } from '../patch'
+import { type Channels, DEFAULT_TEMPO } from '../dsp'
+import { FxGraph, type GraphPlan, type InstrumentPlan, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, sanitizeFrames, smoothingFrames } from '../instrument'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
 import { type BeatSpan, BeatSpanRecord, type LauncherStatus, type NoteScope } from '../session'
@@ -12,6 +11,7 @@ import { AudioTaps } from './audio-taps'
 import { AudioTrackRuntime } from './audio-track-runtime'
 import { EffectiveReport, type EffectiveStatus } from './effective-report'
 import type { CountInStart, EngineCommand } from './commands'
+import { PatchForm, defaultMasterPlan } from './patch-form'
 import { GroupBusRuntime } from './group-bus-runtime'
 import { type MixChannel, mixState } from './mix-state'
 import type { MixContext, PlayableTrack, PlaybackMode, ScheduleRange } from './playable-track'
@@ -24,11 +24,19 @@ import type { EngineStatus } from './status'
 import { clipSource, liveSource } from './live-notes'
 import { TrackRuntime } from './track-runtime'
 
-/**
- * The channels of the project's output layout (ADR-0006 rule 5): the master graph's input and output, and `masterInput`.
- * Stereo is the only one in the PI (the I3a plan's decision 10), so `render` fills two channels and a bounce writes stereo.
- */
-const OUTPUT_CHANNELS = channelsOf('stereo')
+/** How an engine is made. */
+export interface EngineOptions {
+  /**
+   * Refuse the patch form of the structural commands (ADR-0010 rule 1): a command that names a graph by its flat patch throws, as a
+   * change of voices that rebuilds the instrument without its plan does. The worklet's engine is strict, so it never compiles a
+   * patch; without it the engine compiles them where it applies them (`PatchForm`), for the tests and the tools.
+   */
+  readonly strict?: boolean
+}
+
+/** The error a strict engine throws for a structural command in the patch form. */
+const refused = (type: string): Error =>
+  new Error(`${type}: a graph as a patch, which this engine does not compile; send its plan (diffProject with the engine's settings, ADR-0010 rule 1)`)
 
 /** A lane's values for one planning horizon, and what the mix needs to hand them on (worked out once, when the curve is made). */
 interface Curve {
@@ -209,11 +217,19 @@ export class Engine {
   private watched: string | null = null
   private readonly effectiveReport = new EffectiveReport()
 
-  constructor(private readonly sampleRate: number) {
+  /** What compiles the patch form of the structural commands into plans; null for a strict engine, which refuses it. */
+  private readonly patchForm: PatchForm | null
+
+  constructor(
+    private readonly sampleRate: number,
+    options: EngineOptions = {},
+  ) {
     this.transport = new Transport(sampleRate)
     this.preview = new SamplePreview(sampleRate)
     this.metronome = new Metronome(sampleRate)
-    this.master = new FxGraph(createDefaultMasterGraph(), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite, OUTPUT_CHANNELS, OUTPUT_CHANNELS)
+    // The engine's own default master, compiled once, before any block (a strict engine compiles nothing else).
+    this.master = new FxGraph(defaultMasterPlan(sampleRate), sampleRate, this.samples, DEFAULT_TEMPO, this.nonFinite)
+    this.patchForm = options.strict ? null : new PatchForm(sampleRate, this.samples, (command) => this.applyPlanned(command))
     this.mixContext = { timing: this.mixTiming, sends: this.sends, outputs: this.outputs, taps: this.audioTaps }
     this.masterValue[0] = this.masterVolume
     this.masterRamp = new LinearRamp(smoothingFrames(MIXER_SMOOTH_MS, sampleRate), this.masterValue, 0)
@@ -245,7 +261,28 @@ export class Engine {
     if (this.mixStateStale) this.updateMixState()
   }
 
+  /**
+   * Applies a command. A structural one names its graphs by their plans (ADR-0010 rule 1); in the patch form an engine made to compile
+   * compiles them first (`PatchForm`), and a strict one throws.
+   */
   apply(command: EngineCommand): void {
+    if (this.patchForm) this.patchForm.apply(command)
+    else this.applyPlanned(command)
+  }
+
+  /**
+   * `plan`, which a structural command of `type` carries, checked where the command is applied (never inside a block): absent, the
+   * command came in the patch form, which this engine does not take here; compiled at another sample rate, it would play every
+   * time, delay and pitch scaled by the ratio. Either throws.
+   */
+  private checked<P extends { readonly sampleRate: number }>(type: string, plan: P | undefined): P {
+    if (plan === undefined) throw refused(type)
+    if (plan.sampleRate !== this.sampleRate) throw new Error(`${type}: a plan compiled at ${plan.sampleRate} Hz, for an engine at ${this.sampleRate} Hz`)
+    return plan
+  }
+
+  /** `apply` of a command in the plan form (or one that names no graph). */
+  private applyPlanned(command: EngineCommand): void {
     switch (command.type) {
       case 'automation/launch':
         this.automation.launchSlot(command.owner, command.slotId)
@@ -338,6 +375,9 @@ export class Engine {
         this.transport.loop = command.loop
         break
       case 'track/add':
+        // Both graphs of an instrument as plans (one carrying `fx` in place of `fxPlan` is refused as the patch form).
+        this.checked(command.type, command.fxPlan)
+        if (command.kind === 'instrument') this.checked(command.type, command.plan)
         if (this.tracks.has(command.trackId)) this.cancelTrackNotes(command.trackId)
         this.invalidateOrder()
         this.tracks.set(command.trackId, this.createTrack(command))
@@ -357,17 +397,22 @@ export class Engine {
         this.setRoute(command.trackId, command.output)
         this.invalidateOrder()
         break
-      case 'track/setLayout':
+      case 'track/setLayout': {
+        // Checked first: `?.` skips its arguments when the track is missing.
+        const plan = this.checked(command.type, command.plan)
         // The graph is built again at the new width, and the boards a return or a bus reads are made again at theirs.
-        this.tracks.get(command.trackId)?.setLayout(command.layout, command.graph)
+        this.tracks.get(command.trackId)?.setLayout(command.layout, plan)
         this.invalidateOrder()
         break
-      case 'track/setPatch':
+      }
+      case 'track/setPatch': {
+        const plan = this.checked(command.type, command.plan)
         this.cancelTrackNotes(command.trackId)
-        this.instrument(command.trackId)?.setPatch(command.patch)
+        this.instrument(command.trackId)?.setPatch(plan)
         break
+      }
       case 'master/setFx':
-        this.master = new FxGraph(command.graph, this.sampleRate, this.samples, this.transport.tempo, this.nonFinite, OUTPUT_CHANNELS, OUTPUT_CHANNELS)
+        this.master = new FxGraph(this.checked(command.type, command.plan), this.sampleRate, this.samples, this.transport.tempo, this.nonFinite)
         break
       case 'master/setParam':
         this.setValue[0] = command.value
@@ -380,10 +425,12 @@ export class Engine {
       case 'master/setSample':
         this.master.setSample(command.nodeId, command.sampleId)
         break
-      case 'track/setFx':
-        this.tracks.get(command.trackId)?.setFx(command.graph)
+      case 'track/setFx': {
+        const plan = this.checked(command.type, command.plan)
+        this.tracks.get(command.trackId)?.setFx(plan)
         this.invalidateOrder() // which returns it sends to may have changed
         break
+      }
       case 'track/setNoteGraph':
         if (this.instrument(command.trackId)?.setNoteGraph(command.graph)) {
           this.cancelTrackNotes(command.trackId)
@@ -391,9 +438,10 @@ export class Engine {
         }
         break
       case 'track/setVoices':
-        // A structural change (the count, the lanes, the spread across 0) rebuilds the instrument and ends its notes; the other
-        // settings are set on the running pool and leave them sounding.
-        if (this.instrument(command.trackId)?.setVoices(command.voices)) this.cancelTrackNotes(command.trackId)
+        // A structural change (the count, the lanes, the spread across 0) rebuilds the instrument from the plan it carries and ends its
+        // notes; the other settings are set on the running pool and leave them sounding.
+        if (command.plan !== undefined) this.checked(command.type, command.plan)
+        if (this.instrument(command.trackId)?.setVoices(command.voices, command.plan)) this.cancelTrackNotes(command.trackId)
         break
       case 'track/setBendRange':
         this.instrument(command.trackId)?.setBendRange(command.bendRange)
@@ -1215,26 +1263,27 @@ export class Engine {
     return track
   }
 
+  /** A track of the command's kind, made from the plans it carries (`applyPlanned` refused a `track/add` in the patch form). */
   private buildTrack(command: Extract<EngineCommand, { type: 'track/add' }>): PlayableTrack {
     switch (command.kind) {
       case 'return':
-        return new ReturnTrackRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
+        return new ReturnTrackRuntime(command.trackId, command.fxPlan as GraphPlan, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
       case 'group': {
-        const bus = new GroupBusRuntime(command.trackId, command.fx, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
+        const bus = new GroupBusRuntime(command.trackId, command.fxPlan as GraphPlan, command.volume, this.sampleRate, this.samples, this.nonFinite, command.layout)
         bus.setSends(command.sends ?? {})
         return bus
       }
       case 'audio': {
-        const track = new AudioTrackRuntime(command.trackId, command.fx, command.clips, command.volume, this.samples, this.sampleRate, this.nonFinite, command.layout)
+        const track = new AudioTrackRuntime(command.trackId, command.fxPlan as GraphPlan, command.clips, command.volume, this.samples, this.sampleRate, this.nonFinite, command.layout)
         track.setSends(command.sends ?? {})
         return track
       }
       case 'instrument': {
         const track = new TrackRuntime(
           command.trackId,
-          command.patch,
+          command.plan as InstrumentPlan,
           command.noteGraph,
-          command.fx,
+          command.fxPlan as GraphPlan,
           command.clips,
           command.volume,
           command.voices,

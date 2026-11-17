@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { equalTemperamentTable, tuningTableOf } from '../tuning'
@@ -23,7 +24,7 @@ const tableOf = (scl: string, kbm?: string): Float64Array => {
 
 const frequencyPatch = (): Patch => noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'out', type: 'output' }], ['note.frequency>out.in'])
 const instrumentOf = (voices = 4, mode: 'poly' | 'mono' | 'legato' = 'poly') => {
-  const instrument = new Instrument(frequencyPatch(), RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  const instrument = instrumentFromPatch(frequencyPatch(), RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
   instrument.setVoiceSettings({ mode, priority: 'last', glide: { mode: 'off', time: 0.1, unit: 'seconds' } })
   return instrument
 }

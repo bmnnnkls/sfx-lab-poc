@@ -169,11 +169,12 @@ export class Bounce {
     // Delay lines can be silent for seconds while an echo is still pending, including in serial graphs, where their gaps add up.
     // Render the explicit tail budget, then trim; a short silence window cannot prove they are empty.
     this.holdsTail = declaresGap([project.master.fx, ...project.modules.map(m => m.patch), ...project.tracks.flatMap(t => t.kind === 'instrument' ? [t.patch, t.fx] : [t.fx]), ...(project.groups ?? []).flatMap(g => g.bus ? [g.bus.fx] : [])], sampleRate)
-    this.engine = new Engine(sampleRate)
+    // Strict, as the worklet's: every graph comes as its plan, compiled by `diffProject` at the bounce's rate (ADR-0010 rule 1).
+    this.engine = new Engine(sampleRate, { strict: true })
     this.engine.setBeatsPerBar(barLength(options.beatsPerBar))
     // The same commands that build the live engine from an empty one: tempo, master graph, every track.
     // `diffProject` carries `arrangement/set`, so the timeline is already in place for that scope.
-    for (const command of diffProject(null, project)) this.engine.apply(command)
+    for (const command of diffProject(null, project, true, { sampleRate })) this.engine.apply(command)
     // An export renders the whole timeline once, whatever the loop.
     this.engine.apply({ type: 'arrangement/setLoop', loop: null })
     for (const sample of samples) this.engine.apply({ type: 'sample/add', sample })

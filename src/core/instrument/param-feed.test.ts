@@ -1,9 +1,9 @@
 import { createNonFiniteCount } from './sanitize'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { type NoteGraphNodeSpec, type Patch, noteGraphFrom, setNodeParam } from '../patch'
 import { SampleBank } from '../sample'
 import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { classifyStages, planStages } from './stages'
 
 const SAMPLE_RATE = 48000
@@ -20,7 +20,7 @@ const run = (graph: FxGraph, input: Float32Array): Float32Array => {
   return out
 }
 
-const fx = (patch: Patch) => new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+const fx = (patch: Patch) => fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
 
 /** Track in -> gain -> Track out, with whatever extra nodes and wires the test adds. */
 const gainGraph = (extra: Array<{ id: string; type: string; params?: Record<string, number> }> = [], wires: string[] = [], gain: Record<string, number> = {}) =>
@@ -179,7 +179,7 @@ describe('Instrument with a global stage', () => {
   }
 
   const chord = (patch: Patch, pitches: number[]): Float32Array => {
-    const instrument = new Instrument(patch, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const instrument = instrumentFromPatch(patch, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
     for (const pitch of pitches) instrument.noteOn(pitch, 1)
     const out = new Float32Array(FRAMES * 40)
     for (let at = 0; at < out.length; at += FRAMES) out.set(instrument.render(FRAMES)[0]!.subarray(0, FRAMES), at)
@@ -199,7 +199,7 @@ describe('Instrument with a global stage', () => {
 
   it('a control reaches voices that start later, and a stored value cannot override the wire', () => {
     const patch = build(true, 'gain')
-    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const instrument = instrumentFromPatch(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.setParam('gain', 'gain', 2) // ignored: driven
     instrument.noteOn(60, 1)
     for (let i = 0; i < 5; i++) instrument.render(FRAMES)
@@ -213,7 +213,7 @@ describe('Instrument with a global stage', () => {
       [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'gain', type: 'gain' }, { id: 'c', type: 'control', params: { value: 0.5 } }, { id: 'out', type: 'output' }],
       ['note.pitch>osc.param:pitch', 'osc.out>gain.in', 'gain.out>out.in', 'c.out>gain.param:gain'],
     )
-    const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const instrument = instrumentFromPatch(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60, 1)
     instrument.noteOn(67, 1)
     const peak = () => Math.max(...instrument.render(FRAMES)[0]!.map(Math.abs))
@@ -224,7 +224,7 @@ describe('Instrument with a global stage', () => {
     // The gain is audio rate and reads the control per frame, and the control's value ramps to 0 over 10 ms (480 frames) from the
     // next block (ADR-0004 "Rates and smoothing" rule 4): every voice fades with it, frame by frame, as the same chord at the
     // old gain scaled by the ramp, and is silent once it is over.
-    const reference = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const reference = instrumentFromPatch(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     reference.noteOn(60, 1)
     reference.noteOn(67, 1)
     for (let i = 0; i < 4; i++) reference.render(FRAMES)

@@ -321,8 +321,9 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   parameter rule on a logarithmic knob and past the knob's ends too. *(engine PI I2, step 5)*
 * **A set that rebuilds an immutable record on the audio thread allocates a record per set.** `TrackRuntime` kept its patch
   current with `setNodeParam` and `withRouteDepth` on every `track/setParam` and `track/setRouteDepth`, a new patch per command:
-  2.8 KB a block in the probe's *sets* scene, where knobs and preset recalls stream. The values now wait beside the patch
-  (`engine/patch-sets.ts`) until a rebuild for another voice count writes them in. *(engine PI I2, step 6)*
+  2.8 KB a block in the probe's *sets* scene, where knobs and preset recalls stream. The engine keeps no patch at
+  all: a rebuild comes with its plan from the command builder, which compiles it from the project, the values in it.
+  *(engine PI I2, step 6; I4a, step 1)*
 * **A command's double boxes on its way down, and a record's double boxes when read by a key in a variable.** `command.value`
   passed through `TrackRuntime.setParam`, `Instrument.setParam` and on boxed wherever V8 didn't inline (16 bytes a set, the
   sets moving with what ran before); the set commands write it into a `Float64Array` once and hand that on (`setParamAt`,

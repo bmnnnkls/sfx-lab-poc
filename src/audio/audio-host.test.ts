@@ -9,6 +9,7 @@ const fixture = ({ failResume = false, maxChannelCount, throwingSetter = false }
   let contexts = 0
   class Context {
     constructor() { contexts++ }
+    sampleRate = 44100
     state = 'running'
     currentTime = 0
     outputLatency = 0.032
@@ -61,6 +62,45 @@ it('keeps the context suspended and later commands queued until ready; transfers
   expect(f.order).toEqual(['suspend','module','sample/add','prepare','transport/play','connect','resume'])
   expect(host.isRunning).toBe(true)
   expect(f.sent.filter(m=>m.kind === 'command' && m.command.type === 'sample/add')).toHaveLength(1)
+})
+
+it('gives the context’s sample rate when it makes the context, and queues what that sends behind what was sent before', async () => {
+  const f = fixture(), host = new AudioHost(), rates: number[] = []
+  host.send({ type: 'transport/metronome', on: false, level: -12 })
+  host.onSampleRate((rate) => {
+    rates.push(rate)
+    host.send({ type: 'transport/setTempo', bpm: 97 })
+  })
+  expect(rates).toEqual([])
+  const starting = host.start()
+  await vi.waitFor(() => expect(f.order).toContain('prepare'))
+  expect(rates).toEqual([44100])
+  // Before `prepare`, so the worklet replays it through its warm-up engine.
+  expect(f.order).toEqual(['suspend', 'module', 'transport/metronome', 'transport/setTempo', 'prepare'])
+  f.node.port.onmessage({ data: { kind: 'ready' } })
+  await starting
+  // Known from then on: a listener added later hears it at once.
+  const later = vi.fn()
+  host.onSampleRate(later)
+  expect(later).toHaveBeenCalledExactlyOnceWith(44100)
+})
+
+it('starts when a sample-rate listener throws: its failure is its own, logged, not the start’s', async () => {
+  const f = fixture(), host = new AudioHost(), failure = vi.fn()
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    host.onFailure(failure)
+    host.onSampleRate(() => { throw new Error('no plan') })
+    const starting = host.start()
+    await vi.waitFor(() => expect(f.order).toContain('prepare'))
+    f.node.port.onmessage({ data: { kind: 'ready' } })
+    await starting
+    expect(host.isRunning).toBe(true)
+    expect(failure).not.toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith('Sample-rate listener failed', new Error('no plan'))
+  } finally {
+    error.mockRestore()
+  }
 })
 
 it('makes preparation failure terminal after sample transfer and safely ignores later actions', async () => {

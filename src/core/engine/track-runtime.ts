@@ -1,11 +1,10 @@
 import { NoteControlGraph } from '../instrument'
 import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { FxGraph, Instrument, type NonFiniteCount, VoiceRun } from '../instrument'
+import { FxGraph, type GraphPlan, Instrument, type InstrumentPlan, type NonFiniteCount, VoiceRun, rebuildsInstrument } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
-import { type Patch, audioSources, sendTargets, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
-import { PatchSets } from './patch-sets'
+import type { Patch } from '../patch'
 import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, type VoiceSettings, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
@@ -46,14 +45,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private layout: EndLayout
   clips: readonly (Clip | null)[]
   private instrument: Instrument
-  /** Compiled for the instrument's channels (`FxGraph.input`), so it is built again when an edit of the instrument changes them. */
-  private fx: FxGraph
   /**
-   * The insert graph as last given (with the samples `setSample` gave its nodes since written in), and what `setParam` and
-   * `setRouteDepth` gave it since: a rebuild for the instrument's width plays them.
+   * Compiled for the instrument's channels; the command builder sends it again, at the new width, when an edit of the instrument
+   * changes them (ADR-0010 rule 1). The track keeps no patch: every plan it is given carries the values set until then.
    */
-  private fxPatch: Patch
-  private fxSets: PatchSets
+  private fx: FxGraph
   private targets: string[]
   private sources: string[]
   /** The send knobs, post-fader. */
@@ -83,22 +79,18 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The transport's range handed to the clips, and the render clock's to the note graph, reused (see `BeatSpan`). */
   private readonly clipSpan: BeatSpan = new BeatSpanRecord()
   private readonly graphSpan: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
-  /**
-   * What `setParam` and `setRouteDepth` gave the patch since it was built, written into it when the instrument is built again.
-   * Until then `patch` lags them: only `setVoices` reads it, after `applyTo`; anything else that reads it must apply them first.
-   * A sample set since is written into `patch` itself (`setSample`).
-   */
-  private sets: PatchSets
-  /** A value handed to `sets` (a double passed to a call is boxed). */
+  /** A value `setParam` hands on in place (a double passed to a call is boxed). */
   private readonly setValue = new Float64Array(1)
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
   constructor(
     private readonly trackId: string,
-    private patch: Patch,
+    /** The instrument's plan, compiled for `voices`. */
+    plan: InstrumentPlan,
     noteGraph: Patch,
-    fx: Patch,
+    /** The insert graph's plan, compiled for the instrument's width and `layout`. */
+    fx: GraphPlan,
     clips: readonly (Clip | null)[],
     volume: number,
     private voices: VoiceSettings,
@@ -115,13 +107,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
-    this.instrument = this.buildInstrument(patch, DEFAULT_TEMPO)
-    this.sets = new PatchSets(patch)
-    this.fxPatch = fx
-    this.fxSets = new PatchSets(fx)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.instrument.output.length, this.channels)
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+    this.instrument = this.buildInstrument(plan, DEFAULT_TEMPO)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
     this.clips = clips
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
@@ -212,12 +201,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: Patch): void {
-    this.fxPatch = fx
-    this.fxSets = new PatchSets(fx)
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length, this.channels)
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+  setFx(fx: GraphPlan): void {
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
   }
 
   /** The channels of the track's layout: its graph's output and what its strip takes. */
@@ -225,20 +212,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, the graph as the project has it now. */
-  setLayout(layout: EndLayout, fx: Patch): void {
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan compiled from the graph as the project has it now. */
+  setLayout(layout: EndLayout, fx: GraphPlan): void {
     this.layout = layout
     this.setFx(fx)
-  }
-
-  /**
-   * The insert graph's *Track in* gives out what the instrument makes (ADR-0006 rule 4), worked out when the graph is compiled: an
-   * instrument of other channels than the graph was compiled for builds the graph again, with the values set on it since.
-   */
-  private matchFx(): void {
-    if (this.fx.input === this.instrument.output.length) return
-    this.fxPatch = this.fxSets.applyTo(this.fxPatch)
-    this.fx = new FxGraph(this.fxPatch, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.instrument.output.length, this.channels)
   }
 
   setSends(sends: SendLevels): void {
@@ -266,8 +243,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   /** An instrument of the track's voice settings, its expression and its run. */
-  private buildInstrument(patch: Patch, tempo: number): Instrument {
-    const instrument = new Instrument(patch, this.sampleRate, this.voices, this.samples, tempo, this.expression, this.nonFinite, this.run)
+  private buildInstrument(plan: InstrumentPlan, tempo: number): Instrument {
+    const instrument = new Instrument(plan, this.sampleRate, this.voices, this.samples, tempo, this.expression, this.nonFinite, this.run)
     instrument.setVoiceSettings(this.voices)
     instrument.setTuning(this.tuning)
     return instrument
@@ -279,37 +256,30 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.instrument.setTuning(table)
   }
 
-  setPatch(patch: Patch): void {
+  /** A new instrument from `plan`, compiled for the track's voices; its insert graph's plan follows when its width changed. */
+  setPatch(plan: InstrumentPlan): void {
     this.audition = null
-    this.patch = patch
-    this.sets = new PatchSets(patch)
-    this.instrument = this.buildInstrument(patch, this.tempo)
-    this.matchFx()
+    this.instrument = this.buildInstrument(plan, this.tempo)
   }
 
   /**
-   * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; decision
-   * 8): it rebuilds the instrument, from the patch with the values and samples set since, and returns true, so the engine ends the
-   * track's notes. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it never rebuilds. Any
-   * other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard from the next
-   * note or block, and the sounding voices go on.
+   * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; I3b
+   * decision 8; `rebuildsInstrument`): it rebuilds the instrument from `plan`, compiled for the new settings from the patch as the
+   * project has it now, and returns true, so the engine ends the track's notes; without a plan it throws. With one lane the spread
+   * changes nothing the instrument is built with (it sums no lanes), so it never rebuilds. Any other setting (mode, priority, glide,
+   * detune, blend, spread on one side of 0) is set on the running pool, heard from the next note or block, and the sounding voices go on.
    */
-  setVoices(settings: VoiceSettings): boolean {
+  setVoices(settings: VoiceSettings, plan?: InstrumentPlan): boolean {
     const before = this.voices
-    this.voices = settings
-    const rebuilds =
-      settings.count !== before.count ||
-      settings.unison.lanes !== before.unison.lanes ||
-      (settings.unison.lanes > 1 && (settings.unison.spread > 0) !== (before.unison.spread > 0))
-    if (!rebuilds) {
+    if (!rebuildsInstrument(before, settings)) {
+      this.voices = settings
       this.instrument.setVoiceSettings(settings)
       return false
     }
+    if (plan === undefined) throw new Error(`track/setVoices on ${this.trackId}: a change that rebuilds the instrument needs its plan (ADR-0010 rule 1)`)
+    this.voices = settings
     this.audition = null
-    // The values set since the patch was given are played by the new instrument too.
-    this.patch = this.sets.applyTo(this.patch)
-    this.instrument = this.buildInstrument(this.patch, this.tempo)
-    this.matchFx()
+    this.instrument = this.buildInstrument(plan, this.tempo)
     return true
   }
 
@@ -366,16 +336,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       this.noteControls?.setParam(nodeId, paramId, value)
       return
     }
-    if (graph !== 'fx') {
-      // Kept beside the patch (no new patch per set; `patch` lags it until `setVoices`), so a rebuild for another voice count plays it.
-      if (!this.sets.setParam(nodeId, paramId, values, 0)) this.patch = setNodeParam(this.patch, nodeId, paramId, values[0] as number)
-      this.instrument.setParamAt(nodeId, paramId, values)
-    }
-    if (graph !== 'patch') {
-      // Kept beside the insert graph too, so a rebuild for another instrument width plays it (a node it doesn't have keeps nothing).
-      this.fxSets.setParam(nodeId, paramId, values, 0)
-      this.fx.setParamAt(nodeId, paramId, values)
-    }
+    if (graph !== 'fx') this.instrument.setParamAt(nodeId, paramId, values)
+    if (graph !== 'patch') this.fx.setParamAt(nodeId, paramId, values)
   }
 
   handBackAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
@@ -397,14 +359,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   setRouteDepthAt(wireId: string, values: Float64Array, graph: 'patch' | 'fx'): void {
-    if (graph === 'fx') {
-      this.fxSets.setDepth(wireId, values, 0)
-      this.fx.setRouteDepthAt(wireId, values)
-      return
-    }
-    // Kept beside the patch too, so a rebuild for another voice count plays the same depth.
-    if (!this.sets.setDepth(wireId, values, 0)) this.patch = withRouteDepth(this.patch, wireId, values[0] as number)
-    this.instrument.setRouteDepthAt(wireId, values)
+    if (graph === 'fx') this.fx.setRouteDepthAt(wireId, values)
+    else this.instrument.setRouteDepthAt(wireId, values)
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -422,10 +378,6 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   setSample(nodeId: string, sampleId: string | null): void {
     this.instrument.setSample(nodeId, sampleId)
     this.fx.setSample(nodeId, sampleId)
-    // Written into the graphs a rebuild starts from (a sample change is an edit, not a stream of sets): the patch a voice-count
-    // change builds again (BACKLOG X19), and the insert graph a change of the instrument's width builds again.
-    if (this.patch.nodes.some((node) => node.id === nodeId)) this.patch = setNodeSample(this.patch, nodeId, sampleId)
-    if (this.fxPatch.nodes.some((node) => node.id === nodeId)) this.fxPatch = setNodeSample(this.fxPatch, nodeId, sampleId)
   }
 
   launchClip(clipId: string): void {

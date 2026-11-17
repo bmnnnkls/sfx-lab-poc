@@ -1,4 +1,4 @@
-import { createNonFiniteCount } from '../../src/core/instrument'
+import { createNonFiniteCount, fxGraphFromPatch } from '../../src/core/instrument'
 import { nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { fromSlider, toSlider } from '../../src/core/dsp/param-scale'
@@ -302,7 +302,7 @@ export class AutomationCase {
     readonly param: string | null,
     automated: { from: number; to: number } | null,
   ) {
-    this.graph = new FxGraph(graphOf(type), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    this.graph = fxGraphFromPatch(graphOf(type), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
     this.curve = automated && automationRing(automated.from, automated.to)
   }
 
@@ -371,7 +371,7 @@ export class RouteCase {
     /** The LFO moves the parameter; otherwise a knob at 0 holds it still. */
     readonly moving: boolean,
   ) {
-    this.graph = new FxGraph(routedGraphOf(type, param, moving), SAMPLE_RATE, harnessSamples(), undefined, createNonFiniteCount())
+    this.graph = fxGraphFromPatch(routedGraphOf(type, param, moving), SAMPLE_RATE, harnessSamples(), undefined, createNonFiniteCount())
   }
 
   run(blocks: number): void {

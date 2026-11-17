@@ -1,15 +1,16 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
-import type { EffectiveDomain, Patch } from '../patch'
+import type { EffectiveDomain } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
 import { type EffectiveSource, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
-import { compileGraphPlan } from './plan'
+import type { GraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
 /**
- * A track's insert graph, running: the track's sound goes in at `Track in` (what the track hands it: an instrument's channels,
+ * A track's insert graph, running, made from its plan (`compileGraphPlan`, compiled where its command is built, ADR-0010 rule 1;
+ * `fxGraphFromPatch` compiles one for the tests and the harness): the track's sound goes in at `Track in` (what the track hands it: an instrument's channels,
  * one for a mono patch; an audio track's two), or a return track's sum at `Return in`, through whatever is wired up, and
  * what reaches `Track out` comes back at its owner's layout (`output` channels, two for a stereo one: a mono signal is heard in
  * both, a wider one is downmixed at `Track out`). Unlike an
@@ -29,24 +30,22 @@ export class FxGraph implements EffectiveSource {
   private tempo: number
 
   constructor(
-    patch: Patch,
+    /**
+     * The graph's plan, compiled for `sampleRate`, for the channels its owner hands `process` (ADR-0006 rule 4: what its *Track in*
+     * gives out on auto) and for its owner's layout (its *Track out* and its output, ADR-0006 rule 5). The command builder sends it
+     * again when an instrument's width changes; an input of another width still plays, through *Track in*'s downmix or widening.
+     * Read, never changed: two graphs may be made from one plan.
+     */
+    plan: GraphPlan,
     sampleRate: number,
     samples: SampleLookup,
     tempo = DEFAULT_TEMPO,
     /** Where the frames replaced at the output are counted; the engine passes its own, so a rebuilt graph keeps counting into the same total. */
     nonFinite: NonFiniteCount,
-    /**
-     * The channels the graph's owner hands `process` (ADR-0006 rule 4): what its *Track in* gives out on auto, worked out when the
-     * graph is compiled. A track rebuilds its graph when its instrument's width changes; an input of another width still plays,
-     * through *Track in*'s downmix or widening. Absent: one channel at a *Track in*, and a *Return in*, *Group in* or *Master in* of two.
-     */
-    private readonly handed?: number,
-    /** The channels of the owner's layout: the graph's *Track out* and its output (ADR-0006 rule 5); two for a stereo owner. */
-    readonly output = 2,
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
-    const plan = compileGraphPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}) }, handed, output)
+    this.input = plan.input
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))
@@ -56,9 +55,12 @@ export class FxGraph implements EffectiveSource {
     this.sinks = plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => buffers.channels(at(node.sink)))
   }
 
-  /** The channels the graph's owner hands `process`: one when it handed none. */
-  get input(): number {
-    return this.handed ?? 1
+  /** The channels the graph's owner hands `process`, as its plan was compiled for: one when it was compiled for none. */
+  readonly input: number
+
+  /** The channels of the owner's layout, which `process` returns (two for a stereo owner). */
+  get output(): number {
+    return this.out.length
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */

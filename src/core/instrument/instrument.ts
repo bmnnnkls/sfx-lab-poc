@@ -1,13 +1,13 @@
 import type { NoteIdentity, NoteScope } from '../session'
 import { type Channels, DEFAULT_TEMPO, type DownmixMatrix, type TrackExpression, downmixInto, downmixMatrix, layoutOf } from '../dsp'
 import { createTrackExpression } from '../midi'
-import type { EffectiveDomain, Patch } from '../patch'
+import type { EffectiveDomain } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
 import { type EffectiveSource, fillNoVoice, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
 import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } from './lanes'
-import { compileInstrumentPlan } from './plan'
+import type { InstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable, setTuneTable } from './tune-table'
@@ -27,14 +27,15 @@ export interface InstrumentSettings extends PoolSettings {
 }
 
 /**
- * A polyphonic synth built from a patch. The patch is split in three (see `planStages`):
+ * A polyphonic synth built from a patch's plan (`compileInstrumentPlan`, compiled where its command is built, ADR-0010 rule 1;
+ * `instrumentFromPatch` compiles one for the tests and the harness). The patch is split in three (see `planStages`):
  * voice nodes are instantiated once per voice, shared nodes (effects) once, fed by the
  * sum of all voices (a voice signal wired to a shared node's parameter, by the newest sounding voice: ADR-0004 "Voices and
  * visibility"), and global nodes (controls and the math on them) once per block, read by both.
  * Renders what its patch makes (ADR-0006 rule 4): one channel for a mono patch, heard in every channel only at the track's end;
  * two for a voice with a *Pan* inside, each voice's placement summed per channel at the boundaries and in the mix.
  *
- * The patch is compiled to a plan (`plan.ts`) and run by the executor (`executor.ts`) over one buffer pool: the global
+ * The plan (`plan.ts`) is run by the executor (`executor.ts`) over one buffer pool: the global
  * and shared stages' buffers, then per voice one region per unison lane and, with more than one lane, the voice's sums of its lanes
  * (`lanes.ts`, ADR-0007 rule 3): `(count + 2) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
  * above 0) makes the voice sum, the `sum` boundaries and the shared nodes behind them two channels at least (decision 8).
@@ -85,7 +86,11 @@ export class Instrument implements EffectiveSource {
   private tempo: number
 
   constructor(
-    patch: Patch,
+    /**
+     * The patch's plan, compiled for these voices (`PlanSettings.voiceWidth`: `voiceWidthOf`) and `sampleRate`. Read, never changed:
+     * two instruments may be made from one plan.
+     */
+    plan: InstrumentPlan,
     sampleRate: number,
     /** The voices (a count, one lane each), or the count and the unison (`VoiceSettings` is one). */
     voiceSettings: number | InstrumentVoices,
@@ -110,7 +115,6 @@ export class Instrument implements EffectiveSource {
     const voiceCount = typeof voiceSettings === 'number' ? voiceSettings : voiceSettings.count
     const lanes = new Lanes(typeof voiceSettings === 'number' ? NO_UNISON : voiceSettings.unison, sampleRate)
     this.lanes = lanes
-    const plan = compileInstrumentPlan(patch, { sampleRate, ...(samples.infos ? { samples: samples.infos } : {}), ...(lanes.spreads ? { voiceWidth: 2 } : {}) })
     const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
     const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => at(node.sink))
     const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')

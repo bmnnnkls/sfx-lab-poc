@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES, requireNodeDefinition } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
-import { FxGraph } from './fx-graph'
 import { createNonFiniteCount } from './sanitize'
 
 /*
@@ -29,7 +29,7 @@ const wire = (id: string, from: string, to: string, route?: { readonly depth: nu
 const swing = (signal: Float32Array): number => signal.reduce((most, value) => Math.max(most, value), -Infinity) - signal.reduce((least, value) => Math.min(least, value), Infinity)
 
 const render = (patch: Patch): Float32Array => {
-  const graph = new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
+  const graph = fxGraphFromPatch(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
   const silence = new Float32Array(FRAMES)
   const out = new Float32Array(BLOCKS * FRAMES)
   for (let block = 0; block < BLOCKS; block++) out.set(graph.process([silence], FRAMES)[0]!.subarray(0, FRAMES), block * FRAMES)

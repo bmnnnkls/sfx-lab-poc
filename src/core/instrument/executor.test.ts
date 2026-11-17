@@ -1,12 +1,11 @@
 import { createNonFiniteCount } from './sanitize'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES, createRng, hasChannelOverride, nodeDefinitions } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation } from './automation'
 import { type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
-import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { compileGraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { bufferKey } from './stages'
@@ -105,7 +104,7 @@ describe('the parameter frame', () => {
 })
 
 describe('as the stage loop did it', () => {
-  const fx = (patch: Patch) => new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
+  const fx = (patch: Patch) => fxGraphFromPatch(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
 
   it('a lifted node has two channels on a lifted channel port and one on a modulation input or a control port', () => {
     // The widths I0's `stereoPorts` gave each port of a node run in stereo, written out, so a change to how channels
@@ -208,7 +207,7 @@ describe('as the stage loop did it', () => {
     const voiceNodes = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'g', type: 'gain' }]
     const shared = noteGraphFrom([...voiceNodes, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'g.out>d.in', 'd.out>out.in'])
     const direct = noteGraphFrom([...voiceNodes, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'g.out>out.in'])
-    const instruments = [shared, direct].map((patch) => new Instrument(patch, RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount()))
+    const instruments = [shared, direct].map((patch) => instrumentFromPatch(patch, RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount()))
     for (const instrument of instruments) for (const pitch of [48, 55, 64]) instrument.noteOn(pitch, 0.8)
     let heard = 0
     for (let block = 0; block < 60; block++) {

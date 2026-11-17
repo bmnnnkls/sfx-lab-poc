@@ -16,6 +16,7 @@ export type {
   TimelineLanes,
 } from './types'
 export { DEFAULT_END_LAYOUT, END_LAYOUTS, endChannelsOf, endLayoutOf, type EndLayout } from './end-layout'
+export { AUDIO_TRACK_CHANNELS, type InsertOwner, OUTPUT_CHANNELS, insertWidths } from './graph-widths'
 export { graphEnds } from './graph-ends'
 export { isAudioTrack, isInstrumentTrack, isReturnTrack } from './track-kind'
 export {

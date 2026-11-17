@@ -1,9 +1,9 @@
 import { createNonFiniteCount } from './sanitize'
+import { fxGraphFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeChannels } from '../patch'
 import { createDemoProject, groupNodesAsModule, patchAt } from '../project'
 import { SampleBank } from '../sample'
-import { FxGraph } from './fx-graph'
 
 /*
  * Channels in an insert graph (ADR-0006 rules 2, 3 and 6): a lifted node runs one copy per channel of what reaches it, a node
@@ -19,7 +19,7 @@ const sine = (frequency: number) =>
   Float32Array.from({ length: BLOCKS * FRAMES }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / SAMPLE_RATE))
 
 const run = (patch: Patch, input: Float32Array) => {
-  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+  const graph = fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
   const left = new Float32Array(input.length)
   const right = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {

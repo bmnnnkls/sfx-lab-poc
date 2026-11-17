@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { exampleProjects, loadFactoryModule } from '../examples'
 import { type Patch, createDefaultFxGraph, createDefaultPatch, noteGraphFrom } from '../patch'
 import { type Project, createDemoProject } from '../project'
 import { SampleBank } from '../sample'
 import { diffProject } from '../sync'
-import { FxGraph } from './fx-graph'
-import { Instrument } from './instrument'
 import { createNonFiniteCount } from './sanitize'
 
 /*
@@ -22,13 +21,13 @@ const instrumentPatches = (name: string, project: Project): Array<[string, Patch
   let track = 0
   for (const command of diffProject(null, project)) {
     if (command.type !== 'track/add') continue
-    if (command.kind === 'instrument') found.push([`${name}/${track}`, command.patch])
+    if (command.kind === 'instrument') found.push([`${name}/${track}`, command.patch!])
     track++
   }
   return found
 }
 
-const instrumentOf = (patch: Patch) => new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
+const instrumentOf = (patch: Patch) => instrumentFromPatch(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
 const same = (a: Float32Array, b: Float32Array): boolean => a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
 
 describe('the shipped instruments', () => {
@@ -44,7 +43,7 @@ describe('the shipped instruments', () => {
     for (const [name, patch] of patches) {
       const instrument = instrumentOf(patch)
       expect(instrument.output.length, name).toBe(1)
-      const graph = new FxGraph(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)
+      const graph = fxGraphFromPatch(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)
       instrument.noteOn(60, 0.9)
       instrument.noteOn(67, 0.7)
       let heard = false
@@ -73,9 +72,9 @@ describe('an insert graph handed two channels', () => {
   }
 
   it('runs its Track in and what follows at two channels on auto, each channel as a one-channel graph runs it', () => {
-    const wide = new FxGraph(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), 2)
-    const left = new FxGraph(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
-    const right = new FxGraph(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const wide = fxGraphFromPatch(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), 2)
+    const left = fxGraphFromPatch(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const right = fxGraphFromPatch(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
     expect([wide.input, left.input]).toEqual([2, 1])
     for (let block = 0; block < 20; block++) {
       const input = [noise(1 + block), noise(100 + block)]
@@ -87,8 +86,8 @@ describe('an insert graph handed two channels', () => {
 
   it('with its Track in fixed at 1, runs at one channel on their average', () => {
     const fixed = { ...chain, nodes: chain.nodes.map((node) => (node.id === 'in' ? { ...node, channels: 1 } : node)) }
-    const wide = new FxGraph(fixed, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), 2)
-    const mono = new FxGraph(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const wide = fxGraphFromPatch(fixed, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), 2)
+    const mono = fxGraphFromPatch(chain, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
     for (let block = 0; block < 20; block++) {
       const input = [noise(1 + block), noise(100 + block)]
       const average = Float32Array.from(input[0]!, (value, i) => (value + input[1]![i]!) / 2)

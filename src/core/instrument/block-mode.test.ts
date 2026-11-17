@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES, type NodeDefinition, createRng } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation } from './automation'
 import { instantiateStage, runStage, stageContext } from './executor'
-import { Instrument } from './instrument'
 import { type PlanNode, compileGraphPlan, compileInstrumentPlan, setBlockModeDefault } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { createNonFiniteCount } from './sanitize'
@@ -308,7 +308,7 @@ describe('an instrument renders the same with block mode on and off', () => {
     it(`every frame of its output, ${BLOCKS} blocks of ${name} frames, notes starting at block edges`, () => {
       const make = (on: boolean) => {
         setBlockModeDefault(on)
-        const instrument = new Instrument(voicePatch(), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const instrument = instrumentFromPatch(voicePatch(), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
         setBlockModeDefault(true)
         return instrument
       }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 import { type Patch, effectiveParamKey, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Instrument } from './instrument'
@@ -14,7 +15,7 @@ import type { RunningNode, RunningStage } from './executor'
 const SAMPLE_RATE = 48000
 const BLOCK = 128
 
-const instrumentOf = (patch: Patch, voices = 3) => new Instrument(patch, SAMPLE_RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+const instrumentOf = (patch: Patch, voices = 3) => instrumentFromPatch(patch, SAMPLE_RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
 const stageOf = (instrument: Instrument, which: 'global' | 'shared'): RunningStage => (instrument as unknown as Record<string, RunningStage>)[which] as RunningStage
 
 /** Turns the wire from `from` into `to` into a route at `depth`, as the DSL's `@depth` does. */
@@ -172,7 +173,7 @@ describe('an insert graph', () => {
       'g.param:gain',
       0.4,
     )
-    const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
     expect(keysOf(graph, 'fx')).toEqual([effectiveParamKey('fx', 'g', 'gain')])
     const input = [new Float32Array(BLOCK), new Float32Array(BLOCK)]
     const seen = new Set<number>()

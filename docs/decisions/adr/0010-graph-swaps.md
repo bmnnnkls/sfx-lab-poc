@@ -33,8 +33,10 @@ masks without re-instantiating (ADR-0008).
 1. **Plan off the audio thread.** The compiled *plan* (order, stages, buffer slots, parameter and route tables, the
    static dormancy that wiring and `active` imply) is plain data, computed by whoever builds engine commands
    (`diffProject`, on the main thread for the worklet, in the same process for the bounce and the tests) and posted
-   with the command. The worklet never runs a topological sort or stage planning. Per-voice dormancy masks and the
-   re-plans for `active` and routing choices are bit-mask walks over the plan, done in the worklet (ADR-0008).
+   with the command, in place of the flat patch. The patch form, a command that carries the flat patch, exists only for
+   an engine in the same process made to compile it, for the commands the tests and the tools write by hand. The
+   worklet's engine refuses it. The worklet never runs a topological sort or stage planning. Per-voice dormancy masks
+   and the re-plans for `active` and routing choices are bit-mask walks over the plan, done in the worklet (ADR-0008).
 2. **Instantiate in slices.** The worklet builds the new instances across several render quanta, within a time budget
    per quantum (0.3 ms to start with), while the old plan keeps playing.
    * Voices and their unison lanes are built in background slices: the first voice first, then the rest within the

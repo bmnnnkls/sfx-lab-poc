@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { fxGraphFromPatch } from './from-patch'
 import { MAX_BLOCK_FRAMES, fromSlider, nodeDefinitions, requireNodeDefinition, toSlider } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { Automation } from './automation'
 import { type RunningNode, type RunningStage, instantiateStage, restartStage, runStage, setStageParam, stageContext } from './executor'
-import { FxGraph } from './fx-graph'
 import { RunningTable } from './param-table'
 import { compileGraphPlan } from './plan'
 import { BufferPool } from './pool'
@@ -313,7 +313,7 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
 
   /** Renders `patch` (an oscillator `o` into `Track out`, a `Track in` source) over the sweep `source`, and returns the output and the frequency each frame should have. */
   const sweep = (patch: Patch, source: Float32Array, frequencyAt: (s: number) => number) => {
-    const graph = new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
     const out = new Float32Array(BLOCKS * FRAMES)
     for (let block = 0; block < BLOCKS; block++) out.set(graph.process([source.subarray(block * FRAMES, (block + 1) * FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), block * FRAMES)
     const frequencies = Float64Array.from(source, (s) => frequencyAt(s))
@@ -404,7 +404,7 @@ describe('routes in place of the modulation inputs', () => {
 
   /** `patch` (a `Track in` source `k`, a node `n` into `Track out`) over `source`, `frames` frames. */
   const render = (patch: Patch, source: Float32Array, frames: number): Float32Array => {
-    const graph = new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const graph = fxGraphFromPatch(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
     const out = new Float32Array(frames)
     for (let at = 0; at < frames; at += FRAMES) out.set(graph.process([source.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
     return out

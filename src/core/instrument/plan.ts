@@ -14,7 +14,7 @@ import {
   requireNodeDefinition,
   scaleCurve,
 } from '../dsp'
-import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, channelCounts, routeDepth, topologicalOrder } from '../patch'
+import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, audioSources, channelCounts, routeDepth, sendTargets, topologicalOrder } from '../patch'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -31,8 +31,9 @@ import { bufferKey, planStages } from './stages'
  * that a wire moves has a table (`PlanTable`: its bindings, its routes, its scale), and a bound one takes no automation; the voice→shared boundaries
  * carry what reaches them, a sum of the voices into an input at the voice output's channels and the newest voice into a parameter
  * socket, downmixed to one channel (`PlanBoundary`); an instrument's voice sum and mix are as wide as its widest sink; a node whose outputs
- * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). In I1 the plan is still computed where the graph is built; I4
- * moves it into the command (ADR-0010), with the flattening of modules that `diffProject` does today.
+ * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). The plan is computed where the
+ * engine's commands are built (`diffProject`, from the flattened graph) and posted with the structural command that names the graph
+ * (ADR-0010 rule 1); an engine made to compile also compiles a command's flat patch where it applies it (`engine/patch-form.ts`).
  */
 
 /**
@@ -176,6 +177,8 @@ export interface PlanBoundary {
 }
 
 interface PlanBase {
+  /** The sample rate it was compiled for (`PlanSettings.sampleRate`): an engine refuses a plan of another (ADR-0010 rule 1). */
+  readonly sampleRate: number
   readonly buffers: readonly PlanBuffer[]
   readonly graphFrames: number
   readonly voiceFrames: number
@@ -202,9 +205,21 @@ export interface InstrumentPlan extends PlanBase {
   readonly mix: number
 }
 
+/** The channels an instrument renders (`Instrument.output`): its mix's, what its insert graph's *Track in* is handed (ADR-0006 rule 4). */
+export const instrumentWidth = (plan: InstrumentPlan): number => (plan.buffers[plan.mix] as PlanBuffer).channels
+
 /** A graph with one copy of every node, in topological order: an insert graph, or the helpers of a note graph. */
 export interface GraphPlan extends PlanBase {
   readonly stage: PlanStage
+  /** The channels the graph's owner hands its *Track in*, as compiled (`compileGraphPlan`'s `input`): one when it was given none. */
+  readonly input: number
+  /**
+   * What the mix order reads of the graph (`Engine.buildMixOrder`), from its patch's nodes: the return tracks its *Send* nodes send to
+   * (`sendTargets`) and the tracks its *Track audio* nodes read (`audioSources`). Taken from the patch, not the stage, so a graph that
+   * runs nothing (a cyclic one) still orders the mix as its patch does.
+   */
+  readonly sendTargets: readonly string[]
+  readonly audioSources: readonly string[]
   /** The graph's output, at the owner's layout (two channels for a stereo one): its sinks added up, a narrower one heard in every channel. */
   readonly out: number
 }
@@ -519,6 +534,7 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const mix = table.add('graph', Math.max(voiceChannels, sinkChannels(shared)))
 
   return {
+    sampleRate: settings.sampleRate,
     buffers: table.buffers,
     graphFrames: table.graphFrames,
     voiceFrames: table.voiceFrames,
@@ -565,10 +581,14 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: n
   const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
   const out = table.add('graph', output)
   return {
+    sampleRate: settings.sampleRate,
     buffers: table.buffers,
     graphFrames: table.graphFrames,
     voiceFrames: table.voiceFrames,
     stage,
+    input: input ?? 1,
+    sendTargets: sendTargets(patch),
+    audioSources: audioSources(patch),
     out,
     sanitize: [{ kind: 'track-output', buffer: out }],
     outputs,

@@ -1,6 +1,5 @@
 import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
-import { FxGraph, type NonFiniteCount } from '../instrument'
-import { type Patch, audioSources, sendTargets } from '../patch'
+import { FxGraph, type GraphPlan, type NonFiniteCount } from '../instrument'
 import { DEFAULT_END_LAYOUT, type EndLayout, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
@@ -29,7 +28,8 @@ export abstract class StereoBus implements PlayableTrack {
 
   constructor(
     protected readonly trackId: string,
-    fx: Patch,
+    /** The insert graph's plan, compiled for the bus's layout in and out. */
+    fx: GraphPlan,
     volume: number,
     protected readonly sampleRate: number,
     private readonly samples: SampleLookup,
@@ -38,9 +38,9 @@ export abstract class StereoBus implements PlayableTrack {
   ) {
     this.layout = layout
     this.strip = new ChannelStrip(volume, sampleRate)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite, this.channels, this.channels)
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -63,10 +63,10 @@ export abstract class StereoBus implements PlayableTrack {
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: Patch): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite, this.channels, this.channels)
-    this.targets = sendTargets(fx)
-    this.sources = audioSources(fx)
+  setFx(fx: GraphPlan): void {
+    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
+    this.targets = [...fx.sendTargets]
+    this.sources = [...fx.audioSources]
   }
 
   /** The channels of the bus's layout: its board slot, its graph's input and output, and what its strip takes. */
@@ -74,8 +74,8 @@ export abstract class StereoBus implements PlayableTrack {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, the graph as the project has it now. */
-  setLayout(layout: EndLayout, fx: Patch): void {
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width. */
+  setLayout(layout: EndLayout, fx: GraphPlan): void {
     this.layout = layout
     this.setFx(fx)
   }

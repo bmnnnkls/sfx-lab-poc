@@ -121,7 +121,7 @@ describe('diffProject', () => {
 
     it('adds every track with its insert graph', () => {
       const adds = diffProject(null, project).filter((c) => c.type === 'track/add')
-      expect(adds.every((c) => c.fx.nodes.some((n) => n.type === 'trackIn') && c.fx.nodes.some((n) => n.type === 'trackOut'))).toBe(true)
+      expect(adds.every((c) => c.fx!.nodes.some((n) => n.type === 'trackIn') && c.fx!.nodes.some((n) => n.type === 'trackOut'))).toBe(true)
     })
 
     it('sends the new graph when its wiring changes, and nothing for the sound patch', () => {
@@ -219,7 +219,7 @@ describe('diffProject', () => {
     it('flattens a module used on the master, like everywhere else', () => {
       const grouped = groupNodesAsModule(withMaster, { master: true }, ['r'], 'Wash')
       const [command] = diffProject(null, grouped).filter((c) => c.type === 'master/setFx')
-      expect(command?.type === 'master/setFx' && command.graph.nodes.some((n) => n.type === 'module')).toBe(false)
+      expect(command?.type === 'master/setFx' && command.graph!.nodes.some((n) => n.type === 'module')).toBe(false)
     })
   })
 
@@ -310,7 +310,7 @@ describe('diffProject', () => {
     it('sends the engine plain nodes, never a module', () => {
       const commands = diffProject(null, grouped)
       const add = commands.find((c) => c.type === 'track/add' && c.trackId === track.id)!
-      expect(add.type === 'track/add' && add.kind === 'instrument' && add.patch.nodes.some((n) => n.type === 'module')).toBe(false)
+      expect(add.type === 'track/add' && add.kind === 'instrument' && add.patch!.nodes.some((n) => n.type === 'module')).toBe(false)
     })
 
     it('grouping renames the inner nodes for the engine, so it rebuilds that one track (and nothing else)', () => {

@@ -8,7 +8,7 @@ import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
 import { downmixMatrix, layoutOf, requireNodeDefinition } from '../../src/core/dsp'
-import { FxGraph, Instrument, createNonFiniteCount } from '../../src/core/instrument'
+import { createNonFiniteCount, fxGraphFromPatch, instrumentFromPatch } from '../../src/core/instrument'
 import { instantiateStage, runStage, stageContext } from '../../src/core/instrument/executor'
 import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/plan'
 import { BufferPool, BufferTable, type PlanBuffer } from '../../src/core/instrument/pool'
@@ -360,7 +360,8 @@ export interface SceneScript {
  * applied, the scene launched). It counts the blocks it has rendered, so a second one can be advanced to the same place.
  */
 export class SceneRun {
-  private readonly engine = new Engine(SAMPLE_RATE)
+  // Strict, as the worklet's: the project comes in the plan form (ADR-0010 rule 1).
+  private readonly engine = new Engine(SAMPLE_RATE, { strict: true })
   private readonly left = new Float32Array(BLOCK_SIZE)
   private readonly right = new Float32Array(BLOCK_SIZE)
   private rendered = 0
@@ -375,7 +376,7 @@ export class SceneRun {
     private readonly script: SceneScript = {},
   ) {
     for (const command of script.before ?? []) this.engine.apply(command)
-    for (const command of diffProject(null, project)) this.engine.apply(command)
+    for (const command of diffProject(null, project, true, { sampleRate: SAMPLE_RATE })) this.engine.apply(command)
     this.engine.apply(script.start ?? { type: 'scene/launch', scene })
     for (const command of commands) this.engine.apply(command)
   }
@@ -1260,7 +1261,7 @@ export const downmixGraphCase = (): ProbeCase => {
       return { id: `w${at}`, from: split(from), to: split(to) }
     }),
   }
-  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+  const graph = fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
   const ring = ringFor('noise', BLOCK_SIZE, 7)
   const input: Float32Array[] = [ring[0] as Float32Array]
   let slot = 0
@@ -1373,8 +1374,8 @@ export const stereoVoiceCase = (): ProbeCase => {
     ],
     ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>o.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
   )
-  const instrument = new Instrument(patch, SAMPLE_RATE, STEREO_VOICES, new SampleBank(), undefined, undefined, createNonFiniteCount())
-  const graph = new FxGraph(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)
+  const instrument = instrumentFromPatch(patch, SAMPLE_RATE, STEREO_VOICES, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  const graph = fxGraphFromPatch(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)
   for (let voice = 0; voice < STEREO_VOICES; voice++) instrument.noteOn(48 + 7 * voice, 0.8)
   return {
     id: 'graph/stereo-voice',

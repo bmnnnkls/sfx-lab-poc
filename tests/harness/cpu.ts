@@ -79,8 +79,9 @@ const blocksPerTrial = (): number => (SAMPLE_RATE * TRIAL_SECONDS) / BLOCK_SIZE
 
 /** Renders one scene of a project and returns its row. */
 export const measureScene = (projectId: string, project: Project, scene: number): SceneRow => {
-  const engine = new Engine(SAMPLE_RATE)
-  for (const command of diffProject(null, project)) engine.apply(command)
+  // Strict, as the worklet's: the project comes in the plan form (ADR-0010 rule 1).
+  const engine = new Engine(SAMPLE_RATE, { strict: true })
+  for (const command of diffProject(null, project, true, { sampleRate: SAMPLE_RATE })) engine.apply(command)
   engine.apply({ type: 'scene/launch', scene })
   const left = new Float32Array(BLOCK_SIZE)
   const right = new Float32Array(BLOCK_SIZE)

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { instrumentFromPatch } from './from-patch'
 import { type Patch, type PatchConnection, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { Instrument } from './instrument'
@@ -42,7 +43,7 @@ const frequencyOnAdd = (stored = 0): Patch =>
     ['d.out>f.a', 'note.frequency>f.param:b', 'f.out>out.in'],
   )
 
-const instrumentOf = (patch: Patch, voices: number) => new Instrument(patch, SAMPLE_RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+const instrumentOf = (patch: Patch, voices: number) => instrumentFromPatch(patch, SAMPLE_RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
 const poolOf = (instrument: Instrument) => (instrument as unknown as { pool: VoicePool<Voice> }).pool
 
 type Action = { readonly frame: number; readonly on: boolean; readonly pitch: number }
@@ -493,7 +494,7 @@ describe('the newest voice’s copy as a sanitizing point', () => {
       ],
     )
     const nonFinite = createNonFiniteCount()
-    const instrument = new Instrument(patch, SAMPLE_RATE, 2, new SampleBank(), undefined, undefined, nonFinite)
+    const instrument = instrumentFromPatch(patch, SAMPLE_RATE, 2, new SampleBank(), undefined, undefined, nonFinite)
     instrument.noteOn(69)
     for (let block = 0; block < 60; block++) {
       if (block === 10) instrument.noteOff(69)
@@ -528,7 +529,7 @@ describe('the instrument’s mix as a sanitizing point', () => {
   it('a non-finite frame from a shared sink is zeroed and counted at the mix, and every finite frame keeps its bits', () => {
     const run = (finite: boolean) => {
       const nonFinite = createNonFiniteCount()
-      const instrument = new Instrument(patch(finite), SAMPLE_RATE, 2, new SampleBank(), undefined, undefined, nonFinite)
+      const instrument = instrumentFromPatch(patch(finite), SAMPLE_RATE, 2, new SampleBank(), undefined, undefined, nonFinite)
       const out = new Float32Array(40 * BLOCK)
       for (let block = 0; block < 40; block++) {
         if (block === 3) instrument.noteOn(69)
