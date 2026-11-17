@@ -958,4 +958,4 @@ Allocation: all 148 node and 3 graph rows 0; *no-notes*, *count-in*, *routed*, *
 inside the probe's 1 B tolerance), *Drop* 1160.7, *arrangement* 1.43 (96.4), *session-audio* 0 (32), *arp* 140.58
 rebaselined. Check: typecheck clean; 4811 unit tests; golden 62 of 62 exact; `render-references.ts --verify` 61 of 61
 against step 5's manifest; smoke 278 (the popover, the unit switch, a pitch wire's colour, the tuning dialog, a key row
-without Hz, Escape and the outside click among them), audio 36; link check 154 files.
+without Hz, Escape and the outside click among them), audio 36; link check 154 files. Commit `5a532da`.
