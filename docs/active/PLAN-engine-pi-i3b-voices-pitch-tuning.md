@@ -396,7 +396,10 @@ be neutral is shown so by rendering the reference set at its commit and at step 
    presets that relied on a stolen voice carrying its envelope (step 2's list: *sub*, *rain*, *wind*, *riser*),
    Glass Rain's *Pad*, which steals the same way, and *Organ stab*, whose chord changes now cut with a reset (more
    voices), given the voice settings that suit them (mono or legato, or more voices), judged against I3a's references
-   in the listening check; node docs; the registry test's exceptions resolved; ADR-0003's `fm` sentence (decision 12); the signature and channel fixtures written again with the list of what moved and why.
+   in the listening check; node docs; the registry test's exceptions resolved; ADR-0003's `fm` sentence (decision 12);
+   the socket of a pitch parameter drawn in the main input's place (ADR-0003, "Port order" rule 1), ADR-0005's listing
+   taking the field that declares it; the oscillator's phase wrapped below 0 as above 1, for through-zero FM (both the
+   owner's calls after step 4); the signature and channel fixtures written again with the list of what moved and why.
    *Check:* an oscillator bound to `Note.pitch` against the commit before on `note.frequency>freq`, over the 128 keys:
    frequency within 1e-3 cent, a 4 s render within the phase that error allows; a bend and a glide across block edges of
    128, 100 and 7 frames leave no step in the oscillator's phase increment beyond the ramp's slope and a float32 step of
@@ -712,3 +715,8 @@ the comb 3.1e-4 of the commit before, 7.3e-5 and 4.4e-6 of `2 **` per frame; the
 *bent-still* 43.75, the zero rows 0. The reference set 61 of 61 sha256-identical to step 2's (`renders/i3b-step4-gate2/`
 against `renders/i3b-step2-after/`); golden 26 failing, step 2's list. Typecheck clean; 4658 unit tests; smoke 271,
 audio 36 (every group, `samples` and `pulse` among them). Commit `4d5e6f3`.
+
+Between steps 4 and 5, on the owner's calls (2026-11-17), from step 4's review: step 5 draws the socket of a pitch
+parameter in the main input's place, with the field ADR-0005's listing takes for it (step 8 had been the fallback), and
+wraps the oscillator's phase below 0 as above 1, so through-zero FM stays within ±1 (it may move the FM bell in its last
+bits, listed with step 5's renders). Step 5's text says so. Step 5's code is not in this commit.
