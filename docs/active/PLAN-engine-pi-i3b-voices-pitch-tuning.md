@@ -711,4 +711,4 @@ the comb 3.1e-4 of the commit before, 7.3e-5 and 4.4e-6 of `2 **` per frame; the
 `node/oscillator/fm` among them); *steal* 79.81, *arrangement* 1.43, *arp* 140.6 to 145.6, *bent* 43.75 to 43.90,
 *bent-still* 43.75, the zero rows 0. The reference set 61 of 61 sha256-identical to step 2's (`renders/i3b-step4-gate2/`
 against `renders/i3b-step2-after/`); golden 26 failing, step 2's list. Typecheck clean; 4658 unit tests; smoke 271,
-audio 36 (every group, `samples` and `pulse` among them). Commit `TBD`.
+audio 36 (every group, `samples` and `pulse` among them). Commit `4d5e6f3`.
