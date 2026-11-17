@@ -31,7 +31,7 @@ describe('the declared tails and gaps the bounce reads', () => {
     expect(nodeTailSeconds(node('reverb'), RATE)).toBeGreaterThan(1)
     expect(nodeTailSeconds(node('envelope', { release: 2 }), RATE)).toBeGreaterThan(nodeTailSeconds(node('envelope', { release: 0.1 }), RATE))
     // Only a delay line leaves a gap: a filter, an EQ, a reverb or a comb (a resonator) only decays.
-    for (const type of ['filter', 'eq', 'reverb', 'comb', 'envelope', 'gain']) expect(nodeGapSeconds(node(type, { resonance: 20, size: 1, follow: 0, spread: 1 }), RATE), type).toBe(0)
+    for (const type of ['filter', 'eq', 'reverb', 'comb', 'envelope', 'gain']) expect(nodeGapSeconds(node(type, { resonance: 20, size: 1, pitch: 0, spread: 1 }), RATE), type).toBe(0)
     // A delay's or a ping-pong's gap is never 0, whatever its settings: no lane or wire can turn it off.
     for (const type of ['delay', 'pingPong']) for (const time of [0, 0.001, -5, Number.NaN]) expect(nodeGapSeconds(node(type, { time, sync: 0 }), RATE), `${type} ${time}`).toBeGreaterThan(0)
     // Declares none, or is unknown to the registry (a module use's type is the module's).
@@ -121,7 +121,7 @@ describe('the bounce renders its whole tail budget only for a node that declares
     const dry = beep()
     const quick = stepsOf(new Bounce(dry.project, [], { scope: dry.scope, maxTail }))
     expect(quick).toBeLessThan(all - 10)
-    for (const [type, params] of [['filter', { cutoff: 300, resonance: 20 }], ['eq', { midQ: 10, midGain: 18 }], ['reverb', { size: 0.2, mix: 0.3 }], ['comb', { follow: 1, feedback: 0.5 }]] as const) {
+    for (const [type, params] of [['filter', { cutoff: 300, resonance: 20 }], ['eq', { midQ: 10, midGain: 18 }], ['reverb', { size: 0.2, mix: 0.3 }], ['comb', { feedback: 0.5 }]] as const) {
       const { project, scope } = beep(through(type, params))
       expect([type, stepsOf(new Bounce(project, [], { scope, maxTail })) < all - 10]).toEqual([type, true])
     }

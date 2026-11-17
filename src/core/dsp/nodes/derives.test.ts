@@ -252,23 +252,39 @@ describe('a pitch converted through exp2 under a buffer goes back to v1’s arit
     expect(ratio()).toBe(2 ** (detune / 1200))
   })
 
-  it('the sampler: root and tune through exp2 per frame, v1’s `midiToFrequency` and `centsToRatio` at the next block without one', () => {
+  it('the sampler: the pitch over the root and the tune through exp2 per frame, `2 **` at the next block without one', () => {
     const tune = pick((cents) => cents / 1200, [7, 13, 29, 101, 333, -77, -411])
-    const root = pick((note) => (note - 69) / 12, [61, 62, 63, 64, 65, 66, 67, 68])
+    const pitch = pick((note) => (note - 60) / 12, [61, 62, 63, 64, 65, 66, 67, 68])
     const node = nodeOf('sampler')
-    const rootAt = indexOf(node, 'root')
+    const pitchAt = indexOf(node, 'pitch')
     const tuneAt = indexOf(node, 'tune')
     const out = [[new Float32Array(MAX_BLOCK_FRAMES)]]
-    node.buffers[rootAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(root)
+    node.buffers[pitchAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(pitch)
     node.buffers[tuneAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(tune)
-    run(node, MAX_BLOCK_FRAMES, [null, null], out)
-    const state = () => node.dsp as unknown as { rootFrequency: number; tune: number }
-    expect([state().rootFrequency, state().tune]).toEqual([440 * exp2((root - 69) / 12), exp2(tune / 1200)])
-    node.buffers[rootAt] = null
+    run(node, MAX_BLOCK_FRAMES, [null], out)
+    const state = () => node.dsp as unknown as { pitchRatio: number; tune: number }
+    expect([state().pitchRatio, state().tune]).toEqual([exp2((pitch - 60) / 12), exp2(tune / 1200)])
+    node.buffers[pitchAt] = null
     node.buffers[tuneAt] = null
-    node.values[rootAt] = root
+    node.values[pitchAt] = pitch
     node.values[tuneAt] = tune
-    run(node, MAX_BLOCK_FRAMES, [null, null], out)
-    expect([state().rootFrequency, state().tune]).toEqual([440 * 2 ** ((root - 69) / 12), 2 ** (tune / 1200)])
+    run(node, MAX_BLOCK_FRAMES, [null], out)
+    expect([state().pitchRatio, state().tune]).toEqual([2 ** ((pitch - 60) / 12), 2 ** (tune / 1200)])
+  })
+
+  it('the comb: the pitch and the transpose through exp2 per frame, `2 **` at the next block without one', () => {
+    const pitch = pick((note) => (note - 69) / 12, [61.5, 62, 63, 64, 65, 66, 67, 68])
+    const node = nodeOf('comb')
+    const pitchAt = indexOf(node, 'pitch')
+    const out = [[new Float32Array(MAX_BLOCK_FRAMES)]]
+    // The block starts at the default pitch, so the frames that hold `pitch` move it: each frame's period through exp2.
+    node.buffers[pitchAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(pitch)
+    run(node, MAX_BLOCK_FRAMES, [[noise(MAX_BLOCK_FRAMES)]], out)
+    const period = () => (node.dsp as unknown as { period: number }).period
+    expect(period()).toBe(SAMPLE_RATE / (440 * exp2((pitch - 69) / 12)))
+    node.buffers[pitchAt] = null
+    node.values[pitchAt] = pitch
+    run(node, MAX_BLOCK_FRAMES, [[noise(MAX_BLOCK_FRAMES)]], out)
+    expect(period()).toBe(SAMPLE_RATE / (440 * 2 ** ((pitch - 69) / 12)))
   })
 })

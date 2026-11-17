@@ -47,10 +47,10 @@ const oscillator = (waveform: number): Osc => {
 const phaseOf = (osc: Osc): number => (osc.dsp as unknown as { phase: number }).phase
 
 /** One `process` of `frames` frames, the inputs read from offset `at`. */
-const run = (osc: Osc, frames: number, freq: Float32Array | null, pitch: Float32Array | null, out: Float32Array, at = 0): void => {
+const run = (osc: Osc, frames: number, freq: Float32Array | null, pitch: Float32Array | null, out: Float32Array, at = 0, fm: Float32Array | null = null): void => {
   osc.dsp.process(
     contextOf(frames),
-    { inputs: [freq ? [freq.subarray(at)] : null, pitch ? [pitch.subarray(at)] : null], outputs: [[out.subarray(at)]] },
+    { inputs: [freq ? [freq.subarray(at)] : null, pitch ? [pitch.subarray(at)] : null, fm ? [fm.subarray(at)] : null], outputs: [[out.subarray(at)]] },
     { values: osc.values, buffers: osc.buffers, latched: new Uint16Array(osc.values.length) },
   )
 }
@@ -125,5 +125,105 @@ describe('the oscillator under a parameter buffer (`processVarying`) renders as 
       expect(phaseOf(node), `phase after block ${block}`).toBe(phaseOf(reference))
       at += frames
     })
+  })
+})
+
+describe('the `fm` input (I3b decision 12): Hz added to the frequency the rest works out, frame by frame', () => {
+  /** Hz on a grid of 1/64, so a sum of two is exact in float32 and an input that holds it is the sum itself. */
+  const grid = (length: number, lo: number, hi: number, seed: number): Float32Array => noise(length, lo, hi, seed).map((value) => Math.round(value * 64) / 64)
+
+  it('is the third input, after `freq` and `pitch`, in Hz (`value`)', () => {
+    expect(definition.inputs.map((port) => [port.id, port.carries])).toEqual([['freq', 'value'], ['pitch', 'value'], ['fm', 'value']])
+  })
+
+  // Bit for bit only because the Hz sit on a grid of 1/64, where the sum is exact in float32: a `freq` input holds a float32, and
+  // `fm` is added in doubles after the conversion, so off the grid the two differ in their last bits.
+  it('a constant on `fm` equals the same Hz added into `freq`, bit for bit where that sum is exact in float32 (Hz on a grid of 1/64), on every waveform, with and without a buffer', () => {
+    for (const waveform of [0, 1, 2, 3]) {
+      for (const buffered of [false, true]) {
+        const withFm = oscillator(waveform)
+        const summed = oscillator(waveform)
+        for (const osc of [withFm, summed]) {
+          osc.values[DETUNE] = 0
+          // A buffer on Detune that holds 0: the block under `processVarying`, the ratio 1 as without one.
+          if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES)
+        }
+        const freq = grid(FRAMES * 4, 60, 900, 29)
+        const fm = new Float32Array(FRAMES * 4).fill(-37.5)
+        const sum = freq.map((value) => value - 37.5)
+        const a = new Float32Array(FRAMES * 4)
+        const b = new Float32Array(FRAMES * 4)
+        for (let at = 0; at < FRAMES * 4; at += FRAMES) {
+          run(withFm, FRAMES, freq, null, a, at, fm)
+          run(summed, FRAMES, sum, null, b, at)
+        }
+        expect(bits(a), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toEqual(bits(b))
+      }
+    }
+    // And on the Freq parameter, nothing wired to `freq`: 220 Hz and 30 on `fm` is 250 Hz.
+    const withFm = oscillator(1)
+    const plain = oscillator(1)
+    withFm.values[DETUNE] = 0
+    plain.values[DETUNE] = 0
+    withFm.values[FREQUENCY] = 220
+    plain.values[FREQUENCY] = 250
+    const a = new Float32Array(FRAMES)
+    const b = new Float32Array(FRAMES)
+    run(withFm, FRAMES, null, null, a, 0, new Float32Array(FRAMES).fill(30))
+    run(plain, FRAMES, null, null, b)
+    expect(bits(a)).toEqual(bits(b))
+  })
+
+  it('moves per frame: an `fm` that changes inside the block equals a `freq` input carrying the same sum, frame by frame', () => {
+    const withFm = oscillator(2)
+    const summed = oscillator(2)
+    withFm.values[DETUNE] = 0
+    summed.values[DETUNE] = 0
+    const freq = new Float32Array(FRAMES).fill(330)
+    const fm = grid(FRAMES, -300, 300, 31)
+    const a = new Float32Array(FRAMES)
+    const b = new Float32Array(FRAMES)
+    run(withFm, FRAMES, freq, null, a, 0, fm)
+    run(summed, FRAMES, freq.map((value, i) => value + (fm[i] as number)), null, b)
+    expect(bits(a)).toEqual(bits(b))
+    expect(phaseOf(withFm)).toBe(phaseOf(summed))
+  })
+
+  it('is added after the detune and the pitch input, not scaled by them (linear FM)', () => {
+    const withFm = oscillator(0)
+    const without = oscillator(0)
+    withFm.values[DETUNE] = 1200
+    without.values[DETUNE] = 1200
+    withFm.values[FREQUENCY] = 200
+    without.values[FREQUENCY] = 200
+    run(withFm, FRAMES, null, null, new Float32Array(FRAMES), 0, new Float32Array(FRAMES).fill(48))
+    run(without, FRAMES, null, null, new Float32Array(FRAMES))
+    // An octave up, 400 Hz, then 48 Hz more: the phase after a block is 448 / 48000 of a cycle a frame, past its wrap.
+    expect(phaseOf(withFm)).toBeCloseTo(((FRAMES * 448) / SAMPLE_RATE) % 1, 12)
+    expect(phaseOf(without)).toBeCloseTo(((FRAMES * 400) / SAMPLE_RATE) % 1, 12)
+  })
+})
+
+describe('rule 4: a NaN frame on an input', () => {
+  it('leaves the next block finite: the phase starts it at 0, on every waveform, with and without a buffer', () => {
+    for (const waveform of [0, 1, 2, 3]) {
+      for (const buffered of [false, true]) {
+        const osc = oscillator(waveform)
+        if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES).fill(7)
+        const fm = new Float32Array(FRAMES).fill(10)
+        fm[40] = Number.NaN
+        run(osc, FRAMES, null, null, new Float32Array(FRAMES), 0, fm)
+        expect(phaseOf(osc), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toBe(0)
+        const next = new Float32Array(FRAMES)
+        run(osc, FRAMES, null, null, next, 0, new Float32Array(FRAMES).fill(10))
+        expect(next.every(Number.isFinite), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toBe(true)
+        // From phase 0, as a new oscillator plays the same block.
+        const fresh = oscillator(waveform)
+        if (buffered) fresh.buffers[DETUNE] = new Float32Array(FRAMES).fill(7)
+        const expected = new Float32Array(FRAMES)
+        run(fresh, FRAMES, null, null, expected, 0, new Float32Array(FRAMES).fill(10))
+        expect(bits(next)).toEqual(bits(expected))
+      }
+    }
   })
 })

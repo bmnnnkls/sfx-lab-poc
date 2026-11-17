@@ -122,7 +122,7 @@ describe('as the stage loop did it', () => {
       // override too. Pan and Downmix take none (the converters: Pan places a mono input and balances a stereo one, Downmix's output
       // is its Layout setting's; the owner's call before step 7).
       reverb: { inputs: [2], outputs: [2] },
-      sampler: { inputs: [1, 1], outputs: [2] },
+      sampler: { inputs: [1], outputs: [2] },
     }
     expect(nodeDefinitions.filter(hasChannelOverride).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
     for (const [type, expected] of Object.entries(widths)) {

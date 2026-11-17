@@ -130,7 +130,10 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   depth alone is a `track/setRouteDepth` (`master/setRouteDepth`) command by wire id, which writes the engine's route table in place, without a rebuild.
   **Drawing one** (`patch/draw-wire.ts`, used by the canvas's drop and by the picker that a wire dropped on empty canvas opens): `drawWire`
   makes a wire into a parameter's socket a binding when its source is a control node (anything with a `panelKind`, or a module use whose
-  output comes from one, `isControlSource`) and a route, at depth 0.5 and the source's own polarity, from any other source. Where a socket takes
+  output comes from one, `isControlSource`) or when it carries a pitch into a pitch parameter (`isPitchIntoPitch`: the Note's Pitch on a
+  sampler's or a comb's `param:pitch`, which sets the parameter's value), and a route, at depth 0.5 and the source's own polarity, from any
+  other source. A wire that carries a pitch, dropped on empty canvas, connects to the new node's first pitch parameter (`param:pitch`),
+  where it has one (`targetInput` in `ui/patcher/wire-drop.ts`), and is bound there. Where a socket takes
   no route (a `bindingsOnly` parameter, a note graph's, an ordinary input, a module use's input) the same drop makes a binding, as it always did there: it is never
   refused for want of a route. A module use's input is a port of the use, not a socket, even where it leads to a parameter inside. Inside a
   module definition the patcher asks `wiringDomain`: a note module (one that holds a note node, `moduleDomain` `notes`) takes no route,

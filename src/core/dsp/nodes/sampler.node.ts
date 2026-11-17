@@ -12,21 +12,28 @@ const LOOP = 2
 /** Fade applied when a held/looping sample is released, to avoid a click. */
 const RELEASE_SECONDS = 0.01
 
+/** The range of a pitch parameter (ADR-0003): MIDI note numbers, the oscillator's and the comb's too, so a route's depth means the same semitones on each. */
+const LOWEST_PITCH = 0
+const HIGHEST_PITCH = 135
+
 const PARAMS: readonly ParamSpec[] = [
+  { id: 'pitch', label: 'Pitch', min: LOWEST_PITCH, max: HIGHEST_PITCH, default: 60, format: 'midiNote', rate: 'audio' },
   { id: 'mode', label: 'Mode', min: 0, max: MODES.length - 1, default: 0, step: 1, options: MODES, smoothMs: 0 },
   { id: 'root', label: 'Root note', min: 0, max: 127, default: 60, step: 1, format: 'midiNote' },
   { id: 'start', label: 'Start', min: 0, max: 0.95, default: 0 },
   { id: 'tune', label: 'Tune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct' },
 ]
 
-const MODE = 0
-const ROOT = 1
-const START = 2
-const TUNE = 3
+const PITCH = 0
+const MODE = 1
+const ROOT = 2
+const START = 3
+const TUNE = 4
 
 /**
- * Plays a library sample, re-pitched so that the `root` note plays it at its original speed.
- * A rising gate triggers it from `start`. one-shot plays to the end whatever the gate does;
+ * Plays a library sample, re-pitched by its Pitch (a note number, ADR-0003; `Note.pitch` is its usual binding) so that a pitch
+ * equal to the `root` note plays it at its original speed: its speed is `2^((pitch − root) / 12)`, times Tune's ratio and the
+ * sample's rate over the context's. A rising gate triggers it from `start`. one-shot plays to the end whatever the gate does;
  * hold stops when the gate falls; loop repeats until the gate falls: the sample's loop when it has one
  * (`SampleLookup.loopOf`), else from `start` to the end.
  *
@@ -38,11 +45,12 @@ const TUNE = 3
  * stereo one (the downmix table's rules). A sample of another played count reaches it only through a rebuild (`diffProject`).
  *
  * The sample is a typed setting (`setSample`, ADR-0005), kept by `reset`. Its settings for a block (the mode, where the
- * loop runs, the speed) are worked out at the block's start, and per frame under a parameter buffer; the root's frequency
- * and the tune's ratio only when Root or Tune differs from the last value seen (ADR-0005 rule 3), with v1's arithmetic once
- * per block and through the shared fast `exp2` per frame (rule 7; v1's `Math.pow` per frame was I1's), and the sample's
- * loop only when the mode differs. Parameters are held inside their ranges, and a value that is not a finite number keeps
- * the last one.
+ * loop runs, the speed) are worked out at the block's start, and per frame under a parameter buffer; the pitch's ratio over the
+ * root and the tune's ratio only when Pitch, Root or Tune differs from the last value seen (ADR-0005 rule 3): with `2 **` once
+ * per block while no buffer moves them, and through the shared fast `exp2` per frame under one (rule 7). At a pitch equal to
+ * the root the ratio is 1 either way, so the sample plays at the speed it played at before I3b with nothing wired to its Hz
+ * input, bit for bit. The sample's loop is looked up again only when the mode differs. Parameters are held inside their ranges,
+ * and a value that is not a finite number keeps the last one.
  */
 class Sampler implements DspNode {
   /** Every setting enters the speed or the playback directly: read per frame under a buffer. */
@@ -53,17 +61,22 @@ class Sampler implements DspNode {
   private releasing = false
   private fade = 1
   private gateWasOn = false
-  private rootFrequency = 0
+  /** `2^((pitch − root) / 12)`, and the Pitch and Root it is for. */
+  private pitchRatio = 1
+  private seenPitch = NaN
   private seenRoot = NaN
   private tune = 1
   private seenTune = NaN
-  /** `rootFrequency` or `tune` came from `exp2`, under a buffer: the next block without one works both out with v1's arithmetic. */
+  /** `pitchRatio` or `tune` came from `exp2`, under a buffer: the next block without one works both out with `2 **` again. */
   private fast = false
   /** The mode the loop (`hasLoop`, `loopFrom`, `loopTo`) was looked up for, under a buffer. */
   private loopMode = -1
   // What `derive` works out, for the block (or the frame, under a buffer).
   private mode = ONE_SHOT
   private loopStart = 0
+  /** How far the read moves per frame: the pitch's ratio times `speed`. */
+  private increment = 0
+  /** Tune's ratio times the sample's rate over the context's: the speed at the root. */
   private speed = 0
   private hasLoop = false
   private loopFrom = 0
@@ -86,24 +99,27 @@ class Sampler implements DspNode {
     this.releasing = false
     this.fade = 1
     this.gateWasOn = false
+    this.seenPitch = NaN
     this.seenRoot = NaN
     this.seenTune = NaN
     this.fast = false
   }
 
-  /** The block's settings from the parameters held now, as v1 worked them out at the start of each call. */
+  /** The block's settings from the parameters held now, at the block's start. */
   private derive(sample: SampleData | undefined, length: number, samples: SampleLookup, sampleRate: number): void {
     const current = this.held.current
     const index = Math.round(current[MODE] as number)
     this.mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
     const fast = this.fast
     this.fast = false
+    const pitch = current[PITCH] as number
     const root = current[ROOT] as number
-    // `midiToFrequency` and `centsToRatio` written out, with their arithmetic: a call that isn't inlined boxes the double it
-    // returns, and whether it is inlined depends on how large `process` is.
-    if (root !== this.seenRoot || fast) {
+    // The ratios written out, not called: a call that isn't inlined boxes the double it returns, and whether it is inlined
+    // depends on how large `process` is.
+    if (pitch !== this.seenPitch || root !== this.seenRoot || fast) {
+      this.seenPitch = pitch
       this.seenRoot = root
-      this.rootFrequency = 440 * 2 ** ((root - 69) / 12)
+      this.pitchRatio = 2 ** ((pitch - root) / 12)
     }
     const tune = current[TUNE] as number
     if (tune !== this.seenTune || fast) {
@@ -112,6 +128,7 @@ class Sampler implements DspNode {
     }
     this.loopStart = Math.floor((current[START] as number) * length)
     this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
+    this.increment = this.pitchRatio * this.speed
     this.findLoop(length, samples)
   }
 
@@ -128,18 +145,20 @@ class Sampler implements DspNode {
   }
 
   /**
-   * `derive` for a frame under a buffer: Root's frequency and Tune's ratio through `exp2` (rule 7), each only when it moved,
-   * and the loop only when the mode did (the sample and its loop don't change inside a block).
+   * `derive` for a frame under a buffer: the pitch's ratio and Tune's through `exp2` (rule 7), each only when what makes it
+   * moved, and the loop only when the mode did (the sample and its loop don't change inside a block).
    */
   private deriveFrame(sample: SampleData | undefined, length: number, samples: SampleLookup, sampleRate: number): void {
     const current = this.held.current
     const index = Math.round(current[MODE] as number)
     this.mode = index === HOLD ? HOLD : index === LOOP ? LOOP : ONE_SHOT
+    const pitch = current[PITCH] as number
     const root = current[ROOT] as number
-    if (root !== this.seenRoot) {
+    if (pitch !== this.seenPitch || root !== this.seenRoot) {
+      this.seenPitch = pitch
       this.seenRoot = root
       this.fast = true
-      this.rootFrequency = 440 * exp2((root - 69) / 12)
+      this.pitchRatio = exp2((pitch - root) / 12)
     }
     const tune = current[TUNE] as number
     if (tune !== this.seenTune) {
@@ -149,6 +168,7 @@ class Sampler implements DspNode {
     }
     this.loopStart = Math.floor((current[START] as number) * length)
     this.speed = sample ? (this.tune * sample.sampleRate) / sampleRate : 0
+    this.increment = this.pitchRatio * this.speed
     if (this.mode !== this.loopMode) this.findLoop(length, samples)
   }
 
@@ -156,9 +176,8 @@ class Sampler implements DspNode {
     const outputs = io.outputs[0]
     const out = outputs?.[0]
     if (!outputs || !out) return
-    const frequencyIn = io.inputs[0]?.[0] ?? null
     // An unconnected gate is silence, read through a block of it (a value past its end compares as 0 does).
-    const gateIn = io.inputs[1]?.[0] ?? SILENT_BLOCK
+    const gateIn = io.inputs[0]?.[0] ?? SILENT_BLOCK
     const held = this.held
     const varying = held.begin(params)
     const sample = this.sampleId === null ? undefined : samples.get(this.sampleId)
@@ -168,14 +187,14 @@ class Sampler implements DspNode {
     const outRight = this.channels > 1 && sample !== undefined && sample.channels.length > 1 ? outputs[1] : undefined
     const fadeStep = 1 / (RELEASE_SECONDS * sampleRate)
     this.derive(sample, length, samples, sampleRate)
-    let { mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this
+    let { mode, loopStart, increment, hasLoop, loopFrom, loopTo } = this
     let { position, playing, releasing, fade, gateWasOn } = this
 
     for (let i = 0; i < frames; i++) {
       if (varying !== 0) {
         held.frame(i)
         this.deriveFrame(sample, length, samples, sampleRate)
-        ;({ mode, loopStart, speed, hasLoop, loopFrom, loopTo, rootFrequency } = this)
+        ;({ mode, loopStart, increment, hasLoop, loopFrom, loopTo } = this)
       }
       const gateOn = (gateIn[i] as number) > 0.5
       if (gateOn && !gateWasOn) {
@@ -214,8 +233,7 @@ class Sampler implements DspNode {
         out[i] = (a + (b - a) * fraction) * fade
       }
 
-      const frequency = frequencyIn !== null ? (frequencyIn[i] as number) : rootFrequency
-      position += (frequency / rootFrequency) * speed
+      position += increment
 
       if (looping && position >= end) {
         position = hasLoop
@@ -247,10 +265,7 @@ class Sampler implements DspNode {
 export const samplerNode: NodeDefinition = {
   type: 'sampler',
   label: 'Sampler',
-  inputs: [
-    { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value', channels: 1 },
-    { id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate', channels: 1 },
-  ],
+  inputs: [{ id: 'gate', label: 'Gate', kind: 'audio', carries: 'gate', channels: 1 }],
   // The sample's played count, worked out when the plan is compiled (`channelCounts`), or the node's channel override.
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,

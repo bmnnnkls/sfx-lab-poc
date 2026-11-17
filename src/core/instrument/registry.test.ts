@@ -173,6 +173,6 @@ describe('the registry’s ports declare what they carry', () => {
       expect(socket.kind, `${definition.type}.${socket.id}`).toBe('audio')
       expect(socket.carries, `${definition.type}.${socket.id}`).toBe(spec.format === 'midiNote' ? 'pitch' : 'value')
     }
-    expect(sockets.filter(({ socket }) => socket.carries === 'pitch').map(({ definition, socket }) => `${definition.type}.${socket.id}`)).toEqual(['sampler.param:root'])
+    expect(sockets.filter(({ socket }) => socket.carries === 'pitch').map(({ definition, socket }) => `${definition.type}.${socket.id}`)).toEqual(['sampler.param:pitch', 'sampler.param:root', 'comb.param:pitch'])
   })
 })

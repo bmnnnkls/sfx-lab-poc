@@ -128,10 +128,10 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | File | Measures |
 |---|---|
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
-| `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`) |
+| `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`), then the inputs those rows leave unconnected, wired (`node/oscillator/fm`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by fourteen scenes (eleven of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, and, last, by the bent-wheel scene and its twin at rest ([the allocation probe](#the-allocation-probe)) |
-| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the four audio-rate parameters under a route (`route/...`); the modulated-parameter runner, below |
+| `engine-alloc` | bytes allocated per block by fourteen scenes (eleven of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, and, last, by the oscillator with its `fm` wired ([the allocation probe](#the-allocation-probe)) |
+| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `frequency` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -165,7 +165,9 @@ insert graph with the empty graph as the floor), kept from the earlier runner, i
 The audio-rate rows (`route/<type>/<param>`, after every other row) put each `rate: 'audio'` parameter under a route in the
 same insert graph: an LFO beside the node (sine, 1 Hz, bipolar) routed into it at depth 0.1, so it swings a fifth of the
 knob's travel as the curves do, against the same graph with the route drawn from a bipolar knob at 0 instead (`.../constant`:
-the source holds still, so the node gets no buffer); they include the parameter table's per-frame formula. The JSON is `{ environment, loadBefore,
+the source holds still, so the node gets no buffer); they include the parameter table's per-frame formula. A pitch is converted
+once per block on the constant row and per frame on the routed one (ADR-0005 rule 7). The sampler plays the node runner's sample in
+*loop* mode, its gate held by a *Constant*. The JSON is `{ environment, loadBefore,
 loadAfter, baseline, modulation, unmodulated }`, `unmodulated` naming the types with no numeric parameter; a run takes about
 45 s. The step that applied rule 3 to every node has its tables in
 [measurements/engine-pi-i2/derives](../measurements/engine-pi-i2/derives/README.md), the step that made the four parameters
@@ -203,7 +205,8 @@ reach narrower inputs (`graph/downmix`: stereo into mono, alone, beside a mono s
 an instrument whose voice output is stereo (`graph/stereo-voice`: four held voices, a *Pan*'s two channels into a voice
 Output and across a `sum` boundary at two channels into a lifted *Delay* and a shared Output, and into a `newest` one downmixed
 by the table, the two-channel mix then through the default insert graph compiled for two); all read 0, and they run after
-every scene but *bent* and *bent-still* so that every earlier row keeps its place.
+every scene but *bent* and *bent-still* so that every earlier row keeps its place. Last of all, after *bent-still*, the inputs the
+node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0.
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on

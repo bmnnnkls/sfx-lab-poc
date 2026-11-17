@@ -16,7 +16,7 @@ import { SampleBank } from '../../src/core/sample'
 import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { curvedCases } from './cpu-modulation'
-import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases } from './cpu-nodes'
+import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
 
@@ -1580,13 +1580,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(bent))
   const bentStill = bentStillScene()
   rows.push(await measureSceneAllocation(bentStill))
+  // The inputs the node rows leave unconnected, wired (the oscillator's `fm`, I3b step 4), after everything, so every row above keeps its place.
+  const wired = wiredCases()
+  const wiredRows = await measureNodeAllocations(wired)
+  rows.push(...wiredRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired].map((nodeCase) => nodeCase.id), inlining }
 }

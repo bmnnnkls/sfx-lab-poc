@@ -7,7 +7,7 @@ import { FxGraph } from '../../src/core/instrument'
 import { type Patch, noteGraphFrom } from '../../src/core/patch'
 import { SampleBank } from '../../src/core/sample'
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
-import { type Copy, type Moving, type NodeCase, RING_BLOCKS, TRIAL_BLOCKS, WARM_UP_BLOCKS, caseOf, nodeContext, ringFor } from './cpu-nodes'
+import { type Copy, HARNESS_SAMPLE_ID, type Moving, type NodeCase, RING_BLOCKS, TRIAL_BLOCKS, WARM_UP_BLOCKS, caseOf, harnessSamples, nodeContext, ringFor } from './cpu-nodes'
 import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
 
 /*
@@ -272,9 +272,16 @@ const automationRing = (from: number, to: number): readonly Float64Array[] =>
     }),
   )
 
-/** `Track in` → the node → `Track out`, or the node → `Track out` for one without an input; or nothing between them. */
+/**
+ * `Track in` → the node → `Track out`, or the node → `Track out` for one without an input; or nothing between them. The sampler
+ * plays the node runner's sample (`harnessSamples`) in *loop* mode, its gate held by a *Constant* at 1, so it sounds every block.
+ */
 const graphOf = (type: string | null): Patch => {
   if (type === null) return noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'])
+  if (type === 'sampler') {
+    const graph = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'g', type: 'constant' }, { id: 'n', type, params: { mode: 2 } }, { id: 'out', type: 'trackOut' }], ['g.out>n.gate', 'n.out>out.in'])
+    return { ...graph, nodes: graph.nodes.map((node) => (node.id === 'n' ? { ...node, sampleId: HARNESS_SAMPLE_ID } : node)) }
+  }
   const wires = type === 'oscillator' || type === 'lfo' ? ['n.out>out.in'] : ['in.out>n.in', 'n.out>out.in']
   return noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'n', type }, { id: 'out', type: 'trackOut' }], wires)
 }
@@ -322,12 +329,18 @@ export const automationCases = (): AutomationCase[] => [
 // The audio-rate rows (I2 step 5)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The audio-rate parameters (I2 decision 4), each measured under a route. */
+/**
+ * The audio-rate parameters (I2 decision 4, and the pitch of the sampler and the comb since I3b step 4), each measured under a
+ * route: a pitch on a constant (the `.../constant` row: no buffer, converted once per block) and moving (converted per frame,
+ * ADR-0005 rule 7).
+ */
 export const ROUTED: ReadonlyArray<{ readonly type: string; readonly param: string }> = [
   { type: 'gain', param: 'gain' },
   { type: 'filter', param: 'cutoff' },
   { type: 'oscillator', param: 'frequency' },
   { type: 'oscillator', param: 'detune' },
+  { type: 'sampler', param: 'pitch' },
+  { type: 'comb', param: 'pitch' },
 ]
 
 /** The route's depth: ±0.1 of the knob's travel, a fifth of it, as the node rows' curves swing. */
@@ -357,7 +370,7 @@ export class RouteCase {
     /** The LFO moves the parameter; otherwise a knob at 0 holds it still. */
     readonly moving: boolean,
   ) {
-    this.graph = new FxGraph(routedGraphOf(type, param, moving), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
+    this.graph = new FxGraph(routedGraphOf(type, param, moving), SAMPLE_RATE, harnessSamples(), undefined, createNonFiniteCount())
   }
 
   run(blocks: number): void {

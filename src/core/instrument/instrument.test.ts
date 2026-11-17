@@ -185,7 +185,7 @@ describe('polyphonic Instrument', () => {
     const sampler = { ...createNode('sampler', 0, 0), sampleId: 'ramp' }
     const out = createNode('output', 0, 0)
     let patch = [note, sampler, out].reduce(addNode, empty)
-    patch = connect(patch, { node: note.id, port: 'frequency' }, { node: sampler.id, port: 'freq' })
+    patch = connect(patch, { node: note.id, port: 'pitch' }, { node: sampler.id, port: 'param:pitch' })
     patch = connect(patch, { node: note.id, port: 'gate' }, { node: sampler.id, port: 'gate' })
     patch = connect(patch, { node: sampler.id, port: 'out' }, { node: out.id, port: 'in' })
 

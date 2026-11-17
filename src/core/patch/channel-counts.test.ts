@@ -65,7 +65,7 @@ describe('the channel override', () => {
 describe('channel counts', () => {
   it('a source makes what its definition says: one for the mono sources, a declared count for the others', () => {
     const counts = channelCounts(patchOf([node('o', 'oscillator'), node('q', 'quad'), node('p', 'pan')], []), definitions)
-    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1, 1], outputs: [1] })
+    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1, 1, 1], outputs: [1] })
     expect(counts.get('q')?.outputs).toEqual([4])
     expect(counts.get('p')).toEqual({ channels: 1, inputs: [1], outputs: [2] }) // Pan declares both its ports
   })
@@ -211,7 +211,7 @@ describe('the nodes of I3a step 5', () => {
     )
     const counts = channelCounts(patch, definitions, undefined, samples)
     expect(['none', 'm', 's', 'x', 'u', 'o', 'f'].map((id) => counts.get(id)?.outputs[0])).toEqual([1, 1, 2, 1, 1, 1, 2])
-    expect(counts.get('s')?.inputs).toEqual([1, 1])
+    expect(counts.get('s')?.inputs).toEqual([1])
     // Without the project's samples, every sampler plays one channel.
     expect(channelCounts(patch, definitions).get('s')?.outputs).toEqual([1])
     expect([playedChannels(undefined), playedChannels('stereo', samples), playedChannels('six', samples), playedChannels('stereo', new Map([['stereo', { channels: 0 }]]))]).toEqual([1, 2, 1, 1])

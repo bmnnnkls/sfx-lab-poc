@@ -98,7 +98,7 @@ describe('the bounce renders the whole tail budget wherever a node declares a ga
   it.each([
     ['a reverb', 'reverb', { size: 0.9, mix: 0.5, spread: 1 }],
     ['a resonant filter', 'filter', { cutoff: 300, resonance: 20 }],
-    ['a comb', 'comb', { follow: 1, frequency: 110, feedback: 0.9 }],
+    ['a comb', 'comb', { pitch: 45, feedback: 0.9 }],
   ] as const)('a beep through %s holds no tail: it stops after the quiet stretch', (_, type, params) => {
     const { project, options } = beep(through(type, params))
     stopsEarly(project, options)

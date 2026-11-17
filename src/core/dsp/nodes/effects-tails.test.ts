@@ -168,13 +168,18 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
   })
 
   it('comb: its loop at its feedback, the build-up of a resonance included; no gap (a resonator rings without leaving silence)', () => {
-    expect(gapAt('comb', { follow: 1, frequency: 20 })).toBe(0)
+    // Pitch 0 (8.2 Hz) rings at the lowest the comb can, 20 Hz; 57 is 220 Hz. The period is Pitch plus Transpose's in the values
+    // given: `nodeTailSeconds` passes the stored ones, so a comb bound to the note declares the stored pitch's tail until a runtime
+    // caller passes the values it holds (I4).
+    expect(gapAt('comb', { pitch: 0 })).toBe(0)
     expect(definitionOf('comb').gapSeconds).toBeUndefined()
-    expect(tailAt('comb', { follow: 1, frequency: 20, feedback: 0.995 })).toBe(MAX_TAIL_SECONDS)
-    expectWithinTail('comb', { follow: 1 }, noise(), 'input', 0.05)
-    expect(expectWithinTail('comb', { follow: 1, frequency: 220, feedback: -0.995, damping: 0 }, noise(), 'input', 0.05)).toBeGreaterThan(5)
-    expectWithinTail('comb', { follow: 1, frequency: 220, feedback: 0.98, damping: 0 }, sine(220), 'input', 1)
-    expectWithinTail('comb', { follow: 1, frequency: 20, feedback: 0.9, damping: 0.99 }, noise(), 'input', 0.05)
+    expect(tailAt('comb', { pitch: 0, feedback: 0.995 })).toBe(MAX_TAIL_SECONDS)
+    expect(tailAt('comb', { pitch: 45, feedback: 0.9 })).toBeGreaterThan(tailAt('comb', { pitch: 81, feedback: 0.9 }))
+    expect(tailAt('comb', { pitch: 57, transpose: -12, feedback: 0.9 })).toBe(tailAt('comb', { pitch: 45, feedback: 0.9 }))
+    expectWithinTail('comb', {}, noise(), 'input', 0.05)
+    expect(expectWithinTail('comb', { pitch: 57, feedback: -0.995, damping: 0 }, noise(), 'input', 0.05)).toBeGreaterThan(5)
+    expectWithinTail('comb', { pitch: 57, feedback: 0.98, damping: 0 }, sine(220), 'input', 1)
+    expectWithinTail('comb', { pitch: 0, feedback: 0.9, damping: 0.99 }, noise(), 'input', 0.05)
   })
 
   it('reverb: from its Size and predelay, 80 dB below the input although the tank builds up above it; no gap', () => {
@@ -231,8 +236,8 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
 describe('rule 4: after a frame that is not a finite number, finite output again within two blocks', () => {
   const STATEFUL: ReadonlyArray<readonly [string, Record<string, number>]> = [
     ['filter', { resonance: 20, slope: 1 }],
-    ['comb', { follow: 1, frequency: 8000, feedback: 0.995 }],
-    ['comb', { follow: 1, frequency: 20, feedback: -0.995 }],
+    ['comb', { pitch: 135, feedback: 0.995 }],
+    ['comb', { pitch: 0, feedback: -0.995 }],
     ['delay', { time: 0.001, feedback: 0.95, mix: 1 }],
     ['delay', { time: 2, feedback: 0.95, mix: 0.5 }],
     ['pingPong', { time: 0.001, feedback: 0.95, mix: 1 }],

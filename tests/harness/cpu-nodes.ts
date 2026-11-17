@@ -4,7 +4,7 @@ import { createRng } from '../../src/core/dsp/random'
 import { voiceFacts } from '../../src/core/dsp/voice-facts'
 import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
 import { CONTROL_PORTS } from '../../src/core/patch'
-import type { SampleData } from '../../src/core/sample'
+import { type SampleData, SampleBank } from '../../src/core/sample'
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
 import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
 
@@ -48,9 +48,12 @@ const FILL_NAMES: Readonly<Record<Fill, string>> = {
 /**
  * `freq` is Hz: it overrides the node's own frequency, and the engine wires it from the note's frequency, so its operating
  * point is that constant. `pitch` is a bend in units of the node's Pitch CV, so a sine of -12 dBFS is a gentle vibrato.
+ * `fm` (the oscillator's linear FM, I3b step 4) is left unconnected, as every patch leaves it today, so the row is the one it
+ * was; `wiredCases` runs it wired.
  */
 const FREQUENCY_PORT = 'freq'
 const PITCH_PORT = 'pitch'
+const FM_PORT = 'fm'
 /** The ports that carry a gate or a trigger. */
 const GATE_PORTS: ReadonlySet<string> = new Set(['gate', 'trigger', 'roll'])
 /**
@@ -68,6 +71,7 @@ const fillOf = (definition: NodeDefinition, port: PortSpec): Fill => {
   if (port.kind === 'notes') return 'none'
   // A control port (an indicator's input) and a modulation input (one channel in a node that runs one copy per channel).
   if (CONTROL_PORTS[type]?.includes(port.id) === true || (port.channels === 1 && (definition.channels ?? 'lift') === 'lift')) return 'half'
+  if (port.id === FM_PORT) return 'none'
   if (port.id === FREQUENCY_PORT) return 'note'
   if (port.id === PITCH_PORT) return 'sine'
   if (GATE_PORTS.has(port.id) || GATE_INPUTS.has(`${type}:${port.id}`)) return 'gate'
@@ -170,12 +174,20 @@ const makeRing = (fill: Fill, width: number, seed: number): Ring => {
 }
 
 /** One second of audio, stereo, a sine under a little noise, for the sampler to play. */
-const SAMPLE_ID = 'harness-sample'
+export const HARNESS_SAMPLE_ID = 'harness-sample'
+const SAMPLE_ID = HARNESS_SAMPLE_ID
 const syntheticSample = (): SampleData => {
   const rng = createRng(2)
   const channel = (hz: number) =>
     Float32Array.from({ length: SAMPLE_RATE }, (_, i) => (Math.sin((2 * Math.PI * hz * i) / SAMPLE_RATE) * 0.5 + (rng.next() * 2 - 1) * 0.05) * 0.5)
   return { id: SAMPLE_ID, sampleRate: SAMPLE_RATE, channels: [channel(220), channel(330)] }
+}
+
+/** A bank holding the sample the sampler plays here, for a graph run through the executor (`cpu-modulation.ts`'s route rows). */
+export const harnessSamples = (): SampleBank => {
+  const bank = new SampleBank()
+  bank.set(syntheticSample())
+  return bank
 }
 
 /** The ids of the track a Send and a Track audio node are pointed at; the context's taps answer any id. */
@@ -303,14 +315,14 @@ const GRAPH_ENDS: ReadonlySet<string> = new Set(['trackOut', 'returnIn', 'groupI
  * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
  * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made.
  */
-export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext): NodeCase => {
+export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}): NodeCase => {
   const policy = definition.channels ?? 'lift'
   // The ends of a graph run at two channels, the default layout, as their ports declared before I3a step 6 (I2's baseline rows), whatever the case's name says.
   const count = stereo === true ? 2 : stereo === false ? (GRAPH_ENDS.has(definition.type) ? 2 : 1) : stereo
   const lifted = count > 1 && policy === 'lift'
   const wide = lifted || (count > 1 && policy === 'layout')
   const width = wide ? count : 1
-  const fills = definition.inputs.map((port) => fillOf(definition, port))
+  const fills = definition.inputs.map((port) => wired[port.id] ?? fillOf(definition, port))
   // One buffer per port, `channels` views of a block each; a lifted copy gets its own channel of every port that follows the node's channels.
   const inChannels = definition.inputs.map((port) => channelsOf(port, width))
   const outChannels = definition.outputs.map((port) => channelsOf(port, width))
@@ -347,7 +359,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    count > 2 ? `node/${definition.type}/${count}` : stereo === true ? `node/${definition.type}/stereo` : `node/${definition.type}`,
+    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}`,
     ctx,
     copies,
   )
@@ -357,6 +369,15 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
 export const nodeCases = (): NodeCase[] => {
   const ctx = nodeContext()
   return nodeDefinitions.flatMap((definition) => [caseOf(definition, false, ctx), ...(hasChannelOverride(definition) ? [caseOf(definition, true, ctx)] : [])])
+}
+
+/**
+ * The inputs the plain rows leave unconnected, wired, each a case of its own after the others so every earlier row keeps its
+ * place: the oscillator's `fm` (I3b step 4) on the 220 Hz sine at -12 dBFS, ±0.25 Hz of linear FM, `node/oscillator/fm`.
+ */
+export const wiredCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  return nodeDefinitions.filter((definition) => definition.inputs.some((port) => port.id === FM_PORT)).map((definition) => caseOf(definition, false, ctx, { [FM_PORT]: 'sine' }))
 }
 
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
@@ -377,7 +398,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = nodeCases()
+  const cases = [...nodeCases(), ...wiredCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

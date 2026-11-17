@@ -30,7 +30,9 @@ const waveAt = (shape: number, phase: number): number => {
 
 /**
  * Naive (non-band-limited) oscillator. The `freq` input overrides the Freq parameter; the `pitch` input bends
- * the pitch by Pitch CV semitones per unit (an LFO here is vibrato).
+ * the pitch by Pitch CV semitones per unit (an LFO here is vibrato). The `fm` input is linear FM: Hz added to the frequency
+ * the rest works out, frame by frame (I3b decision 12, the shape I5's oscillator keeps); unwired, the oscillator is as it was.
+ * A phase that is not a finite number at a block's end (a NaN frame on `freq`, `pitch` or `fm`) starts the next block at 0.
  *
  * Parameters are held inside their ranges, as v1's storage held them, and a value that is not a finite number keeps the
  * last one (`HeldParams`). The detune ratio is worked out again only when Detune differs from the last value seen
@@ -86,9 +88,10 @@ class Oscillator implements DspNode {
     if (!out) return
     const frequencyIn = io.inputs[0]?.[0] ?? null
     const pitchCv = io.inputs[1]?.[0] ?? null
+    const fm = io.inputs[2]?.[0] ?? null
     const held = this.held
     if (held.begin(params) !== 0) {
-      this.processVarying(frames, sampleRate, frequencyIn, pitchCv, out)
+      this.processVarying(frames, sampleRate, frequencyIn, pitchCv, fm, out)
       return
     }
     const current = held.current
@@ -102,12 +105,14 @@ class Oscillator implements DspNode {
     for (let i = 0; i < frames; i++) {
       // The `pitch` input keeps v1's arithmetic, so a played oscillator sounds as before; it goes in I3b, for a `pitch` parameter.
       const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
-      const frequency = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      const converted = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      const frequency = fm !== null ? converted + (fm[i] as number) : converted
       out[i] = waveAt(shape, phase)
       phase += frequency / sampleRate
       if (phase >= 1) phase -= Math.floor(phase)
     }
-    this.phase = phase
+    // Rule 4: a phase that isn't finite (a NaN frame on an input) goes back to 0 for the next block; a finite one is kept as it is.
+    this.phase = phase - phase === 0 ? phase : 0
   }
 
   /**
@@ -115,7 +120,7 @@ class Oscillator implements DspNode {
    * arithmetic `process`'s. `derive` runs first, as it does without a buffer, so a detune that holds the value it had
    * keeps its `2 **` ratio. `frames` and `sampleRate` are whole numbers, so passing them boxes nothing (rule 1).
    */
-  private processVarying(frames: number, sampleRate: number, frequencyIn: Float32Array | null, pitchCv: Float32Array | null, out: Float32Array): void {
+  private processVarying(frames: number, sampleRate: number, frequencyIn: Float32Array | null, pitchCv: Float32Array | null, fm: Float32Array | null, out: Float32Array): void {
     const held = this.held
     const current = held.current
     this.derive()
@@ -128,12 +133,14 @@ class Oscillator implements DspNode {
       const baseFrequency = current[FREQUENCY] as number
       const semitones = current[PITCH_AMOUNT] as number
       const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
-      const frequency = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      const converted = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      const frequency = fm !== null ? converted + (fm[i] as number) : converted
       out[i] = waveAt(shape, phase)
       phase += frequency / sampleRate
       if (phase >= 1) phase -= Math.floor(phase)
     }
-    this.phase = phase
+    // Rule 4: a phase that isn't finite (a NaN frame on an input) goes back to 0 for the next block; a finite one is kept as it is.
+    this.phase = phase - phase === 0 ? phase : 0
   }
 }
 
@@ -143,6 +150,7 @@ export const oscillatorNode: NodeDefinition = {
   inputs: [
     { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value' },
     { id: 'pitch', label: 'Pitch', kind: 'audio', carries: 'value' },
+    { id: 'fm', label: 'FM', kind: 'audio', carries: 'value' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,

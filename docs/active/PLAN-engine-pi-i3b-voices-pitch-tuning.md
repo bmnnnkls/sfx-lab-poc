@@ -448,9 +448,9 @@ cutoff input are gone, and files saved on this branch that use them lose those w
 modulation are routes, clamped at the parameter's range. A bend or a glide moves the pitch smoothly inside a block, and
 the wheel, pressure and CC74 from the Note node ramp over a block's length where they stepped. In mono a retrigger's
 velocity ramps from the sounding note's, so a *Sample and hold* that takes `Note.velocity` as the gate rises reads about
-the previous note's. The LFO's random shape draws
-other values. An unwired sampler whose `root` is not 60 plays at another speed than before, and the comb follows a note
-only when the pitch is wired to it. A preset recall leaves the voice settings as they are; a library insert brings its
+the previous note's. The LFO's random shape draws other values. An unwired sampler whose `root` is not 60 plays at
+another speed than before, and the comb follows a note only when the pitch is wired to it (a comb saved on this branch
+reads its old offset as a pitch). A preset recall leaves the voice settings as they are; a library insert brings its
 own. The Note node has outputs for the key, the pitch, slide, a random value, the lane and the age. A project and a
 track can be tuned. The shipped content sounds the same to the ear; every pitched render changes in its last bits.
 
@@ -646,3 +646,69 @@ and 120 to 189 in others, HEAD alike, its sites only the arpeggiator's note even
 filter and the comb flat; the 19 scenes within −2.3% to +3.7%. The reference set 61 of 61 sha256-identical to step 2's
 (`renders/i3b-step3-gate3/` against `renders/i3b-step2-after/`, and a reviewer's render at HEAD); golden 26 failing,
 step 2's list. Typecheck clean; 4639 unit tests; smoke 271, audio 36. Commit `2b2d845`.
+
+**Step 4: pitch in the sampler and the comb, `fm`, the patcher's rule** (senior; one engineer; two rework rounds of
+*should*s, no *blocker*). The sampler's `pitch` (0 to 135, the oscillator's range so a route's depth is the same
+semitones on every pitched node, the engineer's call; default 60, audio rate, `format: 'midiNote'`, which makes its
+socket carry `pitch`) replaces the `freq` input, its inputs now `[gate]`; speed is `2^((pitch − root)/12)` times Tune's
+ratio and the rate ratio, worked out with `2 **` once per block without a buffer and through `exp2` per frame under one,
+only when Pitch or Root moved; at a pitch equal to the root the ratio is exactly 1 on both paths. The comb's `pitch` is
+absolute (0 to 135, default 57, audio rate), its offset is `transpose` (±36 st, block rate), `follow` and `frequency`
+are gone and it reads no voice; its frequency is held to 20 Hz to 8 kHz, and its tail is declared from `pitch +
+transpose`. The oscillator has a third input, `fm` (Hz, carries `value`), added to the frequency per frame, nothing
+added when unwired; its phase is reset to 0 at a block's end when it is not finite (ADR-0005 rule 4, from the review), a
+finite phase kept bit for bit. The patcher: `paramMeaning` (`dsp/param-sockets.ts`), `isPitchIntoPitch` in
+`draw-wire.ts` makes a drawn wire from a `pitch` output into a pitch parameter a binding (decision 15; ADR-0004 rule 8's
+sentence edited), and `targetInput` (`wire-drop.ts`) lands a dropped pitch wire on the new node's first pitch parameter,
+`GraphEditor.tsx` passing the source's meaning. `sampler-patch.ts` binds `note.pitch>sampler.param:pitch`. The harness:
+a `node/oscillator/fm` row after the other node rows and probed after *bent-still*, so no row moved;
+`route/sampler/pitch` and `route/comb/pitch` with their `/constant` rows; the `modulation/…/pitch` and the probe's
+`node/…/curve` rows come by themselves. `scripts/engine-harness/compare-pitch-nodes.ts [<commit>]` reads the commit
+before through `git archive` (decision 205) and compares. Docs: the node docs, ADR-0004 rule 8,
+`control-nodes-and-panels.md`, `graphs-and-nodes.md`, `samples-and-wave-editor.md`, `gotchas.md`, `verification.md`, and
+a clause in Behavior changes (a comb saved on this branch reads its old offset as a pitch).
+Expectations changed on purpose: the sampler's hash tests are split, at a pitch equal to the root keeping bit-for-bit
+hashes taken from `1197fbe`'s code with nothing on `freq` (`437601ae…`, `18c1c009…`, `bb4923db…`) and off the root new
+hashes taken at this step, backed by a speed test over 128 keys and roots 24, 60 and 96 held and per frame; the comb's
+"tuned to fixed, or with no note, it rings at Freq" went with the mode, replaced by "reads no voice" and a period test
+over 128 keys, bent and transposed, held and per frame (each new speed and period test fails with the divisor at
+12.0001); the port shapes (`channel-counts`, `executor`, `registry`, `audio-rate`); the comb's tail tests at the same Hz
+as pitches; the persistence fixture `v16-sample-lineage.sfxlab.json` rewired to `param:pitch`, since the old one loads
+with a dropped-wire warning, as ADR-0002 expects of a file saved on this branch.
+Review: a NaN on `fm` silenced the oscillator for good (DSP, *should*, the guard above, tested, failing without it in
+either loop); the drawn and dropped pitch wire not described in `control-nodes-and-panels.md` (correctness, *should*,
+done); history notes and step tags in present-tense docs, ADR-0004 rule 8's wording and wrap, the `effects-tails` and
+`combPeriod` comments on the tail's values, the `fm` test's "bit for bit" holding only where the float32 sum is exact,
+the stale wheel paragraph and the missing `fm` in `graphs-and-nodes.md` (docs, DSP and correctness, *should*s and
+*nits*, done); the per-frame path never compared with the commit before (DSP, *nit*, two lines added to the script). For
+step 5: the oscillator's phase wraps only at 1, so through-zero FM drives saw and triangle without bound (−2001 after 10
+s at a net −100 Hz, as a negative `freq` did at HEAD); `if (phase < 0) phase -= Math.floor(phase)` changes nothing in
+[0, 1) but may move the FM bell in its last bits, so it lands with step 5, before the content moves onto `fm`. The
+socket of a pitch parameter is not yet drawn in the main input's place (ADR-0003 "Port order" rule 1; the sampler shows
+Gate, then Pitch among the sockets): it needs a declaration in ADR-0005's listing (such as `ParamSpec.mainInput`) and no
+step's text names it, so step 5 does it with the oscillator, else step 8. A sampler bound to `Note.pitch` outside a
+voice plays at MIDI 0 (1/32 speed at root 60) where `frequency` 0 froze it, with step 3's `NO_VOICE` item. For I4: the
+comb's tail is declared at the stored pitch, since `nodeTailSeconds` passes stored values (6.7 times short for a bound
+comb playing C1); nothing reads it at runtime yet. Kept as *nits*: the sampler's `deriveFrame` redoes the start's floor
+and Tune's ratio every frame under any buffer (`route/sampler/pitch` 8.16 µs a block against 3.00 on a constant); the
+comb keeps the id `pitch` with a new meaning, as the plan and ADR-0014's table name it; `reference/limits.md` still says
+note sync reaches the comb (step 8); no test pins the dropped-wire sentence for the sampler's `freq`; the script's comb
+cases at the 20 Hz and 8 kHz clamps measure nothing (the worst case unaffected) and its first sampler line is at the
+read's resolution (the increment line decides); the probe's `noinline` pass not run on the sampler's and the comb's
+per-frame `exp2`; one older line of `gotchas.md` over 120 columns.
+Check (`compare-pitch-nodes.ts 1197fbe`, every line ok): the sampler on `Note.pitch` against `note.frequency>freq` over
+128 keys and roots 24, 60 and 96, the increment within 9.6e-5 cent and the speed read within 2.3e-4; at the root 12 of
+12 renders and the three hash cases bit for bit, held and on a buffer; the comb's period within 2.75e-4 cent of *note*
+mode over 1280 periods (1.2e-12 at whole keys); on a moving pitch (`exp2` per frame) the sampler within 1.4e-4 cent and
+the comb 3.1e-4 of the commit before, 7.3e-5 and 4.4e-6 of `2 **` per frame; the oscillator with nothing on `fm` 48 of
+48 renders bit for bit, and a constant or moving `fm` equal to the same Hz on `freq` where the sum is exact. A drawn
+`Note.pitch` to the sampler's socket is a binding and a dropped one lands on `param:pitch` (`draw-wire.test.ts`,
+`wire-drop.test.ts`, `sampler-patch.test.ts`). The harness (load 3.8 to 7.4, not a baseline), µs a block against HEAD:
+`node/oscillator` 2.10 (2.09), `node/oscillator/fm` 2.24, `node/sampler` 1.65 (1.83, the per-frame divide gone),
+`node/comb` 1.11 (1.14); a moving pitch `modulation/sampler/pitch` ×2.45 to 2.68 and `modulation/comb/pitch` ×3.5 to 3.7
+(HEAD's comb offset under a curve the same), `route/sampler/pitch` 8.16 against 3.00 and `route/comb/pitch` 7.81 against
+2.27 on a constant. Allocation probe: all 150 node and graph rows 0 (`node/sampler/curve`, `node/comb/curve`,
+`node/oscillator/fm` among them); *steal* 79.81, *arrangement* 1.43, *arp* 140.6 to 145.6, *bent* 43.75 to 43.90,
+*bent-still* 43.75, the zero rows 0. The reference set 61 of 61 sha256-identical to step 2's (`renders/i3b-step4-gate2/`
+against `renders/i3b-step2-after/`); golden 26 failing, step 2's list. Typecheck clean; 4658 unit tests; smoke 271,
+audio 36 (every group, `samples` and `pulse` among them). Commit `TBD`.

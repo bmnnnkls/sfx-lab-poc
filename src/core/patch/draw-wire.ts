@@ -1,4 +1,4 @@
-import { type PortMeaning, findNodeDefinition, instanceMeaning, meaningPolarity } from '../dsp'
+import { type PortMeaning, findNodeDefinition, instanceMeaning, meaningPolarity, paramMeaning } from '../dsp'
 import { connect, socketParam, takesRoute } from './edit'
 import { MODULE_NODE_TYPE, type ModuleDefinition, type ModuleLibrary } from './module-types'
 import { type NodeDomain, describeNode, findModule, moduleDomain } from './node-shape'
@@ -78,6 +78,16 @@ const ownSocket = (patch: Patch, to: PortRef, modules: ModuleLibrary): boolean =
   return node !== undefined && node.type !== MODULE_NODE_TYPE && socketParam(patch, to, modules) !== undefined
 }
 
+/**
+ * Whether a wire carries a pitch into a pitch parameter's socket (ADR-0004 rule 8; I3b decision 15): an output that carries
+ * `pitch` (the Note node's Pitch, *Hz → MIDI*, through module uses) into a pitch parameter (ADR-0003: one shown as a note). The
+ * pitch is the parameter's value there, so the wire sets it: a route would add to the stored pitch instead of setting it.
+ */
+export const isPitchIntoPitch = (patch: Patch, from: PortRef, to: PortRef, modules: ModuleLibrary = []): boolean => {
+  const spec = socketParam(patch, to, modules)
+  return spec !== undefined && paramMeaning(spec) === 'pitch' && sourceMeaning(patch, from, modules) === 'pitch'
+}
+
 export interface DrawOptions {
   /** Needed for wires to and from module uses. */
   readonly modules?: ModuleLibrary
@@ -88,13 +98,16 @@ export interface DrawOptions {
 
 /**
  * What a wire drawn between these ports is (ADR-0004 rule 8): a route when it ends at a parameter's socket that takes
- * one and starts anywhere but at a control; a binding in every other case. A parameter that takes bindings only
- * (`bindingsOnly`, a math operand), a note graph's, an ordinary input, a module use's input and a wire from a control are
- * bindings: the drop makes the wire it always made there, and is never refused for it.
+ * one and starts anywhere but at a control or, into a pitch parameter, at a pitch (`isPitchIntoPitch`); a binding in every
+ * other case. A parameter that takes bindings only (`bindingsOnly`, a math operand), a note graph's, an ordinary input, a
+ * module use's input, a wire from a control and a pitch into a pitch are bindings: the drop makes the wire it always made
+ * there, and is never refused for it.
  */
 export const drawnRole = (patch: Patch, from: PortRef, to: PortRef, options: DrawOptions = {}): 'route' | 'binding' => {
   const modules = options.modules ?? []
-  return ownSocket(patch, to, modules) && !isControlSource(patch, from, modules) && takesRoute(patch, to, modules, options.domain) ? 'route' : 'binding'
+  return ownSocket(patch, to, modules) && !isControlSource(patch, from, modules) && !isPitchIntoPitch(patch, from, to, modules) && takesRoute(patch, to, modules, options.domain)
+    ? 'route'
+    : 'binding'
 }
 
 /**

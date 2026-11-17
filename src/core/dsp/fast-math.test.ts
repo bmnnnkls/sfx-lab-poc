@@ -57,7 +57,7 @@ describe('exp2', () => {
     expect(worst(grid(-1, 1, 240_000)).error).toBeLessThan(3e-9)
     for (const cents of [-1200, -700, -1, 0, 1, 7, 1200]) expect(Math.abs(exp2(cents / 1200) / 2 ** (cents / 1200) - 1)).toBeLessThan(THOUSANDTH_OF_A_CENT)
     expect(worst(grid(0, Math.log2(1000), 100_000)).error).toBeLessThan(3e-9)
-    // A note to Hz as the sampler converts one, 440 · 2^((note − 69) / 12).
+    // A note to Hz as the comb converts one, 440 · 2^((note − 69) / 12).
     for (let note = 0; note <= 127; note += 0.25) expect(Math.abs((440 * exp2((note - 69) / 12)) / (440 * 2 ** ((note - 69) / 12)) - 1)).toBeLessThan(3e-9)
   })
 

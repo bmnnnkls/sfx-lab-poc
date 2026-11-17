@@ -385,6 +385,7 @@
               "x": 240,
               "y": 80,
               "params": {
+                "pitch": 60,
                 "mode": 0,
                 "root": 60,
                 "start": 0,
@@ -414,11 +415,11 @@
               "id": "wire_i7ptr90u",
               "from": {
                 "node": "node_69y9s8bu",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_5oamuw79",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

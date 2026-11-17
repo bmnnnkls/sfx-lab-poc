@@ -99,7 +99,7 @@ describe('the executor cases (I1’s)', () => {
 })
 
 describe('the audio-rate route cases (I2 step 5)', () => {
-  it('are the four audio-rate parameters of the registry, each a constant case and a routed one, with stable ids', () => {
+  it('are the audio-rate parameters of the registry, each a constant case and a routed one, with stable ids', () => {
     const audio = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.rate === 'audio').map((spec) => ({ type: definition.type, param: spec.id })))
     expect([...ROUTED].sort((a, b) => `${a.type}.${a.param}`.localeCompare(`${b.type}.${b.param}`))).toEqual(audio.sort((a, b) => `${a.type}.${a.param}`.localeCompare(`${b.type}.${b.param}`)))
     expect(routeCases().map((routed) => routed.id)).toEqual(ROUTED.flatMap(({ type, param }) => [`route/${type}/${param}/constant`, `route/${type}/${param}`]))

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createNode, describeNode } from '@core'
 import { targetInput } from './wire-drop'
 
-const into = (type: string, kind: Parameters<typeof targetInput>[1]) => targetInput(describeNode(createNode(type, 0, 0))!, kind)?.id
+const into = (type: string, kind: Parameters<typeof targetInput>[1], meaning?: Parameters<typeof targetInput>[2]) => targetInput(describeNode(createNode(type, 0, 0))!, kind, meaning)?.id
 
 describe('targetInput', () => {
   it('a signal goes into a node\'s own input, not into a setting', () => {
@@ -29,6 +29,17 @@ describe('targetInput', () => {
     expect(into('width', 'signal')).toBe('in')
     expect(into('filter', 'signal')).toBe('in')
     expect(into('trackOut', 'signal')).toBe('in')
+  })
+
+  it('a pitch lands on the node\'s pitch parameter, where it has one (I3b decision 15): the Sampler\'s and the Comb\'s, not their Gate or In', () => {
+    const pitch = describeNode(createNode('note', 0, 0))!.outputs.find((port) => port.id === 'pitch')!.kind
+    expect(into('sampler', pitch, 'pitch')).toBe('param:pitch')
+    expect(into('comb', pitch, 'pitch')).toBe('param:pitch')
+    // Without a pitch it goes where any signal goes; a node without a pitch parameter takes a pitch there too.
+    expect(into('sampler', pitch, 'value')).toBe('gate')
+    expect(into('comb', pitch)).toBe('in')
+    expect(into('filter', pitch, 'pitch')).toBe('in')
+    expect(into('note', pitch, 'pitch')).toBeUndefined()
   })
 
   it('a node with nothing that fits is undefined', () => {

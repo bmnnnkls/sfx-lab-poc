@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions } from '../../src/core/dsp'
-import { RING_BLOCKS, TRIAL_BLOCKS, nodeCases, ringFor, trialBlocks } from './cpu-nodes'
+import { RING_BLOCKS, TRIAL_BLOCKS, nodeCases, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -18,7 +18,7 @@ describe('node cpu harness', () => {
 
   it('names what every input port was given', () => {
     const oscillator = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')
-    expect(oscillator?.row.inputs).toEqual({ freq: "DC 220 Hz (the note's frequency)", pitch: 'sine 220 Hz -12 dBFS' })
+    expect(oscillator?.row.inputs).toEqual({ freq: "DC 220 Hz (the note's frequency)", pitch: 'sine 220 Hz -12 dBFS', fm: 'unconnected' })
     expect(cases.find((nodeCase) => nodeCase.id === 'node/envelope')?.row.inputs).toEqual({ gate: 'gate 2 Hz' })
     expect(cases.find((nodeCase) => nodeCase.id === 'node/gain')?.row.inputs).toEqual({ in: 'noise -12 dBFS', cv: 'constant 0.5' })
   })
@@ -62,6 +62,17 @@ describe('node cpu harness', () => {
       }
       expect(moved, type).toBeGreaterThan(RING_BLOCKS / 10)
     }
+  })
+
+  it('runs the oscillator with its `fm` wired in a case of its own, after the others: the plain row leaves it unconnected', () => {
+    const wired = wiredCases()
+    expect(wired.map((nodeCase) => nodeCase.id)).toEqual(['node/oscillator/fm'])
+    expect(wired[0]?.row.inputs).toEqual({ freq: "DC 220 Hz (the note's frequency)", pitch: 'sine 220 Hz -12 dBFS', fm: 'sine 220 Hz -12 dBFS' })
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')!
+    plain.run(RING_BLOCKS)
+    wired[0]!.run(RING_BLOCKS)
+    expect(wired[0]!.finite).toBe(true)
+    expect(Array.from(wired[0]!.outputs[0]!)).not.toEqual(Array.from(plain.outputs[0]!))
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

@@ -60,9 +60,9 @@ const FAST = 2 ** -24 + 5e-9
 const sine = (frames: number, hz: number, at = 0, amplitude = 1) => Float32Array.from({ length: frames }, (_, i) => amplitude * Math.sin((2 * Math.PI * hz * (at + i)) / RATE))
 
 describe('the audio-rate parameters', () => {
-  it('are the four of decision 4, and no other parameter of the registry', () => {
+  it('are the four of decision 4 and the pitches of the sampler and the comb (I3b step 4), and no other parameter of the registry', () => {
     const audio = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.rate === 'audio').map((spec) => `${definition.type}.${spec.id}`))
-    expect(audio.sort()).toEqual(['filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.frequency'])
+    expect(audio.sort()).toEqual(['comb.pitch', 'filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.frequency', 'sampler.pitch'])
     const plan = compileGraphPlan({ nodes: [node('g', 'gain'), node('p', 'pan'), node('k', 'trackIn')], connections: [wire('a', 'k.out', 'g.param:gain'), wire('b', 'k.out', 'p.param:pan')] }, { sampleRate: RATE })
     expect(plan.stage.nodes.flatMap((planNode) => planNode.tables.map((table) => `${planNode.id}:${table.rate}`))).toEqual(['g:audio', 'p:block'])
   })

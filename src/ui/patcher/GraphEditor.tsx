@@ -31,6 +31,7 @@ import {
   canPin,
   isPinned,
   routesIgnoredInNotes,
+  sourceMeaning,
   wiringDomain,
 } from '@core'
 import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
@@ -223,8 +224,10 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const dropped = picker?.from
   const droppedNode = dropped && patch.nodes.find((node) => node.id === dropped.node)
   const droppedKind = droppedNode && describeNode(droppedNode, modules)?.outputs.find((port) => port.id === dropped.port)?.kind
+  // What the dropped wire carries: a pitch lands on a pitch parameter (`targetInput`).
+  const droppedMeaning = dropped && sourceMeaning(patch, dropped, modules)
   const droppedLabel = droppedNode && `${describeNode(droppedNode, modules)?.label ?? ''} ${describeNode(droppedNode, modules)?.outputs.find((port) => port.id === dropped?.port)?.label ?? ''}`.trim()
-  const accepts = (shape: ReturnType<typeof describeNode>) => dropped === undefined || (shape !== undefined && targetInput(shape, droppedKind) !== undefined)
+  const accepts = (shape: ReturnType<typeof describeNode>) => dropped === undefined || (shape !== undefined && targetInput(shape, droppedKind, droppedMeaning) !== undefined)
   const catalog: Catalog | null = picker
     ? buildCatalog(
         palette.filter((definition) => accepts(describeNode(createNode(definition.type, 0, 0), modules))),
@@ -258,7 +261,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
       const from = picker.from
       edit((current, library) => {
         const added = addNode(current, node)
-        const input = from && targetInput(describeNode(node, library)!, droppedKind)
+        const input = from && targetInput(describeNode(node, library)!, droppedKind, droppedMeaning)
         return from && input ? drawWire(added, from, { node: node.id, port: input.id }, { modules: library, domain: domainOf(added, library) }) : added
       })
       setSelected(new Set([node.id]))

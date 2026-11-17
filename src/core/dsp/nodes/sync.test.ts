@@ -123,18 +123,46 @@ describe('comb', () => {
     return render('comb', { feedback: 0.98, damping: 0.1, mix: 1, ...params }, burst, { note })[0]!.subarray(SAMPLE_RATE / 20, SAMPLE_RATE / 4)
   }
 
-  it('rings at the note it is played with', () => {
-    expect(period(ring({}, 220), 50, 400)).toBeCloseTo(SAMPLE_RATE / 220, -1)
-    expect(period(ring({}, 440), 50, 400)).toBeCloseTo(SAMPLE_RATE / 440, -1)
+  it('rings at its pitch, as a note number (57, A3, by default)', () => {
+    expect(period(ring({}, 0), 50, 400)).toBeCloseTo(SAMPLE_RATE / 220, -1)
+    expect(period(ring({ pitch: 57 }, 0), 50, 400)).toBeCloseTo(SAMPLE_RATE / 220, -1)
+    expect(period(ring({ pitch: 69 }, 0), 50, 400)).toBeCloseTo(SAMPLE_RATE / 440, -1)
   })
 
-  it('Pitch shifts it: 12 semitones is an octave up', () => {
-    expect(period(ring({ pitch: 12 }, 220), 50, 400)).toBeCloseTo(SAMPLE_RATE / 440, -1)
+  it('Transpose shifts it: 12 semitones is an octave up', () => {
+    expect(period(ring({ pitch: 57, transpose: 12 }, 0), 50, 400)).toBeCloseTo(SAMPLE_RATE / 440, -1)
   })
 
-  it('tuned to fixed, or with no note, it rings at Freq', () => {
-    expect(period(ring({ follow: 1, frequency: 300 }, 440), 50, 400)).toBeCloseTo(SAMPLE_RATE / 300, -1)
-    expect(period(ring({ frequency: 300 }, 0), 50, 400)).toBeCloseTo(SAMPLE_RATE / 300, -1)
+  it('reads no voice: the note it is played with changes nothing until its pitch is wired to it', () => {
+    const fixed = ring({ pitch: 60 }, 0)
+    expect(ring({ pitch: 60 }, 440)).toEqual(fixed)
+    expect(ring({ pitch: 60 }, 110)).toEqual(fixed)
+    expect(period(fixed, 50, 400)).toBeCloseTo(SAMPLE_RATE / 261.6256, -1)
+  })
+
+  it('its period over the 128 keys, bent and transposed, held and per frame: within a thousandth of a cent of the note\'s frequency shifted by the transpose, as the comb in *note* mode worked it out before I3b step 4', () => {
+    const definition = requireNodeDefinition('comb')
+    const pitchAt = definition.params.findIndex((spec) => spec.id === 'pitch')
+    const periodOf = (pitch: number, transpose: number, buffered: boolean): number => {
+      const node = probeOf(definition, SAMPLE_RATE)
+      node.set('transpose', transpose)
+      // On a buffer, the block starts at another pitch, so the frames at `pitch` convert it through `exp2`.
+      node.set('pitch', buffered ? pitch + 0.5 : pitch)
+      if (buffered) (node.frame.buffers as Array<Float32Array | null>)[pitchAt] = Float32Array.from({ length: 128 }, (_, i) => (i === 0 ? pitch + 0.5 : pitch))
+      node.process({ frames: 128, sampleRate: SAMPLE_RATE, samples: new SampleBank() }, [new Float32Array(128)], [new Float32Array(128)])
+      return (node.node as unknown as { period: number }).period
+    }
+    let worst = 0
+    for (let key = 0; key < 128; key++) {
+      for (const pitch of [key, Math.fround(key + 0.37)]) {
+        for (const transpose of [-36, -12.5, 0, 7, 24]) {
+          // Before step 4: the voice's frequency, then the offset as a ratio, held between 20 Hz and 8 kHz.
+          const before = SAMPLE_RATE / Math.min(8000, Math.max(20, 440 * 2 ** ((pitch - 69) / 12) * 2 ** (transpose / 12)))
+          for (const buffered of [false, true]) worst = Math.max(worst, Math.abs(1200 * Math.log2(periodOf(pitch, transpose, buffered) / before)))
+        }
+      }
+    }
+    expect(worst).toBeLessThan(1e-3)
   })
 
   it('keeps ringing after the burst, and stays finite at the most feedback', () => {

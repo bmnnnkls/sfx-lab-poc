@@ -14,6 +14,7 @@ import {
   exposedPortId,
   flattenPatch,
   isControlSource,
+  isPitchIntoPitch,
   moduleDomain,
   noteGraphFrom,
   routesIgnoredInNotes,
@@ -209,6 +210,34 @@ describe('the gesture: what a wire drawn into a socket is', () => {
     expect(semitones(wired)).toBe(9)
     expect(semitones(routed)).toBe(9)
     expect(semitones(setWireRole(routed, tuningWire, 'binding'))).toBe(8)
+  })
+
+  it('a pitch into a pitch parameter is a binding (I3b decision 15): the pitch is the parameter\'s value, and a route at 0.5 would add half the note number to it', () => {
+    const pitched = nodesOf('note', 'sampler', 'comb', 'hzToMidi', 'lfo', 'filter')
+    for (const [source, target] of [
+      [at('note', 'pitch'), at('sampler', 'param:pitch')],
+      [at('note', 'pitch'), at('comb', 'param:pitch')],
+      [at('note', 'pitch'), at('sampler', 'param:root')],
+      [at('hzToMidi', 'out'), at('sampler', 'param:pitch')],
+    ] as const) {
+      expect(isPitchIntoPitch(pitched, source, target), `${source.node}.${source.port} > ${target.node}.${target.port}`).toBe(true)
+      expect(drawnRole(pitched, source, target), `${source.node}.${source.port} > ${target.node}.${target.port}`).toBe('binding')
+      expect(keys(onlyWire(drawWire(pitched, source, target)))).toEqual(['from', 'id', 'to'])
+    }
+    // A pitch into a parameter that is not one, and anything else into a pitch, are routes as before.
+    expect(drawnRole(pitched, at('note', 'pitch'), at('comb', 'param:transpose'))).toBe('route')
+    expect(drawnRole(pitched, at('note', 'pitch'), at('filter', 'param:cutoff'))).toBe('route')
+    expect(drawnRole(pitched, at('lfo', 'out'), at('sampler', 'param:pitch'))).toBe('route')
+    expect(drawnRole(pitched, at('note', 'velocity'), at('comb', 'param:pitch'))).toBe('route')
+    // The row's toggle still makes it a route, by hand.
+    const bound = drawWire(pitched, at('note', 'pitch'), at('sampler', 'param:pitch'))
+    expect(onlyWire(setWireRole(bound, onlyWire(bound).id, 'route'))).toMatchObject({ role: 'route', depth: DRAWN_ROUTE_DEPTH })
+  })
+
+  it('a pitch from inside a module use, into a pitch parameter, is a binding too', () => {
+    const inner = moduleOutputting('notes', nodesOf('note'), at('note', 'pitch'))
+    const patch = addNode(nodesOf('sampler'), { ...createModuleUse(inner, 0, 0), id: 'mod' })
+    expect(drawnRole(patch, at('mod', 'note:pitch'), at('sampler', 'param:pitch'), { modules: [inner] })).toBe('binding')
   })
 
   it('draws nothing a wire cannot be: the same wire twice, a cycle, a mismatched kind', () => {

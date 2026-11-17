@@ -220,11 +220,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **An LFO is a voice node.** A shared or insert-graph parameter bound to an LFO in an instrument's patch reads the
   newest voice's LFO, so it holds 0 before the first note and holds its last frame after the last one ends (a node
   can't be asked to run shared yet: BACKLOG X5). *(engine PI I2, step 9)*
-* **A rule of block-rate parameters passes by construction on an audio-rate one.** The four audio-rate parameters (the
-  oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain`) take no ramp and no first-block line:
-  their sources reach them frame by frame, or not at all while they hold still. Tests of ramps, of a voice's first block
-  or of a stolen voice moved onto `gain` kept passing with `restartStage` deleted. Test a block-rate rule on a block-rate
-  parameter (pan, `constant.value`), and keep the audio-rate variant beside it. *(engine PI I2, step 5)*
+* **A rule of block-rate parameters passes by construction on an audio-rate one.** The audio-rate parameters (the
+  oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain`, the sampler's and the comb's `pitch`)
+  take no ramp and no first-block line: their sources reach them frame by frame, or not at all while they hold still.
+  Tests of ramps, of a voice's first block or of a stolen voice moved onto `gain` kept passing with `restartStage`
+  deleted. Test a block-rate rule on a block-rate parameter (pan, `constant.value`), and keep the audio-rate variant
+  beside it. *(engine PI I2, step 5; I3b step 4)*
 * **The content's sound is held by the golden renders, not by hashes.** An engine change that must leave the shipped
   content as it was passes `npm run golden` in exact mode; one that changes the sound on purpose retakes the references after
   a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps

@@ -18,7 +18,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       random: 'A random value from 0 to 1, new for every note and the same every time the same notes are played.',
       lane: 'The unison lane\'s place, from -1 to 1; 0 with one lane.',
       age: 'Seconds since the note started, counting on through its release.',
-      frequency: 'The pitch in Hz, for math. Wire it to an oscillator or sampler Freq.',
+      frequency: 'The pitch in Hz, for math. Wire it to an oscillator Freq; a sampler or a comb takes Pitch.',
     },
   },
   midiCC: {
@@ -39,6 +39,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     inputs: {
       freq: 'The pitch in Hz, replacing the Freq parameter. Wire the Note here to play notes.',
       pitch: 'Bends the pitch up or down by Pitch CV semitones per unit (vibrato: wire an LFO here).',
+      fm: 'Linear FM: Hz added to the frequency, frame by frame. Wire a modulator here, scaled to the swing in Hz.',
     },
     outputs: { out: 'The tone.' },
     params: {
@@ -53,13 +54,13 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     description: 'Plays a recorded sound from the library, speeded up or slowed down to match the note. A stereo sample plays in stereo.',
     keywords: ['sample', 'audio', 'wav', 'recording', 'drum', 'stereo'],
     inputs: {
-      freq: 'The pitch of the note; the sample is re-pitched to it, relative to Root note.',
       gate: 'Starts the sample when it rises; in Hold and Loop modes letting go stops it.',
     },
     outputs: { out: 'The sample: two channels for a stereo sample, one for a mono one (a file of more channels is kept as their average, mono).' },
     params: {
+      pitch: 'The pitch to play at, as a note number: the sample is re-pitched by its distance from Root note. Wire the Note\'s Pitch here.',
       mode: 'One-shot plays to the end whatever the gate does, Hold stops when the gate falls, Loop repeats until it falls.',
-      root: 'The note at which the sample plays at its original speed.',
+      root: 'The pitch at which the sample plays at its original speed.',
       start: 'Where playback begins, as a fraction of the sample.',
       tune: 'Fine tuning in cents.',
     },
@@ -271,14 +272,13 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   comb: {
     category: 'Filters',
-    description: 'Rings at the pitch of the note: a tuned resonator. A short noise burst through it is a plucked string, a drum a metallic ring.',
+    description: 'Rings at its pitch, the note\'s when the Note\'s Pitch is wired to it: a tuned resonator. A short noise burst through it is a plucked string, a drum a metallic ring.',
     keywords: ['resonator', 'karplus', 'string', 'pluck', 'tuned', 'metallic', 'physical', 'delay'],
     inputs: { in: 'The sound that excites it: a click, a burst of noise, a drum.' },
     outputs: { out: 'The sound ringing at the pitch (it can get loud with high feedback: a Gain after it helps).' },
     params: {
-      follow: 'Note: rings at the note being played (in a voice), shifted by Pitch. Fixed: rings at Freq.',
-      pitch: 'Semitones above or below the note it rings at (12 is an octave up).',
-      frequency: 'The pitch it rings at when tuned to fixed, or where there is no note (a shared or insert stage).',
+      pitch: 'The pitch it rings at, as a note number. Wire the Note\'s Pitch here to ring at the note being played.',
+      transpose: 'Semitones above or below Pitch (12 is an octave up).',
       feedback: 'How long it rings: near 1 for long, singing tones; negative rings an octave lower and hollow (odd harmonics only).',
       damping: 'How quickly the highs die away in each round trip: more is darker, like a softer string.',
       mix: 'How much of the ringing is heard against the dry sound.',

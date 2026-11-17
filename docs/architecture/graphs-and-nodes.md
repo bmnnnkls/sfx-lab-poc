@@ -106,7 +106,8 @@ An instrument track's patch hears what the keyboard does besides notes ([midi](m
 
 * **The pitch wheel bends every voice** by the track's bend range (±2 semitones by default): `Voice` sets
   `VoiceState.frequency` from the pitch and the wheel every block, so whatever follows the note's frequency bends with
-  it (oscillators, the sampler, key tracking, the comb), with no change to the patch.
+  it (an oscillator on the Note's frequency, key tracking), with no change to the patch. The sampler and the comb read no
+  voice: they bend through a `Note.pitch` bound to their *Pitch*, which carries the bend.
 * **The Note node** has *Pressure* (0 to 1) and *Bend* (−1 to 1) after *Freq*, *Gate* and *Vel*; ports are saved by id,
   so old patches are unchanged. To use the wheel for something else than pitch, set the track's bend range to 0 and
   wire *Bend*. Outside a voice (shared, global and insert stages) they are 0, like the note.
@@ -138,15 +139,17 @@ output you wire into another node's input.
   octave up is an octave brighter and *Cutoff* is where it sits at middle C. It reads `ProcessContext.note.frequency`, so it works in a voice; in
   a shared, global or insert stage there is no note (frequency 0) and nothing moves. Coefficients are redesigned only when the ratio changes.
 * **Comb** (`dsp/nodes/comb.node.ts`, Filters, per voice): a feedback comb whose delay is one period of a pitch, so it rings at that pitch and its
-  harmonics: a short noise burst through it is a plucked string (Karplus-Strong), a drum a metallic ring. *Tune to* `note` rings at the voice's
-  note shifted by *Pitch* semitones; `fixed`, or where there is no note, at *Freq* (20 Hz–8 kHz). *Feedback* −0.995..0.995 (negative rings an
-  octave lower with odd harmonics only), *Damp* is a one-pole lowpass inside the loop, *Mix*. Fractional delay by linear interpolation; the
-  line is long enough for 20 Hz. Unnormalised: high feedback can get loud.
+  harmonics: a short noise burst through it is a plucked string (Karplus-Strong), a drum a metallic ring. It rings at *Pitch* (a note
+  number, audio rate; bound to `Note.pitch` it rings at the note, unwired at the stored pitch) shifted by *Transpose* semitones, held
+  to 20 Hz–8 kHz; it reads no voice.
+  *Feedback* −0.995..0.995 (negative rings an octave lower with odd harmonics only), *Damp* is a one-pole lowpass inside the loop,
+  *Mix*. Fractional delay by linear interpolation; the line is long enough for 20 Hz. Unnormalised: high feedback can get loud.
 * **Delays in beats** (`dsp/nodes/time-sync.ts`): *Delay* and *Ping-pong* have *Sync* (`off` / `beat`). On `beat`, *Time* is in beats of the
   tempo the block is played at (0.75 is a dotted eighth), turned into seconds every block and capped at the 2 s line, so the echoes follow a
   change of tempo; the card's picture draws it at 120 BPM. *Time* shows no fixed unit for that reason (like the LFO's *Rate*). Both examples'
   echo returns use it (0.75 beats, and a *Time* knob from an eighth of a beat to two beats in steps of an eighth of a beat).
-* **Oscillator `pitch` input** bends pitch by *Pitch CV* semitones per unit (default 2), exponentially.
+* **Oscillator `pitch` input** bends pitch by *Pitch CV* semitones per unit (default 2), exponentially; its `fm` input
+  is linear FM, Hz added to the frequency per frame.
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always

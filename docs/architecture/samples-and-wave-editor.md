@@ -8,10 +8,11 @@ processes, markers, regions and the loop, snap, *Revert to original*).
 A **sampler node** plays a library sample, re-pitched from the note being played, so samples are playable
 instruments that reuse everything else: MIDI clips, polyphony, envelopes, filters, effects.
 
-* **Sampler node** (`dsp/nodes/sampler.node.ts`): inputs `freq` and `gate`; params *Mode* (`one-shot` plays through
-  regardless of the gate, `hold` stops when the gate falls, `loop` repeats until it falls), *Root note* (plays at
-  original speed), *Start*, *Tune*. It compensates for the sample's own sample rate, interpolates linearly, and
-  fades out in 10 ms on release to avoid clicks. Its sample is a node-level reference (`PatchNode.sampleId`, chosen
+* **Sampler node** (`dsp/nodes/sampler.node.ts`): input `gate`; params *Pitch* (a note number, audio rate, bound to
+  `Note.pitch` in a sample's track), *Mode* (`one-shot` plays through
+  regardless of the gate, `hold` stops when the gate falls, `loop` repeats until it falls), *Root note* (the pitch that
+  plays at original speed: the speed is `2^((pitch − root) / 12)`), *Start*, *Tune*. It compensates for the sample's own
+  sample rate, interpolates linearly, and fades out in 10 ms on release to avoid clicks. Its sample is a node-level reference (`PatchNode.sampleId`, chosen
   with a picker in the property editor), not a numeric param. **It plays in stereo**: a `layout` source whose
   output has its sample's played count, two for a stereo file and one for any other (a file of more than two channels is
   kept as their average), worked out when the graph is compiled

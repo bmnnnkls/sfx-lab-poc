@@ -4,39 +4,37 @@ import { exp2 } from '../fast-math'
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { feedbackTailSeconds, heldValue } from './tail'
-import { FREQUENCY as VOICE_FREQUENCY, NO_VOICE } from '../voice-facts'
 
-/** The lowest pitch the comb can ring at; its delay line is made for this. */
+/** The lowest frequency the comb can ring at; its delay line is made for this. */
 const MIN_FREQUENCY = 20
 const MAX_FREQUENCY = 8000
-const FOLLOWS = ['note', 'fixed'] as const
 
 const PARAMS: readonly ParamSpec[] = [
-  { id: 'follow', label: 'Tune to', min: 0, max: FOLLOWS.length - 1, default: 0, step: 1, options: FOLLOWS, smoothMs: 0 },
-  { id: 'pitch', label: 'Pitch', min: -36, max: 36, default: 0, step: 0.01, unit: 'st' },
-  { id: 'frequency', label: 'Freq', min: MIN_FREQUENCY, max: MAX_FREQUENCY, default: 220, unit: 'Hz' },
+  // A note number (ADR-0003), over the oscillator's and the sampler's range, so a route's depth means the same semitones on each.
+  { id: 'pitch', label: 'Pitch', min: 0, max: 135, default: 57, format: 'midiNote', rate: 'audio' },
+  { id: 'transpose', label: 'Transpose', min: -36, max: 36, default: 0, step: 0.01, unit: 'st' },
   { id: 'feedback', label: 'Feedback', min: -0.995, max: 0.995, default: 0.9, step: 0.001 },
   { id: 'damping', label: 'Damp', min: 0, max: 0.99, default: 0.2, step: 0.01 },
   { id: 'mix', label: 'Mix', min: 0, max: 1, default: 1 },
 ]
 
-const FOLLOW = 0
-const PITCH = 1
-const FREQUENCY = 2
-const FEEDBACK = 3
-const DAMPING = 4
-const MIX = 5
+const PITCH = 0
+const TRANSPOSE = 1
+const FEEDBACK = 2
+const DAMPING = 3
+const MIX = 4
 
 /**
  * A feedback comb tuned to a pitch: the sound comes back after one period of the note, again and again, so it rings at the
  * note and its harmonics (a short noise burst through it is a plucked string, a drum through it a metallic resonance). Its
- * delay is 1 / frequency, the note's pitch shifted by Pitch semitones (Tune to `note`, in a voice), or Freq (`fixed`, or where
- * there is no note: a shared or insert stage). Negative feedback rings an octave lower with only the odd harmonics, hollow
- * like a clarinet. Damp darkens each round trip, so the highs die first, like a real string.
+ * delay is 1 / frequency, the frequency of Pitch (a note number, ADR-0003; `Note.pitch` is its usual binding, and unwired it
+ * rings at the stored pitch) shifted by Transpose semitones, held between 20 Hz and 8 kHz. It reads no voice. Negative
+ * feedback rings an octave lower with only the odd harmonics, hollow like a clarinet. Damp darkens each round trip, so the
+ * highs die first, like a real string.
  *
- * Node API v2 (ADR-0005): the period is worked out once per block from the settings and the note, with v1's arithmetic,
- * or per frame under a parameter buffer, every setting entering the period or the loop directly; Pitch's ratio then only
- * when Pitch differs from the last value seen (rule 3), through the shared fast `exp2` (rule 7; `2 **` per frame was I1's).
+ * Node API v2 (ADR-0005): the period is worked out once per block from the settings with `2 **`, or per frame under a
+ * parameter buffer, every setting entering the period or the loop directly; the frequency then only when Pitch or Transpose
+ * differs from the last value seen (rule 3), through the shared fast `exp2` (rule 7).
  * No denormal flush and no NaN guard on the loop: either could change output bits against I0.
  */
 class Comb implements DspNode {
@@ -48,11 +46,10 @@ class Comb implements DspNode {
   private low = 0
   /** Set by `derive` for the frames that follow it. */
   private period = 0
-  /** Pitch as a frequency ratio and the Pitch it is for, under a buffer (`deriveFrame`). */
-  private pitchRatio = 1
+  /** The Pitch and Transpose the period is for, under a buffer (`deriveFrame`). */
   private seenPitch = Number.NaN
-  /** The block's note and rate, for `derive` and `deriveFrame`, which take no arguments (a double passed to a call that isn't inlined is boxed, rule 1). */
-  private noteFrequency = 0
+  private seenTranspose = Number.NaN
+  /** The block's rate, for `derive` and `deriveFrame`, which take no arguments (a double passed to a call that isn't inlined is boxed, rule 1). */
   private sampleRate = 0
 
   constructor(sampleRate: number) {
@@ -65,52 +62,45 @@ class Comb implements DspNode {
     this.writeIndex = 0
     this.low = 0
     this.seenPitch = Number.NaN
+    this.seenTranspose = Number.NaN
   }
 
   /**
-   * The period in samples for the settings and the note, as v1 worked it out at the start of each call. It also leaves
-   * the Pitch's ratio for `deriveFrame`, `2 **` as v1's, so a block under a buffer converts nothing while Pitch holds still.
+   * The period in samples for the settings, once per block: the frequency of Pitch plus Transpose with `2 **`, `midiToFrequency`
+   * written out (a call that isn't inlined boxes the double it returns). It also leaves the Pitch and Transpose it is for, so a
+   * block under a buffer converts nothing while they hold still.
    */
   private derive(): void {
-    const { noteFrequency, sampleRate } = this
     const current = this.held.current
     const pitch = current[PITCH] as number
-    const ratio = 2 ** (pitch / 12)
+    const transpose = current[TRANSPOSE] as number
     this.seenPitch = pitch
-    this.pitchRatio = ratio
-    const followsNote = Math.round(current[FOLLOW] as number) === 0 && noteFrequency > 0
-    const base = followsNote ? noteFrequency * ratio : (current[FREQUENCY] as number)
-    const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, base))
-    this.period = Math.min(this.line.length - 2, sampleRate / frequency)
+    this.seenTranspose = transpose
+    const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, 440 * 2 ** ((pitch + transpose - 69) / 12)))
+    this.period = Math.min(this.line.length - 2, this.sampleRate / frequency)
   }
 
-  /** `derive` for a frame under a buffer: Pitch's ratio through `exp2` (rule 7), and only when Pitch moved. */
+  /** `derive` for a frame under a buffer: the frequency through `exp2` (rule 7), and only when Pitch or Transpose moved. */
   private deriveFrame(): void {
-    const { noteFrequency, sampleRate } = this
     const current = this.held.current
     const pitch = current[PITCH] as number
-    if (pitch !== this.seenPitch) {
+    const transpose = current[TRANSPOSE] as number
+    if (pitch !== this.seenPitch || transpose !== this.seenTranspose) {
       this.seenPitch = pitch
-      this.pitchRatio = exp2(pitch / 12)
+      this.seenTranspose = transpose
+      const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, 440 * exp2((pitch + transpose - 69) / 12)))
+      this.period = Math.min(this.line.length - 2, this.sampleRate / frequency)
     }
-    const followsNote = Math.round(current[FOLLOW] as number) === 0 && noteFrequency > 0
-    const base = followsNote ? noteFrequency * this.pitchRatio : (current[FREQUENCY] as number)
-    const frequency = Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, base))
-    this.period = Math.min(this.line.length - 2, sampleRate / frequency)
   }
 
-  process({ frames, sampleRate, voice }: ProcessContext, io: NodeIO, params: ParamFrame): void {
+  process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
-    // The voice's frequency fact (`voice-facts.ts`'s `FREQUENCY`), from one array either way (`NO_VOICE` outside a voice: 0, the
-    // fixed frequency), so the read has one shape and nothing is boxed (rule 1).
-    const noteFrequency = (voice !== undefined ? voice : NO_VOICE)[VOICE_FREQUENCY] as number
     const { held, line } = this
     const current = held.current
     const size = line.length
     const varying = held.begin(params)
-    this.noteFrequency = noteFrequency
     this.sampleRate = sampleRate
     this.derive()
     let period = this.period
@@ -139,7 +129,7 @@ class Comb implements DspNode {
       }
     } else {
       // The period only when what makes it is under a buffer (Feedback, Damp or Mix alone leave it the block's).
-      const periodMoves = held.isBuffered(PITCH) || held.isBuffered(FREQUENCY) || held.isBuffered(FOLLOW)
+      const periodMoves = held.isBuffered(PITCH) || held.isBuffered(TRANSPOSE)
       for (let i = 0; i < frames; i++) {
         held.frame(i)
         if (periodMoves) {
@@ -173,11 +163,12 @@ class Comb implements DspNode {
 }
 
 /**
- * How often the comb's loop comes round at the settings in `values`: one period of Freq when it is `fixed`; when it follows
- * the note (which the declaration can't know), the longest period it can ring at, 1 / 20 Hz.
+ * How often the comb's loop comes round at the settings in `values`: one period of Pitch plus Transpose, held as the node holds
+ * it. Its only caller, `nodeTailSeconds`, passes the stored values, so a comb bound to the note declares the stored pitch's tail
+ * until a runtime caller passes the values it holds (ADR-0005 `tailSeconds`; I4).
  */
 const combPeriod = (values: Float64Array): number =>
-  Math.round(heldValue(values, PARAMS, FOLLOW)) === 0 ? 1 / MIN_FREQUENCY : 1 / heldValue(values, PARAMS, FREQUENCY)
+  1 / Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, 440 * 2 ** ((heldValue(values, PARAMS, PITCH) + heldValue(values, PARAMS, TRANSPOSE) - 69) / 12)))
 
 /**
  * How long the comb rings after its input stops (ADR-0005 `tailSeconds`): its loop at its feedback (the lowpass inside

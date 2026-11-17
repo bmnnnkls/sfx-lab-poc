@@ -41,7 +41,7 @@ export {
   placeGains,
 } from './layout'
 export { initialLatchEvents, latchEvents, MAX_LATCHED } from './latch'
-export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramOfPort, paramPortId, paramSockets } from './param-sockets'
+export { PARAM_PORT_PREFIX, isWideRange, liveSpec, paramMeaning, paramOfPort, paramPortId, paramSockets } from './param-sockets'
 export {
   type ScaleCurve,
   type ScaleTable,

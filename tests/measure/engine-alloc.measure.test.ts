@@ -21,7 +21,8 @@ import { takeReportAsync } from '../harness/report'
  * scene (`telemetryScene`: a watched instrument whose effective values are read after every block), which must read 0. Last, the
  * channel rows (`node/<type>/4`, `graph/lifted-4`, `graph/downmix`), which must read 0; and after them the bent scene (`bentScene`: a
  * held chord and a note-on every beat under a moving wheel, pressure and CC 74) and its twin at rest, which must read the same: the
- * note events' bytes and nothing beyond them. docs/dev/verification.md. About 4 minutes.
+ * note events' bytes and nothing beyond them. Last of all the inputs the node rows leave unconnected, wired (`node/oscillator/fm`,
+ * `cpu-nodes.ts`'s `wiredCases`), which must read 0. docs/dev/verification.md. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.

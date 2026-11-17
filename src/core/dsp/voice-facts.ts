@@ -4,8 +4,8 @@ import type { VoiceState } from './types'
 /*
  * A voice's facts: the `VoiceState` ADR-0007 rule 6 says the voice holds and the Note node outputs (the key, the pitch, the gate,
  * velocity, pressure, bend, slide, the note's random value, the lane, the age and the frequency). One `Float64Array` per lane, each
- * fact at a fixed index, written by the voice before each render and read by the Note node, the filter's key tracking and the comb's
- * *note* mode. One typed array, not an object with optional fields: every read has one shape and no double is boxed on its way in or
+ * fact at a fixed index, written by the voice before each render and read by the Note node and the filter's key tracking (the comb
+ * takes its pitch as a parameter since I3b step 4). One typed array, not an object with optional fields: every read has one shape and no double is boxed on its way in or
  * out (ADR-0005 rule 1; I3b's decision 9). Outside a voice the facts are all zeros (`NO_VOICE`).
  *
  * The five facts that ramp (`PITCH`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`) hold three numbers each: their target (the value at the
@@ -70,7 +70,7 @@ export const VOICE_FACTS = 22
 /** How long a ramping fact takes to reach a new target: a block's length, counted in frames, however the engine splits its renders. */
 export const RAMP_FRAMES = MAX_BLOCK_FRAMES
 
-/** What a Note node, a filter or a comb outside a voice reads: every fact 0, every ramp done. Never written. */
+/** What a Note node or a filter outside a voice reads: every fact 0, every ramp done. Never written. */
 export const NO_VOICE: Readonly<VoiceState> = (() => {
   const facts = new Float64Array(VOICE_FACTS)
   for (const done of [PITCH_DONE, VELOCITY_DONE, PRESSURE_DONE, BEND_DONE, SLIDE_DONE]) facts[done] = RAMP_FRAMES
