@@ -541,4 +541,4 @@ Step 1: plans in the commands (senior engineer; two review rounds).
 
   ADR-0010 rule 1 took the patch form's sentences, and gotchas the one on kept patches.
 
-Commit: (filled in below).
+Commit 694f1ab.
