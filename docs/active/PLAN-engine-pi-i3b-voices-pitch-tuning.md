@@ -789,4 +789,4 @@ geomean 1.002 and 1.006, 43 and 44 of 309 rows over 10% (*stab* held 108 to 111 
 405 against 153 with 16 voices sounding, *basic-synth* pattern 19.2 against 16.0, *riser* per voice 8.6 against 6.5);
 `node/oscillator` 1.17 µs (2.0), `route/oscillator/pitch` 5.92 (the frequency row 5.79). Golden before the retake with
 exact mode off: 12 failing, each named in `changed-renders.md`; after it 62 of 62 exact, `render-references.ts --verify`
-61 of 61. Typecheck clean; 4680 unit tests; smoke 271, audio 36. Commit `TBD`.
+61 of 61. Typecheck clean; 4680 unit tests; smoke 271, audio 36. Commit `7d87cc2`.
