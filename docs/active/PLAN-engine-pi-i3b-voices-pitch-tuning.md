@@ -852,4 +852,4 @@ voice 12.1 µs at one lane (HEAD 12.1 to 13.3), 47 at 4 lanes, 94 at 8; held 19.
 `32×1` 2.3, `32×4` (136 copies) 6.3 to 6.9, `16×8` (144) 6.4 to 7.2, `32×8` 11.0 to 12.1. Allocation probe: all 150 node
 and graph rows 0; *unison* 43.75 B a block (*bent-still*'s note events), *unison-sets* 50.77; *steal* 80.15 (HEAD 79.81,
 its sites the clip launcher's events and a sort; alone 81.46 against 82.28), the other scenes as at step 5. Typecheck
-clean; 4704 unit tests; smoke 271, audio 36. Commit `TBD`.
+clean; 4704 unit tests; smoke 271, audio 36. Commit `58d7ed3`.
