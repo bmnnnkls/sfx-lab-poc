@@ -119,6 +119,17 @@ export const noteRandom = (note: number, lane: number): number => {
   return ((t ^ (t >>> 14)) >>> 0) / 0x100000000
 }
 
+/**
+ * `noteRandom` written into `target[index]` instead of returned, for the voice at a note-on: a call left out of line there (the
+ * note-on path runs unoptimised in a scene with few notes) boxes the double it returns (ADR-0005 rule 1). The same arithmetic.
+ */
+export const noteRandomInto = (target: Float64Array, index: number, note: number, lane: number): void => {
+  let t = (mix(noteSeed(note, lane)) + 0x6d2b79f5) >>> 0
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  target[index] = ((t ^ (t >>> 14)) >>> 0) / 0x100000000
+}
+
 /** The `voices` choice of a seeded source: index 0 is `differ`, 1 is `same`. `byDefault` is the index a new node starts with. */
 export const voicesParam = (byDefault: 0 | 1): ParamSpec => ({
   id: 'voices',

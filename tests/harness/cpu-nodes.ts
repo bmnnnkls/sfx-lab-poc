@@ -1,6 +1,7 @@
 import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasChannelOverride, layoutOf, nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
+import { voiceFacts } from '../../src/core/dsp/voice-facts'
 import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
 import { CONTROL_PORTS } from '../../src/core/patch'
 import type { SampleData } from '../../src/core/sample'
@@ -189,7 +190,7 @@ export const nodeContext = (): ProcessContext => {
     frames: BLOCK_SIZE,
     hop: 1,
     sampleRate: SAMPLE_RATE,
-    voice: { frequency: NOTE_FREQUENCY, velocity: 0.8, gate: true, trigger: 1 },
+    voice: voiceFacts({ frequency: NOTE_FREQUENCY, velocity: 0.8, gate: true, trigger: 1 }),
     samples: { get: (id) => (id === SAMPLE_ID ? sample : undefined), loopOf: () => undefined },
     expression: { bend: 0, bendRange: 2, pressure: 0, cc: new Float32Array(128) },
     input: boundaryOf(noiseBuffer(2 * MAX_BLOCK_FRAMES)),

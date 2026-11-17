@@ -8,6 +8,7 @@ import { probeOf } from '../probe'
 import { hasChannelOverride } from '../channel-override'
 import { balanceGains, downmixInto, downmixMatrix, layoutOf } from '../layout'
 import type { Channels } from '../types'
+import { voiceFacts } from '../voice-facts'
 
 /*
  * The nodes that work on more than one channel, from *Pan*, *Width* and *Downmix* (the converters and the layout nodes) to
@@ -21,7 +22,7 @@ const FRAMES = MAX_BLOCK_FRAMES
 const context = (frames = FRAMES) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 

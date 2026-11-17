@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOISE_BYTES, type SiteReport, forkDifference, formatSites, lateProbeScenes, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene } from '../harness/alloc'
+import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene } from '../harness/alloc'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReportAsync } from '../harness/report'
 
@@ -10,16 +10,18 @@ import { takeReportAsync } from '../harness/report'
  * Run: npm run measure -- tests/measure/engine-alloc.measure.test.ts
  * Scenes: Low Light's Drop, a pool that steals voices, a lane on a node parameter. Then every node type alone, then the late
  * scenes: Drop with no note event in its windows (`noNotesScene`), the arrangement, session audio clips and a count-in, each
- * with no note event in its windows. The count-in reads 0. The arrangement and the session audio clips carry the Note node's known remainder:
- * about 32 B per held voice per block in probe order, while the pitch wheel or pressure holds a fraction (they read 0 alone); I3b decides
- * on `VoiceState`. And a clocked arpeggiator holding a chord, whose steps are note events. Last, every node type again with every
+ * with no note event in its windows. The count-in reads 0. (Until I3b step 3 the arrangement and the session audio clips carried the Note node's
+ * remainder, about 32 B per held voice per block while the pitch wheel or pressure held a fraction; the voice's facts are a typed array
+ * since.) And a clocked arpeggiator holding a chord, whose steps are note events. Last, every node type again with every
  * numeric parameter under a curve at once (`node/<type>/curve`, `cpu-modulation.ts`'s `curvedCases`), which must read 0 as the
  * plain node rows do. Then the routed scene (`routedScene`: routes and bindings from LFOs and Perlins ramping every block, a lane
  * on a routed parameter), with no note event in its windows, which must read 0; and the sets scene (`setsScene`: knobs, preset
  * recalls, route depths, the strip and the master set from outside every block, ramping), which must read 0 too; and the newest scene
  * (`newestScene`: voices read into the shared stage's sockets, the newest copied, an idle instrument's held), which must read 0; and the telemetry
  * scene (`telemetryScene`: a watched instrument whose effective values are read after every block), which must read 0. Last, the
- * channel rows (`node/<type>/4`, `graph/lifted-4`, `graph/downmix`), which must read 0: docs/dev/verification.md. About 4 minutes.
+ * channel rows (`node/<type>/4`, `graph/lifted-4`, `graph/downmix`), which must read 0; and after them the bent scene (`bentScene`: a
+ * held chord and a note-on every beat under a moving wheel, pressure and CC 74) and its twin at rest, which must read the same: the
+ * note events' bytes and nothing beyond them. docs/dev/verification.md. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
  * the optimiser's inlining off for the whole run (the rows too): what is attributed to a function depends on what was inlined into it.
@@ -68,7 +70,7 @@ describe.runIf(process.env.MEASURE)('engine allocation measure', () => {
   // audio only if the engine is deterministic: every sample of both channels of the three trial windows of each scene, at the
   // blocks the measured trials started at (the row's `warmUpBlocks`) and as long as they were (`trialBlocks`).
   it('renders every scene the same on a fork advanced to each trial window', () => {
-    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene()]) {
+    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene(), bentScene(), bentStillScene()]) {
       const from = warmUps.get(`alloc/${scene.id}`)
       expect(from).toBeGreaterThan(0)
       expect({ scene: scene.id, difference: forkDifference(scene, from as number) }).toEqual({ scene: scene.id, difference: 0 })

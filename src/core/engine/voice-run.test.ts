@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { noteRandom } from '../dsp'
 import { createDefaultFxGraph, createDefaultNoteGraph, createSamplerPatch, noteGraphFrom, type Patch, setNodeSample } from '../patch'
 import { type VoiceSettings, createClip, createNote, defaultVoiceSettings } from '../project'
 import { Engine } from './engine'
@@ -77,6 +78,40 @@ describe('the note-on counter', () => {
     bounce.apply({ type: 'scene/launch', scene: 0 })
     render(bounce, 128)
     expect(numbers(live)).toEqual(numbers(bounce))
+  })
+})
+
+describe('a note’s random value through a run', () => {
+  /** The gate keeps a voice sounding; the random value into an indicator (the newest voice's). */
+  const randomPatch: Patch = noteGraphFrom(
+    [{ id: 'note', type: 'note' }, { id: 'out', type: 'output' }, { id: 'show', type: 'display' }],
+    ['note.gate>out.in', 'note.random>show.in'],
+  )
+
+  it('is the same for the same notes after a transport restart: the counter starts again at 0 (ADR-0012 rule 1)', () => {
+    const engine = new Engine(RATE)
+    engine.apply({ type: 'transport/setTempo', bpm: 120 })
+    engine.apply({
+      type: 'track/add', kind: 'instrument', trackId: 'a', patch: randomPatch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(),
+      clips: [{ ...createClip('notes', 4, [0, 1, 2, 3].map((beat) => createNote(60 + beat, beat, 0.5))), id: 'clip' }], volume: 1, voices: defaultVoiceSettings(8),
+    })
+    /** Each note's value, read a block after it starts. */
+    const values = (): number[] => {
+      const found: number[] = []
+      let at = 0
+      for (let beat = 0; beat < 4; beat++) {
+        render(engine, beat * BEAT + 256 - at)
+        at = beat * BEAT + 256
+        found.push(runtimeOf(engine).effectivePatch().readouts().show!)
+      }
+      return found
+    }
+    engine.apply({ type: 'scene/launch', scene: 0 })
+    const first = values()
+    expect(first).toEqual([0, 1, 2, 3].map((number) => Math.fround(noteRandom(number, 0))))
+    engine.apply({ type: 'transport/stop' })
+    engine.apply({ type: 'scene/launch', scene: 0 })
+    expect(values()).toEqual(first)
   })
 })
 

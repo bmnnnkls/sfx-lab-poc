@@ -3,11 +3,12 @@ import { SampleBank } from '../sample'
 import { nodeDefinitions, requireNodeDefinition } from './registry'
 import { probeOf } from './probe'
 import type { Channels, NodeDefinition, ParamFrame, ProcessContext } from './types'
+import { voiceFacts } from './voice-facts'
 
 const context = (frames: number, input?: Channels) => ({
   frames,
   sampleRate: 48000,
-  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
   ...(input === undefined ? {} : { input }),
 })
@@ -172,7 +173,7 @@ describe('a call of no frames is neutral for every node with a latched parameter
     const tap = [new Float32Array(128), new Float32Array(128)] as const
     const input = new Float32Array(128)
     const sent: number[] = []
-    const voices = [{ frequency: 220, velocity: 0.5, gate: true, trigger: 1 }, { frequency: 330.3, velocity: 0.7, gate: true, trigger: 2 }]
+    const voices = [voiceFacts({ frequency: 220, velocity: 0.5, gate: true, trigger: 1 }), voiceFacts({ frequency: 330.3, velocity: 0.7, gate: true, trigger: 2 })]
     const contextOf = (block: number, frames: number): ProcessContext => ({
       frames,
       hop: 1,

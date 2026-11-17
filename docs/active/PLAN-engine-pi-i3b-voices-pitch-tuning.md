@@ -217,23 +217,28 @@ from the next note or block. The rebuild writes a live sample change into the pa
 ### The facts and the Note node
 
 `VoiceState` becomes a `Float64Array` per lane with a fixed index per fact (`dsp/voice-facts.ts`: `NOTE`, `PITCH`,
-`GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`, and the block's
-starting values of the four that ramp), `ProcessContext.voice` is that array, and a helper builds one for tests, the
-harness and `dsp/probe.ts`. The voice writes it before each block; the Note node, the filter's key tracking and the
-comb's *note* mode (until step 4) read it, and nothing else. Outside a voice the array is all zeros.
+`GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`, and for each of the
+five that ramp where its running ramp started and how much of it has played), `ProcessContext.voice` is that array, and
+a helper builds one for tests, the harness and `dsp/probe.ts`. The voice writes it before each block; the Note node, the
+filter's key tracking and the comb's *note* mode (until step 4) read it, and nothing else. Outside a voice the array is
+all zeros, every ramp done.
 
 **The voice's pitch**, per lane: `tune(note)`, glided, plus `bend × bendRange`, plus the lane's detune. `tune` is a
 table of 128 pitches the instrument holds (the tuning step fills it; until then the key itself). `FREQUENCY` is the
-block's last pitch in Hz, by `bentFrequencyAt`'s arithmetic, so a patch on `Note.frequency` renders as before. A glide
-that ends inside a block arrives at the block's end, so one ramp per block describes it.
+target pitch at the render's end in Hz, by the arithmetic `bentFrequencyAt` had, so a patch on `Note.frequency` renders
+as before. With whole blocks a glide's pitch reaches each block's target at the block's end; where the engine splits the
+renders it trails the glide by up to 128 frames, never overshooting, while `FREQUENCY` is already there.
 
 The Note node's outputs: `pitch` (first), `note`, `gate`, `velocity`, `pressure`, `bend`, `slide`, `random`, `lane`,
-`age`, and `frequency` (`pitch` in Hz, for math). `slide` is the track's CC74. `age` is written per frame where it is
-wired. **`pitch`, `bend`, `pressure` and `slide` ramp across the block** from the last block's value where they changed,
-and are a constant where they did not (decision 14): an audio-rate parameter reads its source per frame, so a constant
-per block would step it at each edge. A note's first block starts at its own values. `velocity` ramps the same way
-across a mono retrigger's block, from the sounding note's velocity to the new one's, since the envelope restarts from
-its level and does not hide the change (the owner's call after step 2's review).
+`age`, and `frequency` (`pitch` in Hz, for math). `slide` is the track's CC74. `age` is written per frame (every
+output is, since the node is not told which are wired; the owner accepted the cost after step 3's review). **`pitch`,
+`bend`, `pressure` and `slide` ramp over a block's length** (128 frames) from where they are to where they changed, carried
+across a render the engine splits (at any track's event), and are a constant where they did not change (decision 14): an
+audio-rate parameter reads its source per frame, so a constant per block would step it at each edge. A note's first block
+starts at its own values. `velocity` ramps the same way across a mono retrigger, from the sounding note's velocity to the
+new one's, since the envelope restarts from its level and does not hide the change (the owner's call after step 2's
+review; ADR-0004 rule 1 takes the exception); the sounding note's pressure, bend and slide carry across a mono retrigger
+and a legato change the same way (the owner's calls after step 3's review).
 
 ### Pitch in the nodes
 
@@ -441,7 +446,9 @@ kept), and a slow-attack patch on few voices plays fast notes quieter, since a s
 envelope. The oscillator, the sampler and the comb are pitched by a note number: their Hz and CV inputs and the filter's
 cutoff input are gone, and files saved on this branch that use them lose those wires (ADR-0002). Pitch and cutoff
 modulation are routes, clamped at the parameter's range. A bend or a glide moves the pitch smoothly inside a block, and
-the wheel, pressure and CC74 from the Note node ramp across a block where they stepped. The LFO's random shape draws
+the wheel, pressure and CC74 from the Note node ramp over a block's length where they stepped. In mono a retrigger's
+velocity ramps from the sounding note's, so a *Sample and hold* that takes `Note.velocity` as the gate rises reads about
+the previous note's. The LFO's random shape draws
 other values. An unwired sampler whose `root` is not 60 plays at another speed than before, and the comb follows a note
 only when the pitch is wired to it. A preset recall leaves the voice settings as they are; a library insert brings its
 own. The Note node has outputs for the key, the pitch, slide, a random value, the lane and the age. A project and a
@@ -575,3 +582,67 @@ attacks of 0.35 to 3.8 s on two voices no longer carried over). Allocation probe
 instrument site is `param-table.ts` `runAudio`, unchanged by the step), *arp* 140.58, every node, graph and zero row
 0. `voice-seed.test.ts` holds. Typecheck clean; 4606 unit tests; golden 26 failing, exactly the steal renders; smoke
 271, audio 36. Commit `9083e68`.
+
+**Step 3: the facts** (senior; one engineer; two rework rounds). `VoiceState` is a `Float64Array` (the name kept, so
+ADR-0005's listing and ADR-0007 rule 6 hold) with a fixed index per fact (`dsp/voice-facts.ts`): `NOTE`, `PITCH`, `GATE`,
+`TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`, and for each of the five that ramp
+its newest target at its own index, where its running ramp started (`…_FROM`) and how many of its 128 frames have played
+(`…_DONE`); `NO_VOICE` is all zeros with every ramp done, `voiceFacts({…})` builds facts for tests, the harness and the
+probe. The instrument holds a 128-entry tune table (`tune-table.ts`, the identity until step 7) that the pool looks a key
+up in; the glide targets the tuned pitch. `PITCH` is the glided pitch plus `bend × bendRange`; `FREQUENCY` is the target
+pitch at the render's end in Hz by the arithmetic `bentFrequencyAt` had (now in `Voice.express`; the function is deleted),
+so `Note.frequency`, the filter's key tracking and the comb's *note* mode, which read it from the array, are bit for bit.
+A new target starts a 128-frame ramp from where the fact is, carried across renders; a reached target is a constant; a
+note's first render starts at its own values; a mono retrigger carries the velocity, pressure, bend and slide ramps on
+(legato all but the velocity, which keeps the phrase's), and a carried change that glides retargets the pitch's ramp
+rather than resetting it; `render(0)` leaves the facts alone. The Note node outputs `pitch`, `note`, `gate`, `velocity`,
+`pressure`, `bend`, `slide`, `random`, `lane` (0), `age` and `frequency`, the old ids kept; every output is written every
+block (the plan gives every output a buffer, so the node cannot tell which are wired), through nine `ConstantBlock`s and
+the ramps' frames. `random` is `noteRandomInto` of the note's number and lane 0, worked out every render (done once at
+note-on, the call ran unoptimised and boxed); `age` restarts at a start and a mono restart and runs on through legato.
+The registry's exception is `note.pitch`. ADR-0004 rule 1 takes the mono velocity's exception and rule 5 decision 14's
+sentence; `verification.md` the *bent* and *bent-still* probe scenes (a held chord and a note-on under a moving wheel and
+pressure, and the same with them still). The channel fixture moved by the six new outputs (each of the 34 instrument
+patches by six mono buffers, nothing else); the 272 signatures held.
+Owner's calls after the review (2026-11-17): the ramps run 128 frames carried across renders, since the engine renders
+every instrument once per segment, split at any track's event (`track-runtime.ts` `mixInto` from `mixSegment`; ADR-0005's
+"only the instrument whose event it is splits its voice stage" is not yet so, I4), where a ramp per render shrank to a
+step (a mono retrigger at frame 127 of a block −17.2 dBFS, step 2's −15); the velocity ramp on a mono retrigger kept, with
+ADR-0004 rule 1's exception, and Behavior changes names what it costs (a *Sample and hold* on `Note.gate` reads about the
+previous note's velocity, 0.114 for 0.1 to 1); the carry of pressure, bend and slide across a mono retrigger and a legato
+change confirmed; the Note node's cost accepted (0.09 to 0.24 µs a block per voice, 0.41 with every ramp moving; skipping
+unwired outputs would change ADR-0005's contract); the *arp* row kept as it reads (below), BACKLOG X18 rewritten to its
+note-event part for I4. The plan's Design and Behavior changes say so.
+Review: the ramp per render (DSP, *should*, the call above); `render(0)` overwrote the ramps' ends (correctness,
+*should*, fixed and tested); a mid-glide mono retrigger or legato change stepped `Note.pitch` by r·k·(1 − k/128), 0.32 st
+at 64 frames into a block and 1.27 st under 1-frame renders (DSP, *should* of round 2, fixed and tested); the velocity
+ramp outside any ADR sentence (correctness, *should*, the call above); three conditions of the carry and the arrival
+frame untested (correctness, *should* and *nit*, tested, each failing without its code); doc wording in `verification.md`,
+`ramp.test.ts` and ADR-0004 (docs and correctness, *should* and *nits*, done). Kept: under split renders `Note.pitch`
+trails a glide by up to 128 frames, never overshooting, while `Note.frequency` is already there; `random` worked out every
+render; `age` in float32 repeats frames on notes past about 300 s; plan decision numbers in code comments; the `fresh`
+and `advanceFacts` doc comments in `voice.ts` not yet naming the gliding carry. For step 5, from round 2's review (two
+rework rounds spent; nothing reads `Note.pitch` before step 5 binds the oscillator to it): "glides" is decided by the
+glide's rate above 0, so a mono retrigger of the same key less than 128 frames after its glide arrived (glide in seconds,
+rate 0 at no distance) still resets the trailing pitch, 1.26 st under 1-frame renders and 0.71 st split at 64 (keep the
+ramp whenever a carried start's glide begins where its last render left it); the gliding carry is tested in mono only,
+not through `legato()` (correct today, measured: 0.0099 against a slope of 0.0100); the mid-glide test fails without the
+fix by a thin margin at offsets 1 and 127 (about 50 float32 steps; 64 and the split cases by 30 times); `NO_VOICE`'s
+`pitch` 0 is MIDI 0 (8.18 Hz) where `frequency` reads 0 Hz, which an oscillator bound to `Note.pitch` outside
+a voice would play; the oscillator's per-frame `exp2` boxes a double a frame when it is not inlined (4994 B a block with
+*bent* first in a fresh process, 12187 for *routed* after it, 0 in the probe's order), the path step 5 takes on every
+moving pitch. For step 8: `architecture/midi.md` and `graphs-and-nodes.md` still name `VoiceState`'s fields and the Note
+node's five outputs; the gotcha on a probe row following V8's tiering names the old cause; the Note node is taller in the
+patcher.
+Check: each output against the voice's values; ramps meeting their neighbours at renders of 128, 100, 7 and 1 frames
+against an independent model; a held voice's bend and pitch with its renders split at 1, 7 and 100 frames identical to
+unsplit; a mono retrigger with the velocity on a gain at offsets 0, 64, 120, 126 and 127 of a block −44.4, −43.3, −45.3,
+−44.7 and −44.6 dBFS largest second difference (the ramp's corner −43.1); a mid-glide retrigger at 1, 64 and 127 frames,
+under 1-frame renders and with every block split at 64 no step beyond the glide's slope; legato under a moving wheel;
+`random` identical with 8 and 32 voices and after a transport restart. Allocation probe: *bent* 43.90 and *bent-still*
+43.75 B a block, both only the clip launcher's note events; *routed* 0 (1.15 at HEAD), *arrangement* 1.43 (96.84),
+*session-audio* 0 (32), *steal* 79.81, every node, graph and channel row 0; *arp* 140.58 to 145.59 in the probe's order
+and 120 to 189 in others, HEAD alike, its sites only the arpeggiator's note events. Node rows: note 0.09 to 0.24 µs, the
+filter and the comb flat; the 19 scenes within −2.3% to +3.7%. The reference set 61 of 61 sha256-identical to step 2's
+(`renders/i3b-step3-gate3/` against `renders/i3b-step2-after/`, and a reviewer's render at HEAD); golden 26 failing,
+step 2's list. Typecheck clean; 4639 unit tests; smoke 271, audio 36. Commit `TBD`.

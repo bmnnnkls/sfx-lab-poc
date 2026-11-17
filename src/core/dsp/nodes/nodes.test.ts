@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 const context = (frames: number, gate = false) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  voice: { frequency: 440, velocity: 1, gate, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate, trigger: 0 }),
   samples: new SampleBank(),
 })
 
@@ -81,12 +82,15 @@ describe('dsp nodes', () => {
 
 describe('note node trigger', () => {
   it('dips the gate for one sample when a note starts on a voice whose gate is already high', () => {
-    const node = probeOf(requireNodeDefinition('note'), SAMPLE_RATE)
-    const outputs = () => [new Float32Array(4), new Float32Array(4), new Float32Array(4)]
+    const definition = requireNodeDefinition('note')
+    const node = probeOf(definition, SAMPLE_RATE)
+    // By id: the outputs' order is the definition's (the pitch first), not a position a caller may assume.
+    const gate = definition.outputs.findIndex((port) => port.id === 'gate')
+    const outputs = () => definition.outputs.map(() => new Float32Array(4))
     const render = (trigger: number) => {
       const out = outputs()
-      node.process({ ...context(4, true), voice: { frequency: 440, velocity: 1, gate: true, trigger }, samples: new SampleBank() }, [], out)
-      return out[1]!
+      node.process({ ...context(4, true), voice: voiceFacts({ frequency: 440, velocity: 1, gate: true, trigger }), samples: new SampleBank() }, [], out)
+      return out[gate]!
     }
 
     expect(Array.from(render(1))).toEqual([0, 1, 1, 1]) // new note

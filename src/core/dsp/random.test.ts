@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SeededRng, createRng, noteRandom, noteSeed } from './random'
+import { SeededRng, createRng, noteRandom, noteRandomInto, noteSeed } from './random'
 
 describe('SeededRng', () => {
   it("is createRng's sequence, and nextInto draws the same values as next, in turn", () => {
@@ -27,6 +27,17 @@ describe('a note’s seed', () => {
     for (let note = 0; note < 200; note++) {
       for (let lane = 0; lane < 8; lane++) expect(noteRandom(note, lane)).toBe(new SeededRng(noteSeed(note, lane)).next())
     }
+  })
+
+  it('is written in place by `noteRandomInto`, the same value as `noteRandom` returns', () => {
+    const into = new Float64Array(3)
+    for (let note = 0; note < 200; note++) {
+      for (let lane = 0; lane < 8; lane++) {
+        noteRandomInto(into, 1, note, lane)
+        expect(into[1]).toBe(noteRandom(note, lane))
+      }
+    }
+    expect([into[0], into[2]]).toEqual([0, 0])
   })
 
   it('differs between neighbouring notes and lanes, and covers [0, 1) evenly', () => {

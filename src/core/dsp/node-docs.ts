@@ -5,14 +5,20 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   // ---- Sources
   note: {
     category: 'Sources',
-    description: 'The note being played on this voice: its pitch, whether the key is held, and how hard it was hit.',
-    keywords: ['midi', 'keyboard', 'pitch', 'trigger'],
+    description: 'The note being played on this voice: its pitch, whether the key is held, how hard it was hit, and more about it.',
+    keywords: ['midi', 'keyboard', 'pitch', 'trigger', 'velocity', 'aftertouch', 'slide', 'random', 'age'],
     outputs: {
-      frequency: 'The pitch of the note in Hz. Wire it to an oscillator or sampler Freq.',
+      pitch: 'The pitch that sounds, as a note number (60 is C4): the key, glided, then bent by the wheel. A change glides over 128 frames.',
+      note: 'The key that was played, as a note number, before glide and bend: for splits, kits and layers.',
       gate: '1 while the key is held, 0 after it is released. Wire it to an envelope.',
-      velocity: 'How hard the key was hit, from 0 to 1.',
+      velocity: 'How hard the key was hit, 0 to 1. A mono retrigger glides it over 128 frames from the last note\'s, so a Sample and hold on Gate reads about that (0.114 for 0.1 to 1).',
       pressure: 'How hard the keys are pressed down after they are hit (aftertouch), from 0 to 1. Wire it to a filter or a gain to make a held note swell.',
-      bend: 'Where the pitch wheel is, from -1 to 1, 0 at rest. Freq already follows it; use this to bend something else, or set the track\'s bend range to 0 and use it for vibrato depth.',
+      bend: 'Where the pitch wheel is, from -1 to 1, 0 at rest. Pitch and Freq already follow it; use this to bend something else.',
+      slide: 'The track\'s CC 74 (slide on an MPE keyboard), from 0 to 1. Like pressure and bend, a change glides over 128 frames.',
+      random: 'A random value from 0 to 1, new for every note and the same every time the same notes are played.',
+      lane: 'The unison lane\'s place, from -1 to 1; 0 with one lane.',
+      age: 'Seconds since the note started, counting on through its release.',
+      frequency: 'The pitch in Hz, for math. Wire it to an oscillator or sampler Freq.',
     },
   },
   midiCC: {

@@ -36,9 +36,9 @@ type Rule = 'main output is out' | 'fixed name keeps its meaning' | 'input order
 const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; readonly rule: Rule; readonly why: string }> = [
   {
     node: 'note',
-    port: 'frequency',
+    port: 'pitch',
     rule: 'main output is out',
-    why: 'The Note node has no `out`: its outputs are the facts of the voice. I3 (ADR-0003, ADR-0007) replaces `frequency` with `pitch` and `note`.',
+    why: 'The Note node has no `out`: its outputs are the facts of the voice (ADR-0007 rule 6), the sounding pitch first (ADR-0003 "Pitch").',
   },
   {
     node: 'oscillator',

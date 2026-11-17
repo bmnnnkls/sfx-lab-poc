@@ -64,7 +64,36 @@ export {
   toSlider,
 } from './param-scale'
 export { instanceMeaning, meaningPolarity } from './port-meaning'
-export { createRng, type Rng } from './random'
+export { createRng, noteRandom, noteRandomInto, type Rng } from './random'
+export {
+  AGE,
+  BEND,
+  BEND_DONE,
+  BEND_FROM,
+  FREQUENCY,
+  GATE,
+  LANE,
+  NOTE,
+  NO_VOICE,
+  PITCH,
+  PITCH_DONE,
+  PITCH_FROM,
+  PRESSURE,
+  PRESSURE_DONE,
+  PRESSURE_FROM,
+  RAMP_FRAMES,
+  RANDOM,
+  SLIDE,
+  SLIDE_DONE,
+  SLIDE_FROM,
+  TRIGGER,
+  VELOCITY,
+  VELOCITY_DONE,
+  VELOCITY_FROM,
+  VOICE_FACTS,
+  type VoiceFactValues,
+  voiceFacts,
+} from './voice-facts'
 export { MAX_BLOCK_FRAMES } from './block'
 export { NodeProbe, type ProbeBuffer, type ProbeContext, type ProbeSetup, probeOf } from './probe'
 export { hasChannelOverride } from './channel-override'

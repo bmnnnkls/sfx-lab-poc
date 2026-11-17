@@ -130,7 +130,7 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by twelve scenes (nine of them after the nodes), by each node type alone, plain and under a curve, and, last, by the lifted types at four channels and three graphs through the channel paths ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by fourteen scenes (eleven of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, and, last, by the bent-wheel scene and its twin at rest ([the allocation probe](#the-allocation-probe)) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the four audio-rate parameters under a route (`route/...`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
@@ -196,14 +196,14 @@ rows do), then *routed*, *sets*, *newest* and *telemetry* (below), which must re
 scenes and the curves run after the nodes so that every earlier row stays comparable with runs made before they existed,
 and every late scene but the last has no note event in any window: the check that nothing but the note events allocates
 (the `NoteEvent` objects, their identities and the arrays that carry them, until pooled events and numeric identities
-remove them). Those four must read 0. The last rows are every `lift` type at four channels (`node/<type>/4`, one copy per
+remove them). Those four must read 0. After *telemetry* come every `lift` type at four channels (`node/<type>/4`, one copy per
 channel, each made with its `channel`), a graph through the executor at four channels (`graph/lifted-4`: lifted filter,
 delay and gain, then four channels into one and into two through the downmix table's taps), and a graph whose wider outputs
 reach narrower inputs (`graph/downmix`: stereo into mono, alone, beside a mono source and into a block-mode reader), and
 an instrument whose voice output is stereo (`graph/stereo-voice`: four held voices, a *Pan*'s two channels into a voice
 Output and across a `sum` boundary at two channels into a lifted *Delay* and a shared Output, and into a `newest` one downmixed
-by the table, the two-channel mix then through the default insert graph compiled for two); all read 0, and they run last so
-that every earlier row keeps its place.
+by the table, the two-channel mix then through the default insert graph compiled for two); all read 0, and they run after
+every scene but *bent* and *bent-still* so that every earlier row keeps its place.
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
@@ -254,14 +254,18 @@ that every earlier row keeps its place.
   into a filter's cutoff and a knob bound to a gain. It reads the same record every time, so it must read 0; the keys are worked
   out again, once, when the owner or a graph changes (`engine/effective.test.ts`). A whole `status()` allocates its own records (the
   tracks, peaks and readouts) whether anything is watched or not, and about 25 bytes more a report with an owner watched (the
-  spread that adds `effective` to the status), however many parameters are reported; the probe doesn't read `status()`. It runs last of all.
+  spread that adds `effective` to the status), however many parameters are reported; the probe doesn't read `status()`. It runs after *newest*.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
   sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
+* *Bent* is a held chord and a clip note every beat under a keyboard's wheel, pressure and CC 74 moving every
+  block, on a patch that routes the Note node's pressure, slide and bend into audio-rate parameters; *bent-still* is the same
+  scene with the keyboard at rest. The clip's notes are note events, so neither reads 0, and the two must read the same: nothing
+  beyond the note events. They run after the channel rows, so every earlier row keeps its place.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, a command for each block (the keyboard's), always the same objects, and a call after each block's render (the telemetry scene's read).
 
-`ALLOC_SITES=1` samples the twelve scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the fourteen scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.

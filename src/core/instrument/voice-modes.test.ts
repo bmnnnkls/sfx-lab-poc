@@ -52,15 +52,17 @@ describe('mono and legato', () => {
   })
 
   it('legato changes the pitch and mono too; a returned-to note sounds at its own velocity in mono, legato keeps the first note’s', () => {
+    // The velocity is read at the block's last frame: across a mono retrigger's block it ramps there from the sounding note's.
+    const last = BLOCK - 1
     for (const mode of ['mono', 'legato'] as const) {
       const frequency = instrumentOf(factPatch('frequency'), 4, { mode })
       const velocity = instrumentOf(factPatch('velocity'), 4, { mode })
       for (const instrument of [frequency, velocity]) instrument.noteOn(60, 0.5)
-      expect([block(frequency)[5], block(velocity)[5]]).toEqual([hz(60), 0.5])
+      expect([block(frequency)[5], block(velocity)[last]]).toEqual([hz(60), 0.5])
       for (const instrument of [frequency, velocity]) instrument.noteOn(64, 1)
-      expect([block(frequency)[5], block(velocity)[5]]).toEqual([hz(64), mode === 'mono' ? 1 : 0.5])
+      expect([block(frequency)[5], block(velocity)[last]]).toEqual([hz(64), mode === 'mono' ? 1 : 0.5])
       for (const instrument of [frequency, velocity]) instrument.noteOff(64)
-      expect([block(frequency)[5], block(velocity)[5]]).toEqual([hz(60), 0.5])
+      expect([block(frequency)[5], block(velocity)[last]]).toEqual([hz(60), 0.5])
     }
   })
 
@@ -75,7 +77,8 @@ describe('mono and legato', () => {
       instrument.noteOff(67) // back to 64, still held
       const back = block(instrument)
       expect(instrument.voiceNotes().map(({ pitch, number }) => [pitch, number])).toEqual([[64, mode === 'mono' ? 1 : 0]])
-      expect(back[5]).toBe(mode === 'mono' ? 0.5 : 0.25)
+      // At the block's last frame: in mono the velocity ramps there from the sounding note's.
+      expect(back[BLOCK - 1]).toBe(mode === 'mono' ? 0.5 : 0.25)
     }
   })
 

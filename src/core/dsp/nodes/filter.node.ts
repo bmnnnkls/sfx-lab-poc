@@ -4,6 +4,7 @@ import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, 
 import { HeldParams } from './held-params'
 import { midiToFrequency } from '../../shared'
 import { cappedTail, heldValue } from './tail'
+import { FREQUENCY, NO_VOICE } from '../voice-facts'
 
 const PARAMS: readonly ParamSpec[] = [
   { id: 'mode', label: 'Mode', min: 0, max: FILTER_MODES.length - 1, default: 0, step: 1, options: FILTER_MODES, smoothMs: 0 },
@@ -135,8 +136,9 @@ class Filter implements DspNode {
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
     const cv = io.inputs[1]?.[0] ?? SILENT_BLOCK
     this.modulatable = io.inputs[1]?.[0] !== undefined
-    // Not `voice?.frequency ?? 0`: in the engine that read boxed the frequency every block (rule 1). `frequency` is always a number.
-    this.noteFrequency = voice !== undefined ? voice.frequency : 0
+    // The voice's frequency fact (`FREQUENCY`), from one array either way (`NO_VOICE` outside a voice: 0, no tracking), so the read
+    // has one shape and nothing is boxed (rule 1).
+    this.noteFrequency = (voice !== undefined ? voice : NO_VOICE)[FREQUENCY] as number
     this.sampleRate = sampleRate
     const { held, coefficients: c, args } = this
     if (held.begin(params) !== 0) {

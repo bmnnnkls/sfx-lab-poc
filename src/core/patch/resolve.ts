@@ -1,4 +1,4 @@
-import { type ProbeBuffer, findNodeDefinition, hasChannelOverride, paramOfPort, probeOf } from '../dsp'
+import { NO_VOICE, type ProbeBuffer, findNodeDefinition, hasChannelOverride, paramOfPort, probeOf } from '../dsp'
 import { describeNode } from './node-shape'
 import type { Patch, PatchNode } from './types'
 
@@ -6,7 +6,7 @@ import type { Patch, PatchNode } from './types'
 const CONTEXT = {
   frames: 1,
   sampleRate: 48000,
-  voice: { frequency: 0, velocity: 0, gate: false, trigger: 0 },
+  voice: NO_VOICE,
   samples: { get: () => undefined, loopOf: () => undefined },
 } as const
 

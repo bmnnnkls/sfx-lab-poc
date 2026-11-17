@@ -90,18 +90,12 @@ export interface ParamSpec {
 /** How a latched parameter counts the sets made from outside (ADR-0005; see `ParamSpec.latch`). */
 export type ParamLatch = 'rise' | 'set'
 
-/** The facts a voice holds that the Note node outputs (ADR-0007). I1 has today's; I3b adds `note`, `slide`, `random`, `lane`, `age`. */
-export interface VoiceState {
-  frequency: number
-  velocity: number
-  gate: boolean
-  /** Increments on every note start, so a note that steals a still-held voice can be seen as new. */
-  trigger: number
-  /** The track's pressure (aftertouch), 0 to 1, while the note sounds; absent is 0. */
-  pressure?: number
-  /** The track's pitch wheel, −1 to 1, while the note sounds; absent is 0. `frequency` is already bent by it. */
-  bend?: number
-}
+/**
+ * The facts a voice holds that the Note node outputs (ADR-0007 rule 6): one typed array of doubles per lane, each fact at the fixed
+ * index `voice-facts.ts` names (`NOTE`, `PITCH`, `GATE`, …, `FREQUENCY`, and where the ramping ones start in the block). Written by
+ * the voice before each block; `voiceFacts` builds one for a test or a tool, and `NO_VOICE` is what a node outside a voice reads.
+ */
+export type VoiceState = Float64Array
 
 /**
  * What the keyboard does to an instrument track besides notes (`core/midi/expression`): the pitch wheel, pressure and

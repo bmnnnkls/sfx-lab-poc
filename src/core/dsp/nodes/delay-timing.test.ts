@@ -4,6 +4,7 @@ import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
 import { DelayTap, delayTiming, DELAY_DIVISIONS, MAX_DELAY_SECONDS } from './delay-timing'
+import { voiceFacts } from '../voice-facts'
 
 const divisionOf = (label: string) => DELAY_DIVISIONS.findIndex(d => d.label === label)
 const run = (type: string, values: Record<string, number>, rate: number, frames: number, options: {
@@ -21,7 +22,7 @@ const run = (type: string, values: Record<string, number>, rate: number, frames:
       input[0]![i] = options.signal ? options.signal(start + i, 0) : Number(start + i === 0)
       input[1]![i] = options.signal ? options.signal(start + i, 1) : Number(start + i === 0)
     }
-    node.process({ frames: length, sampleRate: rate, tempo: start >= (options.changeAt ?? Infinity) ? options.nextTempo : options.tempo, samples, voice: { frequency: 0, velocity: 0, gate: false, trigger: 0 } }, [input], [output])
+    node.process({ frames: length, sampleRate: rate, tempo: start >= (options.changeAt ?? Infinity) ? options.nextTempo : options.tempo, samples, voice: voiceFacts({ frequency: 0, velocity: 0, gate: false, trigger: 0 }) }, [input], [output])
     left.set(output[0]!.subarray(0, length), start); right.set(output[1]!.subarray(0, length), start)
     start += length
   }

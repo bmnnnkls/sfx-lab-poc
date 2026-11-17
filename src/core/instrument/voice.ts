@@ -1,9 +1,37 @@
-import { DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type VoiceState, type TrackExpression } from '../dsp'
-import { bentFrequencyAt } from '../midi'
+import {
+  AGE,
+  BEND,
+  BEND_DONE,
+  BEND_FROM,
+  DEFAULT_TEMPO,
+  FREQUENCY,
+  GATE,
+  MAX_BLOCK_FRAMES,
+  NOTE,
+  PITCH,
+  PITCH_DONE,
+  PITCH_FROM,
+  PRESSURE,
+  PRESSURE_DONE,
+  PRESSURE_FROM,
+  RAMP_FRAMES,
+  RANDOM,
+  SLIDE,
+  SLIDE_DONE,
+  SLIDE_FROM,
+  TRIGGER,
+  type TrackExpression,
+  VELOCITY,
+  VELOCITY_DONE,
+  VELOCITY_FROM,
+  VOICE_FACTS,
+  type VoiceState,
+  noteRandomInto,
+} from '../dsp'
 import type { EffectiveDomain } from '../patch'
 import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './effective'
 import { type RunningStage, resetStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
-import { GLIDE_NOW, createGlide, glideStep } from './glide'
+import { GLIDE_NOW, GLIDE_RATE, createGlide, glideStep } from './glide'
 
 /** Below this peak level (about -80 dB) of its audio a released voice counts as silent. */
 const SILENCE_LEVEL = 1e-4
@@ -13,6 +41,22 @@ const SILENT_SECONDS = 0.05
 const MAX_RELEASE_SECONDS = 10
 /** How long a stolen voice fades out while the note that stole it starts in a spare voice (ADR-0007 rule 4). */
 export const FADE_SECONDS = 0.003
+/** The track's CC that is a note's `slide` until MPE fills it per note (ADR-0007 rule 6): 74, the CC MPE uses for it. */
+export const SLIDE_CC = 74
+
+/** The ramping facts, in the order `next` holds their new targets: each one's target, where its ramp started, its frames played. */
+const RAMPED = Uint8Array.of(PITCH, VELOCITY, PRESSURE, BEND, SLIDE)
+const RAMPED_FROM = Uint8Array.of(PITCH_FROM, VELOCITY_FROM, PRESSURE_FROM, BEND_FROM, SLIDE_FROM)
+const RAMPED_DONE = Uint8Array.of(PITCH_DONE, VELOCITY_DONE, PRESSURE_DONE, BEND_DONE, SLIDE_DONE)
+/** `next`'s places. */
+const NEXT_PITCH = 0
+const NEXT_VELOCITY = 1
+const NEXT_PRESSURE = 2
+const NEXT_BEND = 3
+const NEXT_SLIDE = 4
+/** A module local: an imported constant read in a hot path boxes (`gotchas.md`). */
+const RAMP = RAMP_FRAMES
+const STEP = 1 / RAMP_FRAMES
 
 /**
  * `Voice.level`'s fields. `PEAK`: what the steal compares (`measurePeak`), and a render's own peak on its way (`writePeak`).
@@ -57,9 +101,30 @@ export class Voice {
   /** The frames the window in `level[GATHERING]` has gathered: a window is whole at `MAX_BLOCK_FRAMES`. */
   private windowFrames = 0
 
-  private readonly note: VoiceState = { frequency: 440, velocity: 0, gate: false, trigger: 0, pressure: 0, bend: 0 }
-  /** The pitch, the wheel and its range, then the frequency (`bentFrequencyAt`); and the pressure. */
-  private readonly bent = new Float64Array(4)
+  /**
+   * Its facts (`dsp/voice-facts.ts`), the stage's `ProcessContext.voice`: written before each render (`render`), the ramping ones as
+   * their target, where their running ramp started and its frames played. One lane's until unison (ADR-0007 rule 3).
+   */
+  private readonly facts: VoiceState = new Float64Array(VOICE_FACTS)
+  /** The ramping facts' new targets as a render works them out (`express`), in `RAMPED`'s order, before they are compared. */
+  private readonly next = new Float64Array(RAMPED.length)
+  /** The wheel's range, read from the expression into an element: a field that is either the expression's or 0 is boxed. */
+  private readonly range = new Float64Array(1)
+  /** The note's velocity as it came with its note-on, kept in an element: `VELOCITY` ramps to it. */
+  private readonly velocity = new Float64Array(1)
+  /** Frames rendered since the note started: `AGE` is this at a render's first frame, in seconds. */
+  private ageFrames = 0
+  /**
+   * A note started or a legato change came since the last render: the next render starts the pitch at the note's own pitch where its
+   * glide is (a new key is a step, as a key always was), and, unless `carried`, every other ramping fact at the note's own value.
+   */
+  private fresh = false
+  /**
+   * The velocity, pressure, bend and slide go on from where the sounding note's are (a mono retrigger, a legato change), so a new
+   * target ramps there rather than steps: an envelope that restarts from its level does not hide a velocity that steps on a gain (the
+   * owner's call after I3b step 2's review), and the track's wheel goes on where it was.
+   */
+  private carried = false
   /** Its audio: every channel of its Output nodes' inputs and of its `sum` boundary sources, each view once. */
   private readonly sinks: readonly Float32Array[]
   /** With no audio path, every channel of its `newestSources` as their bits, to tell when they stop moving; empty otherwise. */
@@ -101,7 +166,7 @@ export class Voice {
     this.moving = this.sinks.length > 0 ? [] : newestSources.flatMap((source) => source ?? []).map((source) => new Int32Array(source.buffer, source.byteOffset, source.length))
     this.lastBits = new Int32Array(this.moving.length)
     this.fadeFrames = Math.max(1, Math.round(FADE_SECONDS * sampleRate))
-    stage.context.voice = this.note
+    stage.context.voice = this.facts
   }
 
   /** The latest value of this voice's indicators. */
@@ -129,16 +194,24 @@ export class Voice {
    * level); a stolen one was `reset` first.
    */
   start(pitch: number, velocity: number, startedAt: number, number: number): void {
+    const facts = this.facts
+    // A mono retrigger of a note that has sounded: the velocity, pressure, bend and slide go on from where they are, and ramp to the
+    // new note's (`render`). Nothing here reads a fraction into a local: this path can run unoptimised, which would box it. A second
+    // start before any render keeps what the first set.
+    if (this.active && this.rendered) this.carried = true
+    else if (!this.active) this.carried = false
     this.active = true
     this.released = false
     this.pitch = pitch
     this.startedAt = startedAt
     this.number = number
     this.rendered = false
-    this.express()
-    this.note.velocity = velocity
-    this.note.gate = true
-    this.note.trigger++
+    this.fresh = true
+    this.ageFrames = 0
+    facts[NOTE] = pitch
+    this.velocity[0] = velocity
+    facts[GATE] = 1
+    facts[TRIGGER] = (facts[TRIGGER] as number) + 1
     this.silentFrames = 0
     this.releasedFrames = 0
     // The level the steal compares is this note's: a mono restart or a voice reused after it ended starts it again.
@@ -148,15 +221,21 @@ export class Voice {
     restartStage(this.stage)
   }
 
-  /** A legato change of note (ADR-0007 rule 1): the key, and the pitch through `glide` (set by the pool), and nothing else. */
+  /**
+   * A legato change of note (ADR-0007 rule 1): the key, and the pitch through `glide` (set by the pool), and nothing else. The pitch
+   * goes to the new note's where its glide is, and the other ramps go on from where they were.
+   */
   legato(pitch: number): void {
     this.pitch = pitch
+    this.facts[NOTE] = pitch
+    if (!this.fresh) this.carried = true
+    this.fresh = true
   }
 
   release(): void {
     if (!this.active || this.released) return
     this.released = true
-    this.note.gate = false
+    this.facts[GATE] = 0
   }
 
   /** Stolen: released, and faded out over `fadeFrames` by the instrument, which then resets it (ADR-0007 rule 4). */
@@ -178,7 +257,10 @@ export class Voice {
     this.fading = false
     this.fadeLeft = 0
     this.rendered = false
-    this.note.gate = false
+    this.facts[GATE] = 0
+    this.fresh = false
+    this.carried = false
+    this.ageFrames = 0
     this.silentFrames = 0
     this.releasedFrames = 0
     this.windowFrames = 0
@@ -202,45 +284,138 @@ export class Voice {
     setStageSample(this.stage, nodeId, sampleId)
   }
 
-  /** Takes the track's wheel and pressure: the frequency is the pitch bent by the wheel. */
+  /**
+   * The new targets of the facts that follow the glide and the track, where the glide is now, into `next`: the note's velocity, the
+   * wheel, pressure and slide, and the pitch (the glided, tuned pitch bent by the wheel's target; ADR-0007 rule 2); and the pitch's
+   * frequency into `FREQUENCY`, `440 · 2^((pitch − 69) / 12)` with the bend added only when it and the range are not 0, the arithmetic
+   * the voice has always used, so a patch on `Note.frequency` hears what it always did.
+   */
   private express(): void {
     // Each field read in a branch of its own, not `?.`/`??`: a number that is either a field or 0 from a missing expression is
-    // boxed, every block, once the wheel or pressure holds a fraction (ADR-0005 rule 1). The frequency is worked out in place.
+    // boxed, every block, once the wheel or pressure holds a fraction (ADR-0005 rule 1). Everything is worked out in the arrays.
     const expression = this.expression
-    const note = this.note
-    const bent = this.bent
-    // The pitch where its glide is (the key itself when it does not glide, bit for bit).
-    bent[0] = this.glide[GLIDE_NOW] as number
+    const next = this.next
+    const range = this.range
+    next[NEXT_VELOCITY] = this.velocity[0] as number
     if (expression !== undefined) {
-      bent[1] = expression.bend
-      bent[2] = expression.bendRange
-      bent[3] = expression.pressure
+      next[NEXT_BEND] = expression.bend
+      next[NEXT_PRESSURE] = expression.pressure
+      next[NEXT_SLIDE] = expression.cc[SLIDE_CC] as number
+      range[0] = expression.bendRange
     } else {
-      bent[1] = 0
-      bent[2] = 0
-      bent[3] = 0
+      next[NEXT_BEND] = 0
+      next[NEXT_PRESSURE] = 0
+      next[NEXT_SLIDE] = 0
+      range[0] = 0
     }
-    note.bend = bent[1]!
-    note.pressure = bent[3]!
-    bentFrequencyAt(bent)
-    note.frequency = bent[0]!
+    // The pitch where its glide is (the key's tuned pitch itself when it does not glide, bit for bit), plus the lane's detune (0
+    // until unison).
+    const glided = this.glide[GLIDE_NOW] as number
+    const bend = next[NEXT_BEND] as number
+    const reach = range[0] as number
+    const pitch = bend === 0 || reach === 0 ? glided : glided + bend * reach
+    next[NEXT_PITCH] = pitch
+    this.facts[FREQUENCY] = 440 * 2 ** ((pitch - 69) / 12)
   }
 
-  /** Renders a block: the pitch is the glide's at the block's end, a constant for the block (ADR-0007 rule 2). */
+  /**
+   * Renders a block, or the part of one the engine renders (it splits an instrument's render at any track's note event). The facts
+   * first (`advanceFacts`); after the stage has run, the ramps move on by the frames rendered. Without frames the facts are left as
+   * they are, so the next render's ramps start where the last one left them.
+   */
   render(frames: number, tempo = DEFAULT_TEMPO): void {
-    glideStep(this.glide, frames)
-    this.express()
+    if (frames > 0) this.advanceFacts(frames)
     const context = this.stage.context
     context.frames = frames
     context.tempo = tempo
     runStage(this.stage)
-    if (frames > 0) this.rendered = true
+    if (frames > 0) {
+      this.rendered = true
+      this.played(frames)
+    }
     // A fading voice ends when its fade does (`Instrument.render`), not when it falls silent; it is never stolen again.
     if (this.fading) return
     // Held or released, its level for a steal (a scan of its audio, the one the silence check of a released voice reads).
     if (this.sinks.length > 0) this.gather(frames)
     if (this.released) this.checkFinished(frames)
     else if (this.moving.length > 0) this.stillFor(frames)
+  }
+
+  /**
+   * The facts for a render of `frames` frames (decision 14 of I3b's plan, ADR-0004 "Rates and smoothing" rule 5). A note's first render
+   * starts at its own values: its velocity, pressure, bend and slide where the track and its note-on put them, at rest (unless
+   * `carried`: a mono retrigger or a legato change goes on from where the sounding note's are), and its pitch where its glide is, bent
+   * by the wheel where the wheel is. Then the glide moves on by the render's frames and each ramping fact takes its new target: a target
+   * that differs from the last starts a new ramp of `RAMP_FRAMES` frames from where the fact is now, so nothing ever steps, however
+   * the engine splits a block; one that does not leaves the running ramp as it is.
+   */
+  private advanceFacts(frames: number): void {
+    const facts = this.facts
+    const next = this.next
+    if (this.fresh) {
+      this.express()
+      if (!this.carried) {
+        for (let r = NEXT_VELOCITY; r < RAMPED.length; r++) {
+          const at = RAMPED[r] as number
+          const value = next[r] as number
+          facts[at] = value
+          facts[RAMPED_FROM[r] as number] = value
+          facts[RAMPED_DONE[r] as number] = RAMP
+        }
+      }
+      // The key's part of the pitch is the new note's where its glide is (a step without a glide); the wheel's is where the bend is.
+      // A mono retrigger or a legato change that glides moves on from where the last note's glide is, which the pitch's ramp trails
+      // when the engine split the renders before it: the pitch then keeps its ramp and only takes the new target below, so it never
+      // steps; without a glide the new key is a step, as a key always was.
+      if (!(this.carried && (this.glide[GLIDE_RATE] as number) > 0)) {
+        const glided = this.glide[GLIDE_NOW] as number
+        const bendDone = facts[BEND_DONE] as number
+        const bendTo = facts[BEND] as number
+        const bendFrom = facts[BEND_FROM] as number
+        const bend = bendDone >= RAMP ? bendTo : bendFrom + (bendTo - bendFrom) * (bendDone * STEP)
+        const reach = this.range[0] as number
+        const pitch = bend === 0 || reach === 0 ? glided : glided + bend * reach
+        facts[PITCH] = pitch
+        facts[PITCH_FROM] = pitch
+        facts[PITCH_DONE] = RAMP
+      }
+      this.fresh = false
+      this.carried = false
+    }
+    // The note's random value, from its number and lane 0, never the slot (ADR-0012 rule 1): the same every block of the note (a legato
+    // change keeps the phrase's number, a mono restart takes the new note's). Worked out every block rather than once at the note-on:
+    // a call made once a note runs unoptimised and boxes its 32-bit intermediates (16 bytes a note-on in the probe's *arp* and *steal*
+    // scenes), where a call made every block is optimised; it is a few integer operations.
+    noteRandomInto(facts, RANDOM, this.number, 0)
+    facts[AGE] = this.ageFrames / this.sampleRate
+    this.ageFrames += frames
+    glideStep(this.glide, frames)
+    this.express()
+    for (let r = 0; r < RAMPED.length; r++) {
+      const at = RAMPED[r] as number
+      const target = next[r] as number
+      if (target === (facts[at] as number)) continue
+      const fromAt = RAMPED_FROM[r] as number
+      const doneAt = RAMPED_DONE[r] as number
+      // Where the fact is after the frames of its ramp played so far: the Note node's arithmetic for the last frame it wrote. Written
+      // out here, not a call: a double returned from a call left out of line is boxed.
+      const done = facts[doneAt] as number
+      const to = facts[at] as number
+      const from = facts[fromAt] as number
+      facts[fromAt] = done >= RAMP ? to : from + (to - from) * (done * STEP)
+      facts[at] = target
+      facts[doneAt] = 0
+    }
+  }
+
+  /** The ramps move on by the frames rendered, up to their end. */
+  private played(frames: number): void {
+    const facts = this.facts
+    for (let r = 0; r < RAMPED_DONE.length; r++) {
+      const doneAt = RAMPED_DONE[r] as number
+      const done = (facts[doneAt] as number) + frames
+      facts[doneAt] = done < RAMP ? done : RAMP
+    }
   }
 
   private checkFinished(frames: number): void {

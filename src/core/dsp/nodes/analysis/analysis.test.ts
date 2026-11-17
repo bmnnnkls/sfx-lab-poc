@@ -6,6 +6,7 @@ import { probeOf } from '../../probe'
 import { Follower, smoothingCoefficient } from './follower'
 import { FLOOR_DB, toDecibels } from './level.node'
 import { estimatePitch } from './yin'
+import { voiceFacts } from '../../voice-facts'
 
 const RATE = 48000
 const BLOCK = 128
@@ -13,7 +14,7 @@ const BLOCK = 128
 const context = (frames: number) => ({
   frames,
   sampleRate: RATE,
-  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 

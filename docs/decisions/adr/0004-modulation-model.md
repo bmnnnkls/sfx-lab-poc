@@ -79,7 +79,9 @@ The mechanics are ADR-0005's.
    source in the block, and ramps linearly from the previous block's value to the new one. The ramp then follows a
    source exactly at block edges, with no zipper and no lag. A voice's first block after it starts, and a graph's
    first block, ramp from the value at each source's first frame to the target, not from the previous block's value:
-   a note never glides in from where the last one left a parameter, and a bound envelope starts where it starts.
+   a note never glides in from where the last one left a parameter, and a bound envelope starts where it starts. The
+   exception is a mono retrigger's `Note.velocity`: it ramps from the sounding note's velocity to the new note's, since
+   the envelope restarts from its level and would not hide a step (legato keeps the phrase's velocity).
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
    oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own. Until I3 gives the
    oscillator its `pitch`, its `frequency` and `detune` are the audio-rate ones (`detune` is what a played oscillator
@@ -100,10 +102,13 @@ The mechanics are ADR-0005's.
    route's depth set by command (`setRouteDepth`): the route's contribution ramps to the new depth over the parameter's
    `smoothMs`, at block rate as at audio rate.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
-   decisions 152 and 159 say (once per block, unsmoothed). A block-rate parameter it reaches doesn't step: it ramps
-   across the block. An audio-rate parameter steps at the block's start, since a source that holds still through a
-   block hands it no buffer (rule 2 of "Rates and smoothing"); a patch that wants a glide there puts a *Smooth* node
-   after the source.
+   decisions 152 and 159 say (read once per block, unsmoothed). A block-rate parameter it reaches doesn't step: it ramps
+   across the block. The Note node's `pitch`, `bend`, `pressure` and `slide` ramp to a new value over a block's length
+   (128 frames) from where they are, carried across a render the engine splits, and are a constant once there, so an
+   audio-rate parameter fed from them doesn't step either; a new value takes 128 frames to arrive, where a step arrived
+   at once. From the MIDI CC node or a knob without smoothing an audio-rate parameter steps at the block's start, since
+   a source that holds still through a block hands it no buffer (rule 2 of "Rates and smoothing"); a patch that wants a
+   glide there puts a *Smooth* node after the source.
 6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such
    nodes is rendered once per block by the executor (`blockMode`, ADR-0005). The value it delivers is the one the
    parameter would have read at the block's last frame, so the sound is the same; only the cost changes. Block mode

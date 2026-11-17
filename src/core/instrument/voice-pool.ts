@@ -1,6 +1,7 @@
 import { inNoteScope, sameNote, type NoteIdentity, type NoteScope } from '../session'
 import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET } from './glide'
 import { NoteStack, PRIORITY_HIGH, PRIORITY_LAST, PRIORITY_LOW } from './note-stack'
+import { createTuneTable, tuneInto } from './tune-table'
 import { RUN_HAS_LAST, VoiceRun } from './voice-run'
 
 /** The voices held back for a stolen voice's fade (ADR-0007 rule 4): the pool has the instrument's count and these. */
@@ -45,6 +46,8 @@ export interface PoolOptions {
   readonly run?: VoiceRun
   /** For the glide's rate per frame. */
   readonly sampleRate?: number
+  /** The instrument's tuning, the pitch each key plays (`tune-table.ts`), read at every note-on. Each key itself when not given. */
+  readonly tune?: Float64Array
 }
 
 /**
@@ -70,6 +73,8 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   private readonly spare: Uint8Array
   private readonly run: VoiceRun
   private readonly sampleRate: number
+  /** The pitch each key plays: a note glides to and sounds at its key's entry (ADR-0007 rule 2: glide slews the tuned pitch). */
+  private readonly tune: Float64Array
   private mode = POLY
   private priority = PRIORITY_LAST
   private glideMode = GLIDE_OFF
@@ -87,6 +92,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     for (let s = 0; s < spares; s++) this.spare[voices.length - 1 - s] = 1
     this.run = options.run ?? new VoiceRun()
     this.sampleRate = options.sampleRate ?? 48000
+    this.tune = options.tune ?? createTuneTable()
   }
 
   /**
@@ -231,15 +237,18 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   }
 
   /**
-   * The glide of a note going to `pitch` (ADR-0007 rule 2), written into its voice's `glide`, and made the run's last note: from where
-   * the run's last started note is now, at a constant rate (by `time` the distance over the time, by `perOctave` 12 semitones over
-   * it); not for the run's first note, a glide that is off, a zero time, or a legato glide with no key held.
+   * The glide of a note going to `key` (ADR-0007 rule 2), written into its voice's `glide`, and made the run's last note: to the
+   * key's tuned pitch (`tune`), from where the run's last started note is now, at a constant rate (by `time` the distance over the
+   * time, by `perOctave` 12 semitones over it); not for the run's first note, a glide that is off, a zero time, or a legato glide
+   * with no key held.
    */
-  private glideInto(glide: Float64Array, pitch: number, keyHeld: boolean): void {
+  private glideInto(glide: Float64Array, key: number, keyHeld: boolean): void {
     const last = this.run.last
     const glides = this.glideMode === GLIDE_ALWAYS || (this.glideMode === GLIDE_LEGATO && keyHeld)
+    tuneInto(this.tune, key, glide, GLIDE_TARGET)
     // Without a glide nothing fractional is read: a double read from a typed array is boxed where this runs unoptimised (a note-on
-    // is rare enough in most scenes), and a key is a small integer.
+    // is rare enough in most scenes), and a key, or its pitch in the untuned table, is a small integer.
+    const pitch = glide[GLIDE_TARGET] as number
     if (glides && last[RUN_HAS_LAST] === 1 && (this.glideTime[0] as number) > 0) {
       const from = last[GLIDE_NOW] as number
       const distance = pitch > from ? pitch - from : from - pitch
@@ -254,7 +263,6 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
       last[GLIDE_NOW] = pitch
       last[GLIDE_RATE] = 0
     }
-    glide[GLIDE_TARGET] = pitch
     last[GLIDE_TARGET] = pitch
     last[RUN_HAS_LAST] = 1
   }

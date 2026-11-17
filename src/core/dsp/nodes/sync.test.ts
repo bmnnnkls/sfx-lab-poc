@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 
@@ -22,7 +23,7 @@ const render = (
     const context = {
       frames: length,
       sampleRate: SAMPLE_RATE,
-      voice: { frequency: note, velocity: 1, gate: note > 0, trigger: 0 },
+      voice: voiceFacts({ frequency: note, velocity: 1, gate: note > 0, trigger: 0 }),
       samples: new SampleBank(),
       ...(tempo === undefined ? {} : { tempo }),
     }

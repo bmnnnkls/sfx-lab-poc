@@ -9,6 +9,7 @@ import { type RunningStage, instantiateStage, runStage, setStageSample, stageCon
 import { compileInstrumentPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
+import { createTuneTable } from './tune-table'
 import { Voice } from './voice'
 import { type PoolSettings, SPARE_VOICES, VoicePool } from './voice-pool'
 import { VoiceRun } from './voice-run'
@@ -30,6 +31,11 @@ export class Instrument implements EffectiveSource {
   private readonly voices: readonly Voice[]
   /** The track's run: its note-on counter and its last note's glide, moved on with every render. */
   private readonly run: VoiceRun
+  /**
+   * The pitch each key plays (`tune-table.ts`), looked up by the pool at every note-on: each key itself until the tuning step fills
+   * it (ADR-0003 "Pitch"), so a voice's pitch, and `Note.frequency`, are what they were.
+   */
+  private readonly tune = createTuneTable()
   private readonly global: RunningStage
   private readonly shared: RunningStage
   private readonly automation: Automation
@@ -125,7 +131,7 @@ export class Instrument implements EffectiveSource {
         expression,
       )
     })
-    this.pool = new VoicePool(this.voices, { spares: SPARE_VOICES, run, sampleRate })
+    this.pool = new VoicePool(this.voices, { spares: SPARE_VOICES, run, sampleRate, tune: this.tune })
     this.voiceTargets = outputPairs.map(({ target }) => voiceSum[target] as Float32Array)
     const crossTargets = sums.map(({ target }) => buffers.channels(at(target)))
     this.crossTargets = crossPairs.map(({ boundary, to }) => (crossTargets[boundary] as Float32Array[])[to] as Float32Array)

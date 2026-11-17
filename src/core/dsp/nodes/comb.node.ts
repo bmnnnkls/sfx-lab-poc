@@ -4,6 +4,7 @@ import { exp2 } from '../fast-math'
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { feedbackTailSeconds, heldValue } from './tail'
+import { FREQUENCY as VOICE_FREQUENCY, NO_VOICE } from '../voice-facts'
 
 /** The lowest pitch the comb can ring at; its delay line is made for this. */
 const MIN_FREQUENCY = 20
@@ -102,8 +103,9 @@ class Comb implements DspNode {
     const out = io.outputs[0]?.[0]
     if (!out) return
     const input = io.inputs[0]?.[0] ?? SILENT_BLOCK
-    // Not `voice?.frequency ?? 0`: in the engine that read boxed the frequency every block (rule 1). `frequency` is always a number.
-    const noteFrequency = voice !== undefined ? voice.frequency : 0
+    // The voice's frequency fact (`voice-facts.ts`'s `FREQUENCY`), from one array either way (`NO_VOICE` outside a voice: 0, the
+    // fixed frequency), so the read has one shape and nothing is boxed (rule 1).
+    const noteFrequency = (voice !== undefined ? voice : NO_VOICE)[VOICE_FREQUENCY] as number
     const { held, line } = this
     const current = held.current
     const size = line.length

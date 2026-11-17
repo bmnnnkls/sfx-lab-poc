@@ -348,11 +348,12 @@ Things that shipped without the check their plan asked for.
   its image. It changes the decoder (`keepChannels`, `src/audio/decode-audio.ts`), the stored sample and its `SampleInfo`,
   and the wave editor, which counts the kept channels before a file's audio loads; the sampler's and the audio track's
   played count follow (the owner, 2026-11-16).
-- **X18 The allocation probe's *arp* scene reads 144.68 B a block against 140.58, depending on V8's tiering.** The row
-  follows `express` on the note-on path (`voice.ts`, `instrument.ts`), which V8 reoptimises after a `VoiceState` field
-  generalises; the same scene run alone gave 140.58, 161.77 or 177.32 by its order in the process, at I2's commit as at I3a's
-  ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation)). Fix it with `VoiceState`'s
-  field types in I3b, and re-baseline the row then.
+- **X18 The allocation probe's *arp* scene reads 120 to 189 B a block by its order in the process, depending on V8's
+  tiering.** In the probe's own order it reads 140.58 to 145.59. Its voice part is gone: I3b's voice facts (one typed array, decision
+  9) left no site in the voice, the instrument or the Note node, and took *routed* to 0 and *arrangement* from 96.84 to 1.43.
+  What the row still allocates is the arpeggiator's note events (`childIdentity`, the `sort` in `arpSequence`, `qualify`,
+  `fire`), which I4 pools with numeric identities (ADR-0005, "Note scheduling"); re-baseline the row then
+  ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation) for the earlier readings).
 - **X19 Small things I3a left in the engine and the patcher**, none reached by shipped content or measured as a real
   cost:
   * the layout module: the general downmix path starts its sum at +0, so a −0 input comes out +0 (stereo to mono takes

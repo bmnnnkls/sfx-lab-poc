@@ -203,6 +203,11 @@ describe('the steal order on real voices', () => {
     instrument.noteOff(60)
     for (let block = 0; block < 3; block++) instrument.render(BLOCK)
     instrument.noteOn(62, 0.05) // the mono voice starts again, quiet
+    const pool = (instrument as unknown as { voices: ReadonlyArray<{ readonly active: boolean; readonly level: Float64Array }> }).voices
+    // The restart clears the level: nothing of the loud note's tail is left in it.
+    expect(pool.filter((voice) => voice.active).map((voice) => Array.from(voice.level))).toEqual([[0, 0, 0]])
+    // Its velocity ramps from the loud note's over its first 128 frames (a mono retrigger): two blocks later its level is its own.
+    for (let block = 0; block < 2; block++) instrument.render(BLOCK)
     instrument.render(32)
     instrument.setVoiceSettings({ mode: 'poly', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
     instrument.noteOn(64, 0.5)
@@ -213,7 +218,6 @@ describe('the steal order on real voices', () => {
     expect(instrument.voiceNotes().filter(({ fading }) => fading).map(({ pitch }) => pitch)).toEqual([62])
     // A stolen voice comes back from its fade reset: its level is 0 until its next note renders.
     for (let block = 0; block < 4; block++) instrument.render(BLOCK)
-    const pool = (instrument as unknown as { voices: ReadonlyArray<{ readonly active: boolean; readonly level: Float64Array }> }).voices
     const spares = pool.filter((voice) => !voice.active)
     expect(spares.length).toBeGreaterThan(0)
     for (const spare of spares) expect(Array.from(spare.level)).toEqual([0, 0, 0])

@@ -1102,6 +1102,49 @@ export const telemetryScene = (): SceneRun => {
   })
 }
 
+/**
+ * A held chord and a note-on every beat under a keyboard's wheel, pressure and CC 74 moving every block, probed after the channel rows
+ * so every earlier row keeps its place: the voices write their facts into one typed array (`dsp/voice-facts.ts`), where the
+ * old `VoiceState` object boxed about 32 bytes a held voice a block while the wheel or pressure held a fraction (the bent-wheel
+ * remainder), and a note starts on a bent wheel. The patch takes the Note node's frequency into a saw, its pressure routed into a
+ * gain, its slide (CC 74) into a filter's cutoff and its bend into the saw's detune (all audio rate), its gate into an envelope (so
+ * a released clip note ends, at rest or not), and its pitch into an indicator; every output of the Note node is written every block,
+ * the ramps among them. The clip's notes are note events, so the
+ * row does not read 0: `bentStillScene` is the same scene with the keyboard at rest, and the two must read the same, the note events'
+ * bytes and nothing beyond them.
+ */
+export const bentScene = (moving = true): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 1200 } },
+      { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.1, sustain: 0.7, release: 0.05 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.5 } },
+      { id: 'lvl', type: 'gain', params: { gain: 0.2 } },
+      { id: 'show', type: 'display' },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'note.pressure>amp.param:gain@0.25', 'amp.out>lvl.in', 'note.gate>env.gate',
+      'env.out>lvl.cv', 'lvl.out>out.in', 'note.slide>filt.param:cutoff@0.3', 'note.bend>osc.param:detune@0.5', 'note.pitch>show.in',
+    ],
+    { prefix: 'bent_' },
+  )
+  const notes = [0, 1, 2, 3].map((beat) => ({ ...createNote(60 + 2 * beat, beat, 0.5, 0.8), id: `bent-${beat}` }))
+  const clip = { ...createClip('bent', SESSION_LOOP_BEATS, notes), id: 'bent-clip' }
+  const track = instrumentTrack({ id: 'bent', name: 'Bent', patch, voices: 8, clips: { 0: clip } }, base.sceneCount)
+  const moves = keyboard('bent')
+  return new SceneRun(moving ? 'scene/bent' : 'scene/bent-still', { ...base, tracks: [track] }, 0, [held('bent', 48), held('bent', 52), held('bent', 55)], {
+    loopBeats: SESSION_LOOP_BEATS,
+    ...(moving ? { everyBlock: moves } : {}),
+  })
+}
+
+/** `bentScene` with the keyboard at rest: the same notes, so the same note events, and nothing else. */
+export const bentStillScene = (): SceneRun => bentScene(false)
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1532,8 +1575,13 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const wide: ProbeCase[] = [...wideCases(), downmixGraphCase(), liftedGraphCase(), stereoVoiceCase()]
   const wideRows = await measureNodeAllocations(wide)
   rows.push(...wideRows)
+  // The bent-wheel scene and its twin at rest, after everything, so every row above keeps its place.
+  const bent = bentScene()
+  rows.push(await measureSceneAllocation(bent))
+  const bentStill = bentStillScene()
+  rows.push(await measureSceneAllocation(bentStill))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

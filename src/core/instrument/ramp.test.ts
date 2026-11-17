@@ -100,13 +100,19 @@ describe('a ramp ends on its target and the next starts there', () => {
 describe('no ramp from before', () => {
   /**
    * A voice whose output follows one parameter: a constant 1 through a pan (block rate; the test reads the instrument's left
-   * channel) or a gain (audio rate), the parameter bound to the note's velocity or routed from it.
+   * channel) or a gain (audio rate), the parameter bound to the note's key (a 128th of it, so two keys sit apart inside the knob's
+   * range) or routed from it. The key holds still through a mono restart's first block, where the velocity would not: a mono
+   * retrigger ramps it from the sounding note's (ADR-0004 "Rates and smoothing" rule 1).
    */
-  const velocityPatch = (type: 'pan' | 'gain', route: boolean): Patch => ({
-    nodes: [node('n', 'note'), node('one', 'control', { value: 1, min: 0, max: 1 }), node('g', type, type === 'gain' ? { gain: 0 } : { pan: 0 }), node('out', 'output')],
+  const keyPatch = (type: 'pan' | 'gain', route: boolean): Patch => ({
+    nodes: [
+      node('n', 'note'), node('k', 'multiply', { b: 1 / 128 }), node('one', 'control', { value: 1, min: 0, max: 1 }),
+      node('g', type, type === 'gain' ? { gain: 0 } : { pan: 0 }), node('out', 'output'),
+    ],
     connections: [
       wire('a', 'one.out', 'g.in'),
-      route ? wire('v', 'n.velocity', `g.param:${type}`, { depth: 0.5 }) : wire('v', 'n.velocity', `g.param:${type}`),
+      wire('n', 'n.note', 'k.param:a'),
+      route ? wire('v', 'k.out', `g.param:${type}`, { depth: 0.5 }) : wire('v', 'k.out', `g.param:${type}`),
       wire('o', 'g.out', 'out.in'),
     ],
   })
@@ -116,9 +122,9 @@ describe('no ramp from before', () => {
       // A poly steal fades the stolen voice out and starts the note in a spare (ADR-0007 rule 4), so the voice that keeps its state
       // into a new note is a mono one: it starts again on every note, its nodes as they were.
       it(`a voice’s first block starts where its sources start: a mono voice starting a new note does not glide from the last note’s value (${route ? 'a route' : 'a binding'} on a ${type}, ${rate})`, () => {
-        const instrument = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const instrument = new Instrument(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.setVoiceSettings({ mode: 'mono', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
-        const fresh = new Instrument(velocityPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
+        const fresh = new Instrument(keyPatch(type, route), RATE, 1, new SampleBank(), undefined, undefined, createNonFiniteCount())
         instrument.noteOn(60, 1)
         for (let block = 0; block < 3; block++) instrument.render(FRAMES)
         const loud = instrument.render(FRAMES)[0]![FRAMES - 1]!

@@ -4,6 +4,7 @@ import { SampleBank } from '../../sample'
 import { midiToFrequency } from '../../shared'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 const RAMP_LENGTH = 1000
@@ -28,7 +29,7 @@ const setup = (params: Record<string, number> = {}, bank = bankWithRamp()) => {
   const run = (frames: number, gate: (index: number) => boolean, frequency = 261.6256) => {
     const out = new Float32Array(frames)
     node.process(
-      { frames, sampleRate: SAMPLE_RATE, voice: { frequency, velocity: 1, gate: true, trigger: 0 }, samples: bank },
+      { frames, sampleRate: SAMPLE_RATE, voice: voiceFacts({ frequency, velocity: 1, gate: true, trigger: 0 }), samples: bank },
       [new Float32Array(frames).fill(frequency), Float32Array.from({ length: frames }, (_, i) => (gate(i) ? 1 : 0))],
       [out],
     )
@@ -99,7 +100,7 @@ describe('sampler node', () => {
     const context = {
       frames: 64,
       sampleRate: SAMPLE_RATE,
-      voice: { frequency: 440, velocity: 1, gate: true, trigger: 0 },
+      voice: voiceFacts({ frequency: 440, velocity: 1, gate: true, trigger: 0 }),
       samples: bankWithRamp(),
     }
     none.process(context, [null, new Float32Array(64).fill(1)], [out])
@@ -223,7 +224,7 @@ describe('sampler node in stereo (ADR-0006; I3a step 5)', () => {
     for (const [id, value] of Object.entries({ root: 69, ...params })) node.set(id, value)
     const out = Array.from({ length: channels }, () => new Float32Array(frames))
     node.process(
-      { frames, sampleRate: SAMPLE_RATE, voice: { frequency, velocity: 1, gate: true, trigger: 0 }, samples: bank },
+      { frames, sampleRate: SAMPLE_RATE, voice: voiceFacts({ frequency, velocity: 1, gate: true, trigger: 0 }), samples: bank },
       [new Float32Array(frames).fill(frequency), Float32Array.from({ length: frames }, (_, i) => (gate(i) ? 1 : 0))],
       [out],
     )

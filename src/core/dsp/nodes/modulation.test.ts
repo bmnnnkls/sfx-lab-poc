@@ -3,13 +3,14 @@ import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
 import { probeOf } from '../probe'
 import { SeededRng } from '../random'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  voice: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 
