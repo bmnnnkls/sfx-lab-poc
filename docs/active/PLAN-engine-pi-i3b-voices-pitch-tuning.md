@@ -645,4 +645,4 @@ under 1-frame renders and with every block split at 64 no step beyond the glide'
 and 120 to 189 in others, HEAD alike, its sites only the arpeggiator's note events. Node rows: note 0.09 to 0.24 µs, the
 filter and the comb flat; the 19 scenes within −2.3% to +3.7%. The reference set 61 of 61 sha256-identical to step 2's
 (`renders/i3b-step3-gate3/` against `renders/i3b-step2-after/`, and a reviewer's render at HEAD); golden 26 failing,
-step 2's list. Typecheck clean; 4639 unit tests; smoke 271, audio 36. Commit `TBD`.
+step 2's list. Typecheck clean; 4639 unit tests; smoke 271, audio 36. Commit `2b2d845`.
