@@ -58,12 +58,13 @@ describe('an insert graph’s plan', () => {
   const patch = stereo(
     noteGraphFrom(
       [
-        { id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter' }, { id: 'l', type: 'lfo' }, { id: 'c', type: 'control' },
+        { id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter' }, { id: 'v', type: 'gain' }, { id: 'l', type: 'lfo' }, { id: 'c', type: 'control' },
         { id: 'k', type: 'control' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' },
       ],
-      ['in.out>f.in', 'l.out>f.cutoff', 'c.out>f.param:resonance', 'k.out>f.param:resonance', 'f.out>out.in', 'in.out>g.in', 'g.out>out.in', 'l.out>g.param:gain'],
+      // The LFO into the lifted VCA's one-channel `cv` (the filter's `cutoff` input was this modulation input until I3b step 5).
+      ['in.out>f.in', 'c.out>f.param:resonance', 'k.out>f.param:resonance', 'f.out>v.in', 'l.out>v.cv', 'v.out>out.in', 'in.out>g.in', 'g.out>out.in', 'l.out>g.param:gain'],
     ),
-    ['f'],
+    ['f', 'v'],
   )
   const plan = compileGraphPlan(patch, SETTINGS)
   const channels = (index: number) => plan.buffers[index]!.channels
@@ -73,18 +74,21 @@ describe('an insert graph’s plan', () => {
     expect(filter.lifted).toBe(true)
     expect(filter.setups).toHaveLength(2) // one instance per channel
     // And the instances are told apart where they are made: each is handed its own channel of the two-channel buffers, and
-    // both the one-channel modulation input.
+    // both the one-channel modulation input (the VCA's `cv`).
+    const vca = nodeOf(plan.stage.nodes, 'v')
     const pool = new BufferPool(plan.graphFrames, 0, 0)
-    const running = instantiateStage(plan.stage, plan.buffers, pool, stageContext(48000, new SampleBank())).byId.get('f')!
+    const running = instantiateStage(plan.stage, plan.buffers, pool, stageContext(48000, new SampleBank())).byId.get('v')!
     const [left, right] = running.ios
-    const input = plan.buffers[filter.inputs[0]!]!
+    const input = plan.buffers[vca.inputs[0]!]!
     expect(left!.inputs[0]![0]!.byteOffset).toBe(pool.channel(input, 0).byteOffset)
     expect(right!.inputs[0]![0]!.byteOffset).toBe(pool.channel(input, 1).byteOffset)
     expect(left!.inputs[0]![0]!.byteOffset).not.toBe(right!.inputs[0]![0]!.byteOffset)
     expect(left!.outputs[0]![0]!.byteOffset).not.toBe(right!.outputs[0]![0]!.byteOffset)
     expect(left!.inputs[1]![0]!.byteOffset).toBe(right!.inputs[1]![0]!.byteOffset)
     expect(filter.outputs.map(channels)).toEqual([2])
-    expect(filter.inputs.map(channels)).toEqual([2, 1])
+    expect(filter.inputs.map(channels)).toEqual([2])
+    expect(vca.outputs.map(channels)).toEqual([2])
+    expect(vca.inputs.map(channels)).toEqual([2, 1])
     expect(nodeOf(plan.stage.nodes, 'g').outputs.map(channels)).toEqual([1])
     expect(channels(plan.out)).toBe(2)
   })
@@ -93,7 +97,9 @@ describe('an insert graph’s plan', () => {
     const filter = nodeOf(plan.stage.nodes, 'f')
     const trackIn = plan.outputs.get(bufferKey('in', 'out'))!
     expect(filter.sums).toEqual([{ target: filter.inputs[0], sources: [trackIn] }])
-    expect(filter.inputs[1]).toBe(plan.outputs.get(bufferKey('l', 'out')))
+    const vca = nodeOf(plan.stage.nodes, 'v')
+    expect(vca.sums).toEqual([])
+    expect(vca.inputs).toEqual([plan.outputs.get(bufferKey('f', 'out')), plan.outputs.get(bufferKey('l', 'out'))])
     expect(nodeOf(plan.stage.nodes, 'g').inputs).toEqual([trackIn, -1])
   })
 
@@ -133,7 +139,7 @@ describe('an instrument’s plan', () => {
       { id: 'note', type: 'note' }, { id: 'c', type: 'control' }, { id: 'osc', type: 'oscillator' }, { id: 'g', type: 'gain', params: { gain: 0.5 } },
       { id: 'd', type: 'delay' }, { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>g.in', 'c.out>g.param:gain', 'g.out>d.in', 'd.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'c.out>g.param:gain', 'g.out>d.in', 'd.out>out.in'],
   )
   const plan = compileInstrumentPlan(patch, SETTINGS)
 
@@ -225,7 +231,7 @@ describe('a node that handles the layout itself', () => {
     const voice = (panned: boolean) =>
       noteGraphFrom(
         [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, ...(panned ? [{ id: 'p', type: 'pan' }] : []), { id: 'out', type: 'output' }],
-        ['n.frequency>osc.freq', ...(panned ? ['osc.out>p.in', 'p.out>out.in'] : ['osc.out>out.in'])],
+        ['n.pitch>osc.param:pitch', ...(panned ? ['osc.out>p.in', 'p.out>out.in'] : ['osc.out>out.in'])],
       )
     for (const [panned, width, layout] of [[false, 1, 'mono'], [true, 2, 'stereo']] as const) {
       const plan = compileInstrumentPlan(voice(panned), SETTINGS)

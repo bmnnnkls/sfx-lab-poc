@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { enumerateControlTargets } from '../control'
 import { exampleProjects } from '../examples'
 import { type AssetPayload, assetSignature } from '../preset'
-import type { PatchNode } from '../patch'
+import type { Patch, PatchNode } from '../patch'
 import type { InstrumentTrack, Project } from '../project'
 import { captureLibraryClip } from './clips'
 import { emptyLibrary } from './types'
@@ -44,15 +45,47 @@ const laneSignature = (project: Project): string => {
   return stableHash64(content.lanes[0]!.graphSignature!)
 }
 
-/** Taken from the code before wires had fields (I2 step 2): a graph without routes must hash the same. */
-const BEFORE_ROUTES: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
-  'low-light': { graphs: 29, shapes: 'ab441199f7ae2eac', lane: '867f07a50867323f' },
-  'glass-rain': { graphs: 20, shapes: '939890e8e1acef65', lane: '9e0d5381efd94811' },
+/**
+ * Frozen graphs without a route (`fixtures/route-free-graphs.json`: two insert graphs with bindings from knobs and an LFO, and a
+ * note graph with a bound knob), and the preset signature of each as the code at `747cd63` worked it out, the commit before I2 step
+ * 2 (`f75fbd2`) gave a wire its route fields (`scripts/engine-harness/pin-route-free-signatures.ts 747cd63`): a graph without
+ * routes signs as it did before routes existed.
+ */
+const ROUTE_FREE = JSON.parse(readFileSync(new URL('./fixtures/route-free-graphs.json', import.meta.url), 'utf8')) as Record<string, { kind: 'audio-effect' | 'note-effect'; graph: Patch }>
+const BEFORE_ROUTE_FIELDS: Readonly<Record<string, string>> = {
+  'insert-chain': 'bc0de82ce57efb59',
+  'insert-tone': '59db2c8f2ed185b7',
+  'notes-transpose': '1776c1fa71f709c7',
 }
 
 describe('signatures of graphs without routes', () => {
-  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what they were', (example) => {
+  const signOf = (kind: 'audio-effect' | 'note-effect', graph: Patch) => stableHash64(assetSignature({ kind, graph, modules: [], sampleIds: [] }))
+
+  it('sign as the code before routes existed signed them (frozen graphs, pinned at 747cd63)', () => {
+    expect(Object.fromEntries(Object.entries(ROUTE_FREE).map(([name, { kind, graph }]) => [name, signOf(kind, graph)]))).toEqual(BEFORE_ROUTE_FIELDS)
+  })
+
+  it('and a route makes one sign otherwise: the guard can fail', () => {
+    const { kind, graph } = ROUTE_FREE['insert-chain']!
+    const routed = { ...graph, connections: graph.connections.map((wire) => (wire.id === 'w5' ? { ...wire, role: 'route' as const, depth: 0.5 } : wire)) }
+    expect(signOf(kind, routed)).not.toBe(BEFORE_ROUTE_FIELDS['insert-chain'])
+  })
+})
+
+/**
+ * The examples' preset signatures and a lane's graph signature, as I3b step 5 left them: the rewire put routes (the cutoff and
+ * pitch CVs) and pitch bindings in them and gave two tracks more voices. Before it (taken at I2 step 2, when no graph of the
+ * examples had a route) they were Low Light ab441199f7ae2eac / 867f07a50867323f and Glass Rain 939890e8e1acef65 /
+ * 9e0d5381efd94811. A change that moves one moves a saved link or preset of the examples: change these on purpose only.
+ */
+const AT_I3B_STEP_5: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
+  'low-light': { graphs: 29, shapes: '0698bdbcc318f94e', lane: 'ee2bd0c7d8227c9b' },
+  'glass-rain': { graphs: 20, shapes: '6becf4bc08029628', lane: '0d8b4a626acf9ef9' },
+}
+
+describe('signatures of the examples', () => {
+  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them', (example) => {
     const project = example.create()
-    expect({ graphs: payloadsOf(project).length, shapes: shapes(project), lane: laneSignature(project) }).toEqual(BEFORE_ROUTES[example.id])
+    expect({ graphs: payloadsOf(project).length, shapes: shapes(project), lane: laneSignature(project) }).toEqual(AT_I3B_STEP_5[example.id])
   })
 })

@@ -91,6 +91,7 @@ interface NodeSetup {
 | `params[i].structural` | `true`: read in `create`, no socket, a change rebuilds the node (ADR-0010) |
 | `params[i].smoothMs` | Ramp time for values set from outside the graph (ADR-0004): 10 ms by default, 0 for enums, switches and stepped counts. A `step` with `smoothMs: 0` also marks a count, which the engine snaps each frame of a ramp; any other `step` is only the knob's resolution (ADR-0004 "The value of a parameter" rule 6). A control whose own `step` parameter is above 0 is a count too: a set of its `value` jumps |
 | `params[i].bindingsOnly` | No real knob range (math operands, a control's own range, `active`), so it takes bindings but no routes (ADR-0004) |
+| `params[i].mainInput` | `true`: the parameter is the node's main input (a pitched node's `pitch`: the oscillator's, the sampler's, the comb's), so the patcher draws its socket in that input's place among the node's own inputs (after the audio ones, before gate, trigger and `fm`; ADR-0003 "Port order" rule 1), not with the other sockets after them. It changes how the card is drawn, nothing the engine does |
 | `params[i].latch` | `'rise'` or `'set'`: the node acts on each set from outside, not only on the value at the block's start. The engine counts, between two blocks, the sets that cross 0.5 upwards from the value the parameter holds, the last set or a curve's last frame (`'rise'`, a switch's press), or every set, equal values included (`'set'`, a reseed), and shows the count in `ParamFrame.latched` for exactly one block, so a press and its release between two blocks still pulse. A stored value counts as one set from the default when the node is created, as v1's compile called `setParam` for every stored parameter (a switch stored on pulses once; one stored off doesn't). A latched parameter is `block` rate, never ramped and has no socket; a curve on it is a value and latches nothing. The count starts the action at the block's start, as `setParam` did, not at the frame of the press (BACKLOG X3) |
 | `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles N channels (ADR-0006): `'mono'` (one channel: the engine downmixes what arrives), `'lift'` (one state per channel, run N times; the default) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces) |
@@ -119,7 +120,7 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
 3. **Derived state** (filter coefficients, increments) is recomputed when a parameter's value differs from the last one
    the node saw. A parameter that enters the signal directly (a gain, a mix) is read per frame under a buffer. A derive
    that costs (a coefficient, an `exp`, a `sin`, a table) is redone at most every 16 frames (`MODULATION_BLOCK`: the
-   filter and the EQ, for the `cutoff` input and for a parameter buffer alike), never only at the block's start, or
+   filter and the EQ under a parameter buffer), never only at the block's start, or
    ADR-0004's ramps would step again. The harness measures a node under a varying parameter against the same node
    under a constant; the target is 1.2×.
 4. Feedback state is guarded: denormals flushed (add and subtract a tiny offset, or snap below 1e-20 to 0), NaN reset

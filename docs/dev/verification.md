@@ -14,7 +14,7 @@ There is one spec file per feature area (`*.smoke.spec.ts` for the UI, `*.audio.
 `tests/browser/support/fixtures.ts` holds the shared helpers and view titles, and `viewRoot(page, title)` scopes a locator
 to one view. The audio project uses a sample-window tap derived from the legacy checks (`support/audio-tap.ts`) to
 measure real output through the worklet; it rejects an inactive tap. The tap reports peaks over a window, not samples,
-so a pitch is read as a level: *Hz to MIDI* less 69, scaled (`support/expression-project.ts`). Gate such a level by
+so a pitch is read as a level: the Note's `pitch` less 69, scaled (`support/expression-project.ts`). Gate such a level by
 the note when a clip loops: a patch without an envelope keeps a released voice sounding until the safety net frees it,
 and the passes' levels add up. Legacy scenarios not yet migrated are listed in
 [browser-checks](../browser-checks/README.md) ([BACKLOG](../BACKLOG.md) T1).
@@ -131,7 +131,7 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`), then the inputs those rows leave unconnected, wired (`node/oscillator/fm`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters and the two reference patches, and µs per voice per block: (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
 | `engine-alloc` | bytes allocated per block by fourteen scenes (eleven of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, and, last, by the oscillator with its `fm` wired ([the allocation probe](#the-allocation-probe)) |
-| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `frequency` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
+| `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `pitch` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -228,19 +228,20 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   block; the metronome; a sample preview looping.
 * *Count-in* is a count-in longer than any run: the transport stopped, the clicks, a scene with an audio clip and a lane
   queued, an instrument holding a note.
-* *Routed* is an instrument holding a chord whose patch routes an LFO and a Perlin into a filter's cutoff (with a lane on it in
-  a session clip that has no notes: a curve as the base under routes), a gain and an oscillator's detune, and whose insert
-  graph routes and binds LFOs and a Perlin into a filter, a gain and a pan: every routed parameter ramps every block (I2 step
-  4), except the cutoffs, gains and detune, which are audio rate and evaluated at every frame (step 5); the insert graph also
+* *Routed* is an instrument holding a chord whose patch binds the oscillator's pitch to the Note's (still, but
+  converted per frame with its routed detune), routes an LFO and a Perlin into a filter's cutoff (with a lane on it in a session clip that has no notes: a curve as
+  the base under routes), a gain and an oscillator's detune, and whose insert graph routes and binds LFOs and a Perlin into a
+  filter, a gain and a pan: every routed parameter ramps every block, except the cutoffs, gains and detune, which are audio
+  rate and evaluated at every frame; the insert graph also
   has each audio-rate path (a gain bound to one LFO, its buffer handed over; a filter bound to an LFO through a Map
   range with a route on top, `log2` per frame; a gain bound to the knob with a route on top), and two nodes in block mode
-  (step 7: a multiply whose inputs are their last frames, and an Add whose operand an LFO binds, taken at the block's last
-  frame). It runs after every row but *sets*, *newest* and *telemetry*, so every earlier row keeps its place.
-* *Sets* sets values from outside every block, each a ramp: an instrument holding a chord, a knob bound to its gain
-  set every block, the strip's volume and pan, the master fader and a master-graph gain every third block, a route's depth in
-  the patch and in the insert graph every fifth, and twice in its 15-block cycle a preset recall of every parameter of the
-  patch and of the insert graph (options and stepped counts jump, a bound parameter takes nothing, and a parameter the node
-  doesn't have goes the way a structural one would; routed bases ramp at block and audio rate); its insert graph's LFO is in
+  (a multiply whose inputs are their last frames, and an Add whose operand an LFO binds, taken at the block's last frame). It runs after every row but *sets*, *newest* and *telemetry*, so every earlier row keeps its place.
+* *Sets* sets values from outside every block, each a ramp: an instrument holding a chord (LFOs routed into its filter's cutoff
+  and resonance and its oscillator's detune), a knob bound to its gain set every block, the strip's volume and pan, the master
+  fader and a master-graph gain every third block, a route's depth in the patch and in the insert graph every fifth, and twice
+  in its 15-block cycle a preset recall of every parameter of the patch and of the insert graph (options and stepped counts jump,
+  a bound parameter takes nothing, and a parameter the node doesn't have goes the way a structural one would; routed bases ramp
+  at block and audio rate); its insert graph's LFO is in
   block mode, and renders the whole block while a recall ramps its parameters. The command objects are made once. It runs
   after *routed*. Send levels are left out: `track/setSends` carries its levels in a record, and reading a double out of it by
   key boxes it (16 bytes a level a command; BACKLOG X10).
@@ -253,7 +254,8 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
 * *Telemetry* is a chord held on a watched instrument (`engine/watchParams`), whose effective values the engine reads after every
   block, more often than the worklet's 30 a second (`Engine.effective()`, the status's `effective` part): a patch with a voice
   envelope bound to a shared filter's cutoff (audio rate, the newest voice) and routed into its resonance, a knob bound to a shared gain, an
-  LFO routed into the oscillator's detune and the envelope into its pitch amount in the voice stage, and an insert graph with an LFO routed
+  LFO routed into the oscillator's detune and the envelope into the LFO's rate in the voice stage, the oscillator's pitch bound to the
+  Note's, and an insert graph with an LFO routed
   into a filter's cutoff and a knob bound to a gain. It reads the same record every time, so it must read 0; the keys are worked
   out again, once, when the owner or a graph changes (`engine/effective.test.ts`). A whole `status()` allocates its own records (the
   tracks, peaks and readouts) whether anything is watched or not, and about 25 bytes more a report with an owner watched (the
@@ -261,8 +263,8 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
   sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
 * *Bent* is a held chord and a clip note every beat under a keyboard's wheel, pressure and CC 74 moving every
-  block, on a patch that routes the Note node's pressure, slide and bend into audio-rate parameters; *bent-still* is the same
-  scene with the keyboard at rest. The clip's notes are note events, so neither reads 0, and the two must read the same: nothing
+  block, on a patch that binds a saw's pitch to the Note node's (a moving pitch: `exp2` per frame) and routes its pressure, slide and
+  bend into audio-rate parameters; *bent-still* is the same scene with the keyboard at rest. The clip's notes are note events, so neither reads 0, and the two must read the same: nothing
   beyond the note events. They run after the channel rows, so every earlier row keeps its place.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
@@ -279,7 +281,7 @@ A render of the shipped content, stored as audio, answers "did the sound change?
 is 61 renders (both examples' scenes, the demo project's, the Starters' tracks and the Factory's items), described in the
 first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after a
 listening check of the renders that changed: the manifest, the fingerprints and the list of what changed are in
-[measurements/engine-pi-i3a](../measurements/engine-pi-i3a/changed-renders.md) (`references.json`, `fingerprints/`;
+[measurements/engine-pi-i3b](../measurements/engine-pi-i3b/changed-renders.md) (`references.json`, `fingerprints/`;
 `MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder). The set the engine work started from stays in
 git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
 `npm run golden` is `GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it

@@ -38,7 +38,7 @@ describe('control nodes in a saved project', () => {
     expect(result.warnings).toEqual([])
     expect(result.project).toEqual(project)
     const loaded = (result.project.tracks[0] as InstrumentTrack).patch
-    expect(loaded.connections.filter((c) => c.to.port.startsWith('param:'))).toHaveLength(2)
+    expect(loaded.connections.filter((c) => c.to.port.startsWith('param:') && c.to.node === filter.id)).toHaveLength(2)
     expect(loaded.nodes.find((n) => n.id === filter.id)!.name).toBe('Bright filter')
     expect(loaded.nodes.find((n) => n.id === 'knob')!.params).toMatchObject({ value: 800, min: 20, max: 20000, curve: 1 })
   })

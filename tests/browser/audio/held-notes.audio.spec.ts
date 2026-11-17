@@ -11,7 +11,7 @@ const patch: Patch = {
     { id: 'out', type: 'output', x: 0, y: 0, params: {} },
   ],
   connections: [
-    { id: 'pitch', from: { node: 'note', port: 'frequency' }, to: { node: 'osc', port: 'frequency' } },
+    { id: 'pitch', from: { node: 'note', port: 'pitch' }, to: { node: 'osc', port: 'param:pitch' } },
     { id: 'gate', from: { node: 'note', port: 'gate' }, to: { node: 'gain', port: 'cv' } },
     { id: 'sound', from: { node: 'osc', port: 'out' }, to: { node: 'gain', port: 'in' } },
     { id: 'out', from: { node: 'gain', port: 'out' }, to: { node: 'out', port: 'in' } },

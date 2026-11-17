@@ -105,9 +105,9 @@ A definition says how it handles them, the plan works out the count of every por
 An instrument track's patch hears what the keyboard does besides notes ([midi](midi.md#pitch-bend-pressure-and-cc)).
 
 * **The pitch wheel bends every voice** by the track's bend range (±2 semitones by default): `Voice` sets
-  `VoiceState.frequency` from the pitch and the wheel every block, so whatever follows the note's frequency bends with
-  it (an oscillator on the Note's frequency, key tracking), with no change to the patch. The sampler and the comb read no
-  voice: they bend through a `Note.pitch` bound to their *Pitch*, which carries the bend.
+  `VoiceState.frequency` from the pitch and the wheel every block, so whatever follows the note bends with it (key tracking,
+  math on the Note's frequency), with no change to the patch. The oscillator, the sampler and the comb read no voice: they
+  bend through a `Note.pitch` bound to their *Pitch*, which carries the bend.
 * **The Note node** has *Pressure* (0 to 1) and *Bend* (−1 to 1) after *Freq*, *Gate* and *Vel*; ports are saved by id,
   so old patches are unchanged. To use the wheel for something else than pitch, set the track's bend range to 0 and
   wire *Bend*. Outside a voice (shared, global and insert stages) they are 0, like the note.
@@ -117,7 +117,7 @@ An instrument track's patch hears what the keyboard does besides notes ([midi](m
   output fed only by it still sounds only while a note does, since the Output node runs per voice.
 * These values change once per block. A block-rate parameter they reach reads them at the block's end and ramps across that
   block from the value the previous block ended on (ADR-0004), so a 7-bit CC does not step it at the block's edge. An audio-rate
-  parameter (a filter's `cutoff`, an oscillator's `frequency` or `detune`, a gain's `gain`) gets no buffer from a source that
+  parameter (a filter's `cutoff`, an oscillator's `pitch` or `detune`, a gain's `gain`) gets no buffer from a source that
   holds still through the block, so it takes the new value at the block's start and steps (`RunningTable.runAudio`): a cutoff
   swept by a 7-bit CC steps at each new value. A patch where that steps audibly, or that wants a longer glide, puts a *Smooth*
   node after them.
@@ -133,11 +133,13 @@ output you wire into another node's input.
   `gate` input restarts the cycle on a rising edge, so each note gets the same modulation; unconnected it free-runs.
   *Sync* `beat` reads *Rate* in cycles per beat of the project's tempo (1 is once a beat, 0.25 once a bar) instead of hertz, so the LFO keeps
   time when the tempo changes (see "Tempo in the DSP"); the card's picture, which only knows hertz, shows a rough number of cycles then.
-* **Filter `cutoff` input** moves the cutoff exponentially: CV +1 raises it by *CV amt* octaves (param, default 2).
-  While modulated, coefficients are redesigned every 16 samples. Unconnected, the filter is exactly as before.
-* **Filter key tracking** (*Key track*, 0 to 1, default 0): the cutoff follows the voice's note, `cutoff × (note / middle C) ^ keyTrack`, so at 1 an
-  octave up is an octave brighter and *Cutoff* is where it sits at middle C. It reads `ProcessContext.note.frequency`, so it works in a voice; in
-  a shared, global or insert stage there is no note (frequency 0) and nothing moves. Coefficients are redesigned only when the ratio changes.
+* **Filter cutoff modulation** is a route on `cutoff` (ADR-0004): on its logarithmic knob, so a source routed at a depth of one octave
+  per unit (1 over the knob's 9.97 octaves) raises it an octave at 1, the sum clamped to 20 Hz–20 kHz. Under it the coefficients are
+  redesigned every 16 frames, for each stretch's last frame.
+* **Filter key tracking** (*Key track*, 0 to 1, default 0): the cutoff follows the voice's pitch, `cutoff × 2^(keyTrack · (pitch − 60) / 12)`, so
+  at 1 an octave up is an octave brighter and *Cutoff* is where it sits at C4. It reads the voice's pitch fact (`PITCH`, the target at the
+  render's end), so it works in a voice; in a shared, global or insert stage there is no note and nothing moves. Coefficients are redesigned
+  only when the ratio changes.
 * **Comb** (`dsp/nodes/comb.node.ts`, Filters, per voice): a feedback comb whose delay is one period of a pitch, so it rings at that pitch and its
   harmonics: a short noise burst through it is a plucked string (Karplus-Strong), a drum a metallic ring. It rings at *Pitch* (a note
   number, audio rate; bound to `Note.pitch` it rings at the note, unwired at the stored pitch) shifted by *Transpose* semitones, held
@@ -148,8 +150,10 @@ output you wire into another node's input.
   tempo the block is played at (0.75 is a dotted eighth), turned into seconds every block and capped at the 2 s line, so the echoes follow a
   change of tempo; the card's picture draws it at 120 BPM. *Time* shows no fixed unit for that reason (like the LFO's *Rate*). Both examples'
   echo returns use it (0.75 beats, and a *Time* knob from an eighth of a beat to two beats in steps of an eighth of a beat).
-* **Oscillator `pitch` input** bends pitch by *Pitch CV* semitones per unit (default 2), exponentially; its `fm` input
-  is linear FM, Hz added to the frequency per frame.
+* **Oscillator pitch** is a parameter, a note number (0 to 135, default 57, 220 Hz; ADR-0003), bound to `Note.pitch` to play notes,
+  its modulation a route in semitones (one over the knob's 135 per semitone); it converts once per block while it holds still and per
+  frame through `exp2` while it moves (ADR-0005 rule 7). Its `fm` input is linear FM, Hz added to the frequency per frame; below 0 Hz
+  the phase runs backwards, wrapped into 0 to 1. Its socket is drawn first, in the main input's place (`ParamSpec.mainInput`).
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always

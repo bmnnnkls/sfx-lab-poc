@@ -15,6 +15,9 @@ import { graphShape } from './clips'
  * (an instrument, an audio and a return track, a bus group), and every signature the Factory catalog holds. The expectation
  * was taken from HEAD (4edb99d) before the field changed (`fixtures/shipped-signatures.json`, each signature's sha256). Ids
  * made with `createId` come from a seeded `Math.random`, so the demo project and the default graphs sign the same each run.
+ * Written again at I3b step 5, which rewired the content (signatures hold port ids): 131 of the 272 moved, the graphs holding a
+ * bound or routed oscillator or a routed cutoff, every asset of the two examples (an asset carries the project's modules, and the
+ * Organ, the Mallet and *Scale note* were rewired), and their Factory revisions; the Pad's and the Stab's voice count went to 16.
  */
 
 /** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */

@@ -76,7 +76,8 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
   an output for math recipes; it is `pitch` in Hz.
 * **Oscillators, the sampler, the comb or string, and key tracking read `pitch` only.** An oscillator's `pitch` is an
   audio-rate **parameter** (ADR-0004): its stored value sounds when nothing is wired (a drone), and `Note.pitch` is its
-  usual binding. There is no Hz input. Linear FM goes through the `fm` and `pm` inputs (from I5, ADR-0014).
+  usual binding. There is no Hz input. Linear FM goes through the `fm` input, Hz added to the frequency the pitch makes
+  (from I3), and phase modulation through `pm` (from I5, ADR-0014).
 * **Pitch modulation is a route** on `pitch`, its depth shown in semitones (ADR-0004), not a scaled CV input. The
   oscillator's `pitchAmount` and `pitch` input and the filter's `cvAmount` and `cutoff` input go (I3).
 * **Key tracking** is a pitch amount around C4 (60): 1 means the cutoff follows the note one to one.
@@ -134,7 +135,7 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
 ## Consequences
 
 * `PortKind` becomes `'audio' | 'notes'`; `stereo` and `control` go.
-* The examples are rebuilt: `note.frequency>osc.freq` becomes `note.pitch>osc.pitch`, and the two ratio chains (the
+* The examples are rebuilt: `note.frequency>osc.freq` becomes `note.pitch>osc.param:pitch`, and the two ratio chains (the
   FM bell's *Modulator pitch* in `src/core/examples/generative/modules.ts` and `factory/starters.ts`) become semitone
   offsets.
 * Declared meanings give the patcher wire colours (IDEAS F6) for free.

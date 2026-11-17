@@ -66,6 +66,11 @@ export interface ParamSpec {
   readonly curve?: 'linear' | 'log' | 'exp'
   /** `false`: no socket for this parameter although it is numeric (a setting, or a value the panel owns, such as a switch's state). */
   readonly socket?: false
+  /**
+   * `true`: the parameter is the node's main input (a pitched node's `pitch`), so its socket is drawn in that input's place among
+   * the node's own inputs, after the audio ones (ADR-0003 "Port order" rule 1), not with the other sockets after them.
+   */
+  readonly mainInput?: true
   /** `'block'` (the default): one value per block, ramped by the engine. `'audio'`: a per-frame buffer whenever a source, a curve or a ramp moves it inside the block, none while all of them hold still. */
   readonly rate?: 'block' | 'audio'
   /** Read in `create`, no socket, never ramped; a change rebuilds the node (ADR-0010). */

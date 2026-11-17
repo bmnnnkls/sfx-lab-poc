@@ -42,7 +42,7 @@ describe('the reference patches', () => {
     expect(flagshipPatch().nodes.find((node) => node.type === 'filter')?.params.slope).toBe(1)
   })
 
-  it('the flagship voice has six chains of nine routes and no binding', () => {
+  it('the flagship voice has six chains of nine routes, and no binding but the saws’ pitch on the Note’s', () => {
     const connections = flagshipPatch().connections
     const routes = connections.filter((wire) => wire.role === 'route')
     const target = (wire: (typeof routes)[number]) => `${wire.to.node}.${wire.to.port}`
@@ -59,7 +59,8 @@ describe('the reference patches', () => {
         'n_note.velocity>n_filt.param:cutoff@0.301',
       ].sort(),
     )
-    expect(connections.filter((wire) => wire.to.port.startsWith('param:') && wire.role !== 'route')).toEqual([])
+    const bindings = connections.filter((wire) => wire.to.port.startsWith('param:') && wire.role !== 'route')
+    expect(bindings.map((wire) => `${wire.from.node}.${wire.from.port}>${wire.to.node}.${wire.to.port}`)).toEqual(['n_note.pitch>n_osc1.param:pitch', 'n_note.pitch>n_osc2.param:pitch', 'n_note.pitch>n_osc3.param:pitch'])
   })
 
   it('the unison stack has seven saws and two 24 dB filters', () => {

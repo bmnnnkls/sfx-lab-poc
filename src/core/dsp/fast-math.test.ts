@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXP2_MAX, EXP2_MIN, LOG2_MIN, exp2, log2 } from './fast-math'
+import { EXP2_MAX, EXP2_MIN, LOG2_MIN, exp2, exp2At, log2 } from './fast-math'
 
 /** A thousandth of a cent as a ratio less 1: the most ADR-0005 rule 7 lets a fast pitch conversion be off by. */
 const THOUSANDTH_OF_A_CENT = 2 ** (0.001 / 1200) - 1
@@ -95,6 +95,19 @@ const worstLog = (inputs: Iterable<number>): { error: number; at: number } => {
   }
   return { error, at }
 }
+
+describe('exp2At', () => {
+  it('is exp2 bit for bit, written in place, over the range, its seams, past its ends and at NaN', () => {
+    const inputs = [...grid(EXP2_MIN - 3, EXP2_MAX + 3, 99_991), ...grid(-0.5000001, -0.4999999, 64), ...grid(0.4999999, 0.5000001, 64), 0, -0, Infinity, -Infinity, Number.NaN]
+    const cell = new Float64Array(3)
+    for (const x of inputs) {
+      cell[1] = x
+      exp2At(cell, 1)
+      expect(Object.is(cell[1], exp2(x)), `${x}`).toBe(true)
+    }
+    expect([cell[0], cell[2]]).toEqual([0, 0])
+  })
+})
 
 describe('log2', () => {
   it('is within a thousandth of a cent of Math.log2 over its whole range, with room to spare (ADR-0005 rule 7)', () => {

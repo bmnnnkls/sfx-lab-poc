@@ -1,4 +1,4 @@
-import { MAX_CHANNELS } from '../dsp'
+import { MAX_CHANNELS, requireNodeDefinition } from '../dsp'
 import {
   type ControlDisplay,
   type ControlSize,
@@ -213,6 +213,44 @@ export const patchOf = (specs: readonly NodeSpec[], wires: readonly string[], op
   })
   return { nodes: laidOut(nodes, connections, modules), connections }
 }
+
+// ---- Pitch and cutoff in a wire (I3b decision 4: the rewire's arithmetic, written once)
+
+const specOf = (type: string, param: string) => {
+  const spec = requireNodeDefinition(type).params.find((candidate) => candidate.id === param)
+  if (!spec) throw new Error(`${type} has no parameter ${param}`)
+  return spec
+}
+const pitchSpec = specOf('oscillator', 'pitch')
+const cutoffSpec = specOf('filter', 'cutoff')
+/** A pitch parameter's travel in semitones (linear, 0 to 135: the oscillator's, the sampler's and the comb's alike). */
+const PITCH_TRAVEL = pitchSpec.max - pitchSpec.min
+/** A cutoff's travel in octaves (logarithmic, 20 Hz to 20 kHz: 9.97). */
+const CUTOFF_OCTAVES = Math.log2(cutoffSpec.max / cutoffSpec.min)
+
+/** A route's depth as a wire writes it after `@`: in units of the knob's travel (ADR-0004 rule 2), from −1 to 1. */
+const depthOf = (depth: number): string => {
+  if (!Number.isFinite(depth) || Math.abs(depth) > 1) throw new Error(`A route's depth ${depth} is outside -1..1`)
+  return String(depth)
+}
+
+/**
+ * The depth of a route into a pitch parameter (`…param:pitch@${semitones(5)}`) that moves it `n` semitones for each unit of its
+ * source: what a source wired into the oscillator's old pitch input at a Pitch CV of `n` did.
+ */
+export const semitones = (n: number): string => depthOf(n / PITCH_TRAVEL)
+
+/**
+ * The depth of a route into a filter's cutoff (`…param:cutoff@${octaves(2)}`) that moves it `n` octaves for each unit of its
+ * source, on the knob's logarithmic scale: what a source wired into the filter's old cutoff input at a CV amount of `n` did.
+ */
+export const octaves = (n: number): string => depthOf(n / CUTOFF_OCTAVES)
+
+/** The pitch (a note number, ADR-0003) that sounds at `hz`: `69 + 12 · log2(hz / 440)`. */
+export const pitchOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440)
+
+/** The semitones a frequency ratio is: `12 · log2(ratio)`, so an octave up is 12. */
+export const semitonesOf = (ratio: number): number => 12 * Math.log2(ratio)
 
 // ---- Modules
 

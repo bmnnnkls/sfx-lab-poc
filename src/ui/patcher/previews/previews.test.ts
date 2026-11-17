@@ -22,8 +22,11 @@ const inside = (preview: Preview) =>
 const risingCrossings = (points: readonly Point[]) => points.slice(1).filter((p, i) => points[i]![1] > PREVIEW_HEIGHT / 2 && p[1] <= PREVIEW_HEIGHT / 2).length
 
 describe('the oscillator', () => {
+  /** The pitch (a note number) that sounds at `hz`. */
+  const pitchOf = (hz: number) => 69 + 12 * Math.log2(hz / 440)
+
   it('draws more cycles for a higher pitch, between one and eight', () => {
-    const cycles = (frequency: number) => risingCrossings(main(oscillatorPreview({ waveform: 0, frequency })))
+    const cycles = (frequency: number) => risingCrossings(main(oscillatorPreview({ waveform: 0, pitch: pitchOf(frequency) })))
     expect(cycles(20)).toBeLessThanOrEqual(1)
     expect(cycles(220)).toBeGreaterThan(cycles(60))
     expect(cycles(4000)).toBeGreaterThan(cycles(220))
@@ -33,22 +36,22 @@ describe('the oscillator', () => {
 
   it('follows detune: an octave up (1200 ct) has more cycles than none', () => {
     expect(cyclesForFrequency(220 * 2)).toBeGreaterThan(cyclesForFrequency(220))
-    const flat = risingCrossings(main(oscillatorPreview({ frequency: 440, detune: 0 })))
-    const sharp = risingCrossings(main(oscillatorPreview({ frequency: 440, detune: 1200 })))
+    const flat = risingCrossings(main(oscillatorPreview({ pitch: 69, detune: 0 })))
+    const sharp = risingCrossings(main(oscillatorPreview({ pitch: 69, detune: 1200 })))
     expect(sharp).toBeGreaterThanOrEqual(flat)
   })
 
   it('draws each wave: a square only has two heights, a sine has many, a saw ramps', () => {
-    const heights = (waveform: number) => new Set(main(oscillatorPreview({ waveform, frequency: 220 })).map(([, y]) => y))
+    const heights = (waveform: number) => new Set(main(oscillatorPreview({ waveform, pitch: 57 })).map(([, y]) => y))
     expect(heights(2).size).toBe(2)
     expect(heights(0).size).toBeGreaterThan(10)
-    const saw = main(oscillatorPreview({ waveform: 1, frequency: 20 }))
+    const saw = main(oscillatorPreview({ waveform: 1, pitch: pitchOf(20) }))
     expect(saw[0]![1]).toBeGreaterThan(saw[Math.floor(saw.length / 2) - 2]![1]) // starts low (large y) and rises
   })
 
   it('stays inside its box for any value, and survives numbers out of range', () => {
-    for (const frequency of [-5, 0, 20, 4000, 1e9, Number.NaN]) {
-      for (const waveform of [-1, 0, 1, 2, 3, 9]) expect(inside(oscillatorPreview({ waveform, frequency })), `${waveform} ${frequency}`).toBe(true)
+    for (const pitch of [-500, -5, 0, pitchOf(20), 135, 1e9, Number.NaN]) {
+      for (const waveform of [-1, 0, 1, 2, 3, 9]) expect(inside(oscillatorPreview({ waveform, pitch })), `${waveform} ${pitch}`).toBe(true)
     }
   })
 })

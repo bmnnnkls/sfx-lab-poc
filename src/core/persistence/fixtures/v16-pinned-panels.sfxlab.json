@@ -95,9 +95,8 @@
               "y": 40,
               "params": {
                 "waveform": 1,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -109,7 +108,6 @@
                 "mode": 0,
                 "cutoff": 700,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -162,11 +160,11 @@
               "id": "wire_h9eikcef",
               "from": {
                 "node": "node_5boo89e4",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_bbwyd5n5",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {
@@ -440,9 +438,8 @@
               "y": 40,
               "params": {
                 "waveform": 2,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -454,7 +451,6 @@
                 "mode": 0,
                 "cutoff": 2000,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -507,11 +503,11 @@
               "id": "wire_cz5f1359",
               "from": {
                 "node": "node_ag2bc90s",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_6xp6pyw1",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

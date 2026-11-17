@@ -14,7 +14,7 @@ deciders: project owner
 * Only automation curves, and wires downstream of one, reach a node per frame. The stage loop did it by re-running the
   whole node once per frame with `frames = 1`, allocating a buffer, a `Map` and closures per call. Automation of a wired
   parameter is dropped.
-* Three nodes have dedicated audio-rate modulation inputs, each in its own unit: the oscillator's `pitch` (semitones ×
+* Three nodes had dedicated audio-rate modulation inputs, each in its own unit: the oscillator's `pitch` (semitones ×
   *Pitch CV*), the filter's `cutoff` (octaves × *CV amt*) and the gain's `cv` (a multiplier).
 * Voice outputs wired into a shared node are summed across voices (`src/core/instrument/stages.ts`), into a socket as
   into an input.
@@ -85,9 +85,8 @@ The mechanics are ADR-0005's.
    exception is a mono retrigger's `Note.velocity`: it ramps from the sounding note's velocity to the new note's, since
    the envelope restarts from its level and would not hide a step (legato keeps the phrase's velocity).
 2. **Audio rate.** A parameter declared `rate: 'audio'` reads every source per frame whenever anything feeds it:
-   oscillator `pitch`, filter `cutoff`, gain `gain`; nodes added later declare their own. Until I3 gives the
-   oscillator its `pitch`, its `frequency` and `detune` are the audio-rate ones (`detune` is what a played oscillator
-   can be modulated on, since a wired `freq` input overrides `frequency`). When every source holds still through the
+   oscillator `pitch` and `detune`, filter `cutoff`, gain `gain`, the sampler's and the comb's `pitch`; nodes added later
+   declare their own. When every source holds still through the
    block (each frame the same, bit for bit), the formula is worked out once, as at block rate, and the node gets no
    buffer (ADR-0005's `ParamFrame`), so a parameter bound to a knob that isn't turned sounds and runs as an unwired one.
 3. **Automation** curves feed the same buffers. The per-frame re-runs of an automated node go away. A curve is the

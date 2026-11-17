@@ -21,13 +21,13 @@ const PANNED: Patch = noteGraphFrom(
     { id: 'p', type: 'pan' },
     { id: 'out', type: 'output' },
   ],
-  ['n.frequency>osc.freq', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in', 'p.out>out.in'],
+  ['n.pitch>osc.param:pitch', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in', 'p.out>out.in'],
 )
 
 /** The same sine, mono. */
 const MONO: Patch = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'out', type: 'output' }],
-  ['n.frequency>osc.freq', 'osc.out>out.in'],
+  ['n.pitch>osc.param:pitch', 'osc.out>out.in'],
 )
 
 const engineWith = (patch: Patch, fx: Patch = createDefaultFxGraph()) => {

@@ -322,3 +322,25 @@ describe('parameters are read once per block', () => {
     expect(rises).toBe(9) // ten cycles in 10 ms, the first starting high
   })
 })
+
+describe('the conversions on an input that holds one value (their constant shortcut)', () => {
+  /** The same input one frame per block: every frame converted on its own. */
+  const frameByFrame = (type: string, input: Float32Array): Float32Array => {
+    const definition = requireNodeDefinition(type)
+    const node = probeOf(definition, SAMPLE_RATE)
+    const out = new Float32Array(input.length)
+    for (let i = 0; i < input.length; i++) node.process(context(1), [input.subarray(i, i + 1)], [out.subarray(i, i + 1)])
+    return out
+  }
+  const bits = (values: Float32Array) => Array.from(new Uint32Array(values.buffer, values.byteOffset, values.length))
+
+  it.each(['semitonesToRatio', 'ratioToSemitones', 'dbToGain', 'gainToDb', 'hzToMs', 'msToHz'])('%s: a held value, a block that moves, and runs of each, bit for bit as each frame converted alone', (type) => {
+    for (const held of [0, -0, 1, 0.73, 2.76, -12.5, 440, 1e-9, -3]) {
+      const input = new Float32Array(300).fill(held)
+      expect(bits(run(type, {}, [input])), `${type} ${held}`).toEqual(bits(frameByFrame(type, input)))
+    }
+    // Held stretches that change mid-block, a NaN among them.
+    const stepped = Float32Array.from({ length: 300 }, (_, i) => (i === 150 ? Number.NaN : [0.5, 0.5, 2, -0, 0][Math.floor(i / 61)] as number))
+    expect(bits(run(type, {}, [stepped])), type).toEqual(bits(frameByFrame(type, stepped)))
+  })
+})

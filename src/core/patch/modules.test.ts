@@ -22,7 +22,7 @@ const grouped = () => {
 describe('grouping nodes into a module', () => {
   it('turns the connections that crossed the selection edge into ports', () => {
     const { module } = grouped()
-    expect(module.inputs.map((port) => port.label)).toEqual(['Freq'])
+    expect(module.inputs.map((port) => port.label)).toEqual(['Pitch']) // the oscillator's pitch socket, bound to the Note's pitch
     expect(module.outputs.map((port) => port.label)).toEqual(['Out'])
     expect(module.patch.nodes).toHaveLength(2)
     expect(module.patch.connections).toHaveLength(1) // oscillator -> filter stays inside
@@ -128,8 +128,8 @@ describe('using a module', () => {
     const note = nodeOf(patch, 'note')
     const empty = { ...patch, connections: [] }
     const port = module.inputs[0]!.id
-    expect(connect(empty, { node: note.id, port: 'frequency' }, { node: use.id, port }).connections).toHaveLength(0)
-    expect(connect(empty, { node: note.id, port: 'frequency' }, { node: use.id, port }, { modules: [module] }).connections).toHaveLength(1)
+    expect(connect(empty, { node: note.id, port: 'pitch' }, { node: use.id, port }).connections).toHaveLength(0)
+    expect(connect(empty, { node: note.id, port: 'pitch' }, { node: use.id, port }, { modules: [module] }).connections).toHaveLength(1)
   })
 })
 

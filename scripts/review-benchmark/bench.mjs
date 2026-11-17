@@ -10,7 +10,7 @@ const RATE=Number(process.env.BENCH_RATE ?? 48000), QUANTUM=128;
 console.log(JSON.stringify({commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),dirty:execFileSync('git',['status','--short'],{encoding:'utf8'}).trim(),node:process.version,cpu:os.cpus()[0]?.model,platform:os.platform(),arch:os.arch(),rate:RATE,quantum:QUANTUM,warmSeconds:1,trials:5}));
 function synthetic(n) {
  const p=createEmptyProject(), base=p.tracks[0];
- const patch=noteGraphFrom([{id:'note',type:'note'},{id:'osc',type:'oscillator'},{id:'out',type:'output'}],['note.frequency>osc.freq','osc.out>out.in']);
+ const patch=noteGraphFrom([{id:'note',type:'note'},{id:'osc',type:'oscillator'},{id:'out',type:'output'}],['note.pitch>osc.param:pitch','osc.out>out.in']);
  const noteGraph=noteGraphFrom([{id:'in',type:'clipNotes'},{id:'tr',type:'transpose',params:{semitones:0}},{id:'out',type:'noteOut'}],['in.out>tr.in','tr.out>out.in']);
  return {...p,tracks:Array.from({length:n},(_,i)=>({...base,id:`t${i}`,voices:defaultVoiceSettings(4),patch,noteGraph,clips:[{...createClip('held',100,[createNote(60,0,100,0.5)]),id:`c${i}`}]}))};
 }

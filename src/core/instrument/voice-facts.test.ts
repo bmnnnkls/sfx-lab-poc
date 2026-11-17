@@ -310,6 +310,115 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
     }
   })
 
+  /**
+   * The glides and the pitch's carried ramp of a mono or legato voice under renders of `piece` frames, worked out again here
+   * (`glide.ts`, `dsp/voice-facts.ts`): `play(key)` starts a gliding note from where the glide is (the run's first note does not
+   * glide), the pitch's ramp going on (a carried start: it never resets), and `render(frames)` moves the glide on and the ramp
+   * to where the glide is at the render's end.
+   */
+  const gliding = (time: number, first: number, piece: number) => {
+    const glide = { now: first, target: first, rate: 0 }
+    const pitch = new Ramp(first)
+    const expected: number[] = []
+    return {
+      expected,
+      play: (key: number) => {
+        glide.rate = Math.abs(key - glide.now) / (time * RATE)
+        glide.target = key
+      },
+      render: (frames: number) => {
+        for (let done = 0; done < frames; done += piece) {
+          const length = Math.min(piece, frames - done)
+          if (glide.now !== glide.target) {
+            const next = glide.now < glide.target ? glide.now + glide.rate * length : glide.now - glide.rate * length
+            glide.now = glide.now < glide.target ? Math.min(next, glide.target) : Math.max(next, glide.target)
+          }
+          expected.push(...pitch.render(glide.now, length))
+        }
+      },
+    }
+  }
+
+  it('a mono retrigger in the middle of a glide follows the carried ramp frame by frame, within a float32 step or two, wherever it comes and however the renders are split', () => {
+    // The test above bounds the step at the retrigger; this holds every frame to the model, so a ramp reset there (a step of the
+    // glide's rate times the ramp's frames left, up to 1.27 semitones) misses by thousands of float32 steps, not a few dozen.
+    for (const [offset, piece] of [[1, BLOCK], [64, BLOCK], [127, BLOCK], [0, 1], [64, 64]] as const) {
+      const instrument = instrumentOf(factPatch('pitch'), 4, createTrackExpression(2), { mode: 'mono', glide: { mode: 'always', time: 0.05 } })
+      const model = gliding(0.05, 48, piece)
+      const out: number[] = []
+      const renderFor = (frames: number) => {
+        for (let done = 0; done < frames; done += piece) out.push(...render(instrument, Math.min(piece, frames - done)))
+        model.render(frames)
+      }
+      instrument.noteOn(48, 1)
+      renderFor(BLOCK)
+      instrument.noteOn(72, 1)
+      model.play(72)
+      renderFor(8 * BLOCK + offset)
+      instrument.noteOn(60, 1)
+      model.play(60)
+      renderFor(21 * BLOCK)
+      expectFrames(out, model.expected, `retriggered ${offset} frames into a block, renders of ${piece}`)
+    }
+  })
+
+  it('a legato change in the middle of a glide does not step the pitch either: it follows the carried ramp, the keys held', () => {
+    for (const [offset, piece] of [[1, BLOCK], [64, BLOCK], [127, BLOCK], [0, 1], [64, 64]] as const) {
+      const instrument = instrumentOf(factPatch('pitch'), 4, createTrackExpression(2), { mode: 'legato', glide: { mode: 'legato', time: 0.05 } })
+      const model = gliding(0.05, 48, piece)
+      const out: number[] = []
+      const renderFor = (frames: number) => {
+        for (let done = 0; done < frames; done += piece) out.push(...render(instrument, Math.min(piece, frames - done)))
+        model.render(frames)
+      }
+      // 48 held, then 72 while it is held (a legato change, which glides), then 60 while both are held, on 72's way up.
+      instrument.noteOn(48, 1)
+      renderFor(BLOCK)
+      instrument.noteOn(72, 1)
+      model.play(72)
+      renderFor(8 * BLOCK + offset)
+      const at = out.length
+      instrument.noteOn(60, 1)
+      model.play(60)
+      renderFor(21 * BLOCK)
+      const around = out.slice(at - BLOCK, at)
+      const step = Math.abs((out[at] as number) - (out[at - 1] as number))
+      expect(step, `changed ${offset} frames into a block, renders of ${piece}`).toBeLessThanOrEqual(largestStep(around) + 2 * ulp(72))
+      expectFrames(out, model.expected, `changed ${offset} frames into a block, renders of ${piece}`)
+      expect(out[out.length - 1]).toBe(60)
+    }
+  })
+
+  it('a mono retrigger of the same key soon after its glide arrived does not step the pitch, which may still be on its way there', () => {
+    // Under renders of 1 or 64 frames the pitch trails the glide by up to 128 frames: when the glide reaches 72 the pitch is up to
+    // 1.26 semitones short. The same key again, 20 frames later, glides nowhere (its rate is 0 at no distance), and the pitch goes
+    // on along its ramp to 72 rather than jumping there.
+    for (const piece of [1, 64]) {
+      const instrument = instrumentOf(factPatch('pitch'), 4, createTrackExpression(2), { mode: 'mono', glide: { mode: 'always', time: 0.05 } })
+      const model = gliding(0.05, 48, piece)
+      const out: number[] = []
+      const renderFor = (frames: number) => {
+        for (let done = 0; done < frames; done += piece) out.push(...render(instrument, Math.min(piece, frames - done)))
+        model.render(frames)
+      }
+      instrument.noteOn(48, 1)
+      renderFor(BLOCK)
+      instrument.noteOn(72, 1)
+      model.play(72)
+      // The glide's 2400 frames, and 20 more: the glide has arrived, the pitch's ramp has not.
+      renderFor(2400 + 20)
+      const at = out.length
+      expect(72 - (out[at - 1] as number), `renders of ${piece}: the pitch trails`).toBeGreaterThan(0.1)
+      instrument.noteOn(72, 1)
+      model.play(72)
+      renderFor(4 * BLOCK)
+      const step = Math.abs((out[at] as number) - (out[at - 1] as number))
+      expect(step, `renders of ${piece}`).toBeLessThanOrEqual(largestStep(out.slice(at - BLOCK, at)) + 2 * ulp(72))
+      expectFrames(out, model.expected, `renders of ${piece}`)
+      expect(out[out.length - 1]).toBe(72)
+    }
+  })
+
   it('a second start before any render keeps what the first carried: a mono retrigger and another note on the same frame ramp the velocity from the sounding note’s', () => {
     const instrument = instrumentOf(factPatch('velocity'), 1, createTrackExpression(2), { mode: 'mono' })
     instrument.noteOn(60, 0.1)
@@ -350,7 +459,7 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
 const velocityGainPatch = (): Patch =>
   noteGraphFrom(
     [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
-    ['note.frequency>osc.freq', 'osc.out>g.in', 'note.velocity>g.cv', 'g.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'note.velocity>g.cv', 'g.out>out.in'],
   )
 
 /** The largest second difference |x[i+1] − 2x[i] + x[i−1]| over frames `from` to `to`. */

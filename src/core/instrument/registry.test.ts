@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type NodeDefinition, type PortMeaning, type PortSpec, nodeDefinitions, paramSockets } from '../dsp'
+import { type NodeDefinition, type PortMeaning, type PortSpec, drawnInputs, nodeDefinitions, paramSockets } from '../dsp'
 import { CONTROL_PORTS } from '../patch'
 
 /**
@@ -29,9 +29,10 @@ const FIXED_NAMES: Readonly<Record<string, PortMeaning>> = {
 type Rule = 'main output is out' | 'fixed name keeps its meaning' | 'input order'
 
 /**
- * Every port that breaks a rule today. Saved files address ports by id (`PatchConnection.to.port`), so renaming one is a
- * file-format change: the four renames of I1 came with the v16 bump, and each entry left says what resolves it. A test
- * fails when an entry stops being a violation or a violation has no entry, so the table only shrinks.
+ * Every port that breaks a rule. Saved files address ports by id (`PatchConnection.to.port`), so renaming one is a file-format
+ * change: the four renames of I1 came with the v16 bump, and I3b step 5 took the oscillator's `pitch` input out (its pitch is a
+ * parameter, ADR-0003). The entry left is by design: ADR-0003 "Pitch" makes the Note node's sounding pitch its first output. A
+ * test fails when an entry stops being a violation or a violation has no entry, so the table only shrinks.
  */
 const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; readonly rule: Rule; readonly why: string }> = [
   {
@@ -39,12 +40,6 @@ const EXCEPTIONS: ReadonlyArray<{ readonly node: string; readonly port: string; 
     port: 'pitch',
     rule: 'main output is out',
     why: 'The Note node has no `out`: its outputs are the facts of the voice (ADR-0007 rule 6), the sounding pitch first (ADR-0003 "Pitch").',
-  },
-  {
-    node: 'oscillator',
-    port: 'pitch',
-    rule: 'fixed name keeps its meaning',
-    why: 'Its `pitch` input is a modulation in semitones scaled by `pitchAmount`, not a pitch. I3 (ADR-0003, ADR-0014) removes the input, the `freq` input and `pitchAmount` for a `pitch` parameter.',
   },
 ]
 
@@ -74,6 +69,21 @@ describe('the registry’s ports follow ADR-0003', () => {
     const listed = EXCEPTIONS.map(({ node, port, rule }) => `${node}.${port}: ${rule}`)
     expect(found.sort()).toEqual(listed.sort())
     for (const exception of EXCEPTIONS) expect(exception.why.length, `${exception.node}.${exception.port}`).toBeGreaterThan(20)
+  })
+
+  it('draws the inputs in that order too, a main-input parameter’s socket (`ParamSpec.mainInput`, a pitch) in its input’s place and every other socket after', () => {
+    for (const definition of registry) {
+      const drawn = drawnInputs(definition, (port) => port, (socket) => socket)
+      const own = drawn.filter((port) => !port.id.startsWith('param:') || definition.params.find((spec) => `param:${spec.id}` === port.id)?.mainInput === true)
+      own.forEach((port, index) => {
+        const before = own[index - 1]
+        if (before) expect(inputRank(before) <= inputRank(port), `${definition.type}: ${before.id} before ${port.id}`).toBe(true)
+      })
+      // The other sockets come after every input of the node's own.
+      const firstSocket = drawn.findIndex((port) => !own.includes(port))
+      if (firstSocket >= 0) expect(drawn.slice(firstSocket).every((port) => !own.includes(port)), definition.type).toBe(true)
+    }
+    expect(registry.find((definition) => definition.type === 'oscillator')!.params.find((spec) => spec.id === 'pitch')?.mainInput).toBe(true)
   })
 
   it('puts the inputs in ADR-0003’s order: audio, pitch, gate and trigger, pm / fm / sync, sidechain', () => {
@@ -173,6 +183,6 @@ describe('the registry’s ports declare what they carry', () => {
       expect(socket.kind, `${definition.type}.${socket.id}`).toBe('audio')
       expect(socket.carries, `${definition.type}.${socket.id}`).toBe(spec.format === 'midiNote' ? 'pitch' : 'value')
     }
-    expect(sockets.filter(({ socket }) => socket.carries === 'pitch').map(({ definition, socket }) => `${definition.type}.${socket.id}`)).toEqual(['sampler.param:pitch', 'sampler.param:root', 'comb.param:pitch'])
+    expect(sockets.filter(({ socket }) => socket.carries === 'pitch').map(({ definition, socket }) => `${definition.type}.${socket.id}`)).toEqual(['oscillator.param:pitch', 'sampler.param:pitch', 'sampler.param:root', 'comb.param:pitch'])
   })
 })

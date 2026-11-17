@@ -13,7 +13,7 @@ describe('patchOf', () => {
         { id: 'amp', type: 'gain' },
         { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'osc.out>amp.in', 'amp.out>out.in'],
+      ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>out.in'],
     )
 
   it('wires nodes by readable id and gives wires stable ids', () => {
@@ -98,7 +98,7 @@ describe('patchOf', () => {
     expect(() => patchOf(nodes, ['osc.out>amp.nope'])).toThrow(/no input "nope"/)
     expect(() => patchOf(nodes, ['osc.out>ghost.in'])).toThrow(/no node "ghost"/)
     expect(() => patchOf(nodes, ['osc.out>amp.in', 'osc.out>amp.in'])).toThrow(/twice/)
-    expect(() => patchOf(nodes, ['amp.out>osc.freq', 'osc.out>amp.in'])).toThrow(/loop/)
+    expect(() => patchOf(nodes, ['amp.out>osc.fm', 'osc.out>amp.in'])).toThrow(/loop/)
     expect(() => patchOf(nodes, ['osc-out-amp-in'])).toThrow(/from.port>to.port/)
     expect(() => patchOf([{ id: 'x', type: 'oscillator' }, { id: 'x', type: 'gain' }], [])).toThrow(/twice/)
     expect(() => patchOf([{ id: 'x', type: 'nonsense' }], [])).toThrow(/Unknown node type/)

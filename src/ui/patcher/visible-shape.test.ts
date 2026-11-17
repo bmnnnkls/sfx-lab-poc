@@ -14,7 +14,7 @@ describe('visibleShape', () => {
   it('hides unwired sockets, keeps wired ones and every ordinary port, in order', () => {
     const { filter, patch, shape } = setup()
     const shown = visibleShape(shape, filter.id, patch, false)
-    expect(shown.inputs.map((port) => port.id)).toEqual(['in', 'cutoff', 'param:resonance'])
+    expect(shown.inputs.map((port) => port.id)).toEqual(['in', 'param:resonance'])
     expect(shown.outputs).toBe(shape.outputs)
   })
 
@@ -40,12 +40,20 @@ describe('visibleShape', () => {
     const { filter, control, patch, shape } = setup()
     const routed = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' }, { role: 'route', depth: 0.5 })
     expect([...drivenParams(filter.id, shape, routed, () => 'Control')]).toEqual([['resonance', 'Control']])
-    expect(visibleShape(shape, filter.id, routed, false).inputs.map((port) => port.id)).toEqual(['in', 'cutoff', 'param:cutoff', 'param:resonance'])
+    expect(visibleShape(shape, filter.id, routed, false).inputs.map((port) => port.id)).toEqual(['in', 'param:cutoff', 'param:resonance'])
   })
 
   it('names each driver once, however many wires it has', () => {
     const { filter, control, patch, shape } = setup()
     const twice = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' })
     expect([...drivenParams(filter.id, shape, twice, () => 'Control')].map(([, from]) => from)).toEqual(['Control', 'Control'])
+  })
+
+  it('keeps the socket of a main-input parameter (a pitched node’s pitch) in its place with Sockets off, wired or not', () => {
+    for (const [type, expected] of [['oscillator', ['param:pitch', 'fm']], ['sampler', ['param:pitch', 'gate']], ['comb', ['in', 'param:pitch']]] as const) {
+      const node = createNode(type, 0, 0)
+      const patch: Patch = { nodes: [node], connections: [] }
+      expect(visibleShape(describeNode(node)!, node.id, patch, false).inputs.map((port) => port.id), type).toEqual(expected)
+    }
   })
 })

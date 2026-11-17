@@ -8,11 +8,11 @@ describe('targetInput', () => {
   it('a signal goes into a node\'s own input, not into a setting', () => {
     expect(into('filter', 'signal')).toBe('in')
     expect(into('gain', undefined)).toBe('in')
-    expect(into('oscillator', 'signal')).toBe('freq')
+    expect(into('oscillator', 'signal')).toBe('fm') // its own input since I3b step 5 (its pitch is a parameter)
   })
 
   it('a control with no input of its own to go to lands on a setting socket', () => {
-    expect(into('oscillator', 'control')).toBe('freq') // a control also fits a signal input
+    expect(into('oscillator', 'control')).toBe('fm') // a control also fits a signal input
     expect(into('control', 'control')).toBeUndefined() // a control has no inputs at all
     expect(into('envelope', 'control')).toBe('gate')
   })
@@ -31,8 +31,9 @@ describe('targetInput', () => {
     expect(into('trackOut', 'signal')).toBe('in')
   })
 
-  it('a pitch lands on the node\'s pitch parameter, where it has one (I3b decision 15): the Sampler\'s and the Comb\'s, not their Gate or In', () => {
+  it('a pitch lands on the node\'s pitch parameter, where it has one (I3b decision 15): the Oscillator\'s, the Sampler\'s and the Comb\'s, not their FM, Gate or In', () => {
     const pitch = describeNode(createNode('note', 0, 0))!.outputs.find((port) => port.id === 'pitch')!.kind
+    expect(into('oscillator', pitch, 'pitch')).toBe('param:pitch')
     expect(into('sampler', pitch, 'pitch')).toBe('param:pitch')
     expect(into('comb', pitch, 'pitch')).toBe('param:pitch')
     // Without a pitch it goes where any signal goes; a node without a pitch parameter takes a pitch there too.

@@ -40,7 +40,7 @@ const tonePatch = (release = 0.05, gain = 0.5): Patch =>
       { id: 'amp', type: 'gain', params: { gain } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
   )
 
 const blank = (): Project => ({ ...createEmptyProject(), tracks: [] })

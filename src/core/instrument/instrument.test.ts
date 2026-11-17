@@ -28,7 +28,7 @@ const buildPatch = ({ envelope = true, delay = false } = {}) => {
   const wire = (from: typeof note, fromPort: string, to: typeof note, toPort: string) => {
     patch = connect(patch, { node: from.id, port: fromPort }, { node: to.id, port: toPort })
   }
-  wire(note, 'frequency', osc, 'freq')
+  wire(note, 'pitch', osc, 'param:pitch')
   wire(osc, 'out', gain, 'in')
   if (envelope) {
     wire(note, 'gate', env, 'gate')

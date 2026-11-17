@@ -114,7 +114,7 @@ const voicePatch = (): Patch => ({
     node('sw', 'switch', { mode: 2, offValue: 0.02, onValue: 0.3, pulse: 0.004 }), node('sel', 'selector', { count: 3 }), node('r', 'random', { min: 0.5, max: 6 }),
   ],
   connections: [
-    wire('note.frequency', 'o.freq'), wire('note.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
+    wire('note.pitch', 'o.param:pitch'), wire('note.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
     ...[0, 1, 2, 3, 4].map((shape) => wire('kr.out', `v${shape}.param:rate`)),
     wire('v0.out', 'f.param:resonance', 0.3), wire('v1.uni', 'f.param:keyTrack'), wire('v2.out', 'f.param:gain', 0.4), wire('v3.uni', 'env.param:sustain'), wire('v4.out', 'f.param:resonance', 0.2),
     wire('sw.out', 'env.param:decay'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:resonance'),

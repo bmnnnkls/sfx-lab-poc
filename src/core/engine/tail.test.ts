@@ -96,7 +96,7 @@ describe('the bounce renders its whole tail budget only for a node that declares
         { id: 'amp', type: 'gain', params: { gain: 0.5 } },
         { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+      ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
     )
     const clip = createClip('beep', 4, [createNote(69, 0, 0.5, 1)])
     const track = createTrack('Beep', 4, patch)

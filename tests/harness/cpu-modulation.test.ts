@@ -56,9 +56,8 @@ describe('the modulated-parameter cases', () => {
       const constant = cases.find((candidate) => candidate.id === 'modulation/add/unwired')!
       expect(Array.from(modulated.output ?? [])).not.toEqual(Array.from(constant.output ?? []))
     }
-    // Nodes whose parameter shows in the output within a block or two (a gain, a cutoff, a detune, a control's value). Not the
-    // oscillator's frequency: the fixture wires its `freq` input with the note, as a played oscillator is, which overrides it.
-    for (const id of ['modulation/gain/gain', 'modulation/filter/cutoff', 'modulation/oscillator/detune', 'modulation/eq/midGain', 'modulation/control/value', 'modulation/smooth/time', 'modulation/compressor/threshold']) {
+    // Nodes whose parameter shows in the output within a block or two (a gain, a cutoff, a pitch and a detune, a control's value).
+    for (const id of ['modulation/gain/gain', 'modulation/filter/cutoff', 'modulation/oscillator/pitch', 'modulation/oscillator/detune', 'modulation/eq/midGain', 'modulation/control/value', 'modulation/smooth/time', 'modulation/compressor/threshold']) {
       const modulated = cases.find((candidate) => candidate.id === id)!
       const constant = cases.find((candidate) => candidate.id === `modulation/${modulated.type}/constant`)!
       expect(Array.from(modulated.output ?? []), id).not.toEqual(Array.from(constant.output ?? []))

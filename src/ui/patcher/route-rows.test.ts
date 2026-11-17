@@ -37,12 +37,12 @@ describe('a route\'s depth in the parameter\'s unit', () => {
     expect(depthFromShown(detune, 300)).toBe(0.125)
   })
 
-  it('is in octaves across a logarithmic range: a cutoff, and a frequency', () => {
+  it('is in octaves across a logarithmic range: a cutoff, and a frequency (a Perlin’s rate, since the oscillator’s is a pitch)', () => {
     const cutoff = specOf('filter', 'cutoff')
     expect(depthUnit(cutoff)).toMatchObject({ kind: 'octaves', label: 'oct' })
     expect(shownDepth(cutoff, 1)).toBeCloseTo(Math.log2(cutoff.max / cutoff.min), 12)
     expect(depthFromShown(cutoff, shownDepth(cutoff, 0.3))).toBeCloseTo(0.3, 12)
-    expect(depthUnit(specOf('oscillator', 'frequency')).kind).toBe('octaves')
+    expect(depthUnit(specOf('perlin', 'rate')).kind).toBe('octaves')
   })
 
   it('is in percent of the travel for anything else: no unit, or a curve of another kind', () => {

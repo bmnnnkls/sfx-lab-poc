@@ -407,8 +407,10 @@ be neutral is shown so by rendering the reference set at its commit and at step 
    both; key tracking against the old ratio within 2e-7; no wire to a deleted port anywhere (the DSL's `canConnect`, a
    sweep over every shipped graph); the musical tests pass (the kick alike on every hit, the scales, the arp waking, the
    lead's expression); each rewire rule on a small patch against the commit before: plain pitch and fixed ratios within
-   the conversion's bound, the knob ratios and the Mallet's bend exact in the arithmetic, the vibrato within a hundredth
-   of a cent, a cutoff route against the CV equal inside the range and clamped at its ends; golden with exact mode off
+   the conversion's bound, the knob ratios and the Mallet's bend exact in the arithmetic, the vibrato within its rule's
+   own arithmetic (`1200 · log2(1 / (1 − d²))`, 0.021 cent at d = 0.0035, plus a float32 step of the pitch: the error is
+   even in the LFO after the best linear depth, so none reaches a hundredth of a cent; the owner's call after step 5's
+   review), a cutoff route against the CV equal inside the range and clamped at its ends; golden with exact mode off
    passes or names the renders beyond *settled*, each explained; every render's before and after listed for the owner's
    listening check, then the references retaken into `docs/measurements/engine-pi-i3b/`; scenes and presets against
    I3a's baseline, none more than 10% slower without a note; every smoke group and the audio specs (the MIDI specs: a
@@ -719,4 +721,72 @@ audio 36 (every group, `samples` and `pulse` among them). Commit `4d5e6f3`.
 Between steps 4 and 5, on the owner's calls (2026-11-17), from step 4's review: step 5 draws the socket of a pitch
 parameter in the main input's place, with the field ADR-0005's listing takes for it (step 8 had been the fallback), and
 wraps the oscillator's phase below 0 as above 1, so through-zero FM stays within ±1 (it may move the FM bell in its last
-bits, listed with step 5's renders). Step 5's text says so. Step 5's code is not in this commit.
+bits, listed with step 5's renders). Step 5's text says so.
+
+**Step 5: the oscillator, the filter and the content** (senior; one engineer; two rework rounds, no *blocker*, and the
+retake). The oscillator's parameters are `waveform`, `pitch` (0 to 135, default 57, audio rate, `mainInput`) and
+`detune`, its only input `fm`; `f = 440 · 2^((pitch − 69)/12 + detune/1200) + fm`, pitch and detune converted together
+with `2 **` once per block while neither has a buffer and through the new `exp2At(values, at)` (`fast-math.ts`,
+converting in place so no number crosses the call) per frame otherwise, only when they moved; under a buffer the
+parameters are taken once per block into lanes (`held.lane`), bit for bit the per-frame read. The phase wraps below 0 as
+above 1 in one guarded branch and is always in [0, 1), so through-zero FM stays within ±1 (the owner's call after step
+4). The filter's `cutoff` input and `cvAmount` are gone; key tracking reads the `pitch` fact, `2^(keyTrack · (pitch −
+60)/12)`, when there is a note; its tail is declared from the stored cutoff and key tracking. `ParamSpec.mainInput`
+(ADR-0005's listing) marks the oscillator's, the sampler's and the comb's `pitch`, and `drawnInputs`
+(`param-sockets.ts`, used by `node-shape.ts`) draws that socket after the audio inputs and before gate, trigger and `fm`
+(ADR-0003 rule 1); `visibleShape` keeps it with Sockets off. The conversion nodes (`math/conversions.ts`) convert a run
+that holds one value once and copy it. The rewire table is applied in the DSL (`builder.ts`: `semitones`, `octaves`,
+`pitchOfHz`, `semitonesOf`) over both examples, the Starters, the demo, the Factory, the example modules, the default
+patch and the harness; *Scale note* ends in a pitch; `shipped-wires.test.ts` sweeps every shipped graph through
+`canConnect`. ADR-0003's `fm` sentence (decision 12), ADR-0004's rate rule 2 and Context, ADR-0005 rule 3 and the
+`mainInput` row, decisions 194 (the harness feeding rule) and 223 in place, and the node docs follow. From step 3's
+list: a same-key mono retrigger keeps the pitch's ramp when its glide is moving or starts where the last render left it
+(`glideLeft`, `voice.ts`; tested, failing without it by 1.07 st); the gliding carry tested through `legato()`; the
+mid-glide test's margin about 1300 float32 steps; no shipped graph plays a Note-bound pitch outside a voice (a sweep of
+76), so `NO_VOICE` is unchanged.
+The owner's calls after the review (2026-11-17): the vibrato keeps the table's rule and is checked by its own arithmetic
+(the check's text says so); the kicks and *Heart* at +0.6 dB accepted (a routed cutoff is read at each 16-frame
+stretch's last frame, where the old input read its first: patched to read the last, the old code matches within 3e-7);
+Glass Rain's *Sub* (the Factory *sub*) mono with low priority, keeping the chord's root; *Organ stab* and Low Light's
+*Stab* at 16 voices at their old level (a trim to I3a's chord put the held notes and the pattern 6 dB under, and was
+reverted); *Rain*, *Wind* and *Riser* legato; Glass Rain's *Pad* at 16 voices; the oscillator's buffered loop and the
+conversion nodes' constant run (a file outside the step's text, approved) for the presets' cost. The references were
+retaken after the listening check into `docs/measurements/engine-pi-i3b/` (`changed-renders.md` lists the 60 that
+changed against I3a: step 2's 26 steals, the cutoff's read point, the voice settings, the last bits), from the
+uncommitted tree as I3a's were.
+Expectations changed on purpose: about 45 test files moved to the new ports with their assertions; the port and buffer
+counts (`executor`, `plan`, the channel tests); `property-rows`, `visible-shape`, `wire-drop` (a signal dropped on an
+oscillator lands on `fm`); `modulation.test`'s input cases moved to `audio-rate.test` as routes; the filter tail's "CV
+amount 0" case became key tracking 1, and the overflow test drives the cutoff through a buffer; 14 persistence fixtures
+rewritten mechanically (nothing now tests that an old-port file loads with a dropped-wire warning); signatures 131 of
+272 moved (every graph with a bound or routed oscillator or a routed cutoff, every asset of the two examples through
+their modules, 18 Factory revisions; the 16-voice counts signed, mono and legato not, decision 11); channels 44 of 115
+graphs in mono buffer counts only; `wire-signatures` pins three route-free graphs' preset signatures computed at
+`747cd63`, before routes (`pin-route-free-signatures.ts`), and the examples at this step.
+Review: the pitch socket hidden with Sockets off, the `held-notes` audio spec on a port that never existed, the
+route-free signature guard lost, the stale decision rows 194 and 223, STATUS and docs (correctness and docs, *should*s,
+fixed); the vibrato bound unreachable (DSP and correctness, the call above); the preset cost (performance, *should*, the
+buffered loop and the conversions' constant run: presets' geomean against the commit before from 1.059 to 1.002, rows
+over 10% from 97 to 43 of 309); the *routed* row's "converted once a block" (correctness, *should*, fixed). Left for
+step 8: the frozen guard covers preset signatures only, not a lane's graph signature or an instrument payload (those
+pinned at this step's values); `docs/reference/baselines.md`'s I3a links; ADR-0004's Context mixing tenses and naming
+the gain's `cv` among the inputs that went; the vibrato comment's missing 1200; no test reaching the phase's `= 0`
+branch; the Note's bend doc naming *Frequency* for *Freq*; STATUS's I2 paragraph and decision 194's "no Hz port" loose.
+For I4: the filter's and the comb's tails declared from stored values, short under a route or a bound pitch; a routed
+cutoff worked out for 128 frames where the filter reads 8 (about 3 µs a block, a sampling stride). Kept: the stab's 16
+voices cost ×2.7 in its chord; the routed cutoffs and the rewire's math nodes keep about 43 preset rows over 10% against
+the commit before, each from the rewire (notes for the baseline in step 8).
+Check (`compare-pitch-oscillator.ts 79a1490`, 11 of 11 ok): the oscillator on `Note.pitch` within 9.6e-5 cent over 128
+keys and a 4 s render within 1.000 of the phase that allows; a bend and a glide at renders of 128, 100 and 7 frames, the
+increment within 2.57e-9 and its largest step 0.999 of the ramp's slope plus a float32 step; a still pitch converted 0
+times per frame over 100 blocks, a moving one 99 times with `2 **` and 12573 through `exp2`; key tracking within
+1.33e-7; fixed ratios 4.1e-4 cent, the knob ratio 6.4e-4, the Mallet's bend 2.8e-4, the vibrato 0.0214 within 0.0220; a
+cutoff route equal to the CV within 5.6e-8 inside the range, 21 of 21 stretches held at its ends. The musical tests
+pass. Allocation probe: all 150 node and graph rows 0; *bent* 43.90 and *bent-still* 43.75 (note events), *steal* 79.81,
+*arp* 140.58, *arrangement* 1.43, *Drop* 1160.7; in a fresh process with *bent* first 44.84, *routed* 0 (step 3: 4994
+and 12187). The harness against the commit before (load 2.9 to 3.1): scenes geomean about 1.0, none over 10%; presets
+geomean 1.002 and 1.006, 43 and 44 of 309 rows over 10% (*stab* held 108 to 111 µs against 82 to 84, *organ-stab* chord
+405 against 153 with 16 voices sounding, *basic-synth* pattern 19.2 against 16.0, *riser* per voice 8.6 against 6.5);
+`node/oscillator` 1.17 µs (2.0), `route/oscillator/pitch` 5.92 (the frequency row 5.79). Golden before the retake with
+exact mode off: 12 failing, each named in `changed-renders.md`; after it 62 of 62 exact, `render-references.ts --verify`
+61 of 61. Typecheck clean; 4680 unit tests; smoke 271, audio 36. Commit `TBD`.

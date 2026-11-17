@@ -33,12 +33,11 @@ export const FLOOR_FACTOR = 3
 export const FLOOR_ROW = 'node/trackOut'
 
 /** What fills an input port: a name for the table, and how the buffers are made. */
-export type Fill = 'noise' | 'sine' | 'note' | 'gate' | 'reset' | 'half' | 'none'
+export type Fill = 'noise' | 'sine' | 'gate' | 'reset' | 'half' | 'none'
 
 const FILL_NAMES: Readonly<Record<Fill, string>> = {
   noise: 'noise -12 dBFS',
   sine: 'sine 220 Hz -12 dBFS',
-  note: "DC 220 Hz (the note's frequency)",
   gate: 'gate 2 Hz',
   reset: 'gate 1 Hz, a quarter period late',
   half: 'constant 0.5',
@@ -46,13 +45,10 @@ const FILL_NAMES: Readonly<Record<Fill, string>> = {
 }
 
 /**
- * `freq` is Hz: it overrides the node's own frequency, and the engine wires it from the note's frequency, so its operating
- * point is that constant. `pitch` is a bend in units of the node's Pitch CV, so a sine of -12 dBFS is a gentle vibrato.
- * `fm` (the oscillator's linear FM, I3b step 4) is left unconnected, as every patch leaves it today, so the row is the one it
- * was; `wiredCases` runs it wired.
+ * The oscillator has no Hz input since I3b step 5: its pitch is a parameter, and the row plays it at its default, 57 (220 Hz),
+ * the operating point a constant 220 Hz on its old `freq` input gave it (decision 194). `fm` (its linear FM, I3b step 4) is left
+ * unconnected, as most patches leave it, so the row is the plain oscillator; `wiredCases` runs it wired.
  */
-const FREQUENCY_PORT = 'freq'
-const PITCH_PORT = 'pitch'
 const FM_PORT = 'fm'
 /** The ports that carry a gate or a trigger. */
 const GATE_PORTS: ReadonlySet<string> = new Set(['gate', 'trigger', 'roll'])
@@ -72,8 +68,6 @@ const fillOf = (definition: NodeDefinition, port: PortSpec): Fill => {
   // A control port (an indicator's input) and a modulation input (one channel in a node that runs one copy per channel).
   if (CONTROL_PORTS[type]?.includes(port.id) === true || (port.channels === 1 && (definition.channels ?? 'lift') === 'lift')) return 'half'
   if (port.id === FM_PORT) return 'none'
-  if (port.id === FREQUENCY_PORT) return 'note'
-  if (port.id === PITCH_PORT) return 'sine'
   if (GATE_PORTS.has(port.id) || GATE_INPUTS.has(`${type}:${port.id}`)) return 'gate'
   if (port.id === RESET_PORT) return 'reset'
   return 'noise'
@@ -166,8 +160,6 @@ const makeRing = (fill: Fill, width: number, seed: number): Ring => {
       return gateRing(width, RESET_HZ, RESET_OFFSET)
     case 'half':
       return constantRing(new Float32Array(width).fill(0.5))
-    case 'note':
-      return constantRing(new Float32Array(width).fill(NOTE_FREQUENCY))
     default:
       return noiseRing(width, seed)
   }

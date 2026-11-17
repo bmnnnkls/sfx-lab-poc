@@ -250,7 +250,7 @@ describe('a depth set by command', () => {
   it('reaches every voice (instrument)', () => {
     const patch = (depth: number): Patch => ({
       nodes: [node('n', 'note'), node('osc', 'oscillator', { waveform: 1 }), node('l', 'lfo', { rate: 3 }), node('g', 'gain', { gain: 1 }), node('out', 'output')],
-      connections: [wire('f', 'n.frequency', 'osc.freq'), wire('a', 'osc.out', 'g.in'), wire('o', 'g.out', 'out.in'), wire('r', 'l.out', 'g.param:gain', { depth })],
+      connections: [wire('f', 'n.pitch', 'osc.param:pitch'), wire('a', 'osc.out', 'g.in'), wire('o', 'g.out', 'out.in'), wire('r', 'l.out', 'g.param:gain', { depth })],
     })
     const changed = new Instrument(patch(-0.3), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())
     const built = new Instrument(patch(0.45), RATE, 3, new SampleBank(), undefined, undefined, createNonFiniteCount())

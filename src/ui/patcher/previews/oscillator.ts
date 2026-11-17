@@ -6,9 +6,9 @@ const SHAPES = ['sine', 'saw', 'square', 'triangle'] as const
 /** Pitch in cycles across the picture: one at the bottom of the range, eight near the top (octaves, not Hz, so it reads as pitch). */
 export const cyclesForFrequency = (hz: number): number => clamp(1 + Math.log2(Math.max(20, hz) / 20) * 0.8, 1, 8)
 
-/** The oscillator's wave at its pitch (detune included). It has no level of its own: the wave fills the height. */
+/** The oscillator's wave at its pitch, a note number (ADR-0003; detune included). It has no level of its own: the wave fills the height. */
 export const oscillatorPreview = (values: Values): Preview => {
   const shape = SHAPES[Math.round(clamp(values.waveform ?? 0, 0, SHAPES.length - 1))] ?? 'sine'
-  const hz = (values.frequency ?? 220) * 2 ** ((values.detune ?? 0) / 1200)
+  const hz = 440 * 2 ** (((values.pitch ?? 57) - 69) / 12 + (values.detune ?? 0) / 1200)
   return { shapes: [{ kind: 'line', points: wavePoints(shape, cyclesForFrequency(hz), 1), tone: 'main' }] }
 }

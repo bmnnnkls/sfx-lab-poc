@@ -26,7 +26,7 @@
               "y": 20,
               "params": {
                 "waveform": 2,
-                "frequency": 220,
+                "pitch": 57,
                 "detune": 0
               }
             },
@@ -56,11 +56,11 @@
               "id": "w1",
               "from": {
                 "node": "n1",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "n2",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

@@ -16,19 +16,19 @@ const BEAT = 24000
 
 const MONO: Patch = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'out', type: 'output' }],
-  ['n.frequency>osc.freq', 'osc.out>out.in'],
+  ['n.pitch>osc.param:pitch', 'osc.out>out.in'],
 )
 
 /** The same sine placed hard left by a *Pan*: two channels out of the instrument. */
 const PANNED_LEFT: Patch = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'p', type: 'pan', params: { pan: -1 } }, { id: 'out', type: 'output' }],
-  ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>out.in'],
+  ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>out.in'],
 )
 
 /** The same sine placed at −0.5: both channels carry it, the right one quieter, so the average is not exact in float32. */
 const PANNED_OFF: Patch = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'p', type: 'pan', params: { pan: -0.5 } }, { id: 'out', type: 'output' }],
-  ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>out.in'],
+  ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>out.in'],
 )
 
 const track = (engine: Engine, patch: Patch, layout?: EndLayout, pan = 0, extra: { fx?: Patch; output?: string; volume?: number } = {}) =>

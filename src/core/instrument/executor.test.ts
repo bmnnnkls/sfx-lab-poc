@@ -112,7 +112,8 @@ describe('as the stage loop did it', () => {
     // are declared or counted fails here.
     const widths: Record<string, { inputs: number[]; outputs: number[] }> = {
       gain: { inputs: [2, 1], outputs: [2] },
-      filter: { inputs: [2, 1], outputs: [2] },
+      // I3b step 5: the filter's one-channel `cutoff` input is gone (a route on its cutoff does its work).
+      filter: { inputs: [2], outputs: [2] },
       comb: { inputs: [2], outputs: [2] },
       delay: { inputs: [2], outputs: [2] },
       compressor: { inputs: [2, 2], outputs: [2, 1] },
@@ -205,8 +206,8 @@ describe('as the stage loop did it', () => {
   it('a voice→shared boundary adds the voices up under a lane on a voice node, as the voices reaching the output would', () => {
     // The delay at mix 0 passes its input through exactly, so the shared stage's output is the boundary sum itself.
     const voiceNodes = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'g', type: 'gain' }]
-    const shared = noteGraphFrom([...voiceNodes, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>g.in', 'g.out>d.in', 'd.out>out.in'])
-    const direct = noteGraphFrom([...voiceNodes, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>g.in', 'g.out>out.in'])
+    const shared = noteGraphFrom([...voiceNodes, { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0, mix: 0 } }, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'g.out>d.in', 'd.out>out.in'])
+    const direct = noteGraphFrom([...voiceNodes, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'g.out>out.in'])
     const instruments = [shared, direct].map((patch) => new Instrument(patch, RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount()))
     for (const instrument of instruments) for (const pitch of [48, 55, 64]) instrument.noteOn(pitch, 0.8)
     let heard = 0

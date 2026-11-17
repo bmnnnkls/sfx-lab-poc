@@ -31,7 +31,7 @@ const routed = (patch: Patch, from: string, to: string, depth: number): Patch =>
   ),
 })
 
-/** A voice's note frequency bound to a voice Add's `b` (no audio of its own), a tone to the output, a control routed into a shared Gain. */
+/** A voice's note frequency bound to a voice Add's `b` (no audio of its own), a tone at the oscillator's own pitch to the output (a bound pitch would be a reported parameter too), a control routed into a shared Gain. */
 const instrumentPatch = (): Patch =>
   routed(
     noteGraphFrom(
@@ -46,7 +46,7 @@ const instrumentPatch = (): Patch =>
         { id: 'g', type: 'gain' },
         { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>g.in', 'g.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b', 'k.out>g.param:gain'],
+      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>g.in', 'g.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b', 'k.out>g.param:gain'],
     ),
     'k.out',
     'g.param:gain',
@@ -239,7 +239,7 @@ describe('telemetry in the engine status', () => {
     const grouped = groupIntoModule(
       noteGraphFrom(
         [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'k', type: 'control', params: { value: 0.3, min: 0, max: 1 } }, { id: 'd', type: 'delay' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
-        ['note.frequency>osc.freq', 'osc.out>d.in', 'd.out>g.in', 'g.out>out.in', 'k.out>g.param:gain'],
+        ['note.pitch>osc.param:pitch', 'osc.out>d.in', 'd.out>g.in', 'g.out>out.in', 'k.out>g.param:gain'],
       ),
       ['k', 'g'],
       'M',

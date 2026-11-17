@@ -113,7 +113,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   `canConnect`, `flattenPatch`, `diffProject`, modules and the sanitizer; a route (next bullet but one) adds the one rule they apply to it.
 * **A binding replaces the value.** Unwired, the node uses its stored parameter; bound, the wire's value is the parameter (several
   bindings add up). The stored value stays in the file and is used again when the wire goes. To add on top of a stored value draw a route
-  (below), or use an *Add* node. Existing modulation ports (oscillator `freq`, filter `cutoff`, gain `cv`) keep their own meanings.
+  (below), or use an *Add* node. The gain's `cv` input keeps its own meaning (a VCA); a pitch is bound to the oscillator's `pitch`, and
+  pitch and cutoff modulation are routes (ADR-0003).
 * **Binding or route** (ADR-0004). A wire into a socket is a *binding*, as above, unless it has `role: 'route'`; a route also has a
   `depth` (-1 to 1) and may have a `polarity` (`unipolar` or `bipolar`), and adds to the parameter's base instead of replacing it. `boundParams(patch,
   nodeId)` says which parameters have a binding, and everything that asked "has the socket a wire" asks it: a parameter with only
@@ -155,8 +156,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   and a bound envelope starts where it starts. A non-finite target is ignored. A bound parameter takes no automation, and `setStageParam`
   leaves it alone, so a slider on the stored value cannot fight the binding (the engine side of "a driven parameter's `track/setParam` is
   ignored"; `diffProject` still sends it).
-* **Audio rate** (ADR-0004 "Rates and smoothing" rule 2). A parameter declared `rate: 'audio'` (the oscillator's `frequency` and
-  `detune`, the filter's `cutoff`, the gain's `gain`) is the formula at every frame whenever a wire moves it, with no
+* **Audio rate** (ADR-0004 "Rates and smoothing" rule 2). A parameter declared `rate: 'audio'` (the oscillator's `pitch` and
+  `detune`, the filter's `cutoff`, the gain's `gain`, the sampler's and the comb's `pitch`) is the formula at every frame whenever a wire moves it, with no
   ramp and so nothing from before: one moving binding hands the node its source's own buffer, uncopied; several are their sum per frame,
   as it is; routes add per frame on the knob's scale through `param-scale.ts`'s lanes (`normLane`, `denormLane`, a logarithmic knob
   through `fast-math.ts`'s `log2` and `exp2`, within a thousandth of a cent of the block functions), with `norm(base)` worked out once

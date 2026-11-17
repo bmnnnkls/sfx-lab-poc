@@ -24,7 +24,7 @@ const buildPatch = (cc = 1) => {
   const wire = (from: PatchNode, fromPort: string, to: PatchNode, toPort: string) => {
     patch = connect(patch, { node: from.id, port: fromPort }, { node: to.id, port: toPort })
   }
-  wire(note, 'frequency', osc, 'freq')
+  wire(note, 'pitch', osc, 'param:pitch')
   wire(osc, 'out', out, 'in')
   wire(note, 'pressure', pressure, 'in')
   wire(note, 'bend', bend, 'in')

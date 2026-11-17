@@ -1,5 +1,5 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import type { Clip, Project } from '../../project'
+import { type Clip, type Project, defaultVoiceSettings } from '../../project'
 import { patchOf, toggle } from '../builder'
 import { chordNotes, clipOf, heldClip, noteAt, pitchOf } from '../score'
 import { type InstrumentSpec, projectOf } from '../tracks'
@@ -126,13 +126,18 @@ const arpNotes = (): Patch =>
 export const createGlassRain = (): Project => {
   const modules: ModuleLibrary = generativeModules()
   const tracks: InstrumentSpec[] = [
-    { id: 'pad', name: 'Pad', patch: padPatch(), voices: 8, volume: 0.66, fx: padFx(), sends: { hall: 0.45 }, clips: padClips() },
-    { id: 'sub', name: 'Sub', patch: subPatch(), voices: 2, volume: 0.7, clips: subClips() },
+    // Sixteen voices: a chord change rings over the last chord's 3.4 s release without taking a voice from it (I3b: a stolen voice
+    // fades and starts again from silence, where it carried its swell into the new note).
+    { id: 'pad', name: 'Pad', patch: padPatch(), voices: 16, volume: 0.66, fx: padFx(), sends: { hall: 0.45 }, clips: padClips() },
+    // A bass line, one root at a time: mono, so a new note takes up the swell from where it is; the lowest held note sounds, so a
+    // chord keeps its root.
+    { id: 'sub', name: 'Sub', patch: subPatch(), voices: { ...defaultVoiceSettings(2), mode: 'mono', priority: 'low' }, volume: 0.7, clips: subClips() },
     { id: 'heart', name: 'Heart', patch: heartPatch(), voices: 2, volume: 0.7, sends: { hall: 0.12 }, clips: heartClips() },
     { id: 'bells', name: 'Bells', patch: bellsPatch(modules), voices: 3, volume: 0.62, fx: wanderFx(51, 0.09, 0.55), sends: { echo: 0.55, hall: 0.5 }, clips: bellsClips() },
     { id: 'drops', name: 'Drops', patch: dropsPatch(modules), voices: 3, volume: 0.58, fx: wanderFx(52, 0.2, 0.75), sends: { echo: 0.4, hall: 0.55 }, clips: dropsClips() },
-    { id: 'rain', name: 'Rain', patch: rainPatch(), voices: 2, volume: 0.6, fx: rainFx(), sends: { hall: 0.2 }, clips: rainClips() },
-    { id: 'wind', name: 'Wind', patch: windPatch(), voices: 2, volume: 0.58, fx: wanderFx(53, 0.05, 0.6), sends: { hall: 0.3 }, clips: windClips() },
+    // Textures: legato, so a held phrase goes on and a new one takes up the fade from where it is.
+    { id: 'rain', name: 'Rain', patch: rainPatch(), voices: { ...defaultVoiceSettings(2), mode: 'legato' }, volume: 0.6, fx: rainFx(), sends: { hall: 0.2 }, clips: rainClips() },
+    { id: 'wind', name: 'Wind', patch: windPatch(), voices: { ...defaultVoiceSettings(2), mode: 'legato' }, volume: 0.58, fx: wanderFx(53, 0.05, 0.6), sends: { hall: 0.3 }, clips: windClips() },
     { id: 'ticks', name: 'Ticks', patch: ticksPatch(modules), voices: 3, volume: 0.5, fx: wanderFx(54, 0.35, 0.6), sends: { echo: 0.35 }, clips: ticksClips() },
     { id: 'arp', name: 'Arp', patch: arpPatch(modules), notes: arpNotes(), voices: 6, volume: 0.5, fx: wanderFx(55, 0.12, 0.4), sends: { echo: 0.5, hall: 0.4 }, clips: {} },
   ]

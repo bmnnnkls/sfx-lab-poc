@@ -13,7 +13,7 @@ import type { Project, Track } from './types'
 
 const PAN_PATCH = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'o', type: 'oscillator' }, { id: 'p', type: 'pan' }, { id: 'out', type: 'output' }],
-  ['n.frequency>o.freq', 'o.out>p.in', 'p.out>out.in'],
+  ['n.pitch>o.param:pitch', 'o.out>p.in', 'p.out>out.in'],
 )
 
 const withPatch = (project: Project, id: string, patch: typeof PAN_PATCH): Project => ({

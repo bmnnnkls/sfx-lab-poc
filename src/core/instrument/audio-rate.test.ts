@@ -11,9 +11,10 @@ import { BufferPool } from './pool'
 import { createNonFiniteCount } from './sanitize'
 
 /*
- * Audio-rate parameters (ADR-0004 "Rates and smoothing" rule 2, I2 decision 4, step 5): the oscillator's `frequency` and
- * `detune`, the filter's `cutoff` and the gain's `gain` are the formula at every frame whenever a wire moves them, with no
- * ramp; a source that holds still through a block leaves the node with no buffer and the value a knob shows.
+ * Audio-rate parameters (ADR-0004 "Rates and smoothing" rule 2, I2 decision 4, step 5): the oscillator's `pitch` (its
+ * `frequency` until I3b step 5) and `detune`, the filter's `cutoff`, the gain's `gain`, and the sampler's and the comb's `pitch`
+ * are the formula at every frame whenever a wire moves them, with no ramp; a source that holds still through a block leaves the
+ * node with no buffer and the value a knob shows.
  */
 
 const RATE = 48000
@@ -48,7 +49,7 @@ const driven = (patch: Patch) => {
 
 const GAIN = requireNodeDefinition('gain').params[0]!
 const CUTOFF = requireNodeDefinition('filter').params[1]!
-const FREQUENCY = requireNodeDefinition('oscillator').params[1]!
+const PITCH = requireNodeDefinition('oscillator').params[1]!
 const DETUNE = requireNodeDefinition('oscillator').params[2]!
 
 /** ADR-0004's formula through `param-scale.ts`'s own functions (`Math.log`, `**`), in doubles: the reference. */
@@ -60,9 +61,9 @@ const FAST = 2 ** -24 + 5e-9
 const sine = (frames: number, hz: number, at = 0, amplitude = 1) => Float32Array.from({ length: frames }, (_, i) => amplitude * Math.sin((2 * Math.PI * hz * (at + i)) / RATE))
 
 describe('the audio-rate parameters', () => {
-  it('are the four of decision 4 and the pitches of the sampler and the comb (I3b step 4), and no other parameter of the registry', () => {
+  it('are the four of decision 4 (the oscillator’s pitch in place of its frequency since I3b step 5) and the pitches of the sampler and the comb (I3b step 4), and no other parameter of the registry', () => {
     const audio = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.rate === 'audio').map((spec) => `${definition.type}.${spec.id}`))
-    expect(audio.sort()).toEqual(['comb.pitch', 'filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.frequency', 'sampler.pitch'])
+    expect(audio.sort()).toEqual(['comb.pitch', 'filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.pitch', 'sampler.pitch'])
     const plan = compileGraphPlan({ nodes: [node('g', 'gain'), node('p', 'pan'), node('k', 'trackIn')], connections: [wire('a', 'k.out', 'g.param:gain'), wire('b', 'k.out', 'p.param:pan')] }, { sampleRate: RATE })
     expect(plan.stage.nodes.flatMap((planNode) => planNode.tables.map((table) => `${planNode.id}:${table.rate}`))).toEqual(['g:audio', 'p:block'])
   })
@@ -319,8 +320,12 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
     return { out, frequencies }
   }
 
-  /** The reference sine of a frequency per frame (phase in doubles, wrapped as the node wraps it), and each frame's bound. */
-  const reference = (frequencies: Float64Array) => {
+  /**
+   * The reference sine of a frequency per frame (phase in doubles, wrapped as the node wraps it), and each frame's bound: `fast`,
+   * the relative error of a frame's frequency (`FAST` for a value in Hz or cents in a float32 buffer; a pitch's float32 buffer
+   * moves the frequency by up to ln 2 / 12 times its half step, `PITCH_FAST`).
+   */
+  const reference = (frequencies: Float64Array, fast = FAST) => {
     const ref = new Float64Array(frequencies.length)
     const bound = new Float64Array(frequencies.length)
     let phase = 0
@@ -330,14 +335,16 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
       bound[n] = 2 * Math.PI * (drift + n * 1e-15) + 2 ** -24
       phase += frequencies[n]! / RATE
       if (phase >= 1) phase -= Math.floor(phase)
-      drift += (frequencies[n]! * FAST) / RATE
+      drift += (frequencies[n]! * fast) / RATE
     }
     return { ref, bound }
   }
+  /** A pitch below 128 held as a float32 (half its step at most 2^-18 semitones), in frequency, and `exp2`'s 3e-9. */
+  const PITCH_FAST = (Math.LN2 / 12) * 2 ** -18 + 5e-9
 
   /** The largest error over the bound, and the largest error; and what a block ramp of the same formula would be off by. */
-  const check = (out: Float32Array, frequencies: Float64Array) => {
-    const { ref, bound } = reference(frequencies)
+  const check = (out: Float32Array, frequencies: Float64Array, fast = FAST) => {
+    const { ref, bound } = reference(frequencies, fast)
     let worst = 0
     let error = 0
     for (let n = 0; n < out.length; n++) {
@@ -358,21 +365,22 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
     return { worst, error, rampedOff }
   }
 
-  it('frequency: a 3 Hz sweep over 4.6 octaves, within the bound at every frame (a block ramp of it is far outside)', () => {
-    const patch: Patch = { nodes: [node('k', 'trackIn'), node('o', 'oscillator', { waveform: 0, frequency: 220 }), node('out', 'trackOut')], connections: [wire('r', 'k.out', 'o.param:frequency', { depth: 0.3 }), wire('o', 'o.out', 'out.in')] }
+  it('pitch: a 3 Hz sweep over 6.75 octaves, within the bound at every frame (a block ramp of it is far outside)', () => {
+    const patch: Patch = { nodes: [node('k', 'trackIn'), node('o', 'oscillator', { waveform: 0, pitch: 57 }), node('out', 'trackOut')], connections: [wire('r', 'k.out', 'o.param:pitch', { depth: 0.3 }), wire('o', 'o.out', 'out.in')] }
     const source = sine(BLOCKS * FRAMES, 3)
-    const { out, frequencies } = sweep(patch, source, (s) => FREQUENCY.min * (FREQUENCY.max / FREQUENCY.min) ** Math.min(1, Math.max(0, Math.log(220 / FREQUENCY.min) / Math.log(FREQUENCY.max / FREQUENCY.min) + 0.3 * s)))
-    expect(Math.log2(Math.max(...frequencies) / Math.min(...frequencies))).toBeGreaterThan(4.5)
-    const { worst, error, rampedOff } = check(out, frequencies)
+    // pitch = 135 · (57 / 135 + 0.3 s): 57 ± 40.5 semitones, the frequency 440 · 2^((pitch − 69) / 12).
+    const { out, frequencies } = sweep(patch, source, (s) => 440 * 2 ** ((PITCH.min + Math.min(1, Math.max(0, (57 - PITCH.min) / (PITCH.max - PITCH.min) + 0.3 * s)) * (PITCH.max - PITCH.min) - 69) / 12))
+    expect(Math.log2(Math.max(...frequencies) / Math.min(...frequencies))).toBeGreaterThan(6.7)
+    const { worst, error, rampedOff } = check(out, frequencies, PITCH_FAST)
     expect(worst, `largest error ${error}`).toBeLessThanOrEqual(1)
     expect(error).toBeGreaterThan(0)
     expect(rampedOff).toBeGreaterThan(100)
   })
 
-  it('detune on a played oscillator (its `freq` input held at 440 Hz): a 2 Hz sweep of ±600 cents, within the bound at every frame', () => {
+  it('detune on an oscillator at 69 (440 Hz): a 2 Hz sweep of ±600 cents, within the bound at every frame', () => {
     const patch: Patch = {
-      nodes: [node('k', 'trackIn'), node('hz', 'control', { value: 440, min: 20, max: 20000 }), node('o', 'oscillator', { waveform: 0 }), node('out', 'trackOut')],
-      connections: [wire('f', 'hz.out', 'o.freq'), wire('r', 'k.out', 'o.param:detune', { depth: 0.25 }), wire('o', 'o.out', 'out.in')],
+      nodes: [node('k', 'trackIn'), node('o', 'oscillator', { waveform: 0, pitch: 69 }), node('out', 'trackOut')],
+      connections: [wire('r', 'k.out', 'o.param:detune', { depth: 0.25 }), wire('o', 'o.out', 'out.in')],
     }
     const source = sine(BLOCKS * FRAMES, 2)
     // detune = −1200 + position × 2400 with position 0.5 + 0.25 s: 600 s cents.
@@ -380,5 +388,110 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
     const { worst, error, rampedOff } = check(out, frequencies)
     expect(worst, `largest error ${error}`).toBeLessThanOrEqual(1)
     expect(rampedOff).toBeGreaterThan(100)
+  })
+})
+
+/**
+ * The routes that do what the oscillator's `pitch` input and the filter's `cutoff` input did (ADR-0003, ADR-0004 "In the patcher";
+ * I3b step 5 took the inputs out): a route on `pitch` at a depth of A semitones over the knob's 135 moves it A semitones a unit of
+ * its source, and a route on `cutoff` at A octaves over the knob's 9.97 moves it A octaves a unit, clamped at the knob's ends.
+ * Moved here from `dsp/nodes/modulation.test.ts`, whose inputs they were, with the same assertions.
+ */
+describe('routes in place of the modulation inputs', () => {
+  const FRAMES_IN = 9600
+  const SEMITONE = 1 / (PITCH.max - PITCH.min)
+  const OCTAVE = 1 / Math.log2(CUTOFF.max / CUTOFF.min)
+
+  /** `patch` (a `Track in` source `k`, a node `n` into `Track out`) over `source`, `frames` frames. */
+  const render = (patch: Patch, source: Float32Array, frames: number): Float32Array => {
+    const graph = new FxGraph(patch, RATE, new SampleBank(), undefined, createNonFiniteCount())
+    const out = new Float32Array(frames)
+    for (let at = 0; at < frames; at += FRAMES) out.set(graph.process([source.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
+    return out
+  }
+  const constant = (value: number, frames: number) => new Float32Array(frames).fill(value)
+  const rms = (buffer: Float32Array, from = 0, to = buffer.length) => {
+    let sum = 0
+    for (let i = from; i < to; i++) sum += buffer[i]! * buffer[i]!
+    return Math.sqrt(sum / (to - from))
+  }
+  const crossings = (buffer: Float32Array) => {
+    let count = 0
+    for (let i = 1; i < buffer.length; i++) if (buffer[i - 1]! < 0 && buffer[i]! >= 0) count++
+    return count
+  }
+  /** A filter on a tone (its own oscillator, at `hz`), its cutoff routed from `Track in` at `depth`, or not routed (null). */
+  const filtered = (hz: number, params: Record<string, number>, depth: number | null): Patch => ({
+    nodes: [node('k', 'trackIn'), node('t', 'oscillator', { waveform: 0, pitch: 69 + 12 * Math.log2(hz / 440) }), node('f', 'filter', params), node('out', 'trackOut')],
+    connections: [wire('t', 't.out', 'f.in'), wire('o', 'f.out', 'out.in'), ...(depth === null ? [] : [wire('r', 'k.out', 'f.param:cutoff', { depth })])],
+  })
+  /** An oscillator at `pitch`, its pitch routed from `Track in` at `depth`, or not routed (null). */
+  const pitched = (pitch: number, depth: number | null): Patch => ({
+    nodes: [node('k', 'trackIn'), node('o', 'oscillator', { waveform: 0, pitch }), node('out', 'trackOut')],
+    connections: [wire('o', 'o.out', 'out.in'), ...(depth === null ? [] : [wire('r', 'k.out', 'o.param:pitch', { depth })])],
+  })
+
+  it('a route on the cutoff opens and closes the filter (was: filter cutoff cv opens and closes the filter)', () => {
+    const patch = filtered(4000, { cutoff: 1000 }, 2 * OCTAVE)
+    const closed = render(patch, constant(0, FRAMES_IN), FRAMES_IN)
+    const opened = render(patch, constant(1, FRAMES_IN), FRAMES_IN) // 1000 Hz × 4 = 4000 Hz
+    const shut = render(patch, constant(-1, FRAMES_IN), FRAMES_IN) // 250 Hz
+    expect(rms(opened, 2000)).toBeGreaterThan(rms(closed, 2000) * 4)
+    expect(rms(shut, 2000)).toBeLessThan(rms(closed, 2000))
+  })
+
+  it('a route from a source at 0 matches the unrouted filter (was: a constant cv of 0)', () => {
+    const plain = render(filtered(700, { cutoff: 1500 }, null), constant(0, FRAMES_IN), FRAMES_IN)
+    const zero = render(filtered(700, { cutoff: 1500 }, 2 * OCTAVE), constant(0, FRAMES_IN), FRAMES_IN)
+    for (let i = 0; i < FRAMES_IN; i += 53) expect(zero[i]).toBeCloseTo(plain[i]!, 5)
+  })
+
+  it('a route at depth 0 switches modulation off (was: cv amount 0)', () => {
+    const plain = render(filtered(700, { cutoff: 1500 }, null), constant(0, FRAMES_IN), FRAMES_IN)
+    const off = render(filtered(700, { cutoff: 1500 }, 0), constant(1, FRAMES_IN), FRAMES_IN)
+    expect(Array.from(off)).toEqual(Array.from(plain))
+  })
+
+  it('an LFO routed into the cutoff makes the output level swell and fade (was: an LFO on the cutoff)', () => {
+    const patch: Patch = {
+      nodes: [node('l', 'lfo', { shape: 0, rate: 2 }), node('t', 'oscillator', { waveform: 0, pitch: 69 + 12 * Math.log2(3000 / 440) }), node('f', 'filter', { cutoff: 800 }), node('out', 'trackOut')],
+      connections: [wire('t', 't.out', 'f.in'), wire('r', 'l.out', 'f.param:cutoff', { depth: 3 * OCTAVE }), wire('o', 'f.out', 'out.in')],
+    }
+    const out = render(patch, constant(0, RATE), RATE)
+    const levels = Array.from({ length: 10 }, (_, k) => rms(out, k * 4800, (k + 1) * 4800))
+    expect(Math.max(...levels)).toBeGreaterThan(Math.min(...levels) * 5)
+  })
+
+  it('a route on the oscillator’s pitch bends it by its depth in semitones (was: oscillator pitch cv bends the pitch by Pitch CV semitones)', () => {
+    const flat = render(pitched(69, 12 * SEMITONE), constant(0, RATE), RATE)
+    const up = render(pitched(69, 12 * SEMITONE), constant(1, RATE), RATE)
+    const down = render(pitched(69, 12 * SEMITONE), constant(-1, RATE), RATE)
+    expect(crossings(flat)).toBeGreaterThanOrEqual(439)
+    expect(crossings(flat)).toBeLessThanOrEqual(441)
+    expect(Math.abs(crossings(up) - 880)).toBeLessThanOrEqual(2) // an octave up
+    expect(Math.abs(crossings(down) - 220)).toBeLessThanOrEqual(2)
+  })
+
+  it('a route whose source rests at 0 leaves the oscillator at its pitch (was: an unconnected pitch input leaves it unchanged)', () => {
+    // Bit for bit where the pitch survives the knob's linear mapping (69 / 135 · 135 is 69); 39, 78 and 109 come back a few 1e-14 off.
+    const connected = render(pitched(69, 12 * SEMITONE), constant(0, 4096), 4096)
+    const unconnected = render(pitched(69, null), constant(0, 4096), 4096)
+    expect(Array.from(connected)).toEqual(Array.from(unconnected))
+  })
+
+  it('a route on the cutoff is the old CV inside the knob’s range and clamped at its ends: the value per frame', () => {
+    // The base 1000 Hz moved by `octaves` · s, against the CV's 1000 · 2^(octaves · s), unclamped: equal inside 20 Hz to 20 kHz, held at the ends.
+    const source = Float32Array.from({ length: FRAMES }, (_, i) => -1 + (2 * i) / (FRAMES - 1))
+    for (const octaves of [1, 2.5, 6]) {
+      const graph = driven({ nodes: [node('k', 'trackIn'), node('f', 'filter', { cutoff: 1000 })], connections: [wire('r', 'k.out', 'f.param:cutoff', { depth: octaves * OCTAVE })] })
+      graph.run(source)
+      const values = graph.node('f').buffers[1]!
+      for (let i = 0; i < FRAMES; i++) {
+        const cv = 1000 * 2 ** (octaves * source[i]!)
+        const expected = Math.min(CUTOFF.max, Math.max(CUTOFF.min, cv))
+        expect(Math.abs(values[i]! / expected - 1), `${octaves} octaves, frame ${i}`).toBeLessThan(FAST)
+      }
+      expect(Math.max(...values)).toBe(octaves > 4 ? CUTOFF.max : Math.fround(values[FRAMES - 1]!))
+    }
   })
 })

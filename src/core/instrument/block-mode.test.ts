@@ -91,7 +91,7 @@ describe('the plan', () => {
       [
         wire('k.out', 'l.gate'), wire('l.out', 'p.param:pan'), // a gate wired: the LFO at full rate, the knob reading into it too
         wire('l2.out', 'r.roll'), wire('r.out', 'f.param:resonance'), // a trigger wired
-        wire('l3.out', 'f.cutoff'), // the filter's audio input
+        wire('l3.out', 'g.cv'), // the gain's audio input (its VCA)
         wire('l4.out', 's.in'), wire('s.out', 'p.param:pan'), // a Smooth after the LFO: the plan's decision 6
       ],
     )
@@ -107,7 +107,7 @@ describe('the plan', () => {
     const patch = patchOf(
       [node('n', 'note'), node('o', 'oscillator'), node('sp', 'structuralProbe'), node('out', 'output'), node('l', 'lfo'), node('l2', 'lfo'), node('sw', 'switch'), node('l3', 'lfo')],
       [
-        wire('n.frequency', 'o.freq'), wire('o.out', 'sp.in'), wire('sp.out', 'out.in'),
+        wire('n.pitch', 'o.param:pitch'), wire('o.out', 'sp.in'), wire('sp.out', 'out.in'),
         wire('l.out', 'sp.param:size'), // structural
         wire('l2.out', 'sp.param:press'), // latched ('rise')
         wire('l3.out', 'sw.param:on'), // latched, on a registered node
@@ -126,7 +126,7 @@ describe('the plan', () => {
     const patch = patchOf(
       [node('n', 'note'), node('o', 'oscillator'), node('f', 'filter'), node('f2', 'filter'), node('out', 'output'), node('k', 'control'), node('l', 'lfo'), node('l2', 'lfo')],
       [
-        wire('n.frequency', 'o.freq'), wire('o.out', 'f.in'), wire('f.out', 'f2.in'), wire('f2.out', 'out.in'), wire('k.out', 'f.param:resonance'),
+        wire('n.pitch', 'o.param:pitch'), wire('o.out', 'f.in'), wire('f.out', 'f2.in'), wire('f2.out', 'out.in'), wire('k.out', 'f.param:resonance'),
         wire('l.out', 'f.param:keyTrack', 0.3), wire('l2.out', 'f2.param:resonance', 0.2), // voice LFOs into voice parameters
       ],
     )
@@ -292,7 +292,7 @@ describe('an instrument renders the same with block mode on and off', () => {
         node('k2', 'control', { value: 0.6 }), node('mk', 'multiply', { b: 1 }),
       ],
       [
-        wire('n.frequency', 'o.freq'), wire('n.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
+        wire('n.pitch', 'o.param:pitch'), wire('n.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
         wire('k.out', 'f.param:resonance'), wire('l.out', 'f.param:resonance', 0.1), wire('kr.out', 'l.param:rate'),
         wire('pn.uni', 'm.a'), wire('c.out', 'm.param:b'), wire('m.out', 'f.param:keyTrack'),
         wire('sw.out', 'env.param:decay'), wire('k2.out', 'mk.a'), wire('mk.out', 'env.param:sustain'),

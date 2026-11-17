@@ -58,7 +58,7 @@ describe('tooltip text', () => {
   })
 
   it('an ordinary port says what it is for, and what it carries when that is not plain sound', () => {
-    expect(portTooltip(port('oscillator', 'freq'))).toBe(port('oscillator', 'freq').description)
+    expect(portTooltip(port('oscillator', 'fm'))).toBe(port('oscillator', 'fm').description)
     const stereo = describeNode(createNode('width', 0, 0))!.inputs[0]!
     expect(portTooltip(stereo).split('\n')).toEqual([stereo.description, 'Stereo: a left and a right channel.'])
   })

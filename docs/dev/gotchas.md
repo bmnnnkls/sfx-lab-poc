@@ -221,7 +221,7 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   newest voice's LFO, so it holds 0 before the first note and holds its last frame after the last one ends (a node
   can't be asked to run shared yet: BACKLOG X5). *(engine PI I2, step 9)*
 * **A rule of block-rate parameters passes by construction on an audio-rate one.** The audio-rate parameters (the
-  oscillator's `frequency` and `detune`, the filter's `cutoff`, the gain's `gain`, the sampler's and the comb's `pitch`)
+  oscillator's `pitch` and `detune`, the filter's `cutoff`, the gain's `gain`, the sampler's and the comb's `pitch`)
   take no ramp and no first-block line: their sources reach them frame by frame, or not at all while they hold still.
   Tests of ramps, of a voice's first block or of a stolen voice moved onto `gain` kept passing with `restartStage`
   deleted. Test a block-rate rule on a block-rate parameter (pan, `constant.value`), and keep the audio-rate variant

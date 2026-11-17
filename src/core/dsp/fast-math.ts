@@ -49,6 +49,19 @@ export const exp2 = (x: number): number => {
   return (1 + f * (C1 + f * (C2 + f * (C3 + f * (C4 + f * (C5 + f * C6)))))) * (POWERS[whole - LOWEST] as number)
 }
 
+/**
+ * `exp2` of `values[at]`, written back in its place: the same arithmetic, written out, with no double passed to the call or
+ * returned from it. For a node's loop that converts per frame in a method V8 may leave out of line, where `exp2`'s argument and
+ * result would each be boxed (ADR-0005 rule 1; the oscillator's moving pitch). Bit for bit `exp2` (`fast-math.test.ts`).
+ */
+export const exp2At = (values: Float64Array, at: number): void => {
+  const x = values[at] as number
+  const clamped = x < LOWEST ? LOWEST : x > HIGHEST ? HIGHEST : x
+  const whole = Math.round(clamped)
+  const f = clamped - whole
+  values[at] = (1 + f * (C1 + f * (C2 + f * (C3 + f * (C4 + f * (C5 + f * C6)))))) * (POWERS[whole - LOWEST] as number)
+}
+
 /** The smallest positive normal double, 2^-1022: `log2` is accurate from here to the largest double. */
 export const LOG2_MIN = 2.2250738585072014e-308
 

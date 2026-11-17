@@ -36,6 +36,30 @@ export const paramSockets = (definition: Pick<NodeDefinition, 'params' | 'paramS
           range: { min: spec.min, max: spec.max, default: spec.default, ...(spec.unit === undefined ? {} : { unit: spec.unit }) },
         }))
 
+/**
+ * A node's inputs as they are drawn: its own ports and its sockets (`paramSockets`, shaped by `socket`), in ADR-0003's order
+ * ("Port order" rule 1). The socket of a parameter that is the node's main input (`ParamSpec.mainInput`: a pitched node's `pitch`)
+ * stands in that input's place, after the node's audio inputs and before the rest of its own (gate, trigger, `fm`…); every other
+ * socket comes after the node's own inputs, in parameter order, as generated.
+ */
+export const drawnInputs = <Input extends { readonly id: string; readonly carries?: string }, Port, Socket>(
+  definition: Pick<NodeDefinition, 'params' | 'paramSockets'> & { readonly inputs: readonly Input[] },
+  port: (spec: Input) => Port,
+  socket: (spec: PortSpec) => Socket,
+): Array<Port | Socket> => {
+  const sockets = paramSockets(definition)
+  const main = new Set(definition.params.filter((spec) => spec.mainInput === true).map((spec) => spec.id))
+  const own = definition.inputs
+  const audio = own.findIndex((input) => input.carries !== 'audio')
+  const at = audio < 0 ? own.length : audio
+  return [
+    ...own.slice(0, at).map(port),
+    ...sockets.filter((spec) => main.has(spec.param ?? '')).map(socket),
+    ...own.slice(at).map(port),
+    ...sockets.filter((spec) => !main.has(spec.param ?? '')).map(socket),
+  ]
+}
+
 const CURVES = ['linear', 'log', 'exp'] as const
 
 /**

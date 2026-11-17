@@ -1,5 +1,5 @@
 import type { Patch } from '../../src/core'
-import { patchOf } from '../../src/core/examples/builder'
+import { octaves, patchOf } from '../../src/core/examples/builder'
 
 /*
  * The two reference patches of the CPU harness, instrument patches built from the registry's nodes. Each is a stand-in for a
@@ -13,8 +13,9 @@ import { patchOf } from '../../src/core/examples/builder'
  * before any modulation.
  *
  * Each chain is one route per source (`source>node.param:id@depth`), a depth in units of the parameter's full travel
- * (ADR-0004: value = denorm(clamp01(norm(base) + depth × shape(source)))). Pitch is routed on `detune`, since `pitch` is not
- * a parameter yet (I3b). The oscillator has no pulse width (a square is fixed at 50%), so the pulse-width chain drives the
+ * (ADR-0004: value = denorm(clamp01(norm(base) + depth × shape(source)))). Each saw's `pitch` is bound to the Note's (I3b
+ * step 5; until then the Note's frequency on its `freq` input), and pitch is routed on `detune`, as it was before `pitch` was a
+ * parameter, so the figure stays the one it was. The oscillator has no pulse width (a square is fixed at 50%), so the pulse-width chain drives the
  * closest thing it has: the second saw's `detune`, a slow sweep of ±12 cents that makes the three saws beat against each
  * other, the supersaw's own timbre movement. The chains, with their arithmetic:
  *
@@ -52,9 +53,9 @@ export const flagshipPatch = (): Patch =>
       { id: 'out', type: 'output' },
     ],
     [
-      'note.frequency>osc1.freq',
-      'note.frequency>osc2.freq',
-      'note.frequency>osc3.freq',
+      'note.pitch>osc1.param:pitch',
+      'note.pitch>osc2.param:pitch',
+      'note.pitch>osc3.param:pitch',
       'note.gate>filtEnv.gate',
       'note.gate>ampEnv.gate',
       // 1 and 2: cutoff
@@ -96,7 +97,7 @@ export const unison7Patch = (): Patch => {
     [
       { id: 'note', type: 'note' },
       ...detunes.map((detune, index) => ({ id: `osc${index + 1}`, type: 'oscillator', name: `Saw ${index + 1}`, params: { waveform: 1, detune } })),
-      { id: 'low', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 1800, resonance: 1.2, cvAmount: 2 } },
+      { id: 'low', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 1800, resonance: 1.2 } },
       { id: 'high', type: 'filter', name: '24 dB high-pass', params: { mode: 1, slope: 1, cutoff: 80, resonance: 0.707 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.4, release: 0.3 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.7, release: 0.3 } },
@@ -105,10 +106,11 @@ export const unison7Patch = (): Patch => {
       { id: 'out', type: 'output' },
     ],
     [
-      ...detunes.flatMap((_, index) => [`note.frequency>osc${index + 1}.freq`, `osc${index + 1}.out>low.in`]),
+      ...detunes.flatMap((_, index) => [`note.pitch>osc${index + 1}.param:pitch`, `osc${index + 1}.out>low.in`]),
       'note.gate>filtEnv.gate',
       'note.gate>ampEnv.gate',
-      'filtEnv.out>low.cutoff',
+      // Two octaves at the envelope's top: its CV amount of 2 on the filter's `cutoff` input until I3b step 5.
+      `filtEnv.out>low.param:cutoff@${octaves(2)}`,
       'low.out>high.in',
       'high.out>amp.in',
       'ampEnv.out>amp.cv',

@@ -15,6 +15,9 @@ import { type GraphPlan, type InstrumentPlan, type PlanStage, compileGraphPlan, 
  * graphs are its graphs (the plain note graph some of its items take is the Starters' own). The expectation was taken from
  * HEAD (46e5d14) before the compiler changed (`fixtures/shipped-channels.json`): per graph, the channels of every buffer in the order the plan places them, and every
  * node with more than one instance or more than one channel in its setup; none had an input that the downmix table takes.
+ * Written again at I3b step 5, which rewired the content to the oscillator's `pitch` and routes on the cutoffs: 44 graphs moved,
+ * each by mono buffers only (a filter's `cvAmount`, an oscillator's `frequency` and `pitchAmount` for its `pitch`, the rewire's
+ * math nodes), no width and no wide node.
  */
 
 const SETTINGS = { sampleRate: 48000 }

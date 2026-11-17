@@ -1,25 +1,43 @@
-import { exp2 } from '../fast-math'
+import { MAX_BLOCK_FRAMES } from '../block'
+import { exp2At } from '../fast-math'
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { HeldParams, everyParam } from './held-params'
 
 const WAVEFORMS = ['sine', 'saw', 'square', 'triangle'] as const
 
+/** The range of a pitch parameter (ADR-0003): MIDI note numbers, the sampler's and the comb's too, so a route's depth means the same semitones on each. */
+const LOWEST_PITCH = 0
+const HIGHEST_PITCH = 135
+
 const PARAMS: readonly ParamSpec[] = [
   { id: 'waveform', label: 'Wave', min: 0, max: WAVEFORMS.length - 1, default: 0, step: 1, options: WAVEFORMS, smoothMs: 0 },
-  { id: 'frequency', label: 'Freq', min: 20, max: 4000, default: 220, unit: 'Hz', rate: 'audio' },
+  // 57 is the 220 Hz the Freq parameter it replaces stood at.
+  { id: 'pitch', label: 'Pitch', min: LOWEST_PITCH, max: HIGHEST_PITCH, default: 57, format: 'midiNote', rate: 'audio', mainInput: true },
   { id: 'detune', label: 'Detune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct', rate: 'audio' },
-  { id: 'pitchAmount', label: 'Pitch CV', min: 0, max: 24, default: 2, step: 0.1, unit: 'st' },
 ]
 
 const WAVEFORM = 0
-const FREQUENCY = 1
+const PITCH = 1
 const DETUNE = 2
-const PITCH_AMOUNT = 3
 
 /** Indices of `WAVEFORMS`; anything else (0) is the sine. */
 const SAW = 1
 const SQUARE = 2
 const TRIANGLE = 3
+
+/** `derived`'s fields: the frequency the pitch and the detune make, the pitch and detune it is for, and the exponent `exp2At` converts in place. */
+const HZ = 0
+const SEEN_PITCH = 1
+const SEEN_DETUNE = 2
+const EXPONENT = 3
+
+/**
+ * A block's values of each parameter under a buffer (`HeldParams.lane`: held inside the range, a frame that is not a finite number
+ * keeping the value before), one lane per parameter. Shared by every oscillator: no `process` runs inside another.
+ */
+const WAVES = new Float64Array(MAX_BLOCK_FRAMES)
+const PITCHES = new Float64Array(MAX_BLOCK_FRAMES)
+const DETUNES = new Float64Array(MAX_BLOCK_FRAMES)
 
 const waveAt = (shape: number, phase: number): number => {
   if (shape === SAW) return 2 * phase - 1
@@ -29,52 +47,45 @@ const waveAt = (shape: number, phase: number): number => {
 }
 
 /**
- * Naive (non-band-limited) oscillator. The `freq` input overrides the Freq parameter; the `pitch` input bends
- * the pitch by Pitch CV semitones per unit (an LFO here is vibrato). The `fm` input is linear FM: Hz added to the frequency
- * the rest works out, frame by frame (I3b decision 12, the shape I5's oscillator keeps); unwired, the oscillator is as it was.
- * A phase that is not a finite number at a block's end (a NaN frame on `freq`, `pitch` or `fm`) starts the next block at 0.
+ * Naive (non-band-limited) oscillator, pitched by its Pitch, a note number (ADR-0003; `Note.pitch` is its usual binding, and a
+ * pitch modulation is a route on it): `f = 440 · 2^((pitch − 69) / 12 + detune / 1200) + fm`. The `fm` input is linear FM, Hz
+ * added to that frequency frame by frame (I3b decision 12, the shape I5's oscillator keeps); unwired, nothing is added. The phase
+ * wraps into [0, 1) both ways, so a frequency FM takes below 0 (through-zero FM) runs the wave backwards and keeps it within ±1. A
+ * phase that is not a finite number at a block's end (a NaN frame on `fm`) starts the next block at 0.
  *
- * Parameters are held inside their ranges, as v1's storage held them, and a value that is not a finite number keeps the
- * last one (`HeldParams`). The detune ratio is worked out again only when Detune differs from the last value seen
- * (ADR-0005 rule 3): once per block with `2 **` without a buffer, and per frame under one through the shared fast `exp2`
- * (rule 7: within a thousandth of a cent; `2 **` per frame was I1's), back to `2 **` at the first block without one.
+ * Parameters are held inside their ranges, and a value that is not a finite number keeps the last one (`HeldParams`). The frequency
+ * is worked out again only when Pitch or Detune differs from the last value seen (ADR-0005 rule 3), in one conversion of the two
+ * together (rule 7): once per block with `2 **` while neither has a buffer, and per frame under one through the shared fast `exp2`
+ * (within a thousandth of a cent; `exp2At`, so no double crosses the call), back to `2 **` at the first block without one.
  */
 class Oscillator implements DspNode {
   /** Every parameter enters the frequency or the wave directly: read per frame under a buffer. */
   private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
   private phase = 0
-  private ratio = 1
-  private seenDetune = NaN
-  /** `ratio` came from `exp2`, under a buffer: the next block without one works it out with `2 **` again. */
-  private fastRatio = false
+  /** `HZ`, `SEEN_PITCH`, `SEEN_DETUNE` and `EXPONENT`: doubles in elements, never in fields or arguments, which box (rule 1). */
+  private readonly derived = Float64Array.of(0, Number.NaN, Number.NaN, 0)
+  /** `derived[HZ]` came from `exp2`, under a buffer: the next block without one works it out with `2 **` again. */
+  private fast = false
 
   reset(): void {
     this.held.reset()
     this.phase = 0
-    this.seenDetune = NaN
-    this.fastRatio = false
+    this.derived[SEEN_PITCH] = Number.NaN
+    this.derived[SEEN_DETUNE] = Number.NaN
+    this.fast = false
   }
 
-  /**
-   * The detune as a frequency ratio (`ratio`), worked out when Detune changes: `centsToRatio` written out, with no double
-   * passed or returned, since a call V8 doesn't inline boxes them (rule 1; after a reset, as on a stolen voice).
-   */
+  /** The frequency, worked out with `2 **` when Pitch or Detune changed, or when the last one came from `exp2`. */
   private derive(): void {
-    const detune = this.held.current[DETUNE] as number
-    if (detune !== this.seenDetune || this.fastRatio) {
-      this.seenDetune = detune
-      this.fastRatio = false
-      this.ratio = 2 ** (detune / 1200)
-    }
-  }
-
-  /** `derive` for a frame under a buffer: through `exp2` (rule 7). */
-  private deriveFast(): void {
-    const detune = this.held.current[DETUNE] as number
-    if (detune !== this.seenDetune) {
-      this.seenDetune = detune
-      this.fastRatio = true
-      this.ratio = exp2(detune / 1200)
+    const current = this.held.current
+    const derived = this.derived
+    const pitch = current[PITCH] as number
+    const detune = current[DETUNE] as number
+    if (pitch !== derived[SEEN_PITCH] || detune !== derived[SEEN_DETUNE] || this.fast) {
+      derived[SEEN_PITCH] = pitch
+      derived[SEEN_DETUNE] = detune
+      this.fast = false
+      derived[HZ] = 440 * 2 ** ((pitch - 69) / 12 + detune / 1200)
     }
   }
 
@@ -86,59 +97,79 @@ class Oscillator implements DspNode {
   process({ frames, sampleRate }: ProcessContext, io: NodeIO, params: ParamFrame): void {
     const out = io.outputs[0]?.[0]
     if (!out) return
-    const frequencyIn = io.inputs[0]?.[0] ?? null
-    const pitchCv = io.inputs[1]?.[0] ?? null
-    const fm = io.inputs[2]?.[0] ?? null
+    const fm = io.inputs[0]?.[0] ?? null
     const held = this.held
     if (held.begin(params) !== 0) {
-      this.processVarying(frames, sampleRate, frequencyIn, pitchCv, fm, out)
+      this.processVarying(frames, sampleRate, fm, out)
       return
     }
-    const current = held.current
-    const shape = Math.round(current[WAVEFORM] as number)
+    const shape = Math.round(held.current[WAVEFORM] as number)
     this.derive()
-    const ratio = this.ratio
-    const baseFrequency = current[FREQUENCY] as number
-    const semitones = current[PITCH_AMOUNT] as number
+    const converted = this.derived[HZ] as number
     let phase = this.phase
 
     for (let i = 0; i < frames; i++) {
-      // The `pitch` input keeps v1's arithmetic, so a played oscillator sounds as before; it goes in I3b, for a `pitch` parameter.
-      const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
-      const converted = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
       const frequency = fm !== null ? converted + (fm[i] as number) : converted
       out[i] = waveAt(shape, phase)
       phase += frequency / sampleRate
-      if (phase >= 1) phase -= Math.floor(phase)
+      // Into [0, 1) both ways (a frequency below 0 is through-zero FM); a phase a hair below 0 comes back as 1 itself, which is 0.
+      if (phase >= 1 || phase < 0) {
+        phase -= Math.floor(phase)
+        if (phase >= 1) phase = 0
+      }
     }
     // Rule 4: a phase that isn't finite (a NaN frame on an input) goes back to 0 for the next block; a finite one is kept as it is.
     this.phase = phase - phase === 0 ? phase : 0
   }
 
   /**
-   * A block under a parameter buffer: every parameter taken per frame, the ratio through `deriveFast` (rule 7), the
-   * arithmetic `process`'s. `derive` runs first, as it does without a buffer, so a detune that holds the value it had
-   * keeps its `2 **` ratio. `frames` and `sampleRate` are whole numbers, so passing them boxes nothing (rule 1).
+   * A block under a parameter buffer: every parameter taken per frame, the arithmetic `process`'s. Each parameter's frames are
+   * taken once, into a lane (`HeldParams.lane`, as `frame(i)` would take them one by one; a parameter without a buffer is its
+   * block's value throughout), and the loop reads the lanes. `derive` runs first, as it does without a buffer, so a pitch and a
+   * detune that hold the values they had keep their `2 **` frequency; a frame whose pitch or detune differs from the last ones
+   * converted converts through `exp2At` (rule 7). `frames` and `sampleRate` are whole numbers, so passing them boxes nothing
+   * (rule 1).
    */
-  private processVarying(frames: number, sampleRate: number, frequencyIn: Float32Array | null, pitchCv: Float32Array | null, fm: Float32Array | null, out: Float32Array): void {
+  private processVarying(frames: number, sampleRate: number, fm: Float32Array | null, out: Float32Array): void {
     const held = this.held
-    const current = held.current
+    const derived = this.derived
     this.derive()
+    held.lane(WAVEFORM, WAVES, frames)
+    held.lane(PITCH, PITCHES, frames)
+    held.lane(DETUNE, DETUNES, frames)
+    const waves = WAVES
+    const pitches = PITCHES
+    const detunes = DETUNES
+    let seenPitch = derived[SEEN_PITCH] as number
+    let seenDetune = derived[SEEN_DETUNE] as number
+    let converted = derived[HZ] as number
+    let fast = this.fast
     let phase = this.phase
     for (let i = 0; i < frames; i++) {
-      held.frame(i)
-      const shape = Math.round(current[WAVEFORM] as number)
-      this.deriveFast()
-      const ratio = this.ratio
-      const baseFrequency = current[FREQUENCY] as number
-      const semitones = current[PITCH_AMOUNT] as number
-      const bend = pitchCv !== null ? 2 ** (((pitchCv[i] as number) * semitones) / 12) : 1
-      const converted = (frequencyIn !== null ? (frequencyIn[i] as number) : baseFrequency) * ratio * bend
+      const shape = Math.round(waves[i] as number)
+      const pitch = pitches[i] as number
+      const detune = detunes[i] as number
+      if (pitch !== seenPitch || detune !== seenDetune) {
+        seenPitch = pitch
+        seenDetune = detune
+        fast = true
+        derived[EXPONENT] = (pitch - 69) / 12 + detune / 1200
+        exp2At(derived, EXPONENT)
+        converted = 440 * (derived[EXPONENT] as number)
+      }
       const frequency = fm !== null ? converted + (fm[i] as number) : converted
       out[i] = waveAt(shape, phase)
       phase += frequency / sampleRate
-      if (phase >= 1) phase -= Math.floor(phase)
+      // Into [0, 1) both ways (a frequency below 0 is through-zero FM); a phase a hair below 0 comes back as 1 itself, which is 0.
+      if (phase >= 1 || phase < 0) {
+        phase -= Math.floor(phase)
+        if (phase >= 1) phase = 0
+      }
     }
+    derived[SEEN_PITCH] = seenPitch
+    derived[SEEN_DETUNE] = seenDetune
+    derived[HZ] = converted
+    this.fast = fast
     // Rule 4: a phase that isn't finite (a NaN frame on an input) goes back to 0 for the next block; a finite one is kept as it is.
     this.phase = phase - phase === 0 ? phase : 0
   }
@@ -147,11 +178,7 @@ class Oscillator implements DspNode {
 export const oscillatorNode: NodeDefinition = {
   type: 'oscillator',
   label: 'Oscillator',
-  inputs: [
-    { id: 'freq', label: 'Freq', kind: 'audio', carries: 'value' },
-    { id: 'pitch', label: 'Pitch', kind: 'audio', carries: 'value' },
-    { id: 'fm', label: 'FM', kind: 'audio', carries: 'value' },
-  ],
+  inputs: [{ id: 'fm', label: 'FM', kind: 'audio', carries: 'value' }],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   // One channel: the engine mixes it into a stereo node as it does any mono source.

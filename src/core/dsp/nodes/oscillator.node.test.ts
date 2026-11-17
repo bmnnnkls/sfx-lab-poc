@@ -5,9 +5,10 @@ import type { DspNode, ProcessContext } from '../types'
 /*
  * The oscillator's two loops: `process` runs the no-buffer loop inline and hands a block under a parameter buffer to
  * `processVarying`. Each buffered block is checked against a second oscillator handed the same values one frame at a time,
- * as blocks of one with no buffer (the inline loop), bit for bit: the `pitch` input's bend, the `freq` input, the parameters
- * taken per frame and the phase carried from block to block. Detune holds one value, so neither path takes `exp2`
- * (`derives.test.ts` checks that conversion).
+ * as blocks of one with no buffer (the inline loop), bit for bit: the parameters taken per frame, the `fm` input frame by frame
+ * and the phase carried from block to block. There the buffers on Pitch and Detune hold one value each, so neither path takes
+ * `exp2`; a pitch that moves every frame is checked against `2 **` within the conversion's bound below, and `derives.test.ts`
+ * checks which conversion made the frequency.
  */
 
 const SAMPLE_RATE = 48000
@@ -18,9 +19,8 @@ const samples = { get: () => undefined, loopOf: () => undefined }
 const contextOf = (frames: number): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples })
 const indexOf = (id: string): number => definition.params.findIndex((spec) => spec.id === id)
 const WAVEFORM = indexOf('waveform')
-const FREQUENCY = indexOf('frequency')
+const PITCH = indexOf('pitch')
 const DETUNE = indexOf('detune')
-const PITCH_AMOUNT = indexOf('pitchAmount')
 
 /** Seeded noise in [lo, hi), the same every run, rounded to float32 as a buffer holds it. */
 const noise = (length: number, lo: number, hi: number, seed: number): Float32Array => {
@@ -46,56 +46,117 @@ const oscillator = (waveform: number): Osc => {
 
 const phaseOf = (osc: Osc): number => (osc.dsp as unknown as { phase: number }).phase
 
-/** One `process` of `frames` frames, the inputs read from offset `at`. */
-const run = (osc: Osc, frames: number, freq: Float32Array | null, pitch: Float32Array | null, out: Float32Array, at = 0, fm: Float32Array | null = null): void => {
+/** One `process` of `frames` frames, the `fm` input read from offset `at`. */
+const run = (osc: Osc, frames: number, out: Float32Array, at = 0, fm: Float32Array | null = null): void => {
   osc.dsp.process(
     contextOf(frames),
-    { inputs: [freq ? [freq.subarray(at)] : null, pitch ? [pitch.subarray(at)] : null, fm ? [fm.subarray(at)] : null], outputs: [[out.subarray(at)]] },
+    { inputs: [fm ? [fm.subarray(at)] : null], outputs: [[out.subarray(at)]] },
     { values: osc.values, buffers: osc.buffers, latched: new Uint16Array(osc.values.length) },
   )
 }
 
 /** The reference: the buffers' frames handed to `osc` as values, one frame per block, no buffer. */
-const runFrameByFrame = (osc: Osc, frames: number, buffers: ReadonlyArray<Float32Array | null>, freq: Float32Array | null, pitch: Float32Array | null, out: Float32Array, at = 0): void => {
+const runFrameByFrame = (osc: Osc, frames: number, buffers: ReadonlyArray<Float32Array | null>, out: Float32Array, at = 0, fm: Float32Array | null = null): void => {
   for (let i = 0; i < frames; i++) {
     buffers.forEach((buffer, p) => {
       if (buffer) osc.values[p] = buffer[i] as number
     })
-    run(osc, 1, freq, pitch, out, at + i)
+    run(osc, 1, out, at + i, fm)
   }
 }
 
 const bits = (samples: Float32Array): number[] => Array.from(new Uint32Array(samples.buffer, samples.byteOffset, samples.length))
 
-describe('the oscillator under a parameter buffer (`processVarying`) renders as the inline loop handed each frame', () => {
-  it('with the `pitch` input wired: the frequency and the pitch amount per frame, the bend from each frame of the input', () => {
-    const buffered = oscillator(1)
-    const reference = oscillator(1)
-    const pitch = noise(FRAMES, -1, 1, 3)
-    const buffers: Array<Float32Array | null> = definition.params.map(() => null)
-    buffers[FREQUENCY] = noise(FRAMES, 100, 900, 5)
-    buffers[PITCH_AMOUNT] = noise(FRAMES, 0, 24, 7)
-    buffered.buffers.splice(0, buffers.length, ...buffers)
-    const out = new Float32Array(FRAMES)
-    const expected = new Float32Array(FRAMES)
-    run(buffered, FRAMES, null, pitch, out)
-    runFrameByFrame(reference, FRAMES, buffers, null, pitch, expected)
-    expect(bits(out)).toEqual(bits(expected))
-    expect(phaseOf(buffered)).toBe(phaseOf(reference))
+/** The oscillator's arithmetic, written again: the frequency the pitch and the detune make, `fm` added per frame, the phase wrapped both ways. */
+const reference = (waveform: number, frequency: number, fm: Float32Array | null, frames: number, from = 0): { out: Float32Array; phase: number } => {
+  const out = new Float32Array(frames)
+  let phase = from
+  for (let i = 0; i < frames; i++) {
+    out[i] = waveform === 1 ? 2 * phase - 1 : waveform === 2 ? (phase < 0.5 ? 1 : -1) : waveform === 3 ? 1 - 4 * Math.abs(phase - 0.5) : Math.sin(2 * Math.PI * phase)
+    phase += (fm !== null ? frequency + (fm[i] as number) : frequency) / SAMPLE_RATE
+    if (phase >= 1) phase -= Math.floor(phase)
+    if (phase < 0) phase -= Math.floor(phase)
+  }
+  return { out, phase }
+}
+
+describe('the oscillator’s pitch (ADR-0003): a note number, the frequency 440 · 2^((pitch − 69)/12 + detune/1200)', () => {
+  it('is a pitch parameter in place of Freq: 0 to 135, at 57 (220 Hz, Freq’s old default), audio rate, its socket in the main input’s place', () => {
+    const spec = definition.params[PITCH]!
+    expect([spec.id, spec.min, spec.max, spec.default, spec.format, spec.rate, spec.mainInput]).toEqual(['pitch', 0, 135, 57, 'midiNote', 'audio', true])
+    expect(definition.params.map((param) => param.id)).toEqual(['waveform', 'pitch', 'detune'])
   })
 
-  it('with the `freq` input wired: the input sets the frequency, the parameters still taken per frame', () => {
-    const buffered = oscillator(3)
-    const reference = oscillator(3)
-    const freq = noise(FRAMES, 60, 3000, 11)
+  it('plays it, without a buffer, on every waveform: bit for bit the arithmetic, `2 **` once per block', () => {
+    for (const waveform of [0, 1, 2, 3]) {
+      for (const [pitch, detune] of [[57, 0], [69, 0], [60.5, 13], [21, -1200], [127, 7]] as const) {
+        const osc = oscillator(waveform)
+        osc.values[PITCH] = pitch
+        osc.values[DETUNE] = detune
+        const out = new Float32Array(FRAMES * 3)
+        for (let at = 0; at < FRAMES * 3; at += FRAMES) run(osc, FRAMES, out, at)
+        const expected = reference(waveform, 440 * 2 ** ((pitch - 69) / 12 + detune / 1200), null, FRAMES * 3)
+        expect(bits(out), `waveform ${waveform}, pitch ${pitch}, detune ${detune}`).toEqual(bits(expected.out))
+        expect(phaseOf(osc)).toBe(expected.phase)
+      }
+    }
+  })
+
+  it('holds the pitch inside 0 to 135, and a pitch that is not a number keeps the last one', () => {
+    /** Two blocks: the first at 60, the second at `pitch`. */
+    const play = (pitch: number) => {
+      const osc = oscillator(1)
+      const out = new Float32Array(FRAMES * 2)
+      osc.values[PITCH] = 60
+      run(osc, FRAMES, out)
+      osc.values[PITCH] = pitch
+      run(osc, FRAMES, out, FRAMES)
+      return bits(out)
+    }
+    expect(play(-40)).toEqual(play(0))
+    expect(play(400)).toEqual(play(135))
+    expect(play(Number.NaN)).toEqual(play(60))
+    expect(play(0)).not.toEqual(play(60))
+  })
+
+  it('on a pitch that moves every frame (a buffer: `exp2` per frame) is within a thousandth of a cent of `2 **` per frame', () => {
+    for (const lo of [0.25, 33.6, 60, 101.3]) {
+      const osc = oscillator(1)
+      osc.values[DETUNE] = 0
+      const pitches = Float32Array.from({ length: FRAMES }, (_, i) => lo + (i * 7.3) / FRAMES)
+      osc.buffers[PITCH] = pitches
+      const detunes = noise(FRAMES, -40, 40, 3)
+      osc.buffers[DETUNE] = detunes
+      run(osc, FRAMES, new Float32Array(FRAMES))
+      // The phase after the block, summed in doubles from 0, against the frequencies `2 **` makes.
+      let exact = 0
+      for (let i = 0; i < FRAMES; i++) exact += (440 * 2 ** (((pitches[i] as number) - 69) / 12 + (detunes[i] as number) / 1200)) / SAMPLE_RATE
+      const travelled = exact - Math.floor(exact)
+      // A thousandth of a cent on every frame's step is at most this much phase over the block.
+      expect(Math.abs(phaseOf(osc) - travelled), `from ${lo}`).toBeLessThan(exact * (2 ** (0.001 / 1200) - 1))
+      expect(Math.abs(phaseOf(osc) - travelled), `from ${lo}`).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('the oscillator under a parameter buffer (`processVarying`) renders as the inline loop handed each frame', () => {
+  it('the parameters per frame (a waveform that changes, a pitch and a detune each held in its buffer) and `fm` per frame', () => {
+    const buffered = oscillator(1)
+    const fm = noise(FRAMES, -150, 150, 3)
     const buffers: Array<Float32Array | null> = definition.params.map(() => null)
-    buffers[FREQUENCY] = noise(FRAMES, 100, 900, 13)
-    buffers[PITCH_AMOUNT] = noise(FRAMES, 0, 24, 17)
+    buffers[WAVEFORM] = Float32Array.from({ length: FRAMES }, (_, i) => Math.floor(i / 20) % 4)
+    buffers[PITCH] = new Float32Array(FRAMES).fill(64.5)
+    buffers[DETUNE] = new Float32Array(FRAMES).fill(-23)
     buffered.buffers.splice(0, buffers.length, ...buffers)
+    // Under a buffer a value is the buffer's first frame (ADR-0005 `ParamFrame.values`).
+    buffers.forEach((buffer, p) => {
+      if (buffer) buffered.values[p] = buffer[0] as number
+    })
+    const reference = oscillator(1)
     const out = new Float32Array(FRAMES)
     const expected = new Float32Array(FRAMES)
-    run(buffered, FRAMES, freq, null, out)
-    runFrameByFrame(reference, FRAMES, buffers, freq, null, expected)
+    run(buffered, FRAMES, out, 0, fm)
+    runFrameByFrame(reference, FRAMES, buffers, expected, 0, fm)
     expect(bits(out)).toEqual(bits(expected))
     expect(phaseOf(buffered)).toBe(phaseOf(reference))
   })
@@ -103,24 +164,27 @@ describe('the oscillator under a parameter buffer (`processVarying`) renders as 
   it('no buffer, then a buffer, then none: the output and the phase carried across each change of path', () => {
     const lengths = [100, FRAMES, 77]
     const total = lengths.reduce((sum, frames) => sum + frames, 0)
-    const pitch = noise(total, -1, 1, 19)
-    const sweep = noise(FRAMES, 100, 900, 23)
+    const fm = noise(total, -90, 90, 19)
     const node = oscillator(1)
     const reference = oscillator(1)
-    node.values[FREQUENCY] = 330
-    reference.values[FREQUENCY] = 330
+    node.values[PITCH] = 64
+    reference.values[PITCH] = 64
     const out = new Float32Array(total)
     const expected = new Float32Array(total)
     let at = 0
     lengths.forEach((frames, block) => {
       const buffers: Array<Float32Array | null> = definition.params.map(() => null)
-      if (block === 1) buffers[FREQUENCY] = sweep
-      // After the buffer, the value it ended on, as the executor leaves it in `values`.
-      if (block === 2) node.values[FREQUENCY] = reference.values[FREQUENCY] as number
-      node.buffers[FREQUENCY] = buffers[FREQUENCY] ?? null
-      run(node, frames, null, pitch, out, at)
-      if (block === 1) runFrameByFrame(reference, frames, buffers, null, pitch, expected, at)
-      else run(reference, frames, null, pitch, expected, at)
+      // A buffer that holds the pitch the node had, and a waveform that changes inside it.
+      if (block === 1) {
+        buffers[PITCH] = new Float32Array(FRAMES).fill(64)
+        buffers[WAVEFORM] = Float32Array.from({ length: FRAMES }, (_, i) => (i < 64 ? 1 : 3))
+      }
+      // After the buffer, the values it ended on, as the executor leaves them in `values`.
+      if (block === 2) node.values[WAVEFORM] = reference.values[WAVEFORM] as number
+      node.buffers.splice(0, buffers.length, ...buffers)
+      run(node, frames, out, at, fm)
+      if (block === 1) runFrameByFrame(reference, frames, buffers, expected, at, fm)
+      else run(reference, frames, expected, at, fm)
       expect(bits(out.subarray(at, at + frames)), `block ${block}`).toEqual(bits(expected.subarray(at, at + frames)))
       expect(phaseOf(node), `phase after block ${block}`).toBe(phaseOf(reference))
       at += frames
@@ -128,79 +192,95 @@ describe('the oscillator under a parameter buffer (`processVarying`) renders as 
   })
 })
 
-describe('the `fm` input (I3b decision 12): Hz added to the frequency the rest works out, frame by frame', () => {
-  /** Hz on a grid of 1/64, so a sum of two is exact in float32 and an input that holds it is the sum itself. */
-  const grid = (length: number, lo: number, hi: number, seed: number): Float32Array => noise(length, lo, hi, seed).map((value) => Math.round(value * 64) / 64)
-
-  it('is the third input, after `freq` and `pitch`, in Hz (`value`)', () => {
-    expect(definition.inputs.map((port) => [port.id, port.carries])).toEqual([['freq', 'value'], ['pitch', 'value'], ['fm', 'value']])
+describe('the `fm` input (I3b decision 12): Hz added to the frequency the pitch and the detune make, frame by frame', () => {
+  it('is the only input, in Hz (`value`)', () => {
+    expect(definition.inputs.map((port) => [port.id, port.carries])).toEqual([['fm', 'value']])
   })
 
-  // Bit for bit only because the Hz sit on a grid of 1/64, where the sum is exact in float32: a `freq` input holds a float32, and
-  // `fm` is added in doubles after the conversion, so off the grid the two differ in their last bits.
-  it('a constant on `fm` equals the same Hz added into `freq`, bit for bit where that sum is exact in float32 (Hz on a grid of 1/64), on every waveform, with and without a buffer', () => {
+  it('a constant on `fm` equals the pitch whose frequency is the sum, bit for bit where the sum is exact (440 Hz and ±220, ±440), with and without a buffer', () => {
     for (const waveform of [0, 1, 2, 3]) {
       for (const buffered of [false, true]) {
-        const withFm = oscillator(waveform)
-        const summed = oscillator(waveform)
-        for (const osc of [withFm, summed]) {
-          osc.values[DETUNE] = 0
-          // A buffer on Detune that holds 0: the block under `processVarying`, the ratio 1 as without one.
-          if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES)
+        for (const [hz, pitch] of [[440, 81], [-220, 57], [1320, 93]] as const) {
+          const withFm = oscillator(waveform)
+          const plain = oscillator(waveform)
+          withFm.values[PITCH] = 69
+          plain.values[PITCH] = pitch
+          for (const osc of [withFm, plain]) {
+            osc.values[DETUNE] = 0
+            // A buffer on Detune that holds 0: the block under `processVarying`, the frequency the same as without one.
+            if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES)
+          }
+          const a = new Float32Array(FRAMES * 4)
+          const b = new Float32Array(FRAMES * 4)
+          const fm = new Float32Array(FRAMES * 4).fill(hz)
+          for (let at = 0; at < FRAMES * 4; at += FRAMES) {
+            run(withFm, FRAMES, a, at, fm)
+            run(plain, FRAMES, b, at)
+          }
+          expect(bits(a), `waveform ${waveform}, ${hz} Hz${buffered ? ', buffered' : ''}`).toEqual(bits(b))
         }
-        const freq = grid(FRAMES * 4, 60, 900, 29)
-        const fm = new Float32Array(FRAMES * 4).fill(-37.5)
-        const sum = freq.map((value) => value - 37.5)
-        const a = new Float32Array(FRAMES * 4)
-        const b = new Float32Array(FRAMES * 4)
-        for (let at = 0; at < FRAMES * 4; at += FRAMES) {
-          run(withFm, FRAMES, freq, null, a, at, fm)
-          run(summed, FRAMES, sum, null, b, at)
-        }
-        expect(bits(a), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toEqual(bits(b))
       }
     }
-    // And on the Freq parameter, nothing wired to `freq`: 220 Hz and 30 on `fm` is 250 Hz.
-    const withFm = oscillator(1)
-    const plain = oscillator(1)
-    withFm.values[DETUNE] = 0
-    plain.values[DETUNE] = 0
-    withFm.values[FREQUENCY] = 220
-    plain.values[FREQUENCY] = 250
-    const a = new Float32Array(FRAMES)
-    const b = new Float32Array(FRAMES)
-    run(withFm, FRAMES, null, null, a, 0, new Float32Array(FRAMES).fill(30))
-    run(plain, FRAMES, null, null, b)
-    expect(bits(a)).toEqual(bits(b))
   })
 
-  it('moves per frame: an `fm` that changes inside the block equals a `freq` input carrying the same sum, frame by frame', () => {
-    const withFm = oscillator(2)
-    const summed = oscillator(2)
-    withFm.values[DETUNE] = 0
-    summed.values[DETUNE] = 0
-    const freq = new Float32Array(FRAMES).fill(330)
-    const fm = grid(FRAMES, -300, 300, 31)
-    const a = new Float32Array(FRAMES)
-    const b = new Float32Array(FRAMES)
-    run(withFm, FRAMES, freq, null, a, 0, fm)
-    run(summed, FRAMES, freq.map((value, i) => value + (fm[i] as number)), null, b)
-    expect(bits(a)).toEqual(bits(b))
-    expect(phaseOf(withFm)).toBe(phaseOf(summed))
+  it('moves per frame: an `fm` that changes inside the block is added to the frequency at each frame, bit for bit the arithmetic', () => {
+    for (const buffered of [false, true]) {
+      const osc = oscillator(2)
+      osc.values[PITCH] = 64
+      osc.values[DETUNE] = 0
+      if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES)
+      const fm = noise(FRAMES, -300, 300, 31)
+      const out = new Float32Array(FRAMES)
+      run(osc, FRAMES, out, 0, fm)
+      const expected = reference(2, 440 * 2 ** ((64 - 69) / 12), fm, FRAMES)
+      expect(bits(out), buffered ? 'buffered' : 'no buffer').toEqual(bits(expected.out))
+      expect(phaseOf(osc)).toBe(expected.phase)
+    }
   })
 
-  it('is added after the detune and the pitch input, not scaled by them (linear FM)', () => {
+  it('is added after the detune and the pitch, not scaled by them (linear FM)', () => {
     const withFm = oscillator(0)
     const without = oscillator(0)
     withFm.values[DETUNE] = 1200
     without.values[DETUNE] = 1200
-    withFm.values[FREQUENCY] = 200
-    without.values[FREQUENCY] = 200
-    run(withFm, FRAMES, null, null, new Float32Array(FRAMES), 0, new Float32Array(FRAMES).fill(48))
-    run(without, FRAMES, null, null, new Float32Array(FRAMES))
-    // An octave up, 400 Hz, then 48 Hz more: the phase after a block is 448 / 48000 of a cycle a frame, past its wrap.
-    expect(phaseOf(withFm)).toBeCloseTo(((FRAMES * 448) / SAMPLE_RATE) % 1, 12)
-    expect(phaseOf(without)).toBeCloseTo(((FRAMES * 400) / SAMPLE_RATE) % 1, 12)
+    withFm.values[PITCH] = 55
+    without.values[PITCH] = 55
+    run(withFm, FRAMES, new Float32Array(FRAMES), 0, new Float32Array(FRAMES).fill(48))
+    run(without, FRAMES, new Float32Array(FRAMES))
+    // 55 is G3 at 196 Hz; an octave up, 392 Hz, then 48 Hz more: the phase after a block is 440 / 48000 of a cycle a frame.
+    const g3 = 440 * 2 ** (-14 / 12)
+    expect(phaseOf(withFm)).toBeCloseTo(((FRAMES * (2 * g3 + 48)) / SAMPLE_RATE) % 1, 12)
+    expect(phaseOf(without)).toBeCloseTo(((FRAMES * 2 * g3) / SAMPLE_RATE) % 1, 12)
+  })
+
+  it('through zero: a frequency below 0 runs the wave backwards, its phase wrapped into [0, 1), every waveform within ±1, for 10 s', () => {
+    for (const waveform of [0, 1, 2, 3]) {
+      for (const buffered of [false, true]) {
+        const osc = oscillator(waveform)
+        osc.values[PITCH] = 57
+        osc.values[DETUNE] = 0
+        if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES)
+        // 220 Hz less 320: a net −100 Hz.
+        const fm = new Float32Array(FRAMES).fill(-320)
+        const out = new Float32Array(FRAMES)
+        const expected = reference(waveform, 220, fm, FRAMES)
+        let largest = 0
+        for (let block = 0; block < (10 * SAMPLE_RATE) / FRAMES; block++) {
+          run(osc, FRAMES, out, 0, fm)
+          for (const value of out) largest = Math.max(largest, Math.abs(value))
+          const phase = phaseOf(osc)
+          expect(phase >= 0 && phase < 1, `waveform ${waveform}, block ${block}: phase ${phase}`).toBe(true)
+        }
+        expect(largest, `waveform ${waveform}`).toBeLessThanOrEqual(1)
+        // The first block, against the arithmetic: the phase from 0 down through 0 and round again.
+        const first = oscillator(waveform)
+        first.values[PITCH] = 57
+        first.values[DETUNE] = 0
+        const once = new Float32Array(FRAMES)
+        run(first, FRAMES, once, 0, fm)
+        expect(bits(once), `waveform ${waveform}`).toEqual(bits(expected.out))
+      }
+    }
   })
 })
 
@@ -212,16 +292,16 @@ describe('rule 4: a NaN frame on an input', () => {
         if (buffered) osc.buffers[DETUNE] = new Float32Array(FRAMES).fill(7)
         const fm = new Float32Array(FRAMES).fill(10)
         fm[40] = Number.NaN
-        run(osc, FRAMES, null, null, new Float32Array(FRAMES), 0, fm)
+        run(osc, FRAMES, new Float32Array(FRAMES), 0, fm)
         expect(phaseOf(osc), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toBe(0)
         const next = new Float32Array(FRAMES)
-        run(osc, FRAMES, null, null, next, 0, new Float32Array(FRAMES).fill(10))
+        run(osc, FRAMES, next, 0, new Float32Array(FRAMES).fill(10))
         expect(next.every(Number.isFinite), `waveform ${waveform}${buffered ? ', buffered' : ''}`).toBe(true)
         // From phase 0, as a new oscillator plays the same block.
         const fresh = oscillator(waveform)
         if (buffered) fresh.buffers[DETUNE] = new Float32Array(FRAMES).fill(7)
         const expected = new Float32Array(FRAMES)
-        run(fresh, FRAMES, null, null, expected, 0, new Float32Array(FRAMES).fill(10))
+        run(fresh, FRAMES, expected, 0, new Float32Array(FRAMES).fill(10))
         expect(bits(next)).toEqual(bits(expected))
       }
     }

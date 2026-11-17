@@ -29,7 +29,8 @@ const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, v) => sum + 
 
 describe('dsp nodes', () => {
   it('oscillator produces the requested frequency', () => {
-    const out = run('oscillator', null, { frequency: 480, waveform: 0 })
+    // 480 Hz as a pitch: 69 + 12 · log2(480 / 440).
+    const out = run('oscillator', null, { pitch: 69 + 12 * Math.log2(480 / 440), waveform: 0 })
     let crossings = 0
     for (let i = 1; i < out.length; i++) if (out[i - 1]! < 0 && out[i]! >= 0) crossings++
 

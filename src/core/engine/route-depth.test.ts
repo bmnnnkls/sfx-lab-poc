@@ -27,7 +27,7 @@ const projectWith = (depth: number, fxDepth: number): Project => {
   const track = base.tracks[0] as InstrumentTrack
   const patch: Patch = {
     nodes: [node('n', 'note'), node('osc', 'oscillator', { waveform: 1 }), node('l', 'lfo', { rate: 4 }), node('g', 'gain', { gain: 0.6 }), node('out', 'output')],
-    connections: [wire('f', 'n.frequency', 'osc.freq'), wire('a', 'osc.out', 'g.in'), wire('o', 'g.out', 'out.in'), wire('r', 'l.out', 'g.param:gain', depth)],
+    connections: [wire('f', 'n.pitch', 'osc.param:pitch'), wire('a', 'osc.out', 'g.in'), wire('o', 'g.out', 'out.in'), wire('r', 'l.out', 'g.param:gain', depth)],
   }
   const fx: Patch = {
     nodes: [node('in', 'trackIn'), node('fl', 'lfo', { rate: 7 }), node('fg', 'gain', { gain: 1 }), node('fout', 'trackOut')],

@@ -112,6 +112,11 @@ export class Voice {
   private readonly range = new Float64Array(1)
   /** The note's velocity as it came with its note-on, kept in an element: `VELOCITY` ramps to it. */
   private readonly velocity = new Float64Array(1)
+  /**
+   * Where the glide was after the last render (`glide[GLIDE_NOW]` then), kept in an element: a carried start whose glide begins
+   * there goes on along the pitch's ramp (`advanceFacts`), a same-key retrigger after its glide arrived among them.
+   */
+  private readonly glideLeft = new Float64Array(1)
   /** Frames rendered since the note started: `AGE` is this at a render's first frame, in seconds. */
   private ageFrames = 0
   /**
@@ -364,10 +369,11 @@ export class Voice {
         }
       }
       // The key's part of the pitch is the new note's where its glide is (a step without a glide); the wheel's is where the bend is.
-      // A mono retrigger or a legato change that glides moves on from where the last note's glide is, which the pitch's ramp trails
+      // A mono retrigger or a legato change whose glide begins where the last render left the glide (it glides on from the last
+      // note's, or it is the same key, which the pitch may still be on its way to) moves on from there, which the pitch's ramp trails
       // when the engine split the renders before it: the pitch then keeps its ramp and only takes the new target below, so it never
-      // steps; without a glide the new key is a step, as a key always was.
-      if (!(this.carried && (this.glide[GLIDE_RATE] as number) > 0)) {
+      // steps; another key without a glide is a step, as a key always was.
+      if (!(this.carried && ((this.glide[GLIDE_RATE] as number) > 0 || (this.glide[GLIDE_NOW] as number) === (this.glideLeft[0] as number)))) {
         const glided = this.glide[GLIDE_NOW] as number
         const bendDone = facts[BEND_DONE] as number
         const bendTo = facts[BEND] as number
@@ -390,6 +396,7 @@ export class Voice {
     facts[AGE] = this.ageFrames / this.sampleRate
     this.ageFrames += frames
     glideStep(this.glide, frames)
+    this.glideLeft[0] = this.glide[GLIDE_NOW] as number
     this.express()
     for (let r = 0; r < RAMPED.length; r++) {
       const at = RAMPED[r] as number

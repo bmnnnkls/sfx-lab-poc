@@ -95,9 +95,8 @@
               "y": 40,
               "params": {
                 "waveform": 1,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -109,7 +108,6 @@
                 "mode": 0,
                 "cutoff": 700,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -162,11 +160,11 @@
               "id": "wire_tkcif7gp",
               "from": {
                 "node": "node_0uajp7dl",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_hjzariw5",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {
@@ -439,9 +437,8 @@
               "y": 40,
               "params": {
                 "waveform": 2,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -453,7 +450,6 @@
                 "mode": 0,
                 "cutoff": 2000,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -506,11 +502,11 @@
               "id": "wire_pk2vav83",
               "from": {
                 "node": "node_4i83ipxa",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_9v4gm0kc",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {
@@ -778,9 +774,8 @@
               "y": 40,
               "params": {
                 "waveform": 3,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -792,7 +787,6 @@
                 "mode": 0,
                 "cutoff": 2000,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -845,11 +839,11 @@
               "id": "wire_xvrkh7a6",
               "from": {
                 "node": "node_55bk4kbw",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_auv5qc7z",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

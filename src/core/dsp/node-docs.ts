@@ -13,12 +13,12 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       gate: '1 while the key is held, 0 after it is released. Wire it to an envelope.',
       velocity: 'How hard the key was hit, 0 to 1. A mono retrigger glides it over 128 frames from the last note\'s, so a Sample and hold on Gate reads about that (0.114 for 0.1 to 1).',
       pressure: 'How hard the keys are pressed down after they are hit (aftertouch), from 0 to 1. Wire it to a filter or a gain to make a held note swell.',
-      bend: 'Where the pitch wheel is, from -1 to 1, 0 at rest. Pitch and Freq already follow it; use this to bend something else.',
+      bend: 'Where the pitch wheel is, from -1 to 1, 0 at rest. Pitch and Frequency already follow it; use this to bend something else.',
       slide: 'The track\'s CC 74 (slide on an MPE keyboard), from 0 to 1. Like pressure and bend, a change glides over 128 frames.',
       random: 'A random value from 0 to 1, new for every note and the same every time the same notes are played.',
       lane: 'The unison lane\'s place, from -1 to 1; 0 with one lane.',
       age: 'Seconds since the note started, counting on through its release.',
-      frequency: 'The pitch in Hz, for math. Wire it to an oscillator Freq; a sampler or a comb takes Pitch.',
+      frequency: 'The pitch in Hz, for math (an FM index in Hz, say). An oscillator, a sampler or a comb takes Pitch.',
     },
   },
   midiCC: {
@@ -35,18 +35,15 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   oscillator: {
     category: 'Sources',
     description: 'Makes a tone: a sine, saw, square or triangle wave at a pitch.',
-    keywords: ['synth', 'wave', 'sine', 'saw', 'square', 'triangle', 'tone', 'vco'],
+    keywords: ['synth', 'wave', 'sine', 'saw', 'square', 'triangle', 'tone', 'vco', 'fm'],
     inputs: {
-      freq: 'The pitch in Hz, replacing the Freq parameter. Wire the Note here to play notes.',
-      pitch: 'Bends the pitch up or down by Pitch CV semitones per unit (vibrato: wire an LFO here).',
-      fm: 'Linear FM: Hz added to the frequency, frame by frame. Wire a modulator here, scaled to the swing in Hz.',
+      fm: 'Linear FM: Hz added to the frequency, frame by frame. Wire a modulator here, scaled to the swing in Hz; below 0 Hz the wave runs backwards.',
     },
     outputs: { out: 'The tone.' },
     params: {
       waveform: 'The shape of the wave: sine is pure, saw and square are bright, triangle is in between.',
-      frequency: 'The pitch when nothing is wired to Freq.',
+      pitch: 'The note it plays, as a note number (69 is A4, 440 Hz). Wire the Note\'s Pitch here to play notes; route an LFO into it for vibrato, its depth in semitones.',
       detune: 'Shifts the pitch in cents (hundredths of a semitone), to tune or thicken.',
-      pitchAmount: 'How many semitones one unit at the Pitch input bends the pitch.',
     },
   },
   sampler: {
@@ -257,14 +254,12 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     keywords: ['lowpass', 'highpass', 'bandpass', 'notch', 'peak', 'shelf', 'all-pass', 'eq', 'tone', 'vcf'],
     inputs: {
       in: 'The sound to filter.',
-      cutoff: 'Moves the cutoff up or down in octaves, CV amt per unit (an envelope or an LFO sweeps the sound).',
     },
     outputs: { out: 'The filtered sound.' },
     params: {
       mode: 'Lowpass lets the lows through, highpass the highs, bandpass a band, notch removes a band, peak boosts or cuts one, the shelves lift or lower the lows or the highs, all-pass only shifts phase.',
-      cutoff: 'The frequency where the filter starts to cut (or the centre of a peak, or the corner of a shelf).',
+      cutoff: 'The frequency where the filter starts to cut (or the centre of a peak, or the corner of a shelf). Route an envelope or an LFO into it to sweep the sound, its depth in octaves.',
       resonance: 'Emphasis around the cutoff: above 1 it rings, high values whistle.',
-      cvAmount: 'How many octaves one unit at the Cutoff input moves the cutoff.',
       keyTrack: 'How far the cutoff follows the note: 0 not at all, 1 fully (an octave up, an octave brighter; Cutoff is where it sits at middle C). Only in a voice, where there is a note.',
       gain: 'How much peak and the shelves boost or cut, in dB. The other modes ignore it.',
       slope: 'How steeply the pass filters cut: 12 dB per octave, or 24 dB with two filters in a row.',
@@ -724,7 +719,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   pitch: {
     category: 'Analysis',
-    description: 'Finds the pitch of a sound: its frequency and how sure it is. Wire it to an oscillator to follow a voice or an instrument.',
+    description: 'Finds the pitch of a sound: its frequency and how sure it is. Wire it through a Hz-to-MIDI node into an oscillator\'s Pitch to follow a voice or an instrument.',
     keywords: ['frequency', 'tuner', 'tracker', 'note', 'yin', 'detect', 'hz', 'follow'],
     inputs: { in: 'The sound to listen to. One clear note at a time works best.' },
     outputs: {

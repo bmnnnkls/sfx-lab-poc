@@ -64,10 +64,10 @@ describe('library catalog', () => {
     let project = createEmptyProject(), track = project.tracks[0] as InstrumentTrack
     const oscillator = { ...createNode('oscillator', 0, 0), id: 'osc' }, output = { ...createNode('output', 0, 0), id: 'output' }
     const knob = { ...createNode('control', 0, 0), id: 'knob' }
-    const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:frequency', label: 'Tune', node: 'osc', param: 'frequency' }] }
-    const use = { ...createModuleUse(inner, 0, 0), id: 'inner-use', params: { 'osc:frequency': 330, 'knob:value': 0.7 } }
-    const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: inner.outputs[0]!.id } }], knobs: [{ id: 'inner-use:osc:frequency', label: 'Nested', node: use.id, param: 'osc:frequency' }] }
-    const root = { ...createModuleUse(outer, 0, 0), id: 'root', params: { 'inner-use:osc:frequency': 440 } }
+    const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:pitch', label: 'Tune', node: 'osc', param: 'pitch' }] }
+    const use = { ...createModuleUse(inner, 0, 0), id: 'inner-use', params: { 'osc:pitch': 64, 'knob:value': 0.7 } }
+    const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: inner.outputs[0]!.id } }], knobs: [{ id: 'inner-use:osc:pitch', label: 'Nested', node: use.id, param: 'osc:pitch' }] }
+    const root = { ...createModuleUse(outer, 0, 0), id: 'root', params: { 'inner-use:osc:pitch': 69 } }
     track = { ...track, patch: { nodes: [root, output], connections: [{ id: 'wire', from: { node: root.id, port: outer.outputs[0]!.id }, to: { node: output.id, port: 'in' } }] }, clips: [createClip('Tone', 4, [createNote(60, 0, 4)]), ...track.clips.slice(1)] }
     project = { ...project, tracks: [track], modules: [inner, outer] }
     const target = enumerateControlTargets(project).find(t => t.kind === 'graph' && t.nodeId === 'knob' && t.paramId === 'value')!
@@ -80,7 +80,7 @@ describe('library catalog', () => {
     expect(recallProjectPreset(reloaded, reloaded.presets!.at(-1)!).issues).toEqual([])
     const options = { scope: { kind: 'scene' as const, scene: 0 }, bars: 0.25, maxTail: 0 }
     expect(renderProject(reloaded, [], options).left).toEqual(renderProject(project, [], options).left)
-    expect(reloaded.modules.at(-1)!.knobs[0]!.id).not.toBe('inner-use:osc:frequency')
+    expect(reloaded.modules.at(-1)!.knobs[0]!.id).not.toBe('inner-use:osc:pitch')
   })
   it('rejects external routing inside nested dependencies and requires an explicit compatible replacement domain', () => {
     const p = setup(), module = p.modules[0]!

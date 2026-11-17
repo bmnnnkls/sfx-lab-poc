@@ -505,7 +505,7 @@ export const automationScene = (): SceneRun => {
       { id: 'amp', type: 'gain', params: { gain: 0.1 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in'],
     { prefix: 'n_' },
   )
   const lane: AutomationLane = {
@@ -603,7 +603,7 @@ const expressivePatch = (prefix: string): Patch =>
       { id: 'lvl', type: 'gain', params: { gain: 0.2 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'cc.out>amp.param:gain', 'amp.out>lvl.in', 'lvl.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'cc.out>amp.param:gain', 'amp.out>lvl.in', 'lvl.out>out.in'],
     { prefix },
   )
 
@@ -615,7 +615,7 @@ const plainPatch = (prefix: string): Patch =>
       { id: 'amp', type: 'gain', params: { gain: 0.15 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>amp.in', 'amp.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>out.in'],
     { prefix },
   )
 
@@ -884,7 +884,7 @@ export const routedScene = (): SceneRun => {
       { id: 'out', type: 'output' },
     ],
     [
-      'note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
       'lfo.out>filt.param:cutoff@0.3', 'drift.out>filt.param:cutoff@0.1', 'lfo.uni>amp.param:gain@0.05b', 'drift.out>osc.param:detune@0.01',
     ],
     { prefix: 'rt_' },
@@ -930,8 +930,8 @@ const SETS_CYCLE = 15
 /**
  * Values set from outside every block (engine PI I2 step 6), probed after the routed scene so every earlier row keeps its place:
  * an instrument holding a chord, whose patch has a knob bound to its gain (audio rate, handed over), a filter cutoff and an
- * oscillator detune routed from an LFO (audio rate: a moving base under routes) and a block-rate route on the oscillator's
- * pitch amount, an insert graph with a routed pan (block rate), a filter and a delay, and a master graph with a gain. Every block
+ * oscillator detune routed from an LFO (audio rate: a moving base under routes) and a block-rate route on the filter's resonance
+ * (on the oscillator's pitch amount until I3b step 5 took it out), an insert graph with a routed pan (block rate), a filter and a delay, and a master graph with a gain. Every block
  * sets the knob (its ramp reaches the bound gain), every third block the strip's volume and pan, the master fader and the master
  * graph's gain, every fifth a route's depth in the patch and in the insert graph, and twice a cycle a preset recall of every
  * parameter of the patch and of the insert graph (options, stepped counts and structural parameters jump, a bound parameter
@@ -952,7 +952,7 @@ export const setsScene = (): SceneRun => {
       { id: 'knob', type: 'control', params: { value: 0.2, min: 0, max: 0.5 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in', 'knob.out>amp.param:gain', 'lfo.out>filt.param:cutoff@0.2', 'lfo.out>osc.param:detune@0.01', 'lfo.out>osc.param:pitchAmount@0.1'],
+    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in', 'knob.out>amp.param:gain', 'lfo.out>filt.param:cutoff@0.2', 'lfo.out>osc.param:detune@0.01', 'lfo.out>filt.param:resonance@0.1'],
     { prefix: 'st_' },
   )
   const fx = patchOf(
@@ -1026,7 +1026,7 @@ export const newestPatch = (prefix: string): Patch =>
       { id: 'out', type: 'output' },
     ],
     [
-      'note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
       'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'env.out>amp.cv', 'env.out>delay.param:mix',
     ],
     { prefix },
@@ -1054,7 +1054,8 @@ export const TELEMETRY_OWNER = 'telemetry'
  * holding a chord, watched (`engine/watchParams`), whose engine reads its effective values after every block, which is more often
  * than the worklet's 30 a second. Its patch has a voice envelope through a Map range bound to a shared filter's cutoff (audio rate,
  * newest voice) and routed into its resonance (block rate), a knob bound to a shared gain, and in the voice stage an LFO routed into
- * the oscillator's detune (audio rate) and the envelope into its pitch amount (block rate), so the report holds shared and voice
+ * the oscillator's detune (audio rate) and the envelope into the LFO's rate (block rate; the oscillator's pitch amount until I3b
+ * step 5 took it out), and the oscillator's pitch bound to the Note's, so the report holds shared and voice
  * parameters of both rates; its insert graph routes an LFO into a filter's cutoff and binds a knob to a gain. The report is the same
  * record every block and its values are written in place: must read 0. A rebuild of a graph or another owner is a change that
  * works its keys out again, once (the tests). No note event in a window.
@@ -1075,9 +1076,9 @@ export const telemetryScene = (): SceneRun => {
       { id: 'out', type: 'output' },
     ],
     [
-      'note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
+      'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
       'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'knob.out>amp.param:gain',
-      'lfo.out>osc.param:detune@0.01', 'env.out>osc.param:pitchAmount@0.1',
+      'lfo.out>osc.param:detune@0.01', 'env.out>lfo.param:rate@0.1',
     ],
     { prefix: 'tm_' },
   )
@@ -1106,8 +1107,9 @@ export const telemetryScene = (): SceneRun => {
  * A held chord and a note-on every beat under a keyboard's wheel, pressure and CC 74 moving every block, probed after the channel rows
  * so every earlier row keeps its place: the voices write their facts into one typed array (`dsp/voice-facts.ts`), where the
  * old `VoiceState` object boxed about 32 bytes a held voice a block while the wheel or pressure held a fraction (the bent-wheel
- * remainder), and a note starts on a bent wheel. The patch takes the Note node's frequency into a saw, its pressure routed into a
- * gain, its slide (CC 74) into a filter's cutoff and its bend into the saw's detune (all audio rate), its gate into an envelope (so
+ * remainder), and a note starts on a bent wheel. The patch binds the saw's pitch to the Note node's, which ramps under the moving
+ * wheel (the saw's frequency through `exp2` per frame, ADR-0005 rule 7), routes its pressure into a gain, its slide (CC 74) into a
+ * filter's cutoff and its bend into the saw's detune (all audio rate), its gate into an envelope (so
  * a released clip note ends, at rest or not), and its pitch into an indicator; every output of the Note node is written every block,
  * the ramps among them. The clip's notes are note events, so the
  * row does not read 0: `bentStillScene` is the same scene with the keyboard at rest, and the two must read the same, the note events'
@@ -1127,7 +1129,7 @@ export const bentScene = (moving = true): SceneRun => {
       { id: 'out', type: 'output' },
     ],
     [
-      'note.frequency>osc.freq', 'osc.out>filt.in', 'filt.out>amp.in', 'note.pressure>amp.param:gain@0.25', 'amp.out>lvl.in', 'note.gate>env.gate',
+      'note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'note.pressure>amp.param:gain@0.25', 'amp.out>lvl.in', 'note.gate>env.gate',
       'env.out>lvl.cv', 'lvl.out>out.in', 'note.slide>filt.param:cutoff@0.3', 'note.bend>osc.param:detune@0.5', 'note.pitch>show.in',
     ],
     { prefix: 'bent_' },
@@ -1332,7 +1334,7 @@ export const stereoVoiceCase = (): ProbeCase => {
       { id: 'a', type: 'add' },
       { id: 'out', type: 'output' },
     ],
-    ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>o.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
+    ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>o.in', 'p.out>d.in', 'd.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
   )
   const instrument = new Instrument(patch, SAMPLE_RATE, STEREO_VOICES, new SampleBank(), undefined, undefined, createNonFiniteCount())
   const graph = new FxGraph(createDefaultFxGraph(), SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), instrument.output.length)

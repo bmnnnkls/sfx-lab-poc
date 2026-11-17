@@ -1,5 +1,5 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import { type NodeSpec, knob, led, patchOf, useModule } from '../builder'
+import { type NodeSpec, knob, led, octaves, patchOf, useModule } from '../builder'
 import { NOISE_HIT, SOFT_CLIP } from './modules'
 
 /**
@@ -34,6 +34,8 @@ export const kickPatch = (modules: ModuleLibrary): Patch => {
       // The ring: a low-pass tuned to the kick, with a lot of resonance. `Tune` is where it settles, `Punch` how far its cutoff starts above that.
       { id: 'diveEnv', type: 'envelope', name: 'Dive time', params: { attack: 0.001, decay: 0.07, sustain: 0, release: 0.07 } },
       dive.node,
+      // The dive times `Punch`, in octaves, routed into the ring's cutoff at an octave per unit.
+      { id: 'diveOct', type: 'multiply', name: 'Dive in octaves' },
       { id: 'ring', type: 'filter', name: 'Ring', params: { mode: 0, cutoff: 55, resonance: 7 } },
       { id: 'ampEnv', type: 'envelope', name: 'Length', params: { attack: 0.001, decay: 0.42, sustain: 0, release: 0.42 } },
       fall.node,
@@ -66,9 +68,10 @@ export const kickPatch = (modules: ModuleLibrary): Patch => {
       ...fall.wires,
       'pulseEnv.out>pulseGain.in',
       'pulseGain.out>ring.in',
-      'diveShape.out>ring.cutoff',
+      'diveShape.out>diveOct.a',
+      'punch.out>diveOct.b',
+      `diveOct.out>ring.param:cutoff@${octaves(1)}`,
       'tune.out>ring.param:cutoff',
-      'punch.out>ring.param:cvAmount',
       'ringQ.out>ring.param:resonance',
       'ring.out>tail.in',
       'ampShape.out>tail.cv',

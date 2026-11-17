@@ -257,7 +257,8 @@ export const curvedCases = (): CurvedCase[] =>
 export const AUTOMATED: ReadonlyArray<{ readonly type: string; readonly param: string; readonly from: number; readonly to: number }> = [
   { type: 'gain', param: 'gain', from: 0.2, to: 1.2 },
   { type: 'filter', param: 'cutoff', from: 300, to: 6000 },
-  { type: 'oscillator', param: 'frequency', from: 110, to: 880 },
+  // 110 to 880 Hz, as its Freq's curve moved before I3b step 5: as pitches, 45 to 81.
+  { type: 'oscillator', param: 'pitch', from: 45, to: 81 },
   { type: 'lfo', param: 'rate', from: 0.5, to: 8 },
 ]
 
@@ -330,14 +331,14 @@ export const automationCases = (): AutomationCase[] => [
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * The audio-rate parameters (I2 decision 4, and the pitch of the sampler and the comb since I3b step 4), each measured under a
- * route: a pitch on a constant (the `.../constant` row: no buffer, converted once per block) and moving (converted per frame,
+ * The audio-rate parameters (I2 decision 4, the oscillator's pitch in place of its frequency since I3b step 5, and the pitch of
+ * the sampler and the comb since I3b step 4), each measured under a route: a pitch on a constant (the `.../constant` row: no buffer, converted once per block) and moving (converted per frame,
  * ADR-0005 rule 7).
  */
 export const ROUTED: ReadonlyArray<{ readonly type: string; readonly param: string }> = [
   { type: 'gain', param: 'gain' },
   { type: 'filter', param: 'cutoff' },
-  { type: 'oscillator', param: 'frequency' },
+  { type: 'oscillator', param: 'pitch' },
   { type: 'oscillator', param: 'detune' },
   { type: 'sampler', param: 'pitch' },
   { type: 'comb', param: 'pitch' },

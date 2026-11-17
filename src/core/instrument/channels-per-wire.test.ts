@@ -128,11 +128,11 @@ const bits = (view: Float32Array): number[] => Array.from(new Uint32Array(view.b
 
 describe('a lifted node at four channels', () => {
   const PARAMS = { f: { mode: 0, cutoff: 900, resonance: 3 }, d: { time: 0.004, feedback: 0.6, mix: 0.5 }, g: { gain: 0.7 } }
-  // A mono noise into the filter beside the source (heard in every channel), and an LFO into the one-channel `cutoff` and `cv`
-  // that every instance shares.
+  // A mono noise into the filter beside the source (heard in every channel), and an LFO routed into the filter's cutoff (a socket:
+  // one channel) and wired into the gain's one-channel `cv`, which every instance shares.
   const chain = (head: PatchNode): Patch => ({
     nodes: [head, node('n', 'noise', { seed: 9 }), node('l', 'lfo', { rate: 3 }), node('f', 'filter', PARAMS.f), node('d', 'delay', PARAMS.d), node('g', 'gain', PARAMS.g)],
-    connections: [wire('s.out', 'f.in'), wire('n.out', 'f.in'), wire('l.out', 'f.cutoff'), wire('f.out', 'd.in'), wire('d.out', 'g.in'), wire('l.out', 'g.cv')],
+    connections: [wire('s.out', 'f.in'), wire('n.out', 'f.in'), { ...wire('l.out', 'f.param:cutoff'), role: 'route', depth: 0.2 }, wire('f.out', 'd.in'), wire('d.out', 'g.in'), wire('l.out', 'g.cv')],
   })
 
   it('is lifted: the filter, the delay and the gain run four instances, each setup carrying its channel', () => {
@@ -143,7 +143,7 @@ describe('a lifted node at four channels', () => {
       expect(lifted.setups.every((setup) => setup.channels === 1 && setup.layout === 'mono'), id).toBe(true)
       expect(lifted.outputs.map(channels), id).toEqual([4])
     }
-    expect(planNode('f').inputs.map(channels)).toEqual([4, 1])
+    expect(planNode('f').inputs.map(channels)).toEqual([4])
     expect(planNode('g').inputs.map(channels)).toEqual([4, 1])
   })
 
@@ -195,13 +195,13 @@ describe('a wider signal into a narrower input, at the plan’s level', () => {
 
   it('a four-channel output into a mono node is heard as its first channel (the discrete rule), and into a declared one-channel port', () => {
     const { run, output, input } = running({
-      nodes: [node('s', 'quadSource'), node('m', 'monoCopy'), node('f', 'filter', { cutoff: 500 })],
-      connections: [wire('s.out', 'm.in'), wire('s.out', 'f.cutoff')],
+      nodes: [node('s', 'quadSource'), node('m', 'monoCopy'), node('g', 'gain')],
+      connections: [wire('s.out', 'm.in'), wire('s.out', 'g.cv')],
     })
     for (let block = 0; block < 4; block++) {
       run()
       expect(bits(input('m')[0] as Float32Array)).toEqual(bits(output('s', 0)))
-      expect(bits(input('f', 1)[0] as Float32Array)).toEqual(bits(output('s', 0)))
+      expect(bits(input('g', 1)[0] as Float32Array)).toEqual(bits(output('s', 0)))
     }
   })
 
@@ -334,13 +334,13 @@ describe('a wider signal into a parameter socket (I3a step 3)', () => {
 
   it('a socket and a declared one-channel port read the same of a four-channel source (its first channel, the discrete rule)', () => {
     const { run, output, input, planNode, view } = running(
-      { nodes: [node('s', 'quadSource'), node('f', 'filter', { cutoff: 500 })], connections: [wire('s.out', 'f.cutoff'), wire('s.out', 'f.param:resonance')] },
+      { nodes: [node('s', 'quadSource'), node('f', 'filter', { cutoff: 500 }), node('g', 'gain')], connections: [wire('s.out', 'g.cv'), wire('s.out', 'f.param:resonance')] },
       false,
     )
     const socket = planNode('f').tables[0]!.bindings[0]!
     for (let block = 0; block < 3; block++) {
       run()
-      expect(bits(view(socket))).toEqual(bits(input('f', 1)[0] as Float32Array))
+      expect(bits(view(socket))).toEqual(bits(input('g', 1)[0] as Float32Array))
       expect(bits(view(socket))).toEqual(bits(output('s', 0)))
     }
   })

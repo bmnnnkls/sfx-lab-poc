@@ -19,7 +19,7 @@ const instrumentOf = (patch: Patch, voices: number) => new Instrument(patch, RAT
 const sinePatch = (): Patch =>
   noteGraphFrom(
     [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
-    ['note.frequency>osc.freq', 'osc.out>g.in', 'note.velocity>g.cv', 'g.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'note.velocity>g.cv', 'g.out>out.in'],
   )
 
 /** A sine through an envelope with a long release, so a released voice goes on sounding at its velocity's level. */
@@ -30,7 +30,7 @@ const envelopePatch = (): Patch =>
       { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.05, sustain: 0.7, release: 2 } },
       { id: 'vel', type: 'gain' }, { id: 'amp', type: 'gain' }, { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>vel.in', 'note.velocity>vel.cv', 'vel.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>vel.in', 'note.velocity>vel.cv', 'vel.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
   )
 
 /** `envelopePatch` with a release of `release` seconds. */
@@ -41,7 +41,7 @@ const releasingPatch = (release: number): Patch =>
       { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.05, sustain: 0.7, release } },
       { id: 'vel', type: 'gain' }, { id: 'amp', type: 'gain' }, { id: 'out', type: 'output' },
     ],
-    ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>vel.in', 'note.velocity>vel.cv', 'vel.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>vel.in', 'note.velocity>vel.cv', 'vel.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
   )
 
 /** Renders `frames` in pieces of at most `piece` frames into `into` from `at`; returns the frame after. */
@@ -241,7 +241,7 @@ describe('the steal order on real voices', () => {
     // 128 frames) straddles the release and still holds the held frames' peak for a while; the end must not wait for it.
     const gated = noteGraphFrom(
       [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' }],
-      ['note.frequency>osc.freq', 'osc.out>g.in', 'note.gate>g.cv', 'g.out>out.in'],
+      ['note.pitch>osc.param:pitch', 'osc.out>g.in', 'note.gate>g.cv', 'g.out>out.in'],
     )
     const PIECE = 100
     const silent = Math.round(0.05 * RATE) // 2400 frames: the voice's SILENT_SECONDS

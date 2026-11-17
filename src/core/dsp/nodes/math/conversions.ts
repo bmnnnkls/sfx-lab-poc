@@ -1,12 +1,46 @@
 import type { MathSpec } from './math-node'
 import { mathNode } from './math-node'
 
+/** Whether `a[from, to)` holds one value (a NaN never equals itself, so a run with one converts frame by frame). */
+const holdsOne = (a: Float64Array, from: number, to: number): boolean => {
+  const first = a[from] as number
+  for (let i = from + 1; i < to; i++) if (a[i] !== first) return false
+  return true
+}
+
+/** `out[from]` copied into `out[from + 1, to)`. */
+const copyFirst = (out: Float64Array, from: number, to: number): void => {
+  const value = out[from] as number
+  for (let i = from + 1; i < to; i++) out[i] = value
+}
+
 /**
  * A unit conversion of one value: the node, its single operand and the rule. Each `make` writes its own loop over the
- * lanes (`MathRule`), so the conversion is compiled into it.
+ * lanes (`MathRule`), so the conversion is compiled into it. A run whose input holds one value (a knob, a constant, a held
+ * note: the usual operand) converts its first frame and copies it, bit for bit what converting each frame gives, since every
+ * rule here is a function of its frame alone (`===` holds `0` and `−0` alike, which convert alike in every rule).
  */
 const convert = (type: string, label: string, operand: { id: string; label: string; default: number }, make: MathSpec['make']) =>
-  mathNode({ type, label, operands: [operand], pure: true, make })
+  mathNode({
+    type,
+    label,
+    operands: [operand],
+    pure: true,
+    make: (setup) => {
+      const rule = make(setup)
+      const { a, out } = setup.lanes
+      const each = rule.run
+      return {
+        ...rule,
+        run: (from, to) => {
+          if (to - from > 1 && holdsOne(a, from, to)) {
+            each(from, from + 1)
+            copyFirst(out, from, to)
+          } else each(from, to)
+        },
+      }
+    },
+  })
 
 /** Beyond these a ratio or a gain is not a musical number, and 2 ** x would overflow. */
 const MAX_SEMITONES = 1200

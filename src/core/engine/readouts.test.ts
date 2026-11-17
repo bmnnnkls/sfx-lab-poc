@@ -68,8 +68,8 @@ describe('indicator readouts in the engine status', () => {
   })
 
   it('does not change the sound: a patch with an indicator renders like one without', () => {
-    const plain = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'o', type: 'oscillator' }, { id: 'out', type: 'output' }], ['n.frequency>o.freq', 'o.out>out.in'])
-    const watched = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'o', type: 'oscillator' }, { id: 'out', type: 'output' }, { id: 'd', type: 'display' }], ['n.frequency>o.freq', 'o.out>out.in', 'o.out>d.in'])
+    const plain = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'o', type: 'oscillator' }, { id: 'out', type: 'output' }], ['n.pitch>o.param:pitch', 'o.out>out.in'])
+    const watched = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'o', type: 'oscillator' }, { id: 'out', type: 'output' }, { id: 'd', type: 'display' }], ['n.pitch>o.param:pitch', 'o.out>out.in', 'o.out>d.in'])
     const play = (patch: ReturnType<typeof noteGraphFrom>) => {
       const { engine, clip } = withPatch(patch)
       engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })

@@ -39,7 +39,6 @@ const render = (
 const sine = (frequency: number, frames: number) =>
   Float32Array.from({ length: frames }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / SAMPLE_RATE))
 
-const constant = (value: number, frames: number) => new Float32Array(frames).fill(value)
 const rms = (buffer: Float32Array, from = 0, to = buffer.length) => {
   let sum = 0
   for (let i = from; i < to; i++) sum += buffer[i]! * buffer[i]!
@@ -238,58 +237,5 @@ describe('reverb', () => {
   it('is a shared effect, so all voices feed one reverb', () => {
     expect(requireNodeDefinition('reverb').shared).toBe(true)
     expect(requireNodeDefinition('lfo').shared).toBeUndefined()
-  })
-})
-
-describe('modulation inputs', () => {
-  const FRAMES = 9600
-
-  it('filter cutoff cv opens and closes the filter', () => {
-    const input = sine(4000, FRAMES)
-    const params = { cutoff: 1000, cvAmount: 2 }
-    const closed = render('filter', params, [input, constant(0, FRAMES)], FRAMES)[0]!
-    const opened = render('filter', params, [input, constant(1, FRAMES)], FRAMES)[0]! // 1000 Hz × 4 = 4000 Hz
-    const shut = render('filter', params, [input, constant(-1, FRAMES)], FRAMES)[0]! // 250 Hz
-    expect(rms(opened, 2000)).toBeGreaterThan(rms(closed, 2000) * 4)
-    expect(rms(shut, 2000)).toBeLessThan(rms(closed, 2000))
-  })
-
-  it('a constant cv of 0 matches the unmodulated filter', () => {
-    const input = sine(700, FRAMES)
-    const plain = render('filter', { cutoff: 1500 }, [input, null], FRAMES)[0]!
-    const zero = render('filter', { cutoff: 1500 }, [input, constant(0, FRAMES)], FRAMES)[0]!
-    for (let i = 0; i < FRAMES; i += 53) expect(zero[i]).toBeCloseTo(plain[i]!, 5)
-  })
-
-  it('cv amount 0 switches modulation off', () => {
-    const input = sine(700, FRAMES)
-    const plain = render('filter', { cutoff: 1500 }, [input, null], FRAMES)[0]!
-    const off = render('filter', { cutoff: 1500, cvAmount: 0 }, [input, constant(1, FRAMES)], FRAMES)[0]!
-    expect(Array.from(off)).toEqual(Array.from(plain))
-  })
-
-  it('an LFO on the cutoff makes the output level swell and fade', () => {
-    const frames = SAMPLE_RATE
-    const lfo = render('lfo', { shape: 0, rate: 2 }, [null], frames)[0]!
-    const out = render('filter', { cutoff: 800, cvAmount: 3 }, [sine(3000, frames), lfo], frames)[0]!
-    const levels = Array.from({ length: 10 }, (_, k) => rms(out, k * 4800, (k + 1) * 4800))
-    expect(Math.max(...levels)).toBeGreaterThan(Math.min(...levels) * 5)
-  })
-
-  it('oscillator pitch cv bends the pitch by Pitch CV semitones', () => {
-    const frames = SAMPLE_RATE
-    const flat = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(0, frames)], frames)[0]!
-    const up = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(1, frames)], frames)[0]!
-    const down = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(-1, frames)], frames)[0]!
-    expect(crossings(flat)).toBeGreaterThanOrEqual(439)
-    expect(crossings(flat)).toBeLessThanOrEqual(441)
-    expect(Math.abs(crossings(up) - 880)).toBeLessThanOrEqual(2) // an octave up
-    expect(Math.abs(crossings(down) - 220)).toBeLessThanOrEqual(2)
-  })
-
-  it('an unconnected pitch input leaves the oscillator unchanged', () => {
-    const connected = render('oscillator', { frequency: 330 }, [null, constant(0, 4096)], 4096)[0]!
-    const unconnected = render('oscillator', { frequency: 330 }, [null, null], 4096)[0]!
-    expect(Array.from(connected)).toEqual(Array.from(unconnected))
   })
 })

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { MAX_BLOCK_FRAMES, MODULATION_BLOCK, stretchEnd } from '../block'
 import { exp2 } from '../fast-math'
 import { requireNodeDefinition } from '../registry'
-import type { Channels, DspNode, NodeDefinition, ProcessContext, SendSink } from '../types'
+import type { Channels, DspNode, NodeDefinition, ProcessContext, SendSink, VoiceState } from '../types'
+import { voiceFacts } from '../voice-facts'
 
 /*
  * What a node does under a parameter buffer since ADR-0005 rule 3 was applied to every node: a costly derive taken once per
@@ -15,7 +16,7 @@ import type { Channels, DspNode, NodeDefinition, ProcessContext, SendSink } from
 const SAMPLE_RATE = 48000
 const setup = { sampleRate: SAMPLE_RATE, structural: new Float64Array(16), channels: 1, layout: 'mono' as const, channel: 0, quality: 'normal' as const, voiceSalt: 0 }
 const samples = { get: () => undefined, loopOf: () => undefined }
-const contextOf = (frames: number, sends?: SendSink): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples, ...(sends ? { sends } : {}) })
+const contextOf = (frames: number, sends?: SendSink, voice?: VoiceState): ProcessContext => ({ frames, hop: 1, sampleRate: SAMPLE_RATE, tempo: 120, samples, ...(sends ? { sends } : {}), ...(voice ? { voice } : {}) })
 
 /** Seeded noise, the same every run. */
 const noise = (length: number, seed = 1): Float32Array => {
@@ -41,9 +42,9 @@ const nodeOf = (type: string): Node => {
 const indexOf = (node: Node, id: string): number => node.definition.params.findIndex((spec) => spec.id === id)
 
 /** One `process` of `frames` frames from offset `at` of the inputs into the outputs (each a channel list per port). */
-const run = (node: Node, frames: number, inputs: ReadonlyArray<readonly Float32Array[] | null>, outputs: ReadonlyArray<readonly Float32Array[]>, at = 0, sends?: SendSink): void => {
+const run = (node: Node, frames: number, inputs: ReadonlyArray<readonly Float32Array[] | null>, outputs: ReadonlyArray<readonly Float32Array[]>, at = 0, sends?: SendSink, voice?: VoiceState): void => {
   const view = (channels: readonly Float32Array[]) => channels.map((channel) => channel.subarray(at))
-  node.dsp.process(contextOf(frames, sends), { inputs: inputs.map((port) => (port ? view(port) : null)), outputs: outputs.map(view) }, { values: node.values, buffers: node.buffers, latched: new Uint16Array(node.values.length) })
+  node.dsp.process(contextOf(frames, sends, voice), { inputs: inputs.map((port) => (port ? view(port) : null)), outputs: outputs.map(view) }, { values: node.values, buffers: node.buffers, latched: new Uint16Array(node.values.length) })
 }
 
 /**
@@ -67,7 +68,7 @@ const bits = (values: Float32Array): number[] => Array.from(new Uint32Array(Floa
  * A node under a buffer on `param` against the same node without, run stretch by stretch with each stretch's value; then a
  * block without a buffer at the value the executor holds (the buffer's last frame) on both. Output 0, channel 0.
  */
-const againstStretches = (type: string, param: string, targets: readonly number[], junk: number, frames: number, inputs: number, prepare?: (node: Node) => void) => {
+const againstStretches = (type: string, param: string, targets: readonly number[], junk: number, frames: number, inputs: number, prepare?: (node: Node) => void, voice?: VoiceState) => {
   const buffered = nodeOf(type)
   const reference = nodeOf(type)
   prepare?.(buffered)
@@ -79,10 +80,10 @@ const againstStretches = (type: string, param: string, targets: readonly number[
   const b = outputsOf(reference)
   const { buffer, values } = stretchBuffer(frames, targets, junk)
   buffered.buffers[p] = buffer
-  run(buffered, frames, input, a)
+  run(buffered, frames, input, a, 0, undefined, voice)
   for (let start = 0, k = 0; start < frames; start += MODULATION_BLOCK, k++) {
     reference.values[p] = values[k] as number
-    run(reference, stretchEnd(start, frames) - start + 1, input, b, start)
+    run(reference, stretchEnd(start, frames) - start + 1, input, b, start, undefined, voice)
   }
   // The next block: no buffer, the value the executor holds after one (its last frame), on both.
   const last = values.at(-1) as number
@@ -90,8 +91,8 @@ const againstStretches = (type: string, param: string, targets: readonly number[
   buffered.values[p] = last
   reference.values[p] = last
   const second = input.map((port) => [port[0]!.subarray(frames)])
-  run(buffered, MAX_BLOCK_FRAMES, second, a.map((port) => [port[0]!.subarray(frames)]))
-  run(reference, MAX_BLOCK_FRAMES, second, b.map((port) => [port[0]!.subarray(frames)]))
+  run(buffered, MAX_BLOCK_FRAMES, second, a.map((port) => [port[0]!.subarray(frames)]), 0, undefined, voice)
+  run(reference, MAX_BLOCK_FRAMES, second, b.map((port) => [port[0]!.subarray(frames)]), 0, undefined, voice)
   return { buffered, a: a[0]![0]!, b: b[0]![0]!, last }
 }
 
@@ -103,13 +104,19 @@ describe('a derive once per stretch, at its last frame', () => {
     expect((buffered.dsp as unknown as { seen: Float64Array }).seen[1]).toBe(last)
   })
 
-  it.each([128, 100, 7])('with the `cutoff` input modulating, each stretch is designed for the settings at its last frame and the input at its first (%i frames)', (frames) => {
-    // Two inputs: the signal and noise on `cutoff`; CV amount set to 2 octaves here (the default today) so the input modulates
-    // whatever the default becomes; `cutoff` itself buffered.
-    const { a, b } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 2, (node) => {
-      node.values[indexOf(node, 'cvAmount')] = 2
-    })
+  it.each([128, 100, 7])('with key tracking in a voice, each stretch is designed for the settings at its last frame times the voice’s ratio (%i frames)', (frames) => {
+    // The `cutoff` input that modulated the stretches is gone (a route on `cutoff` reaches the node as this buffer); key tracking
+    // at 0.7 in a voice playing 79.5 moves every stretch's cutoff by the same ratio on both paths.
+    const voice = voiceFacts({ pitch: 79.5, gate: true })
+    const { a, b } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 1, (node) => {
+      node.values[indexOf(node, 'keyTrack')] = 0.7
+    }, voice)
     expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
+    // And the tracking moved it: the same stretches without the voice render otherwise.
+    const { a: untracked } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 1, (node) => {
+      node.values[indexOf(node, 'keyTrack')] = 0.7
+    })
+    expect(bits(a.subarray(0, frames))).not.toEqual(bits(untracked.subarray(0, frames)))
   })
 
   it.each([128, 100, 7])('the EQ designs each stretch for its last frame (%i frames)', (frames) => {
@@ -236,20 +243,26 @@ describe('a pitch converted through exp2 under a buffer goes back to v1’s arit
     return found
   }
 
-  it('the oscillator: detune through exp2 per frame, `2 **` at the next block without a buffer', () => {
-    const detune = pick((cents) => cents / 1200, [7, 13, 29, 101, 333, -77, -411])
+  it('the oscillator: the pitch and the detune through exp2 per frame, `2 **` at the next block without a buffer', () => {
+    const detune = pick((cents) => (64 - 69) / 12 + cents / 1200, [7, 13, 29, 101, 333, -77, -411])
+    const exponent = (64 - 69) / 12 + detune / 1200
     const node = nodeOf('oscillator')
-    const p = indexOf(node, 'detune')
+    const pitchAt = indexOf(node, 'pitch')
+    const detuneAt = indexOf(node, 'detune')
     const out = [[new Float32Array(MAX_BLOCK_FRAMES)]]
-    node.values[p] = 0
-    node.buffers[p] = new Float32Array(MAX_BLOCK_FRAMES).fill(detune)
-    run(node, MAX_BLOCK_FRAMES, [null, null], out)
-    const ratio = () => (node.dsp as unknown as { ratio: number }).ratio
-    expect(ratio()).toBe(exp2(detune / 1200))
-    node.buffers[p] = null
-    node.values[p] = detune
-    run(node, MAX_BLOCK_FRAMES, [null, null], out)
-    expect(ratio()).toBe(2 ** (detune / 1200))
+    // The block starts at the default pitch and no detune, so the frames that hold 64 and `detune` move them: through exp2.
+    node.values[detuneAt] = 0
+    node.buffers[pitchAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(64)
+    node.buffers[detuneAt] = new Float32Array(MAX_BLOCK_FRAMES).fill(detune)
+    run(node, MAX_BLOCK_FRAMES, [null], out)
+    const hz = () => (node.dsp as unknown as { derived: Float64Array }).derived[0]
+    expect(hz()).toBe(440 * exp2(exponent))
+    node.buffers[pitchAt] = null
+    node.buffers[detuneAt] = null
+    node.values[pitchAt] = 64
+    node.values[detuneAt] = detune
+    run(node, MAX_BLOCK_FRAMES, [null], out)
+    expect(hz()).toBe(440 * 2 ** exponent)
   })
 
   it('the sampler: the pitch over the root and the tune through exp2 per frame, `2 **` at the next block without one', () => {

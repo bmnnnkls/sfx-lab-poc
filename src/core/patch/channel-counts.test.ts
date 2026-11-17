@@ -46,7 +46,8 @@ describe('the channel override', () => {
   it('fixes a lift node’s count: 1 runs it mono under a stereo input, 4 widens a mono one', () => {
     const patch = patchOf([node('p', 'pan'), node('o', 'oscillator'), node('f', 'filter', { channels: 1 }), node('g', 'gain', { channels: 4 })], [wire('p.out', 'f.in'), wire('o.out', 'g.in')])
     const counts = channelCounts(patch, definitions)
-    expect(counts.get('f')).toEqual({ channels: 1, inputs: [1, 1], outputs: [1] })
+    // The filter's one input (its one-channel `cutoff` went in I3b step 5); the gain's `cv` keeps its declared one channel.
+    expect(counts.get('f')).toEqual({ channels: 1, inputs: [1], outputs: [1] })
     expect(counts.get('g')).toEqual({ channels: 4, inputs: [4, 1], outputs: [4] })
   })
 
@@ -65,7 +66,7 @@ describe('the channel override', () => {
 describe('channel counts', () => {
   it('a source makes what its definition says: one for the mono sources, a declared count for the others', () => {
     const counts = channelCounts(patchOf([node('o', 'oscillator'), node('q', 'quad'), node('p', 'pan')], []), definitions)
-    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1, 1, 1], outputs: [1] })
+    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1], outputs: [1] }) // its `fm` (I3b step 5)
     expect(counts.get('q')?.outputs).toEqual([4])
     expect(counts.get('p')).toEqual({ channels: 1, inputs: [1], outputs: [2] }) // Pan declares both its ports
   })
@@ -73,10 +74,10 @@ describe('channel counts', () => {
   it('a lift node makes the widest of what reaches the inputs that follow it; a declared port keeps its count', () => {
     const patch = patchOf(
       [node('q', 'quad'), node('o', 'oscillator'), node('l', 'lfo'), node('f', 'filter'), node('g', 'gain'), node('d', 'delay')],
-      [wire('q.out', 'f.in'), wire('o.out', 'f.in'), wire('l.out', 'f.cutoff'), wire('f.out', 'g.in'), wire('l.out', 'g.cv'), wire('g.out', 'd.in')],
+      [wire('q.out', 'f.in'), wire('o.out', 'f.in'), wire('f.out', 'g.in'), wire('l.out', 'g.cv'), wire('g.out', 'd.in')],
     )
     const counts = channelCounts(patch, definitions)
-    expect(counts.get('f')).toEqual({ channels: 4, inputs: [4, 1], outputs: [4] })
+    expect(counts.get('f')).toEqual({ channels: 4, inputs: [4], outputs: [4] })
     expect(counts.get('g')).toEqual({ channels: 4, inputs: [4, 1], outputs: [4] })
     expect(counts.get('d')).toEqual({ channels: 4, inputs: [4], outputs: [4] })
   })
@@ -90,8 +91,10 @@ describe('channel counts', () => {
   })
 
   it('the override fixes a lift node’s count under a wider input too', () => {
-    const patch = patchOf([node('q', 'quad'), node('f', 'filter', { channels: 2 })], [wire('q.out', 'f.in')])
-    expect(channelCounts(patch, definitions).get('f')?.inputs).toEqual([2, 1])
+    const patch = patchOf([node('q', 'quad'), node('f', 'filter', { channels: 2 }), node('g', 'gain', { channels: 2 })], [wire('q.out', 'f.in'), wire('q.out', 'g.in')])
+    expect(channelCounts(patch, definitions).get('f')?.inputs).toEqual([2])
+    // A declared one-channel port (the gain's `cv`) keeps its count.
+    expect(channelCounts(patch, definitions).get('g')?.inputs).toEqual([2, 1])
   })
 
   it('a mono node is one channel whatever reaches it, and under an override too', () => {
@@ -156,7 +159,7 @@ describe('channel counts', () => {
   it("lets a wire across an instrument's voice→shared boundary carry its source's channels: nothing fixes it (I3a step 4)", () => {
     const patch = patchOf(
       [node('n', 'note'), node('o', 'oscillator'), node('p', 'pan'), node('d', 'delay'), node('out', 'output')],
-      [wire('n.frequency', 'o.freq'), wire('o.out', 'p.in'), wire('p.out', 'd.in'), wire('d.out', 'out.in')],
+      [wire('n.pitch', 'o.param:pitch'), wire('o.out', 'p.in'), wire('p.out', 'd.in'), wire('d.out', 'out.in')],
     )
     const counts = channelCounts(patch, definitions)
     expect([counts.get('d')?.channels, counts.get('out')?.inputs[0]]).toEqual([2, 2])

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Patch, type PatchNode, addNode, canConnect, connect, createNode, describeNode, kindsConnect, setNodeName, setNodeParam } from '.'
+import { nodeDefinitions, paramSockets, requireNodeDefinition } from '../dsp'
 
 const empty: Patch = { nodes: [], connections: [] }
 const build = <T extends string[]>(...types: T) => {
@@ -28,11 +29,22 @@ describe('connection kinds with control', () => {
 
 describe('parameter sockets in a patch', () => {
   it('describeNode lists a node own ports first, then its sockets, and the same shape every time', () => {
-    const { nodes } = build('filter')
+    const { nodes } = build('gain')
     const shape = describeNode(nodes[0]!)!
-    expect(shape.inputs.slice(0, 2).map((port) => port.id)).toEqual(['in', 'cutoff'])
+    expect(shape.inputs.slice(0, 2).map((port) => port.id)).toEqual(['in', 'cv'])
     expect(shape.inputs.slice(2).every((port) => port.param !== undefined)).toBe(true)
     expect(describeNode(nodes[0]!)).toBe(shape)
+  })
+
+  it('draws the socket of a main-input parameter (a pitch, `ParamSpec.mainInput`) in that input’s place: after the audio inputs, before the rest (ADR-0003 "Port order" rule 1)', () => {
+    const ids = (type: string) => describeNode(build(type).nodes[0]!)!.inputs.map((port) => port.id)
+    expect(ids('oscillator')).toEqual(['param:pitch', 'fm', 'param:detune'])
+    expect(ids('sampler')).toEqual(['param:pitch', 'gate', 'param:root', 'param:start', 'param:tune'])
+    expect(ids('comb').slice(0, 3)).toEqual(['in', 'param:pitch', 'param:transpose'])
+    // Every main-input parameter of the registry is a pitch with a socket, and nothing else moves.
+    const main = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.mainInput === true).map((spec) => `${definition.type}.${spec.id}`))
+    expect(main.sort()).toEqual(['comb.pitch', 'oscillator.pitch', 'sampler.pitch'])
+    expect(ids('filter')).toEqual(['in', ...paramSockets(requireNodeDefinition('filter')).map((socket) => socket.id)])
   })
 
   it('a control can be wired into a socket and a signal too, but not a socket into a socket', () => {
@@ -48,7 +60,7 @@ describe('parameter sockets in a patch', () => {
 
   it('a control output also feeds an ordinary signal input, as a constant', () => {
     const { nodes, patch } = build('control', 'oscillator')
-    expect(canConnect(patch, { node: nodes[0]!.id, port: 'out' }, { node: nodes[1]!.id, port: 'freq' })).toBe(true)
+    expect(canConnect(patch, { node: nodes[0]!.id, port: 'out' }, { node: nodes[1]!.id, port: 'fm' })).toBe(true)
   })
 
   it('a wire into a socket cannot close a loop', () => {

@@ -173,7 +173,7 @@ describe('the newest voice into a shared socket', () => {
         { id: 'amp', type: 'gain' }, { id: 'd', type: 'delay', params: { mix: 0 } }, { id: 'filt', type: 'filter' }, { id: 'out', type: 'output' },
       ],
       [
-        'note.frequency>osc.freq', 'note.gate>env.gate', 'env.out>hz.in', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>filt.in',
+        'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'env.out>hz.in', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>filt.in',
         'hz.out>filt.param:cutoff', 'filt.out>out.in',
       ],
     )
@@ -209,7 +209,7 @@ describe('the newest voice into a shared socket', () => {
         { id: 'amp', type: 'gain' }, { id: 'd', type: 'delay', params: { mix: 0 } }, { id: 'filt', type: 'filter' }, { id: 'out', type: 'output' },
       ],
       [
-        'note.frequency>osc.freq', 'note.gate>env.gate', 'env.out>hz.in', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>filt.in',
+        'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'env.out>hz.in', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>filt.in',
         'hz.out>filt.param:cutoff', 'filt.out>out.in',
       ],
     )
@@ -250,7 +250,7 @@ describe('the newest voice into a shared socket', () => {
       ],
       [
         'note.gate>env.gate', 'env.out>hz.in', 'hz.out>filt.param:cutoff', 'd.out>filt.in', 'filt.out>out.in',
-        ...(audio ? ['note.frequency>osc.freq', 'note.gate>fast.gate', 'osc.out>amp.in', 'fast.out>amp.cv', 'amp.out>d.in'] : []),
+        ...(audio ? ['note.pitch>osc.param:pitch', 'note.gate>fast.gate', 'osc.out>amp.in', 'fast.out>amp.cv', 'amp.out>d.in'] : []),
       ],
     )
     const instrument = instrumentOf(patch, 2)
@@ -344,7 +344,7 @@ describe('the newest voice into a shared socket', () => {
         { id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'lift', type: 'add', params: { b: 1 } },
         ...ONE, { id: 'g', type: 'gain' }, { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'osc.out>lift.a', ...ONE_WIRES, 'one.out>g.in', 'lift.out>g.param:gain', 'g.out>out.in'],
+      ['note.pitch>osc.param:pitch', 'osc.out>lift.a', ...ONE_WIRES, 'one.out>g.in', 'lift.out>g.param:gain', 'g.out>out.in'],
     )
     const pieces = play(instrumentOf(patch, 2), [{ frame: 0, on: true, pitch: 69 }, { frame: 1000, on: false, pitch: 69 }], 490000)
     expect(sequence(pieces)).toEqual([69, null])
@@ -520,7 +520,7 @@ describe('the instrument’s mix as a sanitizing point', () => {
       ],
       [
         'c.out>m1.a', 'c.out>m1.b', 'm1.out>m2.a', 'm1.out>m2.b', 'm2.out>m3.a', 'm1.out>m3.b',
-        'note.frequency>osc.freq', 'osc.out>vout.in',
+        'note.pitch>osc.param:pitch', 'osc.out>vout.in',
         'note.gate>d.in', 'm3.out>g1.in', 'd.out>g1.cv', 'g1.out>g2.in', ...(finite ? [] : ['m3.out>g2.cv']), 'g2.out>out.in',
       ],
     )

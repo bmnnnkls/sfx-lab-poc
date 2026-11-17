@@ -15,7 +15,7 @@ const cases: Shape[] = [
 ]
 const projectOf = (shape: Shape): Project => {
   const p = createEmptyProject(), base = p.tracks[0] as InstrumentTrack
-  const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['note.frequency>osc.freq', 'osc.out>out.in'])
+  const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>out.in'])
   const nodes = [{ id: 'in', type: 'clipNotes' }, ...Array.from({ length: shape.lanes }, (_,i) => ({ id: `tr${i}`, type: 'transpose' })), { id: 'out', type: 'noteOut' }]
   const graph = noteGraphFrom(nodes, nodes.slice(1).map((node,i)=>`${nodes[i]!.id}.out>${node.id}.in`))
   return { ...p, sceneCount: shape.inactiveClips + 1, tracks: Array.from({ length: shape.tracks }, (_,i) => ({ ...base, id: `t${i}`, voices: defaultVoiceSettings(shape.voices), patch, noteGraph: graph,

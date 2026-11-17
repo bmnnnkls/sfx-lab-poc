@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { hasChannelOverride, nodeDefinitions } from '../../src/core/dsp'
+import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { RING_BLOCKS, TRIAL_BLOCKS, nodeCases, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
@@ -18,7 +18,9 @@ describe('node cpu harness', () => {
 
   it('names what every input port was given', () => {
     const oscillator = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')
-    expect(oscillator?.row.inputs).toEqual({ freq: "DC 220 Hz (the note's frequency)", pitch: 'sine 220 Hz -12 dBFS', fm: 'unconnected' })
+    // Its pitch is a parameter since I3b step 5, played at its default (57, 220 Hz): the 220 Hz its `freq` input was fed.
+    expect(oscillator?.row.inputs).toEqual({ fm: 'unconnected' })
+    expect(440 * 2 ** ((requireNodeDefinition('oscillator').params.find((spec) => spec.id === 'pitch')!.default - 69) / 12)).toBe(220)
     expect(cases.find((nodeCase) => nodeCase.id === 'node/envelope')?.row.inputs).toEqual({ gate: 'gate 2 Hz' })
     expect(cases.find((nodeCase) => nodeCase.id === 'node/gain')?.row.inputs).toEqual({ in: 'noise -12 dBFS', cv: 'constant 0.5' })
   })
@@ -37,7 +39,6 @@ describe('node cpu harness', () => {
     expect(ringFor('noise', 128, 0)[0]).not.toEqual(ringFor('noise', 128, 0)[1])
     expect(ringFor('noise', 128, 3)).toBe(ringFor('noise', 128, 3))
     expect(Math.max(...ringFor('noise', 128).flatMap((block) => [...block].map(Math.abs)))).toBeLessThanOrEqual(10 ** (-12 / 20))
-    expect(ringFor('note', 128)[0]?.every((value) => value === 220)).toBe(true)
     expect(ringFor('half', 128)[0]?.every((value) => value === 0.5)).toBe(true)
   })
 
@@ -67,7 +68,7 @@ describe('node cpu harness', () => {
   it('runs the oscillator with its `fm` wired in a case of its own, after the others: the plain row leaves it unconnected', () => {
     const wired = wiredCases()
     expect(wired.map((nodeCase) => nodeCase.id)).toEqual(['node/oscillator/fm'])
-    expect(wired[0]?.row.inputs).toEqual({ freq: "DC 220 Hz (the note's frequency)", pitch: 'sine 220 Hz -12 dBFS', fm: 'sine 220 Hz -12 dBFS' })
+    expect(wired[0]?.row.inputs).toEqual({ fm: 'sine 220 Hz -12 dBFS' })
     const plain = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')!
     plain.run(RING_BLOCKS)
     wired[0]!.run(RING_BLOCKS)

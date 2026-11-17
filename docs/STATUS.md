@@ -75,7 +75,7 @@ unautomated one (I2 and I5; today 1.2 to 4.1×).
 **I2, the modulation model's engine half, is done** (2026-11-15, landed the same day, on `feat/engine-pi`, not yet
 merged; [plan](archive/engine-pi/PLAN-engine-pi-i2-modulation.md)): a wire into a parameter's socket is a binding or a
 route (depth, polarity), saved in format v16, and files below 16 are refused. A parameter is worked out once per block
-from its sources' last frame and ramps across the block; the oscillator's frequency and detune, the filter's cutoff and
+from its sources' last frame and ramps across the block; the oscillator's pitch and detune, the filter's cutoff and
 the gain follow their sources frame by frame. Values set from outside (knobs, presets, morphs, MIDI, faders, a route's
 depth) ramp over 10 ms on the knob's scale. Modulators, controls and pure math render one frame a block where only
 block-rate readers take them, with the same sound. A voice signal into a shared node reads the newest voice. The graph

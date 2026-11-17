@@ -95,9 +95,8 @@
               "y": 40,
               "params": {
                 "waveform": 1,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -109,7 +108,6 @@
                 "mode": 0,
                 "cutoff": 2000,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -162,11 +160,11 @@
               "id": "wire_hvp6qsom",
               "from": {
                 "node": "node_wxd4pfqj",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_yqoyk3kn",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

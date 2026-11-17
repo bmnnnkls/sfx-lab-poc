@@ -137,7 +137,7 @@ describe('stages', () => {
         { id: 'note', type: 'note' }, { id: 'c', type: 'control' }, { id: 'add', type: 'add' }, { id: 'osc', type: 'oscillator' },
         { id: 'mul', type: 'multiply' }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'output' },
       ],
-      ['c.out>add.a', 'note.frequency>osc.freq', 'osc.out>mul.a', 'add.out>mul.param:b', 'mul.out>gain.in', 'add.out>gain.param:gain', 'gain.out>out.in'],
+      ['c.out>add.a', 'note.pitch>osc.param:pitch', 'osc.out>mul.a', 'add.out>mul.param:b', 'mul.out>gain.in', 'add.out>gain.param:gain', 'gain.out>out.in'],
     )
     const stages = stageOf(patch)
     const stage = (id: string) => stages.get(id)
@@ -157,7 +157,7 @@ describe('stages', () => {
   })
 
   it('a node that is not global-capable stays a voice node even when only controls feed it', () => {
-    const patch = noteGraphFrom([{ id: 'c', type: 'control' }, { id: 'osc', type: 'oscillator' }], ['c.out>osc.freq'])
+    const patch = noteGraphFrom([{ id: 'c', type: 'control' }, { id: 'osc', type: 'oscillator' }], ['c.out>osc.param:pitch'])
     expect(stageOf(patch).get('osc')).toBe('voice')
   })
 })
@@ -173,7 +173,7 @@ describe('Instrument with a global stage', () => {
       { id: 'out', type: 'output' },
       ...(controlled ? [{ id: 'c', type: 'control', params: { value: 0.5 } }] : []),
     ]
-    const wires = ['note.frequency>osc.freq', 'osc.out>gain.in', 'gain.out>delay.in', 'delay.out>out.in']
+    const wires = ['note.pitch>osc.param:pitch', 'osc.out>gain.in', 'gain.out>delay.in', 'delay.out>out.in']
     if (controlled) wires.push(`c.out>${target === 'gain' ? 'gain.param:gain' : 'delay.param:mix'}`)
     return noteGraphFrom(nodes, wires)
   }
@@ -211,7 +211,7 @@ describe('Instrument with a global stage', () => {
   it('a control moved while playing moves every voice at the next block', () => {
     const patch = noteGraphFrom(
       [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'gain', type: 'gain' }, { id: 'c', type: 'control', params: { value: 0.5 } }, { id: 'out', type: 'output' }],
-      ['note.frequency>osc.freq', 'osc.out>gain.in', 'gain.out>out.in', 'c.out>gain.param:gain'],
+      ['note.pitch>osc.param:pitch', 'osc.out>gain.in', 'gain.out>out.in', 'c.out>gain.param:gain'],
     )
     const instrument = new Instrument(patch, SAMPLE_RATE, 4, new SampleBank(), undefined, undefined, createNonFiniteCount())
     instrument.noteOn(60, 1)
@@ -239,13 +239,13 @@ describe('Instrument with a global stage', () => {
     expect(peak()).toBe(0)
   })
 
-  it('math on a control drives a voice node: a MIDI note control through MIDI to Hz sets the pitch whatever key is played', () => {
+  it('math on a control drives a voice node: a MIDI note control an octave up through an Add sets the pitch whatever key is played', () => {
     const patch = noteGraphFrom(
       [
-        { id: 'note', type: 'note' }, { id: 'c', type: 'control', params: { value: 69, min: 0, max: 127, step: 1 } },
-        { id: 'hz', type: 'midiToHz' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'out', type: 'output' },
+        { id: 'note', type: 'note' }, { id: 'c', type: 'control', params: { value: 57, min: 0, max: 127, step: 1 } },
+        { id: 'up', type: 'add', params: { b: 12 } }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'out', type: 'output' },
       ],
-      ['c.out>hz.note', 'hz.out>osc.freq', 'osc.out>out.in'],
+      ['c.out>up.a', 'up.out>osc.param:pitch', 'osc.out>out.in'],
     )
     const goertzel = (signal: Float32Array, frequency: number) => {
       const w = (2 * Math.PI * frequency) / SAMPLE_RATE
@@ -259,7 +259,7 @@ describe('Instrument with a global stage', () => {
       expect(goertzel(out, 440), String(pitches)).toBeGreaterThan(goertzel(out, 261.63) * 20)
       expect(goertzel(out, 440), String(pitches)).toBeGreaterThan(goertzel(out, 880) * 20)
     }
-    const moved = chord(setNodeParam(patch, 'c', 'value', 81), [40]).subarray(FRAMES * 4)
+    const moved = chord(setNodeParam(patch, 'c', 'value', 69), [40]).subarray(FRAMES * 4)
     expect(goertzel(moved, 880)).toBeGreaterThan(goertzel(moved, 440) * 20)
   })
 

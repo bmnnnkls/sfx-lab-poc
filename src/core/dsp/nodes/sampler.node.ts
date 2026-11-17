@@ -17,7 +17,7 @@ const LOWEST_PITCH = 0
 const HIGHEST_PITCH = 135
 
 const PARAMS: readonly ParamSpec[] = [
-  { id: 'pitch', label: 'Pitch', min: LOWEST_PITCH, max: HIGHEST_PITCH, default: 60, format: 'midiNote', rate: 'audio' },
+  { id: 'pitch', label: 'Pitch', min: LOWEST_PITCH, max: HIGHEST_PITCH, default: 60, format: 'midiNote', rate: 'audio', mainInput: true },
   { id: 'mode', label: 'Mode', min: 0, max: MODES.length - 1, default: 0, step: 1, options: MODES, smoothMs: 0 },
   { id: 'root', label: 'Root note', min: 0, max: 127, default: 60, step: 1, format: 'midiNote' },
   { id: 'start', label: 'Start', min: 0, max: 0.95, default: 0 },

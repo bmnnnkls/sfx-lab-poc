@@ -111,7 +111,7 @@ describe('effective values of an instrument', () => {
 const hz = (pitch: number): number => Math.fround(440 * 2 ** ((pitch - 69) / 12))
 
 describe('the newest voice', () => {
-  /** A tone through an envelope to the output, and a voice Add whose `b` is bound to the note's frequency (no audio of its own). */
+  /** A tone (at the oscillator's own pitch: a bound pitch would be a reported parameter too) through an envelope to the output, and a voice Add whose `b` is bound to the note's frequency (no audio of its own). */
   const patch = (): Patch =>
     noteGraphFrom(
       [
@@ -122,7 +122,7 @@ describe('the newest voice', () => {
         { id: 'probe', type: 'add' },
         { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b'],
+      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b'],
     )
 
   /** What the report reads after rendering `blocks` blocks. */

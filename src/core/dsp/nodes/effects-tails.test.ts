@@ -76,6 +76,13 @@ const driver = (type: string, params: Readonly<Record<string, number>>, channel 
   let at = 0
   return {
     audioOut,
+    node,
+    /** Puts parameter `id` under `buffer` (a block of frames, as the executor hands an audio-rate parameter), or back to its value with null. */
+    buffer(id: string, buffer: Float32Array | null): void {
+      const p = definition.params.findIndex((spec) => spec.id === id)
+      ;(frame.buffers as Array<Float32Array | null>)[p] = buffer
+      if (buffer) frame.values[p] = buffer[0] as number
+    },
     /** Renders the next block; returns the loudest output frame of it (NaN if one was not finite). */
     block(input: Excitation, cv: Excitation = () => 0): number {
       definition.inputs.forEach((port, p) => {
@@ -205,15 +212,17 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expect(expectWithinTail('reverb', { size: 1, damping: 0, predelay: 100, mix: 1, spread: 1 }, noise(), 'input', 1, 1)).toBeGreaterThan(10)
   })
 
-  it('filter: its slowest pole at the lowest cutoff its settings reach (the cutoff input at −1, key tracking at the lowest note); no gap', () => {
+  it('filter: its slowest pole at the lowest cutoff its settings reach (key tracking at the lowest note); no gap', () => {
     expect(gapAt('filter', { resonance: 20 })).toBe(0)
-    // A lowpass at 2 kHz, Q 0.707, CV amount 2 (down to 500 Hz): a few milliseconds.
+    // A lowpass at 2 kHz, Q 0.707: a few milliseconds.
     expect(tailAt('filter')).toBeLessThan(0.01)
-    expect(tailAt('filter', { cvAmount: 0, cutoff: 500 })).toBeCloseTo(tailAt('filter'), 12)
+    expect(tailAt('filter', { cutoff: 500 })).toBeGreaterThan(tailAt('filter'))
+    // Key tracking at 1 at the lowest note (MIDI 0, 5 octaves below C4): the tail of the filter at a 32nd of its cutoff.
+    expect(tailAt('filter', { keyTrack: 1 })).toBeCloseTo(tailAt('filter', { cutoff: 2000 / 32 }), 12)
     expect(tailAt('filter', { keyTrack: 1 })).toBeGreaterThan(tailAt('filter'))
     expectWithinTail('filter', {}, noise(), 'loudest')
-    expectWithinTail('filter', { mode: 0, cutoff: 20, resonance: 20, slope: 1, cvAmount: 0 }, sine(20), 'loudest', 2)
-    expect(expectWithinTail('filter', { mode: 4, cutoff: 20, resonance: 20, gain: 24, slope: 1, cvAmount: 0 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
+    expectWithinTail('filter', { mode: 0, cutoff: 20, resonance: 20, slope: 1 }, sine(20), 'loudest', 2)
+    expect(expectWithinTail('filter', { mode: 4, cutoff: 20, resonance: 20, gain: 24, slope: 1 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
   })
 
   it('eq: its three bands added up, under a second; no gap', () => {
@@ -266,12 +275,28 @@ describe('rule 4: after a frame that is not a finite number, finite output again
     }
   })
 
-  it('a filter driven past what it can hold (a noise CV at 6 octaves, Q 20, 20 kHz) overflows, and recovers once the CV is quiet', () => {
-    const run = driver('filter', { cutoff: 20000, resonance: 20, cvAmount: 6, slope: 1 })
+  it('a filter driven past what it can hold (its cutoff a buffer of noise over the knob’s top 6 octaves, Q 20, 24 dB) overflows, and recovers once the cutoff holds still', () => {
+    // The sweep a route on `cutoff` hands the node (the cutoff input, which reached this, is gone): every 16-frame stretch's design
+    // somewhere between 312 Hz and 20 kHz.
+    const run = driver('filter', { cutoff: 20000, resonance: 20, slope: 1 })
     const wild = noise(11)
+    const sweep = new Float32Array(MAX_BLOCK_FRAMES)
+    const state = run.node as unknown as { z1: number; z2: number; z3: number; z4: number }
+    const largest = () => Math.max(Math.abs(state.z1), Math.abs(state.z2), Math.abs(state.z3), Math.abs(state.z4))
+    // The output overflows float32 long before the state overflows the doubles; the sweep goes on until the state has (its largest
+    // past 1e300) and the guard has put it back (small again), then stops.
     let overflowed = false
-    for (let b = 0; b < 400 && !overflowed; b++) if (Number.isNaN(run.block(noise(5), wild))) overflowed = true
-    expect(overflowed).toBe(true)
+    let huge = false
+    let putBack = false
+    for (let b = 0; b < 2000 && !putBack; b++) {
+      for (let i = 0; i < MAX_BLOCK_FRAMES; i++) sweep[i] = 20000 * 2 ** (6 * (wild(0) - 1) / 2)
+      run.buffer('cutoff', sweep)
+      if (Number.isNaN(run.block(noise(5)))) overflowed = true
+      if (largest() > 1e300) huge = true
+      else if (huge && largest() < 1e10) putBack = true
+    }
+    expect([overflowed, huge, putBack]).toEqual([true, true, true])
+    run.buffer('cutoff', null)
     run.block(noise(5))
     run.block(noise(5))
     for (let b = 0; b < 200; b++) expect(run.block(noise(5))).not.toBeNaN()

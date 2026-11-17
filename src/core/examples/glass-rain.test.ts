@@ -28,19 +28,22 @@ describe('Glass Rain', () => {
 
   it('turns a position on the scale into a note of D suspended pentatonic, and nothing else', () => {
     const modules = generativeModules()
-    const hzOf = (position: number, extra: Record<string, number> = {}) => {
+    // The module's output is a pitch (a note number), bound to an oscillator's.
+    const pitchOf = (position: number, extra: Record<string, number> = {}) => {
       const patch = patchOf(
         [knob('position', 'Position', { value: position, min: 0, max: 40 }), useModule('scale', 'glass-rain-scale-note', extra), { id: 'osc', type: 'oscillator' }],
-        ['position.out>scale.whole:in', 'scale.hz:out>osc.param:frequency'],
+        ['position.out>scale.whole:in', 'scale.note:out>osc.param:pitch'],
         { modules },
       )
-      return resolveParams(flattenPatch(patch, modules), 'osc').values.frequency as number
+      return resolveParams(flattenPatch(patch, modules), 'osc').values.pitch as number
     }
-    const midi = (hz: number) => Math.round(69 + 12 * Math.log2(hz / 440))
-    // From D5 (74) up: D E G A C, then D again an octave higher.
-    expect([0, 1, 2, 3, 4, 5].map((position) => midi(hzOf(position)))).toEqual([74, 76, 79, 81, 84, 86])
+    // From D5 (74) up: D E G A C, then D again an octave higher, each a whole note number.
+    expect([0, 1, 2, 3, 4, 5].map((position) => pitchOf(position))).toEqual([74, 76, 79, 81, 84, 86])
     // Whatever the position, the note is in the scale: a fraction is rounded to a position first.
-    for (const position of [0.4, 1.7, 2.2, 3.9, 7, 11.3]) expect([2, 4, 7, 9, 0].includes(midi(hzOf(position)) % 12), `position ${position}`).toBe(true)
+    for (const position of [0.4, 1.7, 2.2, 3.9, 7, 11.3]) {
+      const pitch = pitchOf(position)
+      expect(Number.isInteger(pitch) && [2, 4, 7, 9, 0].includes(pitch % 12), `position ${position}`).toBe(true)
+    }
   })
 
   it('plays: finite, audible and with headroom, in its first scene and its busiest', { timeout: SLOW }, () => {

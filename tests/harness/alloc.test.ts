@@ -214,7 +214,8 @@ describe('allocation probe', () => {
     // The patch's global and shared stages (the delay makes the filter and the gain shared), then its voice stage, then the insert graph's.
     expect(report.owner).toBe('telemetry')
     const keys = [
-      ['patch', 'tm_filt', 'cutoff'], ['patch', 'tm_filt', 'resonance'], ['patch', 'tm_amp', 'gain'], ['patch', 'tm_osc', 'detune'], ['patch', 'tm_osc', 'pitchAmount'],
+      // In the voice stage the LFO's rate (block rate, the envelope routed into it), the oscillator's pitch (bound to the Note's) and its detune.
+      ['patch', 'tm_filt', 'cutoff'], ['patch', 'tm_filt', 'resonance'], ['patch', 'tm_amp', 'gain'], ['patch', 'tm_lfo', 'rate'], ['patch', 'tm_osc', 'pitch'], ['patch', 'tm_osc', 'detune'],
       ['fx', 'tm_fx_filt', 'cutoff'], ['fx', 'tm_fx_gain', 'gain'],
     ] as const
     // The keys were sent in the first report, which the scene's blocks have read; ask again for them by rebuilding the report.

@@ -53,7 +53,7 @@ const pannedVoices = (path: 'voice' | 'shared'): Patch => {
     { id: 'm', type: 'mapRange', params: { outMin: -1, outMax: 1 } },
     { id: 'p', type: 'pan' },
   ]
-  const wires = ['n.frequency>osc.freq', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in']
+  const wires = ['n.pitch>osc.param:pitch', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in']
   return path === 'voice'
     ? noteGraphFrom([...voice, { id: 'out', type: 'output' }], [...wires, 'p.out>out.in'])
     : noteGraphFrom([...voice, { id: 'd', type: 'delay', params: { mix: 0 } }, { id: 'out', type: 'output' }], [...wires, 'p.out>d.in', 'd.out>out.in'])
@@ -115,7 +115,7 @@ describe('a voice with a Pan inside, across a sum boundary', () => {
         ...(path === 'shared' ? [{ id: 'd', type: 'delay', params: { mix: 0 } }] : []),
         { id: 'out', type: 'output' },
       ]
-      const wires = ['n.frequency>osc.freq', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in', 'p.out>q.in', ...(path === 'shared' ? ['q.out>d.in', 'd.out>out.in'] : ['q.out>out.in'])]
+      const wires = ['n.pitch>osc.param:pitch', 'n.velocity>m.in', 'm.out>p.param:pan', 'osc.out>p.in', 'p.out>q.in', ...(path === 'shared' ? ['q.out>d.in', 'd.out>out.in'] : ['q.out>out.in'])]
       const patch = noteGraphFrom(nodes, wires)
       return { ...patch, nodes: patch.nodes.map((node) => (node.id === 'q' ? { ...node, channels: 4 } : node)) }
     }
@@ -139,7 +139,7 @@ const voiceIntoSocket = (pan: number, downmixed: boolean): Patch => {
     { id: 'p', type: 'pan', params: { pan } },
     ...(downmixed ? [{ id: 'm', type: 'gain', params: { gain: 1 } }] : []),
   ]
-  const voiceWires = ['n.frequency>osc.freq', 'osc.out>p.in', ...(downmixed ? ['p.out>m.in'] : [])]
+  const voiceWires = ['n.pitch>osc.param:pitch', 'osc.out>p.in', ...(downmixed ? ['p.out>m.in'] : [])]
   const crossing = downmixed ? 'm.out' : 'p.out'
   // A shared Add after an unwired delay (shared, so the Add is too): 0 + its `b`, which the newest voice's signal sets.
   const patch = noteGraphFrom([...voice, { id: 'd', type: 'delay' }, { id: 'a', type: 'add' }, { id: 'out', type: 'output' }], [...voiceWires, 'd.out>a.a', `${crossing}>a.param:b`, 'a.out>out.in'])
@@ -167,7 +167,7 @@ describe('a stereo voice output into a shared parameter socket', () => {
     const patch = noteGraphFrom(
       // The Add is shared through an unwired delay, as in `voiceIntoSocket`.
       [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'p', type: 'pan', params: { pan: 0.7 } }, { id: 'd', type: 'delay', params: { mix: 0 } }, { id: 'e', type: 'delay' }, { id: 'a', type: 'add' }, { id: 'out', type: 'output' }],
-      ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>d.in', 'e.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
+      ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>d.in', 'e.out>a.a', 'p.out>a.param:b', 'd.out>out.in', 'a.out>out.in'],
     )
     const plan = compileInstrumentPlan(patch, { sampleRate: SAMPLE_RATE })
     expect(plan.boundaries.map(({ kind, target }) => [kind, plan.buffers[target]?.channels])).toEqual([['sum', 2], ['newest', 1]])
@@ -176,7 +176,7 @@ describe('a stereo voice output into a shared parameter socket', () => {
     const [left, right] = render(patch)
     const [pannedLeft, pannedRight] = render(noteGraphFrom(
       [{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'p', type: 'pan', params: { pan: 0.7 } }, { id: 'out', type: 'output' }],
-      ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>out.in'],
+      ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>out.in'],
     ))
     const [downmix] = render(voiceIntoSocket(0.7, true))
     expect(equal(left!, Float32Array.from(left!, (_, i) => Math.fround(pannedLeft![i]! + downmix![i]!)))).toBe(true)
@@ -198,7 +198,7 @@ describe('a voice whose only audio crosses the boundary wider than one channel',
         { id: 'd', type: 'delay', params: { mix: 0 } },
         { id: 'out', type: 'output' },
       ],
-      ['n.frequency>osc.freq', 'n.gate>env.gate', 'osc.out>g.in', 'env.out>g.cv', 'g.out>p.in', 'p.out>d.in', 'd.out>out.in'],
+      ['n.pitch>osc.param:pitch', 'n.gate>env.gate', 'osc.out>g.in', 'env.out>g.cv', 'g.out>p.in', 'p.out>d.in', 'd.out>out.in'],
     )
     const instrument = instrumentOf(patch)
     instrument.noteOn(57, 1)
@@ -224,7 +224,7 @@ describe('a voice output of four channels into a shared parameter socket', () =>
       { id: 'q', type: 'gain', params: { gain: 1 } },
       ...(reference ? [{ id: 'r', type: 'gain', params: { gain: 1 } }] : []),
     ]
-    const wires = ['n.frequency>osc.freq', 'osc.out>p.in', 'p.out>q.in', ...(reference ? ['q.out>r.in'] : [])]
+    const wires = ['n.pitch>osc.param:pitch', 'osc.out>p.in', 'p.out>q.in', ...(reference ? ['q.out>r.in'] : [])]
     const crossing = reference ? 'r.out' : 'q.out'
     const patch = noteGraphFrom([...voice, { id: 'd', type: 'delay' }, { id: 'a', type: 'add' }, { id: 'out', type: 'output' }], [...wires, 'd.out>a.a', `${crossing}>a.param:b`, 'a.out>out.in'])
     return { ...patch, nodes: patch.nodes.map((node) => (node.id === 'q' ? { ...node, channels: 4 } : node.id === 'r' ? { ...node, channels: 1 } : node)) }

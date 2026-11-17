@@ -11,7 +11,7 @@ const MAX_FREQUENCY = 8000
 
 const PARAMS: readonly ParamSpec[] = [
   // A note number (ADR-0003), over the oscillator's and the sampler's range, so a route's depth means the same semitones on each.
-  { id: 'pitch', label: 'Pitch', min: 0, max: 135, default: 57, format: 'midiNote', rate: 'audio' },
+  { id: 'pitch', label: 'Pitch', min: 0, max: 135, default: 57, format: 'midiNote', rate: 'audio', mainInput: true },
   { id: 'transpose', label: 'Transpose', min: -36, max: 36, default: 0, step: 0.01, unit: 'st' },
   { id: 'feedback', label: 'Feedback', min: -0.995, max: 0.995, default: 0.9, step: 0.001 },
   { id: 'damping', label: 'Damp', min: 0, max: 0.99, default: 0.2, step: 0.01 },

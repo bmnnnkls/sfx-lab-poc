@@ -1,4 +1,4 @@
-import { DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets, RETURN_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
+import { DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, drawnInputs, findNodeDefinition, hasChannelOverride, liveSpec, RETURN_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
 import { channelOverride } from './channel-counts'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
@@ -187,9 +187,10 @@ const GRAPH_ENDS: ReadonlySet<string> = new Set([TRACK_OUT_TYPE, RETURN_IN_TYPE,
 
 /**
  * A sound node's shape at its channel override (`channels`, undefined on auto): its own ports, then one socket per numeric
- * parameter. A node fixed at N has ports of N channels where they follow it; everything else about it is the same. Cached by
- * type and N, so the shape of a type is one object, as the definition was. An override is ignored on a node it does not apply to.
- * `made` is the count of outputs a setting decides (*Downmix*'s Layout), as `channelCounts` reads it.
+ * parameter, the socket of a main-input parameter in that input's place (`drawnInputs`). A node fixed at N has ports of N channels
+ * where they follow it; everything else about it is the same. Cached by type and N, so the shape of a type is one object, as the
+ * definition was. An override is ignored on a node it does not apply to. `made` is the count of outputs a setting decides
+ * (*Downmix*'s Layout), as `channelCounts` reads it.
  */
 const soundShape = (definition: NodeDefinition, channels: number | undefined, made?: number): NodeShape => {
   const override = hasChannelOverride(definition)
@@ -200,7 +201,7 @@ const soundShape = (definition: NodeDefinition, channels: number | undefined, ma
   const { inputs, outputs, ...rest } = definition
   const shape: NodeShape = {
     ...rest,
-    inputs: [...inputs.map((port) => shapePort(definition.type, port, fixed)), ...paramSockets(definition).map(socketPort)],
+    inputs: drawnInputs(definition, (port) => shapePort(definition.type, port, fixed), socketPort),
     outputs: outputs.map((port) => shapePort(definition.type, port, made ?? fixed)),
     ...(override ? { hasChannelOverride: true } : {}),
   }
@@ -223,7 +224,7 @@ export const describeNode = (node: PatchNode, modules: ModuleLibrary = []): Node
         description: note.description,
         category: note.category,
         keywords: note.keywords,
-        inputs: [...note.inputs, ...paramSockets(note).map(socketPort)],
+        inputs: drawnInputs(note, (port) => port, socketPort),
         outputs: note.outputs,
         params: note.params,
         usesTrack: note.usesTrack === true ? 'notes' : undefined,

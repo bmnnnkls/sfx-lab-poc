@@ -152,9 +152,8 @@
               "y": 40,
               "params": {
                 "waveform": 1,
-                "frequency": 220,
-                "detune": 0,
-                "pitchAmount": 2
+                "pitch": 57,
+                "detune": 0
               }
             },
             {
@@ -166,7 +165,6 @@
                 "mode": 0,
                 "cutoff": 2000,
                 "resonance": 0.707,
-                "cvAmount": 2,
                 "keyTrack": 0,
                 "gain": 0,
                 "slope": 0
@@ -219,11 +217,11 @@
               "id": "wire_ngm0r2mb",
               "from": {
                 "node": "node_wgtljl8b",
-                "port": "frequency"
+                "port": "pitch"
               },
               "to": {
                 "node": "node_rroowqz2",
-                "port": "freq"
+                "port": "param:pitch"
               }
             },
             {

@@ -94,15 +94,16 @@ describe('channels in an insert graph', () => {
   })
 
   it('a modulation input is shared: one LFO moves both channels together', () => {
-    const wires = ['in.out>p.in', 'p.out>f.in', 'l.out>f.cutoff', 'f.out>out.in']
+    // The gain's one-channel `cv` (the filter's `cutoff` input, which this was, is gone since I3b step 5).
+    const wires = ['in.out>p.in', 'p.out>g.in', 'l.out>g.cv', 'g.out>out.in']
     const patch = graph(
-      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0 } }, { id: 'l', type: 'lfo' }, { id: 'f', type: 'filter', params: FILTER, channels: 2 }, { id: 'out', type: 'trackOut' }],
+      [{ id: 'in', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0 } }, { id: 'l', type: 'lfo' }, { id: 'g', type: 'gain', channels: 2 }, { id: 'out', type: 'trackOut' }],
       wires,
     )
     const { left, right } = run(patch, input)
     expect(left.some((v) => v !== 0)).toBe(true)
     expect(left).toEqual(right) // centre pan gives equal channels, and the same modulation reaches both
-    expect(describeNode(patch.nodes.find((n) => n.id === 'f')!)?.inputs.filter((p) => p.param === undefined).map((p) => p.channels ?? 1)).toEqual([2, 1])
+    expect(describeNode(patch.nodes.find((n) => n.id === 'g')!)?.inputs.filter((p) => p.param === undefined).map((p) => p.channels ?? 1)).toEqual([2, 1])
   })
 
   it('a delay lifted to two channels keeps each channel apart', () => {
