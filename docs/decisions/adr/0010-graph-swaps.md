@@ -35,7 +35,9 @@ masks without re-instantiating (ADR-0008).
    (`diffProject`, on the main thread for the worklet, in the same process for the bounce and the tests) and posted
    with the command, in place of the flat patch. The patch form, a command that carries the flat patch, exists only for
    an engine in the same process made to compile it, for the commands the tests and the tools write by hand. The
-   worklet's engine refuses it. The worklet never runs a topological sort or stage planning. Per-voice dormancy masks
+   worklet's engine refuses it. The worklet never runs a topological sort or stage planning for a node graph (an
+   instrument, an insert graph, the master). A note graph is the exception: its order and its helpers' plan
+   (`NoteGraph.sync`, `NoteControlGraph`) are still worked out in the worklet. Per-voice dormancy masks
    and the re-plans for `active` and routing choices are bit-mask walks over the plan, done in the worklet (ADR-0008).
 2. **Instantiate in slices.** The worklet builds the new instances across several render quanta, within a time budget
    per quantum (0.3 ms to start with), while the old plan keeps playing.

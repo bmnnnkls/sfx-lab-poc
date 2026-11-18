@@ -519,7 +519,9 @@ Step 1: plans in the commands (senior engineer; two review rounds).
   in the worklet: `NoteGraph.sync` (`dependencyOrder`) on `track/add` and `track/setNoteGraph`, and `NoteControlGraph`
   calling `compileGraphPlan` on an `automation/configure` that names a note-graph lane. Step 1's spy session has no
   note graph. Either rule 1 is scoped to the node graphs, or a later step sends the note graph's order and its helpers'
-  plan.
+  plan. The owner's call (2026-11-18): scoped. Rule 1 now names the node graphs and the note graph as the exception
+  (a decision row when the plan lands). The link check's failure went when the webmcp idea and its curriculum report
+  were brought onto this branch.
 * **Kept for later.**
   * A graph that keeps failing to compile freezes every engine update, with only a `console.error` (show it in the
     UI?).
