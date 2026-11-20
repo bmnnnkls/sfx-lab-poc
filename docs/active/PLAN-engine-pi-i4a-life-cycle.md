@@ -832,3 +832,5 @@ implementing session on 2026-11-20; they were decided as below.
 * A tuning node's pitch output wired straight into a stateful node's audio input would step unfaded. Nobody patches
   that for sound.
 
+
+Commit: d88b687.
