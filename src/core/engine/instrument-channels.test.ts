@@ -81,7 +81,9 @@ describe('a voice with a Pan inside', () => {
     render(engine) // the set's ramp
     const set = render(engine)
     engine.apply({ type: 'track/setPatch', trackId: 'synth', patch: PANNED })
-    play(engine, 64, 1) // the rebuilt instrument starts silent
+    // The note goes on through the install (ADR-0010 rule 3; until I4a's step 3 the rebuild ended it), after the mix and the graph
+    // duck: past the dip, it is the new patch's.
+    render(engine, 1024)
     const after = render(engine)
     // Hard right through a two-channel insert graph: the left is silent, where a one-channel graph would have averaged it into both.
     expect(rms(after.left)).toBeLessThan(1e-9)
@@ -93,7 +95,7 @@ describe('a voice with a Pan inside', () => {
     expect(rms(set.left) / rms(before.left)).toBeCloseTo(0.5, 2)
     // Mono again: the graph is built at one channel again, the gain still there.
     engine.apply({ type: 'track/setPatch', trackId: 'synth', patch: MONO })
-    play(engine, 64, 1)
+    render(engine, 1024)
     const back = render(engine)
     expect(rms(back.right)).toBeCloseTo(rms(back.left), 9)
     expect(rms(back.left) / rms(before.left)).toBeCloseTo(0.5, 2)
@@ -142,13 +144,13 @@ describe('a voice with a Pan inside', () => {
     const set = rms(render(engine).left)
     expect(set / atZero).toBeGreaterThan(1.5)
     engine.apply({ type: 'track/setPatch', trackId: 'synth', patch: PANNED })
-    play(engine, 64, 1)
-    render(engine) // the first blocks of the new note and graph
+    // The note goes on through the install (ADR-0010 rule 3), and the dip is over within this render.
+    render(engine)
     const after = rms(render(engine).right)
-    // Against a track whose graph was given that depth from the start.
+    // Against a track whose graph was given that depth from the start, its note as old (the kept oscillator's phase goes on).
     const fresh = engineWith(PANNED, withRoute(0.25))
     play(fresh, 64, 1)
-    render(fresh)
+    for (let i = 0; i < 4; i++) render(fresh)
     expect(after / rms(render(fresh).right)).toBeCloseTo(1, 3)
   })
 })

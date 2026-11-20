@@ -4,6 +4,7 @@ import type { RunningStage } from './executor'
 import type { Automation } from './automation'
 import { setStageSample } from './executor'
 import { AutomationPart, type BuildPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
+import { type PlanMatch, anyHeard, matchPlans, steadyBuffers } from './install-match'
 import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } from './lanes'
 import type { InstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
@@ -27,6 +28,19 @@ export const voicesOf = (voiceSettings: number | InstrumentVoices): InstrumentVo
 
 /** The work of putting one voice together from its lanes' stages (its views, its lanes' sums), per lane, in build units. */
 export const VOICE_UNITS_PER_LANE = 1
+
+/** What a build installed by identity reads of the running instrument (`Instrument.running`, ADR-0010 rule 3). */
+export interface RunningInstrument {
+  readonly plan: InstrumentPlan
+  readonly global: RunningStage
+  readonly shared: RunningStage
+  /** Per voice of the pool, its lanes' stages. */
+  readonly copies: readonly (readonly RunningStage[])[]
+  /** Whether the voice in `slot` runs its stages now (it plays a note, or its release or fade): a silent voice's stages do not run. */
+  readonly sounding: (slot: number) => boolean
+  readonly automation: Automation
+  readonly lanes: Lanes
+}
 
 /**
  * How an instrument's voices are put together from their stages (ADR-0006 rule 4, ADR-0007 rule 3), worked out once per build: which
@@ -144,6 +158,12 @@ class VoicePart implements BuildPart {
  * A copy's salt is its slot and its lane: they depend only on the order of the notes, so a render is the same every time. Only the
  * count, the lanes and whether they spread decide what is built; the instrument made from the build takes the rest of the voice
  * settings when it is installed (`Instrument.setVoiceSettings`).
+ *
+ * Built over a running instrument laid out the same (the count, the lanes, the spread), its plan is matched with the running one's
+ * (`matchPlans`, ADR-0010 rules 3 and 4): every copy of a kept node takes the running copy's instances in the same voice slot and
+ * lane, and the install moves the rest of the running state over (`Instrument.adopt`). Laid out otherwise (the voices changed:
+ * I4a's step 4 builds that by identity too), or over plans whose ids can't be matched (`contradicted`, the fallback), it is a whole
+ * replacement.
  */
 export class InstrumentBuild extends GraphBuild {
   /** How its voices are put together, and its lanes. */
@@ -156,6 +176,16 @@ export class InstrumentBuild extends GraphBuild {
   readonly automation: Automation
   private readonly voiceParts: readonly VoicePart[]
   private readonly made: { mix: InstrumentMix | null }
+  /** Installed by identity over the running instrument it was built over (`Instrument.adopt`). */
+  readonly identity: boolean
+  /** Built over a running instrument laid out the same, whose plan's ids and this one's can't be matched: the fallback. */
+  readonly contradicted: boolean
+  /** Its install ducks the instrument's output (I4a decisions 7 and 9): a node it changes is heard; false with nothing running. */
+  readonly ducks: boolean
+  /** The kept nodes whose sample was set while the build was pending: the running nodes took it (`StageBuild.adopt`). */
+  private readonly sampled: Set<string>
+  /** The running instrument it was built over; null when none runs. */
+  private readonly over: RunningInstrument | null
 
   constructor(
     readonly plan: InstrumentPlan,
@@ -163,20 +193,40 @@ export class InstrumentBuild extends GraphBuild {
     voiceSettings: number | InstrumentVoices,
     samples: SampleLookup,
     expression?: Readonly<TrackExpression>,
+    /** The instrument that runs, which the build is installed over (ADR-0010 rule 3); null when none runs. */
+    running: RunningInstrument | null = null,
+    /** Replace the running instrument whole (a rebuilding `track/setVoices`, until I4a's step 4), not by identity. */
+    whole = false,
   ) {
     const recipe = new VoiceRecipe(plan, new Lanes(voicesOf(voiceSettings).unison, sampleRate))
     const voiceCount = poolVoices(voicesOf(voiceSettings).count)
     const lanes = recipe.lanes.count
     const pool = new BufferPool(plan.graphFrames, plan.voiceFrames, voiceCount, lanes, recipe.summed.laneSumFrames)
     const context = () => stageContext(sampleRate, samples, expression)
-    const global = new StageBuild(plan.global, plan.buffers, pool, context(), stageUnits(plan.global))
-    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared))
-    const voiceUnits = stageUnits(plan.voice)
+    const sameLayout = !whole && running !== null && running.copies.length === voiceCount && running.lanes.count === lanes && running.lanes.spreads === recipe.lanes.spreads
+    const stagesOf = (of: InstrumentPlan) => [of.global, of.shared, of.voice]
+    const match: PlanMatch | null = sameLayout ? matchPlans(stagesOf((running as RunningInstrument).plan), stagesOf(plan)) : null
+    // Each stage over the running one of the same copy, when the plans match.
+    const was = running as RunningInstrument
+    const keep = (stage: number, at: () => RunningStage) => (match === null ? null : { match: match.stages[stage]!, stage: at() })
+    // Over a running instrument: the signals that go on through the install, against which a kept node's changed inputs are told
+    // (`StageBuild`'s fades). Matched, `steadyBuffers` over the stages in the order they run (the global, the voice, the boundaries into
+    // the shared); replaced whole, nothing (its notes end).
+    const steady =
+      match === null
+        ? new Set<number>()
+        : steadyBuffers([{ plan: plan.global, match: match.stages[0]! }, { plan: plan.voice, match: match.stages[2]! }, { plan: plan.shared, match: match.stages[1]! }], plan.boundaries)
+    const over = running === null ? null : { steady, inputOnly: new Set<number>() }
+    const global = new StageBuild(plan.global, plan.buffers, pool, context(), stageUnits(plan.global, match?.stages[0]), -1, 0, keep(0, () => was.global), over)
+    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, () => was.shared), over)
+    const voiceUnits = stageUnits(plan.voice, match?.stages[2])
     const parts: BuildPart[] = [global, shared]
     const copies: StageBuild[][] = []
     const voiceParts: VoicePart[] = []
     for (let slot = 0; slot < voiceCount; slot++) {
-      const stages = Array.from({ length: lanes }, (_, lane) => new StageBuild(plan.voice, plan.buffers, pool, context(), voiceUnits, slot, lane))
+      const stages = Array.from({ length: lanes }, (_, lane) =>
+        new StageBuild(plan.voice, plan.buffers, pool, context(), voiceUnits, slot, lane, keep(2, () => (was.copies[slot] as readonly RunningStage[])[lane] as RunningStage), over),
+      )
       const voice = new VoicePart(() => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression), VOICE_UNITS_PER_LANE * lanes)
       copies.push(stages)
       voiceParts.push(voice)
@@ -184,12 +234,13 @@ export class InstrumentBuild extends GraphBuild {
     }
     // The automation over the global, the shared and every copy of the voice stage, in the order an instrument always wired it.
     const automation = openAutomation()
+    const kept = (stage: number) => (match === null ? null : { previous: was.automation, match: match.stages[stage]! })
     const wiring = new AutomationPart(
       automation,
       [
-        { plan: plan.global, copies: 1, running: () => [global.running] },
-        { plan: plan.shared, copies: 1, running: () => [shared.running] },
-        { plan: plan.voice, copies: voiceCount * lanes, running: () => copies.flat().map((stage) => stage.running) },
+        { plan: plan.global, copies: 1, running: () => [global.running], keep: kept(0) },
+        { plan: plan.shared, copies: 1, running: () => [shared.running], keep: kept(1) },
+        { plan: plan.voice, copies: voiceCount * lanes, running: () => copies.flat().map((stage) => stage.running), keep: kept(2) },
       ],
       plan.buffers,
       pool,
@@ -201,16 +252,30 @@ export class InstrumentBuild extends GraphBuild {
     })
     parts.push(wiring, mix)
     // A set kept during the build goes where the instrument would put it: its automation, every voice's and the shared stage's samples.
+    // A kept node took it on the running instrument, whose instances and state are its own (`Automation` leaves their parameters).
+    const sampled = new Set<string>()
     const target = {
       setParamAt: (nodeId: string, paramId: string, values: Float64Array) => automation.setParamAt(nodeId, paramId, values),
       setRouteDepthAt: (wireId: string, values: Float64Array) => automation.setRouteDepthAt(wireId, values),
       setSample: (nodeId: string, sampleId: string | null) => {
+        if (match?.kept.has(nodeId) === true) {
+          sampled.add(nodeId)
+          return
+        }
         for (const part of voiceParts) part.voice?.setSample(nodeId, sampleId)
         setStageSample(shared.running, nodeId, sampleId)
       },
     }
-    // The install makes the voice pool over the voices, and settles the lanes.
-    super(pool, parts, 1 + Math.ceil(voiceCount / INSTANCES_PER_UNIT), target, setUnits(voiceCount * lanes))
+    // The install makes the voice pool over the voices and settles the lanes, or, by identity, moves the running state over: each
+    // stage's own (`StageBuild.adopt`, a few fields a copy), and each voice's (`Voice.adopt`: about ten small arrays and its lanes'
+    // facts copied), counted as `INSTANCES_PER_UNIT` copies a unit. About 23 units for the flagship at 32 × 4.
+    const adopt = match === null ? 0 : Math.ceil((voiceCount * lanes + voiceCount * (10 + lanes)) / INSTANCES_PER_UNIT)
+    const install = 1 + Math.ceil(voiceCount / INSTANCES_PER_UNIT) + adopt
+    super(pool, parts, install, target, setUnits(voiceCount * lanes))
+    this.sampled = sampled
+    this.identity = match !== null
+    this.contradicted = sameLayout && match === null
+    this.ducks = running === null ? false : match !== null ? match.ducks : anyHeard(stagesOf(plan)) || anyHeard(stagesOf(running.plan))
     this.recipe = recipe
     this.global = global
     this.shared = shared
@@ -218,6 +283,51 @@ export class InstrumentBuild extends GraphBuild {
     this.automation = automation
     this.voiceParts = voiceParts
     this.made = made
+    this.over = running
+  }
+
+  /** Each stage's own part of an install by identity (`StageBuild.adopt`): the global, the shared and every copy of the voice stage. */
+  adoptStages(): void {
+    const sampled = this.sampled
+    this.global.adopt(sampled)
+    this.shared.adopt(sampled)
+    for (const stages of this.copies) for (const stage of stages) stage.adopt(sampled)
+  }
+
+  /** At an install over a running instrument that has played: every stage's fades around the install (`StageBuild.startFades`). */
+  startFades(): void {
+    this.global.startFades()
+    this.shared.startFades()
+    for (const stages of this.copies) for (const stage of stages) stage.startFades()
+  }
+
+  /** When the install's duck starts: the running nodes' changed inputs fade down with it (`StageBuild.fadeDown`), in every stage. */
+  fadeDown(): void {
+    this.global.fadeDown()
+    this.shared.fadeDown()
+    for (const stages of this.copies) for (const stage of stages) stage.fadeDown()
+  }
+
+  /** The build is dropped: what it faded down comes back up (`StageBuild.fadeBack`). */
+  fadeBack(): void {
+    this.global.fadeBack()
+    this.shared.fadeBack()
+    for (const stages of this.copies) for (const stage of stages) stage.fadeBack()
+  }
+
+  /**
+   * Every running node this build faded down is at 0 (`StageBuild.fadedDown`), in the voices that run: a silent voice's stages do not
+   * run, so its fade does not move, and nothing sounds into its state (a note it starts begins with them down, `restartStage`).
+   */
+  get fadedDown(): boolean {
+    if (!this.global.fadedDown || !this.shared.fadedDown) return false
+    const over = this.over
+    const copies = this.copies
+    for (let slot = 0; slot < copies.length; slot++) {
+      const stages = copies[slot] as readonly StageBuild[]
+      for (let lane = 0; lane < stages.length; lane++) if (!(stages[lane] as StageBuild).fadedDown && (over === null || over.sounding(slot))) return false
+    }
+    return true
   }
 
   /** The voices, once the build is ready. */
@@ -243,4 +353,6 @@ export const instrumentBuild = (
   voiceSettings: number | InstrumentVoices,
   samples: SampleLookup,
   expression?: Readonly<TrackExpression>,
-): InstrumentBuild => new InstrumentBuild(plan, sampleRate, voiceSettings, samples, expression)
+  running: RunningInstrument | null = null,
+  whole = false,
+): InstrumentBuild => new InstrumentBuild(plan, sampleRate, voiceSettings, samples, expression, running, whole)

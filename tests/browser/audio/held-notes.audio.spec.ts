@@ -32,6 +32,13 @@ test('stopped worklet holds notes, sustains, runs note effects and cancels owned
     for (const command of commands) window.__sendEngineCommand(window.__planCommand(command))
   }, await inPlanForm(page, commands))
   await send([{ type: 'track/add', kind: 'instrument', trackId: 'held', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(8) }])
+  // A track added while the engine renders is built in slices and plays no note until its graphs are installed (ADR-0010 rule 2):
+  // two quanta for this one. Without a wait the note-ons can reach the worklet in the add's own quantum and are not played. Nothing
+  // reports a pending build or an install to the page, so the wait is in audio time: three status reports after the add (one every
+  // 1/30 s of rendered audio; the first may have been on its way already), so at least one whole interval, 1600 frames or 12 quanta,
+  // was rendered with it applied.
+  const statuses = await page.evaluate(() => window.__engineStatuses)
+  await page.waitForFunction((from) => window.__engineStatuses >= from + 3, statuses)
   const a = { sourceId: 'keyboard', channel: 0, noteId: 'a' }
   const b = { sourceId: 'other', channel: 0, noteId: 'a' }
   await send([

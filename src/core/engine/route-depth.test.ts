@@ -87,6 +87,8 @@ describe('a route’s depth changed alone', () => {
     for (let i = 0; i < 4; i++) block(built)
     for (const engine of [changed, built]) {
       engine.apply({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(3) })
+      // The rebuild is installed after the instrument's mix ducks (ADR-0010 rule 3), ending the notes there (until I4a's step 4).
+      for (let i = 0; i < 4; i++) block(engine)
       engine.apply(held)
     }
     for (let i = 0; i < 8; i++) expect(block(changed), `block ${i}`).toEqual(block(built))

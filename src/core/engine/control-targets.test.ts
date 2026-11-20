@@ -49,6 +49,8 @@ describe('graph-scoped effective parameters', () => {
     const effective = sound(engine)
     expect(effective).toBeGreaterThan(base)
     engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(2) })
+    // The rebuild is installed after the instrument's mix ducks (ADR-0010 rule 3), and fades back up: past both, a note on it.
+    for (let i = 0; i < 4; i++) engine.render(new Float32Array(128), new Float32Array(128))
     expect(sound(engine)).toBeCloseTo(effective, 6)
   })
 })

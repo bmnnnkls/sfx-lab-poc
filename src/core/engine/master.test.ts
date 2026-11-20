@@ -73,6 +73,9 @@ describe('master graph', () => {
     engine.apply({ type: 'master/setParam', nodeId: 'fx', paramId: 'feedback', value: 0.6 })
     expect(Math.max(...render(engine, 4800).left.map(Math.abs))).toBeGreaterThan(0.01)
     engine.apply({ type: 'master/setFx', graph: createDefaultMasterGraph() })
+    // The delay goes, so the install ducks the master (ADR-0010 rule 3): its tail fades over 5 ms, the new graph comes in at the block
+    // edge after, then fades up.
+    render(engine, 512)
     expect(Math.max(...render(engine, 4800).left.map(Math.abs))).toBe(0)
   })
 

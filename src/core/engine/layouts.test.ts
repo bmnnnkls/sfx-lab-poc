@@ -164,11 +164,13 @@ describe('a layout change on a return and on a group bus', () => {
     engine.apply({ type: 'track/add', kind: 'return', trackId: 'r', fx: createDefaultReturnGraph(), volume: 1 })
     render(engine, 128)
     expect(boards(engine).sends.channels('r')).toHaveLength(2)
+    // Every node of the graph changes width, so its install waits for the return's output to duck (ADR-0010 rule 3): the layout comes
+    // with it, two blocks on.
     engine.apply({ type: 'track/setLayout', trackId: 'r', layout: 'mono', graph: createDefaultReturnGraph() })
-    render(engine, 128)
+    render(engine, 384)
     expect(boards(engine).sends.channels('r')).toHaveLength(1)
     engine.apply({ type: 'track/setLayout', trackId: 'r', layout: 'stereo', graph: createDefaultReturnGraph() })
-    render(engine, 128)
+    render(engine, 384)
     expect(boards(engine).sends.channels('r')).toHaveLength(2)
   })
 
@@ -181,6 +183,8 @@ describe('a layout change on a return and on a group bus', () => {
     expect(boards(engine).outputs.channels('bus')).toHaveLength(2)
     expect(rms(before.right)).toBeLessThan(1e-6)
     engine.apply({ type: 'track/setLayout', trackId: 'bus', layout: 'mono', graph: createDefaultGroupGraph() })
+    // The bus's graph is installed after its output ducks, 5 ms and the block edge after (ADR-0010 rule 3), and fades back up.
+    render(engine, 512)
     const after = render(engine)
     expect(boards(engine).outputs.channels('bus')).toHaveLength(1)
     expect(rms(after.left)).toBeGreaterThan(0.001)

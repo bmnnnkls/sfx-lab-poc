@@ -4,7 +4,7 @@ import type { SampleLookup } from '../sample'
 import type { Automation } from './automation'
 import { type EffectiveSource, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
-import { type FxGraphBuild, fxGraphBuild } from './fx-graph-build'
+import { type FxGraphBuild, type RunningGraph, fxGraphBuild } from './fx-graph-build'
 import type { GraphPlan } from './plan'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
@@ -34,9 +34,9 @@ export class FxGraph implements EffectiveSource {
      * The graph's plan, compiled for `sampleRate`, for the channels its owner hands `process` (ADR-0006 rule 4: what its *Track in*
      * gives out on auto) and for its owner's layout (its *Track out* and its output, ADR-0006 rule 5). The command builder sends it
      * again when an instrument's width changes; an input of another width still plays, through *Track in*'s downmix or widening.
-     * Read, never changed: two graphs may be made from one plan.
+     * Read, never changed: two graphs may be made from one plan. Kept: the next plan is matched with it (ADR-0010 rule 4).
      */
-    plan: GraphPlan,
+    readonly plan: GraphPlan,
     sampleRate: number,
     samples: SampleLookup,
     tempo = DEFAULT_TEMPO,
@@ -70,6 +70,21 @@ export class FxGraph implements EffectiveSource {
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
   setTempo(bpm: number): void {
     this.tempo = bpm
+  }
+
+  /** What a build installed over this graph reads of it (`FxGraphBuild`): its plan, its stage and its automation. */
+  running(): RunningGraph {
+    return { plan: this.plan, stage: this.stage, automation: this.automation }
+  }
+
+  /**
+   * The install by identity (ADR-0010 rule 3), at a block's edge once `running`, the graph `build` was built over, has played its last
+   * block: the stage takes over what its kept nodes don't share with the running ones (`StageBuild.adopt`), and the automation its
+   * ramps (`Automation.adopt`). A reverb kept keeps its buffers: its instance is the running one.
+   */
+  adopt(running: FxGraph, build: FxGraphBuild): void {
+    build.stage.adopt(build.sampled)
+    this.automation.adopt(running.automation)
   }
 
   clearAutomation(): void { this.automation.clear() }

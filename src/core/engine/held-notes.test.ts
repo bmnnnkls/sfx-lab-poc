@@ -263,19 +263,42 @@ describe('held-note engine input', () => {
     expect(peak(render(engine, BEAT * 2))).toBe(0)
   })
 
-  it.each(['patch', 'voices', 'graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
+  it.each(['voices', 'graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
     const { engine, add } = setup(chain(['echo']))
     const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
     add('b', tap('a')); add('c', tap('b'))
     on(engine, address('a'))
     expect(level(engine)).toBeGreaterThan(oneVoice * 2)
-    if (change === 'patch') engine.apply({ type: 'track/setPatch', trackId: 'a', patch: gatePatch })
     if (change === 'voices') engine.apply({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(2) })
     if (change === 'graph') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: createDefaultNoteGraph() })
     if (change === 'bypass') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, bypassed: true } : node) } })
     if (change === 'remove') engine.apply({ type: 'track/remove', trackId: 'a' })
     if (change === 'replace') add('a')
+    // A rebuilding `track/setVoices` is installed after the instrument's mix ducks (ADR-0010 rule 3), and ends the notes there.
+    if (change === 'voices') render(engine, 512)
     expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+  })
+
+  it.each([
+    ['the same plan', gatePatch],
+    ['an unheard node added', { ...gatePatch, nodes: [...gatePatch.nodes, { id: 'loose', type: 'lfo', x: 0, y: 0, params: {} }] }],
+  ] as const)('a patch rebuild (%s), installed by identity, keeps the notes of the track and of its transitive Track notes readers, and their note-offs end them', (_, edit) => {
+    // Before I4a's step 3 a `track/setPatch` cleaned these up as the other rebuilds above do; now its notes go on (ADR-0010 rule 3).
+    const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
+    const [edited, twin] = [setup(chain(['echo'])), setup(chain(['echo']))].map(({ engine, add }) => {
+      add('b', tap('a')); add('c', tap('b'))
+      on(engine, address('a'))
+      return engine
+    }) as [Engine, Engine]
+    expect(level(edited)).toBeGreaterThan(oneVoice * 2)
+    level(twin)
+    // Every node kept, nothing heard changed, nothing to duck: the edited engine is the twin bit for bit, through the note-off.
+    edited.apply({ type: 'track/setPatch', trackId: 'a', patch: edit })
+    expect(Array.from(render(edited, BEAT * 2, 157))).toEqual(Array.from(render(twin, BEAT * 2, 157)))
+    off(edited, address('a'))
+    off(twin, address('a'))
+    expect(Array.from(render(edited, BEAT * 5, 157))).toEqual(Array.from(render(twin, BEAT * 5, 157)))
+    expect(peak(render(edited, BEAT, 157))).toBe(0)
   })
 
   it('structural cleanup preserves unrelated tracks', () => {
@@ -416,15 +439,17 @@ describe('track/setVoices and held notes', () => {
     engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0.9, detune: 40 } } })
     render(engine, 1024)
     expect(level(engine)).toBeGreaterThan(0.05)
-    // Across 0 the instrument is rebuilt, and the track's notes end.
+    // Across 0 the instrument is rebuilt, and the track's notes end, where it is installed after the mix ducks (ADR-0010 rule 3).
     engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0 } } })
+    render(engine, 512)
     expect(peak(render(engine, 1024))).toBe(0)
   })
 
   it('ends the track’s notes when the count or the lanes change: those rebuild (ADR-0010)', () => {
     const base = defaultVoiceSettings(8)
+    // Where the rebuild is installed, after the mix ducks (ADR-0010 rule 3): two blocks.
     for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }]) {
-      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }))).toBe(0)
+      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }).subarray(512))).toBe(0)
     }
   })
 })

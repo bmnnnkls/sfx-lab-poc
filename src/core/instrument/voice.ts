@@ -198,6 +198,42 @@ export class Voice {
     this.fadeFrames = Math.max(1, Math.round(FADE_SECONDS * sampleRate))
   }
 
+  /** Its lanes' stages, lane 0 first: what a build installed over the instrument keeps instances of (`Instrument.running`). */
+  get laneStages(): readonly RunningStage[] {
+    return this.stages
+  }
+
+  /**
+   * At an install by identity (ADR-0010 rule 3), the voice of the same slot of the running instrument: its note, its facts in every
+   * lane, its glide, its age, its fade, its level and its silence go on here. Its stages' kept instances are the running ones already.
+   * Both have the same lanes.
+   */
+  adopt(running: Voice): void {
+    this.active = running.active
+    this.released = running.released
+    this.pitch = running.pitch
+    this.startedAt = running.startedAt
+    this.number = running.number
+    this.fading = running.fading
+    this.fadeLeft = running.fadeLeft
+    this.rendered = running.rendered
+    this.glide.set(running.glide)
+    this.level.set(running.level)
+    this.windowFrames = running.windowFrames
+    const lanes = this.laneFacts
+    for (let lane = 0; lane < lanes.length; lane++) (lanes[lane] as VoiceState).set(running.laneFacts[lane] as VoiceState)
+    this.next.set(running.next)
+    this.range.set(running.range)
+    this.velocity.set(running.velocity)
+    this.glideLeft.set(running.glideLeft)
+    this.ageFrames = running.ageFrames
+    this.fresh = running.fresh
+    this.carried = running.carried
+    this.silentFrames = running.silentFrames
+    this.releasedFrames = running.releasedFrames
+    if (this.lastBits.length === running.lastBits.length) this.lastBits.set(running.lastBits)
+  }
+
   /** The latest value of this voice's indicators. */
   readouts(into: Record<string, number>): void {
     stageReadouts(this.stage, into)
@@ -226,7 +262,9 @@ export class Voice {
     // A mono retrigger of a note that has sounded: the velocity, pressure, bend and slide go on from where they are, and ramp to the
     // new note's (`render`). Nothing here reads a fraction into a local: this path can run unoptimised, which would box it. A second
     // start before any render keeps what the first set.
-    if (this.active && this.rendered) this.carried = true
+    // Sounding: a mono retrigger of a note that has sounded, whose signal goes on (a fade of its inputs after an install goes on too).
+    const sounding = this.active && this.rendered
+    if (sounding) this.carried = true
     else if (!this.active) this.carried = false
     this.active = true
     this.released = false
@@ -251,7 +289,7 @@ export class Voice {
     this.windowFrames = 0
     // A note never glides in from where the last one left a parameter.
     const stages = this.stages
-    for (let lane = 0; lane < stages.length; lane++) restartStage(stages[lane] as RunningStage)
+    for (let lane = 0; lane < stages.length; lane++) restartStage(stages[lane] as RunningStage, sounding)
   }
 
   /**

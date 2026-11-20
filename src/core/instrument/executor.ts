@@ -10,7 +10,7 @@ import {
 } from '../dsp'
 import type { RunningTable } from './param-table'
 
-export { LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
+export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
 /*
  * Runs a plan (`plan.ts`) over a buffer pool (ADR-0005): `instantiateStage` (`stage-build.ts`) creates every node and resolves every
@@ -119,6 +119,23 @@ export interface RunningNode {
   /** The frame a block-mode node with a wired input gets while a parameter moves: each value at the block's last frame (`lastValues`), no buffer. */
   readonly lastFrame: ParamFrame
   readonly lastValues: Float64Array
+  /**
+   * The fade of its audio inputs around an install (ADR-0010 rule 3), for a node that keeps its input in its state (a delay line, a
+   * reverb, a filter), so no step enters that state to be replayed after the dip: where the gain on its faded inputs is, in frames of
+   * the fade (`fadeLevel / fadeTotal`), and which way it moves: −1 down to 0 and held there (a kept node whose input the coming
+   * install changes, while the duck fades out), +1 up to 1 (after the install), 0 at rest (full gain, the inputs read as they are).
+   */
+  fadeLevel: number
+  fadeDir: number
+  /** The fade's length in frames (`INSTALL_FADE_SECONDS`); 0 for a node that can't fade. */
+  fadeTotal: number
+  /** Per input port, 1 for one the fade covers (`fadeIos`). */
+  fadePorts: Uint8Array
+  /** Each instance's `NodeIO` with every faded input read from a scratch view of its own, which the fade fills. */
+  fadeIos: readonly NodeIO[]
+  /** The input views the fade reads, and the scratch views at the same index it writes. */
+  fadeSources: readonly Float32Array[]
+  fadeTargets: readonly Float32Array[]
 }
 
 /** Where `setStageRouteDepth` finds a route: its table and its place there. */
@@ -145,11 +162,40 @@ export interface RunningStage {
    * `runStage`.
    */
   fullRate: boolean
+  /** How many of its nodes fade their inputs (`RunningNode.fadeDir` not 0): 0 at rest, the only thing `runStage` checks then. */
+  fading: number
 }
 
-/** A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004 "Rates and smoothing" rule 1). */
-export const restartStage = (stage: RunningStage): void => {
+/**
+ * Moves every fade of the stage's nodes to where it goes: a voice that was not sounding starts a note, or a voice is reset, so nothing
+ * that sounded is in their state and a jump steps into nothing. A fade up ends, the inputs at full gain; a fade down (an install is
+ * coming that changes them) holds at 0, so the note does not run the old source into the state the install keeps.
+ */
+const settleFades = (stage: RunningStage): void => {
+  const nodes = stage.nodes
+  let fading = 0
+  for (let n = 0; n < nodes.length; n++) {
+    const node = nodes[n] as RunningNode
+    if (node.fadeDir < 0) {
+      node.fadeLevel = 0
+      fading++
+    } else {
+      node.fadeDir = 0
+      node.fadeLevel = node.fadeTotal
+    }
+  }
+  stage.fading = fading
+}
+
+/**
+ * A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004
+ * "Rates and smoothing" rule 1). A fade of its inputs around an install goes to its end when the voice was not sounding (`sounding`
+ * false: nothing ran into its state; `settleFades`), and goes on when it was (a mono restart: its signal goes on, and a new filter's
+ * input must not jump).
+ */
+export const restartStage = (stage: RunningStage, sounding = false): void => {
   stage.fresh = true
+  if (stage.fading > 0 && !sounding) settleFades(stage)
 }
 
 /**
@@ -173,6 +219,41 @@ export const resetStage = (stage: RunningStage): void => {
     }
   }
   stage.fresh = true
+  if (stage.fading > 0) settleFades(stage)
+}
+
+/**
+ * A fading node's faded inputs into its scratch views, through its fade (the level moves a frame of the fade per frame, the gain
+ * linear in it, `level / total`), and the fade moved on: up, it ends at full gain; down, it holds at 0. Returns the views the node
+ * processes with.
+ */
+const fadeInputs = (stage: RunningStage, node: RunningNode, frames: number): readonly NodeIO[] => {
+  const total = node.fadeTotal
+  const dir = node.fadeDir
+  const start = node.fadeLevel
+  const step = 1 / total
+  const sources = node.fadeSources
+  const targets = node.fadeTargets
+  for (let k = 0; k < sources.length; k++) {
+    const source = sources[k] as Float32Array
+    const target = targets[k] as Float32Array
+    let level = start
+    for (let i = 0; i < frames; i++) {
+      level += dir
+      if (level < 0) level = 0
+      else if (level > total) level = total
+      target[i] = (source[i] as number) * (level * step)
+    }
+  }
+  let level = start + dir * frames
+  if (level <= 0) level = 0
+  else if (level >= total) {
+    level = total
+    node.fadeDir = 0
+    stage.fading--
+  }
+  node.fadeLevel = level
+  return node.fadeIos
 }
 
 /**
@@ -258,6 +339,8 @@ export const runStage = (stage: RunningStage): void => {
   const frames = context.frames
   const fresh = stage.fresh
   const oneFrame = stage.blockNodes > 0 && frames > 1 && !fresh && !stage.fullRate
+  // Nodes an install made new fade their audio inputs in (rendered whole meanwhile); at rest, this check is all.
+  const fading = stage.fading > 0
   if (oneFrame) {
     const frameContext = stage.frameContext
     frameContext.hop = frames
@@ -270,7 +353,8 @@ export const runStage = (stage: RunningStage): void => {
   }
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
-    if (oneFrame && node.blockMode) {
+    const fades = fading && node.fadeDir !== 0
+    if (oneFrame && node.blockMode && !fades) {
       runOneFrame(node, context, stage.frameContext, frames)
       continue
     }
@@ -279,12 +363,13 @@ export const runStage = (stage: RunningStage): void => {
     const tables = node.tables
     for (let k = 0; k < tables.length; k++) {
       const table = tables[k] as RunningTable
-      // The base frame by frame: a curve, or the ramp of a set from outside (`Automation`), or neither.
-      table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? table.ramp : null, frames, fresh)
+      // The base frame by frame: a curve, or the ramp of a set from outside (`Automation`), or neither. A table an install made new
+      // ramps from its sources' frame 0, as in a first block.
+      table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? table.ramp : null, frames, fresh || table.fresh)
     }
 
     const runs = node.runs
-    const ios = node.ios
+    const ios = fades && frames > 0 ? fadeInputs(stage, node, frames) : node.ios
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {

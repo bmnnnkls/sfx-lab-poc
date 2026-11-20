@@ -1,7 +1,7 @@
 import { NoteControlGraph } from '../instrument'
 import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
+import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentBuild, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { Patch } from '../patch'
@@ -12,6 +12,7 @@ import { ArrangementNotes } from './arrangement-player'
 import type { PlaybackMode } from './playable-track'
 import { LiveNotes, clipSource, type LiveNoteAddress } from './live-notes'
 import { ChannelStrip, SendKnobs } from './channel-strip'
+import { Duck } from './duck'
 import type { GraphBuilds } from './graph-builds'
 import { InsertGraph } from './insert-graph'
 import { KeptSets } from './kept-sets'
@@ -64,6 +65,24 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private holding = true
   private pendingInstrument: PendingGraph | null = null
   private readonly keptPatch = new KeptSets()
+  /**
+   * The dip on the instrument's mix, before its insert graph and its tap (ADR-0010 rule 3, I4a decision 7), over an install whose
+   * edit is heard: the insert graph has its own (`InsertGraph`).
+   */
+  private readonly duck: Duck
+  /** The running instrument has played a block: an install that changes what is heard ducks. */
+  private played = false
+  /**
+   * Holds a ducking install of the instrument until its mix has faded, and the inputs of kept nodes it changes with it
+   * (`GraphBuild.gate`): both start when the gate is first asked. An instrument that hasn't played a block has nothing to duck or fade.
+   */
+  private gate(build: InstrumentBuild): boolean {
+    if (!this.played) return true
+    build.fadeDown()
+    if (this.duck.silent && build.fadedDown) return true
+    this.duck.down()
+    return false
+  }
   /**
    * Compiled for the instrument's channels; the command builder sends it again, at the new width, when an edit of the instrument
    * changes them (ADR-0010 rule 1). The track keeps no patch: every plan it is given carries the values set until then.
@@ -128,6 +147,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
     this.fx = new InsertGraph(sampleRate, samples, nonFinite, builds)
+    this.duck = new Duck(sampleRate)
+    // The insert graph's input is the instrument's mix: silent at the bottom of the instrument's duck.
+    this.fx.inputSilent = () => this.duck.silent
     this.clips = clips
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
@@ -290,39 +312,59 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /**
    * Builds an instrument from `plan` for the track's voices (`instrumentBuild`) in place of a pending build, if any (the latest
-   * command wins), and installs it once built: `onInstall` first, then the instrument, made with the track's expression and run and
-   * with what is set on the track then (the voices' other settings, the tuning, the tempo), and the sets made since the build
-   * started. The running instrument plays on until then, and is dropped with its notes.
+   * command wins), over the running one (ADR-0010 rule 3) unless `whole`, and installs it once built, after the duck when its edit is
+   * heard: the instrument, made with the track's expression and run, the sets made since the build started, the running instrument's
+   * state moved over (its voices and their notes, every kept node's instances and values: `Instrument.adopt`), what is set on the
+   * track then (the voices' other settings, the tuning, the tempo), then the swap, and the mix back up. The running instrument plays on
+   * until then. Installed whole (the voices laid out otherwise, `whole`, or the fallback: plans whose ids can't be matched, counted),
+   * the running instrument is dropped with its notes, and `endNotes` runs first: the engine ends the track's notes there, as before I4a.
    */
-  private buildInstrument(plan: InstrumentPlan, onInstall?: () => void): void {
+  private buildInstrument(plan: InstrumentPlan, endNotes?: () => void, whole = false): void {
     const replaced = this.pendingInstrument
     this.keptPatch.clear()
-    const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression)
+    const running = this.instrument
+    const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression, running === null ? null : running.running(), whole)
     // The sets kept meanwhile are played onto what the build makes, a set a step, and those kept after at the install.
     build.replayFrom(this.keptPatch)
+    if (build.ducks) build.gate = () => this.gate(build)
     const pending: PendingGraph = new PendingGraph(
       build,
       () => {
-        // The instrument first, with what is set on the track now and the sets made since the build started; then the owner's own
-        // install (the engine ends the track's notes on the instrument that played them), then the swap.
         const instrument = new Instrument(plan, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite, this.run, build)
+        this.keptPatch.playOnto(build.setTarget)
+        const kept = running !== null && build.identity
+        if (kept) instrument.adopt(running, build)
+        // A node made new over a running instrument that has played fades its audio inputs in: what sounds enters no new state as a
+        // step. Before the first block nothing sounds: nothing fades.
+        if (running !== null && this.played) build.startFades()
         instrument.setVoiceSettings(this.voices)
         instrument.setTuning(this.tuning)
-        this.keptPatch.playOnto(instrument)
+        if (build.contradicted) this.builds.fallback()
         this.keptPatch.clear()
         this.pendingInstrument = null
-        onInstall?.()
+        if (!kept) {
+          endNotes?.()
+          this.audition = null
+        }
         this.instrument = instrument
+        this.duck.up()
         this.started()
       },
       (failed) => {
+        // The running instrument's targets forget this build's (a replacing build has already pointed its kept ones at its own), and
+        // the inputs it faded down come back up.
+        build.automation.detach()
+        build.fadeBack()
         if (this.pendingInstrument !== pending) return
         this.pendingInstrument = null
         this.keptPatch.clear()
+        this.duck.up()
         if (failed) this.buildFailed()
       },
     )
     this.pendingInstrument = pending
+    // A build replaced while the mix fades lets it come back up; this one turns it down again when it is ready.
+    if (replaced !== null) this.duck.up()
     this.builds.start(pending, replaced)
   }
 
@@ -334,25 +376,23 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /**
    * A new instrument from `plan`, compiled for the track's voices; its insert graph's plan follows when its width changed. It is
-   * installed once built, `onInstall` first (the engine ends the track's notes there), and the audition with it.
+   * installed once built, by identity over the running one: the notes that sound go on (ADR-0010 rule 3). Only a whole replacement
+   * (the fallback) ends them, through `endNotes`.
    */
-  setPatch(plan: InstrumentPlan, onInstall?: () => void): void {
-    this.buildInstrument(plan, () => {
-      onInstall?.()
-      this.audition = null
-    })
+  setPatch(plan: InstrumentPlan, endNotes?: () => void): void {
+    this.buildInstrument(plan, endNotes)
   }
 
   /**
    * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; I3b
    * decision 8; `rebuildsInstrument`): it rebuilds the instrument from `plan`, compiled for the new settings from the patch as the
-   * project has it now, installed as `setPatch` installs one (`onInstall` first: the engine ends the track's notes there), and returns
-   * true; without a plan it throws. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it
+   * project has it now, installed whole under the duck (`endNotes` first: the engine ends the track's notes there; I4a's step 4 keeps
+   * them), and returns true; without a plan it throws. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it
    * never rebuilds. Any other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard
    * from the next note or block, and the sounding voices go on; an instrument being built takes it at its install. The settings
    * compared are the latest the track was sent, which a pending build is built for.
    */
-  setVoices(settings: VoiceSettings, plan?: InstrumentPlan, onInstall?: () => void): boolean {
+  setVoices(settings: VoiceSettings, plan?: InstrumentPlan, endNotes?: () => void): boolean {
     const before = this.voices
     if (!rebuildsInstrument(before, settings)) {
       this.voices = settings
@@ -361,7 +401,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     }
     if (plan === undefined) throw new Error(`track/setVoices on ${this.trackId}: a change that rebuilds the instrument needs its plan (ADR-0010 rule 1)`)
     this.voices = settings
-    this.setPatch(plan, onInstall)
+    this.buildInstrument(plan, endNotes, true)
     return true
   }
 
@@ -610,6 +650,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     const instrument = this.instrument
     if (this.holding || instrument === null) return
     const dry = instrument.render(frames)
+    this.duck.apply(dry, frames)
+    this.played = true
     mix.taps.write(this.trackId, 0, dry, frames)
     const sends = this.strip.sendsTo(mix.sends)
     const boards = this.boards

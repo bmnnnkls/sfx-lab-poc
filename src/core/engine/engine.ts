@@ -432,7 +432,7 @@ export class Engine {
       }
       case 'track/setPatch': {
         const plan = this.checked(command.type, command.plan)
-        // The track's notes end where the new instrument is installed: at once with no budget, at a block's edge with one.
+        // Installed by identity, the notes going on (ADR-0010 rule 3); only the fallback, a whole replacement, ends the track's notes.
         this.instrument(command.trackId)?.setPatch(plan, this.notesEnder(command.trackId))
         break
       }
@@ -757,8 +757,9 @@ export class Engine {
   }
 
   /**
-   * What ends `trackId`'s notes at its new instrument's install (`cancelTrackNotes`). Made here, not in `applyPlanned`: a closure there
-   * would make V8 allocate a context on every command, the sets that stream every block among them.
+   * What ends `trackId`'s notes at an install that replaces its instrument whole (`cancelTrackNotes`): a rebuilding `track/setVoices`,
+   * or the fallback of a `track/setPatch`. Made here, not in `applyPlanned`: a closure there would make V8 allocate a context on every
+   * command, the sets that stream every block among them.
    */
   private notesEnder(trackId: string): () => void {
     return () => this.cancelTrackNotes(trackId)

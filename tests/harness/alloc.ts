@@ -1303,6 +1303,9 @@ const handNode = (id: string, type: string, instances: number, inputs: number[],
     automation: definition.params.map(() => -1),
     sink: definition.sink === true ? (inputs[0] ?? -1) : -1,
     blockMode: false,
+    // Never installed over another plan: what reaches it is not compared.
+    wiring: [],
+    heard: true,
   }
 }
 

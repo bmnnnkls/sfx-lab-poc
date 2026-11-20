@@ -57,6 +57,8 @@ describe('insert graph of an audio track', () => {
     const engine = audioEngine(createDefaultFxGraph())
     render(engine, 4800)
     engine.apply({ type: 'track/setFx', trackId: 'a', graph: effect('gain', { gain: 0 }) })
+    // A node on the heard path: the install waits for the graph's output to duck, 5 ms, then the edge after (ADR-0010 rule 3).
+    render(engine, 512)
     expect(rms(render(engine, 4800))).toBe(0)
   })
 })

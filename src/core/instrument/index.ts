@@ -13,6 +13,7 @@ export { type GraphPlan, type InstrumentPlan, type PlanSettings, compileGraphPla
 export { fxGraphFromPatch, instrumentFromPatch } from './from-patch'
 export { type BuiltVoices, rebuildsInstrument, unisonSpreads, voiceWidthOf } from './voice-width'
 export { LinearRamp, MIXER_SMOOTH_MS, RAMP_HELD, RAMP_TO, smoothingFrames } from './smoothing'
+export { INSTALL_FADE_SECONDS } from './stage-build'
 export { type NonFiniteCount, createNonFiniteCount, sanitizeFrames } from './sanitize'
 
 export { NoteControlGraph } from './note-control-graph'

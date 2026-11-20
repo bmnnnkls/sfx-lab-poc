@@ -196,6 +196,16 @@ export class Lanes {
     this.done = 0
   }
 
+  /** At an install by identity (ADR-0010 rule 3), the running instrument's lanes, of the same count and spread: their detunes and gains, and the gains' ramp, go on here. */
+  adopt(running: Lanes): void {
+    this.detunes.set(running.detunes)
+    this.gains.set(running.gains)
+    this.from.set(running.from)
+    this.done = running.done
+    this.pans.set(running.pans)
+    this.seen.set(running.seen)
+  }
+
   /** The gains' ramp moves on by the frames every voice has just summed. */
   advance(frames: number): void {
     const done = this.done + frames

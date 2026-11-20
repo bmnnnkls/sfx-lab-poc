@@ -1,5 +1,6 @@
 import { MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
 import { type RunningNode, type RunningStage, setNodeParam } from './executor'
+import type { StageMatch } from './install-match'
 import type { RunningTable } from './param-table'
 import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
@@ -36,7 +37,20 @@ import { LinearRamp, RAMP_HELD, RAMP_TO, smoothingFrames } from './smoothing'
  * (rule 5).
  *
  * Lookups are by id through nested maps; nothing here allocates once built.
+ *
+ * Built over a running graph's automation for an install by identity (`addNode`'s `keep`, ADR-0010 rule 3), the parameters of a
+ * kept node that keep their kind (plain in both plans, or routed with the table carried on) share the running one's ramp, so a ramp
+ * in flight carries on, and so do the depths of the routes of a carried table. Until the install (`adopt`) such a target takes no
+ * set: the running graph took it, and shares its state. `adopt` lists the ramps the running automation was following, takes a
+ * parameter whose table went away from where it is to its stored value, and sets each value the new plan stores differently from
+ * the running plan, with its ramp (I4a decision 10), unless it was set since the build started.
  */
+
+/** The running graph's automation and the match, for the nodes of a stage built over a running one (`addNode`). */
+export interface KeptAutomation {
+  readonly previous: Automation
+  readonly match: StageMatch
+}
 
 /** A parameter's curves and sets: the buffer and ramp shared by every instance of its node (one per voice in a voice stage). */
 class ParamTarget {
@@ -50,6 +64,12 @@ class ParamTarget {
   carry = 0
   /** The block being rendered was one of those. */
   carried = false
+  /** Its ramp is a running graph's, until the install (`Automation.adopt`): it takes no set before. */
+  shared = false
+  /** The target of the graph being built that carries this one's ramp on (a kept node's), for the install. */
+  next: ParamTarget | null = null
+  /** The new plan stores another value than the running one: it is set at the install, unless something sets it before. */
+  planned = false
 
   constructor(
     readonly param: number,
@@ -96,6 +116,10 @@ class RouteTarget {
   listed = false
   /** The tables read `lane` (`RunningTable.depthLanes`). */
   laned = false
+  /** As `ParamTarget`'s: a running graph's ramp until the install, the target that carries it on, a depth set at the install. */
+  shared = false
+  next: RouteTarget | null = null
+  planned = false
 
   constructor(
     readonly tables: readonly RunningTable[],
@@ -134,6 +158,20 @@ export class Automation {
   private readonly bound = new Map<string, Set<string>>()
   /** The graph has rendered a block: from now on a set ramps. */
   private started = false
+  /** Built over a running graph's automation, not installed yet: a shared target takes no set (`adopt`). */
+  private sharing = false
+  /** The kept nodes, whose values may be the running graph's: a set with no target of its own leaves them alone while `sharing`. */
+  private readonly kept = new Set<string>()
+  /** The plain parameters of kept nodes that had a table in the running plan: at the install they go to their stored value. */
+  private readonly restarts: ParamTarget[] = []
+  /** The running automation's targets whose ramps this one's carry on (`next`): let go if this build is dropped (`detach`). */
+  private readonly sharedFrom: ParamTarget[] = []
+  private readonly sharedRoutesFrom: RouteTarget[] = []
+  /** The values (`diffValues`) and depths the new plan stores differently from the running one, set at the install. */
+  private readonly diffs: ParamTarget[] = []
+  private readonly diffValues: number[] = []
+  private readonly depthDiffs: RouteTarget[] = []
+  private readonly depthValues: number[] = []
 
   /**
    * `stages` pairs each stage's plan with its running instances (one per voice for a voice stage). Without `open` it is made whole
@@ -152,8 +190,11 @@ export class Automation {
     this.stages.push(...running)
   }
 
-  /** The targets of node `index` of a stage, `node` its plan, in every instance of the stage (`running`). */
-  addNode(node: PlanNode, index: number, running: readonly RunningStage[], buffers: readonly PlanBuffer[], pool: BufferPool): void {
+  /**
+   * The targets of node `index` of a stage, `node` its plan, in every instance of the stage (`running`). With `keep`, the stage is
+   * built over a running one: a node the match keeps shares the running automation's ramps where its parameters keep their kind.
+   */
+  addNode(node: PlanNode, index: number, running: readonly RunningStage[], buffers: readonly PlanBuffer[], pool: BufferPool, keep: KeptAutomation | null = null): void {
     const rate = running[0]?.context.sampleRate ?? 0
     const instances = running.map((stage) => stage.nodes[index] as RunningNode)
     const first = instances[0]
@@ -163,11 +204,30 @@ export class Automation {
       byParam.set(first.paramIds[param] as string, target)
       this.targets.set(node.id, byParam)
     }
+    // The running plan's node this one keeps, its automation's targets, and which of its tables carry on.
+    const at = keep === null ? -1 : (keep.match.from[index] as number)
+    const was = at < 0 ? null : ((keep as KeptAutomation).match.running.nodes[at] as PlanNode)
+    const before = was === null ? undefined : (keep as KeptAutomation).previous.targets.get(node.id)
+    const carried = was === null ? null : ((keep as KeptAutomation).match.tables[index] as Int16Array)
+    if (was !== null) {
+      this.sharing = true
+      this.kept.add(node.id)
+    }
     node.automation.forEach((slot, param) => {
       if (slot < 0) return
       const knob = knobOf(node.type, param)
+      const old = before?.get(first.paramIds[param] as string)
+      if (old !== undefined && old.copies) {
+        const target = new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, old.ramp, knob.step, knob.range, old.scale)
+        this.share(target, old, node.values[param] as number, (was as PlanNode).values[param] as number)
+        add(param, target)
+        return
+      }
       const ramp = new LinearRamp(smoothingFrames(node.smoothMs[param] as number, rate), first.values, param, knob.scale)
-      add(param, new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale))
+      const target = new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale)
+      // A parameter of a kept node that a wire moved before and none does now: it goes to its stored value at the install.
+      if (was !== null) this.restarts.push(target)
+      add(param, target)
     })
     node.tables.forEach((table, t) => {
       const tables = instances.map((instance) => instance.tables[t] as RunningTable)
@@ -177,18 +237,126 @@ export class Automation {
         bound.add(first.paramIds[table.param] as string)
         this.bound.set(node.id, bound)
       }
+      const from = carried === null ? -1 : (carried[t] as number)
       if (table.curve) {
-        const lane = frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
-        const scale = (tables[0] as RunningTable).scale
-        const ramp = new LinearRamp(frames, first.values, table.param, scale)
-        add(table.param, new ParamTarget(table.param, NO_BUFFER, false, instances, tables, lane, ramp, knobOf(node.type, table.param).step, null, scale))
+        const old = from < 0 ? undefined : before?.get(first.paramIds[table.param] as string)
+        const step = knobOf(node.type, table.param).step
+        if (old !== undefined && !old.copies) {
+          const target = new ParamTarget(table.param, NO_BUFFER, false, instances, tables, old.lane, old.ramp, step, null, old.scale)
+          this.share(target, old, node.values[table.param] as number, (was as PlanNode).values[table.param] as number)
+          add(table.param, target)
+        } else {
+          const lane = frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
+          const scale = (tables[0] as RunningTable).scale
+          const ramp = new LinearRamp(frames, first.values, table.param, scale)
+          add(table.param, new ParamTarget(table.param, NO_BUFFER, false, instances, tables, lane, ramp, step, null, scale))
+        }
       }
       const audio = table.rate === 'audio' && !table.whole
       table.routes.forEach((route, r) => {
+        const old = from < 0 ? undefined : (keep as KeptAutomation).previous.routes.get(route.id)
+        if (old !== undefined) {
+          const target = new RouteTarget(tables, r, audio, old.lane, old.ramp)
+          target.shared = true
+          old.next = target
+          this.sharedRoutesFrom.push(old)
+          const depth = ((was as PlanNode).tables[from] as (typeof node.tables)[number]).routes[r]?.depth
+          if (depth !== route.depth) {
+            target.planned = true
+            this.depthDiffs.push(target)
+            this.depthValues.push(route.depth)
+          }
+          this.routes.set(route.id, target)
+          return
+        }
         const lane = audio && frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
         this.routes.set(route.id, new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r)))
       })
     })
+  }
+
+  /** `target` carries `old`'s ramp on; the value the new plan stores (`stored`) is set at the install when the running plan's (`was`) differs. */
+  private share(target: ParamTarget, old: ParamTarget, stored: number, was: number): void {
+    target.shared = true
+    old.next = target
+    this.sharedFrom.push(old)
+    if (stored === was || (stored !== stored && was !== was)) return
+    target.planned = true
+    this.diffs.push(target)
+    this.diffValues.push(stored)
+  }
+
+  /**
+   * The build this automation belongs to is dropped (replaced by another, or its owner gone): the running automation's targets forget
+   * it, so a later install never follows a ramp into its nodes.
+   */
+  detach(): void {
+    for (const old of this.sharedFrom) if (old.next !== null && old.next.shared && this.owns(old.next)) old.next = null
+    for (const old of this.sharedRoutesFrom) if (old.next !== null && this.routes.get((old.next.tables[0] as RunningTable).ids[old.next.index] as string) === old.next) old.next = null
+  }
+
+  private owns(target: ParamTarget): boolean {
+    const node = target.nodes[0] as RunningNode
+    return this.targets.get(node.id)?.get(node.paramIds[target.param] as string) === target
+  }
+
+  /**
+   * The install by identity (ADR-0010 rule 3), once the running graph has played its last block and every stage is adopted
+   * (`StageBuild.adopt`): a plain parameter of a kept node whose table went away takes its stored value (or a set made since the
+   * build started) at once, there at the bottom of the dip, where the output is silent: a ramp from where the table left it would be
+   * heard after the dip, a sweep; then sets ramp from now on if they did in `previous`; the ramps `previous` was following, and its
+   * routes' depth ramps, are followed here; and each value and depth the new plan stores differently from the running one is set,
+   * ramped (I4a decision 10), unless it was set since the build started (the running graph took that set, and it carries on).
+   */
+  adopt(previous: Automation): void {
+    this.sharing = false
+    const io = this.io
+    for (let k = 0; k < this.restarts.length; k++) {
+      const target = this.restarts[k] as ParamTarget
+      const node = target.nodes[0] as RunningNode
+      io[0] = target.ramp.state[RAMP_TO] as number
+      // Before `started`: a jump in every copy, each from its own table's last value, as `setParam` takes one, latches counted.
+      this.setParamAt(node.id, node.paramIds[target.param] as string, io)
+    }
+    this.started = previous.started
+    for (let r = 0; r < previous.rampCount; r++) {
+      const old = previous.ramps[r] as ParamTarget
+      const next = old.next
+      if (next === null) continue
+      next.carry = old.carry
+      next.carried = old.carried
+      if (!next.listed) {
+        next.listed = true
+        this.ramps[this.rampCount++] = next
+      }
+    }
+    for (let r = 0; r < previous.depthRampCount; r++) {
+      const old = previous.depthRamps[r] as RouteTarget
+      const next = old.next
+      if (next === null || next.listed) continue
+      if (old.laned) {
+        next.laned = true
+        const tables = next.tables
+        for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).rampingDepths++
+      }
+      next.listed = true
+      this.depthRamps[this.depthRampCount++] = next
+    }
+    const diffs = this.diffs
+    for (let k = 0; k < diffs.length; k++) {
+      const target = diffs[k] as ParamTarget
+      if (!target.planned) continue
+      const node = target.nodes[0] as RunningNode
+      io[0] = this.diffValues[k] as number
+      this.setParamAt(node.id, node.paramIds[target.param] as string, io)
+    }
+    const depthDiffs = this.depthDiffs
+    for (let k = 0; k < depthDiffs.length; k++) {
+      const target = depthDiffs[k] as RouteTarget
+      if (!target.planned) continue
+      io[0] = this.depthValues[k] as number
+      this.setRouteDepthAt((target.tables[0] as RunningTable).ids[target.index] as string, io)
+    }
   }
 
   /** Room for every target at once, so neither `set` nor `setParam` grows a list: once every node is added. */
@@ -255,6 +423,8 @@ export class Automation {
     const target = this.targets.get(nodeId)?.get(paramId)
     if (target === undefined) {
       if (this.bound.get(nodeId)?.has(paramId) === true) return
+      // A kept node's values may be the running graph's until the install, which took the set.
+      if (this.sharing && this.kept.has(nodeId)) return
       // A parameter with no ramp of its own (a structural one): at once, in every stage that has the node.
       const stages = this.stages
       for (let s = 0; s < stages.length; s++) {
@@ -262,6 +432,11 @@ export class Automation {
         const param = node?.params.get(paramId)
         if (node !== undefined && param !== undefined) setNodeParam(node, param, io, 0)
       }
+      return
+    }
+    // A kept parameter before the install: the running graph took the set, and its state is this one's. The plan's value is older.
+    if (target.shared && this.sharing) {
+      target.planned = false
       return
     }
     const ramp = target.ramp
@@ -352,6 +527,10 @@ export class Automation {
     const target = this.routes.get(wireId)
     const depth = values[0] as number
     if (!target || depth - depth !== 0) return
+    if (target.shared && this.sharing) {
+      target.planned = false
+      return
+    }
     const io = this.io
     io[0] = depth < -1 ? -1 : depth > 1 ? 1 : depth
     const ramp = target.ramp

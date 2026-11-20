@@ -1,4 +1,4 @@
-import { Automation } from './automation'
+import { Automation, type KeptAutomation } from './automation'
 import type { RunningStage } from './executor'
 import type { PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
@@ -38,11 +38,15 @@ export class CallPart implements BuildPart {
   }
 }
 
-/** A stage whose nodes' automation a build wires: its plan, its copies (one outside a voice stage), and its running stages once made. */
+/**
+ * A stage whose nodes' automation a build wires: its plan, its copies (one outside a voice stage), and its running stages once made;
+ * with `keep`, built over a running graph's (an install by identity), whose ramps its kept nodes carry on.
+ */
 export interface AutomatedStage {
   readonly plan: PlanStage
   readonly copies: number
   readonly running: () => readonly RunningStage[]
+  readonly keep?: KeptAutomation | null
 }
 
 /**
@@ -89,9 +93,9 @@ export class AutomationPart implements BuildPart {
   step(): void {
     const { stage, from, to } = this.chunks[this.chunk++] as { stage: number; from: number; to: number }
     this.addStagesTo(stage)
-    const { plan, running } = this.stages[stage] as AutomatedStage
+    const { plan, running, keep } = this.stages[stage] as AutomatedStage
     const instances = running()
-    for (let index = from; index < to; index++) this.automation.addNode(plan.nodes[index]!, index, instances, this.buffers, this.pool)
+    for (let index = from; index < to; index++) this.automation.addNode(plan.nodes[index]!, index, instances, this.buffers, this.pool, keep ?? null)
   }
 
   /** Every stage's running instances added, the empty ones too, and the automation's lists made: after the last step. */
@@ -193,10 +197,17 @@ class InstallPart implements BuildPart {
  * steps in order within a budget of work, in units (a light node's place in a stage is one; `nodeUnits`), so a build can be spread
  * over render quanta; with no budget (`Infinity`) it takes them all. The graph it builds (`Instrument`, `FxGraph`) is made from it once
  * it is `ready`, by an install whose own work (`install` units) is the last step; before it, the sets its owner kept meanwhile are
- * played onto what it has made (`replayFrom`).
+ * played onto what it has made (`replayFrom`). The install waits at its `gate` (`reached`: every other part made) while the gate says
+ * no: an owner whose install ducks holds it there until its output has faded (ADR-0010 rule 3, I4a decision 8).
  */
 export class GraphBuild {
   private readonly parts: readonly BuildPart[]
+  private readonly installPart: BuildPart
+  /**
+   * Asked when the install is the next step, and at every `advance` after while it says no; null lets the install through at once.
+   * Asking it places nothing.
+   */
+  gate: (() => boolean) | null = null
   /** The part being made: its index in `parts`. */
   private part = 0
   /** Units of the whole build, the sets kept during it left out (`replayFrom`). */
@@ -216,9 +227,17 @@ export class GraphBuild {
     perSet: number,
   ) {
     this.replay = new ReplayPart(target, perSet)
-    this.parts = [...parts, this.replay, new InstallPart(install, () => (this.replay.source?.count ?? 0) * perSet)]
+    this.installPart = new InstallPart(install, () => (this.replay.source?.count ?? 0) * perSet)
+    this.parts = [...parts, this.replay, this.installPart]
     this.total = this.parts.reduce((sum, part) => sum + part.units, 0)
+    this.setTarget = target
   }
+
+  /** What the sets kept during the build go to, those played at the install among them: the build's graph, which knows what it keeps. */
+  readonly setTarget: SetTarget
+
+  /** Its install is waiting at its gate, which said no the last time (an owner's duck fading): every other part is made. */
+  waiting = false
 
   /** The sets its owner keeps while the build is pending: played onto what the build makes, a set a step, before the install. */
   replayFrom(source: SetSource): void {
@@ -244,6 +263,14 @@ export class GraphBuild {
         if (part.done) {
           this.part++
           continue
+        }
+        // The install waits while its gate says no (a duck still fading), whatever the budget.
+        if (part === this.installPart && this.gate !== null) {
+          if (!this.gate()) {
+            this.waiting = true
+            break
+          }
+          this.waiting = false
         }
         const units = part.nextUnits
         if (placed + units > budget && !(alone && placed === 0)) break

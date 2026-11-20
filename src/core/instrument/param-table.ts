@@ -99,7 +99,7 @@ export class RunningTable {
   private readonly snaps: boolean
   /** Evaluated per frame (`PlanTable.rate`); an option or a boolean stays a block's value, never ramped, whatever its rate. */
   readonly audio: boolean
-  readonly state = new Float64Array(4)
+  readonly state: Float64Array
   /** The value at a frame (`valueAt`), in and out of the scale functions, and the routes' sum there (a double passed to or from a call is boxed; an element is not). */
   private readonly io = new Float64Array(2)
   /**
@@ -115,23 +115,38 @@ export class RunningTable {
    */
   readonly depthLanes: Array<Float64Array | null>
   rampingDepths = 0
+  /**
+   * The next block ramps from the sources' frame 0, as a stage's first block does (`run`'s `fresh`): a table new to a node an install
+   * keeps, or one whose wiring changed (ADR-0010 rule 3). Cleared once the node has run.
+   */
+  fresh = false
 
-  constructor(plan: PlanTable, stored: number, view: (index: number) => Float32Array) {
+  /**
+   * `running`: the table of the running graph that this one carries on (an install keeps its node and its wiring, ADR-0010 rule 3):
+   * its state, its depths and its depth lanes are shared, not copied, so the running graph moves them until the install and this one
+   * from its first block; `stored` is then not read. The views are this table's own, into the new graph's pool.
+   */
+  constructor(plan: PlanTable, stored: number, view: (index: number) => Float32Array, running: RunningTable | null = null) {
     this.param = plan.param
     this.bindings = plan.bindings.map(view)
     this.sources = plan.routes.map((route) => view(route.source))
     this.bindingBits = this.bindings.map(bitsOf)
     this.sourceBits = this.sources.map(bitsOf)
     this.shapes = Uint8Array.from(plan.routes, (route) => (route.shape === 'to-bipolar' ? TO_BIPOLAR : route.shape === 'to-unipolar' ? TO_UNIPOLAR : AS_IS))
-    this.depths = Float64Array.from(plan.routes, (route) => route.depth)
+    this.depths = running === null ? Float64Array.from(plan.routes, (route) => route.depth) : running.depths
     this.ids = plan.routes.map((route) => route.id)
-    this.depthLanes = plan.routes.map(() => null)
+    this.depthLanes = running === null ? plan.routes.map(() => null) : running.depthLanes
     this.scale = scaleTable(plan.scale.curve, plan.scale.min, plan.scale.max, plan.scale.step)
     this.whole = plan.whole
     this.curve = plan.curve
     this.buffer = view(plan.buffer)
     this.snaps = plan.scale.step !== 0 && !plan.whole
     this.audio = plan.rate === 'audio' && !plan.whole
+    if (running !== null) {
+      this.state = running.state
+      return
+    }
+    this.state = new Float64Array(4)
     this.state[BASE] = stored
     this.state[TARGET] = stored
   }
@@ -149,6 +164,7 @@ export class RunningTable {
   /** After the node has run: the parameter holds the target from now on (it already does unless the block ramped). */
   commit(values: Float64Array): void {
     values[this.param] = this.state[TARGET]!
+    this.fresh = false
   }
 
   /**

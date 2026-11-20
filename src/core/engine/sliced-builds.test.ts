@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { type NodeDefinition, nodeDefinitions } from '../dsp'
-import { compileInstrumentPlan, instrumentBuild } from '../instrument'
+import { compileInstrumentPlan, createNonFiniteCount, instrumentBuild, instrumentFromPatch } from '../instrument'
 import { type Patch, type PatchNode, createDefaultFxGraph, createDefaultMasterGraph, createDefaultNoteGraph, createSamplerPatch, noteGraphFrom } from '../patch'
 import { type VoiceSettings, createClip, createNote, defaultVoiceSettings } from '../project'
 import { SampleBank } from '../sample'
@@ -8,12 +8,13 @@ import { flagshipPatch } from '../../../tests/harness/patches'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
 import { BUILD_UNITS_PER_BLOCK } from './graph-builds'
+import { PatchForm } from './patch-form'
 
 /*
  * Builds in slices (ADR-0010 rule 2, I4a step 2): with a budget a structural command builds its graph beside the running one, a slice a
- * block, and installs it at the edge of the block where it is ready, ending the track's notes there. Until then the running graph
- * plays on bit for bit, and the sets made meanwhile reach it at once and the new graph from its first block. The engines here compile
- * the patch form (`PatchForm`); the plans are the same as the worklet's.
+ * block, and installs it at the edge of the block where it is ready (by identity since step 3: the notes go on; after the duck when
+ * the edit is heard). Until then the running graph plays on bit for bit, and the sets made meanwhile reach it at once and the new graph
+ * from its first block. The engines here compile the patch form (`PatchForm`); the plans are the same as the worklet's.
  */
 
 const RATE = 48000
@@ -70,8 +71,9 @@ const engineWith = (commands: readonly EngineCommand[], budget: number | null): 
 
 /**
  * Renders `a` (with a budget) and `c` (without) block by block for `blocks` blocks, `steps[i]` applied before block `i` (to both, or
- * to one), and `atInstall` applied to `c` just before the block at whose edge `a` installed its build. Expects every block bit for
- * bit and returns the block of the install (−1 for none). `afterInstall` goes to both before the block after it.
+ * to one), and `atInstall` applied to `c` just before the block at whose edge `a`'s install began: installed there, or, when its
+ * edit is heard, ducked from there and installed after the duck, which `c`'s build, made at once, does in step. Expects every block
+ * bit for bit and returns the block of the install (−1 for none). `afterInstall` goes to both before the block after it.
  */
 const lockstep = (
   a: Engine,
@@ -83,6 +85,7 @@ const lockstep = (
   afterInstall: readonly EngineCommand[] = [],
 ): number => {
   let installed = -1
+  let begun = -1
   for (let i = 0; i < blocks; i++) {
     if (installed >= 0 && installed === i - 1) {
       for (const command of afterInstall) {
@@ -98,10 +101,14 @@ const lockstep = (
     for (const command of step?.a ?? []) a.apply(command)
     for (const command of step?.c ?? []) c.apply(command)
     const heardA = block(a)
+    if (a.building.lastInstallsBegun > 0) {
+      expect(begun).toBe(-1)
+      begun = i
+      for (const command of atInstall) c.apply(command)
+    }
     if (a.building.lastInstalls > 0) {
       expect(installed).toBe(-1)
       installed = i
-      for (const command of atInstall) c.apply(command)
     }
     const heardC = block(c)
     expect(sameBits(heardA, heardC), `block ${i}`).toBe(true)
@@ -113,16 +120,20 @@ describe('a budget of work per block', () => {
   it('places at most the budget a block, and builds the flagship at 32 × 4 in the blocks its units divide into, the same in two runs', () => {
     const voices: VoiceSettings = { ...defaultVoiceSettings(32), unison: { ...defaultVoiceSettings().unison, lanes: 4 } }
     const plan = compileInstrumentPlan(flagshipPatch(), { sampleRate: RATE, voiceWidth: 2 })
-    // The build's steps, one a call at a budget of 1, and the blocks they pack into at the worklet's budget, in order.
-    const probe = instrumentBuild(plan, RATE, voices, new SampleBank())
+    // The build's steps over the running instrument, one a call at a budget of 1, and the blocks they pack into at the worklet's
+    // budget, in order. Its edit is heard, so the install waits for the duck: alone, two blocks after the last of the others.
+    const running = instrumentFromPatch(tone(1), RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const probe = instrumentBuild(plan, RATE, voices, new SampleBank(), undefined, running.running())
+    expect(probe.identity && probe.ducks).toBe(true)
     const steps: number[] = []
     while (!probe.ready) steps.push(probe.advance(1, true))
     expect(Math.max(...steps)).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
     const packed: number[] = []
-    for (const units of steps) {
+    for (const units of steps.slice(0, -1)) {
       if (packed.length > 0 && (packed.at(-1) as number) + units <= BUILD_UNITS_PER_BLOCK) packed[packed.length - 1] = (packed.at(-1) as number) + units
       else packed.push(units)
     }
+    packed.push(0, steps.at(-1) as number)
     const run = (): number[] => {
       const engine = engineWith([addInstrument(tone(1), voices)], BUILD_UNITS_PER_BLOCK)
       engine.apply({ type: 'track/setPatch', trackId: 't', patch: flagshipPatch() })
@@ -139,7 +150,7 @@ describe('a budget of work per block', () => {
     expect(Math.max(...first)).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
     expect(first.reduce((sum, n) => sum + n, 0)).toBe(probe.total)
     expect(first).toEqual(packed)
-    expect(first.length).toBeLessThanOrEqual(Math.ceil(probe.total / BUILD_UNITS_PER_BLOCK) + 1)
+    expect(first.length).toBeLessThanOrEqual(Math.ceil(probe.total / BUILD_UNITS_PER_BLOCK) + 3)
     expect(run()).toEqual(first)
   })
 
@@ -201,7 +212,7 @@ describe('a budget of work per block', () => {
 })
 
 describe('while a build is pending', () => {
-  it('the running instrument plays on bit for bit, a note-on included, until the new one is installed and ends its notes', () => {
+  it('the running instrument plays on bit for bit, a note-on included, until the new one is installed, and its notes go on there', () => {
     const setup = [addInstrument(tone(1)), noteOn('held', 60)]
     const a = engineWith(setup, 8)
     const b = engineWith(setup, 8)
@@ -217,7 +228,7 @@ describe('while a build is pending', () => {
       const heardA = block(a)
       const heardB = block(b)
       if (a.building.lastInstalls > 0) {
-        // The new instrument from this block on, the notes ended: what it plays is not the old one's.
+        // The new instrument from this block on, its oscillators on another waveform: what it plays is not the old one's.
         expect(sameBits(heardA, heardB)).toBe(false)
         break
       }
@@ -227,14 +238,13 @@ describe('while a build is pending', () => {
     // Six copies of a voice stage of six nodes, their voices and the install: more than a block's 8 units.
     expect(pending).toBeGreaterThan(3)
     expect(a.building.count).toBe(0)
-    // The notes were ended at the install; the new instrument is silent until the next note.
-    const after = block(a)
-    expect(loud(after)).toBe(false)
+    // The notes went on through the install (ADR-0010 rule 3; until I4a's step 3 the install ended them, and this was silent).
+    expect(loud(block(a))).toBe(true)
     a.apply(noteOn('later', 60))
     expect(loud(block(a))).toBe(true)
   })
 
-  it('the track’s notes end where the new instrument is installed: an arpeggiator holding a chord stops there', () => {
+  it('the track’s notes go on through the install: an arpeggiator holding a chord plays on', () => {
     const arp = noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'arp', type: 'arpeggiator', params: { gate: 0.5 } }, { id: 'out', type: 'noteOut' }], ['in.out>arp.in', 'arp.out>out.in'])
     const setup = [addInstrument(tone(1), defaultVoiceSettings(4), 't', arp), noteOn('c', 60), noteOn('e', 64), noteOn('g', 67)]
     const a = engineWith(setup, 8)
@@ -243,8 +253,10 @@ describe('while a build is pending', () => {
     const edit: EngineCommand = { type: 'track/setPatch', trackId: 't', patch: tone(2, [LOOSE]) }
     const installed = lockstep(a, c, 400, { 0: { a: [edit] } }, [edit])
     expect(installed).toBeGreaterThan(3)
-    // Ended, not paused: nothing sounds after the install.
-    expect(loud(block(a))).toBe(false)
+    // Until I4a's step 3 the install ended the chord, and nothing sounded after it: now the arpeggiator plays on.
+    let sounding = 0
+    for (let i = 0; i < 200; i++) if (loud(block(a))) sounding++
+    expect(sounding).toBeGreaterThan(50)
   })
 
   it('is, with the sets made during it, the same as building at once at its install’s edge with those sets after: a knob and a sample', () => {
@@ -387,6 +399,27 @@ describe('a new track', () => {
       expect(sameBits(out, block(c)), `block ${i}`).toBe(true)
       heard ||= loud(out)
     }
+    expect(heard).toBe(true)
+  })
+
+  it('added in the plan form to a strict engine that renders (the held-notes audio spec), it plays the notes sent once it is installed', () => {
+    const engine = new Engine(RATE, { strict: true })
+    engine.setBuildBudget(BUILD_UNITS_PER_BLOCK)
+    for (let i = 0; i < 20; i++) block(engine)
+    const plans: EngineCommand[] = []
+    new PatchForm(RATE, new SampleBank(), (command) => plans.push(command)).apply(addInstrument(tone(1), defaultVoiceSettings(8), 'held'))
+    for (const command of plans) engine.apply(structuredClone(command))
+    // Its two graphs take two quanta at the worklet's budget; a note sent before they are installed is not played (ADR-0010 rule 2).
+    let blocks = 0
+    while (engine.building.count > 0) {
+      block(engine)
+      blocks++
+    }
+    expect(blocks).toBe(2)
+    engine.apply(noteOn('a', 60, 'held'))
+    engine.apply({ ...noteOn('a', 60, 'held'), note: { sourceId: 'other', channel: 0, noteId: 'a' } } as EngineCommand)
+    let heard = false
+    for (let i = 0; i < 20; i++) heard ||= loud(block(engine))
     expect(heard).toBe(true)
   })
 

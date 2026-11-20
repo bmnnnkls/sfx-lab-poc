@@ -160,6 +160,9 @@ describe('telemetry in the engine status', () => {
       { type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(5) },
     ] as const) {
       engine.apply(command)
+      // A rebuild on a heard path is installed after the graph's output ducks: 5 ms, then the block edge after (ADR-0010 rule 3).
+      render(engine, 2)
+      expect(snapshot(engine)!.revision, command.type).toBe(revision)
       render(engine)
       const changed = snapshot(engine)!
       expect(changed.revision, command.type).toBe(revision + 1)

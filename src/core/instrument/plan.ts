@@ -143,6 +143,18 @@ export interface PlanNode {
    * block's frames. The executor still renders the whole block where one frame would not be exact (`executor.ts`).
    */
   readonly blockMode: boolean
+  /**
+   * What reaches the node, by the sources' node and port ids (`bufferKey`), never by buffer: one entry per input port (its sources
+   * in the patch's order), then one per table, in `tables`' order (its parameter, rate, bindings and routes, each route with its
+   * id and shape). An install compares it with the running plan's (ADR-0010 rules 3 and 4, I4a decision 9): a node whose wiring
+   * differs is rewired, and a table whose entry is the same carries its state.
+   */
+  readonly wiring: readonly string[]
+  /**
+   * The node has a path to a sink or to a `sideEffects` node (an indicator, a send, a tap) through the buffers the plan reads, so
+   * an edit of it can be heard: an install that changes it ducks (I4a decision 9).
+   */
+  readonly heard: boolean
 }
 
 export interface PlanStage {
@@ -379,11 +391,14 @@ const compileStage = (
     })
 
     const sums: PlanSum[] = []
+    const wiring: string[] = []
     const inputSlots = definition.inputs.map((port, p) => {
-      const sources = patch.connections
+      const keys = patch.connections
         .filter((connection) => connection.to.node === id && connection.to.port === port.id)
-        .map((connection) => outputs.get(bufferKey(connection.from.node, connection.from.port)))
-        .filter((buffer): buffer is number => buffer !== undefined)
+        .map((connection) => bufferKey(connection.from.node, connection.from.port))
+        .filter((key) => outputs.has(key))
+      wiring.push(JSON.stringify(keys))
+      const sources = keys.map((key) => outputs.get(key) as number)
       if (sources.length === 0) return -1
       const channels = count.inputs[p] as number
       const single = sources.length === 1 && table.buffers[sources[0] as number]?.channels === channels
@@ -414,6 +429,7 @@ const compileStage = (
     // The wires into parameter sockets: bindings in the patch's order (they add up as before), routes sorted. A structural or
     // latched parameter takes neither, and a `bindingsOnly` one no route (ADR-0004 "The value of a parameter" rule 7).
     const bindings = new Map<number, number[]>()
+    const bindingKeys = new Map<number, string[]>()
     const routes = new Map<number, Array<PlanRoute & { readonly key: string }>>()
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
@@ -424,6 +440,7 @@ const compileStage = (
       if (wired === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
       if (connection.role !== 'route') {
         bindings.set(param, [...(bindings.get(param) ?? []), socketSource(wired)])
+        bindingKeys.set(param, [...(bindingKeys.get(param) ?? []), key])
         continue
       }
       if (spec.bindingsOnly === true) continue
@@ -441,6 +458,7 @@ const compileStage = (
       const routed = (routes.get(param) ?? []).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       if (bound.length === 0 && routed.length === 0) return
       const whole = spec.options !== undefined || isBoolean(spec)
+      wiring.push(JSON.stringify([param, spec.rate ?? 'block', bindingKeys.get(param) ?? [], routed.map((route) => [route.key, route.id, route.shape])]))
       tables.push({
         param,
         bindings: bound,
@@ -491,9 +509,49 @@ const compileStage = (
       automation,
       sink: definition.sink === true ? (inputSlots[0] ?? -1) : -1,
       blockMode: blockMode.has(id),
+      wiring,
+      // Worked out once every stage is compiled (`markHeard`).
+      heard: false,
     })
   }
   return { nodes }
+}
+
+/**
+ * Marks every node that has a path to a sink or to a `sideEffects` node (`PlanNode.heard`, I4a decision 9), through the buffers
+ * the plan reads: a node's inputs, its sums' sources and its tables' bindings and routes, a boundary's target standing for its voice
+ * output (`across`). Walked back from those nodes; the nodes are the plan's own, made for it, so they are marked in place.
+ */
+const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, number> = new Map()): void => {
+  const nodes = stages.flatMap((stage) => stage.nodes) as Array<PlanNode & { heard: boolean }>
+  const producer = new Map<number, number>()
+  nodes.forEach((node, index) => {
+    for (const buffer of node.outputs) producer.set(buffer, index)
+  })
+  // Each node's sources, by index: the producers of every buffer it reads.
+  const sources = nodes.map((node) => {
+    const read = [
+      ...node.inputs.filter((buffer) => buffer >= 0),
+      ...node.sums.flatMap((sum) => sum.sources),
+      ...node.tables.flatMap((table) => [...table.bindings, ...table.routes.map((route) => route.source)]),
+    ]
+    const found = new Set<number>()
+    for (const buffer of read) {
+      const from = producer.get(across.get(buffer) ?? buffer)
+      if (from !== undefined) found.add(from)
+    }
+    return [...found]
+  })
+  const stack = nodes.flatMap((node, index) => (node.sink >= 0 || requireNodeDefinition(node.type).sideEffects === true ? [index] : []))
+  for (const index of stack) (nodes[index] as PlanNode & { heard: boolean }).heard = true
+  while (stack.length > 0) {
+    for (const from of sources[stack.pop() as number] as number[]) {
+      const node = nodes[from] as PlanNode & { heard: boolean }
+      if (node.heard) continue
+      node.heard = true
+      stack.push(from)
+    }
+  }
 }
 
 /**
@@ -527,6 +585,7 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode, counts)
   const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
   const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
+  markHeard([global, voice, shared], new Map(boundaries.filter(({ source }) => source >= 0).map(({ source, target }) => [target, source])))
   const sinkChannels = (stage: PlanStage): number => stage.nodes.reduce((widest, node) => (node.sink >= 0 ? Math.max(widest, (table.buffers[node.sink] as PlanBuffer).channels) : widest), 1)
   // A spread unison's voice sum is two channels at least, when the voice has a sink to sum.
   const voiceChannels = voice.nodes.some((node) => node.sink >= 0) ? Math.max(least, sinkChannels(voice)) : sinkChannels(voice)
@@ -579,6 +638,7 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: n
   // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
   const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input, output }, settings.samples)
   const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
+  markHeard([stage])
   const out = table.add('graph', output)
   return {
     sampleRate: settings.sampleRate,

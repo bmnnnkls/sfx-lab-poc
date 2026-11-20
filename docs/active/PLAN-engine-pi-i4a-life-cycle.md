@@ -185,8 +185,9 @@ bus's, the master's) has at most one pending build.
   constant so that a slice of the flagship's build stays under 0.3 ms on the reference machine. A single `create` is
   the smallest slice.
 * **With no budget set a build finishes inside `apply`** (decision 5): the default, so the bounce, the tests and
-  `prepareEngine` are deterministic and build as before. The worklet sets the budget when it has prepared, so the
-  commands before `prepare` are built at once, before the first block.
+  `prepareEngine` are deterministic and build as before. It is installed there too, unless it ducks a graph that has
+  played (step 3, "The duck"): then at the block's edge after the dip, about two blocks on. The worklet sets the budget
+  when it has prepared, so the commands before `prepare` are built at once, before the first block.
 * **The running graph plays on** while a build is pending, bit for bit as without it, notes included.
 * **Sets during a build** (`setParam`, `setRouteDepth`, `setSample`, a curve) go to the running graph, and those for
   nodes the build rebuilds are kept in a list and played onto them at the install (decision 6). A second structural
@@ -206,6 +207,17 @@ flat id:
   the running plan did, the value is set as `setParam` sets it, ramped (decision 10).
 * **Rebuilt or new**: created by the build from the plan's values, in its created state. It sees a held note as a
   note-on. A new copy of a kept node (a new voice or lane) takes the node's running values from copy 0.
+* **No step into a state** (ADR-0010 rule 3; the owner's call, 2026-11-20, second form). Over a graph that has played,
+  a node that declares a tail or a gap fades every changed audio input (`carries: 'audio'`), linearly over the duck's
+  5 ms: a new or rebuilt one every audio input, from 0 after the install; a kept one each input whose wiring changed
+  or that has a change anywhere upstream of it, through kept nodes, short of a kept node that fades it: down with the
+  duck before the install and up from the new source after it, if it has one (no crossfade: the old source does not
+  run after the install). Unchanged inputs are untouched. A fade still running at the next install carries on. The
+  only exception: an insert graph's node whose faded inputs come only from the graph's input, not through a kept node
+  that keeps its input in its state, skips its fade when the instrument's duck is all the way down at the install. A
+  voice that starts from silence or is reset moves its fades to their end (up: full; down: held at 0); a sounding one
+  that starts again (mono) keeps them. The install waits for the running voices' fades down, not a silent voice's. At
+  rest the executor checks one count per stage.
 * **Removed**: dropped with the old generation.
 
 What outlives the install beside the instances: every voice with its note, facts, glide, age, fade and level; the
@@ -217,9 +229,10 @@ sources' frame 0.
 **A kept node with no changed node upstream of it renders bit for bit as if nothing had been installed.** That is the
 invariant the tests hold, and what "a reverb tail survives an unrelated edit" means.
 
-A build that cannot be matched safely (a plan the running graph's ids contradict, an instance that throws in
-`create`) falls back to a whole replacement under the duck, with the track's notes ended, as before I4a; the status
-counts the fallbacks.
+A build that cannot be matched safely (plans whose ids can't be matched one to one: an id twice in either plan) falls
+back to a whole replacement under the duck, with the track's notes ended, as before I4a; `engine.building.fallbacks`
+counts them. A build in which an instance throws in `create` is not a fallback: it is dropped, as in step 2, counted in
+`failures`, and the running graph plays on (a whole replacement of the same plan would throw at the same `create`).
 
 ### The duck
 
@@ -227,9 +240,16 @@ A node is **changed** when it is new, rebuilt or removed, or its `wiring` differ
 node is `heard`, in the new plan or the running one (decision 9); otherwise it happens at the next block edge with
 nothing to hear. The duck is on the output of the graph that swaps (decision 7): an instrument's mix before its insert
 graph and its tap, an insert graph's output before the strip, the master's output. It is a linear fade to 0 over 5
-ms, started when the build is ready, the install at the first block edge after it reaches 0, and a linear fade back
-over 5 ms (decision 8): one dip of 10 ms and at most a block more. A build replaced during its fade-out lets the
-output come back up; the new one ducks when it is ready.
+ms, started when the build is ready, the install at the first block edge after it reaches 0 and the running graph's
+changed inputs into kept stateful nodes are down with it, and a linear fade back over 5 ms (decision 8): one dip of
+10 ms and at most a block more. The input fades of "No step into a state" run beside it, the same length: where one
+starts with the duck (a kept node's input going down, at the start of the dip) or ends with it (an input coming up, at
+the end), the output bends by two corners, and at both ends where an instrument and its insert graph install at one
+edge. The tests' bound, on the difference from the unedited render and relative to the corner, allows two and a half.
+A build replaced during its fade-out lets the output come back up; the new one ducks when it is ready. The duck
+applies with a budget or without one (a tool's or a test's edit made while the engine renders waits for the dip too).
+A graph that has never played a block installs at once, with no duck and no fade: nothing has been heard, so a
+bounce, whose commands all come before its first block, never swaps, and the golden renders stay exact.
 
 An instrument and its insert graph install each on their own. Between the two the insert graph may be handed another
 width than it was compiled for, which it plays through *Track in*'s downmix or widening, as it always has.
@@ -657,3 +677,89 @@ Step 2: builds in slices (senior engineer; three review rounds, the first with a
 * The architecture text on builds and held tracks.
 
 Commit: e0f6a54.
+
+Step 3: the install by identity, and the duck (senior engineer; five review rounds). This entry was written by the
+session that ran the last round, from the code, the tests and that round's reports; the last two rounds are itemised.
+
+**What was built**
+* **The match** (`core/instrument/install-match.ts`). `PlanNode.wiring` (what reaches each input and each table, by the
+  sources' node and port ids) and `heard`. `matchPlans` pairs the stages' nodes by flat id: kept when the type and every
+  setup are the same, rewired when the wiring differs, a table carried when its wiring entry is the same. An id twice in
+  either plan gives no match: the fallback, a whole replacement under one duck with the notes ended, counted in
+  `engine.building.fallbacks`.
+* **What moves.** `StageBuild` builds over the running stage: a kept node's instances, values, ramps, latches and curves
+  move, copy by copy for a voice node; voices, pool, lanes, run and automation go on. A value the new plan stores
+  differently is set with its ramp. `track/setPatch` no longer ends the track's notes; a whole replacement still does.
+* **The duck** (`core/engine/duck.ts`): on the instrument's mix, the insert graph's output and what its *Send* nodes hand
+  out, and the master's output. 5 ms down, the install at the block's edge where the output is silent, 5 ms up. An
+  install waiting at the bottom of its duck is taken first at that edge, alone, even past the budget (ADR-0010 rule 2).
+  A graph that has never played installs at once.
+* **No step into a state** (the owner's rule of 2026-11-20, ADR-0010 rule 3). A node that declares a tail or a gap
+  fades its changed audio inputs over the duck's 5 ms (`INSTALL_FADE_SECONDS`): a new one up from 0, a kept one down
+  with the duck and up after. The install waits for the fades down. A dropped build brings them back up. A voice that
+  starts from silence or is reset ends its fades. The executor checks one count per stage at rest.
+
+**The last two review rounds**
+* **The blocker (round four).** "Unchanged" was checked one node back: the outputs of every kept node counted as going
+  on. A change two hops up, behind a kept gain or pan, was replayed by a kept delay or reverb: −26.3 dBFS at the first
+  echo (48 kHz), −26.1 through a control input, −26.4 in an insert graph.
+* **The fix.** `steadyBuffers` works it out over the whole matched plan, across the stages and the voice→shared
+  boundaries: a kept node's output goes on only when its wiring is unchanged and everything it reads goes on (inputs,
+  sums, the tables' bindings and routes). It is a greatest fixed point, so a buffer on a feedback path stays steady
+  unless a change reaches it. It runs once when a build starts: median 0.0007 ms over the 523 shipped graphs, p99
+  0.005. The same cases now read −73.5, −73.6 and −68.6 dBFS, the recorded dip and no step.
+* **Two kept stateful nodes in series** (a kept filter before a kept delay, behind a change): only the first fades,
+  and its output goes on without a step. Measured against fading both: 0.43 to 1.26 corners against 0.50 to 1.64. The
+  DSP review found no step into the second node in any case it built. ADR-0010 rule 3 took the sentence.
+* **A removed wire** (found by the engineer during the round). A kept delay that lost its only input wire was not
+  faded down: −29.9 dBFS at the first echo. Such an input now fades down with the duck and nothing fades up: −62.4.
+* **The insert-graph exception's trace** stops at a kept node that keeps state, not at a new or rebuilt one, which
+  holds nothing at the install. The DSP review measured the wider reading (every stateful node): no step either way,
+  and a larger corner at the end of the dip (0.47 to 0.52, 1.07 to 1.20 corners).
+* **The measure.** Each "no step into a node's state" row holds three things: the old bound on the raw render's second
+  difference; the third difference of the difference from the unedited twin, within two and a half corners counted
+  with the tone's own slope, plus the tone's floor from the twin's first 20 ms; and −60 dBFS absolute on the 110 Hz rows
+  whose twin plays at −20 dBFS or under (the worst reads −64.2). The smallest unfiltered step the measure lets through:
+  −65.3 dBFS at 48 kHz, −64.5 at 44.1, −71.5 at 96, and −44.2 at 1 kHz near 0 dBFS.
+* **Where the corner doubles** (measured as the dip's gain on a flat square wave, start / end of the dip, in corners):
+  the duck alone 1 / 1; a kept delay's input 1.76 / 1.76; a new node's fade up 1 / 1.67; an instrument and its insert
+  graph at one edge 1.98 / 1.67. ADR-0010, "The duck" and the test's comment say so now.
+* **Mutations.** 27 changes to the fades' and the match's code, the reviewers' and the engineer's, each fail at least
+  one test: the wait for the fades down, the dropped build's inputs, the exception, the one-hop rule, the tables, the
+  global stage, the removed wire among them.
+
+**The gate**
+* Typecheck clean; 5115 unit tests; golden 123 of 123, the 61 references exact; the link check.
+* Smoke 278, audio 37 (the held-notes spec waits three status reports after a track's add, since a track added while
+  the engine renders plays no note before its install).
+* The allocation probe matches step 2's row for row: *Drop* 1161, *steal* 80, *automation* 36, *arp* 141, *bent* and
+  *unison* 44, *unison-sets* 51, *arrangement* 1.4, the rest 0; 0 of 148 node rows.
+* Scenes and presets against I3b's baseline (two runs, load 2 to 4, each row's mean of two on both sides): 19 scenes,
+  geometric mean 1.000, the slowest 5.0% slower; 319 presets, mean 0.993, the slowest 3.4% slower.
+* The DSP review rendered 38 edit cases at four settings: no step replayed after the dip, the renders the same twice,
+  and four edits off the path bit for bit.
+
+**Open, for the owner**
+* **A kept node whose sample, track or tuning differs between the plans** counts as unchanged (the match reads the
+  setups, not `sampleId`, `trackId` or `tuningId`). A kept delay behind a kept sampler whose sample changes with a
+  structural edit replays the switch: −42.5 dBFS at the first echo against −75.7. A `track/setSample` outside an install
+  steps too, so the rule has a gap and nothing regressed. A kept *Track audio* node whose track changes does not duck at
+  all (read, not rendered).
+* **An install that does not duck** fades nothing: a kept delay whose output is not wired and whose input changes
+  records the step, and replays it when its output is wired later (−35.9 dBFS in the probe). ADR-0010 rule 3 has no
+  exemption for an unheard install, and "The duck" has it happen at the next block's edge.
+* The series reading and the narrower trace above are in ADR-0010 as built; both were the engineer's call by
+  measurement.
+
+**Kept for later**
+* The measure is a high-pass: a step replayed through a two-pole 2 kHz low-pass passes up to −19.5 dBFS. No row has a
+  low-pass behind its stateful node; one that does needs another measure.
+* At 1 kHz the bound comes to about five corners with the floor, so two reverb rows catch their mutations only at
+  110 Hz (the test's comment names them).
+* Rows at gain 1 that drive the master's `tanh`, and an edit that drops an echo the twin still has, can fail falsely.
+* Every stateful node has one audio input today; a node with two, one of them changed, is not a case yet.
+* A kept envelope whose gate source changes passes the change on (a unit row); no render can show it.
+
+**For step 7's docs**
+* `architecture/graphs-and-nodes.md`: the match, what moves, the duck, the input fades and what counts as unchanged.
+* `dev/verification.md`: the twin measure and its limits; mutations run on a scratch copy.

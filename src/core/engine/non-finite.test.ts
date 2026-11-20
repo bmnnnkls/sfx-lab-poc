@@ -250,10 +250,13 @@ describe('non-finite frames at the stage boundaries', () => {
       render(engine)
       expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK)
       engine.apply({ type: 'track/setPatch', trackId: 't', patch: infiniteVoicePatch() })
-      render(engine) // the rebuild's note cancellation runs at the start of this block, before the next note
+      // Installed by identity, the note goes on (ADR-0010 rule 3; until I4a's step 3 the rebuild ended it), counted into the same total.
+      render(engine)
+      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + FRAMES)
+      // The next audition releases it (its gate down, it is silent) and counts as the first did.
       engine.apply({ type: 'track/audition', trackId: 't', pitch: 69, velocity: 1 })
       render(engine)
-      expect(engine.status().nonFinite).toBe(2 * FIRST_VOICE_BLOCK)
+      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + FRAMES + FIRST_VOICE_BLOCK)
     })
 
     it('survives track/setVoices', () => {
@@ -262,10 +265,13 @@ describe('non-finite frames at the stage boundaries', () => {
       render(engine)
       expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK)
       engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(3) })
-      render(engine) // the rebuild's note cancellation runs at the start of this block, before the next note
+      // The note plays on while the mix ducks, two blocks (5 ms down, then the edge after), and is ended where the rebuild is
+      // installed (ADR-0010 rule 3).
+      render(engine)
+      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + 2 * 128)
       engine.apply({ type: 'track/audition', trackId: 't', pitch: 69, velocity: 1 })
       render(engine)
-      expect(engine.status().nonFinite).toBe(2 * FIRST_VOICE_BLOCK)
+      expect(engine.status().nonFinite).toBe(2 * FIRST_VOICE_BLOCK + 2 * 128)
     })
   })
 })

@@ -6,9 +6,9 @@ import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
 import { type EffectiveSource, fillNoVoice, readStageEffective, stageEffectiveKeys } from './effective'
 import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
-import { type InstrumentBuild, type InstrumentVoices, instrumentBuild, poolVoices, voicesOf } from './instrument-build'
+import { type InstrumentBuild, type InstrumentVoices, type RunningInstrument, instrumentBuild, poolVoices, voicesOf } from './instrument-build'
 import { type Lanes, type UnisonSettings, laneCount } from './lanes'
-import type { InstrumentPlan } from './plan'
+import type { InstrumentPlan, PlanBoundary } from './plan'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable, setTuneTable } from './tune-table'
 import { Voice } from './voice'
@@ -84,9 +84,9 @@ export class Instrument implements EffectiveSource {
   constructor(
     /**
      * The patch's plan, compiled for these voices (`PlanSettings.voiceWidth`: `voiceWidthOf`) and `sampleRate`. Read, never changed:
-     * two instruments may be made from one plan.
+     * two instruments may be made from one plan. Kept: the next plan is matched with it (ADR-0010 rule 4).
      */
-    plan: InstrumentPlan,
+    readonly plan: InstrumentPlan,
     sampleRate: number,
     /** The voices (a count, one lane each), or the count and the unison (`VoiceSettings` is one). */
     voiceSettings: number | InstrumentVoices,
@@ -151,6 +151,46 @@ export class Instrument implements EffectiveSource {
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
   setTempo(bpm: number): void {
     this.tempo = bpm
+  }
+
+  /** What a build installed over this instrument reads of it (`InstrumentBuild`): its plan, its stages, its automation and its lanes. */
+  running(): RunningInstrument {
+    return { plan: this.plan, global: this.global, shared: this.shared, copies: this.voices.map((voice) => voice.laneStages), sounding: (slot) => this.voices[slot]?.active === true, automation: this.automation, lanes: this.lanes }
+  }
+
+  /**
+   * The install by identity (ADR-0010 rule 3, the I4a plan's "Installing by identity"), at a block's edge once `running`, the
+   * instrument `build` was built over, has played its last block: each stage takes over what its kept nodes don't share with the
+   * running ones (`InstrumentBuild.adoptStages`), the automation its ramps (`Automation.adopt`), and every voice its note, facts,
+   * glide, age, fade and level, the pool its owners, spares, held notes and clock, the lanes their gains, and each `newest` boundary
+   * its held frame. The run, the expression and the kept instances are the same objects already.
+   */
+  adopt(running: Instrument, build: InstrumentBuild): void {
+    build.adoptStages()
+    this.automation.adopt(running.automation)
+    this.pool.adopt(running.pool)
+    const voices = this.voices
+    for (let v = 0; v < voices.length; v++) (voices[v] as Voice).adopt(running.voices[v] as Voice)
+    this.lanes.adopt(running.lanes)
+    // Each `newest` boundary holds the running one's of the same voice output (`held` is in the order of the `newest` boundaries).
+    const boundaries = this.plan.boundaries
+    const before = running.plan.boundaries
+    let b = 0
+    for (let k = 0; k < boundaries.length; k++) {
+      const boundary = boundaries[k] as PlanBoundary
+      if (boundary.kind !== 'newest') continue
+      let at = 0
+      for (let j = 0; j < before.length; j++) {
+        const other = before[j] as PlanBoundary
+        if (other.kind !== 'newest') continue
+        if (other.key === boundary.key) {
+          this.held[b] = running.held[at] as number
+          break
+        }
+        at++
+      }
+      b++
+    }
   }
 
   get activeVoiceCount(): number {

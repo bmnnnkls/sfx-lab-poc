@@ -1,8 +1,9 @@
-import { DEFAULT_TEMPO, MAX_CHANNELS, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, requireNodeDefinition } from '../dsp'
+import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } from './executor'
 import type { BuildPart } from './graph-build'
+import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
@@ -12,7 +13,109 @@ import type { BufferPool, PlanBuffer } from './pool'
  * `StageBuild` does it one node at a time, so a build can be spread over render quanta (`GraphBuild`); `instantiateStage` does it
  * all at once. Both create the same nodes in the same order, each instance with its setup, then given its sample, track and
  * tuning, as `compileStage` did.
+ *
+ * Built over a running stage (`StageKeep`, ADR-0010 rule 3), a node the match keeps creates nothing: it takes the running node's
+ * instances, and shares its state rather than copying it, so the running graph moves it until the install and the new one from its
+ * first block, with nothing to copy in between: its values (unless it is rewired), its latch counts, and each table it carries on
+ * (`RunningTable`'s `running`). Its views are its own, into the new pool. Every table a kept node starts afresh, and every table of a
+ * new node, ramps from its sources' frame 0 in the first block (`RunningTable.fresh`). `adopt`, at the install, takes over the little
+ * that is not shared.
  */
+
+/**
+ * What a graph built over a running one knows of the signals that go on through its install (ADR-0010 rule 3), to tell which inputs of a
+ * kept node change: an input that reads anything else (downstream of a new, rebuilt or rewired node), or whose wiring differs, changes.
+ */
+export interface FadeSources {
+  /** Buffers whose signal goes on (`steadyBuffers`): nothing upstream of them changes, through kept nodes, short of a node that fades it. */
+  readonly steady: ReadonlySet<number>
+  /**
+   * An insert graph's buffers whose signal is its owner's input and nothing else (`inputOnlyBuffers`): silent while that input is, so a
+   * node that reads only these needs no fade when the input is silent at the install (`startFades`). Empty for an instrument.
+   */
+  readonly inputOnly: ReadonlySet<number>
+}
+
+/** The node types that hand a graph its owner's input (`ProcessContext.input`). */
+const GRAPH_INPUTS: ReadonlySet<string> = new Set([TRACK_IN_TYPE, RETURN_IN_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE])
+
+/**
+ * The buffers of a graph's stage that carry its owner's input and nothing else, traced through the plan: a graph start's outputs, and
+ * the outputs of a node that makes no sound of its own (not a `generator`) whose audio inputs (`carries: 'audio'`) are wired and all
+ * read such buffers. Silence in gives silence out there: a gain or a pan scales its input, a new delay line or reverb holds nothing yet.
+ * The trace stops at a node `kept` from the running graph (its index there, -1 for a new or rebuilt one) that keeps its input in its
+ * state: it holds sound of its own while its input is silent (a kept delay's echo).
+ */
+export const inputOnlyBuffers = (stage: PlanStage, kept: Int32Array | null = null): ReadonlySet<number> => {
+  const found = new Set<number>()
+  stage.nodes.forEach((node, index) => {
+    const definition = requireNodeDefinition(node.type)
+    if (GRAPH_INPUTS.has(node.type)) {
+      for (const buffer of node.outputs) found.add(buffer)
+      return
+    }
+    if (definition.generator === true || (kept !== null && (kept[index] as number) >= 0 && keepsInput(definition))) return
+    let wired = false
+    let only = true
+    node.inputs.forEach((buffer, p) => {
+      if (buffer < 0 || definition.inputs[p]?.carries !== 'audio') return
+      wired = true
+      if (!readsAt(node, buffer).every((source) => found.has(source))) only = false
+    })
+    if (wired && only) for (const buffer of node.outputs) found.add(buffer)
+  })
+  return found
+}
+
+/** The views a fade reads and writes: each instance's `NodeIO` with the faded inputs on scratch views, and the pairs it fills. */
+interface FadeViews {
+  readonly ports: Uint8Array
+  readonly ios: readonly NodeIO[]
+  readonly sources: readonly Float32Array[]
+  readonly targets: readonly Float32Array[]
+}
+
+/**
+ * The fade views of a node over `ios` for the input ports in `ports`: each faded input read from a scratch view of its own, which the
+ * fade fills, since the source's view is shared with its other readers and is not scaled in place.
+ */
+const fadeViewsOf = (ios: readonly NodeIO[], ports: Uint8Array): FadeViews => {
+  const sources: Float32Array[] = []
+  const targets: Float32Array[] = []
+  const scratchOf = (view: Float32Array): Float32Array => {
+    const at = sources.indexOf(view)
+    if (at >= 0) return targets[at] as Float32Array
+    const scratch = new Float32Array(view.length)
+    sources.push(view)
+    targets.push(scratch)
+    return scratch
+  }
+  return {
+    ports,
+    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs })),
+    sources,
+    targets,
+  }
+}
+
+/**
+ * A kept node with a fade: the node, the running one it keeps, and the views the running one fades its changed inputs down through. An
+ * input wired in the running graph and not in the new one only fades down: the node itself may have no fade (`fadeTotal` 0).
+ */
+interface KeptFade {
+  readonly node: RunningNode
+  readonly from: RunningNode
+  /** For the running node: its changed inputs (and those it already fades); null when no input changes. */
+  readonly down: FadeViews | null
+  /** Its faded inputs read only the graph's input (`FadeSources.inputOnly`). */
+  readonly onInput: boolean
+}
+
+/** A copy of a stage built over the running graph's: the match, and the running stage of the same copy (voice slot and lane). */
+export interface StageKeep {
+  readonly match: StageMatch
+  readonly stage: RunningStage
+}
 
 /** A context with every field present, so all stages' contexts keep one shape. */
 export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
@@ -27,6 +130,9 @@ export const stageContext = (sampleRate: number, samples: SampleLookup, expressi
   sends: undefined,
   taps: undefined,
 })
+
+/** How long a node an install made new over a running graph fades its audio inputs in: the duck's up-fade (I4a decision 8). */
+export const INSTALL_FADE_SECONDS = 0.005
 
 /** How far apart two lanes of one voice put their nodes' salts (`NodeSetup.voiceSalt`): above any slot, so no two copies share one. */
 export const LANE_SALT_STRIDE = 64
@@ -87,6 +193,7 @@ const NO_IOS: readonly NodeIO[] = []
 const NO_VIEWS: readonly Float32Array[] = []
 const NO_VALUES = new Float64Array(0)
 const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint16Array(0) }
+const NO_PORTS = new Uint8Array(0)
 
 /**
  * The work of creating one instance of a node (ADR-0010 rule 2's budget, counted in work): 1, or what its definition declares for a
@@ -105,8 +212,21 @@ export const nodeUnits = (node: PlanNode): number => {
   return units
 }
 
-/** Each node's units in a stage of a plan, in its order (`nodeUnits`). */
-export const stageUnits = (stage: PlanStage): Int32Array => Int32Array.from(stage.nodes, nodeUnits)
+/**
+ * Each node's units in a stage of a plan, in its order (`nodeUnits`). A node a match keeps creates nothing: its place is what its
+ * views cost, a light node's unit per instance.
+ */
+export const stageUnits = (stage: PlanStage, match: StageMatch | null = null): Int32Array =>
+  Int32Array.from(stage.nodes, (node, index) => (match !== null && (match.from[index] as number) >= 0 ? node.setups.length : nodeUnits(node)))
+
+/** A kept node with something its install moves that is not shared: its latch counts' pending flag, or a rewired node's values. */
+interface Moved {
+  readonly node: RunningNode
+  readonly from: RunningNode
+  readonly rewired: boolean
+  /** The new plan's node and the running plan's, when its sample, track or tuning differs: set on the instances at the install. */
+  readonly settings: { readonly next: PlanNode; readonly running: PlanNode } | null
+}
 
 /**
  * One stage of a plan being instantiated over a buffer pool, a node at a time (`step`), in plan order: a part of a build (`GraphBuild`).
@@ -125,6 +245,16 @@ export class StageBuild implements BuildPart {
   /** `views` and `single`'s lists, made once per buffer (and channel) for every reader of the stage. */
   private readonly lists = new Map<number, Float32Array[]>()
   private readonly singles = new Map<number, Float32Array[]>()
+  /** The kept nodes with something to move at the install (`Moved`). */
+  private readonly moved: Moved[] = []
+  /** The nodes made new over a running graph that keep their input in their state: they fade every audio input in (`startFades`). */
+  private readonly fades: RunningNode[] = []
+  /** For each of `fades`, whether its audio inputs read only the graph's input. */
+  private readonly onInput: boolean[] = []
+  /** The kept nodes that keep their input in their state and have an input to fade, changed or fading already (`KeptFade`). */
+  private readonly keptFades: KeptFade[] = []
+  /** The running nodes' changed inputs are fading down (`fadeDown`), not back up yet. */
+  private fadingDown = false
   /** A buffer's first channel, as a table reads its sources (`RunningTable`): one function for every table of the stage. */
   private readonly first = (index: number): Float32Array => this.view(index, 0)
   /** Units of the whole stage. */
@@ -139,6 +269,15 @@ export class StageBuild implements BuildPart {
     private readonly nodeUnits: Int32Array | null = null,
     private readonly voice = -1,
     private readonly lane = 0,
+    /** The running stage of this copy and the match, for a build installed by identity; null for a graph made whole. */
+    private readonly keep: StageKeep | null = null,
+    /**
+     * Built to replace a graph that runs (by identity or whole): what goes on through the install. Every node that keeps its input in
+     * its state (its definition declares a tail or a gap: a delay line, a reverb, a filter) fades its changed audio inputs around the
+     * install (ADR-0010 rule 3): a new or rebuilt node every one, up from 0 after the install; a kept node those that change, down with
+     * the duck before the install (`fadeDown`, on the running node) and up after, or only down when the new plan leaves it unwired.
+     */
+    private readonly fadeFrom: FadeSources | null = null,
   ) {
     this.copy = voice < 0 ? 0 : voice * pool.lanes + lane
     this.frameContext = stageContext(context.sampleRate, context.samples, context.expression)
@@ -203,29 +342,46 @@ export class StageBuild implements BuildPart {
 
   /** Makes the next node: its instances, their views, its parameters and tables. */
   step(): void {
-    const node = this.plan.nodes[this.nodes.length] as PlanNode
+    const index = this.nodes.length
+    const node = this.plan.nodes[index] as PlanNode
     const voice = this.voice
     const lane = this.lane
     const definition = requireNodeDefinition(node.type)
-    const runs = node.setups.map((setup) => {
-      const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice + LANE_SALT_STRIDE * lane, lane } : setup)
-      if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
-      if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
-      if (node.tuningId !== undefined) dsp.setTuning?.(node.tuningId)
-      return dsp
-    })
+    const keep = this.keep
+    const at = keep === null ? -1 : (keep.match.from[index] as number)
+    const from = at < 0 ? null : ((keep as StageKeep).stage.nodes[at] as RunningNode)
+    const rewired = from !== null && (keep as StageKeep).match.rewired[index] === 1
+    const runs =
+      from !== null
+        ? from.runs
+        : node.setups.map((setup) => {
+            const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice + LANE_SALT_STRIDE * lane, lane } : setup)
+            if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
+            if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
+            if (node.tuningId !== undefined) dsp.setTuning?.(node.tuningId)
+            return dsp
+          })
     const lifted = node.lifted
     const ios = runs.map((_, channel): NodeIO => ({
       inputs: node.inputs.map((index, p) => (index < 0 ? null : this.portViews(lifted, definition.inputs[p], index, channel))),
       outputs: node.outputs.map((index, p) => this.portViews(lifted, definition.outputs[p], index, channel)),
     }))
     const count = definition.params.length
-    const values = Float64Array.from(node.values)
+    // A kept node's values and latch counts are the running node's, shared; a rewired one's values are its own until the install.
+    const values = from !== null && !rewired ? from.values : Float64Array.from(node.values)
     const paramBuffers = new Array<Float32Array | null>(count).fill(null)
-    const latched = Uint16Array.from(node.latched)
+    const latched = from !== null ? from.latched : Uint16Array.from(node.latched)
     const { params, ids, latches } = paramTable(definition)
     const { bound, tableOf } = wiredOf(node, count)
-    const tables = node.tables.map((table) => new RunningTable(table, values[table.param] as number, this.first))
+    const carried = from === null ? null : ((keep as StageKeep).match.tables[index] as Int16Array)
+    const tables = node.tables.map((table, t) => {
+      const kept = carried === null ? -1 : (carried[t] as number)
+      if (from !== null && kept >= 0) return new RunningTable(table, 0, this.first, from.tables[kept] as RunningTable)
+      const made = new RunningTable(table, node.values[table.param] as number, this.first)
+      // Over a running stage, a new table starts as in a first block, whatever the stage's next block is.
+      made.fresh = keep !== null
+      return made
+    })
     for (const table of tables) table.ids.forEach((id, index) => this.routes.set(id, { table, index }))
     // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
     const frameSources: Float32Array[] = []
@@ -247,6 +403,47 @@ export class StageBuild implements BuildPart {
       : NO_IOS
     const frameOutputs = node.blockMode ? [...new Set(ios.flatMap((io) => io.outputs.flat()))] : NO_VIEWS
     const lastValues = node.blockMode ? new Float64Array(count) : NO_VALUES
+    // Over a running graph, a node that keeps its input in its state fades its changed audio inputs (`fadeFrom`): which ones.
+    const fadeFrom = this.fadeFrom
+    let fade: FadeViews | null = null
+    let down: FadeViews | null = null
+    let onInput = false
+    if (fadeFrom !== null && keepsInput(definition)) {
+      // What each input reads: its buffer, or the sources of the sum written there.
+      const reads = (index: number): readonly number[] => readsAt(node, index)
+      const audio = (p: number): boolean => (node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio'
+      const ports = new Uint8Array(node.inputs.length)
+      if (from === null) {
+        for (let p = 0; p < ports.length; p++) if (audio(p)) ports[p] = 1
+      } else {
+        const runningPlan = (keep as StageKeep).match.running.nodes[at] as PlanNode
+        const changed = new Uint8Array(node.inputs.length)
+        let changes = false
+        for (let p = 0; p < ports.length; p++) {
+          if (!audio(p)) {
+            // Wired before and not now: it fades down with the duck, and after the install there is nothing to fade up.
+            if ((runningPlan.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio' && node.wiring[p] !== runningPlan.wiring[p]) {
+              changed[p] = 1
+              changes = true
+            }
+            continue
+          }
+          if (node.wiring[p] !== runningPlan.wiring[p] || reads(node.inputs[p] as number).some((buffer) => !fadeFrom.steady.has(buffer))) {
+            changed[p] = 1
+            changes = true
+          }
+          if (changed[p] === 1 || from.fadePorts[p] === 1) ports[p] = 1
+        }
+        // The running node fades its changed inputs down (and those it fades already), through views of its own pool.
+        if (changes) {
+          down = fadeViewsOf(from.ios, Uint8Array.from(changed, (port, p) => (port === 1 || from.fadePorts[p] === 1 ? 1 : 0)))
+        }
+      }
+      if (ports.some((port) => port === 1)) {
+        fade = fadeViewsOf(ios, ports)
+        onInput = node.inputs.every((index, p) => ports[p] !== 1 || reads(index).every((buffer) => fadeFrom.inputOnly.has(buffer)))
+      }
+    }
     this.nodes.push({
       id: node.id,
       runs,
@@ -261,7 +458,7 @@ export class StageBuild implements BuildPart {
       latched,
       frame: { values, buffers: paramBuffers, latched },
       latches,
-      latchPending: anyCounted(latched),
+      latchPending: from === null && anyCounted(latched),
       createdLatched: node.latched,
       curves: new Array<Float64Array | null>(count).fill(null),
       curveCount: 0,
@@ -284,7 +481,141 @@ export class StageBuild implements BuildPart {
       frameOutputs,
       lastFrame: node.blockMode ? { values: lastValues, buffers: Array.from({ length: count }, () => null), latched } : NO_FRAME,
       lastValues,
+      fadeLevel: fade === null ? 0 : this.fadeFrames,
+      fadeDir: 0,
+      fadeTotal: fade === null ? 0 : this.fadeFrames,
+      fadePorts: fade === null ? NO_PORTS : fade.ports,
+      fadeIos: fade === null ? NO_IOS : fade.ios,
+      fadeSources: fade === null ? NO_VIEWS : fade.sources,
+      fadeTargets: fade === null ? NO_VIEWS : fade.targets,
     })
+    if (from === null) {
+      if (fade !== null) {
+        this.fades.push(this.nodes[index] as RunningNode)
+        this.onInput.push(onInput)
+      }
+    } else if (fade !== null || down !== null) this.keptFades.push({ node: this.nodes[index] as RunningNode, from, down, onInput })
+    if (from !== null) {
+      const runningPlan = (keep as StageKeep).match.running.nodes[at] as PlanNode
+      const differ = node.sampleId !== runningPlan.sampleId || node.trackId !== runningPlan.trackId || node.tuningId !== runningPlan.tuningId
+      const settings = differ ? { next: node, running: runningPlan } : null
+      if (rewired || settings !== null || latches.some((latch) => latch !== undefined)) this.moved.push({ node: this.nodes[index] as RunningNode, from, rewired, settings })
+    }
+  }
+
+  /**
+   * At the install, once the running graph has played its last block (ADR-0010 rule 3): what kept nodes don't share with the running
+   * ones (a rewired node's values, latch counts still to show), a sample, track or tuning the new plan names on a kept node (unless
+   * `sampled`, a sample set since the build started, which the running node took), and the stage's own state: its next block is a
+   * first one when the running stage's was, and is rendered at full rate (block mode's frame is the full render's last, bit for
+   * bit, so a kept node doesn't move, and a new table's sources render their frame 0). Does nothing for a graph made whole.
+   */
+  adopt(sampled: ReadonlySet<string>): void {
+    const keep = this.keep
+    if (keep === null) return
+    const moved = this.moved
+    for (let k = 0; k < moved.length; k++) {
+      const { node, from, rewired, settings } = moved[k] as Moved
+      if (rewired) node.values.set(from.values)
+      node.latchPending = from.latchPending
+      if (settings === null) continue
+      const { next, running } = settings
+      for (const run of node.runs) {
+        if (next.sampleId !== running.sampleId && !sampled.has(node.id)) run.setSample?.(next.sampleId ?? null)
+        if (next.trackId !== running.trackId) run.setTrack?.(next.trackId ?? null)
+        if (next.tuningId !== running.tuningId) run.setTuning?.(next.tuningId ?? null)
+      }
+    }
+    const stage = this.running
+    stage.fresh = keep.stage.fresh
+    stage.fullRate = true
+  }
+
+  /** The fade's length in frames: the duck's (`INSTALL_FADE_SECONDS`). */
+  private get fadeFrames(): number {
+    return Math.max(1, Math.round(INSTALL_FADE_SECONDS * this.context.sampleRate))
+  }
+
+  /**
+   * When the install's duck starts (its gate first says no), on the running graph that has played: each kept node's running node fades
+   * its inputs the install changes down, with the duck, to 0, where they hold until the install. Its views are made by the build.
+   */
+  fadeDown(): void {
+    if (this.fadingDown || this.keep === null) return
+    this.fadingDown = true
+    const stage = this.keep.stage
+    for (let k = 0; k < this.keptFades.length; k++) {
+      const { from, down } = this.keptFades[k] as KeptFade
+      if (down === null) continue
+      from.fadePorts = down.ports
+      from.fadeIos = down.ios
+      from.fadeSources = down.sources
+      from.fadeTargets = down.targets
+      if (from.fadeTotal === 0) {
+        from.fadeTotal = this.fadeFrames
+        from.fadeLevel = from.fadeTotal
+      }
+      if (from.fadeDir === 0) stage.fading++
+      from.fadeDir = -1
+    }
+  }
+
+  /** The build is dropped (replaced, or its owner gone): the running nodes it faded down come back up. */
+  fadeBack(): void {
+    if (!this.fadingDown || this.keep === null) return
+    this.fadingDown = false
+    const stage = this.keep.stage
+    for (let k = 0; k < this.keptFades.length; k++) {
+      const { from, down } = this.keptFades[k] as KeptFade
+      if (down === null || from.fadeDir !== -1) continue
+      if (from.fadeLevel < from.fadeTotal) from.fadeDir = 1
+      else {
+        from.fadeDir = 0
+        stage.fading--
+      }
+    }
+  }
+
+  /** Every running node this build faded down is at 0: the install changes nothing that still enters a state. */
+  get fadedDown(): boolean {
+    for (let k = 0; k < this.keptFades.length; k++) {
+      const { from, down } = this.keptFades[k] as KeptFade
+      if (down !== null && from.fadeLevel > 0) return false
+    }
+    return true
+  }
+
+  /**
+   * At the install over a running graph that has played (ADR-0010 rule 3): a node made new that keeps its input in its state fades every
+   * audio input up from 0 over the duck's 5 ms; a kept one fades the inputs the install changed up from where they went down (0, with the
+   * duck), and one whose fade was running when the install came carries it on, where it was. A voice copy that starts a note while not
+   * sounding, or is reset, ends the fade. With `inputSilent` (an insert graph whose owner's output is all the way down at this install,
+   * its own duck at 0), a node whose faded inputs read only that input needs no fade: they are 0 here and rise with the owner's fade,
+   * and a second ramp in series would double the bend where the two end.
+   */
+  startFades(inputSilent = false): void {
+    let fading = 0
+    for (let k = 0; k < this.fades.length; k++) {
+      const node = this.fades[k] as RunningNode
+      if (inputSilent && this.onInput[k] === true) continue
+      node.fadeLevel = 0
+      node.fadeDir = 1
+      fading++
+    }
+    for (let k = 0; k < this.keptFades.length; k++) {
+      const { node, from, down, onInput } = this.keptFades[k] as KeptFade
+      // Its changed inputs are all unwired now: nothing to fade up, the node at rest.
+      if (node.fadeTotal === 0) continue
+      if (inputSilent && onInput && from.fadeDir !== 1) continue
+      node.fadeLevel = from.fadeTotal === 0 ? node.fadeTotal : from.fadeLevel
+      node.fadeDir = down !== null || from.fadeDir !== 0 ? 1 : 0
+      if (node.fadeLevel >= node.fadeTotal) {
+        node.fadeLevel = node.fadeTotal
+        node.fadeDir = 0
+      }
+      if (node.fadeDir !== 0) fading++
+    }
+    this.running.fading = fading
   }
 
   /** The running stage, once every node is made (the same object on every call). */
@@ -293,7 +624,7 @@ export class StageBuild implements BuildPart {
     if (!this.done) throw new Error('a stage is read before all its nodes are made')
     const nodes = this.nodes
     const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
-    this.stage = { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context: this.context, routes: this.routes, fresh: true, blockNodes, frameContext: this.frameContext, fullRate: false }
+    this.stage = { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context: this.context, routes: this.routes, fresh: true, blockNodes, frameContext: this.frameContext, fullRate: false, fading: 0 }
     return this.stage
   }
 }

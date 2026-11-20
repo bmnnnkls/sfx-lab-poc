@@ -44,11 +44,17 @@ masks without re-instantiating (ADR-0008).
    placed is one, and a node whose `create` is heavy declares more (`buildUnits`, ADR-0005). Everything else a build does
    is counted the same way: the voices put together, the automation over the instances, the sets made during the build,
    and the install itself. So no step is bigger than the budget but a single heavy `create`, or an install that plays
-   many sets made in the build's last blocks (at most one per parameter, route and sample of the plan). The budget is
+   many sets made in the build's last blocks (at most one per parameter, route and sample of the plan), or an install
+   that waits at the bottom of its duck (rule 3): that one is taken first at the block's edge where its output is silent,
+   alone, even past the budget, so a dip lasts 10 ms and at most a block more. Builds that reach their duck together
+   shared one block's budget, so in practice such a burst stays within one block's budget too (measured: never more
+   than 48 units in a quantum). The budget is
    a constant in the code, chosen from the build harness's measurements so that a slice of the flagship voice's build
    stays under 0.3 ms on the reference machine. A budget of work is deterministic and needs no clock; it bounds the
    work, not a garbage collection that falls in a slice. With no budget set, a build finishes inside its command:
-   before the engine's first render, in a bounce, in the tests. The worklet sets the budget once it has prepared.
+   before the engine's first render, in a bounce, in the tests. It is installed there too, unless it ducks a graph
+   that has played (rule 3): then it is installed at the block's edge after the dip, about two blocks on. The worklet
+   sets the budget once it has prepared.
    * Voices and their unison lanes are built in background slices: the first voice first, then the rest within the
      budget. A note that finds no voice built yet takes a built one, by ADR-0007's steal rules. Nothing is built at
      note-on.
@@ -60,7 +66,34 @@ masks without re-instantiating (ADR-0008).
      sounding, envelopes go on from their current level, a reverb keeps its buffers.
    * New and rebuilt instances start from `reset()` and see a held note as a note-on (a new envelope attacks).
      Removed instances drop.
-   * When the edit changes a **sounding** path, the track's output ducks: a 5 ms fade out, the swap, a 5 ms fade in.
+   * **No step enters a state.** At an install over a graph that has played, a node that keeps its input in its
+     state (a delay line, a reverb, a filter, a comb, an EQ: any node that declares a tail or a gap) fades every
+     **changed audio input** (`carries: 'audio'`; parameter inputs ramp by ADR-0004) linearly over the duck's 5 ms:
+     * a new or rebuilt one: every audio input, from 0 up after the install, whatever feeds it;
+     * a kept one whose input changes (rewired; a node added, retyped or rebuilt in front of it; a new source into
+       it): that input fades down to 0 with the duck before the install, in the running graph, and up from 0 after
+       it, from the new source if it has one. A crossfade from the old source to the new under the dip is not
+       possible: after the install the old source no longer runs. An input changes with any change upstream of it,
+       through kept nodes, up to a kept node that fades it: that node's output goes on without a step. Its unchanged
+       inputs are untouched, so a kept node with nothing changed upstream renders bit for bit as before;
+     * a fade still running at the next install carries on from where it is, not cut short;
+     * an insert graph's input that is silent because its owner's duck is all the way down at the install (and only
+       then) needs no fade in a node whose faded inputs come only from the graph's input: they rise with the owner's
+       fade, and a second ramp in series would double the bend where the two end. An input behind a kept node that
+       keeps its input in its state does not come only from the graph's input: that node's tail is not silent;
+     * a voice that starts a note from silence, or is reset, moves its fades to their end (a fade up to full, a fade
+       down held at 0): nothing sounded into its state. A sounding voice that starts again (a mono note change) keeps
+       its fade. The install waits only for the voices that run.
+
+     The bound the tests hold for this rule is relative to the duck's corner, not an absolute level, and is taken on
+     the difference from the same render without the edit: two and a half corners, a corner counted with the tone's
+     own slope across it, which adds to it as the pitch rises. A tone of peak A through the fades bends by A over
+     5 ms at each corner, and by twice that where two ramps start or end together: an input fading down with the duck,
+     at the start of the dip; an input fading up with it, at the end; an instrument's duck and its insert graph's, at
+     both. The "no click" rows of a 110 Hz sine at −20 dBFS hold −60 dBFS as well, just above two corners there.
+   * When the edit changes a **sounding** path, the graph's output ducks (the output of the graph that swaps: an
+     instrument's mix before its insert graph, an insert graph's output, the master's): a 5 ms fade out, the swap, a 5 ms
+     fade in.
      An edit off the sounding paths (an unconnected node, a change downstream of nothing audible) swaps without a
      duck.
    * Insert graphs swap the same way.
@@ -87,7 +120,8 @@ masks without re-instantiating (ADR-0008).
 * The engine needs a "pending plan" state and a swap scheduler per graph, plus tests: a held note survives a rewire; no
   quantum places more than its budget of work while building a 32-voice patch; a reverb tail survives an insert-graph
   edit off its path untouched, and an edit on its path with a 10 ms dip; no click on a swap (a measured discontinuity);
-  a changed delay maximum rebuilds only that node.
+  a changed structural parameter (the reverb's spread; with the downmix's layout, the only structural parameters there
+  are) rebuilds only that node.
 * Partial overlap with BACKLOG P1 (the first-callback overrun): building up front at prepare time can go through the
   same slices.
 

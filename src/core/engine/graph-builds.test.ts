@@ -114,6 +114,63 @@ describe('the builds of an engine', () => {
     expect(log).toEqual(['drop bad'])
   })
 
+  it('holds a build whose install waits at its gate (a duck fading), budget or not, and installs it at a later edge', () => {
+    /** A build of `steps` whose install says no to the first `asks` advances that reach it. */
+    const gated = (name: string, steps: readonly number[], log: string[], asks: number): PendingBuild => {
+      const inner = fake(name, steps, log)
+      let asked = 0
+      let waiting = false
+      return {
+        get lastPlaced() {
+          return inner.lastPlaced
+        },
+        advance(budget: number, alone: boolean): number {
+          const placed = inner.advance(budget, alone)
+          if (inner.ready && asked < asks) {
+            asked++
+            waiting = true
+          } else if (inner.ready) waiting = false
+          return placed
+        },
+        get ready() {
+          return inner.ready && !waiting
+        },
+        get waiting() {
+          return waiting
+        },
+        install: inner.install,
+        drop: inner.drop,
+      }
+    }
+    // No budget: made where it starts, then held; installed by the step after its gate opens.
+    const log: string[] = []
+    const builds = new GraphBuilds()
+    builds.start(gated('a', [3, 3], log, 2), null)
+    expect(log).toEqual([])
+    expect(builds.count).toBe(1)
+    builds.step()
+    expect(log).toEqual([])
+    builds.step()
+    expect(log).toEqual(['install a'])
+    expect(builds.lastInstalls).toBe(1)
+    // A budget: its install begins (the gate's first no) at one edge, and it is installed at a later one.
+    builds.setBudget(4)
+    builds.start(gated('b', [2, 2], log, 1), null)
+    builds.step()
+    expect(builds.lastInstallsBegun).toBe(1)
+    expect(builds.lastInstalls).toBe(0)
+    builds.step()
+    expect(builds.lastInstallsBegun).toBe(0)
+    expect(builds.lastInstalls).toBe(1)
+    expect(log).toEqual(['install a', 'install b'])
+  })
+
+  it('counts the fallbacks its owners report', () => {
+    const builds = new GraphBuilds()
+    builds.fallback()
+    expect(builds.fallbacks).toBe(1)
+  })
+
   it('with the budget taken away, builds every pending build at the next block', () => {
     const log: string[] = []
     const builds = new GraphBuilds()

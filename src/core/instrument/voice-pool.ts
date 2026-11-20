@@ -82,7 +82,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   private perOctave = false
   /** The glide's time in seconds. */
   private readonly glideTime = new Float64Array(1)
-  private readonly stack = new NoteStack()
+  private stack = new NoteStack()
   /** The voice mono and legato play, -1 until their first note. */
   private monoVoice = -1
 
@@ -114,6 +114,24 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     this.perOctave = settings.glide.unit === 'perOctave'
     const time = settings.glide.time
     this.glideTime[0] = Number.isFinite(time) && time > 0 ? time : 0
+  }
+
+  /**
+   * At an install by identity (ADR-0010 rule 3), the running instrument's pool, over voices in the same slots: its voices' owners, its
+   * spares, its clock, its settings, its held notes and its mono voice go on here.
+   */
+  adopt(running: VoicePool<V>): void {
+    this.clock = running.clock
+    this.started = running.started
+    for (let v = 0; v < this.owners.length; v++) this.owners[v] = running.owners[v]
+    this.spare.set(running.spare)
+    this.mode = running.mode
+    this.priority = running.priority
+    this.glideMode = running.glideMode
+    this.perOctave = running.perOctave
+    this.glideTime.set(running.glideTime)
+    this.stack = running.stack
+    this.monoVoice = running.monoVoice
   }
 
   get activeCount(): number {

@@ -22,6 +22,10 @@ export class PendingGraph implements PendingBuild {
     return this.build.ready
   }
 
+  get waiting(): boolean {
+    return this.build.waiting
+  }
+
   install(): void {
     this.installer()
   }
