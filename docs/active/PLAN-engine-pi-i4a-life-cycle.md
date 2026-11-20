@@ -763,3 +763,5 @@ session that ran the last round, from the code, the tests and that round's repor
 **For step 7's docs**
 * `architecture/graphs-and-nodes.md`: the match, what moves, the duck, the input fades and what counts as unchanged.
 * `dev/verification.md`: the twin measure and its limits; mutations run on a scratch copy.
+
+Commit: f33c84f.
