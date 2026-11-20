@@ -1,11 +1,13 @@
-import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
-import { FxGraph, type GraphPlan, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
+import { type Channels, type SendSink, type SignalTaps } from '../dsp'
+import { type EffectiveSource, type GraphPlan, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
 import { type ArrangementClip, type AudioClip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, endChannelsOf } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
 import { ArrangementAudio } from './arrangement-player'
 import { CLIP_FADE_IN, CLIP_FADE_OUT, CLIP_GAIN, CLIP_LENGTH_BEATS, type Region, clipSettings, joinedPosition, readRegionAt, regionInto } from './audio-clip-playback'
 import { ChannelStrip, SendKnobs } from './channel-strip'
+import type { GraphBuilds } from './graph-builds'
+import { InsertGraph } from './insert-graph'
 import type { MixContext, MixTiming, PlayableTrack, PlaybackMode, ScheduleRange } from './playable-track'
 import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './scheduled-events'
 
@@ -40,7 +42,9 @@ const voiceRecord = (): Playing => ({ clip: null as unknown as AudioClip, settin
 /** Live, audio-thread counterpart of an audio Track: launcher plus the player that reads library samples. */
 export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   readonly strip: ChannelStrip
+  /** The layout the running insert graph is compiled for, and the one the latest graph sent is (installed with it). */
   private layout: EndLayout
+  private nextLayout: EndLayout
   clips: readonly (AudioClip | null)[]
   private readonly launcher = new AudioClipLauncher()
   private readonly arrangement = new ArrangementAudio()
@@ -54,9 +58,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The region a read covers, and the position and value it reads (see `readRegionAt`), filled in place. */
   private readonly region: Region = { startPos: 0, endPos: 0 }
   private readonly read = new Float64Array(1)
-  private fx: FxGraph
-  private targets: string[]
-  private sources: string[]
+  /** The insert graph, built beside the running one when a new plan comes (ADR-0010 rule 2). */
+  private readonly fx: InsertGraph
   /** The send knobs, post-fader. */
   private readonly sendKnobs: SendKnobs
   /** The clip audio of the current stretch, before the insert graph: always two channels, a mono clip in both. */
@@ -65,28 +68,37 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly tapScratch: Channels = [new Float32Array(MAX_BLOCK_FRAMES)]
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
-  private tempo = DEFAULT_TEMPO
+  /** Held: no insert graph installed yet (ADR-0010 rule 2). Its clips keep their time, and nothing is heard or tapped. */
+  private holding = true
+  /** It rendered a block while held: a clip may be playing when it starts. Never with no budget, where the graph is there at once. */
+  private heldBlocks = false
+  /** Frames of the start's fade-in played; `tailFrames` when none runs. */
+  private joined = 0
 
+  /**
+   * A track with no insert graph yet: the engine builds the first one (`setFx`, its plan compiled for two channels in,
+   * `AUDIO_TRACK_CHANNELS`, and the track's layout out). Until it is installed the track is held (ADR-0010 rule 2): its launches
+   * and regions keep their time and its clips advance, so they start on their boundaries, but nothing is heard or tapped; at the
+   * start what plays fades in over 5 ms.
+   */
   constructor(
     private readonly trackId: string,
-    /** The insert graph's plan, compiled for two channels in (`AUDIO_TRACK_CHANNELS`) and the track's layout out. */
-    fx: GraphPlan,
     clips: readonly (AudioClip | null)[],
     volume: number,
     private readonly samples: SampleLookup,
     private readonly sampleRate: number,
-    private readonly nonFinite: NonFiniteCount,
+    nonFinite: NonFiniteCount,
+    builds: GraphBuilds,
     layout: EndLayout = DEFAULT_END_LAYOUT,
   ) {
     this.layout = layout
+    this.nextLayout = layout
     this.clips = clips
     for (const clip of clips) if (clip) clipSettings(clip)
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
     this.tailFrames = Math.max(1, Math.round(TAIL_SECONDS * sampleRate))
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+    this.fx = new InsertGraph(sampleRate, samples, nonFinite, builds)
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -97,8 +109,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return null
   }
 
-  effectiveFx(): FxGraph {
-    return this.fx
+  effectiveFx(): EffectiveSource {
+    return this.fx.effective()
   }
 
   setBeatsPerBar(beats: number): void {
@@ -106,14 +118,31 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   setTempo(bpm: number): void {
-    this.tempo = bpm
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: GraphPlan): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+  /** Builds the insert graph from `fx`, compiled for the latest layout, and installs it with that layout once built: `onInstall` first. */
+  setFx(fx: GraphPlan, onInstall?: () => void): void {
+    this.fx.build(
+      fx,
+      () => {
+        this.layout = this.nextLayout
+        onInstall?.()
+      },
+      undefined,
+      // A track whose first graph fails can't start.
+      () => {
+        if (this.fx.running === null) this.whenStartFails?.()
+      },
+    )
+  }
+
+  /** What the engine does when the build of the first insert graph fails: the track can't start (it is removed). */
+  whenStartFails?: () => void
+
+  /** Forgets a pending build: the track is gone. */
+  dropBuilds(): void {
+    this.fx.dropBuild()
   }
 
   /** The channels of the track's layout: its graph's output and what its strip takes. */
@@ -121,10 +150,10 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width. */
-  setLayout(layout: EndLayout, fx: GraphPlan): void {
-    this.layout = layout
-    this.setFx(fx)
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width; the track takes the layout when the graph is installed. */
+  setLayout(layout: EndLayout, fx: GraphPlan, onInstall?: () => void): void {
+    this.nextLayout = layout
+    this.setFx(fx, onInstall)
   }
 
   setSends(sends: SendLevels): void {
@@ -148,11 +177,11 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   audioSources(): string[] {
-    return this.sources
+    return this.fx.audioSources
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
+    return [...new Set([...this.fx.sendTargets, ...this.sendKnobs.ids])]
   }
 
   clearAutomation(): void { this.fx.clearAutomation() }
@@ -352,16 +381,40 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     }
     const remaining = this.framesUntilEnd(timing)
     if (this.playing && !this.mixVoice(this.playing, frames, timing)) this.finishClip(timing.beat + Math.min(frames, remaining) * timing.beatsPerSample)
+    // Held until its insert graph is installed: its clips keep their time, unheard and untapped. At the start, what plays then
+    // fades in over the tail's time, so the track joins it without a step from silence.
+    if (this.fx.running === null) {
+      this.heldBlocks = true
+      return
+    }
+    if (this.holding) {
+      this.holding = false
+      this.joined = this.heldBlocks && (this.playing !== null || this.tail !== null) ? 0 : this.tailFrames
+    }
+    if (this.joined < this.tailFrames) this.fadeIn(frames)
 
     taps.write(this.trackId, 0, this.monoOfScratch(frames), frames)
     const gate = this.strip.sendsTo(sends)
     const boards = this.boards
     boards.sends = gate
     boards.taps = taps
-    const signal = this.fx.process(this.scratch, frames, boards)
+    const signal = this.fx.process(this.scratch, frames, boards) as Channels
     taps.write(this.trackId, 1, signal, frames)
     this.strip.mixInto(left, right, offset, frames, signal)
     this.strip.sendAll(gate, this.sendKnobs, signal, frames)
+  }
+
+  /** The scratch's frames through the start's fade-in, `joined` of its `tailFrames` played. */
+  private fadeIn(frames: number): void {
+    const left = this.scratch[0] as Float32Array, right = this.scratch[1] as Float32Array
+    const total = this.tailFrames
+    let done = this.joined
+    for (let i = 0; i < frames && done < total; i++, done++) {
+      const gain = done / total
+      left[i] = (left[i] as number) * gain
+      right[i] = (right[i] as number) * gain
+    }
+    this.joined = done
   }
 
   /** The scratch as one signal, for what listens to the track's sound before its effects. */

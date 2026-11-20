@@ -33,7 +33,7 @@ export class GroupBusRuntime extends StereoBus {
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
+    return [...new Set([...super.sendTargets(), ...this.sendKnobs.ids])]
   }
 
   /** The members' sound, made finite and counted first (`AudioBoard.readFinite`, ADR-0003 "Safety"): a fader can scale a finite signal past float32's range. */
@@ -43,6 +43,7 @@ export class GroupBusRuntime extends StereoBus {
 
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
     const signal = this.process(frames, mix)
+    if (signal === null) return
     this.strip.mixInto(left, right, offset, frames, signal)
     const sends = this.strip.sendsTo(mix.sends)
     this.strip.sendAll(sends, this.sendKnobs, signal, frames)

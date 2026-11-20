@@ -43,16 +43,20 @@ interface InstrumentLike {
   readonly pool: { readonly voices: readonly { readonly stage: StageLike }[] }
   readonly activeVoiceCount: number
 }
+/** An owner's insert graph (`InsertGraph`): the graph that runs. */
+interface InsertLike {
+  readonly running: { readonly stage: StageLike }
+}
 interface EngineInternals {
-  readonly master: { readonly stage: StageLike }
-  readonly tracks: ReadonlyMap<string, { readonly fx: { readonly stage: StageLike }; readonly instrument?: InstrumentLike }>
+  readonly master: InsertLike
+  readonly tracks: ReadonlyMap<string, { readonly fx: InsertLike; readonly instrument?: InstrumentLike | null }>
 }
 
 export const inventory = (project: Project, engine: Engine): SceneInventory => {
   const { master, tracks: all } = engine as unknown as EngineInternals
   const tracks = [...all.values()]
   const instruments = tracks.flatMap((track) => (track.instrument ? [track.instrument] : []))
-  const stages = [master.stage, ...tracks.map((track) => track.fx.stage), ...instruments.flatMap((i) => [i.global, i.shared, ...i.pool.voices.map((voice) => voice.stage)])]
+  const stages = [master.running.stage, ...tracks.map((track) => track.fx.running.stage), ...instruments.flatMap((i) => [i.global, i.shared, ...i.pool.voices.map((voice) => voice.stage)])]
   return {
     tracks: project.tracks.length,
     instruments: instruments.length,

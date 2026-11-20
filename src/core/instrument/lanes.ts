@@ -120,7 +120,7 @@ export class Lanes {
   /** The ramp's length in frames. */
   readonly total: number
   /** Frames of the ramp played: `total` when none runs. */
-  done: number
+  done = 0
   /** Work space: the new gains. */
   private readonly next: Float64Array
   /** Each lane's left gains on the balance curve at `position × spread`, then its right ones: `balanceGains` of each lane. */
@@ -143,6 +143,15 @@ export class Lanes {
     this.next = new Float64Array(3 * this.count)
     this.pans = new Float64Array(2 * this.count)
     this.total = smoothingFrames(LANE_GAIN_MS, sampleRate)
+    this.settle(unison)
+  }
+
+  /**
+   * The detune, the blend and the spread at once, with no ramp, as a new instrument starts with them: in the constructor, and when an
+   * instrument built over several blocks is installed with what was set meanwhile (ADR-0010 rule 2). Not the count, and not the spread
+   * across 0, which are what the lanes were made for.
+   */
+  settle(unison: UnisonSettings): void {
     this.done = this.total
     this.take(unison)
     this.seen.set(this.coming)

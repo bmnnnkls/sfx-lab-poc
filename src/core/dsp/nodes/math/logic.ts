@@ -1,4 +1,5 @@
 import { mathNode } from './math-node'
+import { fixedUnits } from '../build-units'
 
 /** A signal counts as high at or above this: the same threshold every trigger and gate in the app uses. */
 const HIGH = 0.5
@@ -273,6 +274,8 @@ export const dividerNode = mathNode({
 /** The input, a little later: Time seconds ago. It starts as the first value it sees, so there is no jump up from zero. */
 export const controlDelayNode = mathNode({
   type: 'controlDelay',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   label: 'Control delay',
   inNotes: false,
   operands: [{ id: 'in', label: 'In', default: 0 }],

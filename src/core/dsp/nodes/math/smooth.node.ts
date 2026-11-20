@@ -1,10 +1,13 @@
 import { mathNode } from './math-node'
+import { fixedUnits } from '../build-units'
 
 /** Below this the signal passes untouched: a time constant shorter than a sample is no smoothing. */
 const MIN_TIME = 1e-5
 
 export const smoothNode = mathNode({
   type: 'smooth',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   label: 'Smooth',
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [

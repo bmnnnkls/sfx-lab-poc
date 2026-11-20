@@ -1,7 +1,7 @@
 import { NoteControlGraph } from '../instrument'
 import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { FxGraph, type GraphPlan, Instrument, type InstrumentPlan, type NonFiniteCount, VoiceRun, rebuildsInstrument } from '../instrument'
+import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { Patch } from '../patch'
@@ -12,6 +12,10 @@ import { ArrangementNotes } from './arrangement-player'
 import type { PlaybackMode } from './playable-track'
 import { LiveNotes, clipSource, type LiveNoteAddress } from './live-notes'
 import { ChannelStrip, SendKnobs } from './channel-strip'
+import type { GraphBuilds } from './graph-builds'
+import { InsertGraph } from './insert-graph'
+import { KeptSets } from './kept-sets'
+import { PendingGraph } from './pending-graph'
 import type { MixContext, PlayableTrack, ScheduleRange } from './playable-track'
 import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './scheduled-events'
 
@@ -42,20 +46,33 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly graph = new NoteGraph()
   private noteControls?: NoteControlGraph
   readonly strip: ChannelStrip
+  /** The layout the running insert graph is compiled for, and the one the latest graph sent is (installed with it). */
   private layout: EndLayout
+  private nextLayout: EndLayout
   clips: readonly (Clip | null)[]
-  private instrument: Instrument
+  /**
+   * The instrument that plays, null until the first one built is installed (ADR-0010 rule 2): notes that reach the track before then
+   * are not played. A new plan is built beside it (`pendingInstrument`), and the sets made meanwhile are kept for the new one.
+   */
+  private instrument: Instrument | null = null
+  /**
+   * A new track is held whole until its instrument and its insert graph are both installed (ADR-0010 rule 2). Its clips, its note
+   * graph and its keyboard keep their time, so a launch starts on its boundary, but none of their notes is played or tapped and
+   * nothing is rendered: a note held over the start is not heard, the notes that start from the block it starts in are. A live
+   * note sent while it is held is taken by the next block, held or not.
+   */
+  private holding = true
+  private pendingInstrument: PendingGraph | null = null
+  private readonly keptPatch = new KeptSets()
   /**
    * Compiled for the instrument's channels; the command builder sends it again, at the new width, when an edit of the instrument
    * changes them (ADR-0010 rule 1). The track keeps no patch: every plan it is given carries the values set until then.
    */
-  private fx: FxGraph
-  private targets: string[]
-  private sources: string[]
+  private readonly fx: InsertGraph
   /** The send knobs, post-fader. */
   private readonly sendKnobs: SendKnobs
   private audition: { pitch: number; framesLeft: number } | null = null
-  /** Kept here as well, since the instrument and the insert graph are rebuilt by edits and must start with it. */
+  /** Kept here as well, since the instrument is rebuilt by edits and must start with it. */
   private tempo = DEFAULT_TEMPO
   /**
    * The keyboard's wheel, pressure and CCs on this track, handed to every instrument built for it, so a patch edit keeps
@@ -84,13 +101,13 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
+  /**
+   * A track with no instrument and no insert graph yet: the engine builds the first ones (`setPatch`, its plan compiled for `voices`;
+   * `setFx`, compiled for the instrument's width and `layout`), and the track is silent until they are installed.
+   */
   constructor(
     private readonly trackId: string,
-    /** The instrument's plan, compiled for `voices`. */
-    plan: InstrumentPlan,
     noteGraph: Patch,
-    /** The insert graph's plan, compiled for the instrument's width and `layout`. */
-    fx: GraphPlan,
     clips: readonly (Clip | null)[],
     volume: number,
     private voices: VoiceSettings,
@@ -99,18 +116,18 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     bendRange: number = BEND_RANGE.default,
     /** The engine's running total of frames replaced at the stage boundaries; every instrument and graph built here adds to it. */
     private readonly nonFinite: NonFiniteCount,
+    /** The engine's builds, where this track's graphs are built (ADR-0010 rule 2). */
+    private readonly builds: GraphBuilds,
     layout: EndLayout = DEFAULT_END_LAYOUT,
     /** The pitch each key plays (`track/setTuning`); each key itself when not given. */
     private tuning?: Float64Array,
   ) {
     this.layout = layout
+    this.nextLayout = layout
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
     this.arrangement = new ArrangementNotes(clipSource(trackId))
     this.expression = createTrackExpression(bendRange)
-    this.instrument = this.buildInstrument(plan, DEFAULT_TEMPO)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+    this.fx = new InsertGraph(sampleRate, samples, nonFinite, builds)
     this.clips = clips
     this.strip = new ChannelStrip(volume, sampleRate)
     this.sendKnobs = new SendKnobs(sampleRate)
@@ -187,7 +204,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.live.clear(scope)
     this.graph.cancel(scope)
     this.cancellations.push(scope)
-    this.instrument.allNotesOff(scope)
+    this.instrument?.allNotesOff(scope)
     if (!scope) this.audition = null
   }
 
@@ -197,14 +214,40 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   setTempo(bpm: number): void {
     this.tempo = bpm
-    this.instrument.setTempo(bpm)
+    this.instrument?.setTempo(bpm)
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: GraphPlan): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+  /** Builds the insert graph from `fx`, compiled for the latest layout, and installs it with that layout once built: `onInstall` first. */
+  setFx(fx: GraphPlan, onInstall?: () => void): void {
+    this.fx.build(
+      fx,
+      () => {
+        this.layout = this.nextLayout
+        onInstall?.()
+      },
+      () => this.started(),
+      () => this.buildFailed(),
+    )
+  }
+
+  /** Once its instrument and its insert graph are both installed, a new track starts, from the block at whose edge they were. */
+  private started(): void {
+    if (!this.holding || this.instrument === null || this.fx.running === null) return
+    this.holding = false
+  }
+
+  /** What the engine does when the build of a graph of a held track fails: the track can't start (it is removed). */
+  whenStartFails?: () => void
+
+  private buildFailed(): void {
+    if (this.holding) this.whenStartFails?.()
+  }
+
+  /** Forgets the pending builds: the track is gone. */
+  dropBuilds(): void {
+    if (this.pendingInstrument !== null) this.builds.remove(this.pendingInstrument)
+    this.fx.dropBuild()
   }
 
   /** The channels of the track's layout: its graph's output and what its strip takes. */
@@ -212,10 +255,13 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan compiled from the graph as the project has it now. */
-  setLayout(layout: EndLayout, fx: GraphPlan): void {
-    this.layout = layout
-    this.setFx(fx)
+  /**
+   * A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan compiled from the graph as the project has it
+   * now; the track takes the layout when the graph is installed.
+   */
+  setLayout(layout: EndLayout, fx: GraphPlan, onInstall?: () => void): void {
+    this.nextLayout = layout
+    this.setFx(fx, onInstall)
   }
 
   setSends(sends: SendLevels): void {
@@ -231,55 +277,91 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   audioSources(): string[] {
-    return this.sources
+    return this.fx.audioSources
   }
 
   sendTargets(): string[] {
-    return [...new Set([...this.targets, ...this.sendKnobs.ids])]
+    return [...new Set([...this.fx.sendTargets, ...this.sendKnobs.ids])]
   }
 
   tapSources(): string[] {
     return this.graph.tapSources()
   }
 
-  /** An instrument of the track's voice settings, its expression and its run. */
-  private buildInstrument(plan: InstrumentPlan, tempo: number): Instrument {
-    const instrument = new Instrument(plan, this.sampleRate, this.voices, this.samples, tempo, this.expression, this.nonFinite, this.run)
-    instrument.setVoiceSettings(this.voices)
-    instrument.setTuning(this.tuning)
-    return instrument
+  /**
+   * Builds an instrument from `plan` for the track's voices (`instrumentBuild`) in place of a pending build, if any (the latest
+   * command wins), and installs it once built: `onInstall` first, then the instrument, made with the track's expression and run and
+   * with what is set on the track then (the voices' other settings, the tuning, the tempo), and the sets made since the build
+   * started. The running instrument plays on until then, and is dropped with its notes.
+   */
+  private buildInstrument(plan: InstrumentPlan, onInstall?: () => void): void {
+    const replaced = this.pendingInstrument
+    this.keptPatch.clear()
+    const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression)
+    // The sets kept meanwhile are played onto what the build makes, a set a step, and those kept after at the install.
+    build.replayFrom(this.keptPatch)
+    const pending: PendingGraph = new PendingGraph(
+      build,
+      () => {
+        // The instrument first, with what is set on the track now and the sets made since the build started; then the owner's own
+        // install (the engine ends the track's notes on the instrument that played them), then the swap.
+        const instrument = new Instrument(plan, this.sampleRate, this.voices, this.samples, this.tempo, this.expression, this.nonFinite, this.run, build)
+        instrument.setVoiceSettings(this.voices)
+        instrument.setTuning(this.tuning)
+        this.keptPatch.playOnto(instrument)
+        this.keptPatch.clear()
+        this.pendingInstrument = null
+        onInstall?.()
+        this.instrument = instrument
+        this.started()
+      },
+      (failed) => {
+        if (this.pendingInstrument !== pending) return
+        this.pendingInstrument = null
+        this.keptPatch.clear()
+        if (failed) this.buildFailed()
+      },
+    )
+    this.pendingInstrument = pending
+    this.builds.start(pending, replaced)
   }
 
   /** The table of pitches the track's keys play (undefined: each key itself), kept for the instruments built after this one. */
   setTuning(table: Float64Array | undefined): void {
     this.tuning = table
-    this.instrument.setTuning(table)
+    this.instrument?.setTuning(table)
   }
 
-  /** A new instrument from `plan`, compiled for the track's voices; its insert graph's plan follows when its width changed. */
-  setPatch(plan: InstrumentPlan): void {
-    this.audition = null
-    this.instrument = this.buildInstrument(plan, this.tempo)
+  /**
+   * A new instrument from `plan`, compiled for the track's voices; its insert graph's plan follows when its width changed. It is
+   * installed once built, `onInstall` first (the engine ends the track's notes there), and the audition with it.
+   */
+  setPatch(plan: InstrumentPlan, onInstall?: () => void): void {
+    this.buildInstrument(plan, () => {
+      onInstall?.()
+      this.audition = null
+    })
   }
 
   /**
    * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; I3b
    * decision 8; `rebuildsInstrument`): it rebuilds the instrument from `plan`, compiled for the new settings from the patch as the
-   * project has it now, and returns true, so the engine ends the track's notes; without a plan it throws. With one lane the spread
-   * changes nothing the instrument is built with (it sums no lanes), so it never rebuilds. Any other setting (mode, priority, glide,
-   * detune, blend, spread on one side of 0) is set on the running pool, heard from the next note or block, and the sounding voices go on.
+   * project has it now, installed as `setPatch` installs one (`onInstall` first: the engine ends the track's notes there), and returns
+   * true; without a plan it throws. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it
+   * never rebuilds. Any other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard
+   * from the next note or block, and the sounding voices go on; an instrument being built takes it at its install. The settings
+   * compared are the latest the track was sent, which a pending build is built for.
    */
-  setVoices(settings: VoiceSettings, plan?: InstrumentPlan): boolean {
+  setVoices(settings: VoiceSettings, plan?: InstrumentPlan, onInstall?: () => void): boolean {
     const before = this.voices
     if (!rebuildsInstrument(before, settings)) {
       this.voices = settings
-      this.instrument.setVoiceSettings(settings)
+      this.instrument?.setVoiceSettings(settings)
       return false
     }
     if (plan === undefined) throw new Error(`track/setVoices on ${this.trackId}: a change that rebuilds the instrument needs its plan (ADR-0010 rule 1)`)
     this.voices = settings
-    this.audition = null
-    this.instrument = this.buildInstrument(plan, this.tempo)
+    this.setPatch(plan, onInstall)
     return true
   }
 
@@ -302,8 +384,17 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   setAutomationParam(nodeId: string, paramId: string, value: number, graph: 'patch' | 'fx' | 'notes'): void {
     if (graph === 'notes') { this.graph.setParam(nodeId, paramId, value); this.noteControls?.setParam(nodeId, paramId, value) }
-    else if (graph === 'patch') this.instrument.setParam(nodeId, paramId, value)
-    else this.fx.setParam(nodeId, paramId, value)
+    else if (graph === 'patch') {
+      const io = this.setValue
+      io[0] = value
+      this.setPatchParamAt(nodeId, paramId, io)
+    } else this.fx.setParam(nodeId, paramId, value)
+  }
+
+  /** A set of the instrument's parameter, `values[0]`: on the running instrument, and kept for one being built. */
+  private setPatchParamAt(nodeId: string, paramId: string, values: Float64Array): void {
+    this.instrument?.setParamAt(nodeId, paramId, values)
+    if (this.pendingInstrument !== null) this.keptPatch.param(nodeId, paramId, values)
   }
 
   /**
@@ -316,9 +407,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     if (this.noteControls?.clocked) this.noteControls.setParam(nodeId, paramId, io[0]!)
   }
 
-  clearAutomation(): void { this.fx.clearAutomation(); this.instrument.clearAutomation() }
+  clearAutomation(): void { this.fx.clearAutomation(); this.instrument?.clearAutomation() }
   setAutomationCurve(nodeId: string, paramId: string, values: Float64Array, graph: 'patch' | 'fx' | 'notes'): void {
-    if (graph === 'patch') this.instrument.setAutomationCurve(nodeId, paramId, values)
+    if (graph === 'patch') this.instrument?.setAutomationCurve(nodeId, paramId, values)
     else if (graph === 'fx') this.fx.setAutomationCurve(nodeId, paramId, values)
     else this.graph.setParam(nodeId, paramId, values[0]!)
   }
@@ -336,17 +427,23 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       this.noteControls?.setParam(nodeId, paramId, value)
       return
     }
-    if (graph !== 'fx') this.instrument.setParamAt(nodeId, paramId, values)
+    if (graph !== 'fx') this.setPatchParamAt(nodeId, paramId, values)
     if (graph !== 'patch') this.fx.setParamAt(nodeId, paramId, values)
   }
 
+  /** A lane handing its value back (`values` from, to, frame): an instrument being built takes the value it hands back. */
   handBackAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', values: Float64Array, carry: number): void {
-    if (graph === 'patch') this.instrument.handBackAt(nodeId, paramId, values, carry)
-    else if (graph === 'fx') this.fx.handBackAt(nodeId, paramId, values, carry)
+    if (graph === 'patch') {
+      this.instrument?.handBackAt(nodeId, paramId, values, carry)
+      if (this.pendingInstrument !== null) this.keptPatch.param(nodeId, paramId, values, 1)
+    } else if (graph === 'fx') this.fx.handBackAt(nodeId, paramId, values, carry)
   }
 
   peekAt(nodeId: string, paramId: string, graph: 'patch' | 'fx' | 'notes', into: Float64Array, at: number, ahead: number, count: number): boolean {
-    if (graph === 'patch') return this.instrument.peekAt(nodeId, paramId, into, at, ahead, count)
+    if (graph === 'patch') {
+      const instrument = this.instrument
+      return instrument !== null && instrument.peekAt(nodeId, paramId, into, at, ahead, count)
+    }
     return graph === 'fx' && this.fx.peekAt(nodeId, paramId, into, at, ahead, count)
   }
 
@@ -360,23 +457,28 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   setRouteDepthAt(wireId: string, values: Float64Array, graph: 'patch' | 'fx'): void {
     if (graph === 'fx') this.fx.setRouteDepthAt(wireId, values)
-    else this.instrument.setRouteDepthAt(wireId, values)
+    else {
+      this.instrument?.setRouteDepthAt(wireId, values)
+      if (this.pendingInstrument !== null) this.keptPatch.depth(wireId, values)
+    }
   }
 
   readouts(): Readonly<Record<string, number>> {
-    return { ...this.instrument.readouts(), ...this.fx.readouts() }
+    return { ...this.instrument?.readouts(), ...this.fx.readouts() }
   }
 
-  effectivePatch(): Instrument {
+  /** The running instrument, null until the first one is installed. */
+  effectivePatch(): Instrument | null {
     return this.instrument
   }
 
-  effectiveFx(): FxGraph {
-    return this.fx
+  effectiveFx(): EffectiveSource {
+    return this.fx.effective()
   }
 
   setSample(nodeId: string, sampleId: string | null): void {
-    this.instrument.setSample(nodeId, sampleId)
+    this.instrument?.setSample(nodeId, sampleId)
+    if (this.pendingInstrument !== null) this.keptPatch.sample(nodeId, sampleId)
     this.fx.setSample(nodeId, sampleId)
   }
 
@@ -437,6 +539,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       events = withCancellations(this.cancellations, from, events)
       this.cancellations.length = 0
     }
+    // Held, the track keeps its clips', its note graph's and its keyboard's time, and plays, taps and keeps none of their notes.
+    if (this.holding) return
     this.tap.clip = input
     this.tap.out = events
     board.set(this.trackId, this.tap)
@@ -465,44 +569,54 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.cancellations = []
     this.graph.reset()
     this.audition = null
-    this.instrument.allNotesOff()
+    this.instrument?.allNotesOff()
   }
 
-  /** Plays one short note through this track's instrument (hearing a note while editing it). */
+  /** Plays one short note through this track's instrument (hearing a note while editing it); none before the first is installed. */
   auditionNote(pitch: number, velocity: number): void {
     this.endAudition()
-    this.instrument.noteOn(pitch, velocity)
+    const instrument = this.instrument
+    if (instrument === null) return
+    instrument.noteOn(pitch, velocity)
     this.audition = { pitch, framesLeft: Math.round(AUDITION_SECONDS * this.sampleRate) }
   }
 
   private endAudition(): void {
-    if (this.audition) this.instrument.noteOff(this.audition.pitch)
+    if (this.audition) this.instrument?.noteOff(this.audition.pitch)
     this.audition = null
   }
 
   private apply(event: NoteEvent): void {
+    const instrument = this.instrument
+    if (instrument === null) return
     switch (event.kind) {
       case 'noteOn':
-        this.instrument.noteOn(event.pitch, event.velocity, event.identity)
+        instrument.noteOn(event.pitch, event.velocity, event.identity)
         break
       case 'noteOff':
-        this.instrument.noteOff(event.pitch, event.identity)
+        instrument.noteOff(event.pitch, event.identity)
         break
       case 'allOff':
-        this.instrument.allNotesOff(event.scope)
+        instrument.allNotesOff(event.scope)
         break
     }
   }
 
-  /** Adds `frames` samples of this track, through its insert graph and through its channel strip, into the buses (or the one a mono group bus is, at its width). */
+  /**
+   * Adds `frames` samples of this track, through its insert graph and through its channel strip, into the buses (or the one a mono
+   * group bus is, at its width). Nothing while the track is held, until its instrument and its insert graph are installed.
+   */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
-    const dry = this.instrument.render(frames)
+    const instrument = this.instrument
+    if (this.holding || instrument === null) return
+    const dry = instrument.render(frames)
     mix.taps.write(this.trackId, 0, dry, frames)
     const sends = this.strip.sendsTo(mix.sends)
     const boards = this.boards
     boards.sends = sends
     boards.taps = mix.taps
     const signal = this.fx.process(dry, frames, boards)
+    if (signal === null) return
     mix.taps.write(this.trackId, 1, signal, frames)
     this.strip.mixInto(left, right, offset, frames, signal)
     this.strip.sendAll(sends, this.sendKnobs, signal, frames)

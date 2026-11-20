@@ -544,3 +544,116 @@ Step 1: plans in the commands (senior engineer; two review rounds).
   ADR-0010 rule 1 took the patch form's sentences, and gotchas the one on kept patches.
 
 Commit 694f1ab.
+
+Step 2: builds in slices (senior engineer; three review rounds, the first with a blocker).
+
+**What was built**
+* A build is a cursor over parts:
+  * each stage's nodes (`StageBuild`, the old `instantiateStage` moved);
+  * each voice's assembly;
+  * the automation wired a node at a time;
+  * the mix's views;
+  * the replay of the sets kept during the build;
+  * the install, last.
+* Classes: `GraphBuild`, `InstrumentBuild` and `FxGraphBuild` in `core/instrument`; `GraphBuilds`, `PendingGraph`,
+  `KeptSets` and `InsertGraph` in `core/engine`.
+* `Instrument` and `FxGraph` take a finished build, or build at once through the same code.
+* `GraphBuilds` places at most the budget at the first block of every 128 frames of output (once per quantum, never twice
+  when a loop's end or a count-in splits it), across the pending builds in the order they started. A step that doesn't fit
+  waits, unless nothing is placed yet; then it goes alone.
+* The worklet sets `BUILD_UNITS_PER_BLOCK` (48) after `prepare`. With no budget a build finishes and installs inside its
+  command, as before (decision 5).
+
+**Sets and installs**
+* Sets during a build reach the running graph at once. They are kept coalesced, the last per target, and replayed by the
+  build a set a step. Sets kept after that part ran are played at the swap and counted in its units (decision 6).
+* A second structural command drops the pending build.
+* The install is still a whole replacement:
+  * the graph is made and the sets played first;
+  * `setPatch` and a rebuilding `setVoices` end the track's notes there;
+  * the lanes are settled at the unison set at the install.
+
+**Failures**
+* A build that throws is dropped and counted (`failures`).
+* A new track whose first build fails is removed, as a failed add is without a budget.
+
+**A new track (nothing running)**
+* It is held whole until all its graphs are installed. It renders, taps and sends nothing.
+* It keeps time while held: the schedule runs, clips advance and launches start on their boundaries, but its events are
+  dropped. So a note sent while it is held is not played, and one queued for the block it starts in is.
+* An audio track that rendered held blocks fades in over 5 ms at its start.
+
+**Units**
+* `NodeDefinition.buildUnits(setup)`, declared where the harness measured a heavy `create`:
+  * `pingPong` 18 and `delay` 9 at 48 kHz, scaled by the rate;
+  * `reverb` 5;
+  * 2 for `pan`, the graph-in nodes, `downmix`, `xyPad`, `compressor`, `controlDelay`, `mapRange` and `smooth`.
+
+**Measurements** ([builds](../measurements/engine-pi-i4a/builds/README.md); load 8 to 10, not a baseline):
+* A unit is 2.3 µs. The heaviest `create` is `pingPong`, 37 to 45 µs.
+* The flagship at 32 × 4 is 1833 units in 39 slices, the same in two runs. Its slices at 48: median 0.11 ms, p90 0.13,
+  p99 0.25 to 0.29. The largest step is 5 units, and the install takes 0.02 ms.
+* The pool at the cap is 2,277,888 bytes, allocated in 0.003 ms.
+* Garbage per instance: 5.3 KB before the rework, 4.7 KB after.
+* The allocation probe matches I3b row for row in four runs. *Drop* 1161, *steal* 80, *automation* 36, *arp* 140 to 144
+  (noise), *bent* and *unison* 44, *unison-sets* 51, *arrangement* 1.4, the rest 0; 0 of 151 node rows.
+* The worklet probe read `typeof performance.now` as `'undefined'` (Chromium 156.0.8078.4), so decision 3's premise holds.
+
+**The gate**
+* Typecheck clean; 4888 unit tests (with the warm-up); golden 123 of 123, the 61 references exact.
+* Smoke 278; audio 37 (the worklet-scope probe added).
+* ADR-0010 rule 2 follows decisions 3 and 5 and says what is counted, including the one exception (an install playing
+  many late sets). Its Consequences say per graph and per quantum. ADR-0005 has `buildUnits` in its listing and "one
+  `ArrayBuffer` per graph".
+
+**Found in review and fixed in the rework**
+* A quantum split at a loop's end took two slices (the blocker).
+* A new track's instrument played unheard before its insert graph and came in mid-note with a step.
+* Lanes ramped from stale settings after the install.
+* The install was one indivisible step: 52 units for the flagship and 184 for 40 oscillators (0.55 to 1.28 ms on wide
+  patches).
+* The replay of kept sets was unbounded and could put the install off forever.
+* A build that threw with no budget stayed pending and grew a list.
+* A note sent with its track's add was dropped.
+* A launch on a held track started a bar late.
+* A failed first build left a track silent for good.
+
+**Decided by the owner**
+* **Cold builds.** Built cold, the shipped content's plans had a slice p99 of 0.80 to 0.85 ms, against 0.3 ms; their
+  median is the flagship's 0.16 ms. `prepareEngine` warmed only the types the project uses, so a later edit that added a
+  new type built cold. The owner chose to warm every registered type (2026-11-20; the other fix offered was to count a
+  type's first creates higher):
+  * `warmNodeCreates` (`core/dsp/warm-creates.ts`) calls each type's `create` once at its defaults
+    (`defaultNodeSetup`, the plan's setup shape). It doesn't go through `StageBuild`, which needs a plan the worklet
+    may not compile. `prepareEngine` calls it first: about 1.6 ms and 5 MB of transient lines at 48 kHz.
+  * The harness builds the real plans in a thread of their own: `build/slice/real@48` warmed as the worklet does,
+    `build/slice/real-cold@48` cold, each after a new session's preparation, slices with a collection counted apart.
+    From run 3 the first id means the warmed row; runs 1 and 2 measured it cold, in process.
+  * Warmed: median 0.14 ms, p99 0.54 to 0.59 over all slices (collections), **0.31 to 0.34 over the slices with none**;
+    cold in the same harness 0.39 to 0.41. What is left is the build's own code on paths the prepared project didn't
+    take (the first slices after preparation: a stereo master graph of 15 types), not a type's `create`.
+  * The owner accepted holding the p99 of the slices with no collection against 0.3 ms, collections reported apart.
+    Kept as an idea for step 4, if its trace shows the first slices matter: the host sends a small warm-up plan with
+    `prepare` (every type, stereo, a voice with lanes, routes), built once at once and once in slices.
+* **GC pauses** fall inside slices: 2.4 to 2.8 ms for the flagship at the cap and 14 to 19 ms for 40 oscillators. Garbage
+  is 4.7 KB an instance, most of it the nodes' own `create`. A budget of work can't bound these pauses. Step 4's worklet
+  trace will show what reaches the callbacks.
+
+**Kept for later**
+* Units near 1.5 flip between runs (`perlin`, `pitch`, `comb`, sometimes `divide`, `clamp`, `schmitt`, `clock`); they
+  are left at 1 under the constant's 2× margin.
+* `effectivePatch()` is now typed `Instrument | null`.
+* A non-strict engine's tools set the budget only if asked.
+* From the warm-up's review, for step 4's trace:
+  * The warmed row's slices with a collection are no shorter than the cold row's (longest 0.84 to 0.92 ms against
+    0.69 to 0.82). The warm-up's garbage may bring a collection into the first builds; the worker should record each
+    collection's kind, length and slice.
+  * The warmed p99 of the slices with no collection rests on two runs (0.338, 0.306); more runs would settle it.
+  * The real rows' worker runs only under `npm run measure`; no unit test loads it, and the gate stays green if it breaks.
+
+**For step 7's docs**
+* `dev/common-changes.md` 17 ("Add a DSP node": declare `buildUnits` when `create` is heavy).
+* `architecture/graphs-and-nodes.md` 48 (the definition's fields).
+* The architecture text on builds and held tracks.
+
+Commit: (filled in below).

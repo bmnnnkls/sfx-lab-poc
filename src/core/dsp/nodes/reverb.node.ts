@@ -3,6 +3,7 @@ import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec,
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { INPUT_GAIN, MAX_PREDELAY_SECONDS, REVERB_PARAMS, ReverbTank, WET_GAIN, loopInto, reverbTailSeconds, spreadOffset } from './reverb-tank'
+import { unitsAtRate } from './build-units'
 
 const PARAMS: readonly ParamSpec[] = [
   ...REVERB_PARAMS,
@@ -108,5 +109,7 @@ export const reverbNode: NodeDefinition = {
   // instance declares its own channel's tank, whose longer lines ring a little longer, so a lifted node's longest is its widest
   // channel's.
   tailSeconds: ({ sampleRate, channel }: NodeSetup, values: Float64Array) => reverbTailSeconds(sampleRate, values, spreadOffset(values[SPREAD] as number, channel)),
+  // Twelve lines and their state per instance: four to five light nodes' work to make at 48 kHz (the build harness).
+  buildUnits: unitsAtRate(5),
   create: ({ sampleRate, structural, channel }) => new Reverb(sampleRate, spreadOffset(structural[SPREAD] as number, channel)),
 }

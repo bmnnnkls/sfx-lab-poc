@@ -5,6 +5,7 @@ import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, dela
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { heldValue } from './tail'
+import { unitsAtRate } from './build-units'
 
 /** `MAX_DELAY_SECONDS` as this module's own constant, for the loop that reads it (an imported one is a load each time). */
 const LONGEST = MAX_DELAY_SECONDS
@@ -171,5 +172,7 @@ export const delayNode: NodeDefinition = {
   channels: 'lift',
   tailSeconds: ({ channel }: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values, channel), heldValue(values, PARAMS, FEEDBACK)),
   gapSeconds: ({ channel }: NodeSetup, values: Float64Array) => timeOf(values, channel),
+  // Its line holds `MAX_DELAY_SECONDS`: six to nine light nodes' work to make at 48 kHz (the build harness).
+  buildUnits: unitsAtRate(9),
   create: ({ sampleRate, channel }) => new Delay(sampleRate, channel),
 }

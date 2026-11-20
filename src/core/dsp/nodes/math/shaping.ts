@@ -1,6 +1,7 @@
 import type { ParamSpec } from '../../types'
 import { CURVE_OPTIONS } from '../control-value'
 import { mathNode } from './math-node'
+import { fixedUnits } from '../build-units'
 
 /** Wide bounds: no real knob range, so bindings only (ADR-0004 "The value of a parameter" rule 7). */
 const BOUND = 100000
@@ -11,6 +12,8 @@ const BEND = 3
 
 export const mapRangeNode = mathNode({
   type: 'mapRange',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   label: 'Map range',
   pure: true,
   operands: [{ id: 'in', label: 'In', default: 0 }],

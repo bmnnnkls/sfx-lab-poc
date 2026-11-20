@@ -30,7 +30,7 @@ const render = (engine: Engine, frames: number): void => {
 
 /** Each sounding (not released) note's number, by its key. */
 const numbers = (engine: Engine): Record<number, number> =>
-  Object.fromEntries(runtimeOf(engine).effectivePatch().voiceNotes().filter(({ released }) => !released).map(({ pitch, number }) => [pitch, number]))
+  Object.fromEntries(runtimeOf(engine).effectivePatch()!.voiceNotes().filter(({ released }) => !released).map(({ pitch, number }) => [pitch, number]))
 
 const setup = (notes = [createNote(67, 0, 1), createNote(60, 0, 1), createNote(64, 0, 1), createNote(62, 2, 1)], voices: VoiceSettings = defaultVoiceSettings(8)) => {
   const engine = new Engine(RATE)
@@ -102,7 +102,7 @@ describe('a note’s random value through a run', () => {
       for (let beat = 0; beat < 4; beat++) {
         render(engine, beat * BEAT + 256 - at)
         at = beat * BEAT + 256
-        found.push(runtimeOf(engine).effectivePatch().readouts().show!)
+        found.push(runtimeOf(engine).effectivePatch()!.readouts().show!)
       }
       return found
     }
@@ -117,7 +117,7 @@ describe('a note’s random value through a run', () => {
 
 describe('the run’s last pitch', () => {
   const glide: VoiceSettings = { ...defaultVoiceSettings(8), glide: { mode: 'always', time: 1, unit: 'seconds' } }
-  const shown = (engine: Engine): number => 69 + 12 * Math.log2(runtimeOf(engine).effectivePatch().readouts().show! / 440)
+  const shown = (engine: Engine): number => 69 + 12 * Math.log2(runtimeOf(engine).effectivePatch()!.readouts().show! / 440)
 
   it('a note glides from the last note through a rebuild, and the first note of a new run does not glide', () => {
     const engine = setup([createNote(60, 0, 1), createNote(72, 2, 1)], glide)

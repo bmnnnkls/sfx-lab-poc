@@ -1,6 +1,7 @@
 import { MAX_BLOCK_FRAMES } from '../block'
 import { type DownmixMatrix, MAX_CHANNELS, downmixInto, downmixMatrix, layoutOf } from '../layout'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ProcessContext } from '../types'
+import { fixedUnits } from './build-units'
 
 export const RETURN_IN_TYPE = 'returnIn'
 export const MASTER_IN_TYPE = 'masterIn'
@@ -61,6 +62,8 @@ const graphIn = (type: string, label: string): NodeDefinition => ({
   params: [],
   insertOnly: true,
   channels: 'layout',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   create: (setup: NodeSetup) => new GraphIn(setup.channels),
 })
 

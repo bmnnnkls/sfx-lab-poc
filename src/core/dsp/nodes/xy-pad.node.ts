@@ -1,6 +1,7 @@
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ProcessContext } from '../types'
 import { AXIS_SIZE, axisParams, axisValue } from './control-value'
 import { HeldParams, everyParam } from './held-params'
+import { fixedUnits } from './build-units'
 
 const PARAMS = [...axisParams('x', 'X', 0.5), ...axisParams('y', 'Y', 0.5)]
 
@@ -54,5 +55,7 @@ export const xyPadNode: NodeDefinition = {
   paramSockets: false,
   channels: 'mono',
   blockMode: true,
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   create: () => new XYPad(),
 }

@@ -294,6 +294,11 @@ export interface NodeDefinition {
   /** What the node delays its signal by, in samples (0 by default). */
   readonly latencySamples?: (setup: NodeSetup) => number
   /**
+   * The work of one `create` in units of a build's budget (ADR-0010 rule 2): 1 by default, more for a node whose `create` is heavy
+   * (long lines, many tables). One unit is a light node's place in a stage; the harness measures each type against it.
+   */
+  readonly buildUnits?: (setup: NodeSetup) => number
+  /**
    * How long it keeps sounding after its input stops, in seconds (0 by default; `Infinity` for feedback loops), at the
    * parameter values given: every parameter's value by its index in `params`, as doubles (structural ones included).
    */

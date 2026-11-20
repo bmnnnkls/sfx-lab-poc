@@ -1,28 +1,20 @@
 import {
-  DEFAULT_TEMPO,
   type DownmixMatrix,
   type DspNode,
-  MAX_CHANNELS,
   MAX_LATCHED,
-  type NodeDefinition,
   type NodeIO,
   type ParamFrame,
   type ParamLatch,
-  type PortSpec,
   type ProcessContext,
-  type TrackExpression,
   latchEvents,
-  requireNodeDefinition,
 } from '../dsp'
-import { followsChannels } from '../patch'
-import type { SampleLookup } from '../sample'
-import { RunningTable } from './param-table'
-import type { PlanNode, PlanStage } from './plan'
-import type { BufferPool, PlanBuffer } from './pool'
+import type { RunningTable } from './param-table'
+
+export { LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
 /*
- * Runs a plan (`plan.ts`) over a buffer pool (ADR-0005): `instantiateStage` creates every node and resolves every buffer
- * index to its views once; `runStage` is then a flat loop over the nodes with no closures and no allocation.
+ * Runs a plan (`plan.ts`) over a buffer pool (ADR-0005): `instantiateStage` (`stage-build.ts`) creates every node and resolves every
+ * buffer index to its views once; `runStage` is then a flat loop over the nodes with no closures and no allocation.
  *
  * Per node and block:
  *
@@ -68,20 +60,6 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 /** One context object per stage, filled in place every block. */
 export type StageContext = Mutable<ProcessContext>
-
-/** A context with every field present, so all stages' contexts keep one shape. */
-export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
-  frames: 0,
-  hop: 1,
-  sampleRate,
-  tempo: DEFAULT_TEMPO,
-  voice: undefined,
-  samples,
-  expression,
-  input: undefined,
-  sends: undefined,
-  taps: undefined,
-})
 
 /** A sum of a running node (`PlanSum`, resolved to views). Exported for its tests. */
 export interface RunningSum {
@@ -144,7 +122,7 @@ export interface RunningNode {
 }
 
 /** Where `setStageRouteDepth` finds a route: its table and its place there. */
-interface RouteRef {
+export interface RouteRef {
   readonly table: RunningTable
   readonly index: number
 }
@@ -168,181 +146,6 @@ export interface RunningStage {
    */
   fullRate: boolean
 }
-
-/** A definition's parameter indices by id, its ids and its latches, shared by every node of the type. */
-interface ParamTable {
-  readonly params: ReadonlyMap<string, number>
-  readonly ids: readonly string[]
-  readonly latches: ReadonlyArray<ParamLatch | undefined>
-}
-
-const paramTables = new WeakMap<NodeDefinition, ParamTable>()
-
-const paramTable = (definition: NodeDefinition): ParamTable => {
-  let table = paramTables.get(definition)
-  if (!table) {
-    table = {
-      params: new Map(definition.params.map((spec, index) => [spec.id, index])),
-      ids: definition.params.map((spec) => spec.id),
-      latches: definition.params.map((spec) => spec.latch),
-    }
-    paramTables.set(definition, table)
-  }
-  return table
-}
-
-/** Which parameters of a plan node are bound, and each one's table, shared by its instances in every voice. */
-interface WiredParams {
-  readonly bound: Uint8Array
-  readonly tableOf: Int16Array
-}
-
-const wiredTables = new WeakMap<PlanNode, WiredParams>()
-
-const wiredOf = (node: PlanNode, count: number): WiredParams => {
-  let wired = wiredTables.get(node)
-  if (!wired) {
-    const bound = new Uint8Array(count)
-    const tableOf = new Int16Array(count).fill(-1)
-    node.tables.forEach((table, index) => {
-      tableOf[table.param] = index
-      if (table.bindings.length > 0) bound[table.param] = 1
-    })
-    wired = { bound, tableOf }
-    wiredTables.set(node, wired)
-  }
-  return wired
-}
-
-/** How far apart two lanes of one voice put their nodes' salts (`NodeSetup.voiceSalt`): above any slot, so no two copies share one. */
-export const LANE_SALT_STRIDE = 64
-
-/**
- * Creates every node of `plan` and resolves its buffers to views of `pool`: `voice` is the voice instantiated, -1 outside a voice
- * stage, and `lane` its unison lane (ADR-0007 rule 3), whose copy of the voice region the stage's buffers are in. Its nodes' salt is
- * the slot plus `LANE_SALT_STRIDE` times the lane, so lane 0's is the slot (ADR-0012), and their `NodeSetup.lane` the lane. Nodes are
- * created in plan order, each instance with its setup, then given its sample and track, as `compileStage` did.
- */
-export const instantiateStage = (
-  plan: PlanStage,
-  buffers: readonly PlanBuffer[],
-  pool: BufferPool,
-  context: StageContext,
-  voice = -1,
-  lane = 0,
-): RunningStage => {
-  const at = (index: number): PlanBuffer => buffers[index] as PlanBuffer
-  const copy = voice < 0 ? 0 : voice * pool.lanes + lane
-  // One view per channel of a buffer, however many readers it has.
-  const cache = new Map<number, Float32Array>()
-  const view = (index: number, channel: number): Float32Array => {
-    const key = index * MAX_CHANNELS + Math.min(channel, at(index).channels - 1)
-    let found = cache.get(key)
-    if (!found) {
-      found = pool.channel(at(index), channel, copy)
-      cache.set(key, found)
-    }
-    return found
-  }
-  const views = (index: number): Float32Array[] => Array.from({ length: at(index).channels }, (_, channel) => view(index, channel))
-  const first = (index: number): Float32Array => view(index, 0)
-  const routes = new Map<string, RouteRef>()
-  const frameContext = stageContext(context.sampleRate, context.samples, context.expression)
-  frameContext.frames = 1
-
-  const nodes = plan.nodes.map((node): RunningNode => {
-    const definition = requireNodeDefinition(node.type)
-    const runs = node.setups.map((setup) => {
-      const dsp = definition.create(voice >= 0 ? { ...setup, voiceSalt: voice + LANE_SALT_STRIDE * lane, lane } : setup)
-      if (node.sampleId !== undefined) dsp.setSample?.(node.sampleId)
-      if (node.trackId !== undefined) dsp.setTrack?.(node.trackId)
-      if (node.tuningId !== undefined) dsp.setTuning?.(node.tuningId)
-      return dsp
-    })
-    // A lifted instance gets its own channel of every port that follows the node's channels; a port that declares its count
-    // (the filter's `cutoff`, the gain's `cv`, the compressor's `gr`) is shared by every instance.
-    const portViews = (port: PortSpec | undefined, index: number, channel: number): Float32Array[] =>
-      node.lifted && port !== undefined && followsChannels(port) ? [view(index, channel)] : views(index)
-    const ios = runs.map((_, channel): NodeIO => ({
-      inputs: node.inputs.map((index, p) => (index < 0 ? null : portViews(definition.inputs[p], index, channel))),
-      outputs: node.outputs.map((index, p) => portViews(definition.outputs[p], index, channel)),
-    }))
-    const count = definition.params.length
-    const values = Float64Array.from(node.values)
-    const paramBuffers: Array<Float32Array | null> = Array.from({ length: count }, () => null)
-    const latched = Uint16Array.from(node.latched)
-    const { params, ids, latches } = paramTable(definition)
-    const { bound, tableOf } = wiredOf(node, count)
-    const tables = node.tables.map((table) => new RunningTable(table, values[table.param] as number, first))
-    for (const table of tables) table.ids.forEach((id, index) => routes.set(id, { table, index }))
-    // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
-    const frameSources: Float32Array[] = []
-    const frameInputs: Float32Array[] = []
-    const frameIos = node.blockMode
-      ? ios.map((io): NodeIO => ({
-          inputs: io.inputs.map((channels) =>
-            channels === null
-              ? null
-              : channels.map((source) => {
-                  const input = new Float32Array(1)
-                  frameSources.push(source)
-                  frameInputs.push(input)
-                  return input
-                }),
-          ),
-          outputs: io.outputs,
-        }))
-      : NO_IOS
-    const frameOutputs = node.blockMode ? [...new Set(ios.flatMap((io) => io.outputs.flat()))] : NO_VIEWS
-    const lastValues = node.blockMode ? new Float64Array(count) : NO_VALUES
-    return {
-      id: node.id,
-      runs,
-      ios,
-      params,
-      paramIds: ids,
-      bound,
-      tableOf,
-      tables,
-      values,
-      buffers: paramBuffers,
-      latched,
-      frame: { values, buffers: paramBuffers, latched },
-      latches,
-      latchPending: latched.some((count) => count > 0),
-      createdLatched: node.latched,
-      curves: Array.from({ length: count }, () => null),
-      curveCount: 0,
-      sums: node.sums.map((sum): RunningSum => {
-        const targets = views(sum.target)
-        const downmix = sum.sources.map((_, k) => sum.downmix?.[k] ?? null)
-        return {
-          targets,
-          // A mono source is heard in every channel (its one view in each); one the table takes is read whole.
-          sources: sum.sources.map((source, k) => (downmix[k] === null ? targets.map((_, channel) => view(source, channel)) : views(source))),
-          downmix,
-          only: sum.sources.length === 1 ? (downmix[0] ?? null) : null,
-        }
-      }),
-      blockMode: node.blockMode,
-      wired: node.inputs.some((index) => index >= 0),
-      frameIos,
-      frameSources,
-      frameInputs,
-      frameOutputs,
-      lastFrame: node.blockMode ? { values: lastValues, buffers: Array.from({ length: count }, () => null), latched } : NO_FRAME,
-      lastValues,
-    }
-  })
-  const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
-  return { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context, routes, fresh: true, blockNodes, frameContext, fullRate: false }
-}
-
-/** What a node not in block mode holds in place of block mode's views, so every running node has one shape. */
-const NO_IOS: readonly NodeIO[] = []
-const NO_VIEWS: readonly Float32Array[] = []
-const NO_VALUES = new Float64Array(0)
-const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint16Array(0) }
 
 /** A voice starts a note: its next block ramps every parameter from its sources' frame 0, not from where the last note left it (ADR-0004 "Rates and smoothing" rule 1). */
 export const restartStage = (stage: RunningStage): void => {

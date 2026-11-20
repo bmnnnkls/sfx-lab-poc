@@ -39,12 +39,21 @@ masks without re-instantiating (ADR-0008).
    instrument, an insert graph, the master). A note graph is the exception: its order and its helpers' plan
    (`NoteGraph.sync`, `NoteControlGraph`) are still worked out in the worklet. Per-voice dormancy masks
    and the re-plans for `active` and routing choices are bit-mask walks over the plan, done in the worklet (ADR-0008).
-2. **Instantiate in slices.** The worklet builds the new instances across several render quanta, within a time budget
-   per quantum (0.3 ms to start with), while the old plan keeps playing.
+2. **Instantiate in slices.** The worklet builds the new instances across several render quanta, within a budget of
+   work per quantum, calibrated to 0.3 ms, while the old plan keeps playing. Work is counted in units: a node instance
+   placed is one, and a node whose `create` is heavy declares more (`buildUnits`, ADR-0005). Everything else a build does
+   is counted the same way: the voices put together, the automation over the instances, the sets made during the build,
+   and the install itself. So no step is bigger than the budget but a single heavy `create`, or an install that plays
+   many sets made in the build's last blocks (at most one per parameter, route and sample of the plan). The budget is
+   a constant in the code, chosen from the build harness's measurements so that a slice of the flagship voice's build
+   stays under 0.3 ms on the reference machine. A budget of work is deterministic and needs no clock; it bounds the
+   work, not a garbage collection that falls in a slice. With no budget set, a build finishes inside its command:
+   before the engine's first render, in a bounce, in the tests. The worklet sets the budget once it has prepared.
    * Voices and their unison lanes are built in background slices: the first voice first, then the rest within the
      budget. A note that finds no voice built yet takes a built one, by ADR-0007's steal rules. Nothing is built at
      note-on.
-   * Buffers come from the track's pool, one `ArrayBuffer` per track (ADR-0005).
+   * Buffers come from the new graph's own pool, one `ArrayBuffer` per graph and build (ADR-0005). The old pool is
+     dropped at the install.
    * A change of the voice or lane count adds or removes voices or lanes this way; it is not a whole swap.
 3. **Install with continuity.**
    * Kept instances (rule 5) **move** into the new plan at the swap block, with their state: held notes keep
@@ -75,10 +84,10 @@ masks without re-instantiating (ADR-0008).
 
 * Patching while playing becomes seamless: a feature for a lab, and a requirement for preset browsing on the
   flagship.
-* The engine needs a "pending plan" state and a swap scheduler per track, plus tests: a held note survives a rewire;
-  no quantum exceeds the budget while building a 32-voice patch; a reverb tail survives an insert-graph edit off its
-  path untouched, and an edit on its path with a 10 ms dip; no click on a swap (a measured discontinuity); a changed
-  delay maximum rebuilds only that node.
+* The engine needs a "pending plan" state and a swap scheduler per graph, plus tests: a held note survives a rewire; no
+  quantum places more than its budget of work while building a 32-voice patch; a reverb tail survives an insert-graph
+  edit off its path untouched, and an edit on its path with a 10 ms dip; no click on a swap (a measured discontinuity);
+  a changed delay maximum rebuilds only that node.
 * Partial overlap with BACKLOG P1 (the first-callback overrun): building up front at prepare time can go through the
   same slices.
 

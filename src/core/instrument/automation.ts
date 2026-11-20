@@ -1,7 +1,7 @@
 import { MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
 import { type RunningNode, type RunningStage, setNodeParam } from './executor'
 import type { RunningTable } from './param-table'
-import type { PlanStage } from './plan'
+import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 import { LinearRamp, RAMP_HELD, RAMP_TO, smoothingFrames } from './smoothing'
 
@@ -118,13 +118,13 @@ const NO_LANE = new Float64Array(0)
  */
 export class Automation {
   private readonly targets = new Map<string, Map<string, ParamTarget>>()
-  private readonly active: ParamTarget[]
+  private active: ParamTarget[] = []
   private activeCount = 0
   private readonly routes = new Map<string, RouteTarget>()
   /** The ramps being followed, the first `rampCount`; room for every target, so a set never grows the list. */
-  private readonly ramps: ParamTarget[]
+  private ramps: ParamTarget[] = []
   private rampCount = 0
-  private readonly depthRamps: RouteTarget[]
+  private depthRamps: RouteTarget[] = []
   private depthRampCount = 0
   /** Every running stage, for a parameter with no target (a structural or a bound one, an unknown id). */
   private readonly stages: RunningStage[] = []
@@ -135,50 +135,65 @@ export class Automation {
   /** The graph has rendered a block: from now on a set ramps. */
   private started = false
 
-  /** `stages` pairs each stage's plan with its running instances (one per voice for a voice stage). */
-  constructor(stages: ReadonlyArray<readonly [PlanStage, readonly RunningStage[]]>, buffers: readonly PlanBuffer[], pool: BufferPool) {
+  /**
+   * `stages` pairs each stage's plan with its running instances (one per voice for a voice stage). Without `open` it is made whole
+   * here; with it, it is empty, and a build adds the stages and their nodes in the same order (`addStages`, `addNode`), then `seal`s it.
+   */
+  constructor(stages: ReadonlyArray<readonly [PlanStage, readonly RunningStage[]]>, buffers: readonly PlanBuffer[], pool?: BufferPool, open = false) {
     for (const [plan, running] of stages) {
-      this.stages.push(...running)
-      const rate = running[0]?.context.sampleRate ?? 0
-      plan.nodes.forEach((node, index) => {
-        const instances = running.map((stage) => stage.nodes[index] as RunningNode)
-        const first = instances[0]
-        if (!first) return
-        const add = (param: number, target: ParamTarget) => {
-          const byParam = this.targets.get(node.id) ?? new Map<string, ParamTarget>()
-          byParam.set(first.paramIds[param] as string, target)
-          this.targets.set(node.id, byParam)
-        }
-        node.automation.forEach((slot, param) => {
-          if (slot < 0) return
-          const knob = knobOf(node.type, param)
-          const ramp = new LinearRamp(smoothingFrames(node.smoothMs[param] as number, rate), first.values, param, knob.scale)
-          add(param, new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale))
-        })
-        node.tables.forEach((table, t) => {
-          const tables = instances.map((instance) => instance.tables[t] as RunningTable)
-          const frames = smoothingFrames(table.smoothMs, rate)
-          if (table.bindings.length > 0) {
-            const bound = this.bound.get(node.id) ?? new Set<string>()
-            bound.add(first.paramIds[table.param] as string)
-            this.bound.set(node.id, bound)
-          }
-          if (table.curve) {
-            const lane = frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
-            const scale = (tables[0] as RunningTable).scale
-            const ramp = new LinearRamp(frames, first.values, table.param, scale)
-            add(table.param, new ParamTarget(table.param, NO_BUFFER, false, instances, tables, lane, ramp, knobOf(node.type, table.param).step, null, scale))
-          }
-          const audio = table.rate === 'audio' && !table.whole
-          table.routes.forEach((route, r) => {
-            const lane = audio && frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
-            this.routes.set(route.id, new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r)))
-          })
-        })
-      })
+      this.addStages(running)
+      for (let index = 0; index < plan.nodes.length; index++) this.addNode(plan.nodes[index] as PlanNode, index, running, buffers, pool as BufferPool)
     }
+    if (!open) this.seal()
+  }
+
+  /** The running instances of a stage, before its nodes. */
+  addStages(running: readonly RunningStage[]): void {
+    this.stages.push(...running)
+  }
+
+  /** The targets of node `index` of a stage, `node` its plan, in every instance of the stage (`running`). */
+  addNode(node: PlanNode, index: number, running: readonly RunningStage[], buffers: readonly PlanBuffer[], pool: BufferPool): void {
+    const rate = running[0]?.context.sampleRate ?? 0
+    const instances = running.map((stage) => stage.nodes[index] as RunningNode)
+    const first = instances[0]
+    if (!first) return
+    const add = (param: number, target: ParamTarget) => {
+      const byParam = this.targets.get(node.id) ?? new Map<string, ParamTarget>()
+      byParam.set(first.paramIds[param] as string, target)
+      this.targets.set(node.id, byParam)
+    }
+    node.automation.forEach((slot, param) => {
+      if (slot < 0) return
+      const knob = knobOf(node.type, param)
+      const ramp = new LinearRamp(smoothingFrames(node.smoothMs[param] as number, rate), first.values, param, knob.scale)
+      add(param, new ParamTarget(param, pool.channel(buffers[slot] as PlanBuffer, 0), true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale))
+    })
+    node.tables.forEach((table, t) => {
+      const tables = instances.map((instance) => instance.tables[t] as RunningTable)
+      const frames = smoothingFrames(table.smoothMs, rate)
+      if (table.bindings.length > 0) {
+        const bound = this.bound.get(node.id) ?? new Set<string>()
+        bound.add(first.paramIds[table.param] as string)
+        this.bound.set(node.id, bound)
+      }
+      if (table.curve) {
+        const lane = frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
+        const scale = (tables[0] as RunningTable).scale
+        const ramp = new LinearRamp(frames, first.values, table.param, scale)
+        add(table.param, new ParamTarget(table.param, NO_BUFFER, false, instances, tables, lane, ramp, knobOf(node.type, table.param).step, null, scale))
+      }
+      const audio = table.rate === 'audio' && !table.whole
+      table.routes.forEach((route, r) => {
+        const lane = audio && frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
+        this.routes.set(route.id, new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r)))
+      })
+    })
+  }
+
+  /** Room for every target at once, so neither `set` nor `setParam` grows a list: once every node is added. */
+  seal(): void {
     const count = [...this.targets.values()].reduce((sum, byParam) => sum + byParam.size, 0)
-    // Room for every target at once, so neither `set` nor `setParam` grows a list.
     this.active = new Array<ParamTarget>(count)
     this.ramps = new Array<ParamTarget>(count)
     this.depthRamps = new Array<RouteTarget>(this.routes.size)

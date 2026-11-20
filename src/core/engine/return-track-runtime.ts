@@ -27,6 +27,7 @@ export class ReturnTrackRuntime extends StereoBus {
   }
 
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
-    this.strip.mixInto(left, right, offset, frames, this.process(frames, mix))
+    const signal = this.process(frames, mix)
+    if (signal !== null) this.strip.mixInto(left, right, offset, frames, signal)
   }
 }

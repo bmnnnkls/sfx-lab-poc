@@ -102,6 +102,7 @@ interface NodeSetup {
 | `ports[i].kind`, `ports[i].carries` | Transport (`audio`, `notes`) and meaning (ADR-0003) |
 | `channels` | How the node handles N channels (ADR-0006): `'mono'` (one channel: the engine downmixes what arrives), `'lift'` (one state per channel, run N times; the default) or `'layout'` (handles the layout itself, declaring the layouts it accepts and produces) |
 | `latencySamples(setup)` | What the node delays its signal by (0 by default) |
+| `buildUnits(setup)` | The work of one `create`, in units of a graph build's budget (ADR-0010 rule 2): 1 by default, more for a node whose `create` is heavy (long lines, many tables), as the build harness measures it against a light node's |
 | `tailSeconds(setup, values)` | How long it keeps sounding after its input stops, at the parameter values given (`values`: every parameter's value by index, as doubles; the held ones at runtime), so a lowpass at 2 kHz declares its own short ring, not the worst case over its ranges (0 by default; `Infinity` for a node that never decays, which none declares: every tail so far is the decay to −80 dB below the input, capped at 30 s). Used by runtime sleep and by wake-up resets (ADR-0008) |
 | `gapSeconds(setup, values)` | The longest silence the node can leave after its input stops before it sounds again, at the values given (a delay's or ping-pong's time; 0 by default: a filter, a resonator or a reverb only decays). Gaps add up through nodes in series, so the bounce renders its whole tail budget when any node of the project's graphs declares a gap, and otherwise ends a tail after its quiet stretch |
 | `generator` | `true` for nodes that make sound without input (oscillators, noise, samplers, resonators that ring forever). They never sleep (ADR-0008) |
@@ -147,8 +148,9 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   plus buffer pools and one context object per stage, reused. It runs it without per-block closures or allocation.
   The plan is computed by whoever builds engine commands (`diffProject`), so the worklet, the bounce and the tests get
   it the same way (ADR-0010).
-* The buffer pool of a track is views into **one `ArrayBuffer`**, so a WASM kernel (ADR-0013) can later work on the
-  buffers in a WASM memory by changing that one allocation, without copies.
+* The buffer pool of a graph is views into **one `ArrayBuffer` per graph**, so a WASM kernel (ADR-0013) can later work
+  on the buffers in a WASM memory by changing that one allocation, without copies. A new plan is built in a pool of its
+  own beside the running graph, and the old pool is dropped at the install (ADR-0010).
 * Buffers are planar with N channels (N fixed when the graph is compiled, at most 16; ADR-0006). Lifted nodes get one
   state per channel; `layout` nodes get all N channels at once.
 * The per-frame re-run of an automated node is removed. Automation writes into parameter buffers.

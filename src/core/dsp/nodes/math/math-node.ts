@@ -79,6 +79,8 @@ export interface MathSpec {
    * mode (`blockMode`, ADR-0005), which a rule with state can't.
    */
   readonly pure?: true
+  /** What its `create` costs in build units (`NodeDefinition.buildUnits`), when more than a light node's. */
+  readonly buildUnits?: (setup: NodeSetup) => number
   /**
    * The settings (by id) whose `block` works out something that costs from them: an `exp`, a `pow`, a `log`, a table.
    * Under a buffer on those alone, `block` runs once per stretch of `MODULATION_BLOCK` frames, with their values at its last
@@ -367,6 +369,7 @@ export const mathNode = (spec: MathSpec): NodeDefinition => {
     // the frames it skipped, so only a pure rule renders in block mode (ADR-0005), and it needs nothing for it: its frame is the
     // rule on its operands' and settings' last frames.
     ...(spec.pure === true ? { blockMode: true as const } : {}),
+    ...(spec.buildUnits === undefined ? {} : { buildUnits: spec.buildUnits }),
     create: (setup) => new MathNode(spec, params, setup),
   }
 }

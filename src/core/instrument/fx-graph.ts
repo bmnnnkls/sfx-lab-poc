@@ -1,11 +1,11 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
 import type { EffectiveDomain } from '../patch'
 import type { SampleLookup } from '../sample'
-import { Automation } from './automation'
+import type { Automation } from './automation'
 import { type EffectiveSource, readStageEffective, stageEffectiveKeys } from './effective'
-import { type RunningStage, instantiateStage, runStage, setStageSample, stageContext, stageReadouts } from './executor'
+import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
+import { type FxGraphBuild, fxGraphBuild } from './fx-graph-build'
 import type { GraphPlan } from './plan'
-import { BufferPool, type PlanBuffer } from './pool'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 
 /**
@@ -42,17 +42,21 @@ export class FxGraph implements EffectiveSource {
     tempo = DEFAULT_TEMPO,
     /** Where the frames replaced at the output are counted; the engine passes its own, so a rebuilt graph keeps counting into the same total. */
     nonFinite: NonFiniteCount,
+    /** The plan's instances, built in slices or at once (`fxGraphBuild`, ready; ADR-0010 rule 2). Without it the graph builds them here, at once. */
+    built?: FxGraphBuild,
   ) {
     this.tempo = tempo
     this.nonFinite = nonFinite
     this.input = plan.input
-    const buffers = new BufferPool(plan.graphFrames, 0, 0)
-    const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
-    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, stageContext(sampleRate, samples))
-    this.automation = new Automation([[plan.stage, [this.stage]]], plan.buffers, buffers)
-    this.out = buffers.channels(at(plan.out))
-    this.sanitizeAt = plan.sanitize.flatMap(({ buffer }) => buffers.channels(at(buffer)))
-    this.sinks = plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => buffers.channels(at(node.sink)))
+    const build = built ?? fxGraphBuild(plan, sampleRate, samples).complete()
+    if (!build.ready || build.plan !== plan) throw new Error('an insert graph made from a build of another plan, or from one not ready')
+    // Everything is made by the build (its stage, its automation, its views): the graph only takes them.
+    this.stage = build.stage.running
+    this.automation = build.automation
+    const { out, sanitizeAt, sinks } = build.views
+    this.out = out
+    this.sanitizeAt = sanitizeAt
+    this.sinks = sinks
   }
 
   /** The channels the graph's owner hands `process`, as its plan was compiled for: one when it was compiled for none. */

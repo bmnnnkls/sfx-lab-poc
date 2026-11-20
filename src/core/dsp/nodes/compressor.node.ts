@@ -3,6 +3,7 @@ import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessCon
 import { FOLLOW_MODES } from './analysis/follower'
 import { FLOOR_DB } from './analysis/level.node'
 import { HeldParams } from './held-params'
+import { fixedUnits } from './build-units'
 
 /** A stretch's first frame is one where `i & STRETCH_MASK` is 0 (`MODULATION_BLOCK`, as this module's own constant for the loop). */
 const STRETCH_MASK = MODULATION_BLOCK - 1
@@ -209,5 +210,7 @@ export const compressorNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'layout',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   create: () => new Compressor(),
 }

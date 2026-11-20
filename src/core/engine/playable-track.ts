@@ -52,8 +52,11 @@ export interface PlayableTrack {
   readonly strip: ChannelStrip
   /** The channels of its layout (ADR-0006 rule 5): what its insert graph outputs, its strip takes and, for a return or a group bus, its board slot holds. */
   readonly channels: number
-  /** A new layout, which rebuilds the insert graph (ADR-0010) from `fx`, its plan compiled from the graph as the project has it now at the new width. */
-  setLayout(layout: EndLayout, fx: GraphPlan): void
+  /**
+   * A new layout, which rebuilds the insert graph (ADR-0010) from `fx`, its plan compiled from the graph as the project has it now at
+   * the new width; the track takes the layout when the graph is installed, `onInstall` first (`setFx`).
+   */
+  setLayout(layout: EndLayout, fx: GraphPlan, onInstall?: () => void): void
   launchClip(clipId: string): void
   /** Launches the clip in scene slot `scene`, or stops the track if that slot is empty. */
   launchScene(scene: number): void
@@ -82,8 +85,16 @@ export interface PlayableTrack {
   setTempo(bpm: number): void
   /** The beats in a bar, where a launch or a stop waits for (the engine sets it when a track is added and whenever the bar length changes). */
   setBeatsPerBar(beats: number): void
-  /** Replaces the insert graph with one made from its plan. Structural changes restart it (its tails are lost); knob changes go through `setParam`. */
-  setFx(fx: GraphPlan): void
+  /**
+   * Replaces the insert graph with one made from its plan, built beside the running one and installed at a block's edge once built,
+   * `onInstall` first (ADR-0010 rule 2; at once while the engine has no budget). Structural changes restart it (its tails are lost);
+   * knob changes go through `setParam`.
+   */
+  setFx(fx: GraphPlan, onInstall?: () => void): void
+  /** Forgets the track's pending builds: it is removed or replaced. */
+  dropBuilds(): void
+  /** Set by the engine: what happens when a build of a track that hasn't started fails (it is removed, as a failed add). */
+  whenStartFails?: () => void
   /** Changes a parameter in the named graph (a set from outside: it ramps, ADR-0004 "Rates and smoothing" rule 4). Legacy commands without a graph visit both. */
   setParam(nodeId: string, paramId: string, value: number, graph?: 'patch' | 'fx' | 'notes'): void
   /** `setParam` with the value in `values[0]`, handed on in place: a stream of sets allocates nothing (a double passed to a call is boxed). */

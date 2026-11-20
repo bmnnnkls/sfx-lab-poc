@@ -1,12 +1,16 @@
-import { Engine, type EngineCommand } from '@core'
+import { BUILD_UNITS_PER_BLOCK, Engine, type EngineCommand } from '@core'
 import { type HostMessage, PROCESSOR_NAME, type WorkletMessage } from '../protocol'
 import { prepareEngine } from './prepare-engine'
 
 const STATUS_INTERVAL_SECONDS = 1 / 30
 
+/** What `typeof performance.now` reads in this scope: whether the worklet has a clock (I4a decision 3's premise). */
+const performanceNow = (): string => typeof (globalThis as { performance?: { now?: unknown } }).performance?.now
+
 /**
  * Thin AudioWorklet shell: forwards commands to the Engine and pulls audio from it. The engine is strict: every graph comes as the plan
- * the host compiled (ADR-0010 rule 1), and a command carrying a patch throws.
+ * the host compiled (ADR-0010 rule 1), and a command carrying a patch throws. Until `prepare` the engine builds every graph inside its
+ * command; once prepared it builds them across render quanta, within a budget of work per block (ADR-0010 rule 2).
  */
 class EngineProcessor extends AudioWorkletProcessor {
   private readonly engine = new Engine(sampleRate, { strict: true })
@@ -59,9 +63,11 @@ class EngineProcessor extends AudioWorkletProcessor {
       if (!this.prepared) {
         prepareEngine(this.initialCommands ?? [], sampleRate)
         this.engine.prepareTopology()
+        // The commands so far are built; from the first block on a new graph is built in slices while the running one plays.
+        this.engine.setBuildBudget(BUILD_UNITS_PER_BLOCK)
         this.prepared = true
       }
-      this.port.postMessage({ kind: 'ready' } satisfies WorkletMessage)
+      this.port.postMessage({ kind: 'ready', performanceNow: performanceNow() } satisfies WorkletMessage)
     } catch (error) {
       this.preparationError = error instanceof Error ? error.message : String(error)
       this.port.postMessage({ kind: 'preparation-error', message: this.preparationError } satisfies WorkletMessage)

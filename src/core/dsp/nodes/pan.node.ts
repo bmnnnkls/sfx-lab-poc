@@ -2,6 +2,7 @@ import { MAX_BLOCK_FRAMES, MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '..
 import type { DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { type DownmixMatrix, MAX_CHANNELS, balanceGains, downmixInto, downmixMatrix, layoutOf, placeGains } from '../layout'
 import { HeldParams } from './held-params'
+import { fixedUnits } from './build-units'
 
 const PARAMS: readonly ParamSpec[] = [{ id: 'pan', label: 'Pan', min: -1, max: 1, default: 0, step: 0.01 }]
 
@@ -144,5 +145,7 @@ export const panNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
   channels: 'layout',
+  // Its scratch channels: two to three light nodes' work to make (the build harness).
+  buildUnits: fixedUnits(3),
   create: () => new Pan(),
 }

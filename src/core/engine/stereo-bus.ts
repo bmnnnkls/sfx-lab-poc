@@ -1,9 +1,11 @@
-import { type Channels, DEFAULT_TEMPO, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
-import { FxGraph, type GraphPlan, type NonFiniteCount } from '../instrument'
+import { type Channels, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
+import type { EffectiveSource, GraphPlan, NonFiniteCount } from '../instrument'
 import { DEFAULT_END_LAYOUT, type EndLayout, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
 import { ChannelStrip } from './channel-strip'
+import type { GraphBuilds } from './graph-builds'
+import { InsertGraph } from './insert-graph'
 import type { MixContext, PlayableTrack, PlaybackMode } from './playable-track'
 
 const IDLE: LauncherStatus = { playingClipId: null, startBeat: null, queued: null }
@@ -15,32 +17,31 @@ const IDLE: LauncherStatus = { playingClipId: null, startBeat: null, queued: nul
  */
 export abstract class StereoBus implements PlayableTrack {
   readonly strip: ChannelStrip
-  private fx: FxGraph
-  protected targets: string[]
-  private sources: string[]
+  /** The insert graph, built beside the running one when a new plan comes (ADR-0010 rule 2). */
+  private readonly fx: InsertGraph
   /** Used when nothing was summed (no board slot): the graph then runs on silence and its tail rings out, at the bus's channels. */
   private readonly silence: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
   private readonly silenceMono: Channels = [this.silence[0] as Float32Array]
+  /** The layout the running graph is compiled for, and the one the latest graph sent is (installed with it). */
   private layout: EndLayout
-  private tempo = DEFAULT_TEMPO
+  private nextLayout: EndLayout
   /** The boards the insert graph sends to and reads from, handed to it in one object reused every block. */
   private readonly boards: { sends?: SendSink; taps?: SignalTaps } = { sends: undefined, taps: undefined }
 
+  /** A bus with no insert graph yet: the engine builds the first one (`setFx`), and the bus is silent until it is installed. */
   constructor(
     protected readonly trackId: string,
-    /** The insert graph's plan, compiled for the bus's layout in and out. */
-    fx: GraphPlan,
     volume: number,
     protected readonly sampleRate: number,
-    private readonly samples: SampleLookup,
+    samples: SampleLookup,
     protected readonly nonFinite: NonFiniteCount,
+    builds: GraphBuilds,
     layout: EndLayout = DEFAULT_END_LAYOUT,
   ) {
     this.layout = layout
+    this.nextLayout = layout
     this.strip = new ChannelStrip(volume, sampleRate)
-    this.fx = new FxGraph(fx, sampleRate, samples, DEFAULT_TEMPO, nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+    this.fx = new InsertGraph(sampleRate, samples, nonFinite, builds)
   }
 
   readouts(): Readonly<Record<string, number>> {
@@ -51,22 +52,39 @@ export abstract class StereoBus implements PlayableTrack {
     return null
   }
 
-  effectiveFx(): FxGraph {
-    return this.fx
+  effectiveFx(): EffectiveSource {
+    return this.fx.effective()
   }
 
   /** A bus has no clips to launch, so the bar length means nothing to it. */
   setBeatsPerBar(): void {}
 
   setTempo(bpm: number): void {
-    this.tempo = bpm
     this.fx.setTempo(bpm)
   }
 
-  setFx(fx: GraphPlan): void {
-    this.fx = new FxGraph(fx, this.sampleRate, this.samples, this.tempo, this.nonFinite)
-    this.targets = [...fx.sendTargets]
-    this.sources = [...fx.audioSources]
+  /** Builds the insert graph from `fx`, compiled for the latest layout, and installs it with that layout once built: `onInstall` first. */
+  setFx(fx: GraphPlan, onInstall?: () => void): void {
+    this.fx.build(
+      fx,
+      () => {
+        this.layout = this.nextLayout
+        onInstall?.()
+      },
+      undefined,
+      // A track whose first graph fails can't start.
+      () => {
+        if (this.fx.running === null) this.whenStartFails?.()
+      },
+    )
+  }
+
+  /** What the engine does when the build of the first insert graph fails: the track can't start (it is removed). */
+  whenStartFails?: () => void
+
+  /** Forgets a pending build: the bus is gone. */
+  dropBuilds(): void {
+    this.fx.dropBuild()
   }
 
   /** The channels of the bus's layout: its board slot, its graph's input and output, and what its strip takes. */
@@ -74,10 +92,10 @@ export abstract class StereoBus implements PlayableTrack {
     return endChannelsOf(this.layout)
   }
 
-  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width. */
-  setLayout(layout: EndLayout, fx: GraphPlan): void {
-    this.layout = layout
-    this.setFx(fx)
+  /** A new layout rebuilds the insert graph at its width (ADR-0010), from `fx`, its plan at the new width; the bus takes the layout when the graph is installed. */
+  setLayout(layout: EndLayout, fx: GraphPlan, onInstall?: () => void): void {
+    this.nextLayout = layout
+    this.setFx(fx, onInstall)
   }
 
   clearAutomation(): void { this.fx.clearAutomation() }
@@ -136,24 +154,27 @@ export abstract class StereoBus implements PlayableTrack {
   }
 
   sendTargets(): string[] {
-    return this.targets
+    return this.fx.sendTargets
   }
 
   audioSources(): string[] {
-    return this.sources
+    return this.fx.audioSources
   }
 
   /** What was summed for this bus in the `frames` of the stretch being mixed, if anything. */
   protected abstract input(mix: MixContext, frames: number): Channels | undefined
 
-  /** Runs the input through the graph, writing the taps before and after it, and returns the result (its layout's channels). */
-  protected process(frames: number, mix: MixContext): Channels {
+  /** Runs the input through the graph, writing the taps before and after it, and returns the result (its layout's channels); null while no graph runs. */
+  protected process(frames: number, mix: MixContext): Channels | null {
+    // Held whole until its insert graph is installed: no tap, no sound.
+    if (this.fx.running === null) return null
     const input = this.input(mix, frames) ?? (this.channels === 1 ? this.silenceMono : this.silence)
     mix.taps.write(this.trackId, 0, input, frames)
     const boards = this.boards
     boards.sends = this.strip.sendsTo(mix.sends)
     boards.taps = mix.taps
     const signal = this.fx.process(input, frames, boards)
+    if (signal === null) return null
     mix.taps.write(this.trackId, 1, signal, frames)
     return signal
   }

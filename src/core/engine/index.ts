@@ -1,4 +1,5 @@
 export { Engine, type EngineOptions } from './engine'
+export { BUILD_UNITS_PER_BLOCK, type BuildCounters } from './graph-builds'
 export { METRONOME_DEFAULT_DB, METRONOME_MAX_DB, METRONOME_MIN_DB } from './metronome'
 export type { CountInStart, EngineCommand, EngineSettings } from './commands'
 export { PatchForm } from './patch-form'

@@ -179,3 +179,39 @@ it("stamps the start after a count-in with its own frame's time, and the clock r
   expect(clock.beat(start - beat / 8)).toBeCloseTo(-1 / 8, 3)
   expect(clock.beat(start + beat)).toBeCloseTo(1, 3)
 })
+
+it('builds every graph at once until prepared, then in slices within the budget; its ready message says whether the scope has performance.now', async () => {
+  const { BUILD_UNITS_PER_BLOCK, createEmptyProject, diffProject, defaultVoiceSettings } = await import('@core')
+  const messages: WorkletMessage[] = []
+  class Shell {
+    port = { onmessage: (_event: { data: HostMessage }) => {}, postMessage: (message: WorkletMessage) => messages.push(message) }
+  }
+  let Processor: new () => Shell & { engine: import('@core').Engine; process(input: Float32Array[][], output: Float32Array[][]): boolean } = undefined!
+  vi.stubGlobal('sampleRate', 48000); vi.stubGlobal('currentTime', 0)
+  vi.stubGlobal('AudioWorkletProcessor', Shell)
+  vi.stubGlobal('registerProcessor', (_name: string, factory: typeof Processor) => { Processor = factory })
+  await import('./engine-processor')
+  const processor = new Processor()
+  const send = (command: import('@core').EngineCommand) => processor.port.onmessage({ data: { kind: 'command', command } })
+  const project = createEmptyProject()
+  const track = project.tracks[0]!
+  if (track.kind !== 'instrument') throw Error('instrument fixture')
+  // The host's plan form; before prepare the track is built inside its command.
+  for (const command of diffProject(null, project, true, { sampleRate: 48000 })) send(command)
+  expect(processor.engine.building.count).toBe(0)
+  processor.port.onmessage({ data: { kind: 'prepare' } })
+  expect(messages.find((message) => message.kind === 'ready')).toEqual({ kind: 'ready', performanceNow: typeof globalThis.performance?.now })
+  // After it, more voices than a block's budget is built across blocks while the running instrument plays on.
+  const more = { ...project, tracks: [{ ...track, voices: defaultVoiceSettings(32) }] }
+  for (const command of diffProject(project, more, true, { sampleRate: 48000 })) send(command)
+  expect(processor.engine.building.count).toBe(1)
+  const output = [[new Float32Array(128), new Float32Array(128)]]
+  let blocks = 0
+  while (processor.engine.building.count > 0 && blocks < 1000) {
+    processor.process([], output)
+    expect(processor.engine.building.lastUnits).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
+    blocks++
+  }
+  expect(blocks).toBeGreaterThan(1)
+  expect(processor.engine.building.count).toBe(0)
+})

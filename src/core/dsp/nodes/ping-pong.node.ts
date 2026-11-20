@@ -5,6 +5,7 @@ import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, dela
 import { scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { heldValue } from './tail'
+import { unitsAtRate } from './build-units'
 
 /** `MAX_DELAY_SECONDS` as this module's own constant, for the loop that reads it (an imported one is a load each time). */
 const LONGEST = MAX_DELAY_SECONDS
@@ -135,5 +136,7 @@ export const pingPongNode: NodeDefinition = {
   // Each echo crosses to the other line with the feedback's gain, so a round of the loop is one time at that gain.
   tailSeconds: (_setup: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values), heldValue(values, PARAMS, FEEDBACK)),
   gapSeconds: (_setup: NodeSetup, values: Float64Array) => timeOf(values),
+  // Its two lines hold `MAX_DELAY_SECONDS` each: twelve to eighteen light nodes' work to make at 48 kHz (the build harness).
+  buildUnits: unitsAtRate(18),
   create: ({ sampleRate }) => new PingPong(sampleRate),
 }

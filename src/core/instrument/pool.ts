@@ -8,7 +8,8 @@ import { MAX_BLOCK_FRAMES, MAX_CHANNELS } from '../dsp'
  * A plan (`plan.ts`) places every buffer in one of two regions: the graph's own, used once, and the voice region, used
  * once per copy of the voice stage: per voice, once per unison lane (ADR-0007 rule 3). An instrument with more than one lane places
  * a third kind beside each voice's lanes: the `lanes` region, the voice's sums of its lanes (one per sink and `sum` boundary), used
- * once per voice. The pool is sized for one generation of the plan; I4 adds the second.
+ * once per voice. The pool is sized for one plan: a new plan is built in a pool of its own beside the running one, and the old pool
+ * is dropped when the new graph is installed (ADR-0005 "Engine side", ADR-0010 rule 2).
  *
  * The layout: the graph region, then per voice its lanes' voice regions one after the other and its `lanes` region. With one lane
  * and no `lanes` region it is the graph region and one voice region per voice, as it always was.
@@ -44,7 +45,7 @@ export class BufferTable {
   }
 }
 
-/** One `ArrayBuffer` holding the graph region, then per voice its lanes' voice regions and its `lanes` region. */
+/** One `ArrayBuffer` per graph, holding the graph region, then per voice its lanes' voice regions and its `lanes` region. */
 export class BufferPool {
   readonly memory: ArrayBuffer
   /** Frames from one voice's first lane to the next voice's: its lanes' regions and its sums. */
@@ -57,7 +58,7 @@ export class BufferPool {
     /** Copies of the voice stage per voice, its unison lanes (ADR-0007 rule 3): 1 without unison. */
     readonly lanes = 1,
     /** The frames of a voice's `lanes` region (`BufferTable` lays it out); 0 with one lane, which sums nothing. */
-    laneSumFrames = 0,
+    readonly laneSumFrames = 0,
   ) {
     this.stride = voiceFrames * lanes + laneSumFrames
     this.memory = new ArrayBuffer((graphFrames + this.stride * voices) * Float32Array.BYTES_PER_ELEMENT)

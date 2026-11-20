@@ -1,5 +1,6 @@
 import { type DownmixMatrix, type Layout, MAX_CHANNELS, downmixInto, downmixMatrix, layoutOf } from '../layout'
 import type { DspNode, NodeDefinition, NodeIO, ParamSpec, ProcessContext } from '../types'
+import { fixedUnits } from './build-units'
 
 export const DOWNMIX_TYPE = 'downmix'
 
@@ -73,5 +74,7 @@ export const downmixNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   channels: 'layout',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   create: ({ structural }) => new Downmix(downmixLayout(structural[LAYOUT])),
 }

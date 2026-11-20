@@ -1,6 +1,7 @@
 import { MAX_BLOCK_FRAMES, SILENT_BLOCK } from '../block'
 import { type DownmixMatrix, MAX_CHANNELS, downmixInto, downmixMatrix, layoutOf } from '../layout'
 import type { Channels, DspNode, NodeDefinition, NodeIO, NodeSetup, ProcessContext } from '../types'
+import { fixedUnits } from './build-units'
 
 /** No input: one silent channel. */
 const SILENT_INPUT: Channels = [SILENT_BLOCK]
@@ -70,5 +71,7 @@ export const trackInNode: NodeDefinition = {
   params: [],
   insertOnly: true,
   channels: 'layout',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   create: (setup: NodeSetup) => new TrackIn(setup.channels),
 }
