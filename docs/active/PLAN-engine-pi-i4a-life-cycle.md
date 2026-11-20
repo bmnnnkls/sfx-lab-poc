@@ -656,4 +656,4 @@ Step 2: builds in slices (senior engineer; three review rounds, the first with a
 * `architecture/graphs-and-nodes.md` 48 (the definition's fields).
 * The architecture text on builds and held tracks.
 
-Commit: (filled in below).
+Commit: e0f6a54.
