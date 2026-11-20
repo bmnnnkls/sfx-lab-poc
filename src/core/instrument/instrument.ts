@@ -275,6 +275,10 @@ export class Instrument implements EffectiveSource {
     this.automation.setRouteDepthAt(wireId, values)
   }
 
+  /**
+   * Sets a sample on the voices and the shared stage: no node that plays a sample can be in the global stage (no `usesSample`
+   * definition is `global`; held by `stages.test.ts`).
+   */
   setSample(nodeId: string, sampleId: string | null): void {
     for (const voice of this.voices) voice.setSample(nodeId, sampleId)
     setStageSample(this.shared, nodeId, sampleId)

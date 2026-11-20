@@ -281,8 +281,9 @@ describe('while a build is pending', () => {
         2: { both: [knob] },
         3: { both: [sample, noteOn('two', 64)] },
       },
-      // C builds at the edge, then takes the sets made during A's build, before the new graph's first block.
-      [{ type: 'track/setPatch', trackId: 't', patch: edited }, knob, sample],
+      // C builds at the edge, then takes the sets made during A's build, before the new graph's first block. Its plan names the
+      // sample it plays by then, B, as the app's would: a plan naming A would switch it to A under a dip (ADR-0010 rule 3).
+      [{ type: 'track/setPatch', trackId: 't', patch: { ...edited, nodes: edited.nodes.map((node) => (node.id === sampler ? { ...node, sampleId: sampleB.id } : node)) } }, knob, sample],
     )
     expect(installed).toBeGreaterThan(3)
     // And the new graph does play them: a note on it is sample B's, at the knob's level, not what its plan holds.

@@ -250,6 +250,29 @@ describe('what goes on through an install', () => {
     expect([goesOn(result, 'env'), readsOn(result, 'dly')]).toEqual([false, false])
   })
 
+  it('a kept node set to play another sample, track or tuning: kept, its output a change, and the install ducks when it is heard', () => {
+    // An insert graph: a sampler (or a Track audio node, or a tuning node) into a delay, heard or not.
+    const playing = (type: 'sampler' | 'trackAudio' | 'tuning', setting: Partial<Patch['nodes'][number]>, heard: boolean): GraphPlan => {
+      const patch = noteGraphFrom(
+        [{ id: 'in', type: 'trackIn' }, { id: 'one', type: 'constant' }, { id: 's', type }, { id: 'dly', type: 'delay' }, { id: 'out', type: 'trackOut' }],
+        ['in.out>out.in', ...(type === 'sampler' ? ['one.out>s.gate'] : type === 'tuning' ? ['one.out>s.in'] : []), 's.out>dly.in', ...(heard ? ['dly.out>out.in'] : [])],
+      )
+      return graph({ ...patch, nodes: patch.nodes.map((node) => (node.id === 's' ? { ...node, ...setting } : node)) })
+    }
+    const across = (running: GraphPlan, next: GraphPlan) => {
+      const match = matchPlans([running.stage], [next.stage])!
+      const steady = steadyBuffers([{ plan: next.stage, match: match.stages[0]! }])
+      const s = next.stage.nodes.find((node) => node.id === 's')!
+      return { kept: match.kept.has('s'), ducks: match.ducks, goesOn: s.outputs.every((buffer) => steady.has(buffer)) }
+    }
+    for (const [type, before, after] of [['sampler', { sampleId: 'a' }, { sampleId: 'b' }], ['trackAudio', { trackId: 'a' }, { trackId: 'b' }], ['tuning', { tuningId: 'a' }, { tuningId: 'b' }]] as const) {
+      expect(across(playing(type, before, true), playing(type, after, true)), type).toEqual({ kept: true, ducks: true, goesOn: false })
+      // Unheard, a sampler's or a tuning node's change ducks nothing; a Track audio node is always heard (it reads another track).
+      expect(across(playing(type, before, false), playing(type, after, false)), type).toEqual({ kept: true, ducks: type === 'trackAudio', goesOn: false })
+      expect(across(playing(type, before, true), playing(type, before, true)), type).toEqual({ kept: true, ducks: false, goesOn: true })
+    }
+  })
+
   it('a feedback path, read before it is written, goes on unless a change reaches it round the loop', () => {
     // An insert graph `in → a → b → out` with `b`'s output summed back into `a`'s input: a loop no compiler makes, built by hand.
     const plan = graph(noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'a', type: 'gain' }, { id: 'b', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>a.in', 'a.out>b.in', 'b.out>out.in']))

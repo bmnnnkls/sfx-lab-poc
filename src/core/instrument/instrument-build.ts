@@ -9,7 +9,7 @@ import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } fro
 import type { InstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type InstrumentMix, channelPairs, instrumentMix } from './instrument-mix'
-import { StageBuild, stageContext, stageUnits } from './stage-build'
+import { StageBuild, playingNow, stageContext, stageUnits } from './stage-build'
 import { Voice } from './voice'
 import { SPARE_VOICES } from './voice-pool'
 
@@ -205,7 +205,10 @@ export class InstrumentBuild extends GraphBuild {
     const context = () => stageContext(sampleRate, samples, expression)
     const sameLayout = !whole && running !== null && running.copies.length === voiceCount && running.lanes.count === lanes && running.lanes.spreads === recipe.lanes.spreads
     const stagesOf = (of: InstrumentPlan) => [of.global, of.shared, of.voice]
-    const match: PlanMatch | null = sameLayout ? matchPlans(stagesOf((running as RunningInstrument).plan), stagesOf(plan)) : null
+    // Matched with the running instrument as it plays now (`playingNow`): a sample set on it since its plan counts. Every copy of the
+    // voice stage is set alike (`Voice.setSample`), so the first one stands for all.
+    const playing = (of: RunningInstrument) => [playingNow(of.plan.global, of.global), playingNow(of.plan.shared, of.shared), playingNow(of.plan.voice, (of.copies[0] as readonly RunningStage[])[0] as RunningStage)]
+    const match: PlanMatch | null = sameLayout ? matchPlans(playing(running as RunningInstrument), stagesOf(plan)) : null
     // Each stage over the running one of the same copy, when the plans match.
     const was = running as RunningInstrument
     const keep = (stage: number, at: () => RunningStage) => (match === null ? null : { match: match.stages[stage]!, stage: at() })
@@ -251,8 +254,9 @@ export class InstrumentBuild extends GraphBuild {
       made.mix = instrumentMix(plan, pool, recipe)
     })
     parts.push(wiring, mix)
-    // A set kept during the build goes where the instrument would put it: its automation, every voice's and the shared stage's samples.
-    // A kept node took it on the running instrument, whose instances and state are its own (`Automation` leaves their parameters).
+    // A set kept during the build goes where the instrument would put it: its automation, every voice's and the shared stage's samples
+    // (no node that plays a sample can be in the global stage: no `usesSample` definition is `global`, held by `stages.test.ts`). A
+    // kept node took it on the running instrument, whose instances and state are its own (`Automation` leaves their parameters).
     const sampled = new Set<string>()
     const target = {
       setParamAt: (nodeId: string, paramId: string, values: Float64Array) => automation.setParamAt(nodeId, paramId, values),

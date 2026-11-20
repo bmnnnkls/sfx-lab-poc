@@ -76,10 +76,24 @@ export interface RunningSum {
   readonly only: DownmixMatrix | null
 }
 
+/**
+ * What a node's instances play now: the sample, the track whose audio it reads and the tuning they were last set to, by their plan
+ * or since (`setStageSample`: a sample picked in the app arrives as `track/setSample` or `master/setSample`, without a plan). An
+ * install compares a new plan with this, not with the running plan's fields (`playingNow`). A track and a tuning arrive only in plans
+ * (they are structural in `diffProject`), so for them the two agree.
+ */
+export interface Playing {
+  sampleId: string | null
+  trackId: string | null
+  tuningId: string | null
+}
+
 /** A node of a running stage: its instances, their views, and its parameters. */
 export interface RunningNode {
   readonly id: string
   readonly runs: readonly DspNode[]
+  /** What its instances play now; a kept node shares it with the running node it keeps, so a set on either reaches both. */
+  readonly playing: Playing
   readonly ios: readonly NodeIO[]
   /** Parameter index by id. */
   readonly params: ReadonlyMap<string, number>
@@ -503,9 +517,20 @@ export const setStageRouteDepth = (stage: RunningStage, wireId: string, depth: n
   route.table.depths[route.index] = Math.min(1, Math.max(-1, depth))
 }
 
+/**
+ * Sets a sample on the node of `nodeId`'s instances, and records it as what the node plays (`RunningNode.playing`), only where an
+ * instance takes one: a set sent to every graph of a track does not mark a node of the same id that plays no sample.
+ */
 export const setStageSample = (stage: RunningStage, nodeId: string, sampleId: string | null): void => {
   const node = stage.byId.get(nodeId)
-  if (node) for (const run of node.runs) run.setSample?.(sampleId)
+  if (!node) return
+  let takes = false
+  for (const run of node.runs) {
+    if (run.setSample === undefined) continue
+    run.setSample(sampleId)
+    takes = true
+  }
+  if (takes) node.playing.sampleId = sampleId
 }
 
 /**

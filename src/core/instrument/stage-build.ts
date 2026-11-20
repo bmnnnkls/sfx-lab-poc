@@ -117,6 +117,26 @@ export interface StageKeep {
   readonly stage: RunningStage
 }
 
+/**
+ * The running plan's stage as its nodes play now (`RunningNode.playing`): a node whose sample was set since its plan (a sample picked
+ * in the app, `track/setSample`) carries the sample it plays, so a new plan is matched with what is heard, not with a stale field
+ * (`matchPlans`, `playsOther`, and the sample a kept node is set to at the install, `StageBuild.adopt`). Made once per build.
+ */
+export const playingNow = (plan: PlanStage, stage: RunningStage): PlanStage => ({
+  nodes: plan.nodes.map((node) => {
+    const playing = stage.byId.get(node.id)?.playing
+    if (playing === undefined) return node
+    if (playing.sampleId === (node.sampleId ?? null) && playing.trackId === (node.trackId ?? null) && playing.tuningId === (node.tuningId ?? null)) return node
+    const { sampleId: _sample, trackId: _track, tuningId: _tuning, ...rest } = node
+    return {
+      ...rest,
+      ...(playing.sampleId === null ? {} : { sampleId: playing.sampleId }),
+      ...(playing.trackId === null ? {} : { trackId: playing.trackId }),
+      ...(playing.tuningId === null ? {} : { tuningId: playing.tuningId }),
+    }
+  }),
+})
+
 /** A context with every field present, so all stages' contexts keep one shape. */
 export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
   frames: 0,
@@ -447,6 +467,8 @@ export class StageBuild implements BuildPart {
     this.nodes.push({
       id: node.id,
       runs,
+      // A kept node plays what the running one plays now, and shares it: a sample set on the running graph during the build reaches it.
+      playing: from !== null ? from.playing : { sampleId: node.sampleId ?? null, trackId: node.trackId ?? null, tuningId: node.tuningId ?? null },
       ios,
       params,
       paramIds: ids,
@@ -520,11 +542,15 @@ export class StageBuild implements BuildPart {
       node.latchPending = from.latchPending
       if (settings === null) continue
       const { next, running } = settings
+      const sample = next.sampleId !== running.sampleId && !sampled.has(node.id)
       for (const run of node.runs) {
-        if (next.sampleId !== running.sampleId && !sampled.has(node.id)) run.setSample?.(next.sampleId ?? null)
+        if (sample) run.setSample?.(next.sampleId ?? null)
         if (next.trackId !== running.trackId) run.setTrack?.(next.trackId ?? null)
         if (next.tuningId !== running.tuningId) run.setTuning?.(next.tuningId ?? null)
       }
+      if (sample) node.playing.sampleId = next.sampleId ?? null
+      node.playing.trackId = next.trackId ?? null
+      node.playing.tuningId = next.tuningId ?? null
     }
     const stage = this.running
     stage.fresh = keep.stage.fresh

@@ -1,8 +1,9 @@
 /*
  * The builds of new plans (ADR-0010 rule 2): each owner of a graph (a track's instrument and its insert graph, a bus's, the
  * master's) has at most one pending build, which places a plan's nodes beside the running graph within a budget of work per block,
- * and is installed at a block's edge once it is ready, while the running graph plays on until then. An install that ducks waits,
- * ready, until its owner's output has faded (ADR-0010 rule 3): at a later edge, budget or not.
+ * and is installed at a block's edge once it is ready, while the running graph plays on until then. An install waits, ready, until
+ * its owner's output has faded when it ducks, and until the inputs it changes of kept nodes that keep their input in their state have
+ * faded down, ducked or not (ADR-0010 rule 3): at a later edge, budget or not.
  */
 
 /** One graph being built for its owner. */
@@ -13,7 +14,7 @@ export interface PendingBuild {
   readonly lastPlaced: number
   /** Installed by the next `advance`: every part made, its gate (if any) open. */
   readonly ready: boolean
-  /** Every part made but the install, which waits for its owner's output to duck (ADR-0010 rule 3). Absent: never waits. */
+  /** Every part made but the install, which waits for its owner's duck or its inputs' fades down (ADR-0010 rule 3). Absent: never waits. */
   readonly waiting?: boolean
   /** Puts the built graph in its owner's place: at a block's edge, once ready. */
   install(): void
@@ -82,7 +83,8 @@ export class GraphBuilds implements BuildCounters {
 
   /**
    * Starts `build` in place of `replaced`, its owner's pending build (null for none), which is dropped: the latest command wins.
-   * With no budget the build is made now, and installed now unless its install waits for a duck: then at a later block's edge.
+   * With no budget the build is made now, and installed now unless its install waits for a duck or a fade down: then at a later
+   * block's edge.
    */
   start(build: PendingBuild, replaced: PendingBuild | null): void {
     if (replaced !== null) this.remove(replaced)
@@ -142,7 +144,7 @@ export class GraphBuilds implements BuildCounters {
   /** Units placed and builds installed by the `step` under way. */
   private placed = 0
   private installed = 0
-  /** Installs that began to wait for a duck inside a command (no budget), counted in the next `step`'s `lastInstallsBegun`. */
+  /** Installs that began to wait (a duck, a fade down) inside a command (no budget), counted in the next `step`'s `lastInstallsBegun`. */
   private begunInCommands = 0
 
   /**

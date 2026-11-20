@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { DspNode } from '../dsp'
-import { AGE } from '../dsp'
+import { AGE, MASTER_IN_TYPE } from '../dsp'
 import { type Instrument, compileInstrumentPlan } from '../instrument'
 import { type ModuleDefinition, type Patch, type PatchConnection, type PatchNode, createDefaultFxGraph, createDefaultMasterGraph, createDefaultNoteGraph, createDefaultReturnGraph, flattenPatch, noteGraphFrom } from '../patch'
 import { type EndLayout, defaultVoiceSettings } from '../project'
+import { TUNING_KEYS, tuningDataOf } from '../tuning'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
 import { BUILD_UNITS_PER_BLOCK } from './graph-builds'
@@ -572,7 +573,8 @@ describe('values at the install', () => {
     const sampler = fxRuns(engine).get('s')![0]
     expect(render(engine, 1)[100]).toBeCloseTo(Math.tanh(0.1), 6)
     engine.apply({ type: 'track/setFx', trackId: 't', graph: sampled(B, true) })
-    render(engine, 1)
+    // The sampler is heard and plays another sample: the install ducks, and the new sample is heard once the dip is over.
+    render(engine, 6)
     expect(fxRuns(engine).get('s')![0]).toBe(sampler)
     expect(render(engine, 1)[100]).toBeCloseTo(Math.tanh(0.4), 6)
   })
@@ -734,8 +736,11 @@ describe('the duck and the builds around it', () => {
  * a reverb, a filter) fades every changed audio input around the install, a new one up from 0, a kept one down with the duck and up after,
  * so nothing is replayed as a click after the dip. A change counts however far upstream it is, through kept nodes that keep nothing, up to
  * a kept node that fades it. The cases are the reviews' probes. Each runs with its twin (the same engine, not edited) for two seconds
- * after the edit, longer than every delay in them, and is measured on the difference from the twin, so the tone itself is not in the
- * measure: only what the edit changed (the dip, the new sound) and any step. Its largest third difference, x[n] − 3x[n−1] + 3x[n−2] −
+ * after the edit, longer than every delay in them (the twin makes the row's `twin` edits, if any: the same ones without the change under
+ * test), and is measured on the difference from the twin, so the tone itself is not in the measure: only what the edit changed (the dip,
+ * the new sound) and any step. Both are taken before the master's soft clip (`Math.atanh` of the render, its exact inverse): near full
+ * scale the clip bends the two waveforms differently, and the difference would hold the clip's harmonics, which no bound here covers
+ * (at gain 1, one row read 3.95 corners through the clip and 0.44 before it). Its largest third difference, x[n] − 3x[n−1] + 3x[n−2] −
  * x[n−3], reads a linear fade's corner on a tone of peak A as A / T for a fade of T frames (1.055 A / T on a 1 kHz sine), two ramps that
  * start or end together twice that (2.11 at 1 kHz), a step twice its height, and a tone ω³ of its peak, −53 dB at 1 kHz, where the second
  * difference (ω², −35 dB) hid a replayed step. The bound is 2.5 (A + 3D) / T, D the edited render's largest step per frame, plus the
@@ -767,6 +772,10 @@ interface StateCase {
   readonly budget?: number
   /** What the row holds beyond the measure, after each block of the edited run (`last` on the final one); made fresh for each run. */
   readonly check?: () => (engine: Engine, last: boolean) => void
+  /** The twin's edits: none, unless the row's change needs another one around it (the same edits without the change under test). */
+  readonly twin?: ReadonlyArray<readonly [number, EngineCommand]>
+  /** What the engine holds before the track is added (the samples a sampler plays). */
+  readonly setup?: (engine: Engine, rate: number) => void
 }
 
 /** A node's fade around an install, as the executor keeps it (`RunningNode`). */
@@ -792,6 +801,15 @@ const wetReverb = (spread = 0): PatchNode => node('rev', 'reverb', { mix: 0.5, s
 const echo = (): PatchNode => node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 })
 const withChannels = (patch: Patch, id: string, channels: number): Patch => ({ ...patch, nodes: patch.nodes.map((n) => (n.id === id ? { ...n, channels } : n)) })
 const setFx = (graph: Patch): EngineCommand => ({ type: 'track/setFx', trackId: 't', graph })
+const [SAMPLE_A, SAMPLE_B, SAMPLE_C] = ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)]
+const [TUNING_A, TUNING_B, TUNING_C] = ['tuning-a', 'tuning-b', 'tuning-c']
+/** Three tuning files: each key itself (A), the major scale's keys an octave up (B), every key half a semitone up (C). */
+const threeTunings = (engine: Engine): void => {
+  const major = [0, 2, 4, 5, 7, 9, 11]
+  for (const [tuningId, pitch] of [[TUNING_A, (key: number) => key], [TUNING_B, (key: number) => (major.includes(key % 12) ? key + 12 : Number.NaN)], [TUNING_C, (key: number) => key + 0.5]] as const) {
+    engine.apply({ type: 'tuning/setFile', tuningId, data: tuningDataOf(Float64Array.from({ length: TUNING_KEYS }, (_, key) => pitch(key))) })
+  }
+}
 const setPatch = (patch: Patch): EngineCommand => ({ type: 'track/setPatch', trackId: 't', patch })
 
 const stateCases = (amp: number): StateCase[] => {
@@ -830,6 +848,48 @@ const stateCases = (amp: number): StateCase[] => {
       ['in.out>d1.in', ...(gain ? ['d1.out>g.in', 'g.out>dly.in'] : ['d1.out>dly.in']), 'dly.out>out.in'],
     )
   const fbDelay = (): PatchNode => node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 })
+  /** A voice whose note's pitch goes through a tuning node (`tuningId`) into an oscillator's pitch, then into a delay with feedback. */
+  const tuned = (tuningId: string): Patch => {
+    const patch = noteGraphFrom(
+      [{ id: 'note', type: 'note' }, node('tun', 'tuning'), node('osc', 'oscillator', { waveform: 0 }), node('pre', 'gain', { gain: amp }), echo(), { id: 'out', type: 'output' }],
+      ['note.pitch>tun.in', 'tun.out>osc.param:pitch', 'osc.out>pre.in', 'pre.out>dly.in', 'dly.out>out.in'],
+    )
+    return { ...patch, nodes: patch.nodes.map((n) => (n.id === 'tun' ? { ...n, tuningId } : n)) }
+  }
+  /** Two samples, sines of 220 and 330 Hz at the setting's level. */
+  const twoSamples = (engine: Engine, rate: number): void => {
+    for (const [id, f] of [[SAMPLE_A, 220], [SAMPLE_B, 330]] as const) {
+      engine.apply({ type: 'sample/add', sample: { id, sampleRate: rate, channels: [Float32Array.from({ length: 6 * rate }, (_, i) => amp * Math.sin((2 * Math.PI * f * i) / rate))] } })
+    }
+  }
+  /** An insert graph: a sampler held on by a constant gate, playing `sampleId` into a delay with feedback. */
+  const sampledFx = (sampleId: string): Patch => {
+    const graph = fxOf([node('one', 'constant', { value: 1 }), node('s', 'sampler'), fbDelay()], ['one.out>s.gate', 's.out>dly.in', 'dly.out>out.in'])
+    return { ...graph, nodes: graph.nodes.map((n) => (n.id === 's' ? { ...n, sampleId } : n)) }
+  }
+  /** A voice: a sampler held on by the note's gate, playing `sampleId` into a delay with feedback (in the shared stage). */
+  const sampledVoice = (sampleId: string): Patch => {
+    const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 's', type: 'sampler' }, fbDelay(), { id: 'out', type: 'output' }], ['note.gate>s.gate', 's.out>dly.in', 'dly.out>out.in'])
+    return { ...patch, nodes: patch.nodes.map((n) => (n.id === 's' ? { ...n, sampleId } : n)) }
+  }
+  /**
+   * The sine to the Output, and into a delay with feedback (mix 1, in the shared stage) through a gain of 0.5 when `gain`, its output
+   * wired when `heard`.
+   */
+  const unheardVoice = (gain: boolean, heard: boolean): Patch =>
+    stateVoice(amp, 0, {
+      nodes: [...(gain ? [node('g', 'gain', { gain: 0.5 })] : []), node('dly', 'delay', { time: 0.2, feedback: 0.9, mix: 1 })],
+      wires: ['amp.out>out.in', ...(gain ? ['amp.out>g.in', 'g.out>dly.in'] : ['amp.out>dly.in']), ...(heard ? ['dly.out>out.in'] : [])],
+    })
+  /**
+   * An insert graph: the input dry to the output, and into a delay with feedback (mix 1) whose output is wired when `heard`; its input
+   * is the graph's (`direct`), through a gain of 0.5 (`gain`), or not wired (`cut`).
+   */
+  const unheardDelay = (input: 'direct' | 'gain' | 'cut', heard: boolean): Patch =>
+    fxOf(
+      [...(input === 'gain' ? [node('g', 'gain', { gain: 0.5 })] : []), node('dly', 'delay', { time: 0.2, feedback: 0.9, mix: 1 })],
+      ['in.out>out.in', ...(input === 'direct' ? ['in.out>dly.in'] : input === 'gain' ? ['in.out>g.in', 'g.out>dly.in'] : []), ...(heard ? ['dly.out>out.in'] : [])],
+    )
   /**
    * The sine through a gain into a delay with feedback; a gain `k` of a knob at 0.5 (or of a new one at 1, `moved`) into its `gain` by
    * `role`: the edit changes the level and nothing else, and the gain steps at the install.
@@ -843,7 +903,8 @@ const stateCases = (amp: number): StateCase[] => {
   }
   /** An insert graph: a gain into a delay with feedback, the gain's `gain` routed from the LFO `from` (of two, at other rates), or none. */
   const lfoRouted = (from: string | null): Patch => {
-    const graph = fxOf([node('l1', 'lfo', { rate: 3 }), node('l2', 'lfo', { rate: 7 }), node('g', 'gain', { gain: 0.5 }), fbDelay()], ['in.out>g.in', 'g.out>dly.in', 'dly.out>out.in'])
+    // At the install, a second and a half on, `l1` is at its trough and `l2` at its crest: the largest step the route can make.
+    const graph = fxOf([node('l1', 'lfo', { rate: 2.5 }), node('l2', 'lfo', { rate: 29 / 6 }), node('g', 'gain', { gain: 0.5 }), fbDelay()], ['in.out>g.in', 'g.out>dly.in', 'dly.out>out.in'])
     return from === null ? graph : { ...graph, connections: [...graph.connections, { id: 'r', from: { node: from, port: 'out' }, to: { node: 'g', port: 'param:gain' }, role: 'route', depth: 0.5 }] }
   }
   /** An insert graph: the input dry to the output, and through a delay with feedback beside it, its input wire taken away when `cut`. */
@@ -926,11 +987,33 @@ const stateCases = (amp: number): StateCase[] => {
     { name: 'a kept gain before a kept delay with feedback loses its input wire', patch: stateVoice(amp), fx: gainAside(true), edits: [[0, setFx(gainAside(false))]] },
     { name: 'a kept delay with feedback given an input wire', patch: stateVoice(amp), fx: echoed(true), edits: [[0, setFx(echoed(false))]] },
     { name: 'a kept delay with feedback loses its input wire and is given it again', patch: stateVoice(amp), fx: echoed(false), edits: [[0, setFx(echoed(true))], [40, setFx(echoed(false))]] },
+    // A kept sampler set to play another sample: kept, its output a change, so the install ducks and the delay behind it fades.
+    { name: 'a kept sampler before a kept delay with feedback plays another sample', patch: stateVoice(amp), fx: sampledFx(SAMPLE_A), setup: twoSamples, edits: [[0, setFx(sampledFx(SAMPLE_B))]] },
+    { name: 'an instrument: a kept sampler before a kept delay with feedback plays another sample', patch: sampledVoice(SAMPLE_A), setup: twoSamples, edits: [[0, setPatch(sampledVoice(SAMPLE_B))]] },
+    // A kept tuning node set to another file: what it pitches changes, so the install ducks and the kept delay behind fades. An
+    // oscillator's phase goes on, its pitch moving: within the bound. (A comb's period jumps: see "what a kept node plays".)
+    { name: 'an instrument: an oscillator pitched through a kept tuning node set to a file half a semitone up, before a kept delay with feedback', patch: tuned(TUNING_A), setup: threeTunings, edits: [[0, setPatch(tuned(TUNING_C))]] },
+    // An edit nobody hears, over a kept delay whose output is not wired: its input still fades down before the install and up after,
+    // so when its output is wired later, it replays no step.
+    // The twin wires the output too, the delay's input unchanged: the delay's line holds the note's onset, going round.
+    { name: 'a new gain put before a kept delay with feedback nobody hears, its output wired later', patch: stateVoice(amp), fx: unheardDelay('direct', false), edits: [[0, setFx(unheardDelay('gain', false))], [100, setFx(unheardDelay('gain', true))]], twin: [[100, setFx(unheardDelay('direct', true))]] },
+    { name: 'an instrument: a new gain put before a kept delay with feedback nobody hears, its output wired later', patch: unheardVoice(false, false), edits: [[0, setPatch(unheardVoice(true, false))], [100, setPatch(unheardVoice(true, true))]], twin: [[100, setPatch(unheardVoice(false, true))]], check: () => {
+      // Until the output is wired, nothing heard changes: the mix is not ducked while the install waits for the delay's input.
+      let block = 0
+      return (engine) => {
+        if (block++ < 100) expect((runtime(engine) as unknown as { duck: { idle: boolean } }).duck.idle).toBe(true)
+      }
+    } },
+    { name: 'the input wire of a kept delay with feedback nobody hears taken away, its output wired later', patch: stateVoice(amp), fx: unheardDelay('direct', false), edits: [[0, setFx(unheardDelay('cut', false))], [100, setFx(unheardDelay('cut', true))]], twin: [[100, setFx(unheardDelay('direct', true))]] },
+    // The everyday order of patching: a delay put in with its input wired and its output not (nobody hears it: it fades its input in
+    // from 0 after the install), its output wired a little later.
+    { name: 'a new delay with feedback, its input wired, its output wired later', patch: stateVoice(amp), fx: through, edits: [[0, setFx(unheardDelay('direct', false))], [40, setFx(unheardDelay('direct', true))]] },
   ]
 }
 
 const runState = (c: StateCase, rate: number, pitch: number, edited: boolean): { readonly signal: Float32Array } => {
   const engine = new Engine(rate)
+  c.setup?.(engine, rate)
   addInstrument(engine, c.patch, c.fx ?? createDefaultFxGraph(), c.voices ?? 4)
   engine.apply(noteOn('a', pitch))
   // A second and a half first, as the review's probes play: the delays fill, and the oscillators reach the phases they measured.
@@ -942,7 +1025,7 @@ const runState = (c: StateCase, rate: number, pitch: number, edited: boolean): {
   out.set(steady)
   const check = edited ? c.check?.() : undefined
   for (let b = 0; b < blocks; b++) {
-    if (edited) for (const [at, edit] of c.edits) if (at === b) engine.apply(edit)
+    for (const [at, edit] of (edited ? c.edits : (c.twin ?? []))) if (at === b) engine.apply(edit)
     out.set(render(engine, 1), (b + 1) * BLOCK)
     if (check !== undefined) check(engine, b === blocks - 1)
   }
@@ -971,6 +1054,16 @@ const largestFirstDifference = (signal: Float32Array): number => {
   return largest
 }
 
+/**
+ * A render before the master's soft clip (`Math.tanh`, the engine's last step): its exact inverse. Near full scale the clip bends two
+ * waveforms differently, and their difference holds harmonics that are the clip's, not the edit's.
+ */
+const unclipped = (signal: Float32Array): Float32Array => {
+  const mix = signal.map((value) => Math.atanh(value))
+  expect(mix.every((value) => Number.isFinite(value))).toBe(true)
+  return mix
+}
+
 const peakOf = (signal: Float32Array): number => signal.reduce((largest, value) => Math.max(largest, Math.abs(value)), 0)
 
 describe('no step into a node’s state', () => {
@@ -983,10 +1076,12 @@ describe('no step into a node’s state', () => {
       // The edited render itself, against the twin's curvature: the bound the rows were first written with.
       const curvature = largestSecondDifference(twin) / peakOf(twin)
       expect(largestSecondDifference(edited)).toBeLessThanOrEqual(peakOf(edited) * (1.25 * curvature + 2.5 / fade))
-      // What the edit changed: 2.5 corners, and the difference's own tone with a quarter's margin.
-      const difference = edited.map((value, i) => value - (twin[i] as number))
-      const tone = largestThirdDifference(twin.subarray(0, Math.round(0.02 * rate))) / peakOf(twin)
-      const corner = (peakOf(edited) + 3 * largestFirstDifference(edited)) / fade
+      // What the edit changed, before the master's soft clip (its exact inverse, `Math.atanh`): 2.5 corners, and the difference's own
+      // tone with a quarter's margin.
+      const [mix, twinMix] = [unclipped(edited), unclipped(twin)]
+      const difference = mix.map((value, i) => value - (twinMix[i] as number))
+      const tone = largestThirdDifference(twinMix.subarray(0, Math.round(0.02 * rate))) / peakOf(twinMix)
+      const corner = (peakOf(mix) + 3 * largestFirstDifference(mix)) / fade
       expect(largestThirdDifference(difference)).toBeLessThanOrEqual(2.5 * corner + 1.25 * tone * peakOf(difference))
       // At step 3's level, a 110 Hz sine at −20 dBFS or under at the output, the plan's absolute bound too.
       if (amp < 1 && peakOf(twin) <= 0.1) expect(20 * Math.log10(largestSecondDifference(edited))).toBeLessThan(-60)
@@ -1207,5 +1302,460 @@ describe('the fades around builds that are dropped or follow each other', () => 
     expect(dip.first).toBe(0)
     expect(dip.last).toBeLessThan(2 * 240 + 2 * BLOCK)
     expect(sameBits(out.subarray(dip.last + 1), unedited.subarray(dip.last + 1))).toBe(true)
+  })
+})
+
+describe('what a kept node plays, and an install nobody hears', () => {
+  const peakOfSignal = (signal: Float32Array): number => signal.reduce((largest, value) => Math.max(largest, Math.abs(value)), 0)
+  const duckOf = (engine: Engine, trackId = 't'): { readonly idle: boolean } => (runtime(engine, trackId) as unknown as { fx: { duck: { idle: boolean } } }).fx.duck
+  const fxGraph = (engine: Engine): unknown => (runtime(engine) as unknown as { fx: { running: unknown } }).fx.running
+
+  it('a kept Track audio node set to read another track ducks the install, and the kept delay behind it replays nothing', () => {
+    const read = (trackId: string): Patch => {
+      const graph = fxOf([node('ta', 'trackAudio'), node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 })], ['ta.out>dly.in', 'dly.out>out.in', 'in.out>out.in'])
+      return { ...graph, nodes: graph.nodes.map((n) => (n.id === 'ta' ? { ...n, trackId } : n)) }
+    }
+    const run = (edited: boolean): { readonly signal: Float32Array; readonly ducked: boolean } => {
+      const engine = new Engine(RATE)
+      addInstrument(engine, stateVoice(0.1), createDefaultFxGraph(), 4, 'a')
+      addInstrument(engine, stateVoice(0.1), createDefaultFxGraph(), 4, 'b')
+      addInstrument(engine, stateVoice(0.1), read('a'))
+      engine.apply(noteOn('x', 45, 1, 'a'))
+      engine.apply(noteOn('y', 52, 1, 'b'))
+      render(engine, Math.round((1.5 * RATE) / BLOCK))
+      const before = fxRuns(engine).get('ta')![0]
+      if (edited) engine.apply(setFx(read('b')))
+      let ducked = false
+      const blocks = Math.ceil((2 * RATE) / BLOCK)
+      const out = new Float32Array(blocks * BLOCK)
+      for (let b = 0; b < blocks; b++) {
+        out.set(render(engine, 1), b * BLOCK)
+        if (!duckOf(engine).idle) ducked = true
+      }
+      expect(fxRuns(engine).get('ta')![0]).toBe(before)
+      return { signal: out, ducked }
+    }
+    const edited = run(true)
+    const twin = run(false)
+    expect([edited.ducked, twin.ducked]).toEqual([true, false])
+    const difference = edited.signal.map((value, i) => value - (twin.signal[i] as number))
+    const fade = Math.round(0.005 * RATE)
+    const corner = (peakOfSignal(edited.signal) + 3 * largestFirstDifference(edited.signal)) / fade
+    const tone = largestThirdDifference(twin.signal.subarray(0, Math.round(0.02 * RATE))) / peakOfSignal(twin.signal)
+    expect(largestThirdDifference(difference)).toBeLessThanOrEqual(2.5 * corner + 1.25 * tone * peakOfSignal(difference))
+  })
+
+  it('a comb pitched through a kept tuning node set to another file: the install ducks, and the kept delay behind it fades its input', () => {
+    // The tuning node's output is a change (ADR-0010 rule 3: a kept node set to another tuning), so what it pitches does not go on. The
+    // comb's own period jump still comes round inside it, every new period, after the dip: that is the comb's (open: no fade covers it).
+    const combed = (tuningId: string): Patch => {
+      const patch = noteGraphFrom(
+        [{ id: 'note', type: 'note' }, node('tun', 'tuning'), node('osc', 'oscillator', { waveform: 0 }), node('pre', 'gain', { gain: 0.01 }), node('cmb', 'comb', { feedback: 0.9, damping: 0, mix: 1 }), node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 }), { id: 'out', type: 'output' }],
+        ['note.pitch>tun.in', 'note.pitch>osc.param:pitch', 'osc.out>pre.in', 'pre.out>cmb.in', 'tun.out>cmb.param:pitch', 'cmb.out>dly.in', 'dly.out>out.in'],
+      )
+      return { ...patch, nodes: patch.nodes.map((n) => (n.id === 'tun' ? { ...n, tuningId } : n)) }
+    }
+    const engine = new Engine(RATE)
+    threeTunings(engine)
+    addInstrument(engine, combed(TUNING_A))
+    engine.apply(noteOn('a', 45))
+    render(engine, 40)
+    const before = instrumentOf(engine)
+    const dly = (): { readonly fadeDir: number } => before.running().shared.byId.get('dly')!
+    expect(dly().fadeDir).toBe(0)
+    engine.apply(setPatch(combed(TUNING_B)))
+    render(engine, 1)
+    expect(instrumentOf(engine)).toBe(before)
+    expect([(runtime(engine) as unknown as { duck: { idle: boolean } }).duck.idle, dly().fadeDir]).toEqual([false, -1])
+    render(engine, 4)
+    expect(instrumentOf(engine)).not.toBe(before)
+  })
+
+  it('a kept sampler that plays the same sample, under a heard edit elsewhere: after the dip, the unedited render bit for bit', () => {
+    const graph = (more: boolean): Patch => {
+      const g = fxOf(
+        [node('one', 'constant', { value: 1 }), node('s', 'sampler'), node('dly', 'delay', { time: 0.1, feedback: 0, mix: 1 }), ...(more ? [node('more', 'gain', { gain: 0 })] : [])],
+        ['one.out>s.gate', 's.out>dly.in', 'dly.out>out.in', ...(more ? ['in.out>more.in', 'more.out>out.in'] : [])],
+      )
+      return { ...g, nodes: g.nodes.map((n) => (n.id === 's' ? { ...n, sampleId: SAMPLE_A } : n)) }
+    }
+    const [edited, twin] = [0, 1].map(() => {
+      const engine = new Engine(RATE)
+      engine.apply({ type: 'sample/add', sample: { id: SAMPLE_A, sampleRate: RATE, channels: [Float32Array.from({ length: 4 * RATE }, (_, i) => 0.1 * Math.sin((2 * Math.PI * 220 * i) / RATE))] } })
+      addInstrument(engine, stateVoice(0.1), graph(false))
+      render(engine, 40)
+      return engine
+    }) as [Engine, Engine]
+    edited.apply(setFx(graph(true)))
+    const out = render(edited, 80)
+    const unedited = render(twin, 80)
+    const dip = dipOf(out, unedited)
+    expect(dip.first).toBe(0)
+    expect(dip.last).toBeLessThan(2 * 240 + 2 * BLOCK)
+    expect(sameBits(out.subarray(dip.last + 1), unedited.subarray(dip.last + 1))).toBe(true)
+  })
+
+  /** An insert graph: the input dry to the output and into a delay with feedback, the delay's output wired when `heard`, a gain put before it when `gain`, and `loose` LFOs wired to nothing. */
+  const aside = (gain: boolean, heard: boolean, loose = 0): Patch =>
+    fxOf(
+      [...(gain ? [node('g', 'gain', { gain: 0.5 })] : []), node('dly', 'delay', { time: 0.2, feedback: 0.9, mix: 1 }), ...Array.from({ length: loose }, (_, i) => node(`l${i}`, 'lfo'))],
+      ['in.out>out.in', ...(gain ? ['in.out>g.in', 'g.out>dly.in'] : ['in.out>dly.in']), ...(heard ? ['dly.out>out.in'] : [])],
+    )
+  /** A track holding a 110 Hz sine through `aside(false, heard)`, played 40 blocks. */
+  const asideTrack = (heard: boolean): Engine => {
+    const engine = new Engine(RATE)
+    addInstrument(engine, stateVoice(0.1), aside(false, heard))
+    engine.apply(noteOn('a', 45))
+    render(engine, 40)
+    return engine
+  }
+  const dly = (engine: Engine): FadeState => fxFade(engine, 'dly')!
+
+  it('an install nobody hears with nothing to fade goes as before: inside its command with no budget, at the next edge with one', () => {
+    const engine = asideTrack(true)
+    const first = fxGraph(engine)
+    engine.apply(setFx(aside(false, true, 1)))
+    expect(fxGraph(engine)).not.toBe(first)
+    expect(dly(engine).fadeDir).toBe(0)
+    const sliced = asideTrack(true)
+    sliced.setBuildBudget(BUILD_UNITS_PER_BLOCK)
+    const before = fxGraph(sliced)
+    sliced.apply(setFx(aside(false, true, 1)))
+    expect(fxGraph(sliced)).toBe(before)
+    render(sliced, 1)
+    expect([sliced.building.lastInstalls, fxGraph(sliced) !== before]).toEqual([1, true])
+  })
+
+  it('an install nobody hears that changes a kept delay’s input waits, with no budget, for the input to fade down, and fades it up after', () => {
+    const engine = asideTrack(false)
+    const first = fxGraph(engine)
+    const running = dly(engine)
+    engine.apply(setFx(aside(true, false)))
+    // Not installed in the command: the running delay's input fades down over the 5 ms first; the output is not ducked.
+    expect(fxGraph(engine)).toBe(first)
+    expect(running.fadeDir).toBe(-1)
+    let blocks = 0
+    while (fxGraph(engine) === first && blocks < 10) {
+      render(engine, 1)
+      blocks++
+      expect(duckOf(engine).idle).toBe(true)
+    }
+    // 240 frames down end in the second block; the install is at the next edge, before the third renders.
+    expect(blocks).toBe(3)
+    expect(running.fadeLevel).toBe(0)
+    expect([dly(engine).fadeDir, dly(engine).fadeLevel]).toEqual([1, BLOCK])
+  })
+
+  it('a build nobody hears, dropped while a kept delay’s input fades down, brings the input back up', () => {
+    const engine = asideTrack(false)
+    engine.apply(setFx(aside(true, false)))
+    render(engine, 1)
+    const running = dly(engine)
+    expect(running.fadeDir).toBe(-1)
+    // Replaced by an edit that changes nothing of the delay's, built a unit a block (forty LFOs): the first build is dropped.
+    engine.setBuildBudget(1)
+    engine.apply(setFx(aside(false, false, 40)))
+    render(engine, 3)
+    expect(engine.building.count).toBe(1)
+    expect([running.fadeDir, running.fadeLevel]).toEqual([0, running.fadeTotal])
+  })
+})
+
+describe('the sample a kept node plays now', () => {
+  // A sample picked in the app arrives as `track/setSample` (or `master/setSample`): it sets the running instances and no plan. An
+  // install compares the new plan with what the node plays now (`RunningNode.playing`), not with the running plan's field.
+  const addSamples = (engine: Engine): void => {
+    for (const [id, f] of [[SAMPLE_A, 220], [SAMPLE_B, 330], [SAMPLE_C, 440]] as const) {
+      engine.apply({ type: 'sample/add', sample: { id, sampleRate: RATE, channels: [Float32Array.from({ length: 6 * RATE }, (_, i) => 0.1 * Math.sin((2 * Math.PI * f * i) / RATE))] } })
+    }
+  }
+  /** A sampler held on by a constant gate, playing `sampleId` into a delay with feedback, in an insert graph (`start` its input node), with a loose LFO when `loose`. */
+  const sampledGraph = (sampleId: string, loose: boolean, start = 'trackIn'): Patch => {
+    const graph = noteGraphFrom(
+      [{ id: 'in', type: start }, { id: 'one', type: 'constant' }, { id: 's', type: 'sampler' }, { id: 'dly', type: 'delay', params: { time: 0.2, feedback: 0.7, mix: 0.5 } }, { id: 'out', type: 'trackOut' }, ...(loose ? [{ id: 'loose', type: 'lfo' }] : [])],
+      ['in.out>out.in', 'one.out>s.gate', 's.out>dly.in', 'dly.out>out.in'],
+    )
+    return { ...graph, nodes: graph.nodes.map((n) => (n.id === 's' ? { ...n, sampleId } : n)) }
+  }
+  /** The same in a voice: the sampler held on by the note's gate. */
+  const sampledVoice = (sampleId: string, loose: boolean): Patch => {
+    const patch = noteGraphFrom(
+      [{ id: 'note', type: 'note' }, { id: 's', type: 'sampler' }, { id: 'dly', type: 'delay', params: { time: 0.2, feedback: 0.7, mix: 0.5 } }, { id: 'out', type: 'output' }, ...(loose ? [{ id: 'loose', type: 'lfo' }] : [])],
+      ['note.gate>s.gate', 's.out>dly.in', 'dly.out>out.in'],
+    )
+    return { ...patch, nodes: patch.nodes.map((n) => (n.id === 's' ? { ...n, sampleId } : n)) }
+  }
+  /**
+   * The same in an instrument's shared stage: the sampler's constant gate comes through a dry delay (mix 0: the gate passes as it is),
+   * a shared node, so the sampler is shared too (`planStages`).
+   */
+  const sampledShared = (sampleId: string, loose: boolean): Patch => {
+    const patch = noteGraphFrom(
+      [{ id: 'note', type: 'note' }, { id: 'one', type: 'constant' }, { id: 'dry', type: 'delay', params: { mix: 0 } }, { id: 's', type: 'sampler' }, { id: 'dly', type: 'delay', params: { time: 0.2, feedback: 0.7, mix: 0.5 } }, { id: 'out', type: 'output' }, ...(loose ? [{ id: 'loose', type: 'lfo' }] : [])],
+      ['one.out>dry.in', 'dry.out>s.gate', 's.out>dly.in', 'dly.out>out.in'],
+    )
+    return { ...patch, nodes: patch.nodes.map((n) => (n.id === 's' ? { ...n, sampleId } : n)) }
+  }
+  /** A running node's instances and what it plays. */
+  type Sampled = { readonly runs: readonly DspNode[]; readonly playing: { readonly sampleId: string | null } }
+  const fxSampler = (engine: Engine): Sampled =>
+    (runtime(engine) as unknown as { fx: { running: { running(): { stage: { byId: Map<string, Sampled> } } } } }).fx.running.running().stage.byId.get('s')!
+  const instrumentDuck = (engine: Engine): { readonly idle: boolean } => (runtime(engine) as unknown as { duck: { idle: boolean } }).duck
+  const fxDuck = (engine: Engine): { readonly idle: boolean } => (runtime(engine) as unknown as { fx: { duck: { idle: boolean } } }).fx.duck
+  const masterDuck = (engine: Engine): { readonly idle: boolean } => (engine as unknown as { master: { duck: { idle: boolean } } }).master.duck
+  /** Where the sampler is, how to set its sample and to send a plan, and which duck is its graph's. */
+  const places = {
+    'an insert graph': {
+      start: (engine: Engine) => addInstrument(engine, stateVoice(0.1), sampledGraph(SAMPLE_A, false)),
+      set: (sampleId: string): EngineCommand => ({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId }),
+      plan: (sampleId: string): EngineCommand => setFx(sampledGraph(sampleId, true)),
+      duck: fxDuck,
+      sampler: fxSampler,
+    },
+    'a voice': {
+      start: (engine: Engine) => {
+        addInstrument(engine, sampledVoice(SAMPLE_A, false))
+        engine.apply(noteOn('a', 45))
+      },
+      set: (sampleId: string): EngineCommand => ({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId }),
+      plan: (sampleId: string): EngineCommand => setPatch(sampledVoice(sampleId, true)),
+      duck: instrumentDuck,
+      sampler: (engine: Engine): Sampled => {
+        const instrument = instrumentOf(engine)
+        return instrument.running().copies[instrument.voiceNotes()[0]!.slot]![0]!.byId.get('s') as unknown as Sampled
+      },
+    },
+    'the shared stage': {
+      start: (engine: Engine) => {
+        addInstrument(engine, sampledShared(SAMPLE_A, false))
+        engine.apply(noteOn('a', 45))
+        expect(instrumentOf(engine).running().shared.byId.has('s')).toBe(true)
+      },
+      set: (sampleId: string): EngineCommand => ({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId }),
+      plan: (sampleId: string): EngineCommand => setPatch(sampledShared(sampleId, true)),
+      duck: instrumentDuck,
+      sampler: (engine: Engine): Sampled => instrumentOf(engine).running().shared.byId.get('s') as unknown as Sampled,
+    },
+    'the master': {
+      start: (engine: Engine) => {
+        addInstrument(engine, stateVoice(0.1))
+        engine.apply({ type: 'master/setFx', graph: sampledGraph(SAMPLE_A, false, MASTER_IN_TYPE) })
+      },
+      set: (sampleId: string): EngineCommand => ({ type: 'master/setSample', nodeId: 's', sampleId }),
+      plan: (sampleId: string): EngineCommand => ({ type: 'master/setFx', graph: sampledGraph(sampleId, true, MASTER_IN_TYPE) }),
+      duck: masterDuck,
+      sampler: (engine: Engine): Sampled => (engine as unknown as { master: { running: { running(): { stage: { byId: Map<string, Sampled> } } } } }).master.running.running().stage.byId.get('s')!,
+    },
+  } as const
+
+  it.each(Object.keys(places) as Array<keyof typeof places>)('set to another sample, then a plan naming that sample: no duck, bit for bit the unedited render (%s)', (where) => {
+    const place = places[where]
+    const [edited, twin] = [0, 1].map(() => {
+      const engine = new Engine(RATE)
+      addSamples(engine)
+      place.start(engine)
+      render(engine, 40)
+      engine.apply(place.set(SAMPLE_B))
+      render(engine, 40)
+      return engine
+    }) as [Engine, Engine]
+    // An edit that adds a loose LFO: its plan names the sample the sampler plays now.
+    edited.apply(place.plan(SAMPLE_B))
+    const out = new Float32Array(80 * BLOCK)
+    for (let b = 0; b < 80; b++) {
+      out.set(render(edited, 1), b * BLOCK)
+      expect(place.duck(edited).idle).toBe(true)
+    }
+    expect(sameBits(out, render(twin, 80))).toBe(true)
+    // The sampler sounds there: the render is not bit for bit for want of anything to hear.
+    expect(peakOf(out)).toBeGreaterThan(0.01)
+  })
+
+  it.each(['an insert graph', 'a voice'] as const)('a sample set live while a build of a plan naming another is pending wins at its install; a plan naming it then does not duck (%s)', (where) => {
+    // The running sampler plays A; the pending plan names B; the set of C, made during the build, wins (`sampled`) and is recorded.
+    const place = places[where]
+    const engine = new Engine(RATE)
+    addSamples(engine)
+    place.start(engine)
+    render(engine, 40)
+    engine.setBuildBudget(1)
+    engine.apply(place.plan(SAMPLE_B))
+    render(engine, 2)
+    expect(engine.building.count).toBe(1)
+    engine.apply(place.set(SAMPLE_C))
+    for (let b = 0; b < 200 && engine.building.count > 0; b++) render(engine, 1)
+    render(engine, 20)
+    const sampler = place.sampler(engine)
+    expect([(sampler.runs[0] as unknown as { sampleId: string }).sampleId, sampler.playing.sampleId]).toEqual([SAMPLE_C, SAMPLE_C])
+    engine.setBuildBudget(Number.POSITIVE_INFINITY)
+    engine.apply(place.plan(SAMPLE_C))
+    for (let b = 0; b < 40; b++) {
+      render(engine, 1)
+      expect(place.duck(engine).idle).toBe(true)
+    }
+  })
+
+  it('a sample set live after the pending build has placed the kept sampler reaches the new graph (they share what it plays): no duck at the next plan naming it', () => {
+    const engine = new Engine(RATE)
+    addSamples(engine)
+    addInstrument(engine, stateVoice(0.1), sampledGraph(SAMPLE_A, false))
+    render(engine, 40)
+    engine.setBuildBudget(1)
+    engine.apply(setFx({ ...sampledGraph(SAMPLE_A, true), nodes: [...sampledGraph(SAMPLE_A, true).nodes, ...Array.from({ length: 4 }, (_, i) => node(`more${i}`, 'lfo'))] }))
+    // Rendered until the build has made its node for the sampler, which shares the running one's `playing`.
+    const placed = (): boolean => ((runtime(engine) as unknown as { fx: { pending: { build: { stage: { nodes: Array<{ id: string }> } } } | null } }).fx.pending?.build.stage.nodes ?? []).some((n) => n.id === 's')
+    for (let b = 0; b < 100 && !placed(); b++) render(engine, 1)
+    expect([placed(), engine.building.count]).toEqual([true, 1])
+    engine.apply({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId: SAMPLE_B })
+    for (let b = 0; b < 200 && engine.building.count > 0; b++) render(engine, 1)
+    render(engine, 20)
+    expect([(fxSampler(engine).runs[0] as unknown as { sampleId: string }).sampleId, fxSampler(engine).playing.sampleId]).toEqual([SAMPLE_B, SAMPLE_B])
+    engine.setBuildBudget(Number.POSITIVE_INFINITY)
+    engine.apply(setFx(sampledGraph(SAMPLE_B, false)))
+    for (let b = 0; b < 40; b++) {
+      render(engine, 1)
+      expect(fxDuck(engine).idle).toBe(true)
+    }
+  })
+
+  it('a Track audio node set to read another track by a plan, then a later plan naming it again: no duck', () => {
+    const read = (trackId: string, loose: boolean): Patch => {
+      const graph = fxOf([node('ta', 'trackAudio'), node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 }), ...(loose ? [node('loose', 'lfo')] : [])], ['ta.out>dly.in', 'dly.out>out.in', 'in.out>out.in'])
+      return { ...graph, nodes: graph.nodes.map((n) => (n.id === 'ta' ? { ...n, trackId } : n)) }
+    }
+    const engine = new Engine(RATE)
+    addInstrument(engine, stateVoice(0.1), createDefaultFxGraph(), 4, 'a')
+    addInstrument(engine, stateVoice(0.1), createDefaultFxGraph(), 4, 'b')
+    addInstrument(engine, stateVoice(0.1), read('a', false))
+    engine.apply(noteOn('x', 45, 1, 'a'))
+    engine.apply(noteOn('y', 52, 1, 'b'))
+    render(engine, 40)
+    // The install records what the node reads now: track b.
+    engine.apply(setFx(read('b', false)))
+    render(engine, 40)
+    engine.apply(setFx(read('b', true)))
+    for (let b = 0; b < 40; b++) {
+      render(engine, 1)
+      expect(fxDuck(engine).idle).toBe(true)
+    }
+  })
+
+  it('a tuning node set to another file by a plan, then a later plan naming it again: no duck', () => {
+    const tuned = (tuningId: string, loose: boolean): Patch => {
+      const patch = noteGraphFrom(
+        [{ id: 'note', type: 'note' }, node('tun', 'tuning'), node('osc', 'oscillator', { waveform: 0 }), node('amp', 'gain', { gain: 0.1 }), { id: 'out', type: 'output' }, ...(loose ? [node('loose', 'lfo')] : [])],
+        ['note.pitch>tun.in', 'tun.out>osc.param:pitch', 'osc.out>amp.in', 'amp.out>out.in'],
+      )
+      return { ...patch, nodes: patch.nodes.map((n) => (n.id === 'tun' ? { ...n, tuningId } : n)) }
+    }
+    const engine = new Engine(RATE)
+    threeTunings(engine)
+    addInstrument(engine, tuned(TUNING_A, false))
+    engine.apply(noteOn('a', 45))
+    render(engine, 40)
+    // The install records what the node maps through now: file C.
+    engine.apply(setPatch(tuned(TUNING_C, false)))
+    render(engine, 40)
+    engine.apply(setPatch(tuned(TUNING_C, true)))
+    for (let b = 0; b < 40; b++) {
+      render(engine, 1)
+      expect(instrumentDuck(engine).idle).toBe(true)
+    }
+  })
+
+  it('a set whose node id is also a gain’s in the insert graph is not recorded on the gain: the insert graph’s next plan does not duck', () => {
+    // `track/setSample` goes to the instrument and to the insert graph alike; a node there that plays no sample takes nothing.
+    const voice = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 's', type: 'sampler' }, { id: 'out', type: 'output' }], ['note.gate>s.gate', 's.out>out.in'])
+    const fx = (loose: boolean): Patch => fxOf([node('s', 'gain', { gain: 1 }), node('dly', 'delay', { time: 0.2, feedback: 0.7, mix: 0.5 }), ...(loose ? [node('loose', 'lfo')] : [])], ['in.out>s.in', 's.out>dly.in', 'dly.out>out.in'])
+    const engine = new Engine(RATE)
+    addSamples(engine)
+    addInstrument(engine, { ...voice, nodes: voice.nodes.map((n) => (n.id === 's' ? { ...n, sampleId: SAMPLE_A } : n)) }, fx(false))
+    engine.apply(noteOn('a', 45))
+    render(engine, 40)
+    engine.apply({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId: SAMPLE_B })
+    render(engine, 40)
+    expect(fxSampler(engine).playing.sampleId).toBeNull()
+    engine.apply(setFx(fx(true)))
+    for (let b = 0; b < 40; b++) {
+      render(engine, 1)
+      expect(fxDuck(engine).idle).toBe(true)
+    }
+  })
+
+  it('set to another sample, then a plan naming the first again: the install plays the plan’s, under a dip, and the delay behind replays nothing', () => {
+    const run = (edited: boolean): { readonly signal: Float32Array; readonly ducked: boolean; readonly sampleId: string } => {
+      const engine = new Engine(RATE)
+      addSamples(engine)
+      addInstrument(engine, stateVoice(0.1), sampledGraph(SAMPLE_A, false))
+      render(engine, Math.round((1.5 * RATE) / BLOCK))
+      engine.apply({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId: SAMPLE_B })
+      render(engine, 40)
+      if (edited) engine.apply(setFx(sampledGraph(SAMPLE_A, true)))
+      let ducked = false
+      const blocks = Math.ceil((2 * RATE) / BLOCK)
+      const out = new Float32Array(blocks * BLOCK)
+      for (let b = 0; b < blocks; b++) {
+        out.set(render(engine, 1), b * BLOCK)
+        if (!fxDuck(engine).idle) ducked = true
+      }
+      return { signal: out, ducked, sampleId: (fxRuns(engine).get('s')![0] as unknown as { sampleId: string }).sampleId }
+    }
+    const edited = run(true)
+    const twin = run(false)
+    expect([edited.sampleId, edited.ducked]).toEqual([SAMPLE_A, true])
+    expect(twin.sampleId).toBe(SAMPLE_B)
+    const difference = edited.signal.map((value, i) => value - (twin.signal[i] as number))
+    const fade = Math.round(0.005 * RATE)
+    const corner = (peakOf(edited.signal) + 3 * largestFirstDifference(edited.signal)) / fade
+    const tone = largestThirdDifference(twin.signal.subarray(0, Math.round(0.02 * RATE))) / peakOf(twin.signal)
+    expect(largestThirdDifference(difference)).toBeLessThanOrEqual(2.5 * corner + 1.25 * tone * peakOf(difference))
+  })
+
+  it('set to another sample by a plan, then a later plan naming it again: the second install is bit for bit, with no duck', () => {
+    const [edited, twin] = [0, 1].map(() => {
+      const engine = new Engine(RATE)
+      addSamples(engine)
+      addInstrument(engine, stateVoice(0.1), sampledGraph(SAMPLE_A, false))
+      render(engine, 40)
+      // The install records what the sampler plays now: B.
+      engine.apply(setFx(sampledGraph(SAMPLE_B, false)))
+      render(engine, 40)
+      return engine
+    }) as [Engine, Engine]
+    edited.apply(setFx(sampledGraph(SAMPLE_B, true)))
+    const out = new Float32Array(80 * BLOCK)
+    for (let b = 0; b < 80; b++) {
+      out.set(render(edited, 1), b * BLOCK)
+      expect(fxDuck(edited).idle).toBe(true)
+    }
+    expect(sameBits(out, render(twin, 80))).toBe(true)
+  })
+
+  it('a sample set while a build is pending wins at its install, and the next install compares with it: no duck, bit for bit', () => {
+    const [edited, twin] = [0, 1].map(() => {
+      const engine = new Engine(RATE)
+      addSamples(engine)
+      addInstrument(engine, stateVoice(0.1), sampledGraph(SAMPLE_A, false))
+      render(engine, 40)
+      engine.setBuildBudget(1)
+      return engine
+    }) as [Engine, Engine]
+    // A build of a plan naming A, a unit a block; sample B set on the running graph while it is pending.
+    edited.apply(setFx(sampledGraph(SAMPLE_A, true)))
+    const out: number[] = []
+    const unedited: number[] = []
+    for (let b = 0; b < 60; b++) {
+      if (b === 2) for (const engine of [edited, twin]) engine.apply({ type: 'track/setSample', trackId: 't', nodeId: 's', sampleId: SAMPLE_B })
+      // Then a plan naming B, once the first is installed.
+      if (b === 40) {
+        expect(edited.building.count).toBe(0)
+        edited.apply(setFx(sampledGraph(SAMPLE_B, false)))
+      }
+      out.push(...render(edited, 1))
+      unedited.push(...render(twin, 1))
+      expect(fxDuck(edited).idle).toBe(true)
+    }
+    expect((fxRuns(edited).get('s')![0] as unknown as { sampleId: string }).sampleId).toBe(SAMPLE_B)
+    expect(sameBits(Float32Array.from(out), Float32Array.from(unedited))).toBe(true)
   })
 })

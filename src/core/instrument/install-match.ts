@@ -7,8 +7,10 @@ import type { PlanBoundary, PlanNode, PlanStage } from './plan'
  * **kept** when the type and every setup are the same (structural values, channels, layout, quality, sample rate), compared value
  * by value, and its instances move into the new graph with their state; otherwise it is new or rebuilt, and made from the plan. A
  * kept node whose wiring differs (`PlanNode.wiring`) is **rewired**: its instances move, and only its tables whose wiring changed
- * start afresh. The install ducks (I4a decision 9) when a node it adds, rebuilds, removes or rewires is heard (`PlanNode.heard`) in
- * either plan. Plans whose ids can't be matched one to one (an id twice in one plan) are not matched at all: the build is a whole
+ * start afresh. A kept node set to play another sample, track or tuning (`sampleId`, `trackId`, `tuningId`) keeps its instances and
+ * state too (they are set to it at the install), but what it puts out changes (`playsOther`). The install ducks (I4a decision 9) when
+ * a node it adds, rebuilds, removes, rewires or sets to play another sample, track or tuning is heard (`PlanNode.heard`) in either
+ * plan. Plans whose ids can't be matched one to one (an id twice in one plan) are not matched at all: the build is a whole
  * replacement, the fallback. What goes on unchanged through the install, against which a kept node's changed inputs are told, is
  * worked out over the matched plan in the order it runs (`steadyBuffers`).
  */
@@ -33,7 +35,10 @@ export interface PlanMatch {
   readonly stages: readonly StageMatch[]
   /** The ids of the kept nodes, rewired or not. */
   readonly kept: ReadonlySet<string>
-  /** A node the install adds, rebuilds, removes or rewires is heard in either plan: the install ducks (I4a decision 9). */
+  /**
+   * A node the install adds, rebuilds, removes, rewires or sets to play another sample, track or tuning is heard in either plan: the
+   * install ducks (I4a decision 9).
+   */
   readonly ducks: boolean
 }
 
@@ -65,6 +70,15 @@ export const sameSetups = (a: readonly NodeSetup[], b: readonly NodeSetup[]): bo
   })
 
 const sameWiring = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((entry, index) => entry === b[index])
+
+/**
+ * A kept node plays another sample, another track's audio or another tuning in the new plan than the running node plays now
+ * (`sampleId`, `trackId`, `tuningId`; the running side as it plays, `playingNow`, since a sample can be set without a plan): its
+ * instances and state go on, but what it puts out changes at the install, as a rewired node's does (a comb pitched through a tuning
+ * steps when the tuning changes). A live `track/setSample` and an edit of a tuning file's data are not installs, and not this rule.
+ */
+export const playsOther = (running: PlanNode, next: PlanNode): boolean =>
+  running.sampleId !== next.sampleId || running.trackId !== next.trackId || running.tuningId !== next.tuningId
 
 /** Every id of a plan's stages once: false when an id is there twice. */
 const uniqueIds = (stages: readonly PlanStage[]): boolean => {
@@ -115,6 +129,7 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
         rewired[index] = 1
         if (node.heard || old.heard) ducks = true
       }
+      if (playsOther(old, node) && (node.heard || old.heard)) ducks = true
       return carriedTables(node, old)
     })
     // Removed, or rebuilt: the running nodes nothing keeps.
@@ -142,13 +157,14 @@ export const readsAt = (node: PlanNode, buffer: number): readonly number[] => no
 export const keepsInput = (definition: NodeDefinition): boolean => definition.tailSeconds !== undefined || definition.gapSeconds !== undefined
 
 /**
- * A kept node's output goes on through the install without a step, given the buffers found `steady` so far: its wiring is unchanged
- * but on the audio inputs it fades, and it reads only steady buffers there and in its tables. An input it fades (a node that keeps its
- * input in its state, an audio input wired in either plan) may change: it goes down to 0 with the duck and up from the new source, if
- * any, so the node's output is continuous through the install and what it feeds sees no step.
+ * A kept node's output goes on through the install without a step, given the buffers found `steady` so far: it plays the same sample,
+ * track and tuning (`playsOther`), its wiring is unchanged but on the audio inputs it fades, and it reads only steady buffers there and
+ * in its tables. An input it fades (a node that keeps its input in its state, an audio input wired in either plan) may change: it goes
+ * down to 0 before the install and up from the new source after it, if any, so the node's output is continuous through the install and
+ * what it feeds sees no step.
  */
 const goesOn = (node: PlanNode, running: PlanNode, steady: ReadonlySet<number>): boolean => {
-  if (node.wiring.length !== running.wiring.length) return false
+  if (node.wiring.length !== running.wiring.length || playsOther(running, node)) return false
   const definition = requireNodeDefinition(node.type)
   const fades = keepsInput(definition)
   const read = (buffer: number): boolean => readsAt(node, buffer).every((source) => steady.has(source))

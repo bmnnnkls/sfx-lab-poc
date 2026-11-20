@@ -73,12 +73,14 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** The running instrument has played a block: an install that changes what is heard ducks. */
   private played = false
   /**
-   * Holds a ducking install of the instrument until its mix has faded, and the inputs of kept nodes it changes with it
-   * (`GraphBuild.gate`): both start when the gate is first asked. An instrument that hasn't played a block has nothing to duck or fade.
+   * Holds an install of the instrument until the inputs of kept nodes it changes have faded down, and, when it ducks, its mix with them
+   * (`GraphBuild.gate`): both start when the gate is first asked. An install that neither ducks nor changes such an input goes at once.
+   * An instrument that hasn't played a block has nothing to duck or fade.
    */
   private gate(build: InstrumentBuild): boolean {
     if (!this.played) return true
     build.fadeDown()
+    if (!build.ducks) return build.fadedDown
     if (this.duck.silent && build.fadedDown) return true
     this.duck.down()
     return false
@@ -326,7 +328,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression, running === null ? null : running.running(), whole)
     // The sets kept meanwhile are played onto what the build makes, a set a step, and those kept after at the install.
     build.replayFrom(this.keptPatch)
-    if (build.ducks) build.gate = () => this.gate(build)
+    // Installed by identity, it may change a kept node's input, which fades down first whether or not the install ducks.
+    if (build.ducks || build.identity) build.gate = () => this.gate(build)
     const pending: PendingGraph = new PendingGraph(
       build,
       () => {

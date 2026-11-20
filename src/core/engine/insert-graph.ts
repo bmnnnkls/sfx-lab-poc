@@ -38,12 +38,14 @@ export class InsertGraph {
   inputSilent: () => boolean = () => false
 
   /**
-   * Holds a ducking install until the output has faded, and the inputs of kept nodes it changes with it (`GraphBuild.gate`): both start
-   * when the gate is first asked. A graph that hasn't played a block has nothing to duck or fade.
+   * Holds an install until the inputs of kept nodes it changes have faded down, and, when it ducks, the output with them
+   * (`GraphBuild.gate`): both start when the gate is first asked. An install that neither ducks nor changes such an input goes at once.
+   * A graph that hasn't played a block has nothing to duck or fade.
    */
   private gate(build: FxGraphBuild): boolean {
     if (!this.played) return true
     build.stage.fadeDown()
+    if (!build.ducks) return build.stage.fadedDown
     if (this.duck.silent && build.stage.fadedDown) return true
     this.duck.down()
     return false
@@ -84,7 +86,8 @@ export class InsertGraph {
     const build = fxGraphBuild(plan, this.sampleRate, this.samples, running === null ? null : running.running())
     // The sets kept meanwhile are played onto what the build makes, a set a step, and those kept after at the install.
     build.replayFrom(this.kept)
-    if (build.ducks) build.gate = () => this.gate(build)
+    // Installed by identity, it may change a kept node's input, which fades down first whether or not the install ducks.
+    if (build.ducks || build.identity) build.gate = () => this.gate(build)
     const pending: PendingGraph = new PendingGraph(
       build,
       () => {

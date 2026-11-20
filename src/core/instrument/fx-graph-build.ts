@@ -5,7 +5,7 @@ import { AutomationPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomatio
 import { anyHeard, matchPlans, steadyBuffers } from './install-match'
 import type { GraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
-import { StageBuild, inputOnlyBuffers, stageContext, stageUnits } from './stage-build'
+import { StageBuild, inputOnlyBuffers, playingNow, stageContext, stageUnits } from './stage-build'
 
 /** Where an insert graph's output and sinks are, as views of its pool: worked out by its build, so its install does no work. */
 export interface FxViews {
@@ -52,7 +52,8 @@ export class FxGraphBuild extends GraphBuild {
     running: RunningGraph | null = null,
   ) {
     const pool = new BufferPool(plan.graphFrames, 0, 0)
-    const match = running === null ? null : matchPlans([running.plan.stage], [plan.stage])
+    // Matched with the running graph as it plays now: a sample set on it since its plan counts, not the plan's stale field.
+    const match = running === null ? null : matchPlans([playingNow(running.plan.stage, running.stage)], [plan.stage])
     const matched = match?.stages[0] ?? null
     const keep = matched === null ? null : { match: matched, stage: (running as RunningGraph).stage }
     // Over a running graph: the signals that go on through the install (`steadyBuffers`; none, replaced whole), against which a kept

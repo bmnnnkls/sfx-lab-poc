@@ -198,7 +198,8 @@ class InstallPart implements BuildPart {
  * over render quanta; with no budget (`Infinity`) it takes them all. The graph it builds (`Instrument`, `FxGraph`) is made from it once
  * it is `ready`, by an install whose own work (`install` units) is the last step; before it, the sets its owner kept meanwhile are
  * played onto what it has made (`replayFrom`). The install waits at its `gate` (`reached`: every other part made) while the gate says
- * no: an owner whose install ducks holds it there until its output has faded (ADR-0010 rule 3, I4a decision 8).
+ * no: its owner holds it there until the inputs it changes of kept nodes that keep their input in their state have faded down, and,
+ * when it ducks, until its output has faded too (ADR-0010 rule 3, I4a decision 8).
  */
 export class GraphBuild {
   private readonly parts: readonly BuildPart[]
@@ -236,7 +237,7 @@ export class GraphBuild {
   /** What the sets kept during the build go to, those played at the install among them: the build's graph, which knows what it keeps. */
   readonly setTarget: SetTarget
 
-  /** Its install is waiting at its gate, which said no the last time (an owner's duck fading): every other part is made. */
+  /** Its install is waiting at its gate, which said no the last time (a duck, or a kept node's input, fading): every other part is made. */
   waiting = false
 
   /** The sets its owner keeps while the build is pending: played onto what the build makes, a set a step, before the install. */
@@ -264,7 +265,7 @@ export class GraphBuild {
           this.part++
           continue
         }
-        // The install waits while its gate says no (a duck still fading), whatever the budget.
+        // The install waits while its gate says no (a duck or an input still fading), whatever the budget.
         if (part === this.installPart && this.gate !== null) {
           if (!this.gate()) {
             this.waiting = true
