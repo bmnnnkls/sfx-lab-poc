@@ -201,6 +201,33 @@ describe('VoicePool', () => {
     expect(log).toEqual(['start 0 60 1', 'start 1 64 1', 'start 2 67 1', 'start 1 72 1'])
   })
 
+  it('with no voice to steal (only spares built), takes a free built spare, held back no more; with none built, plays nothing; never throws', () => {
+    const log: string[] = []
+    const voices = Array.from({ length: 4 }, (_, i) => new FakeVoice(i, log))
+    const pool = new VoicePool(voices, { spares: 2 })
+    // Built: the spare in slot 2 alone, as an instrument whose voices are still built can be (ADR-0010 rule 2).
+    pool.built.set([0, 0, 1, 0])
+    pool.noteOn(60, 1)
+    expect(log).toEqual(['start 2 60 1'])
+    expect(pool.isSpare(2)).toBe(false)
+    // That one sounds and is built: the next note steals it, and with no built spare it is cut in place (ADR-0007 rule 4).
+    voices[2]!.rendered = true
+    pool.noteOn(64, 1)
+    expect(log).toEqual(['start 2 60 1', 'reset 2', 'start 2 64 1'])
+    // Nothing built: no note plays, in poly or in mono.
+    const none = new VoicePool(Array.from({ length: 3 }, (_, i) => new FakeVoice(i, log)), { spares: 2 })
+    none.built.fill(0)
+    log.length = 0
+    expect(() => none.noteOn(60, 1)).not.toThrow()
+    none.configure({ mode: 'mono', priority: 'last', glide: { mode: 'off', time: 0, unit: 'seconds' } })
+    expect(() => none.noteOn(62, 1)).not.toThrow()
+    expect(log).toEqual([])
+    // Built later, the held mono note's next change sounds.
+    none.built[0] = 1
+    none.noteOn(64, 1)
+    expect(log).toEqual(['start 0 64 1'])
+  })
+
   it('takes a quieter released voice before an older one, then the oldest held one, keeping the lowest and the highest held notes', () => {
     const log: string[] = []
     const voices = Array.from({ length: 6 }, (_, i) => new FakeVoice(i, log))

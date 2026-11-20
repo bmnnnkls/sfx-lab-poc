@@ -464,10 +464,11 @@ export class Engine {
         }
         break
       case 'track/setVoices': {
-        // A structural change (the count, the lanes, the spread across 0) rebuilds the instrument from the plan it carries and ends its
-        // notes where it is installed; the other settings are set on the running pool and leave them sounding.
+        // A structural change (the count, the lanes, the spread across 0) builds the instrument from the plan it carries, by identity
+        // over the running one: the notes that sound go on (ADR-0010 rule 2); the other settings are set on the running pool.
         if (command.plan !== undefined) this.checked(command.type, command.plan)
-        // Only a structural one carries a plan, and only it needs what ends the notes: a set of the voices allocates nothing.
+        // Only a structural one carries a plan, and only its fallback (a whole replacement) ends the notes: a set of the voices allocates
+        // nothing.
         this.instrument(command.trackId)?.setVoices(command.voices, command.plan, command.plan === undefined ? undefined : this.notesEnder(command.trackId))
         break
       }
@@ -757,8 +758,8 @@ export class Engine {
   }
 
   /**
-   * What ends `trackId`'s notes at an install that replaces its instrument whole (`cancelTrackNotes`): a rebuilding `track/setVoices`,
-   * or the fallback of a `track/setPatch`. Made here, not in `applyPlanned`: a closure there would make V8 allocate a context on every
+   * What ends `trackId`'s notes at an install that replaces its instrument whole (`cancelTrackNotes`): the fallback of a `track/setPatch`
+   * or of a rebuilding `track/setVoices`. Made here, not in `applyPlanned`: a closure there would make V8 allocate a context on every
    * command, the sets that stream every block among them.
    */
   private notesEnder(trackId: string): () => void {

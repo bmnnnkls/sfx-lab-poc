@@ -1,0 +1,104 @@
+# Engine PI, I4a step 4: the worklet trace while voices are built in the background
+
+**Question.** While the 80-node voice at 32 voices is added to a playing scene and then edited every 200 ms (a wire, a node, the
+count), built in slices of `BUILD_UNITS_PER_BLOCK` (48) and installed once its sounding voices are built (ADR-0010 rule 2, I4a
+decision 11), does any callback of the real AudioWorklet run over the quantum, and does any gap between two callback starts run
+over two quanta? How does the callback's p99 compare with the same scene played with no edit?
+
+**Method.** `scripts/review-benchmark/worklet-capacity.ts` against the production bundle in Chromium, as at I0
+([its README](../../../../scripts/review-benchmark/README.md)), with three activities:
+
+- `swap`: Low Light's *Drop* (scene 7) plays; after two seconds the track `capacity_swap` is added (`voice80Patch`, 80 voice nodes,
+  32 voices, `tests/harness/patches.ts`) and a chord of four held notes launched on it; then every 200 ms (`CAPACITY_SWAP_EDIT_MS`) one
+  edit, in turn: a route from an LFO onto a cutoff put in or taken out (`track/setPatch`, heard: it ducks), a gain put into one
+  oscillator's path or taken out (`track/setPatch`, a new node in every voice, heard), the count from 32 to 24 or back
+  (`track/setVoices`). The commands are the host's own (`diffProject` with the context's rate, `scripts/review-benchmark/swap-edits.ts`):
+  plans, posted straight to the worklet. With another period the folder is `swap-<ms>ms-…`.
+- `held`: the same track added and its chord held, no edit after: the control a swap run's callbacks are read against.
+- `steady`: the same scene, no track added, no edit.
+
+The report (`report.json`) holds, beside I0's figures:
+- `callbackGaps`: the time between consecutive callback starts, each gap over two quanta with the collections and build marks in it.
+- `attribution` (`scripts/review-benchmark/trace-attribution.ts`, which also runs alone over a capture folder):
+  - each callback over the quantum, with its render, its time on the thread's clock, the build units of its block, its block's slice
+    time (the shim times the engine's `builds.step`) and the callback without it, and the structural commands handled before it;
+  - each gap over two quanta, with the commands handled in it (the handler's time, `engine.apply`, and the message event's, which
+    adds the plan's deserialization), the collections in it, and a cause (`command`, `collection`, `both`, `none`);
+  - the callbacks of the blocks with a build and of those without, the slices' own times, and the callbacks with the slices taken out.
+- `playout`: the context's own count of underruns (`AudioContext.playoutStats` in Chromium 156: `underrunEvents`, `underrunDuration`),
+  the one figure that says whether the device had to fill frames for want of audio.
+- `swap` (the edits posted, the commands the worklet saw, the blocks a build placed units in, the installs) and `check`.
+
+The check is read after the first two seconds, where the activity starts: the first callbacks of every run leave one gap of about
+28 ms, the start of playback. `check.wholeRun` counts the whole run.
+
+What the check means: Chromium calls `process` for this device in pairs, two quanta back to back and then about 5.3 ms of nothing; the
+steady runs' gaps reach 5.31 ms. A gap over two quanta (5.33 ms at 48 kHz) is a pair that came late, not by itself an underrun: the
+context reports an output latency of 28 ms.
+
+**Run.** From the repository root, with nothing else on port 4199 and no other capture running (the script prepends a shim to the
+built worklet and restores it):
+
+```sh
+npm run build
+npx vite preview --host 127.0.0.1 --port 4199 --strictPort &
+for run in 1 2 3 4 5; do
+  for activity in swap held steady; do
+    PW_PORT=4199 CAPACITY_CAMPAIGN=pi-i4a CAPACITY_RUN=$run CAPACITY_ACTIVITY=$activity CAPACITY_SCENARIO=low CAPACITY_SECONDS=60 \
+      node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs \
+      scripts/review-benchmark/worklet-capacity.ts > /dev/null
+  done
+done
+```
+
+Each run lands in `docs/measurements/engine-pi-i4a/worklet/<activity>-low-scene-7/run-<n>/report.json`, the trace beside it
+(`trace.json.gz`, gitignored). Chromium does not start inside Claude Code's Bash sandbox ([gotchas](../../../dev/gotchas.md)).
+`trace-outliers.ts <run folder>` adds the thread clock to any overrun; `trace-attribution.ts <run folder> [<out file>]` writes the
+attribution of a capture taken before the report carried it.
+
+**Results.** Sixteen runs of 60 s, one after another with nothing else running: five `swap`, five `held` and five `steady`, taken
+in turns (swap, held, steady for each run), then one `swap` at one edit every 2 s. Apple M3 Pro (12 cores, 36 GB), macOS
+(Darwin 27.2.0), Chromium 156.0.8078.4, Node v24.22.1, 48 kHz, on step 4's uncommitted tree on `7db0a9a`, 2026-11-20. Each
+folder holds `report.json`, `attribution.json` (`trace-attribution.ts`) and the trace (gitignored). Only the runs that add the
+track (`swap`, `held`) carry the `builds.step` and `engine.apply` marks; a `steady` run has neither.
+
+The table's figures are from those files: the load is the 1-minute average at the run's start and end (`initialLoad`,
+`finalLoad`); the callback figures are the whole `process` callback (`callback`), its p50 over the run and its p99 and longest
+after the first two seconds; the gaps (`callbackGaps.afterFirstTwoSeconds`, split by cause in `attribution.json`) and the major
+collections (`attribution.collections`) are after the first two seconds too; the underruns are `playout.underrunEvents`.
+
+| Run | Load | Callbacks over the quantum | Longest callback, ms | Callback p50 / p99, ms | Gaps over two quanta (command / collection / both) | Longest gap, ms | Major collections | Underruns |
+|---|---|---|---|---|---|---|---|---|
+| swap 1 | 2.39 → 2.58 | 0 | 2.286 | 0.974 / 1.539 | 4 (0 / 1 / 3) | 9.02 | 22 | 0 |
+| swap 2 | 1.66 → 1.85 | 0 | 2.429 | 1.006 / 1.541 | 6 (1 / 2 / 3) | 9.15 | 21 | 0 |
+| swap 3 | 4.25 → 2.64 | 0 | 2.310 | 1.002 / 1.550 | 8 (1 / 3 / 4) | 8.45 | 21 | 0 |
+| swap 4 | 2.37 → 2.18 | 1 | 2.883 | 0.996 / 1.549 | 4 (0 / 1 / 3) | 7.52 | 23 | 0 |
+| swap 5 | 2.02 → 2.37 | 2 | 2.695 | 1.002 / 1.567 | 1 (0 / 1 / 0) | 7.68 | 20 | 0 |
+| held 1 | 2.58 → 1.37 | 2 | 2.771 | 1.202 / 1.734 | 0 | 5.00 | 0 | 0 |
+| held 2 | 1.86 → 1.44 | 6 | 3.520 | 1.195 / 1.784 | 0 | 5.01 | 0 | 0 |
+| held 3 | 2.64 → 2.87 | 4 | 3.086 | 1.201 / 1.770 | 0 | 5.06 | 0 | 0 |
+| held 4 | 2.18 → 1.64 | 0 | 2.526 | 1.198 / 1.713 | 0 | 4.96 | 0 | 0 |
+| held 5 | 2.37 → 1.60 | 1 | 2.688 | 1.206 / 1.705 | 0 | 5.00 | 0 | 0 |
+| steady 1 | 1.37 → 1.66 | 0 | 2.516 | 0.476 / 1.311 | 0 | 5.31 | 0 | 0 |
+| steady 2 | 1.44 → 4.25 | 0 | 2.213 | 0.466 / 1.364 | 0 | 5.30 | 0 | 0 |
+| steady 3 | 2.87 → 2.37 | 0 | 2.091 | 0.462 / 1.260 | 0 | 5.26 | 0 | 0 |
+| steady 4 | 1.64 → 2.02 | 0 | 2.493 | 0.459 / 1.244 | 0 | 5.29 | 0 | 0 |
+| steady 5 | 2.75 → 1.91 | 0 | 2.055 | 0.457 / 1.283 | 0 | 5.30 | 0 | 0 |
+| swap at 2 s | 1.91 → 1.58 | 2 | 3.375 | 1.196 / 1.735 | 1 (1 / 0 / 0) | 5.59 | 4 | 0 |
+
+**The check as written fails** (`check.pass` false) in all five `swap` runs, on the gaps in all five (1 to 8 each) and on the
+callbacks in runs 4 and 5; in four of the five `held` runs, on the callbacks alone (13 callbacks over the quantum in all, none in a
+block with a build); and in the `swap` run at 2 s, on both. It passes in all five `steady` runs. `playout` counted no underrun in
+any of the sixteen runs.
+
+From `attribution.json`:
+- **The swap runs' callbacks over the quantum.** Run 4's (2.883 ms) had a render of 1.001 ms and 1.220 ms on the thread's clock, a
+  slice of 0.072 ms in its block: the thread was descheduled. Run 5's two: 2.695 ms with a render of 2.687 ms and no build in the
+  block, and 2.676 ms with a render of 1.301 ms and 1.499 ms on the thread's clock, no build. The run at 2 s: 3.375 and 2.861 ms,
+  renders of 3.350 and 2.838 ms, no build in either block.
+- **The slices' own time** in the swap runs at 200 ms: p50 0.090 to 0.094 ms, p99 0.278 to 0.293, longest 0.590 to 0.711. The
+  callbacks of the blocks with a build and of those without: p99 1.529 to 1.564 ms against 1.521 to 1.575.
+- **The gaps over two quanta** after the start, 23 in the five swap runs at 200 ms: 2 hold a structural command alone, 8 a
+  collection alone, 13 both. The commands in them: message events of 0.56 to 0.69 ms, of which the handler (`engine.apply`) 0.21 to
+  0.39. The major collections in them: 1.26 to 4.98 ms.
+- **Major collections** on the audio thread: 20 to 23 a swap run at 200 ms, 4 in the run at 2 s, none in a held or a steady run.

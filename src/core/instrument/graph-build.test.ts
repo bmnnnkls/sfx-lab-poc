@@ -7,7 +7,7 @@ import { FxGraph } from './fx-graph'
 import { fxGraphBuild } from './fx-graph-build'
 import { INSTANCES_PER_UNIT } from './graph-build'
 import { Instrument } from './instrument'
-import { VOICE_UNITS_PER_LANE, instrumentBuild } from './instrument-build'
+import { VOICE_UNITS_PER_LANE, instrumentBuild, joinUnits } from './instrument-build'
 import { compileGraphPlan, compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
 import { nodeUnits } from './stage-build'
@@ -45,6 +45,7 @@ describe('an instrument build', () => {
   it('counts every node’s units, each voice’s assembly, the automation over the instances, the mix and the install', () => {
     const build = instrumentBuild(plan, RATE, voices, new SampleBank())
     const copies = (3 + 2) * 2
+    // The automation is wired over the first voice's lanes; each other voice joins it (I4a step 4: they are built after the install).
     const stage = (nodes: typeof plan.voice.nodes): number => nodes.reduce((sum, node) => sum + nodeUnits(node), 0)
     // The automation: a unit per `INSTANCES_PER_UNIT` instances, nodes of a stage grouped up to it, a node of more copies alone.
     const wiring = (nodes: number, each: number): number => {
@@ -53,16 +54,18 @@ describe('an instrument build', () => {
       for (let from = 0; from < nodes; from += perChunk) units += Math.max(1, Math.ceil((Math.min(perChunk, nodes - from) * each) / INSTANCES_PER_UNIT))
       return units
     }
-    const automation = wiring(plan.global.nodes.length, 1) + wiring(plan.shared.nodes.length, 1) + wiring(plan.voice.nodes.length, copies)
+    const automation = wiring(plan.global.nodes.length, 1) + wiring(plan.shared.nodes.length, 1) + wiring(plan.voice.nodes.length, 2)
+    const joins = 4 * joinUnits(plan.voice.nodes.length, 2)
     const install = 1 + Math.ceil(5 / INSTANCES_PER_UNIT)
-    expect(build.total).toBe(stage(plan.global.nodes) + stage(plan.shared.nodes) + copies * stage(plan.voice.nodes) + 5 * 2 * VOICE_UNITS_PER_LANE + automation + 2 + install)
+    expect(build.total).toBe(stage(plan.global.nodes) + stage(plan.shared.nodes) + copies * stage(plan.voice.nodes) + 5 * 2 * VOICE_UNITS_PER_LANE + automation + joins + 2 + install)
   })
 
   it('places at most the budget a call, and a step bigger than the budget only alone: a single create', () => {
     const build = instrumentBuild(plan, RATE, voices, new SampleBank())
     const creates = [...plan.global.nodes, ...plan.shared.nodes, ...plan.voice.nodes].map(nodeUnits)
     let calls = 0
-    while (!build.ready) {
+    // Up to the install and past it: the voices after the install are made by the calls after it.
+    while (!build.finished) {
       const placed = build.advance(5, true)
       expect(placed).toBeGreaterThan(0)
       // The delay's units (shared, at the voices' two channels) are one create, a step on its own.
@@ -95,7 +98,10 @@ describe('an instrument build', () => {
       const expression = createTrackExpression()
       const build = budget === null ? undefined : instrumentBuild(plan, RATE, voices, samples, expression)
       while (build && !build.ready) build.advance(budget as number, true)
-      return new Instrument(plan, RATE, voices, samples, 120, expression, createNonFiniteCount(), undefined, build)
+      const instrument = new Instrument(plan, RATE, voices, samples, 120, expression, createNonFiniteCount(), undefined, build)
+      // The voices left after the install, built into it (I4a step 4).
+      while (build && !build.finished) build.advance(budget as number, true)
+      return instrument
     }
     const once = render(make(null))
     expect(once.some((value) => Math.abs(value) > 1e-3)).toBe(true)

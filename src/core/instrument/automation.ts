@@ -77,9 +77,10 @@ class ParamTarget {
     readonly buffer: Float32Array,
     /** An unwired parameter: its curve or ramp is handed over as its buffer. A routed one's goes to its table. */
     readonly copies: boolean,
-    readonly nodes: readonly RunningNode[],
+    /** Every instance of its node: one per copy of a voice stage, and a copy built later joins (`Automation.joinStage`). */
+    readonly nodes: RunningNode[],
     /** A routed parameter's table in each instance; empty otherwise. */
-    readonly tables: readonly RunningTable[],
+    readonly tables: RunningTable[],
     /** A routed parameter's ramp, frame by frame, handed to every table as the base; empty otherwise. */
     readonly lane: Float64Array,
     readonly ramp: LinearRamp,
@@ -122,13 +123,18 @@ class RouteTarget {
   planned = false
 
   constructor(
-    readonly tables: readonly RunningTable[],
+    readonly tables: RunningTable[],
     readonly index: number,
     /** On an audio-rate parameter the depth ramps frame by frame (`lane`); at block rate only its value at the block's end is read. */
     readonly audio: boolean,
     readonly lane: Float64Array,
     readonly ramp: LinearRamp,
   ) {}
+}
+
+/** Adds `item` to `list` unless it was just added: the targets of one node share their lists, each grown once per copy that joins. */
+const growOnce = <T>(list: T[], item: T): void => {
+  if (list[list.length - 1] !== item) list.push(item)
 }
 
 /** The buffer of a target that copies nothing, and the lane of one that has none. */
@@ -275,6 +281,60 @@ export class Automation {
     })
   }
 
+  /**
+   * A copy of a stage made after its nodes' targets were (a build wires the voice stage's automation over its first voice's lanes and
+   * builds the other voices after, some after the install: ADR-0010 rule 2): its nodes join their targets, and the stage the list of
+   * stages. A joining node takes the node's running state from the first copy (I4a decision 10: "a new copy of a kept node takes the
+   * node's running values from copy 0"): each target's value and buffer, its curve, a routed parameter's base and ramp, and each
+   * route's depth and depth lane; but a node `skip` marks (a kept node joined before the install, whose values are the running copy's
+   * and play on there) keeps its own. A node's targets share their lists (its instances, a table's copies): each is grown once (`growOnce`).
+   * Allocates only as the lists grow: at a build's step, never in a block.
+   */
+  joinStage(stage: RunningStage, skip: Uint8Array | null): void {
+    this.stages.push(stage)
+    const nodes = stage.nodes
+    for (let n = 0; n < nodes.length; n++) {
+      const node = nodes[n] as RunningNode
+      const sync = skip === null || skip[n] !== 1
+      const byParam = this.targets.get(node.id)
+      if (byParam !== undefined) {
+        for (const target of byParam.values()) {
+          const first = target.nodes[0] as RunningNode
+          const param = target.param
+          growOnce(target.nodes, node)
+          if (!target.copies) {
+            const table = node.tables[node.tableOf[param] as number] as RunningTable
+            const firstTable = target.tables[0] as RunningTable
+            growOnce(target.tables, table)
+            if (sync) {
+              table.setBaseAt(firstTable.state, 0)
+              table.ramp = firstTable.ramp
+            }
+          } else if (sync) {
+            node.values[param] = first.values[param] as number
+            node.buffers[param] = first.buffers[param] ?? null
+          }
+          if (sync && node.curves[param] !== first.curves[param]) {
+            node.curveCount += (first.curves[param] === null ? 0 : 1) - (node.curves[param] === null ? 0 : 1)
+            node.curves[param] = first.curves[param] ?? null
+          }
+        }
+      }
+      for (const table of node.tables) {
+        for (let r = 0; r < table.ids.length; r++) {
+          const target = this.routes.get(table.ids[r] as string)
+          if (target === undefined) continue
+          const firstTable = target.tables[0] as RunningTable
+          growOnce(target.tables, table)
+          if (!sync) continue
+          table.depths[r] = firstTable.depths[r] as number
+          table.depthLanes[r] = target.laned ? target.lane : null
+        }
+        if (sync) table.rampingDepths = table.depthLanes.reduce((count, lane) => count + (lane === null ? 0 : 1), 0)
+      }
+    }
+  }
+
   /** `target` carries `old`'s ramp on; the value the new plan stores (`stored`) is set at the install when the running plan's (`was`) differs. */
   private share(target: ParamTarget, old: ParamTarget, stored: number, was: number): void {
     target.shared = true
@@ -302,7 +362,8 @@ export class Automation {
 
   /**
    * The install by identity (ADR-0010 rule 3), once the running graph has played its last block and every stage is adopted
-   * (`StageBuild.adopt`): a plain parameter of a kept node whose table went away takes its stored value (or a set made since the
+   * (`StageBuild.adopt`): every copy of a kept node takes the running node's values (one a new voice or lane adds has none of its
+   * own); a plain parameter of a kept node whose table went away takes its stored value (or a set made since the
    * build started) at once, there at the bottom of the dip, where the output is silent: a ramp from where the table left it would be
    * heard after the dip, a sweep; then sets ramp from now on if they did in `previous`; the ramps `previous` was following, and its
    * routes' depth ramps, are followed here; and each value and depth the new plan stores differently from the running one is set,
@@ -311,6 +372,29 @@ export class Automation {
   adopt(previous: Automation): void {
     this.sharing = false
     const io = this.io
+    // A kept node's copies the running graph had none of (a voice or a lane a change of the count or the lanes adds, ADR-0010 rule 2)
+    // take the running node's values, which the sets made during the build went to (I4a decision 10). The kept copies' are those values
+    // already: for them this writes what is there.
+    for (let k = 0; k < this.sharedFrom.length; k++) {
+      const old = this.sharedFrom[k] as ParamTarget
+      const next = old.next
+      if (next === null || !this.owns(next)) continue
+      const param = next.param
+      if (next.copies) {
+        io[0] = (old.nodes[0] as RunningNode).values[param] as number
+        for (let n = 0; n < next.nodes.length; n++) (next.nodes[n] as RunningNode).values[param] = io[0] as number
+      } else {
+        const from = (old.tables[0] as RunningTable).state
+        for (let t = 0; t < next.tables.length; t++) (next.tables[t] as RunningTable).setBaseAt(from, 0)
+      }
+    }
+    for (let k = 0; k < this.sharedRoutesFrom.length; k++) {
+      const old = this.sharedRoutesFrom[k] as RouteTarget
+      const next = old.next
+      if (next === null || this.routes.get((next.tables[0] as RunningTable).ids[next.index] as string) !== next) continue
+      io[0] = (old.tables[0] as RunningTable).depths[old.index] as number
+      for (let t = 0; t < next.tables.length; t++) (next.tables[t] as RunningTable).depths[next.index] = io[0] as number
+    }
     for (let k = 0; k < this.restarts.length; k++) {
       const target = this.restarts[k] as ParamTarget
       const node = target.nodes[0] as RunningNode

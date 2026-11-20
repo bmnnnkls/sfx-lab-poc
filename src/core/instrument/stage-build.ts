@@ -137,6 +137,29 @@ export const playingNow = (plan: PlanStage, stage: RunningStage): PlanStage => (
   }),
 })
 
+/**
+ * A copy of a voice stage built after its instrument's install (ADR-0010 rule 2) plays what the copy built first plays now, node by
+ * node (a sample set since the install reached only the voices built by then, `Instrument.setSample`): its instances are set to the
+ * sample, track and tuning `first`'s play where they differ.
+ */
+export const followPlaying = (stage: RunningStage, first: RunningStage): void => {
+  const nodes = stage.nodes
+  for (let n = 0; n < nodes.length; n++) {
+    const node = nodes[n] as RunningNode
+    const own = node.playing
+    const playing = (first.nodes[n] as RunningNode).playing
+    if (own === playing) continue
+    for (const run of node.runs) {
+      if (own.sampleId !== playing.sampleId) run.setSample?.(playing.sampleId)
+      if (own.trackId !== playing.trackId) run.setTrack?.(playing.trackId)
+      if (own.tuningId !== playing.tuningId) run.setTuning?.(playing.tuningId)
+    }
+    own.sampleId = playing.sampleId
+    own.trackId = playing.trackId
+    own.tuningId = playing.tuningId
+  }
+}
+
 /** A context with every field present, so all stages' contexts keep one shape. */
 export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
   frames: 0,
@@ -279,6 +302,11 @@ export class StageBuild implements BuildPart {
   private readonly first = (index: number): Float32Array => this.view(index, 0)
   /** Units of the whole stage. */
   readonly units: number
+  /**
+   * Per node, 1 for a kept node that shares its values with the running node it keeps (not rewired): until the install the running
+   * copy moves them (`Automation.joinStage` leaves them).
+   */
+  readonly sharesValues: Uint8Array
 
   constructor(
     private readonly plan: PlanStage,
@@ -303,6 +331,7 @@ export class StageBuild implements BuildPart {
     this.frameContext = stageContext(context.sampleRate, context.samples, context.expression)
     this.frameContext.frames = 1
     this.units = nodeUnits === null ? plan.nodes.length : nodeUnits.reduce((sum, units) => sum + units, 0)
+    this.sharesValues = new Uint8Array(plan.nodes.length)
   }
 
   /** Every node is made. */
@@ -389,6 +418,7 @@ export class StageBuild implements BuildPart {
     const count = definition.params.length
     // A kept node's values and latch counts are the running node's, shared; a rewired one's values are its own until the install.
     const values = from !== null && !rewired ? from.values : Float64Array.from(node.values)
+    if (from !== null && !rewired) this.sharesValues[index] = 1
     const paramBuffers = new Array<Float32Array | null>(count).fill(null)
     const latched = from !== null ? from.latched : Uint16Array.from(node.latched)
     const { params, ids, latches } = paramTable(definition)

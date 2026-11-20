@@ -633,8 +633,8 @@ describe('the duck and the builds around it', () => {
       out.push(...render(engine, 1))
       if (pendingAtInstall < 0 && engine.building.lastInstalls > 0) pendingAtInstall = engine.building.count
     }
-    // The other build was still being placed when this one went.
-    expect(pendingAtInstall).toBe(1)
+    // The other build was still being placed when this one went (and this one's other voices are built after it, I4a step 4).
+    expect(pendingAtInstall).toBe(2)
     // 240 frames down to 0 end 16 frames into the second block, and the install is at the next edge: 16 frames at 0, not more.
     expect(longestZeroRun(Float32Array.from(out))).toBeLessThanOrEqual(BLOCK)
   })

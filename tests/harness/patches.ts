@@ -1,9 +1,9 @@
 import type { Patch } from '../../src/core'
-import { octaves, patchOf } from '../../src/core/examples/builder'
+import { type NodeSpec, octaves, patchOf } from '../../src/core/examples/builder'
 
 /*
- * The two reference patches of the CPU harness, instrument patches built from the registry's nodes. Each is a stand-in for a
- * number the engine PI quotes, so it must not drift: change one and the figure it anchors is a different figure.
+ * The reference patches of the CPU harness, instrument patches built from the registry's nodes. Each is a stand-in for a number the
+ * engine PI quotes, so it must not drift: change one and the figure it anchors is a different figure.
  */
 
 /**
@@ -118,5 +118,52 @@ export const unison7Patch = (): Patch => {
       'level.out>out.in',
     ],
     { prefix: 'n_' },
+  )
+}
+
+/** Voices of eighteen oscillators in the 80-node patch (`voice80Patch`). */
+export const VOICE80_CHAINS = 18
+
+/**
+ * A voice of 80 nodes (I4a's exit criterion and step 4: "a 32-voice patch of 80 voice nodes"): eighteen saws, each through its own
+ * 12 dB low-pass, an envelope and a gain, summed with a noise through a gain into a level, and two LFOs routed onto the cutoffs and
+ * the detunes. Every node is a voice node, so a voice's build is 80 creates and its views. It stands for the largest patch the worklet
+ * trace's `swap` activity builds and edits while a scene plays, and the harness's build rows of it at 32 voices.
+ */
+export const voice80Patch = (): Patch => {
+  const chains = Array.from({ length: VOICE80_CHAINS }, (_, i) => i)
+  return patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'lfo1', type: 'lfo', params: { shape: 0, rate: 5.5 } },
+      { id: 'lfo2', type: 'lfo', params: { shape: 1, rate: 0.4 } },
+      { id: 'noise', type: 'noise' },
+      { id: 'drive', type: 'gain', params: { gain: 0.01 } },
+      { id: 'mix', type: 'gain', params: { gain: 1 } },
+      { id: 'level', type: 'gain', params: { gain: 0.05 } },
+      { id: 'out', type: 'output' },
+      ...chains.flatMap((i): NodeSpec[] => [
+        { id: `osc${i}`, type: 'oscillator', params: { waveform: 1, detune: (i - VOICE80_CHAINS / 2) * 2 } },
+        { id: `filt${i}`, type: 'filter', params: { mode: 0, slope: 0, cutoff: 800 + 100 * i, resonance: 1 } },
+        { id: `env${i}`, type: 'envelope', params: { attack: 0.005 + 0.001 * i, decay: 0.3, sustain: 0.6, release: 0.3 } },
+        { id: `amp${i}`, type: 'gain', params: { gain: 0.05 } },
+      ]),
+    ],
+    [
+      'noise.out>drive.in',
+      'drive.out>mix.in',
+      'mix.out>level.in',
+      'level.out>out.in',
+      ...chains.flatMap((i) => [
+        `note.pitch>osc${i}.param:pitch`,
+        `note.gate>env${i}.gate`,
+        `osc${i}.out>filt${i}.in`,
+        `filt${i}.out>amp${i}.in`,
+        `env${i}.out>amp${i}.cv`,
+        `amp${i}.out>mix.in`,
+        i % 2 === 0 ? `lfo1.out>filt${i}.param:cutoff@0.05` : `lfo2.out>osc${i}.param:detune@0.002`,
+      ]),
+    ],
+    { prefix: 'v_' },
   )
 }

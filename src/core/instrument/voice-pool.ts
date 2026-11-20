@@ -59,6 +59,10 @@ export interface PoolOptions {
  *   stolen voice fades out (`Voice.fadeOut`) while the note starts in a spare, which it takes the place of when its fade ends and it
  *   is reset (`fadeEnded`). With both spares fading, or a victim that has not rendered a frame since its note started (a chord on too
  *   few voices: that note never sounded), the victim is cut: reset and restarted in place.
+ * * **Built voices only** (ADR-0010 rule 2): a voice not built yet (`built` 0: an instrument's voices are built in the background,
+ *   after its install) is never handed out, as a free voice or as a spare: a note that finds no built voice free steals among the
+ *   built ones, and until the spares are built a steal cuts. The spares and the fading voices are two together (`SPARE_VOICES`):
+ *   `layoutSpares` keeps them so when the pool is laid out again (`adopt`).
  * * **Mono and legato** play one voice and a stack of held notes; the priority picks which sounds. Mono starts the voice again on
  *   every change of note (the gate dips, the ramps start afresh), legato changes only the key while a key is held. No fade, no reset.
  * * **Glide** slews from where the run's last started note is now (`VoiceRun`) to the new key; the run's first note does not glide.
@@ -72,6 +76,11 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   private readonly owners: (NoteIdentity | undefined)[]
   /** 1 for a voice held back as a spare. */
   private readonly spare: Uint8Array
+  /**
+   * 1 for a voice the pool may hand out: built (`Instrument.place`), and, while an install that lays the pool out again waits, built in
+   * its build too (`Instrument.restrict`). All 1 for a pool made whole.
+   */
+  readonly built: Uint8Array
   private readonly run: VoiceRun
   private readonly sampleRate: number
   /** The pitch each key plays: a note glides to and sounds at its key's entry (ADR-0007 rule 2: glide slews the tuned pitch). */
@@ -89,7 +98,9 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   constructor(readonly voices: readonly V[], options: PoolOptions = {}) {
     this.owners = voices.map(() => undefined)
     this.spare = new Uint8Array(voices.length)
+    this.built = new Uint8Array(voices.length).fill(1)
     const spares = Math.min(Math.max(0, options.spares ?? 0), voices.length - 1)
+    this.spares = spares
     for (let s = 0; s < spares; s++) this.spare[voices.length - 1 - s] = 1
     this.run = options.run ?? new VoiceRun()
     this.sampleRate = options.sampleRate ?? 48000
@@ -116,22 +127,94 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     this.glideTime[0] = Number.isFinite(time) && time > 0 ? time : 0
   }
 
+  /** The spares the pool keeps (`SPARE_VOICES` in an instrument): spare and fading voices together, `layoutSpares`. */
+  private readonly spares: number
+
   /**
-   * At an install by identity (ADR-0010 rule 3), the running instrument's pool, over voices in the same slots: its voices' owners, its
-   * spares, its clock, its settings, its held notes and its mono voice go on here.
+   * At an install by identity (ADR-0010 rule 3), the running instrument's pool, over voices in the same slots (whose own state the
+   * voices have taken, `Voice.adopt`): its voices' owners, its spares, its clock, its settings, its held notes and its mono voice go on
+   * here. A pool of another size (a change of the count, ADR-0010 rule 2) takes the slots both have; the running voices past its last
+   * slot have faded out before (`retire`), and the spares are laid out again (`layoutSpares`).
    */
   adopt(running: VoicePool<V>): void {
     this.clock = running.clock
     this.started = running.started
-    for (let v = 0; v < this.owners.length; v++) this.owners[v] = running.owners[v]
-    this.spare.set(running.spare)
+    const both = Math.min(this.owners.length, running.owners.length)
+    for (let v = 0; v < this.owners.length; v++) {
+      this.owners[v] = v < both ? running.owners[v] : undefined
+      this.spare[v] = v < both ? (running.spare[v] as number) : 0
+    }
     this.mode = running.mode
     this.priority = running.priority
     this.glideMode = running.glideMode
     this.perOctave = running.perOctave
     this.glideTime.set(running.glideTime)
     this.stack = running.stack
-    this.monoVoice = running.monoVoice
+    this.monoVoice = running.monoVoice < both ? running.monoVoice : -1
+    if (this.owners.length !== running.owners.length) this.layoutSpares()
+  }
+
+  /**
+   * The spares and the fading voices made `spares` together again, as a pool keeps them (ADR-0007 rule 4: a steal takes a spare and
+   * fades its victim, which becomes a spare when its fade ends), after the pool was laid out for another count or an install's wait
+   * was called off: spares taken back, the lowest first, or given to free voices, the highest first, as a new pool's are the last; and
+   * with no voice free, the voices above the count fade out over 3 ms, as stolen voices do (I4a decision 12), by the steal's order.
+   * Runs at an install, not per note.
+   */
+  layoutSpares(): void {
+    const voices = this.voices
+    let held = 0
+    for (let v = 0; v < voices.length; v++) held += this.spare[v] === 1 || ((voices[v] as PoolVoice).active && (voices[v] as PoolVoice).fading) ? 1 : 0
+    for (let v = 0; v < voices.length && held > this.spares; v++) {
+      if (this.spare[v] !== 1) continue
+      this.spare[v] = 0
+      held--
+    }
+    for (let v = voices.length - 1; v >= 0 && held < this.spares; v--) {
+      if ((voices[v] as PoolVoice).active || this.spare[v] === 1) continue
+      this.spare[v] = 1
+      held++
+    }
+    while (held < this.spares) {
+      const victim = this.victim()
+      if (victim < 0) break
+      this.letGo(victim)
+      held++
+    }
+  }
+
+  /**
+   * Before an install that leaves the pool `from` voices (a change of the count, ADR-0010 rule 2): every voice from slot `from` on
+   * lets its note go, as a stolen voice does (I4a decision 12): it fades out over 3 ms, or is cut when it has not rendered a frame. Their
+   * slots are not handed out again (`built`, set by the instrument). A fading one fades on.
+   */
+  retire(from: number): void {
+    const voices = this.voices
+    for (let v = from; v < voices.length; v++) {
+      const voice = voices[v] as PoolVoice
+      if (voice.active && !voice.fading) this.letGo(v)
+    }
+  }
+
+  /** A voice from slot `from` on still sounds: its fade (`retire`) is not over. */
+  retiring(from: number): boolean {
+    const voices = this.voices
+    for (let v = from; v < voices.length; v++) if ((voices[v] as PoolVoice).active) return true
+    return false
+  }
+
+  /** The voice in `index` lets its note go as a stolen voice does: its identity given up, faded out over 3 ms, or cut when it never rendered. */
+  private letGo(index: number): void {
+    const voice = this.voices[index] as PoolVoice
+    this.owners[index] = undefined
+    if (this.monoVoice === index) this.monoVoice = -1
+    if (voice.rendered) voice.fadeOut()
+    else voice.reset()
+  }
+
+  /** The voice in `index` is held back as a spare. */
+  isSpare(index: number): boolean {
+    return this.spare[index] === 1
   }
 
   get activeCount(): number {
@@ -167,6 +250,8 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     if (this.mode === POLY) {
       const keyHeld = this.anyHeld()
       const index = this.allocate()
+      // No voice to play it in (while an instrument's voices are built): the note is not played.
+      if (index < 0) return
       this.owners[index] = identity
       // The velocity handed on as it came: a number the caller holds, passed along, is not boxed again (a double read back from a
       // typed array is, wherever the note-on path runs unoptimised, as it does in a scene with few notes).
@@ -239,6 +324,11 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     if (voice === undefined || !voice.active || voice.fading) {
       const fresh = this.allocate()
       this.monoVoice = fresh
+      if (fresh < 0) {
+        // No voice to play it in (while an instrument's voices are built): it stays held in the stack, silent.
+        stack.sounding = -1
+        return
+      }
       this.owners[fresh] = undefined
       this.startVoice(fresh, pitch, stack.velocities[index] as number, stack.numbers[index] as number, keyHeld)
       return
@@ -299,12 +389,24 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     return false
   }
 
-  /** The voice a new note starts in: the first free one that is not a spare, else what a steal frees (`steal`). */
+  /**
+   * The voice a new note starts in: the first free built one that is not a spare, else what a steal frees (`steal`). With no voice to
+   * steal (the built voices all spares or fading, as can happen while an instrument's voices are built, ADR-0010 rule 2), a free built
+   * spare, held back no more (the spares are laid out again as voices are built, `layoutSpares`); with none, -1: the note is not played.
+   */
   private allocate(): number {
     const voices = this.voices
     const spare = this.spare
-    for (let v = 0; v < voices.length; v++) if (!(voices[v] as PoolVoice).active && spare[v] === 0) return v
-    return this.steal(this.victim())
+    const built = this.built
+    for (let v = 0; v < voices.length; v++) if (!(voices[v] as PoolVoice).active && spare[v] === 0 && built[v] === 1) return v
+    const victim = this.victim()
+    if (victim >= 0) return this.steal(victim)
+    for (let v = 0; v < voices.length; v++) {
+      if ((voices[v] as PoolVoice).active || spare[v] === 0 || built[v] === 0) continue
+      spare[v] = 0
+      return v
+    }
+    return -1
   }
 
   /**
@@ -376,9 +478,11 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     return spare
   }
 
+  /** A spare that is built: none until the spares are (a steal then cuts). */
   private freeSpare(): number {
     const spare = this.spare
-    for (let v = 0; v < spare.length; v++) if (spare[v] === 1) return v
+    const built = this.built
+    for (let v = 0; v < spare.length; v++) if (spare[v] === 1 && built[v] === 1) return v
     return -1
   }
 }

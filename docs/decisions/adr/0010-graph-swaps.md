@@ -55,12 +55,21 @@ masks without re-instantiating (ADR-0008).
    the engine's first render, in a bounce, in the tests. It is installed there too, unless it ducks a graph that has
    played or fades down an input there (rule 3): then it is installed at the block's edge after the dip or the fade,
    about two blocks on. The worklet sets the budget once it has prepared.
-   * Voices and their unison lanes are built in background slices: the first voice first, then the rest within the
-     budget. A note that finds no voice built yet takes a built one, by ADR-0007's steal rules. Nothing is built at
-     note-on.
+   * Voices and their unison lanes are built in background slices: the voices that sound first (the first voice when
+     none does), then the install, then the spares and the other voices within the budget, into the instrument that
+     runs, with what the other builds leave of each block. A note that finds no voice built yet takes a built one, by
+     ADR-0007's steal rules; until the spares are built a steal cuts. With nothing it can steal (every built voice a
+     spare or fading) it takes a free built spare, and with no voice built it is not played. Nothing is built at note-on.
    * Buffers come from the new graph's own pool, one `ArrayBuffer` per graph and build (ADR-0005). The old pool is
      dropped at the install.
-   * A change of the voice or lane count adds or removes voices or lanes this way; it is not a whole swap.
+   * A change of the voice or lane count adds or removes voices or lanes this way; it is not a whole swap. Every copy
+     both layouts have is kept, with its note. While the install waits, the pool hands out only the voices the build has
+     built. Before the install the voices in slots the new pool no longer has let their notes go and fade over 3 ms, as
+     stolen voices do; lanes taken away ramp down over the lanes' own 10 ms, and with the spread taken to 0 each lane's
+     pan ramps to the centre over the same 10 ms; the install waits for these as it waits for a fade down (rule 3).
+     At the install, while more voices sound than the new count, those the steal's order takes fade out over 3 ms.
+     Lanes added ramp in from 0, and are new instances: they see a held note as a note-on (a new envelope attacks, a
+     sampler plays from its start).
 3. **Install with continuity.**
    * Kept instances (rule 5) **move** into the new plan at the swap block, with their state: held notes keep
      sounding, envelopes go on from their current level, a reverb keeps its buffers.

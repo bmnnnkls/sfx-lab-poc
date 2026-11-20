@@ -177,7 +177,8 @@ audio rate the route rows in [measurements/engine-pi-i2/audio-rate](../measureme
 **The worklet.** `scripts/review-benchmark/worklet-capacity.ts` traces the production bundle in Chromium, not Node:
 `CAPACITY_CAMPAIGN=pi-i0` writes the report to `docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/` with the
 gzipped trace beside it (gitignored), and `CAPACITY_SCENE` picks the scene by number or name
-([its README](../../scripts/review-benchmark/README.md)).
+([its README](../../scripts/review-benchmark/README.md)). The same README gives the `pi-i4a` campaign and its `swap` and `held`
+activities, structural edits while a scene plays and their control.
 
 ## The allocation probe
 

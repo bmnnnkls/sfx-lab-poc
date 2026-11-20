@@ -121,29 +121,37 @@ describe('a budget of work per block', () => {
     const voices: VoiceSettings = { ...defaultVoiceSettings(32), unison: { ...defaultVoiceSettings().unison, lanes: 4 } }
     const plan = compileInstrumentPlan(flagshipPatch(), { sampleRate: RATE, voiceWidth: 2 })
     // The build's steps over the running instrument, one a call at a budget of 1, and the blocks they pack into at the worklet's
-    // budget, in order. Its edit is heard, so the install waits for the duck: alone, two blocks after the last of the others.
+    // budget, in order. Its edit is heard, so the install waits for the duck: alone, two blocks after the last of the others before
+    // it. Since I4a's step 4 that is once the first voice is built (none sounds), and the other voices are built after it, from the
+    // block of the install on (`steps` past the install).
     const running = instrumentFromPatch(tone(1), RATE, voices, new SampleBank(), undefined, undefined, createNonFiniteCount())
     const probe = instrumentBuild(plan, RATE, voices, new SampleBank(), undefined, running.running())
     expect(probe.identity && probe.ducks).toBe(true)
     const steps: number[] = []
     while (!probe.ready) steps.push(probe.advance(1, true))
+    const install = steps.length - 1
+    while (!probe.finished) steps.push(probe.advance(1, true))
     expect(Math.max(...steps)).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
     const packed: number[] = []
-    for (const units of steps.slice(0, -1)) {
+    const pack = (units: number): void => {
       if (packed.length > 0 && (packed.at(-1) as number) + units <= BUILD_UNITS_PER_BLOCK) packed[packed.length - 1] = (packed.at(-1) as number) + units
       else packed.push(units)
     }
-    packed.push(0, steps.at(-1) as number)
+    for (const units of steps.slice(0, install)) pack(units)
+    packed.push(0, steps[install] as number)
+    for (const units of steps.slice(install + 1)) pack(units)
     const run = (): number[] => {
       const engine = engineWith([addInstrument(tone(1), voices)], BUILD_UNITS_PER_BLOCK)
       engine.apply({ type: 'track/setPatch', trackId: 't', patch: flagshipPatch() })
       const placed: number[] = []
+      let installs = 0
       for (let i = 0; i < 1000 && engine.building.count > 0; i++) {
         block(engine)
         placed.push(engine.building.lastUnits)
+        installs += engine.building.lastInstalls
       }
       expect(engine.building.count).toBe(0)
-      expect(engine.building.lastInstalls).toBe(1)
+      expect(installs).toBe(1)
       return placed
     }
     const first = run()
@@ -214,8 +222,9 @@ describe('a budget of work per block', () => {
 describe('while a build is pending', () => {
   it('the running instrument plays on bit for bit, a note-on included, until the new one is installed, and its notes go on there', () => {
     const setup = [addInstrument(tone(1)), noteOn('held', 60)]
-    const a = engineWith(setup, 8)
-    const b = engineWith(setup, 8)
+    // Two units a block: the install comes once the sounding voices are built (I4a step 4), and this one's are a few blocks of it.
+    const a = engineWith(setup, 2)
+    const b = engineWith(setup, 2)
     for (let i = 0; i < 4; i++) expect(sameBits(block(a), block(b))).toBe(true)
     a.apply({ type: 'track/setPatch', trackId: 't', patch: tone(2, [LOOSE]) })
     expect(a.building.count).toBe(1)
@@ -235,11 +244,13 @@ describe('while a build is pending', () => {
       expect(sameBits(heardA, heardB), `pending block ${i}`).toBe(true)
       pending++
     }
-    // Six copies of a voice stage of six nodes, their voices and the install: more than a block's 8 units.
+    // The sounding voices' copies of a voice stage of six nodes, the automation and the install: more than a few blocks' 2 units.
     expect(pending).toBeGreaterThan(3)
-    expect(a.building.count).toBe(0)
+    // The other voices are built after the install (I4a step 4).
+    expect(a.building.count).toBe(1)
     // The notes went on through the install (ADR-0010 rule 3; until I4a's step 3 the install ended them, and this was silent).
     expect(loud(block(a))).toBe(true)
+    while (a.building.count > 0) block(a)
     a.apply(noteOn('later', 60))
     expect(loud(block(a))).toBe(true)
   })
@@ -252,7 +263,8 @@ describe('while a build is pending', () => {
     for (let i = 0; i < 200; i++) expect(sameBits(block(a), block(c))).toBe(true)
     const edit: EngineCommand = { type: 'track/setPatch', trackId: 't', patch: tone(2, [LOOSE]) }
     const installed = lockstep(a, c, 400, { 0: { a: [edit] } }, [edit])
-    expect(installed).toBeGreaterThan(3)
+    // Installed once the sounding voice is built (I4a step 4), its other voices after.
+    expect(installed).toBeGreaterThan(0)
     // Until I4a's step 3 the install ended the chord, and nothing sounded after it: now the arpeggiator plays on.
     let sounding = 0
     for (let i = 0; i < 200; i++) if (loud(block(a))) sounding++
@@ -267,7 +279,8 @@ describe('while a build is pending', () => {
     const gain = patch.nodes.find((node) => node.type === 'gain')!.id
     const edited: Patch = { ...patch, nodes: [...patch.nodes, LOOSE] }
     const setup: EngineCommand[] = [{ type: 'sample/add', sample: sampleA }, { type: 'sample/add', sample: sampleB }, addInstrument(patch), noteOn('one', 60)]
-    const a = engineWith(setup, 6)
+    // Two units a block: the install, once the sounding voice is built (I4a step 4), comes after the sets.
+    const a = engineWith(setup, 2)
     const c = engineWith(setup, null)
     const knob: EngineCommand = { type: 'track/setParam', trackId: 't', graph: 'patch', nodeId: gain, paramId: 'gain', value: 0.2 }
     const sample: EngineCommand = { type: 'track/setSample', trackId: 't', nodeId: sampler, sampleId: sampleB.id }
@@ -308,7 +321,8 @@ describe('while a build is pending', () => {
       40,
       {
         0: { a: [{ type: 'track/setPatch', trackId: 't', patch: tone(2, [LOOSE]) }] },
-        2: { a: [{ type: 'track/setPatch', trackId: 't', patch: second }], both: [noteOn('more', 64)] },
+        // Before the first is installed: since I4a's step 4 that is once the sounding voice is built, at block 1's edge.
+        1: { a: [{ type: 'track/setPatch', trackId: 't', patch: second }], both: [noteOn('more', 64)] },
       },
       [{ type: 'track/setPatch', trackId: 't', patch: second }],
     )
@@ -322,7 +336,8 @@ describe('while a build is pending', () => {
 
   it('a structural change of the voices is built and installed the same way', () => {
     const setup = [addInstrument(tone(1)), noteOn('held', 60)]
-    const a = engineWith(setup, 8)
+    // Two units a block: the install, once the sounding voice is built (I4a step 4), comes after the note-on.
+    const a = engineWith(setup, 2)
     const c = engineWith(setup, null)
     const glide = { mode: 'always', time: 0.2, unit: 'seconds' } as const
     const voices: EngineCommand = { type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(8) }
@@ -373,12 +388,14 @@ describe('the lanes of an instrument built over several blocks', () => {
   it('start at the unison set during the build, not at the one it started with: as built at once at the install’s edge', () => {
     const unison = { ...defaultVoiceSettings().unison, lanes: 3, blend: 0.7, spread: 0.5 }
     const voices: VoiceSettings = { ...defaultVoiceSettings(8), unison }
-    const a = engineWith([addInstrument(flagshipPatch(), voices)], BUILD_UNITS_PER_BLOCK)
+    // Half the worklet's budget: the install, once the first voice is built (I4a step 4), comes after the set.
+    const a = engineWith([addInstrument(flagshipPatch(), voices)], BUILD_UNITS_PER_BLOCK / 2)
     const c = engineWith([addInstrument(flagshipPatch(), voices)], null)
     const edit: EngineCommand = { type: 'track/setPatch', trackId: 't', patch: { ...flagshipPatch(), nodes: [...flagshipPatch().nodes, LOOSE] } }
     const wider: EngineCommand = { type: 'track/setVoices', trackId: 't', voices: { ...voices, unison: { ...unison, blend: 0.1, spread: 1 } } }
-    // The chord right after the install, while a ramp from the build's lanes would still run.
-    const installed = lockstep(a, c, 60, { 1: { a: [edit] }, 2: { both: [wider] } }, [edit], [noteOn('chord', 60), noteOn('fifth', 67)])
+    // A note right after the install, while a ramp from the build's lanes would still run: one, on the voice built before the install
+    // (since I4a step 4 the others are built after it, and a second note would steal it until they are).
+    const installed = lockstep(a, c, 60, { 1: { a: [edit] }, 2: { both: [wider] } }, [edit], [noteOn('chord', 60)])
     expect(installed).toBeGreaterThan(2)
     expect(installed).toBeLessThan(50)
   })
@@ -438,7 +455,9 @@ describe('a new track', () => {
       return -1
     }
     const atOnce = firstLoud(null)
-    const sliced = firstLoud(BUILD_UNITS_PER_BLOCK)
+    // Four units a block: since I4a's step 4 the instrument is installed once its first voice is built, the others after, and at the
+    // worklet's budget the track started before beat 4.
+    const sliced = firstLoud(4)
     // At once the first note, on beat 4, is heard about 0.05 beats on; in slices the track starts during it (not heard) and the
     // second, on beat 5, is: a beat later, to the block. Without the launch kept in phase it would wait for the bar after the start.
     expect(atOnce).toBeGreaterThan(5)

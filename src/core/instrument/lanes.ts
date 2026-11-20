@@ -175,6 +175,12 @@ export class Lanes {
   configure(unison: UnisonSettings): void {
     if (this.count === 1) return
     this.take(unison)
+    // Lanes going down for an install (`retire`): the install's instrument takes the set; if that install is called off, `restore`
+    // comes back to it.
+    if (this.retiring) {
+      this.setWhileRetiring = true
+      return
+    }
     const seen = this.seen
     const coming = this.coming
     const detune = coming[SET_DETUNE] !== seen[SET_DETUNE]
@@ -196,14 +202,88 @@ export class Lanes {
     this.done = 0
   }
 
-  /** At an install by identity (ADR-0010 rule 3), the running instrument's lanes, of the same count and spread: their detunes and gains, and the gains' ramp, go on here. */
+  /**
+   * At an install by identity (ADR-0010 rule 3), the running instrument's lanes: of the same count and spread, their detunes and gains,
+   * and the gains' ramp, go on here. Of another count or spread (a change of the lanes, ADR-0010 rule 2), these lanes, settled at the
+   * unison set now, take their gains through a ramp from where the running ones are (`at`), a lane the running instrument did not have
+   * from 0: a lane added comes in (its envelopes attack under the held note), and none steps. Lanes taken away went down before the
+   * install (`retire`), the lanes kept to where these start.
+   */
   adopt(running: Lanes): void {
+    if (running.count !== this.count || running.spreads !== this.spreads) {
+      const count = this.count
+      const before = running.count
+      const from = this.from
+      for (let part = GAIN_LEVEL; part <= GAIN_RIGHT; part++) {
+        for (let lane = 0; lane < count; lane++) from[part * count + lane] = lane < before ? running.at(part * before + lane) : 0
+      }
+      let same = true
+      for (let g = 0; g < from.length; g++) same &&= from[g] === this.gains[g]
+      this.done = same ? this.total : 0
+      return
+    }
     this.detunes.set(running.detunes)
     this.gains.set(running.gains)
     this.from.set(running.from)
     this.done = running.done
     this.pans.set(running.pans)
     this.seen.set(running.seen)
+  }
+
+  /** Gain `g` (an index into `gains`) where the ramp is now. Runs at an install, not per block. */
+  private at(g: number): number {
+    const to = this.gains[g] as number
+    return this.done >= this.total ? to : (this.from[g] as number) + (to - (this.from[g] as number)) * (this.done / this.total)
+  }
+
+  /**
+   * Going down for an install that takes lanes away, or the spread to 0 (ADR-0010 rule 2): the gains ramp from where they are to
+   * `next`'s for the lanes it keeps (`next`, the instrument being installed, is settled at the unison set when it was built) and to 0
+   * for the others, so the lanes that go are silent at the install and those that stay are where `next` starts them; with the spread
+   * taken to 0, each lane's left and right gains meet at its level, the centre, which the unspread sum `next` makes is. Meanwhile a set
+   * waits for the install, whose instrument takes it (`configure`). Once.
+   */
+  retire(next: Lanes): void {
+    if (this.retiring || (next.count >= this.count && (next.spreads || !this.spreads))) return
+    this.retiring = true
+    const count = this.count
+    const gains = this.gains
+    for (let g = 0; g < gains.length; g++) this.from[g] = this.at(g)
+    for (let part = GAIN_LEVEL; part <= GAIN_RIGHT; part++) {
+      for (let lane = 0; lane < count; lane++) gains[part * count + lane] = lane < next.count ? (next.gains[part * next.count + lane] as number) : 0
+    }
+    this.done = 0
+  }
+
+  /**
+   * The install that took lanes away was called off: the gains ramp back from where they are to the lanes' own (`retire`), at the unison
+   * set last, one set while they went down included (`configure`).
+   */
+  restore(): void {
+    if (!this.retiring) return
+    this.retiring = false
+    if (this.setWhileRetiring) {
+      this.setWhileRetiring = false
+      this.seen.set(this.coming)
+      this.placeDetunes()
+    }
+    const gains = this.gains
+    for (let g = 0; g < gains.length; g++) this.from[g] = this.at(g)
+    this.placeLevels()
+    this.placePans()
+    this.compose()
+    gains.set(this.next)
+    this.done = 0
+  }
+
+  /** Going down for an install (`retire`). */
+  private retiring = false
+  /** A set came while going down (`configure`), held in `coming` for `restore`. */
+  private setWhileRetiring = false
+
+  /** Lanes that went down for an install (`retire`) are silent: their ramp is over. True when none went down. */
+  get retired(): boolean {
+    return !this.retiring || this.done >= this.total
   }
 
   /** The gains' ramp moves on by the frames every voice has just summed. */

@@ -206,7 +206,8 @@ export class Voice {
   /**
    * At an install by identity (ADR-0010 rule 3), the voice of the same slot of the running instrument: its note, its facts in every
    * lane, its glide, its age, its fade, its level and its silence go on here. Its stages' kept instances are the running ones already.
-   * Both have the same lanes.
+   * With another lane count (a change of the lanes, ADR-0010 rule 2), a lane the running voice had takes its facts, a new lane lane 0's
+   * (its pitch then ramps to its own detune, as a set detune does) but its own random value, and every lane its new place (`LANE`).
    */
   adopt(running: Voice): void {
     this.active = running.active
@@ -221,7 +222,16 @@ export class Voice {
     this.level.set(running.level)
     this.windowFrames = running.windowFrames
     const lanes = this.laneFacts
-    for (let lane = 0; lane < lanes.length; lane++) (lanes[lane] as VoiceState).set(running.laneFacts[lane] as VoiceState)
+    const before = running.laneFacts
+    for (let lane = 0; lane < lanes.length; lane++) (lanes[lane] as VoiceState).set(before[lane < before.length ? lane : 0] as VoiceState)
+    if (before.length !== lanes.length) {
+      for (let lane = 0; lane < lanes.length; lane++) {
+        const facts = lanes[lane] as VoiceState
+        facts[LANE] = this.lanes.positions[lane] as number
+        // A lane's own random value (ADR-0007 rule 3), from the note's number and its index, not lane 0's.
+        noteRandomInto(facts, RANDOM, this.number, lane)
+      }
+    }
     this.next.set(running.next)
     this.range.set(running.range)
     this.velocity.set(running.velocity)

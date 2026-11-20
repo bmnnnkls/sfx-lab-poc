@@ -108,9 +108,10 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
   placed at `position × spread` on the balance curve ([mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)).
   `blend` and `spread` ramp the lane gains over 10 ms when set live.
 * **What a change rebuilds.** A change of `count`, of `unison.lanes`, or of whether `spread` is above 0 when there is
-  more than one lane builds the instrument again from the patch with the values set since, and ends the track's notes
-  (`TrackRuntime.setVoices`, [ADR-0010](../decisions/adr/0010-graph-swaps.md)). Every other field is set on the running
-  pool and heard from the next note or block: the sounding voices go on. A `blend`, a `detune` and a `spread` on one
+  more than one lane builds the instrument again from the patch with the values set since, by identity over the running
+  one: the copies both layouts have are kept and the notes that sound go on (`TrackRuntime.setVoices`,
+  [ADR-0010](../decisions/adr/0010-graph-swaps.md) rule 2). Every other field is set on the running pool and heard from
+  the next note or block: the sounding voices go on. A `blend`, a `detune` and a `spread` on one
   side of 0 are values, as a knob is.
 * **Memory and build time** are linear in the copies of the voice stage: about 45 to 50 µs a copy, so a rebuild
   at the cap of 128 copies takes 6 to 7 ms, and the instrument holds about 12 MB at the cap (about 3 MB of it arrays, the

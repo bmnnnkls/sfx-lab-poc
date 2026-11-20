@@ -64,6 +64,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
    */
   private holding = true
   private pendingInstrument: PendingGraph | null = null
+  /**
+   * The build of the instrument that plays, after its install, while its other voices are built (ADR-0010 rule 2, I4a decision 11):
+   * the next build replaces it (the voices it has not built yet are new in that one), as a pending build is replaced.
+   */
+  private instrumentTail: PendingGraph | null = null
   private readonly keptPatch = new KeptSets()
   /**
    * The dip on the instrument's mix, before its insert graph and its tap (ADR-0010 rule 3, I4a decision 7), over an install whose
@@ -271,6 +276,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** Forgets the pending builds: the track is gone. */
   dropBuilds(): void {
     if (this.pendingInstrument !== null) this.builds.remove(this.pendingInstrument)
+    if (this.instrumentTail !== null) this.builds.remove(this.instrumentTail)
     this.fx.dropBuild()
   }
 
@@ -314,22 +320,26 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /**
    * Builds an instrument from `plan` for the track's voices (`instrumentBuild`) in place of a pending build, if any (the latest
-   * command wins), over the running one (ADR-0010 rule 3) unless `whole`, and installs it once built, after the duck when its edit is
-   * heard: the instrument, made with the track's expression and run, the sets made since the build started, the running instrument's
-   * state moved over (its voices and their notes, every kept node's instances and values: `Instrument.adopt`), what is set on the
-   * track then (the voices' other settings, the tuning, the tempo), then the swap, and the mix back up. The running instrument plays on
-   * until then. Installed whole (the voices laid out otherwise, `whole`, or the fallback: plans whose ids can't be matched, counted),
+   * command wins; and in place of the running instrument's build of its other voices, if it is still under way), over the running one
+   * (ADR-0010 rule 3), and installs it once its stages and its sounding voices are built, after the duck when its edit is heard: the
+   * instrument, made with the track's expression and run, the sets made since the build started, the running instrument's state moved
+   * over (its voices and their notes, every kept node's instances and values: `Instrument.adopt`), what is set on the track then (the
+   * voices' other settings, the tuning, the tempo), then the swap, and the mix back up. The running instrument plays on until then. Its
+   * other voices are built after (`instrumentTail`), into it. Installed whole (the fallback: plans whose ids can't be matched, counted),
    * the running instrument is dropped with its notes, and `endNotes` runs first: the engine ends the track's notes there, as before I4a.
    */
-  private buildInstrument(plan: InstrumentPlan, endNotes?: () => void, whole = false): void {
-    const replaced = this.pendingInstrument
+  private buildInstrument(plan: InstrumentPlan, endNotes?: () => void): void {
+    const replaced = this.pendingInstrument ?? this.instrumentTail
+    this.instrumentTail = null
     this.keptPatch.clear()
     const running = this.instrument
-    const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression, running === null ? null : running.running(), whole)
+    const build = instrumentBuild(plan, this.sampleRate, this.voices, this.samples, this.expression, running === null ? null : running.running())
     // The sets kept meanwhile are played onto what the build makes, a set a step, and those kept after at the install.
     build.replayFrom(this.keptPatch)
     // Installed by identity, it may change a kept node's input, which fades down first whether or not the install ducks.
     if (build.ducks || build.identity) build.gate = () => this.gate(build)
+    // The new instrument has taken the running one's place: from here a drop is of its other voices' build, not of the install.
+    let swapped = false
     const pending: PendingGraph = new PendingGraph(
       build,
       () => {
@@ -344,18 +354,29 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
         instrument.setTuning(this.tuning)
         if (build.contradicted) this.builds.fallback()
         this.keptPatch.clear()
-        this.pendingInstrument = null
         if (!kept) {
           endNotes?.()
           this.audition = null
         }
+        // Everything that can throw is done: an install that threw before here is dropped as a build that failed, and the running
+        // instrument plays on.
+        this.pendingInstrument = null
         this.instrument = instrument
+        swapped = true
+        // Its other voices are built from the next step on, into it (a set reaches them from the voices built: `Automation.joinStage`).
+        if (!build.finished) this.instrumentTail = pending
         this.duck.up()
         this.started()
       },
       (failed) => {
+        // Dropped after its install, while its other voices were built: the instrument keeps the voices built (a replacing build builds
+        // the others; one that threw is counted). An install that threw is not this (`build.installed` is set as the instrument is made).
+        if (swapped) {
+          if (this.instrumentTail === pending) this.instrumentTail = null
+          return
+        }
         // The running instrument's targets forget this build's (a replacing build has already pointed its kept ones at its own), and
-        // the inputs it faded down come back up.
+        // the inputs it faded down come back up, as do the voices and lanes it held back.
         build.automation.detach()
         build.fadeBack()
         if (this.pendingInstrument !== pending) return
@@ -363,6 +384,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
         this.keptPatch.clear()
         this.duck.up()
         if (failed) this.buildFailed()
+      },
+      // Every voice built.
+      () => {
+        if (this.instrumentTail === pending) this.instrumentTail = null
       },
     )
     this.pendingInstrument = pending
@@ -388,12 +413,14 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /**
    * A change of the count, of the unison's lanes, or, with more than one lane, of its spread across 0 is structural (ADR-0010; I3b
-   * decision 8; `rebuildsInstrument`): it rebuilds the instrument from `plan`, compiled for the new settings from the patch as the
-   * project has it now, installed whole under the duck (`endNotes` first: the engine ends the track's notes there; I4a's step 4 keeps
-   * them), and returns true; without a plan it throws. With one lane the spread changes nothing the instrument is built with (it sums no lanes), so it
-   * never rebuilds. Any other setting (mode, priority, glide, detune, blend, spread on one side of 0) is set on the running pool, heard
-   * from the next note or block, and the sounding voices go on; an instrument being built takes it at its install. The settings
-   * compared are the latest the track was sent, which a pending build is built for.
+   * decision 8; `rebuildsInstrument`): it builds the instrument from `plan`, compiled for the new settings from the patch as the project
+   * has it now, as any structural edit is built (ADR-0010 rule 2): by identity over the running one, every copy kept that both layouts
+   * have, so the notes that sound go on; a voice past the new count lets its note go and fades over 3 ms, as a stolen voice (I4a decision
+   * 12). Only the fallback ends the track's notes (`endNotes`). Returns true; without a plan it throws. With one lane the spread changes
+   * nothing the instrument is built with (it sums no lanes), so it never rebuilds. Any other setting (mode, priority, glide, detune,
+   * blend, spread on one side of 0) is set on the running pool, heard from the next note or block, and the sounding voices go on; an
+   * instrument being built takes it at its install. The settings compared are the latest the track was sent, which a pending build is
+   * built for.
    */
   setVoices(settings: VoiceSettings, plan?: InstrumentPlan, endNotes?: () => void): boolean {
     const before = this.voices
@@ -404,7 +431,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     }
     if (plan === undefined) throw new Error(`track/setVoices on ${this.trackId}: a change that rebuilds the instrument needs its plan (ADR-0010 rule 1)`)
     this.voices = settings
-    this.buildInstrument(plan, endNotes, true)
+    this.buildInstrument(plan, endNotes)
     return true
   }
 

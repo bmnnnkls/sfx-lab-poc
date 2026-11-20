@@ -196,10 +196,15 @@ class InstallPart implements BuildPart {
  * (the stages, made node by node, the voices, the automation over every instance, the views) and a cursor over them. `advance` takes
  * steps in order within a budget of work, in units (a light node's place in a stage is one; `nodeUnits`), so a build can be spread
  * over render quanta; with no budget (`Infinity`) it takes them all. The graph it builds (`Instrument`, `FxGraph`) is made from it once
- * it is `ready`, by an install whose own work (`install` units) is the last step; before it, the sets its owner kept meanwhile are
+ * it is `ready`, by an install whose own work (`install` units) is its step; before it, the sets its owner kept meanwhile are
  * played onto what it has made (`replayFrom`). The install waits at its `gate` (`reached`: every other part made) while the gate says
  * no: its owner holds it there until the inputs it changes of kept nodes that keep their input in their state have faded down, and,
- * when it ducks, until its output has faded too (ADR-0010 rule 3, I4a decision 8).
+ * when it ducks, until its output has faded too (ADR-0010 rule 3, I4a decision 8). Work its install waits for that can come back while
+ * it waits (`before`: an instrument's voices that start to sound) is taken first.
+ *
+ * Parts after the install (`rest`: an instrument's other voices, built in the background, ADR-0010 rule 2 and I4a decision 11) are
+ * taken by the `advance` calls after it, within the same budget, into the graph that runs: the call that takes the install stops there,
+ * so its owner installs before any of them. The build is `finished` when they are made too.
  */
 export class GraphBuild {
   private readonly parts: readonly BuildPart[]
@@ -226,13 +231,24 @@ export class GraphBuild {
     /** What the sets kept during the build are played onto (the build's own automation and stages), and the units of one. */
     target: SetTarget,
     perSet: number,
+    /** The parts made after the install, into the graph that runs. */
+    rest: readonly BuildPart[] = [],
+    /** Work the install waits for that can come back after its part was made (`before`). */
+    before: BuildPart | null = null,
   ) {
     this.replay = new ReplayPart(target, perSet)
     this.installPart = new InstallPart(install, () => (this.replay.source?.count ?? 0) * perSet)
-    this.parts = [...parts, this.replay, this.installPart]
+    this.parts = [...parts, this.replay, this.installPart, ...rest]
     this.total = this.parts.reduce((sum, part) => sum + part.units, 0)
     this.setTarget = target
+    this.before = before
   }
+
+  /** Work the install waits for that can come back while it waits: taken at the install, before its gate is asked. */
+  private readonly before: BuildPart | null
+
+  /** Its owner has installed it (`Instrument`, `PendingGraph`): it is no longer `ready`, and what is left goes into the graph that runs. */
+  installed = false
 
   /** What the sets kept during the build go to, those played at the install among them: the build's graph, which knows what it keeps. */
   readonly setTarget: SetTarget
@@ -245,15 +261,21 @@ export class GraphBuild {
     this.replay.source = source
   }
 
-  /** Every part is made. */
+  /** Every part up to the install is made, and the install's own step taken: its owner installs it now (until then, `installed`). */
   get ready(): boolean {
+    return this.installPart.done && !this.installed
+  }
+
+  /** Every part is made, those after the install too. */
+  get finished(): boolean {
     return this.part >= this.parts.length
   }
 
   /**
    * Takes steps in order while their units fit in `budget`, and returns the units placed. A step that doesn't fit waits for the next
    * call, unless the call has placed nothing yet and `alone` is set: a single step (one node's `create`) is the smallest slice. The
-   * build is `ready` in the call that takes its last step. A step that throws leaves what was placed before it counted (`placed`).
+   * build is `ready` in the call that takes the install's step, which stops there; the parts after it are taken by the next calls. A
+   * step that throws leaves what was placed before it counted (`placed`).
    */
   advance(budget: number, alone = true): number {
     let placed = 0
@@ -265,18 +287,31 @@ export class GraphBuild {
           this.part++
           continue
         }
-        // The install waits while its gate says no (a duck or an input still fading), whatever the budget.
-        if (part === this.installPart && this.gate !== null) {
-          if (!this.gate()) {
-            this.waiting = true
-            break
+        if (part === this.installPart) {
+          // What the install waits for that came back (an instrument's voice that started to sound) is made first.
+          const before = this.before
+          if (before !== null && !before.done) {
+            const units = before.nextUnits
+            if (placed + units > budget && !(alone && placed === 0)) break
+            before.step()
+            placed += units
+            continue
           }
-          this.waiting = false
+          // The install waits while its gate says no (a duck or an input still fading), whatever the budget.
+          if (this.gate !== null) {
+            if (!this.gate()) {
+              this.waiting = true
+              break
+            }
+            this.waiting = false
+          }
         }
         const units = part.nextUnits
         if (placed + units > budget && !(alone && placed === 0)) break
         part.step()
         placed += units
+        // Its owner installs it before anything after it is made.
+        if (part === this.installPart) break
       }
     } finally {
       this.placed += placed
@@ -288,9 +323,15 @@ export class GraphBuild {
   /** The units the last `advance` placed, whether it returned or threw. */
   lastPlaced = 0
 
-  /** Takes every step left: the build at once. Returns the build. */
+  /** Takes every step left up to the install: the build at once, ready. Returns the build. */
   complete(): this {
     this.advance(Number.POSITIVE_INFINITY)
+    return this
+  }
+
+  /** Takes every step left, those after the install too (before it is made, what they make is taken by the install). Returns the build. */
+  finish(): this {
+    while (!this.finished) this.advance(Number.POSITIVE_INFINITY)
     return this
   }
 }

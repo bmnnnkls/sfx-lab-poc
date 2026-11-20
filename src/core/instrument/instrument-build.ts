@@ -9,9 +9,10 @@ import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } fro
 import type { InstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type InstrumentMix, channelPairs, instrumentMix } from './instrument-mix'
-import { StageBuild, playingNow, stageContext, stageUnits } from './stage-build'
+import { StageBuild, followPlaying, playingNow, stageContext, stageUnits } from './stage-build'
 import { Voice } from './voice'
 import { SPARE_VOICES } from './voice-pool'
+import type { Instrument } from './instrument'
 
 /** What an instrument is built for: its voices and their unison (`VoiceSettings` but what the pool sets live, ADR-0007 rule 1). */
 export interface InstrumentVoices {
@@ -29,17 +30,32 @@ export const voicesOf = (voiceSettings: number | InstrumentVoices): InstrumentVo
 /** The work of putting one voice together from its lanes' stages (its views, its lanes' sums), per lane, in build units. */
 export const VOICE_UNITS_PER_LANE = 1
 
-/** What a build installed by identity reads of the running instrument (`Instrument.running`, ADR-0010 rule 3). */
+/** What a build installed by identity reads of the running instrument, and asks of it while its install waits (`Instrument.running`, ADR-0010 rules 2 and 3). */
 export interface RunningInstrument {
   readonly plan: InstrumentPlan
   readonly global: RunningStage
   readonly shared: RunningStage
-  /** Per voice of the pool, its lanes' stages. */
+  /** Per voice of the pool, its lanes' stages; none for a voice not built (its build was replaced before it was). */
   readonly copies: readonly (readonly RunningStage[])[]
   /** Whether the voice in `slot` runs its stages now (it plays a note, or its release or fade): a silent voice's stages do not run. */
   readonly sounding: (slot: number) => boolean
+  /** The voice in `slot`, null for none built: a voice built after the install takes over its state (`Voice.adopt`). */
+  readonly voice: (slot: number) => Voice | null
+  /** The pool holds the voice in `slot` back as a spare: the first voice a build makes when none sounds is not one. */
+  readonly spare: (slot: number) => boolean
   readonly automation: Automation
   readonly lanes: Lanes
+  /** While the install waits: the pool hands out only the voices `built` marks (none past its length); null: every voice it has, again. */
+  readonly restrict: (built: Uint8Array | null) => void
+  /**
+   * While the install waits, what a layout of `count` voices and `lanes` leaves goes (I4a decision 12): every voice from slot `count` on
+   * lets its note go, fading over 3 ms as a stolen voice does, and lanes taken away go down (`Lanes.retire`).
+   */
+  readonly retire: (count: number, lanes: Lanes) => void
+  /** What `retire` let go is silent. */
+  readonly retired: (count: number) => boolean
+  /** The install that retired was called off: the lanes come back, and the spares are laid out again (`VoicePool.layoutSpares`). */
+  readonly restore: () => void
 }
 
 /**
@@ -129,56 +145,287 @@ const laneSumOf = (lanes: Lanes, sums: ReadonlyArray<{ readonly target: readonly
   return new LaneSum(lanes, sums.flatMap((sum) => [...sum.target]), targets, sources, Int32Array.from(gains))
 }
 
-/** One voice put together once its lanes' stages are made: a part of an instrument's build. */
-class VoicePart implements BuildPart {
+/**
+ * The work of joining a voice built after its build's automation was wired (`Automation.joinStage`, its copies' nodes into their
+ * targets) and, after the install, of placing it in the instrument (`Instrument.place`: the running voice's state taken over, about ten
+ * small arrays), in build units: a unit per `INSTANCES_PER_UNIT` instances, as the automation counts them.
+ */
+export const joinUnits = (nodes: number, lanes: number): number => Math.max(1, Math.ceil((nodes * lanes + 10 + lanes) / INSTANCES_PER_UNIT))
+
+/**
+ * One voice of a build: its lanes' copies of the voice stage, made node by node, then the voice put together from them, then joined.
+ * The copies' builds (`StageBuild`) are made when its building begins (`stages`), in the build's counted steps, not where the command
+ * is applied: a structural command does only the work that decides the build (the match), and the voices' share of it waits for their
+ * turn.
+ */
+class SlotBuild {
   voice: Voice | null = null
+  /** Its copies' nodes are in the automation's targets (the first voice's are wired with the automation), and its slot is `built`. */
+  joined = false
+  private made_: readonly StageBuild[] | null = null
 
   constructor(
-    private readonly make: () => Voice,
-    readonly units: number,
+    readonly slot: number,
+    /** Its lanes' copies, made once, at the first step. */
+    private readonly makeStages: () => readonly StageBuild[],
+    private readonly make: (stages: readonly StageBuild[]) => Voice,
+    private readonly voiceUnits: number,
+    /** Its copies' units, known before they are made. */
+    private readonly stageUnits: number,
   ) {}
 
-  get done(): boolean {
+  /** Its lanes' copies: made on the first call. */
+  get stages(): readonly StageBuild[] {
+    return (this.made_ ??= this.makeStages())
+  }
+
+  /** Its copies are made: its building has begun. */
+  get begun(): boolean {
+    return this.made_ !== null
+  }
+
+  /** The copies made so far, none before its building begins. */
+  get begunStages(): readonly StageBuild[] {
+    return this.made_ ?? []
+  }
+
+  /** Its copies' units and its assembly's. */
+  get units(): number {
+    return this.voiceUnits + this.stageUnits
+  }
+
+  get made(): boolean {
     return this.voice !== null
   }
 
+  /** The units of its next step: a node of a lane's copy, or the voice put together. */
   get nextUnits(): number {
-    return this.units
+    for (const stage of this.stages) if (!stage.done) return stage.nextUnits
+    return this.voiceUnits
   }
 
   step(): void {
-    this.voice = this.make()
+    for (const stage of this.stages) {
+      if (stage.done) continue
+      stage.step()
+      return
+    }
+    this.voice = this.make(this.stages)
+  }
+}
+
+/**
+ * An instrument build's voices and the order they are built in (the I4a plan's "Voices in the background", decision 11): the copies of
+ * every voice that sounds in the running instrument, or of the first when none does, before the install; then the spares; then the
+ * other voices in slot order, after it, into the instrument that runs. Its three parts (`FirstVoicePart`, `SoundingVoicesPart`,
+ * `RestVoicesPart`) each take one step of one voice at a time: a node of one of its lanes' copies, its assembly, or its join. A voice
+ * that starts to sound while the install waits is built before it (the build's `before`), until the running pool hands out only the
+ * voices built (`RunningInstrument.restrict`, once the install's wait begins). The order depends only on the notes, so it is the same
+ * in every run.
+ */
+class VoiceSlots {
+  /** The slots in the order their building began. */
+  readonly order: number[] = []
+  /** Per slot, 1 once its voice is made and joined: the voices an instrument made from the build has (`Instrument.place`). */
+  readonly built: Uint8Array
+  /** The voice built first, over whose lanes the automation is wired. */
+  first: SlotBuild | null = null
+  /** The voice being built by the part that runs. */
+  private current: SlotBuild | null = null
+  /** After the install, the slots left, in their order: made when the rest begins. */
+  private queue: number[] | null = null
+
+  constructor(
+    readonly slots: readonly SlotBuild[],
+    /** The voice in the slot sounds in the running instrument (false for every slot with none, or a whole replacement). */
+    private readonly sounds: (slot: number) => boolean,
+    /** The running instrument has a copy of the voice in the slot (a build over it keeps its instances). */
+    private readonly runs: (slot: number) => boolean,
+    /** The pool the build installs will hold the slot back as a spare. */
+    private readonly held: (slot: number) => boolean,
+    readonly join: (slot: SlotBuild) => void,
+    readonly joinUnits: number,
+    /** Whether a slot is a spare, once the pool is laid out: the instrument's, after the install. */
+    private readonly spares: () => (slot: number) => boolean,
+  ) {
+    this.built = new Uint8Array(slots.length)
+  }
+
+  /** Every voice's units, and every join but the first voice's. */
+  get units(): number {
+    let units = 0
+    for (const slot of this.slots) units += slot.units
+    return units + (this.slots.length - 1) * this.joinUnits
+  }
+
+  /**
+   * The first voice: the lowest slot that sounds; else the lowest the running instrument has a copy of and the installed pool will not
+   * hold back as a spare (`held`: by identity the install keeps the running spares, a whole replacement's pool has its own in its last
+   * slots; a spare first would leave no voice a note could take); else the lowest that will not be a spare; else slot 0.
+   */
+  firstSlot(): SlotBuild {
+    if (this.first !== null) return this.first
+    const slots = this.slots
+    let at = -1
+    for (let s = 0; s < slots.length && at < 0; s++) if (this.sounds(s)) at = s
+    for (let s = 0; s < slots.length && at < 0; s++) if (this.runs(s) && !this.held(s)) at = s
+    for (let s = 0; s < slots.length && at < 0; s++) if (!this.held(s)) at = s
+    const first = slots[at < 0 ? 0 : at] as SlotBuild
+    this.first = first
+    this.order.push(first.slot)
+    return first
+  }
+
+  /** A voice the first is not that sounds and is not built yet, the lowest; null for none. */
+  private soundingLeft(): SlotBuild | null {
+    const slots = this.slots
+    for (let s = 0; s < slots.length; s++) if (!(slots[s] as SlotBuild).joined && slots[s] !== this.first && this.sounds(s)) return slots[s] as SlotBuild
+    return null
+  }
+
+  /** The voice the sounding part builds: the one under way, else the next that sounds; null for none. */
+  sounding(): SlotBuild | null {
+    if (this.current === null) {
+      const next = this.soundingLeft()
+      if (next !== null) this.begin(next)
+    }
+    return this.current
+  }
+
+  /** The voice the rest builds: the one under way, else the next of the spares, then the others in slot order; null when all are built. */
+  rest(): SlotBuild | null {
+    if (this.current !== null) return this.current
+    if (this.queue === null) {
+      const spare = this.spares()
+      const left = this.slots.filter((slot) => !slot.joined)
+      this.queue = [...left.filter((slot) => spare(slot.slot)), ...left.filter((slot) => !spare(slot.slot))].map((slot) => slot.slot)
+    }
+    while (this.queue.length > 0) {
+      const next = this.slots[this.queue.shift() as number] as SlotBuild
+      if (next.joined) continue
+      this.begin(next)
+      return next
+    }
+    return null
+  }
+
+  private begin(slot: SlotBuild): void {
+    this.current = slot
+    this.order.push(slot.slot)
+  }
+
+  /** The units of a voice's next step: its join once it is made. */
+  unitsOf(slot: SlotBuild): number {
+    return slot.made ? this.joinUnits : slot.nextUnits
+  }
+
+  /** A step of a voice: a node, its assembly, or its join, after which it is built and the next is begun. */
+  stepOf(slot: SlotBuild): void {
+    if (!slot.made) {
+      slot.step()
+      return
+    }
+    this.join(slot)
+    this.settle(slot)
+  }
+
+  /** The voice is built: made and joined. */
+  settle(slot: SlotBuild): void {
+    slot.joined = true
+    this.built[slot.slot] = 1
+    if (this.current === slot) this.current = null
+  }
+}
+
+/** The first voice (`VoiceSlots.firstSlot`): built before the automation, which is wired over its lanes, so it needs no join. Carries every voice's units. */
+class FirstVoicePart implements BuildPart {
+  constructor(private readonly slots: VoiceSlots) {}
+
+  get units(): number {
+    return this.slots.units
+  }
+
+  get done(): boolean {
+    return this.slots.first !== null && this.slots.first.joined
+  }
+
+  get nextUnits(): number {
+    return this.slots.firstSlot().nextUnits
+  }
+
+  step(): void {
+    const first = this.slots.firstSlot()
+    first.step()
+    if (first.made) this.slots.settle(first)
+  }
+}
+
+/** The other voices that sound in the running instrument, before the install: also what the install waits for when one starts to sound. */
+class SoundingVoicesPart implements BuildPart {
+  readonly units = 0
+
+  constructor(private readonly slots: VoiceSlots) {}
+
+  get done(): boolean {
+    return this.slots.sounding() === null
+  }
+
+  get nextUnits(): number {
+    return this.slots.unitsOf(this.slots.sounding() as SlotBuild)
+  }
+
+  step(): void {
+    this.slots.stepOf(this.slots.sounding() as SlotBuild)
+  }
+}
+
+/** The voices left after the install: the spares first, then the others in slot order, each placed in the instrument once built. */
+class RestVoicesPart implements BuildPart {
+  readonly units = 0
+
+  constructor(private readonly slots: VoiceSlots) {}
+
+  get done(): boolean {
+    return this.slots.rest() === null
+  }
+
+  get nextUnits(): number {
+    return this.slots.unitsOf(this.slots.rest() as SlotBuild)
+  }
+
+  step(): void {
+    this.slots.stepOf(this.slots.rest() as SlotBuild)
   }
 }
 
 /**
  * The build of an instrument's plan (ADR-0010 rule 2): its buffer pool, sized for its voices and lanes (`BufferPool`), its lanes, and
- * its parts in the order an instrument has always made them: the global stage (what the other two read), the shared stage, then
- * voice by voice the copies of the voice stage, lane by lane, `(count + 2) × lanes` of them, each voice put together after its lanes.
- * A copy's salt is its slot and its lane: they depend only on the order of the notes, so a render is the same every time. Only the
- * count, the lanes and whether they spread decide what is built; the instrument made from the build takes the rest of the voice
- * settings when it is installed (`Instrument.setVoiceSettings`).
+ * its parts: the global stage (what the other two read), the shared stage, the first voice's copies of the voice stage (lane by lane,
+ * then the voice put together), the automation over those, the other voices that sound now, the mix, the replay and the install; then,
+ * after the install, the other voices (`VoiceSlots`, I4a decision 11): `(count + 2) × lanes` copies in all. A copy's salt is its slot
+ * and its lane: they depend only on the order of the notes, so a render is the same every time. Only the count, the lanes and whether
+ * they spread decide what is built; the instrument made from the build takes the rest of the voice settings when it is installed
+ * (`Instrument.setVoiceSettings`).
  *
- * Built over a running instrument laid out the same (the count, the lanes, the spread), its plan is matched with the running one's
- * (`matchPlans`, ADR-0010 rules 3 and 4): every copy of a kept node takes the running copy's instances in the same voice slot and
- * lane, and the install moves the rest of the running state over (`Instrument.adopt`). Laid out otherwise (the voices changed:
- * I4a's step 4 builds that by identity too), or over plans whose ids can't be matched (`contradicted`, the fallback), it is a whole
- * replacement.
+ * Built over a running instrument, its plan is matched with the running one's (`matchPlans`, ADR-0010 rules 3 and 4): every copy of a
+ * kept node takes the running copy's instances in the same voice slot and lane, and the install moves the rest of the running state
+ * over (`Instrument.adopt`). Laid out otherwise (a change of the count, the lanes or the spread, ADR-0010 rule 2), the slots and lanes
+ * both have are kept the same way and the others are new: the running voices past the new count let their notes go and the lanes taken
+ * away go down before the install (`fadeDown`, I4a decision 12), and the pool is laid out again at it. Over plans whose ids can't be
+ * matched (`contradicted`, the fallback) it is a whole replacement.
  */
 export class InstrumentBuild extends GraphBuild {
   /** How its voices are put together, and its lanes. */
   readonly recipe: VoiceRecipe
   readonly global: StageBuild
   readonly shared: StageBuild
-  /** Per voice, its lanes' stages. */
-  readonly copies: readonly (readonly StageBuild[])[]
   /** The automation over every instance, wired by the build's parts. */
   readonly automation: Automation
-  private readonly voiceParts: readonly VoicePart[]
+  private readonly slots: VoiceSlots
   private readonly made: { mix: InstrumentMix | null }
   /** Installed by identity over the running instrument it was built over (`Instrument.adopt`). */
   readonly identity: boolean
-  /** Built over a running instrument laid out the same, whose plan's ids and this one's can't be matched: the fallback. */
+  /** Built over a running instrument whose plan's ids and this one's can't be matched: the fallback. */
   readonly contradicted: boolean
   /** Its install ducks the instrument's output (I4a decisions 7 and 9): a node it changes is heard; false with nothing running. */
   readonly ducks: boolean
@@ -186,6 +433,10 @@ export class InstrumentBuild extends GraphBuild {
   private readonly sampled: Set<string>
   /** The running instrument it was built over; null when none runs. */
   private readonly over: RunningInstrument | null
+  /** The instrument made from it (`attach`), which the voices built after the install go into. */
+  private attached: Instrument | null = null
+  /** Its install's wait began (`fadeDown`): the running pool hands out only the voices built, and what the new layout leaves goes. */
+  private waits = false
 
   constructor(
     readonly plan: InstrumentPlan,
@@ -195,23 +446,28 @@ export class InstrumentBuild extends GraphBuild {
     expression?: Readonly<TrackExpression>,
     /** The instrument that runs, which the build is installed over (ADR-0010 rule 3); null when none runs. */
     running: RunningInstrument | null = null,
-    /** Replace the running instrument whole (a rebuilding `track/setVoices`, until I4a's step 4), not by identity. */
-    whole = false,
   ) {
     const recipe = new VoiceRecipe(plan, new Lanes(voicesOf(voiceSettings).unison, sampleRate))
     const voiceCount = poolVoices(voicesOf(voiceSettings).count)
     const lanes = recipe.lanes.count
     const pool = new BufferPool(plan.graphFrames, plan.voiceFrames, voiceCount, lanes, recipe.summed.laneSumFrames)
     const context = () => stageContext(sampleRate, samples, expression)
-    const sameLayout = !whole && running !== null && running.copies.length === voiceCount && running.lanes.count === lanes && running.lanes.spreads === recipe.lanes.spreads
     const stagesOf = (of: InstrumentPlan) => [of.global, of.shared, of.voice]
+    // The running instrument's copy of a voice's lane, when it has one (a voice it built, with that lane).
+    const runningCopy = (slot: number, lane: number): RunningStage | null => {
+      const stages = running === null ? undefined : running.copies[slot]
+      return stages !== undefined && lane < stages.length ? (stages[lane] as RunningStage) : null
+    }
     // Matched with the running instrument as it plays now (`playingNow`): a sample set on it since its plan counts. Every copy of the
-    // voice stage is set alike (`Voice.setSample`), so the first one stands for all.
-    const playing = (of: RunningInstrument) => [playingNow(of.plan.global, of.global), playingNow(of.plan.shared, of.shared), playingNow(of.plan.voice, (of.copies[0] as readonly RunningStage[])[0] as RunningStage)]
-    const match: PlanMatch | null = sameLayout ? matchPlans(playing(running as RunningInstrument), stagesOf(plan)) : null
+    // voice stage is set alike (`Voice.setSample`), so the first one built stands for all.
+    const playing = (of: RunningInstrument) => {
+      const copy = of.copies.find((stages) => stages.length > 0)?.[0] as RunningStage
+      return [playingNow(of.plan.global, of.global), playingNow(of.plan.shared, of.shared), playingNow(of.plan.voice, copy)]
+    }
+    const match: PlanMatch | null = running === null ? null : matchPlans(playing(running), stagesOf(plan))
     // Each stage over the running one of the same copy, when the plans match.
     const was = running as RunningInstrument
-    const keep = (stage: number, at: () => RunningStage) => (match === null ? null : { match: match.stages[stage]!, stage: at() })
+    const keep = (stage: number, at: RunningStage | null) => (match === null || at === null ? null : { match: match.stages[stage]!, stage: at })
     // Over a running instrument: the signals that go on through the install, against which a kept node's changed inputs are told
     // (`StageBuild`'s fades). Matched, `steadyBuffers` over the stages in the order they run (the global, the voice, the boundaries into
     // the shared); replaced whole, nothing (its notes end).
@@ -220,22 +476,45 @@ export class InstrumentBuild extends GraphBuild {
         ? new Set<number>()
         : steadyBuffers([{ plan: plan.global, match: match.stages[0]! }, { plan: plan.voice, match: match.stages[2]! }, { plan: plan.shared, match: match.stages[1]! }], plan.boundaries)
     const over = running === null ? null : { steady, inputOnly: new Set<number>() }
-    const global = new StageBuild(plan.global, plan.buffers, pool, context(), stageUnits(plan.global, match?.stages[0]), -1, 0, keep(0, () => was.global), over)
-    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, () => was.shared), over)
-    const voiceUnits = stageUnits(plan.voice, match?.stages[2])
-    const parts: BuildPart[] = [global, shared]
-    const copies: StageBuild[][] = []
-    const voiceParts: VoicePart[] = []
-    for (let slot = 0; slot < voiceCount; slot++) {
-      const stages = Array.from({ length: lanes }, (_, lane) =>
-        new StageBuild(plan.voice, plan.buffers, pool, context(), voiceUnits, slot, lane, keep(2, () => (was.copies[slot] as readonly RunningStage[])[lane] as RunningStage), over),
+    const global = new StageBuild(plan.global, plan.buffers, pool, context(), stageUnits(plan.global, match?.stages[0]), -1, 0, keep(0, running === null ? null : was.global), over)
+    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, running === null ? null : was.shared), over)
+    // A copy over a running one places its kept nodes' views; a copy the running instrument has none of creates every node (its units
+    // worked out once, when a copy needs them).
+    const keptUnits = stageUnits(plan.voice, match?.stages[2])
+    let fresh: Int32Array | null = match === null ? keptUnits : null
+    const newUnits = (): Int32Array => (fresh ??= stageUnits(plan.voice))
+    const sum = (units: Int32Array): number => units.reduce((total, unit) => total + unit, 0)
+    const keptSum = sum(keptUnits)
+    let newSum = -1
+    const self: { build: InstrumentBuild | null } = { build: null }
+    const slotBuilds = Array.from({ length: voiceCount }, (_, slot) => {
+      let units = 0
+      for (let lane = 0; lane < lanes; lane++) units += match !== null && runningCopy(slot, lane) !== null ? keptSum : newSum < 0 ? (newSum = sum(newUnits())) : newSum
+      return new SlotBuild(
+        slot,
+        () =>
+          Array.from({ length: lanes }, (_, lane) => {
+            const at = match === null ? null : runningCopy(slot, lane)
+            return new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over)
+          }),
+        (stages) => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression),
+        VOICE_UNITS_PER_LANE * lanes,
+        units,
       )
-      const voice = new VoicePart(() => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression), VOICE_UNITS_PER_LANE * lanes)
-      copies.push(stages)
-      voiceParts.push(voice)
-      parts.push(...stages, voice)
-    }
-    // The automation over the global, the shared and every copy of the voice stage, in the order an instrument always wired it.
+    })
+    const slots = new VoiceSlots(
+      slotBuilds,
+      // Only an install by identity keeps a sounding voice's notes; a whole replacement ends them.
+      match === null ? () => false : (slot) => was.sounding(slot),
+      // A whole replacement keeps nothing of the running instrument: its pool is new, its spares the last slots.
+      match === null ? () => false : (slot) => runningCopy(slot, 0) !== null,
+      match === null ? (slot) => slot >= voiceCount - SPARE_VOICES : (slot) => slot < was.copies.length && was.spare(slot),
+      (slot) => (self.build as InstrumentBuild).joinSlot(slot),
+      joinUnits(plan.voice.nodes.length, lanes),
+      () => (self.build as InstrumentBuild).spareOf(),
+    )
+    // The automation over the global, the shared and the first voice's lanes, in the order an instrument always wired it; every other
+    // voice's copies join it when they are built (`Automation.joinStage`).
     const automation = openAutomation()
     const kept = (stage: number) => (match === null ? null : { previous: was.automation, match: match.stages[stage]! })
     const wiring = new AutomationPart(
@@ -243,7 +522,7 @@ export class InstrumentBuild extends GraphBuild {
       [
         { plan: plan.global, copies: 1, running: () => [global.running], keep: kept(0) },
         { plan: plan.shared, copies: 1, running: () => [shared.running], keep: kept(1) },
-        { plan: plan.voice, copies: voiceCount * lanes, running: () => copies.flat().map((stage) => stage.running), keep: kept(2) },
+        { plan: plan.voice, copies: lanes, running: () => slots.firstSlot().stages.map((stage) => stage.running), keep: kept(2) },
       ],
       plan.buffers,
       pool,
@@ -253,7 +532,7 @@ export class InstrumentBuild extends GraphBuild {
       wiring.seal()
       made.mix = instrumentMix(plan, pool, recipe)
     })
-    parts.push(wiring, mix)
+    const sounding = new SoundingVoicesPart(slots)
     // A set kept during the build goes where the instrument would put it: its automation, every voice's and the shared stage's samples
     // (no node that plays a sample can be in the global stage: no `usesSample` definition is `global`, held by `stages.test.ts`). A
     // kept node took it on the running instrument, whose instances and state are its own (`Automation` leaves their parameters).
@@ -266,7 +545,7 @@ export class InstrumentBuild extends GraphBuild {
           sampled.add(nodeId)
           return
         }
-        for (const part of voiceParts) part.voice?.setSample(nodeId, sampleId)
+        for (const slot of slotBuilds) if (slot.joined) slot.voice?.setSample(nodeId, sampleId)
         setStageSample(shared.running, nodeId, sampleId)
       },
     }
@@ -275,71 +554,143 @@ export class InstrumentBuild extends GraphBuild {
     // facts copied), counted as `INSTANCES_PER_UNIT` copies a unit. About 23 units for the flagship at 32 × 4.
     const adopt = match === null ? 0 : Math.ceil((voiceCount * lanes + voiceCount * (10 + lanes)) / INSTANCES_PER_UNIT)
     const install = 1 + Math.ceil(voiceCount / INSTANCES_PER_UNIT) + adopt
-    super(pool, parts, install, target, setUnits(voiceCount * lanes))
+    super(pool, [global, shared, new FirstVoicePart(slots), wiring, sounding, mix], install, target, setUnits(voiceCount * lanes), [new RestVoicesPart(slots)], sounding)
+    self.build = this
     this.sampled = sampled
     this.identity = match !== null
-    this.contradicted = sameLayout && match === null
+    this.contradicted = running !== null && match === null
     this.ducks = running === null ? false : match !== null ? match.ducks : anyHeard(stagesOf(plan)) || anyHeard(stagesOf(running.plan))
     this.recipe = recipe
     this.global = global
     this.shared = shared
-    this.copies = copies
     this.automation = automation
-    this.voiceParts = voiceParts
+    this.slots = slots
     this.made = made
     this.over = running
   }
 
-  /** Each stage's own part of an install by identity (`StageBuild.adopt`): the global, the shared and every copy of the voice stage. */
+  /** The slots in the order their voices began to be built (for the tests and the harness). */
+  get order(): readonly number[] {
+    return this.slots.order
+  }
+
+  /** The voices whose copies are made so far: their building has begun (for the tests). */
+  get copiesBegun(): number {
+    let begun = 0
+    for (const slot of this.slots.slots) if (slot.begun) begun++
+    return begun
+  }
+
+  /** Per slot, 1 once its voice is built (for the tests and the harness). */
+  get built(): Uint8Array {
+    return this.slots.built
+  }
+
+  /** The built copies' stages, voice by voice. */
+  private *builtStages(): Generator<StageBuild> {
+    for (const slot of this.slots.slots) if (slot.joined) yield* slot.stages
+  }
+
+  /**
+   * The instrument made from the build, at its install (`Instrument`'s constructor): the voices built after it are placed in it
+   * (`joinSlot`). The build is installed.
+   */
+  attach(instrument: Instrument): void {
+    this.attached = instrument
+    this.installed = true
+  }
+
+  /** Whether a slot is a spare: the instrument's pool's, once installed; else the last `SPARE_VOICES`, as a new pool's. */
+  private spareOf(): (slot: number) => boolean {
+    const attached = this.attached
+    if (attached !== null) return (slot) => attached.spareSlot(slot)
+    const count = this.slots.slots.length - SPARE_VOICES
+    return (slot) => slot >= count
+  }
+
+  /**
+   * A voice built after the automation was wired joins it (`Automation.joinStage`), playing what the first voice plays (`followPlaying`:
+   * a sample set since reached only the voices built then); after the install it is placed in the instrument too, as the install placed
+   * the others: its stages take what the install moves over (`StageBuild.adopt`), its nodes their running values from the first voice's
+   * (the join), and it the running voice's state (`Instrument.place`). Before the install a kept node's values are the running copy's,
+   * which plays on: they stay.
+   */
+  private joinSlot(slot: SlotBuild): void {
+    const attached = this.attached
+    if (attached !== null) for (const stage of slot.stages) stage.adopt(this.sampled)
+    const first = this.slots.first as SlotBuild
+    slot.stages.forEach((stage, lane) => followPlaying(stage.running, (first.stages[lane] as StageBuild).running))
+    for (const stage of slot.stages) this.automation.joinStage(stage.running, attached === null ? stage.sharesValues : null)
+    if (attached !== null) attached.place(slot.slot, slot.voice as Voice, this.over?.voice(slot.slot) ?? null)
+  }
+
+  /** Each built stage's own part of an install by identity (`StageBuild.adopt`): the global, the shared and every built copy of the voice stage. */
   adoptStages(): void {
     const sampled = this.sampled
     this.global.adopt(sampled)
     this.shared.adopt(sampled)
-    for (const stages of this.copies) for (const stage of stages) stage.adopt(sampled)
+    for (const stage of this.builtStages()) stage.adopt(sampled)
   }
 
-  /** At an install over a running instrument that has played: every stage's fades around the install (`StageBuild.startFades`). */
+  /**
+   * At an install over a running instrument that has played: every built stage's fades around the install (`StageBuild.startFades`).
+   * A voice built after it is silent: its fades rest.
+   */
   startFades(): void {
     this.global.startFades()
     this.shared.startFades()
-    for (const stages of this.copies) for (const stage of stages) stage.startFades()
+    for (const stage of this.builtStages()) stage.startFades()
   }
 
-  /** When the install's duck starts: the running nodes' changed inputs fade down with it (`StageBuild.fadeDown`), in every stage. */
+  /**
+   * When the install's wait starts (its gate first says no): the running nodes' changed inputs fade down with it (`StageBuild.fadeDown`),
+   * in every stage; and, installed by identity, the running pool hands out only the voices built (so none sounds at the install that is
+   * not), the running voices past the new count let their notes go, and the lanes taken away go down (`RunningInstrument.retire`).
+   */
   fadeDown(): void {
     this.global.fadeDown()
     this.shared.fadeDown()
-    for (const stages of this.copies) for (const stage of stages) stage.fadeDown()
+    // A voice whose building has not begun has no copy yet, and nothing of it sounds before the install.
+    for (const slot of this.slots.slots) for (const stage of slot.begunStages) stage.fadeDown()
+    const over = this.over
+    if (over === null || !this.identity || this.waits) return
+    this.waits = true
+    over.restrict(this.slots.built)
+    over.retire(this.slots.slots.length, this.recipe.lanes)
   }
 
-  /** The build is dropped: what it faded down comes back up (`StageBuild.fadeBack`). */
+  /** The build is dropped: what it faded down comes back up (`StageBuild.fadeBack`), and the running pool and lanes are its own again. */
   fadeBack(): void {
     this.global.fadeBack()
     this.shared.fadeBack()
-    for (const stages of this.copies) for (const stage of stages) stage.fadeBack()
+    for (const slot of this.slots.slots) for (const stage of slot.begunStages) stage.fadeBack()
+    if (!this.waits) return
+    this.waits = false
+    const over = this.over as RunningInstrument
+    over.restrict(null)
+    over.restore()
   }
 
   /**
    * Every running node this build faded down is at 0 (`StageBuild.fadedDown`), in the voices that run: a silent voice's stages do not
-   * run, so its fade does not move, and nothing sounds into its state (a note it starts begins with them down, `restartStage`).
+   * run, so its fade does not move, and nothing sounds into its state (a note it starts begins with them down, `restartStage`). And what
+   * the new layout leaves is silent: the voices past its count and the lanes it takes away (`RunningInstrument.retired`).
    */
   get fadedDown(): boolean {
     if (!this.global.fadedDown || !this.shared.fadedDown) return false
     const over = this.over
-    const copies = this.copies
-    for (let slot = 0; slot < copies.length; slot++) {
-      const stages = copies[slot] as readonly StageBuild[]
-      for (let lane = 0; lane < stages.length; lane++) if (!(stages[lane] as StageBuild).fadedDown && (over === null || over.sounding(slot))) return false
+    const slots = this.slots.slots
+    for (let s = 0; s < slots.length; s++) {
+      const stages = (slots[s] as SlotBuild).begunStages
+      for (let lane = 0; lane < stages.length; lane++) if (!(stages[lane] as StageBuild).fadedDown && (over === null || over.sounding(s))) return false
     }
-    return true
+    return over === null || !this.waits || over.retired(slots.length)
   }
 
-  /** The voices, once the build is ready. */
-  voices(): Voice[] {
-    return this.voiceParts.map((part) => {
-      if (part.voice === null) throw new Error('an instrument build is read before its voices are made')
-      return part.voice
-    })
+  /** The voices, once the build is ready: per slot, its voice, or null for one built after the install. */
+  voices(): Array<Voice | null> {
+    if (this.slots.first === null) throw new Error('an instrument build is read before its voices are made')
+    return this.slots.slots.map((slot) => (slot.joined ? slot.voice : null))
   }
 
   /** The instrument's mix, once the build is ready. */
@@ -358,5 +709,4 @@ export const instrumentBuild = (
   samples: SampleLookup,
   expression?: Readonly<TrackExpression>,
   running: RunningInstrument | null = null,
-  whole = false,
-): InstrumentBuild => new InstrumentBuild(plan, sampleRate, voiceSettings, samples, expression, running, whole)
+): InstrumentBuild => new InstrumentBuild(plan, sampleRate, voiceSettings, samples, expression, running)

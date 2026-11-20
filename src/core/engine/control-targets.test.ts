@@ -49,8 +49,10 @@ describe('graph-scoped effective parameters', () => {
     const effective = sound(engine)
     expect(effective).toBeGreaterThan(base)
     engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(2) })
-    // The rebuild is installed after the instrument's mix ducks (ADR-0010 rule 3), and fades back up: past both, a note on it.
-    for (let i = 0; i < 4; i++) engine.render(new Float32Array(128), new Float32Array(128))
-    expect(sound(engine)).toBeCloseTo(effective, 6)
+    // Built by identity (ADR-0010 rule 2; until I4a's step 4 it was replaced whole, its notes ended): the audition that sounds goes on,
+    // its control at the value set, where a new instrument from the patch would play its stored 0.2.
+    const left = new Float32Array(128)
+    for (let i = 0; i < 4; i++) engine.render(left, new Float32Array(128))
+    expect(left[127]).toBeCloseTo(effective, 6)
   })
 })

@@ -69,6 +69,15 @@ allowing its longest pattern plus quantization guards, sends graph/master edits 
 empty final scene for ten seconds of tails. Use at least 120 seconds for Low Light and 310 for all six Glass Rain scenes.
 Reports record requested scene beats; inspect them before claiming full musical coverage.
 
+`CAPACITY_ACTIVITY=swap` plays the scene, adds the 80-node voice at 32 voices as a track two seconds in and edits it
+every 200 ms, or every `CAPACITY_SWAP_EDIT_MS` (a wire, a node, the count; `swap-edits.ts`, the host's own plans);
+`CAPACITY_ACTIVITY=held` adds the same track and holds its chord with no edit, the control. Every report also holds
+`callbackGaps`, the time between callback starts, `attribution` (`trace-attribution.ts`: what each long callback and
+late start holds), `playout` (the context's own underrun count, where Chromium has `AudioContext.playoutStats`) and
+`check` (no callback over the quantum, no gap over two quanta, after the first two seconds). `CAPACITY_CAMPAIGN=pi-i4a`
+with `CAPACITY_RUN=<n>` writes to `docs/measurements/engine-pi-i4a/worklet/<activity>-<scenario>-scene-<n>/run-<n>/`
+([its README](../../docs/measurements/engine-pi-i4a/worklet/README.md)).
+
 `CAPACITY_DIAGNOSTICS=1` adds V8 compilation categories and first-render method brackets. Treat those as diagnostics,
 not acceptance timings. `trace-outliers.ts <capture-directory>` adds native thread-clock comparisons to wall overruns;
 these may identify time not executing on the audio thread but never erase a failed wall deadline.

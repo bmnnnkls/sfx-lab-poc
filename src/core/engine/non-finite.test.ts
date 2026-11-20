@@ -265,13 +265,14 @@ describe('non-finite frames at the stage boundaries', () => {
       render(engine)
       expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK)
       engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(3) })
-      // The note plays on while the mix ducks, two blocks (5 ms down, then the edge after), and is ended where the rebuild is
-      // installed (ADR-0010 rule 3).
+      // Built by identity, the note goes on (ADR-0010 rule 2; until I4a's step 4 the rebuild ended it after the duck), counted into the
+      // same total.
       render(engine)
-      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + 2 * 128)
+      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + FRAMES)
+      // The next audition releases it (its gate down, it is silent) and counts as the first did.
       engine.apply({ type: 'track/audition', trackId: 't', pitch: 69, velocity: 1 })
       render(engine)
-      expect(engine.status().nonFinite).toBe(2 * FIRST_VOICE_BLOCK + 2 * 128)
+      expect(engine.status().nonFinite).toBe(FIRST_VOICE_BLOCK + FRAMES + FIRST_VOICE_BLOCK)
     })
   })
 })

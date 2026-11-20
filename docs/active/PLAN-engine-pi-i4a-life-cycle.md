@@ -275,8 +275,12 @@ width than it was compiled for, which it plays through *Track in*'s downmix or w
   rules; until the spares are built a steal cuts, as it does today with both spares fading.
 * **A count, lane or spread change** is a build like any other in which every node of every existing copy is kept: the
   pool is laid out again, the views are made again, the new copies are created, and nothing ducks unless the plan's
-  widths changed a shared node's setup. A voice the new count no longer has releases its note and fades over 3 ms, as
-  a stolen voice does (decision 12). `track/setVoices` no longer ends the track's notes.
+  widths changed a shared node's setup. Until it installs, the pool hands out only the voices the build has built. A
+  voice the new count no longer has releases its note and fades over 3 ms, as a stolen voice does (decision 12): before
+  the install the voices in the slots the new pool no longer has, then at it, while more voices sound than the new
+  count, those the steal's order takes. Lanes taken away ramp down over the lanes' own 10 ms before the install, and a
+  spread taken to 0 brings each lane's pan to the centre the same way; the install waits for them. `track/setVoices` no
+  longer ends the track's notes.
 
 ### Whole blocks, events at their frames
 
@@ -834,3 +838,117 @@ implementing session on 2026-11-20; they were decided as below.
 
 
 Commit: d88b687.
+
+Step 4: voices in the background, and their count (senior engineer; one rework after the gate, then two review
+rounds, the first with three blockers). **Its worklet-trace check fails as written and is open for the owner**
+(below); every other part of the check holds.
+
+**What was done**
+* **The build order and the install** (decision 11). The global and shared stages; the voices that sound (the first
+  voice when none does: the lowest slot the install's layout does not hold back as a spare); the install; then the
+  spares, then the other voices in slot order, into the instrument that runs (`GraphBuild`'s `rest` parts,
+  `Instrument.place`, `Automation.joinStage`). A voice that starts to sound while the install waits is built before
+  it. A voice placed late takes its values from the first copy, plays what that copy plays, and takes the running
+  voice's state.
+* **The budget.** A build stays in `GraphBuilds` after its install until it is finished. Its other voices take what
+  the builds not yet installed leave of each block, so a new track's insert graph does not wait for 32 voices. Each
+  voice's copies are made in the build's counted steps, not where the command is applied.
+* **The pool** hands out built voices only (`built`). A note with no free built voice steals among the built ones;
+  until the spares are built the steal cuts. With nothing it can steal it takes a free built spare; with no voice
+  built it is not played.
+* **A change of the count, the lanes or the spread across 0** is a build by identity: every copy both layouts have is
+  kept with its note, and `track/setVoices` ends notes only on the fallback. Before the install the voices in slots
+  the new pool no longer has fade over 3 ms, lanes taken away ramp down over the lanes' own 10 ms, and a spread taken
+  to 0 brings each lane's pan to the centre the same way; the install waits for them. While it waits, the running pool
+  hands out only the voices the build has built. A build dropped meanwhile brings the pool and the lanes back.
+* **The harness**: `voice80Patch` (80 voice nodes) and its row `voice80/32x1@48`; the build rows now time whole
+  builds, the voices after the install included.
+* **The worklet trace**: the `swap` activity, a `held` control (the same track and chord, no edit), the gaps between
+  callback starts, `playout`'s underruns, and an attribution of each long callback and gap
+  (`scripts/review-benchmark/trace-attribution.ts`).
+* ADR-0010 rule 2's two voice bullets, the Design's "Voices in the background", `architecture/graphs-and-nodes.md`
+  and `dev/verification.md` follow.
+
+**Decisions where the plan left room**
+* Who lets go at a lower count: first the slots the new pool no longer has, then, at the install, while more voices
+  sound than the count, those the steal's order takes (16 to 8 with 12 notes: slots 10 and 11, then 1 and 2).
+* A second structural command replaces the build of the other voices; the voices it had not built are new copies in
+  the new build.
+* A lane added under a held note is new instances and sees the note as a note-on (rule 3): its envelope attacks, a
+  sampler plays from its start. **For the owner:** the DSP review read this as a blocker (a pluck that has died away
+  sounds again in the added lanes, −12 dBFS in its probe); the alternative is lanes that stay silent until the
+  voice's next note.
+
+**The check's numbers**
+* 8 to 16 and 16 to 8 voices: bit for bit the unedited twin, with and without a budget, the same instances and facts.
+* A voice above the count at the install −64.1 dBFS, one past the new pool −63.2 (the reviews' rows at three rates:
+  −62.1 to −71.8); 1 to 4 lanes −83.2; 4 lanes to 1 −70.4.
+* A spread taken to 0 read −27.2 to −38.3 dBFS before the pans' ramp, and now −78.3 to −92.8 with a stereo source in
+  the voice. With a mono source the edit also swaps the insert graph, and the rows read its duck (−63.0 to −71.0).
+* The build order matches the Design's and is the same in two runs; no block places more than 48 units.
+* `voice80/32x1@48`: 2861 units in 60 slices, the blocks its units give; a slice 0.10 ms at the median, 0.23 to 0.25
+  at p99; the install 0.02 ms.
+* A structural command's own work for this patch: `engine.apply` about 0.15 ms warm; the message event 0.56 to
+  0.69 ms in the traces, 0.22 ms of it reading the plan.
+
+**The worklet trace** ([the runs](../measurements/engine-pi-i4a/worklet/README.md): 60 s each, Low Light's *Drop*,
+an edit every 200 ms; Apple M3 Pro, Chromium 156, load 1.4 to 4.3)
+
+| Activity | Runs failing the check | Callbacks over the quantum | Gaps over two quanta | Callback p99, ms | Underruns |
+|---|---|---|---|---|---|
+| swap | 5 of 5 | 0, 0, 0, 1, 2 | 4, 6, 8, 4, 1 | 1.54 to 1.57 | 0 |
+| held | 4 of 5 | 2, 6, 4, 0, 1 | 0 | 1.71 to 1.78 | 0 |
+| steady | 0 of 5 | 0 | 0 | 1.24 to 1.36 | 0 |
+| swap, an edit every 2 s | 1 of 1 | 2 | 1 | 1.74 | 0 |
+
+* **The callbacks over the quantum are the scenario's, not the builds'.** The control without edits has more of them;
+  of the swap runs' three, two were descheduled and one had no build in its block; a slice runs 0.09 ms at the
+  median, 0.28 to 0.29 at p99, 0.71 at most. The scene alone peaks at 2.5 ms of 2.667, and the added track's chord adds 0.5 to
+  0.7 ms to the median.
+* **The gaps are the edits'.** Of 23 in the swap runs, 21 hold a collection (the major ones 1.26 to 4.98 ms; 20 to 23
+  major collections a run at this edit rate, 4 at an edit every 2 s), 13 of those a command too; 2 hold a command
+  alone. The limit sits on the
+  device's period: the steady runs reach 5.31 ms of 5.333, and an earlier steady run read 5.349.
+* **The garbage.** An edit of this patch at 32 voices leaves 9 to 15 MB of heap and about 2 MB of buffers, nearly all
+  the per-copy records every build makes afresh (`StageBuild.step`, steps 1 to 3's design; this step added under 1%).
+  One earlier trial of the engineer's counted an underrun of 5.4 ms behind a major collection of 5.67 ms; none of
+  these 16 runs did.
+* **Open for the owner: how the check reads.** The engineer's proposal: count the device's underruns; beside it,
+  count a callback against the build only when it would be under the quantum without its slice; read the swap runs
+  against `held`. Under that reading the open problem is the garbage: accept it at this edit rate, slow the
+  scenario's edits, or cut it (sharing the per-copy records across a stage's copies is the cheap cut; keeping the
+  pool and records for kept copies is decision 4's other option and changes ADR-0005).
+
+**The gate**
+* Typecheck clean; 5223 unit tests; golden 123 of 123, the 61 references exact; the link check; smoke 278, audio 37.
+* The allocation probe matches step 3's row for row, 0 of 148 node rows; the *telemetry* scene reads 0 or 0.64 bytes
+  a block from run to run (0 at step 3), with no site found: to look at in step 6.
+* Scenes and presets against 7db0a9a, three alternating runs each on a quiet machine: 1.001 (largest +1.1%) and 1.003
+  (largest +4.4%). Against I3b under the reviews' load: scenes 1.004 to 1.023, presets 1.035 to 1.074, the size of
+  the noise between runs there.
+* The engineer's 41 mutations each fail a test, as do the delta review's ten; one survives (a voice placed late skipping `StageBuild.adopt`, kept for a kept
+  node's pending latch count).
+* Existing tests changed, each for the step's text: the notes now kept through `track/setVoices` (`held-notes`,
+  `non-finite`, `control-targets`, `effective`); the install now before the other voices (`sliced-builds`'s budgets
+  and counts, `graph-build`'s total, `install-by-identity`'s pending count).
+
+**The reviews' blockers, fixed**
+* A note threw inside the render when the only built voice was a spare.
+* A spread taken to 0 stepped the output (above).
+* Also fixed: an installer that throws after the instrument is attached left the track silent; a build installed in
+  the slice loop spent the block on its own other voices before later builds.
+
+**Kept for later**
+* **A note right after an install can cut a held note** (decision 11 as written): only the sounding voices are built
+  then, so for about 13 ms at 32 voices of 80 nodes a new note steals with a cut (−42.0 dBFS in the DSP review's
+  probe). Building one free voice and one spare before the install would close it.
+* Edits faster than one build (about 160 ms for this patch) starve the voices built after the install: at an edit
+  every 80 ms, 16 of 34 slots stay built until the edits stop.
+* Lanes are renumbered by index: from 2 to 3 lanes, lane 1 goes from −1 to +1, a chirp without a step.
+* A count drop called off does not bring back the notes already faded.
+* A build that throws after its install leaves the instrument with the voices built so far until the next build.
+* Two mono-source rows with tones hotter than −20 dBFS read −58.1 to −59.6 dBFS, inside rule 3's relative bound,
+  from the insert graph's duck.
+* Removing the `monoVoice` clear in `VoicePool.letGo` fails no test.
+* For step 7: BACKLOG P7's "until I4a"; the trace reports name 7db0a9a with a dirty tree, the tree this commit holds.
+

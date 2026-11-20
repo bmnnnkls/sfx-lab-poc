@@ -35,11 +35,21 @@ export interface InstrumentSettings extends PoolSettings {
  * and shared stages' buffers, then per voice one region per unison lane and, with more than one lane, the voice's sums of its lanes
  * (`lanes.ts`, ADR-0007 rule 3): `(count + 2) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
  * above 0) makes the voice sum, the `sum` boundaries and the shared nodes behind them two channels at least (decision 8).
+ *
+ * Made from a build in slices, it is installed once its stages and the voices that sound are built (ADR-0010 rule 2, I4a decision 11):
+ * its other voices are built after, into it (`place`), and until a voice is built the pool does not hand it out (`VoicePool.built`).
  */
 export class Instrument implements EffectiveSource {
   private readonly pool: VoicePool<Voice>
-  /** The voices, the pool's: `voiceCount` of them and `SPARE_VOICES` more. */
-  private readonly voices: readonly Voice[]
+  /**
+   * The voices, the pool's: `voiceCount` of them and `SPARE_VOICES` more. A slot whose voice is not built yet holds an empty voice
+   * that never sounds; the build puts the voice there when it is (`place`).
+   */
+  private readonly voices: Voice[]
+  /** 1 for a slot whose voice is built (`place`). */
+  private readonly placed: Uint8Array
+  /** A built voice, the first: what the effective values of the voice stage are read from while no voice sounds. */
+  private readonly template: Voice
   /** The unison's lanes: their positions, detunes and gains, shared by every voice. */
   private readonly lanes: Lanes
   /** The track's run: its note-on counter and its last note's glide, moved on with every render. */
@@ -115,7 +125,7 @@ export class Instrument implements EffectiveSource {
     this.run = run
     // The global stage first: its buffers are what the other two stages read, shared by all voices; then the shared stage and every
     // copy of the voice stage, each voice put together after its lanes (`InstrumentBuild`).
-    const build = built ?? instrumentBuild(plan, sampleRate, voiceSettings, samples, expression).complete()
+    const build = built ?? instrumentBuild(plan, sampleRate, voiceSettings, samples, expression).finish()
     const lanes = build.recipe.lanes
     const settings = voicesOf(voiceSettings)
     if (!build.ready || build.plan !== plan || build.pool.voices !== poolVoices(settings.count) || lanes.count !== laneCount(settings.unison.lanes)) {
@@ -128,8 +138,15 @@ export class Instrument implements EffectiveSource {
     this.lanes = lanes
     this.global = build.global.running
     this.shared = build.shared.running
-    this.voices = build.voices()
+    const voices = build.voices()
+    this.template = voices.find((voice) => voice !== null) as Voice
+    // The slots not built yet hold one empty voice, made only when there are some: an instrument built at once has none.
+    const unbuilt = voices.some((voice) => voice === null) ? new Voice([], [], [], [], sampleRate) : null
+    this.voices = voices.map((voice) => voice ?? (unbuilt as Voice))
+    this.placed = Uint8Array.from(voices, (voice) => (voice === null ? 0 : 1))
     this.pool = new VoicePool(this.voices, { spares: SPARE_VOICES, run, sampleRate, tune: this.tune })
+    this.pool.built.set(this.placed)
+    build.attach(this)
     this.automation = build.automation
     const mix = build.mix
     this.voiceTargets = mix.voiceTargets
@@ -153,9 +170,57 @@ export class Instrument implements EffectiveSource {
     this.tempo = bpm
   }
 
-  /** What a build installed over this instrument reads of it (`InstrumentBuild`): its plan, its stages, its automation and its lanes. */
+  /**
+   * What a build installed over this instrument reads of it (`InstrumentBuild`): its plan, its stages, its voices, its automation and its
+   * lanes; and what the build asks of it while its install waits (ADR-0010 rule 2): to hand out only the voices built (`restrict`), and
+   * to let go of what the new layout leaves (`retire`).
+   */
   running(): RunningInstrument {
-    return { plan: this.plan, global: this.global, shared: this.shared, copies: this.voices.map((voice) => voice.laneStages), sounding: (slot) => this.voices[slot]?.active === true, automation: this.automation, lanes: this.lanes }
+    return {
+      plan: this.plan,
+      global: this.global,
+      shared: this.shared,
+      copies: this.voices.map((voice, slot) => (this.placed[slot] === 1 ? voice.laneStages : [])),
+      sounding: (slot) => this.voices[slot]?.active === true,
+      voice: (slot) => (this.placed[slot] === 1 ? (this.voices[slot] as Voice) : null),
+      spare: (slot) => this.pool.isSpare(slot),
+      automation: this.automation,
+      lanes: this.lanes,
+      restrict: (built) => this.restrict(built),
+      retire: (count, lanes) => {
+        this.pool.retire(count)
+        this.lanes.retire(lanes)
+      },
+      retired: (count) => !this.pool.retiring(count) && this.lanes.retired,
+      restore: () => {
+        this.lanes.restore()
+        this.pool.layoutSpares()
+      },
+    }
+  }
+
+  /** The pool hands out the built voices that `built` marks too (none past its length), or, with null, every built voice. */
+  private restrict(built: Uint8Array | null): void {
+    const allowed = this.pool.built
+    for (let v = 0; v < allowed.length; v++) allowed[v] = this.placed[v] === 1 && (built === null || built[v] === 1) ? 1 : 0
+  }
+
+  /**
+   * A voice built after the install (ADR-0010 rule 2) takes its slot, and the state of the voice that ran there (`running`: its note
+   * and its facts, `Voice.adopt`), and the pool may hand it out. Allocates nothing; runs at a build's step.
+   */
+  place(slot: number, voice: Voice, running: Voice | null): void {
+    if (running !== null) voice.adopt(running)
+    this.voices[slot] = voice
+    this.placed[slot] = 1
+    this.pool.built[slot] = 1
+    // A note that found no voice to steal took a spare (`VoicePool.allocate`): the spares are made two again.
+    this.pool.layoutSpares()
+  }
+
+  /** The pool holds the voice in `slot` back as a spare (the order the voices left after an install are built in). */
+  spareSlot(slot: number): boolean {
+    return this.pool.isSpare(slot)
   }
 
   /**
@@ -168,9 +233,12 @@ export class Instrument implements EffectiveSource {
   adopt(running: Instrument, build: InstrumentBuild): void {
     build.adoptStages()
     this.automation.adopt(running.automation)
-    this.pool.adopt(running.pool)
+    // The voices built, from the running ones of their slots (a voice built after the install takes its own when it is, `place`); then
+    // the pool, which, laid out for another count, may let a voice above it go (`VoicePool.layoutSpares`).
     const voices = this.voices
-    for (let v = 0; v < voices.length; v++) (voices[v] as Voice).adopt(running.voices[v] as Voice)
+    const both = Math.min(voices.length, running.voices.length)
+    for (let v = 0; v < both; v++) if (this.placed[v] === 1 && running.placed[v] === 1) (voices[v] as Voice).adopt(running.voices[v] as Voice)
+    this.pool.adopt(running.pool)
     this.lanes.adopt(running.lanes)
     // Each `newest` boundary holds the running one's of the same voice output (`held` is in the order of the `newest` boundaries).
     const boundaries = this.plan.boundaries
@@ -301,7 +369,7 @@ export class Instrument implements EffectiveSource {
   effectiveKeys(domain: EffectiveDomain, into: string[]): void {
     stageEffectiveKeys(this.global, domain, into)
     stageEffectiveKeys(this.shared, domain, into)
-    ;(this.voices[0] as Voice).effectiveKeys(domain, into)
+    this.template.effectiveKeys(domain, into)
   }
 
   /**
@@ -314,7 +382,7 @@ export class Instrument implements EffectiveSource {
     const newest = this.pool.newest()
     const voices = this.voices
     if (newest >= 0) return (voices[newest] as Voice).readEffective(into, at)
-    return fillNoVoice(into, at, (voices[0] as Voice).effectiveCount())
+    return fillNoVoice(into, at, this.template.effectiveCount())
   }
 
   /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the instrument's channels (`output`, one for a mono patch). */

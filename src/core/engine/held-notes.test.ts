@@ -263,19 +263,18 @@ describe('held-note engine input', () => {
     expect(peak(render(engine, BEAT * 2))).toBe(0)
   })
 
-  it.each(['voices', 'graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
+  // A rebuilding `track/setVoices` no longer ends the notes since I4a's step 4: the count, the lanes and the spread are built by identity
+  // (ADR-0010 rule 2), below in "track/setVoices and held notes".
+  it.each(['graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
     const { engine, add } = setup(chain(['echo']))
     const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
     add('b', tap('a')); add('c', tap('b'))
     on(engine, address('a'))
     expect(level(engine)).toBeGreaterThan(oneVoice * 2)
-    if (change === 'voices') engine.apply({ type: 'track/setVoices', trackId: 'a', voices: defaultVoiceSettings(2) })
     if (change === 'graph') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: createDefaultNoteGraph() })
     if (change === 'bypass') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, bypassed: true } : node) } })
     if (change === 'remove') engine.apply({ type: 'track/remove', trackId: 'a' })
     if (change === 'replace') add('a')
-    // A rebuilding `track/setVoices` is installed after the instrument's mix ducks (ADR-0010 rule 3), and ends the notes there.
-    if (change === 'voices') render(engine, 512)
     expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
   })
 
@@ -427,7 +426,7 @@ describe('track/setVoices and held notes', () => {
     for (const voices of live) expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
   })
 
-  it('with unison lanes, a spread change across 0 rebuilds and one on the same side of it does not (decision 8)', () => {
+  it('with unison lanes, a spread change across 0 rebuilds and one on the same side of it does not (decision 8): the note goes on through both', () => {
     const lanes = { ...defaultVoiceSettings(8), unison: { lanes: 4, detune: 20, spread: 0.5, blend: 1 } }
     const engine = new Engine(RATE)
     engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'a', patch: gatePatch, noteGraph: createDefaultNoteGraph(), voices: lanes, fx: createDefaultFxGraph(), clips: [], volume: 0.1 })
@@ -439,17 +438,18 @@ describe('track/setVoices and held notes', () => {
     engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0.9, detune: 40 } } })
     render(engine, 1024)
     expect(level(engine)).toBeGreaterThan(0.05)
-    // Across 0 the instrument is rebuilt, and the track's notes end, where it is installed after the mix ducks (ADR-0010 rule 3).
+    // Across 0 the instrument is rebuilt, by identity under one dip where its shared side changes width (ADR-0010 rule 2): until I4a's
+    // step 4 the track's notes ended there, and this was silent.
     engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0 } } })
     render(engine, 512)
-    expect(peak(render(engine, 1024))).toBe(0)
+    expect(peak(render(engine, 1024))).toBeGreaterThan(0.05)
   })
 
-  it('ends the track’s notes when the count or the lanes change: those rebuild (ADR-0010)', () => {
+  it('keeps the track’s notes when the count or the lanes change: those rebuild, by identity (ADR-0010 rule 2)', () => {
     const base = defaultVoiceSettings(8)
-    // Where the rebuild is installed, after the mix ducks (ADR-0010 rule 3): two blocks.
+    // Until I4a's step 4 these ended the notes where the rebuild was installed, after the mix ducked, and this was silent.
     for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }]) {
-      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }).subarray(512))).toBe(0)
+      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }).subarray(512))).toBeGreaterThan(0.05)
     }
   })
 })
