@@ -6,9 +6,13 @@ import {
   DEFAULT_TEMPO,
   FREQUENCY,
   GATE,
+  GLIDED,
   LANE,
   MAX_BLOCK_FRAMES,
   NOTE,
+  OFFSET,
+  OFFSET_DONE,
+  OFFSET_FROM,
   PITCH,
   PITCH_DONE,
   PITCH_FROM,
@@ -32,7 +36,7 @@ import {
 import type { EffectiveDomain } from '../patch'
 import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './effective'
 import { type RunningStage, resetStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
-import { GLIDE_NOW, GLIDE_RATE, createGlide, glideStep } from './glide'
+import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET, createGlide, glideStep } from './glide'
 import { type LaneSum, Lanes, NO_UNISON } from './lanes'
 
 /** Below this peak level (about -80 dB) of its audio a released voice counts as silent. */
@@ -46,19 +50,26 @@ export const FADE_SECONDS = 0.003
 /** The track's CC that is a note's `slide` until MPE fills it per note (ADR-0007 rule 6): 74, the CC MPE uses for it. */
 export const SLIDE_CC = 74
 
-/** The ramping facts, in the order `next` holds their new targets: each one's target, where its ramp started, its frames played. */
-const RAMPED = Uint8Array.of(PITCH, VELOCITY, PRESSURE, BEND, SLIDE)
-const RAMPED_FROM = Uint8Array.of(PITCH_FROM, VELOCITY_FROM, PRESSURE_FROM, BEND_FROM, SLIDE_FROM)
-const RAMPED_DONE = Uint8Array.of(PITCH_DONE, VELOCITY_DONE, PRESSURE_DONE, BEND_DONE, SLIDE_DONE)
+/**
+ * The ramping facts, in the order `next` holds their new targets: each one's target, where its ramp started, its frames played. The
+ * pitch is two of them (`voice-facts.ts`): the glided key (`GLIDED`) and its offset (`OFFSET`: bend times range plus the lane's detune),
+ * which the Note node adds; the offset's target is the lane's own, worked out per lane, not kept in `next`.
+ */
+const RAMPED = Uint8Array.of(GLIDED, VELOCITY, PRESSURE, BEND, SLIDE, OFFSET)
+const RAMPED_FROM = Uint8Array.of(PITCH_FROM, VELOCITY_FROM, PRESSURE_FROM, BEND_FROM, SLIDE_FROM, OFFSET_FROM)
+const RAMPED_DONE = Uint8Array.of(PITCH_DONE, VELOCITY_DONE, PRESSURE_DONE, BEND_DONE, SLIDE_DONE, OFFSET_DONE)
 /** `next`'s places. */
 const NEXT_PITCH = 0
 const NEXT_VELOCITY = 1
 const NEXT_PRESSURE = 2
 const NEXT_BEND = 3
 const NEXT_SLIDE = 4
+const NEXT_OFFSET = 5
 /** A module local: an imported constant read in a hot path boxes (`gotchas.md`). */
 const RAMP = RAMP_FRAMES
 const STEP = 1 / RAMP_FRAMES
+/** Frames a glide's arrival may be past a whole number and still count as it (`advanceFacts`): far above a quotient's rounding, far below a frame. */
+const ARRIVAL_SLACK = 1e-6
 
 /**
  * `Voice.level`'s fields. `PEAK`: what the steal compares (`measurePeak`), and a render's own peak on its way (`writePeak`).
@@ -99,7 +110,7 @@ export class Voice {
   /**
    * The peak of its note's audio over at least its last block's frames, held or released (`measurePeak` writes it into `level[0]`),
    * which the steal order compares among released voices (the Design: each released voice keeps its last block's peak); the fields
-   * are `PEAK`, `GATHERING` and `LAST_WINDOW` above. A render can be a single frame (the engine splits a render at every note event),
+   * are `PEAK`, `GATHERING` and `LAST_WINDOW` above. A render can be a single frame (an instrument splits its block at its own note events, and a host may render one frame),
    * and one frame of a loud voice near a zero crossing is no measure of its level. Cleared when a note starts, so a voice never
    * carries an old note's level; a note younger than a block is measured on the frames it has rendered.
    */
@@ -371,8 +382,8 @@ export class Voice {
 
   /**
    * The new targets of the facts that follow the glide and the track, where the glide is now, into `next`: the note's velocity, the
-   * wheel, pressure and slide, and the pitch (the glided, tuned pitch bent by the wheel's target; ADR-0007 rule 2), before a lane's
-   * detune (`advanceFacts` adds it, and works out each lane's frequency).
+   * wheel, pressure and slide, and the unbent pitch (the glided, tuned pitch; ADR-0007 rule 2), before a lane's detune (`advanceFacts`
+   * adds it, bends the target by the wheel's range, and works out each lane's frequency).
    */
   private express(): void {
     // Each field read in a branch of its own, not `?.`/`??`: a number that is either a field or 0 from a missing expression is
@@ -393,14 +404,11 @@ export class Voice {
       range[0] = 0
     }
     // The pitch where its glide is (the key's tuned pitch itself when it does not glide, bit for bit).
-    const glided = this.glide[GLIDE_NOW] as number
-    const bend = next[NEXT_BEND] as number
-    const reach = range[0] as number
-    next[NEXT_PITCH] = bend === 0 || reach === 0 ? glided : glided + bend * reach
+    next[NEXT_PITCH] = this.glide[GLIDE_NOW] as number
   }
 
   /**
-   * Renders a block, or the part of one the engine renders (it splits an instrument's render at any track's note event): every lane's
+   * Renders a block, or the part of one before or after one of its instrument's own note events (I4a decision 13): every lane's
    * stage, lane 0 first, then with more than one lane their sums (`LaneSum`). The facts first (`advanceFacts`); after the stages have
    * run, the ramps move on by the frames rendered. Without frames the facts are left as they are, so the next render's ramps start
    * where the last one left them.
@@ -432,11 +440,13 @@ export class Voice {
   /**
    * The facts for a render of `frames` frames (decision 14 of I3b's plan, ADR-0004 "Rates and smoothing" rule 5), in every lane. A
    * note's first render starts at its own values: its velocity, pressure, bend and slide where the track and its note-on put them, at
-   * rest (unless `carried`: a mono retrigger or a legato change goes on from where the sounding note's are), and its pitch where its
-   * glide is, bent by the wheel where the wheel is, plus the lane's detune. Then the glide moves on by the render's frames and each
-   * ramping fact takes its new target: a target that differs from the last starts a new ramp of `RAMP_FRAMES` frames from where the
-   * fact is now, so nothing ever steps, however the engine splits a block (a detune set on the running instrument among them); one
-   * that does not leaves the running ramp as it is. A lane's pitch is the voice's plus its detune (exactly the voice's at a detune of
+   * rest (unless `carried`: a mono retrigger or a legato change goes on from where the sounding note's are), and its glided key where
+   * its glide is, with its offset (the bend times the wheel's range, plus the lane's detune) as a ramping fact like the bend. Then the
+   * glide moves on by the render's frames and each ramping fact takes its new target: a target that differs from the last starts a new
+   * ramp of `RAMP_FRAMES` frames from where the fact is now (the glided key's, while the glide moves, over the frames it moves: I4a
+   * decision 15), so nothing ever steps, however an instrument's block is split (a range or a detune set on the running instrument, a
+   * lane joining a voice, among them); one that does not leaves the running ramp as it is. `PITCH` is the glided key bent by the wheel's
+   * target, plus the detune. A lane's pitch is the voice's plus its detune (exactly the voice's at a detune of
    * 0: the centre lane of an odd count, and every lane at a detune of 0 cents; with an even count lane 0 sits right of centre and is
    * detuned), its frequency that pitch's, and its random value drawn from the note's number and the lane's index.
    */
@@ -447,18 +457,24 @@ export class Voice {
     if (this.fresh) {
       this.express()
       const carried = this.carried
-      // The key's part of the pitch is the new note's where its glide is (a step without a glide); the wheel's is where the bend is.
-      // A mono retrigger or a legato change whose glide begins where the last render left the glide (it glides on from the last
-      // note's, or it is the same key, which the pitch may still be on its way to) moves on from there, which the pitch's ramp trails
-      // when the engine split the renders before it: the pitch then keeps its ramp and only takes the new target below, so it never
-      // steps; another key without a glide is a step, as a key always was.
+      // The glided key is the new note's where its glide is (a step without a glide); the offset (bend times range plus detune) is a
+      // ramping fact like the bend: at the note's own value, or, carried (a mono retrigger, a legato change), going on from where it is.
+      // A carried start whose glide begins where the last render left the glide (it glides on from the last note's, or it is the same
+      // key) moves on from there: the glided key then keeps its ramp and only takes the new target below, so it never steps; another key
+      // without a glide is a step, as a key always was.
       const keeps = carried && ((this.glide[GLIDE_RATE] as number) > 0 || (this.glide[GLIDE_NOW] as number) === (this.glideLeft[0] as number))
       for (let lane = 0; lane < lanes.length; lane++) {
         const facts = lanes[lane] as VoiceState
         if (!carried) {
+          // The lane's offset (written out, not a call: a double returned from a call left out of line is boxed).
+          const bend = next[NEXT_BEND] as number
+          const reach = this.range[0] as number
+          const bent = bend === 0 || reach === 0 ? 0 : bend * reach
+          const detune = detunes[lane] as number
+          const offset = detune === 0 ? bent : bent + detune
           for (let r = NEXT_VELOCITY; r < RAMPED.length; r++) {
             const at = RAMPED[r] as number
-            const value = next[r] as number
+            const value = r === NEXT_OFFSET ? offset : (next[r] as number)
             facts[at] = value
             facts[RAMPED_FROM[r] as number] = value
             facts[RAMPED_DONE[r] as number] = RAMP
@@ -466,16 +482,8 @@ export class Voice {
         }
         if (keeps) continue
         const glided = this.glide[GLIDE_NOW] as number
-        const bendDone = facts[BEND_DONE] as number
-        const bendTo = facts[BEND] as number
-        const bendFrom = facts[BEND_FROM] as number
-        const bend = bendDone >= RAMP ? bendTo : bendFrom + (bendTo - bendFrom) * (bendDone * STEP)
-        const reach = this.range[0] as number
-        const bent = bend === 0 || reach === 0 ? glided : glided + bend * reach
-        const detune = detunes[lane] as number
-        const pitch = detune === 0 ? bent : bent + detune
-        facts[PITCH] = pitch
-        facts[PITCH_FROM] = pitch
+        facts[GLIDED] = glided
+        facts[PITCH_FROM] = glided
         facts[PITCH_DONE] = RAMP
       }
       this.fresh = false
@@ -483,7 +491,21 @@ export class Voice {
     }
     const age = this.ageFrames
     this.ageFrames = age + frames
-    glideStep(this.glide, frames)
+    // While the glide moves, the glided key ramps to where it is at the render's end over the frames it moves in this render (I4a
+    // decision 15): all of them, or up to its arrival, the frame at which it reaches its target (a hair under a whole number of frames
+    // counts as that number: a quotient a rounding puts just above it would be a frame late). So the pitch is the glide's own line
+    // however the renders are split, and arrives with it; the offset (bend, range, detune) keeps its own ramp of `RAMP_FRAMES`.
+    const glide = this.glide
+    const glideNow = glide[GLIDE_NOW] as number
+    const glideTo = glide[GLIDE_TARGET] as number
+    const rate = glide[GLIDE_RATE] as number
+    let glideFrames = 0
+    if (glideNow !== glideTo && rate > 0) {
+      const distance = glideTo > glideNow ? glideTo - glideNow : glideNow - glideTo
+      const arrival = Math.ceil(distance / rate - ARRIVAL_SLACK)
+      glideFrames = arrival < frames ? (arrival > 1 ? arrival : 1) : frames
+    }
+    glideStep(glide, frames)
     this.glideLeft[0] = this.glide[GLIDE_NOW] as number
     this.express()
     for (let lane = 0; lane < lanes.length; lane++) {
@@ -495,14 +517,22 @@ export class Voice {
       noteRandomInto(facts, RANDOM, this.number, lane)
       facts[AGE] = age / this.sampleRate
       const detune = detunes[lane] as number
-      const bent = next[NEXT_PITCH] as number
+      const glided = next[NEXT_PITCH] as number
+      // The lane's offset from the glided key (bend times range, plus the detune), and the sounding pitch's target: the glided key bent
+      // by the wheel's target, plus the detune (the Note node plays the key and the offset on their own ramps).
+      const bend = next[NEXT_BEND] as number
+      const reach = this.range[0] as number
+      const bentBy = bend === 0 || reach === 0 ? 0 : bend * reach
+      const offset = detune === 0 ? bentBy : bentBy + detune
+      const bent = bend === 0 || reach === 0 ? glided : glided + bend * reach
       const pitch = detune === 0 ? bent : bent + detune
+      facts[PITCH] = pitch
       // The frequency the voice has always handed its nodes: `440 · 2^((pitch − 69) / 12)`, so a patch on `Note.frequency` hears what
       // it always did.
       facts[FREQUENCY] = 440 * 2 ** ((pitch - 69) / 12)
       for (let r = 0; r < RAMPED.length; r++) {
         const at = RAMPED[r] as number
-        const target = r === NEXT_PITCH ? pitch : (next[r] as number)
+        const target = r === NEXT_PITCH ? glided : r === NEXT_OFFSET ? offset : (next[r] as number)
         if (target === (facts[at] as number)) continue
         const fromAt = RAMPED_FROM[r] as number
         const doneAt = RAMPED_DONE[r] as number
@@ -511,8 +541,17 @@ export class Voice {
         const done = facts[doneAt] as number
         const to = facts[at] as number
         const from = facts[fromAt] as number
-        facts[fromAt] = done >= RAMP ? to : from + (to - from) * (done * STEP)
+        const now = done >= RAMP ? to : from + (to - from) * (done * STEP)
         facts[at] = target
+        if (r === NEXT_PITCH && glideFrames > 0) {
+          // The glide's ramp over `glideFrames`, written as the `RAMP_FRAMES` ramp the Note node plays: its last `glideFrames` frames
+          // reach the target from where the glided key is now, so it starts where a ramp of that slope would have started.
+          const skipped = RAMP - glideFrames
+          facts[fromAt] = now - (target - now) * (skipped / glideFrames)
+          facts[doneAt] = skipped
+          continue
+        }
+        facts[fromAt] = now
         facts[doneAt] = 0
       }
     }

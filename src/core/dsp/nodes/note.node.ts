@@ -7,9 +7,13 @@ import {
   BEND_FROM,
   FREQUENCY,
   GATE,
+  GLIDED,
   LANE,
   NOTE,
   NO_VOICE,
+  OFFSET,
+  OFFSET_DONE,
+  OFFSET_FROM,
   PITCH,
   PITCH_DONE,
   PITCH_FROM,
@@ -79,6 +83,40 @@ const writeFact = (out: Float32Array, facts: Readonly<VoiceState>, target: numbe
   for (let i = ramped; i < frames; i++) out[i] = to
 }
 
+/**
+ * The sounding pitch (`voice-facts.ts`): the glided key's ramp (`GLIDED`, the glide's line while it moves; I4a decision 15) plus the
+ * offset's (`OFFSET`: the bend times the wheel's range plus the lane's detune, over `RAMP_FRAMES`), each frame. Both still: the target
+ * (`PITCH`), as a constant. An offset at rest at 0: the glided key's ramp alone, which is the pitch's then. Values are read from the
+ * array, never passed: a double passed to a call left out of line is boxed (ADR-0005 rule 1).
+ */
+const writePitch = (out: Float32Array, facts: Readonly<VoiceState>, frames: number, block: ConstantBlock): void => {
+  const keyDone = facts[PITCH_DONE] as number
+  const keyFrom = facts[PITCH_FROM] as number
+  const keyTo = facts[GLIDED] as number
+  const offsetDone = facts[OFFSET_DONE] as number
+  const offsetFrom = facts[OFFSET_FROM] as number
+  const offsetTo = facts[OFFSET] as number
+  const keyStill = keyDone >= RAMP || keyFrom === keyTo
+  const offsetStill = offsetDone >= RAMP || offsetFrom === offsetTo
+  if (keyStill && offsetStill) {
+    block.writeAt(out, facts, PITCH, frames)
+    return
+  }
+  if (offsetStill && offsetTo === 0) {
+    writeFact(out, facts, GLIDED, PITCH_FROM, PITCH_DONE, frames, block)
+    return
+  }
+  const keySpan = keyTo - keyFrom
+  const offsetSpan = offsetTo - offsetFrom
+  for (let i = 0; i < frames; i++) {
+    const k = keyDone + i + 1
+    const key = keyStill || k >= RAMP ? keyTo : keyFrom + keySpan * (k * STEP)
+    const o = offsetDone + i + 1
+    const offset = offsetStill || o >= RAMP ? offsetTo : offsetFrom + offsetSpan * (o * STEP)
+    out[i] = key + offset
+  }
+}
+
 /** An output the caller left out (a probe hands a zero-length buffer for one): nothing to write. */
 const present = (out: Float32Array | undefined): out is Float32Array => out !== undefined && out.length > 0
 
@@ -115,7 +153,7 @@ class NoteSource implements DspNode {
     const age = outputs[OUT_AGE]?.[0]
     const frequency = outputs[OUT_FREQUENCY]?.[0]
 
-    if (present(pitch)) writeFact(pitch, facts, PITCH, PITCH_FROM, PITCH_DONE, frames, blocks[BLOCK_PITCH] as ConstantBlock)
+    if (present(pitch)) writePitch(pitch, facts, frames, blocks[BLOCK_PITCH] as ConstantBlock)
     if (present(note)) (blocks[BLOCK_NOTE] as ConstantBlock).writeAt(note, facts, NOTE, frames)
     const gateOn = (facts[GATE] as number) > 0
     // 0 or 1: small integers, which `fill` does not box.

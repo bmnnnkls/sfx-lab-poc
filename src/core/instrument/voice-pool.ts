@@ -227,8 +227,8 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
    * The index of the newest sounding voice, -1 while none sounds: of the active voices (a releasing one counts until its audio
    * falls silent and it is freed; its outputs into shared parameters don't keep it alive, unless it has no audio path at all and
    * they still move, `Voice`), the one whose note started last, the largest `startedAt`; never a fading one. The note that steals
-   * is the newest from its first frame. `startedAt` counts note-ons, and the engine splits a render at every note event, so the
-   * newest voice changes at the note's frame. What a `newest` boundary reads (ADR-0004 "Voices and visibility") and what the
+   * is the newest from its first frame. `startedAt` counts note-ons, and an instrument splits its block at its own note events, so
+   * the newest voice changes at the note's frame. What a `newest` boundary reads (ADR-0004 "Voices and visibility") and what the
    * voices' indicators show.
    */
   newest(): number {

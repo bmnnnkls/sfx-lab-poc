@@ -70,6 +70,16 @@ class ParamTarget {
   next: ParamTarget | null = null
   /** The new plan stores another value than the running one: it is set at the install, unless something sets it before. */
   planned = false
+  /**
+   * A node of an instrument's shared stage: its curve and ramp run the whole block even when the instrument splits its global and voice
+   * stages at its own events (`runSegment`, I4a decision 13); false for those stages' nodes and for an insert graph's, which run whole.
+   */
+  whole = false
+  /**
+   * A routed parameter's curve frames for one segment of a split block (`runSegment`), read from index 0 as the table reads a curve;
+   * empty for a plain parameter (its segment goes into `buffer`) and for a node that runs the whole block.
+   */
+  part: Float64Array = NO_LANE
 
   constructor(
     readonly param: number,
@@ -121,6 +131,8 @@ class RouteTarget {
   shared = false
   next: RouteTarget | null = null
   planned = false
+  /** In an instrument's shared stage (`ParamTarget.whole`). */
+  whole = false
 
   constructor(
     readonly tables: RunningTable[],
@@ -140,6 +152,14 @@ const growOnce = <T>(list: T[], item: T): void => {
 /** The buffer of a target that copies nothing, and the lane of one that has none. */
 const NO_BUFFER = new Float32Array(0)
 const NO_LANE = new Float64Array(0)
+
+/** Which targets `Automation.runTargets` moves: every one, a split instrument's global and voice stages', or its shared stage's. */
+const EVERY_TARGET = 0
+const SPLIT_TARGETS = 1
+const WHOLE_TARGETS = 2
+
+/** Whether a run of `which` moves a target that is `whole` or not. */
+const takes = (which: number, whole: boolean): boolean => which === EVERY_TARGET || (which === WHOLE_TARGETS) === whole
 
 /**
  * The curves, sets and depths of a graph. `set` copies a curve into its parameter's buffer and hands it to the node until
@@ -199,13 +219,17 @@ export class Automation {
   /**
    * The targets of node `index` of a stage, `node` its plan, in every instance of the stage (`running`). With `keep`, the stage is
    * built over a running one: a node the match keeps shares the running automation's ramps where its parameters keep their kind.
+   * `whole`: the stage runs the whole block when its instrument splits the others at its own events (the shared stage; I4a decision 13).
+   * A routed parameter of a stage that splits gets a segment's frames of its own (`ParamTarget.part`), made here, never in a block.
    */
-  addNode(node: PlanNode, index: number, running: readonly RunningStage[], buffers: readonly PlanBuffer[], pool: BufferPool, keep: KeptAutomation | null = null): void {
+  addNode(node: PlanNode, index: number, running: readonly RunningStage[], buffers: readonly PlanBuffer[], pool: BufferPool, keep: KeptAutomation | null = null, whole = false): void {
     const rate = running[0]?.context.sampleRate ?? 0
     const instances = running.map((stage) => stage.nodes[index] as RunningNode)
     const first = instances[0]
     if (!first) return
     const add = (param: number, target: ParamTarget) => {
+      target.whole = whole
+      if (!whole && !target.copies) target.part = new Float64Array(MAX_BLOCK_FRAMES)
       const byParam = this.targets.get(node.id) ?? new Map<string, ParamTarget>()
       byParam.set(first.paramIds[param] as string, target)
       this.targets.set(node.id, byParam)
@@ -263,6 +287,7 @@ export class Automation {
         const old = from < 0 ? undefined : (keep as KeptAutomation).previous.routes.get(route.id)
         if (old !== undefined) {
           const target = new RouteTarget(tables, r, audio, old.lane, old.ramp)
+          target.whole = whole
           target.shared = true
           old.next = target
           this.sharedRoutesFrom.push(old)
@@ -276,7 +301,9 @@ export class Automation {
           return
         }
         const lane = audio && frames > 0 ? new Float64Array(MAX_BLOCK_FRAMES) : NO_LANE
-        this.routes.set(route.id, new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r)))
+        const target = new RouteTarget(tables, r, audio, lane, new LinearRamp(frames, (tables[0] as RunningTable).depths, r))
+        target.whole = whole
+        this.routes.set(route.id, target)
       })
     })
   }
@@ -589,7 +616,7 @@ export class Automation {
    * start, which is the coming block's) the ramp starts after; `carry` the frames from that start whose curves carry the ramp
    * (`peekAt` gives them): up to the next frame a lane writes on the parameter in the horizon, or its end. Past a lane's frame the
    * ramp is over and the value follows the curve, as under any curve; with no lane after it, the ramp runs on in the blocks after.
-   * At once for a parameter that jumps; nothing for one with no ramp of its own (a bound one, an unknown id): its curve takes the
+   * At once for a parameter that jumps, and before the graph's first block unless the lane wrote frames of it first; nothing for one with no ramp of its own (a bound one, an unknown id): its curve takes the
    * value at once. Values that are not finite numbers are ignored.
    */
   handBackAt(nodeId: string, paramId: string, values: Float64Array, carry: number): void {
@@ -599,7 +626,9 @@ export class Automation {
     if (target === undefined || value - value !== 0 || from - from !== 0) return
     const ramp = target.ramp
     this.mapControl(target)
-    ramp.handBack(values, ramp.total > 0 && this.started && !this.stepped(target))
+    // After a frame of the lane's in the coming block the parameter has a value to ramp from, in the graph's first block too: the engine
+    // plans a whole block before it mixes it (I4a decision 13).
+    ramp.handBack(values, ramp.total > 0 && (this.started || (values[2] as number) > 0) && !this.stepped(target))
     const tables = target.tables
     for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).setBaseAt(values, 1)
     target.carry = ramp.active ? carry : 0
@@ -659,12 +688,46 @@ export class Automation {
    * every ramp writes its frames for the block and hands them to every instance. Allocates nothing.
    */
   run(frames: number): void {
+    this.runTargets(frames, 0, EVERY_TARGET)
+  }
+
+  /**
+   * An instrument that splits a block at its own events (I4a decision 13): before its global and voice stages render the segment of
+   * `frames` frames from `offset`, those stages' targets run as `run` runs a block of that length, each curve read from `offset` (a
+   * plain parameter's into its buffer, a routed one's into its `part`), as a render of that segment alone would. The shared stage's
+   * run the whole block (`runWhole`). Allocates nothing.
+   */
+  runSegment(offset: number, frames: number): void {
+    for (let t = 0; t < this.activeCount; t++) {
+      const target = this.active[t] as ParamTarget
+      const curve = target.curve
+      if (curve === null || target.whole) continue
+      const { param, nodes } = target
+      if (target.copies) {
+        const buffer = target.buffer
+        for (let i = 0; i < frames; i++) buffer[i] = curve[offset + i] as number
+        continue
+      }
+      const part = target.part
+      for (let i = 0; i < frames; i++) part[i] = curve[offset + i] as number
+      for (let n = 0; n < nodes.length; n++) (nodes[n] as RunningNode).curves[param] = part
+    }
+    this.runTargets(frames, offset, SPLIT_TARGETS)
+  }
+
+  /** The shared stage's targets for the whole block of a split instrument (`runSegment`). */
+  runWhole(frames: number): void {
+    this.runTargets(frames, 0, WHOLE_TARGETS)
+  }
+
+  /** `run` over the targets `which` names, each curve's frames read from `offset`. */
+  private runTargets(frames: number, offset: number, which: number): void {
     this.started = true
     const io = this.io
     for (let t = 0; t < this.activeCount; t++) {
       const target = this.active[t] as ParamTarget
       const curve = target.curve
-      if (curve === null) continue
+      if (curve === null || !takes(which, target.whole)) continue
       if (target.carry >= frames) {
         // The curve carries the ramp's frames (a lane handed its value back in this horizon): the ramp moves on under it.
         target.ramp.skip(frames)
@@ -676,7 +739,7 @@ export class Automation {
       target.carry = 0
       // The curve's last finite frame, as the node is left holding it (float32): a ramp under the curve is over.
       for (let i = frames - 1; i >= 0; i--) {
-        const last = curve[i] as number
+        const last = curve[offset + i] as number
         if (last - last === 0) {
           io[0] = Math.fround(last)
           target.ramp.hold(io, 0)
@@ -687,7 +750,7 @@ export class Automation {
     const ramps = this.ramps
     for (let r = 0; r < this.rampCount; ) {
       const target = ramps[r] as ParamTarget
-      if (this.follow(target, frames)) r++
+      if (!takes(which, target.whole) || this.follow(target, frames)) r++
       else {
         target.listed = false
         ramps[r] = ramps[--this.rampCount] as ParamTarget
@@ -696,7 +759,7 @@ export class Automation {
     const depths = this.depthRamps
     for (let r = 0; r < this.depthRampCount; ) {
       const target = depths[r] as RouteTarget
-      if (this.followDepth(target, frames)) r++
+      if (!takes(which, target.whole) || this.followDepth(target, frames)) r++
       else {
         target.listed = false
         depths[r] = depths[--this.depthRampCount] as RouteTarget

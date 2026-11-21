@@ -89,6 +89,11 @@ export class Instrument implements EffectiveSource {
   private readonly sanitizeAt: readonly Float32Array[]
   /** The plan's sanitizing point after it: the instrument's mix, before the track's insert graph reads it; none without a shared sink. */
   private readonly sanitizeMix: readonly Float32Array[]
+  /** The global outputs the shared stage reads, and their frames kept through a split block (`InstrumentMix.globalReads`). */
+  private readonly globalReads: readonly Float32Array[]
+  private readonly globalBlocks: readonly Float32Array[]
+  /** The frames of the block a split render is in (`beginBlock`). */
+  private blockFrames = 0
   private readonly nonFinite: NonFiniteCount
   private tempo: number
 
@@ -164,6 +169,8 @@ export class Instrument implements EffectiveSource {
     this.output = mix.output
     this.sanitizeAt = mix.sanitizeAt
     this.sanitizeMix = mix.sanitizeMix
+    this.globalReads = mix.globalReads
+    this.globalBlocks = mix.globalBlocks
   }
 
   /** The project's tempo in BPM, handed to every node as `ProcessContext.tempo` from the next block on. */
@@ -386,15 +393,79 @@ export class Instrument implements EffectiveSource {
     return fillNoVoice(into, at, this.template.effectiveCount())
   }
 
-  /** Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the instrument's channels (`output`, one for a mono patch). */
+  /**
+   * Renders `frames` samples (<= MAX_BLOCK_FRAMES) and returns the instrument's channels (`output`, one for a mono patch): a block with no
+   * event of its own, every stage over the whole block. A block the track's own events split goes through `beginBlock`, `renderPart`
+   * and `endBlock`, which give the same voice sum as a `render` per segment would.
+   */
   render(frames: number): Channels {
+    this.clearSums(frames)
+    // The ramps of values set from outside, once for every voice, before anything reads them.
+    this.automation.run(frames)
+    this.renderVoices(0, frames)
+    return this.renderShared(frames)
+  }
+
+  /**
+   * A block the track's own events split (I4a decision 13): its global and voice stages render a segment at a time (`renderPart`, the
+   * events run between them), the shared stage, the insert graph and the mix the whole block (`endBlock`). Here the sums are emptied
+   * and the shared stage's ramps run the block (`Automation.runWhole`). Allocates nothing.
+   */
+  beginBlock(frames: number): void {
+    this.blockFrames = frames
+    this.clearSums(frames)
+    this.automation.runWhole(frames)
+  }
+
+  /**
+   * The global stage and the voices for the `frames` frames of the block from `offset`, each stage from index 0 of its own buffers as a
+   * render of that segment alone: the voices added into the voice sum and the `sum` boundaries at `offset`, the newest voice copied
+   * into the `newest` boundaries there, and the global outputs the shared stage reads kept at their place in the block.
+   */
+  renderPart(offset: number, frames: number): void {
+    if (frames <= 0) return
+    this.automation.runSegment(offset, frames)
+    this.renderVoices(offset, frames)
+    // Each `newest` target's last frame so far, made finite as the sanitizing will: what it holds through a later segment no voice sounds in.
+    const held = this.held
+    const newestTargets = this.newestTargets
+    const last = offset + frames - 1
+    for (let b = 0; b < newestTargets.length; b++) {
+      const value = (newestTargets[b] as Float32Array)[last] as number
+      held[b] = value - value === 0 ? value : 0
+    }
+    const reads = this.globalReads
+    const blocks = this.globalBlocks
+    for (let k = 0; k < reads.length; k++) {
+      const read = reads[k] as Float32Array
+      const block = blocks[k] as Float32Array
+      for (let i = 0; i < frames; i++) block[offset + i] = read[i] as number
+    }
+  }
+
+  /** After the last segment: the global outputs the shared stage reads put back whole, then the shared stage and the mix over the block. */
+  endBlock(): Channels {
+    const frames = this.blockFrames
+    const reads = this.globalReads
+    const blocks = this.globalBlocks
+    for (let k = 0; k < reads.length; k++) {
+      const read = reads[k] as Float32Array
+      const block = blocks[k] as Float32Array
+      for (let i = 0; i < frames; i++) read[i] = block[i] as number
+    }
+    return this.renderShared(frames)
+  }
+
+  /** The voice sum's and the `sum` boundaries' frames of the block emptied, before the voices add into them. */
+  private clearSums(frames: number): void {
     const voiceSum = this.voiceSum
     for (let c = 0; c < voiceSum.length; c++) (voiceSum[c] as Float32Array).fill(0, 0, frames)
     const crossChannels = this.crossChannels
     for (let b = 0; b < crossChannels.length; b++) (crossChannels[b] as Float32Array).fill(0, 0, frames)
+  }
 
-    // The ramps of values set from outside, once for every voice, before anything reads them.
-    this.automation.run(frames)
+  /** The global stage, then every voice that sounds, for `frames` frames, added into the sums and copied into the boundaries at `offset`. */
+  private renderVoices(offset: number, frames: number): void {
     // The run's last note glides on as its voice does.
     this.run.advance(frames)
     // Every block, voices or not: a smoothing node keeps its state, and the voices read the buffers it fills. A voice's first block
@@ -408,7 +479,7 @@ export class Instrument implements EffectiveSource {
     global.frames = frames
     global.tempo = this.tempo
     runStage(this.global)
-    // The newest sounding voice among those that render now: no note starts inside a render (the engine splits at note events).
+    // The newest sounding voice among those that render now: no note starts inside a segment (the track splits its block at its events).
     const newest = this.pool.newest()
     const voices = this.voices
     const voiceTargets = this.voiceTargets
@@ -419,21 +490,24 @@ export class Instrument implements EffectiveSource {
       voice.render(frames, this.tempo)
       // A stolen voice fading out: added through its ramp, a path of its own, so every other voice is added as it always was.
       if (voice.fading) {
-        addFading(voice, voiceTargets, crossTargets, frames)
+        addFading(voice, voiceTargets, crossTargets, offset, frames)
         if (voice.fadeLeft === 0) this.pool.fadeEnded(v)
         continue
       }
       // Each voice's channels into the voice sum's and the boundaries' targets, channel by channel (ADR-0006 rule 4).
       const sources = voice.outputSources
-      for (let s = 0; s < sources.length; s++) accumulate(voiceTargets[s] as Float32Array, sources[s] as Float32Array, frames)
+      for (let s = 0; s < sources.length; s++) accumulate(voiceTargets[s] as Float32Array, sources[s] as Float32Array, offset, frames)
       const crossing = voice.boundarySources
-      for (let b = 0; b < crossing.length; b++) accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, frames)
+      for (let b = 0; b < crossing.length; b++) accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, offset, frames)
     }
     // Every voice has summed its lanes at the gains' ramp as it stood: it moves on.
     this.lanes.advance(frames)
-    if (newest >= 0) copyNewest((voices[newest] as Voice).newestSources, this.newestTargets, this.newestLists, this.newestMatrices, frames)
-    else holdNewest(this.held, this.newestTargets, frames)
+    if (newest >= 0) copyNewest((voices[newest] as Voice).newestSources, this.newestTargets, this.newestLists, this.newestMatrices, offset, frames)
+    else holdNewest(this.held, this.newestTargets, offset, frames)
+  }
 
+  /** The shared stage over the block's `frames`, after the boundaries are made finite, and the instrument's mix: its channels. */
+  private renderShared(frames: number): Channels {
     // The shared stage reads the voice sum's sources and the boundaries' targets, so a non-finite frame is zeroed before it can run
     // through its state.
     const points = this.sanitizeAt
@@ -457,7 +531,7 @@ export class Instrument implements EffectiveSource {
     }
     const sinkSources = this.sinkSources
     const sinkTargets = this.sinkTargets
-    for (let s = 0; s < sinkSources.length; s++) accumulate(sinkTargets[s] as Float32Array, sinkSources[s] as Float32Array, frames)
+    for (let s = 0; s < sinkSources.length; s++) accumulate(sinkTargets[s] as Float32Array, sinkSources[s] as Float32Array, 0, frames)
     const after = this.sanitizeMix
     for (let p = 0; p < after.length; p++) replaced += sanitizeFrames(after[p] as Float32Array, frames)
     this.nonFinite.frames += replaced
@@ -465,63 +539,82 @@ export class Instrument implements EffectiveSource {
   }
 }
 
-const accumulate = (target: Float32Array, source: Float32Array, frames: number): void => {
-  for (let i = 0; i < frames; i++) target[i] = (target[i] as number) + (source[i] as number)
+const accumulate = (target: Float32Array, source: Float32Array, offset: number, frames: number): void => {
+  for (let i = 0; i < frames; i++) target[offset + i] = (target[offset + i] as number) + (source[i] as number)
 }
 
 /**
- * A fading voice's channels added through a linear ramp to 0 (ADR-0007 rule 4): its gain is `left / fadeFrames` at the render's first
- * frame, one step of `1 / fadeFrames` less each frame, and 0 from the fade's end on, which this render moves `fadeLeft` to.
+ * A fading voice's channels added through a linear ramp to 0 (ADR-0007 rule 4), at `offset`: its gain is `left / fadeFrames` at the
+ * render's first frame, one step of `1 / fadeFrames` less each frame, and 0 from the fade's end on, which this render moves `fadeLeft` to.
  */
-const addFading = (voice: Voice, voiceTargets: readonly Float32Array[], crossTargets: readonly Float32Array[], frames: number): void => {
+const addFading = (voice: Voice, voiceTargets: readonly Float32Array[], crossTargets: readonly Float32Array[], offset: number, frames: number): void => {
   const left = voice.fadeLeft
   const end = frames < left ? frames : left
   const sources = voice.outputSources
-  for (let s = 0; s < sources.length; s++) accumulateFading(voiceTargets[s] as Float32Array, sources[s] as Float32Array, end, left, voice.fadeFrames)
+  for (let s = 0; s < sources.length; s++) accumulateFading(voiceTargets[s] as Float32Array, sources[s] as Float32Array, offset, end, left, voice.fadeFrames)
   const crossing = voice.boundarySources
-  for (let b = 0; b < crossing.length; b++) accumulateFading(crossTargets[b] as Float32Array, crossing[b] as Float32Array, end, left, voice.fadeFrames)
+  for (let b = 0; b < crossing.length; b++) accumulateFading(crossTargets[b] as Float32Array, crossing[b] as Float32Array, offset, end, left, voice.fadeFrames)
   voice.fadeLeft = left - end
 }
 
-const accumulateFading = (target: Float32Array, source: Float32Array, end: number, left: number, total: number): void => {
+const accumulateFading = (target: Float32Array, source: Float32Array, offset: number, end: number, left: number, total: number): void => {
   const step = 1 / total
-  for (let i = 0; i < end; i++) target[i] = (target[i] as number) + (source[i] as number) * ((left - i) * step)
+  for (let i = 0; i < end; i++) target[offset + i] = (target[offset + i] as number) + (source[i] as number) * ((left - i) * step)
 }
 
 /**
- * Each `newest` target takes the newest voice's frames (a port the voice doesn't have leaves its target as it was): a one-channel
- * output copied, a wider one through the table's downmix (`matrices`, ADR-0006 rule 3), as a parameter socket hears it.
+ * Each `newest` target takes the newest voice's frames at `offset` (a port the voice doesn't have leaves its target as it was): a
+ * one-channel output copied, a wider one through the table's downmix (`matrices`, ADR-0006 rule 3), as a parameter socket hears it.
  */
 const copyNewest = (
   sources: ReadonlyArray<readonly Float32Array[] | null>,
   targets: readonly Float32Array[],
   lists: ReadonlyArray<readonly Float32Array[]>,
   matrices: ReadonlyArray<DownmixMatrix | null>,
+  offset: number,
   frames: number,
 ): void => {
   for (let b = 0; b < targets.length; b++) {
     const source = sources[b]
     if (!source) continue
     const matrix = matrices[b]
+    const target = targets[b] as Float32Array
     if (matrix) {
-      downmixInto(matrix, source, lists[b] as readonly Float32Array[], frames)
+      if (offset === 0) downmixInto(matrix, source, lists[b] as readonly Float32Array[], frames)
+      else downmixAt(matrix, source, target, offset, frames)
       continue
     }
     const from = source[0] as Float32Array
-    const target = targets[b] as Float32Array
-    for (let i = 0; i < frames; i++) target[i] = from[i] as number
+    for (let i = 0; i < frames; i++) target[offset + i] = from[i] as number
+  }
+}
+
+/** `downmixInto` into one channel at `offset`, its taps and arithmetic as they are (a `newest` target is one channel). */
+const downmixAt = (matrix: DownmixMatrix, inputs: readonly Float32Array[], out: Float32Array, offset: number, frames: number): void => {
+  if (matrix.average) {
+    const left = inputs[0] as Float32Array, right = inputs[1] as Float32Array
+    for (let i = 0; i < frames; i++) out[offset + i] = ((left[i] as number) + (right[i] as number)) * 0.5
+    return
+  }
+  const { tapStart, tapInput, tapGain } = matrix
+  const first = tapStart[0] as number, end = tapStart[1] as number
+  for (let i = 0; i < frames; i++) {
+    let sum = 0
+    for (let t = first; t < end; t++) sum += (tapGain[t] as number) * ((inputs[tapInput[t] as number] as Float32Array)[i] as number)
+    out[offset + i] = sum
   }
 }
 
 /**
- * While no voice sounds each `newest` target holds its last frame through the whole render (ADR-0004 "Voices and visibility"), so a block-rate table reading the last frame and an audio-rate one reading every frame both read it. The value is
+ * While no voice sounds each `newest` target holds its last frame through the render's frames at `offset` (ADR-0004 "Voices and
+ * visibility"), so a block-rate table reading the last frame and an audio-rate one reading every frame both read it. The value is
  * read from the typed array inside the loop: passed in, a double would be boxed.
  */
-const holdNewest = (held: Float32Array, targets: readonly Float32Array[], frames: number): void => {
+const holdNewest = (held: Float32Array, targets: readonly Float32Array[], offset: number, frames: number): void => {
   for (let b = 0; b < targets.length; b++) {
     const target = targets[b] as Float32Array
     const value = held[b] as number
-    for (let i = 0; i < frames; i++) target[i] = value
+    for (let i = 0; i < frames; i++) target[offset + i] = value
   }
 }
 

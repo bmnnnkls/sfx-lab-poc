@@ -74,6 +74,14 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
   private heldBlocks = false
   /** Frames of the start's fade-in played; `tailFrames` when none runs. */
   private joined = 0
+  /**
+   * The block's clip audio is read into `scratch` as far as this frame (`playTo`): a start or a stop runs at its frame inside the
+   * track's own playback (I4a decision 13), the insert graph over the whole block after it (`mixInto`).
+   */
+  private played = 0
+  /** Where the block starts on the beat clock (the engine's, reused: `startBlock`), and where the stretch `playTo` reads starts. */
+  private blockTiming: MixTiming | null = null
+  private readonly partTiming = { beat: Number.NaN, beatsPerSample: Number.NaN }
 
   /**
    * A track with no insert graph yet: the engine builds the first one (`setFx`, its plan compiled for two channels in,
@@ -329,9 +337,41 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     }
   }
 
-  /** Starts or stops a clip this track scheduled, at its sample. */
-  runEvent(event: ScheduledPayload): void {
+  /** Starts or stops a clip this track scheduled, at its sample: the clip audio before it is read first (`playTo`). */
+  runEvent(event: ScheduledPayload, frame: number): void {
+    this.playTo(frame)
     this.apply(event as AudioEvent)
+  }
+
+  /** A block starts, at `timing` (the engine's record, the same every block): its clip audio is read from its first frame (`playTo`). */
+  startBlock(timing: MixTiming): void {
+    this.blockTiming = timing
+    this.played = 0
+  }
+
+  /**
+   * Reads the clip audio of the block's frames from where it was read to (`played`) up to `frame` into `scratch`, at their place: what
+   * fades out after a stop, then what plays, a one-shot ending inside them finished there. The engine calls it before a start or a stop
+   * (`runEvent`) and before it asks where a one-shot ends (`framesUntilEnd`); `mixInto` reads the rest. Allocates nothing.
+   */
+  playTo(frame: number): void {
+    const from = this.played
+    const block = this.blockTiming
+    if (frame <= from || block === null) return
+    const frames = frame - from
+    const timing = this.partTiming
+    timing.beat = block.beat + from * block.beatsPerSample
+    timing.beatsPerSample = block.beatsPerSample
+    const scratch = this.scratch
+    for (let c = 0; c < scratch.length; c++) (scratch[c] as Float32Array).fill(0, from, frame)
+    if (this.tail) {
+      const alive = this.mixVoice(this.tail.voice, from, frames, timing, this.tail)
+      this.tail.framesLeft -= frames
+      if (!alive || this.tail.framesLeft <= 0) this.tail = null
+    }
+    const remaining = this.framesUntilEnd(timing)
+    if (this.playing && !this.mixVoice(this.playing, from, frames, timing)) this.finishClip(timing.beat + Math.min(frames, remaining) * timing.beatsPerSample)
+    this.played = frame
   }
 
   private apply(event: AudioEvent): void {
@@ -370,17 +410,14 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     this.tail = tail
   }
 
-  /** The clip audio goes through the insert graph (which keeps ringing after the clip ends), then the fader. */
+  /**
+   * The clip audio goes through the insert graph (which keeps ringing after the clip ends), then the fader, over the whole block: the
+   * clip audio is read up to the block's end first (`playTo`), from where the block's starts and stops left it.
+   */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, { timing, sends, taps }: MixContext): void {
-    const scratch = this.scratch
-    for (let c = 0; c < scratch.length; c++) (scratch[c] as Float32Array).fill(0, 0, frames)
-    if (this.tail) {
-      const alive = this.mixVoice(this.tail.voice, frames, timing, this.tail)
-      this.tail.framesLeft -= frames
-      if (!alive || this.tail.framesLeft <= 0) this.tail = null
-    }
-    const remaining = this.framesUntilEnd(timing)
-    if (this.playing && !this.mixVoice(this.playing, frames, timing)) this.finishClip(timing.beat + Math.min(frames, remaining) * timing.beatsPerSample)
+    this.blockTiming = timing
+    this.playTo(frames)
+    this.played = 0
     // Held until its insert graph is installed: its clips keep their time, unheard and untapped. At the start, what plays then
     // fades in over the tail's time, so the track joins it without a step from silence.
     if (this.fx.running === null) {
@@ -425,8 +462,8 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return this.tapScratch
   }
 
-  /** Adds `frames` of `voice` to the scratch buffer. Returns false once the clip has finished (a non-looping pass ended). */
-  private mixVoice(voice: Playing, frames: number, timing: MixTiming, tail?: Tail): boolean {
+  /** Adds `frames` of `voice` to the scratch buffer from `offset`. Returns false once the clip has finished (a non-looping pass ended). */
+  private mixVoice(voice: Playing, offset: number, frames: number, timing: MixTiming, tail?: Tail): boolean {
     const clip = voice.clip
     const sample = this.samples.get(clip.sampleId)
     if (!sample) return true // a sample that hasn't arrived yet just plays silence, then joins in phase
@@ -493,10 +530,10 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
       // The position and level are worked out once and both channels read there (a mono sample's second is its first).
       read[0] = position
       readRegionAt(sample, 0, read, region, loop)
-      left[i] = (left[i] as number) + read[0]! * level
+      left[offset + i] = (left[offset + i] as number) + read[0]! * level
       read[0] = position
       readRegionAt(sample, 1, read, region, loop)
-      right[i] = (right[i] as number) + read[0]! * level
+      right[offset + i] = (right[offset + i] as number) + read[0]! * level
     }
     return true
   }

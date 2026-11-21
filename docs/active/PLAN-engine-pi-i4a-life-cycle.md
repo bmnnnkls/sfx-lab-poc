@@ -490,7 +490,7 @@ commands may allocate.
 | 12 | A voice the count no longer has | Releases its note and fades over 3 ms, as a stolen voice | Cut at the install |
 | 13 | What splits at an instrument's event | Its global and voice stages; the shared stage, the insert graph, the strip and the mix run the block whole, the global outputs they read assembled. ADR-0005's "Blocks and events" gains "and the global stage its voices read" | The global stage whole too: voices read a moving knob up to 127 frames early in a split block. Or only the voice the event touches: every voice node would need to render at an offset |
 | 14 | The renders step 5 changes | Accepted by the owner's listening check, the references retaken, as at I3b's step 5 | Keep the per-event ramps inside whole blocks, bit for bit: the engine would still do the splitting's work |
-| 15 | The glide under splits (X21) | The pitch fact ramps over the frames of its render while a glide moves, so the ramp is the glide's line | Leave it to the fewer splits: a glide would still bend at its own track's events |
+| 15 | The glide under splits (X21) | The pitch fact ramps over the frames of its render while a glide moves, so the ramp is the glide's line. Extended at step 5: the pitch is the glided key plus an offset (the bend times the range, plus the lane's detune) on its own 128-frame ramp, so only the glide's movement follows the glide's frames; ADR-0004 rule 5 takes the sentence (the owner's call, the ledger) | Leave it to the fewer splits: a glide would still bend at its own track's events |
 | 16 | A note event's shape | A row in columns of typed arrays, no object per event; `toArray()` for tests and tools. ADR-0005 reads "rows of reused lists" where it says pooled records | Pooled objects: easier to read, an identity needs a second pooled object and every field read is a property load |
 | 17 | A note's identity | Numbers: source, channel, two exact numbers for the origin, and a 64-bit hashed path for a note effect's children. ADR-0005's note-scheduling sentence names it | An exact list of path tokens with a depth cap: no hash, a cap to choose and to hit. Or a serial number given at the note-on, which every producer must remember for its note-off (the arrangement keeps no such state) |
 | 18 | The first callback's limit (P7) | Set at step 7: one and a half times the worst first callback of five steady runs a scene, and at most the accepted 3.265 ms | Keep 3.265 ms as the only limit |
@@ -1091,3 +1091,102 @@ Step 4, the owner's calls on the open points (2026-11-21, the owner: "count unde
 * **The edit's garbage** stays as the follow-up left it; its collections do not cause underruns in these runs.
 
 Commit: dcb0002.
+
+Step 5: whole blocks (senior engineer; one review round of four reviewers, then two rework rounds, the second with a
+blocker, each followed by its delta review).
+
+**What was built**
+* **Per-track event lists.** Each `TrackRuntime` owns its `ScheduledEvents` (`scheduled`, 16 records to start, grown
+  outside the steady state); `collectEvents` gives each event its frame in the block. The horizons and the per-frame
+  cadence of the tracks with note controls stay, for scheduling only. Audio events keep the engine-wide list.
+* **The instrument's split** (decision 13). `mixInto` runs its own events at their frames: with none after frame 0 it
+  calls `render(frames)`, the old path, bit for bit; otherwise `beginBlock`, a `renderPart(offset, frames)` per segment
+  (the global and voice stages, their ramps and curves over those frames, the voices added into the voice sum and the
+  `sum` boundaries at the offset, the newest voice copied or downmixed into the `newest` boundaries there), and
+  `endBlock`, which runs the shared stage and the mix over the whole block from the global outputs it reads, assembled
+  (`globalReads`, `globalBlocks`). The duck, the insert graph, the strip and the sends follow, whole.
+* **The audio track** reads its clips into the block at their frames (`startBlock`, `playTo`, `runEvent(event, frame)`)
+  and runs its insert graph over the whole block. **Curves** are planned for the whole block and handed over once
+  (`mixBlock` replaces `mixSegment`; the per-segment copy is gone).
+* **The glide** (decision 15, extended; ADR-0004 rule 5, the owner's wording). The Note node's pitch is the glided key
+  (`GLIDED`), which ramps over the frames the glide moves in the render while it moves (`Math.ceil(distance / rate −
+  ARRIVAL_SLACK)`), and an offset (`OFFSET`: the bend times the range, plus the lane's detune) on its own 128-frame ramp.
+  `PITCH` and `FREQUENCY` stay the bent target, unchanged; `VOICE_FACTS` 22 → 26. BACKLOG X21 is closed and removed.
+* ADR-0005's "Blocks and events" takes decision 13's words; ADR-0004 rule 5 the pitch's two ramps; decisions row 261,
+  `gotchas.md`, `reference/limits.md` (the glide's bullet gone) and `STATUS.md` follow. The reference set moves to
+  `docs/measurements/engine-pi-i4a/` (`MEASUREMENTS_CAMPAIGN`).
+
+**Decisions where the plan left room**
+* **Where a released voice is freed** moves renders, a cause decision 14 does not name: a silent voice is freed at the
+  end of one of its instrument's renders, so with fewer splits it runs up to 127 frames more, and its next note starts
+  its phases and noise elsewhere: the same sound, other samples. The clap no longer depends on the shaker's notes.
+  Accepted with the listening check.
+* **A lane's hand-back in a target's first block** (the strip's volume and pan, a send, a graph parameter, the master
+  fader) ramps when it stops at a frame after 0, where it jumped, since the whole block is planned before it renders.
+  Four sites pinned by tests; the master fader's is reached only through the engine's own curve filling.
+* Expression lanes (bend, pressure, CC) are heard at the last value written in the block's planning, where each horizon
+  heard its own; they differ only in a block with several horizons. The audition note counts down per block.
+
+**The check's numbers**
+* **The counter:** with five notes on one track at frames 3, 20, 50, 90 and 127, every track's `mixInto` runs once,
+  each strip once, the master's insert graph once, and that track's segments are `[0,3] [3,17] [20,30] [50,40] [90,37]
+  [127,1]`.
+* Notes at frame 0 and frame 127 of a block land on their frame beside another track's off-grid notes; the existing
+  exact-sample and chunking tests (engine, arrangement-loop at 1, 97, 128 and 4096, smoothing, note effects) pass with
+  their cases and sizes. An instrument's own events against the same instrument split by hand: the voice sum and the mix
+  bit for bit over 45 blocks (sets, curves, routed curves, a stereo and a four-channel `newest` boundary, a stolen voice
+  fading in a split block, voices ending mid-block). Same-frame note-ons at frame 0 and at frame 57 numbered as before.
+* **The glide**, 0.05 s from 48 to 60, mono, its largest deviation from the line and its arrival (the line's 2399):
+  renders of 128, before 0.120 st and frame 2431, now 0.00000 and 2399; of 100, 0.140 and 2427, now 0.00000 and 2399; of
+  7, 0.605 and 2521, now 1.9e-6 and 2399. A sweep of 1260 rates, times, distances and render sizes: no early or late
+  arrival and no overshoot (the DSP review). A bend, a range change or a detune set during a glide ramps over 128
+  frames: 0.0128 st a frame at most for the bend at 7-frame renders (0.148 in the first build), and a range change while
+  bent 0.0391 st a frame, as at `bf740c2` (5.0 in the second build).
+* **The harness:** the arpeggio scene (32nds at 120 BPM beside eight held pads, the last scene row, not in the
+  reference set) 0.6589 → 0.6559 ms a block against `bf740c2` (0.995): its notes split about 2 blocks in 23. Denser
+  arpeggios split more and gain up to 12 to 21%
+  ([whole-blocks](../measurements/engine-pi-i4a/whole-blocks/README.md)); the scene stays as the plan names it (the
+  owner's call). The 20 scenes against `bf740c2`: 0.992 (largest +1.7%). Against I3b's baseline: 19 scenes 0.972
+  (largest +1.7%), 319 presets 0.991 (largest +5.1%, *dust/per-voice*), load about 2.
+* **The allocation probe:** *Drop* 1160.6, *steal* 79.8, *automation* 35.8, *arp* 140.6 to 143.0 (its band), *bent*,
+  *bent-still* and *unison* 43.75, *unison-sets* 50.8, *arrangement* 1.43, every other scene 0; 0 of 151 node and graph
+  rows.
+* **The renders** ([changed-renders](../measurements/engine-pi-i4a/changed-renders.md)): 15 of 61 changed, 46
+  byte-identical. Low Light 1 to 4 and 6 to 8 by 0.42 to 0.63 at a sample (residual −35 to −42 dB, levels within 0.02
+  dB: the freed voices, the clap's and the kick's, and the kick's ring filter); Low Light 5 and Glass Rain 3 to 5 by
+  7.1e-6 to 1.6e-4 (block-rate ramps and the 16-frame cadence in shared stages, insert graphs and the master).
+  `GOLDEN_EXACT=0`: 122 of 123, the one failure *4-hook*'s length (its tail ends 515 frames earlier, a different draw).
+  A scratch copy that splits every track at every note as before reproduced all 61 of I3b's sha256 hashes, so nothing
+  but the splitting moved; every instrument track of Low Light 2 and 4 rendered alone is bit for bit the same in both
+  trees (the DSP review). **The owner listened** (2026-11-21) and accepted them.
+
+**The gate**
+* Typecheck clean; 5262 unit tests; golden with exact mode off 122 of 123 (above), block mode 61 of 61; the link check;
+  smoke 278, audio 37 (the arrangement-loop, MIDI recording, touch and held-notes specs among them), after each round.
+
+**The reviews**
+* Blocker, fixed (the second round's delta): a change of the bend range while the wheel was off centre stepped the
+  pitch (5.0 st in one frame), since the first rework scaled the bend by the range unramped.
+* Fixed (`should`): a bend during a glide rode the glide's shortened ramp; a detune set during a glide did too; the
+  arrival a frame late when the distance over the rate fell just above a whole number; four untested paths (a stolen
+  voice fading after frame 0, the four-channel `newest` downmix at an offset, the frame-127 note beside another track,
+  same-frame note-ons inside a block), each test failing against its mutation; `voiceFacts`' frequency from the unbent
+  pitch; the docs above.
+* Nits fixed: the per-track list's size (25.5 KB a track at 256 records); the listing's attribution of *2-groove*'s
+  largest difference (the kick's).
+
+**Kept for later**
+* **A bug that predates the step:** an audio track's clip automation is dropped when a quantized launch's boundary falls
+  in the second half of a frame (the automation takes the clip in frame k, the start rounds to k + 1, and the horizon's
+  `finish` runs with no clip playing). HEAD does the same through `mixSegment`. A BACKLOG line at step 7.
+* Each routed parameter of an instrument's global and voice stages has a 1 KB `part` buffer and each global output the
+  shared stage reads a 512-byte block, made at build whether or not the instrument splits (the build's heap, not a
+  block's).
+* The probe's *arp* moved within its band between the two rework rounds (140.6 to 142.3, about 80 bytes an arpeggio
+  note); no site in the voice or the Note node.
+* For step 7's docs: `architecture/graphs-and-nodes.md` 26, 91–94 (the glide, the removed X21), 147–149, 265–266;
+  `architecture/midi.md` 81–82; `architecture/mixing-and-routing.md` 220, 364, 393 (`mixSegment`);
+  `architecture/control-and-automation.md` 85–97, 133, 168; `architecture/clips-and-arrangement.md` 128; the pre-existing
+  launch bug and the hand-back change in `reference/limits.md` or BACKLOG.
+
+The code is in the commit that names step 5; the references are retaken from it, in the commit after.

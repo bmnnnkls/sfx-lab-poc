@@ -133,8 +133,8 @@ describe('the steal order on real voices', () => {
   })
 
   it('a quieter released voice goes first whatever the last render before the note-on was: its level is a block’s peak, not one frame’s', () => {
-    // Two released sines 12 dB apart (velocities 1 and 0.25); the engine splits a render at every note event, so the render just
-    // before the stealing note can be a frame long, where the louder voice may sit near a zero crossing.
+    // Two released sines 12 dB apart (velocities 1 and 0.25); an instrument splits its block at its own note events and a host may render
+    // one frame, so the render just before the stealing note can be a frame long, where the louder voice may sit near a zero crossing.
     let cases = 0
     for (const short of [1, 4, 16]) {
       for (let phase = 0; phase < 2 * BLOCK; phase += 3) {

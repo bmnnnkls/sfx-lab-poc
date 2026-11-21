@@ -169,8 +169,9 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   block-mode output only ever reaches readers of one value per block. Controls, the math on them and the modulators that only feed knobs then cost one frame per block.
   Built in I2, measured by the harness; a block-mode render equals the last frame of the full render within 1e-6.
 * **Blocks and events.** The mix renders whole 128-frame blocks. A note event carries its frame offset inside the
-  block, and only the instrument whose event it is splits its **voice stage** at that frame; its shared stage, the
-  insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
+  block, and only the instrument whose event it is splits its **voice stage and the global stage its voices read** at
+  that frame; its shared stage, which reads the global stage's outputs put back together at the frames they belong to,
+  the insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
   their own per-track horizons. A dense arpeggio on one track no longer fragments every other track.
 * Note scheduling and mixing reuse pooled event records; no closures per event. In I1 these are the engine's own
   records (what is scheduled, where, for which track); the note events themselves (`NoteEvent`, its `NoteIdentity`

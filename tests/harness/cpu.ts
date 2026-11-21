@@ -1,6 +1,7 @@
 import { Engine, createDemoProject, diffProject, exampleProjects } from '../../src/core'
 import type { Project } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
+import { createArpeggioScene } from './arpeggio-scene'
 import { type MeasuredRow, measuredRow, timeTrials } from './timing'
 
 /*
@@ -104,12 +105,19 @@ export const measureScene = (projectId: string, project: Project, scene: number)
 }
 
 /**
- * Every scene of every project in `sceneProjects`, in a fixed order. A row depends a little on what ran before it in the
+ * The projects the scene rows measure: `sceneProjects`, then (last, so the rows before keep their place) the arpeggio scene, 32nd notes
+ * on one track beside eight held pads (`arpeggio-scene.ts`, I4a step 5). Not in `sceneProjects`, which the reference set and the build
+ * rows also read.
+ */
+export const measuredProjects = (): { id: string; create: () => Project }[] => [...sceneProjects(), { id: 'arpeggio', create: createArpeggioScene }]
+
+/**
+ * Every scene of every project in `measuredProjects`, in a fixed order. A row depends a little on what ran before it in the
  * process (JIT state, heap): the demo rows come out 5 to 15% lower after the examples have run. Compare runs of the same
  * set in the same order, not a row measured alone.
  */
 export const measureScenes = (): SceneRow[] =>
-  sceneProjects().flatMap(({ id, create }) => {
+  measuredProjects().flatMap(({ id, create }) => {
     const project = create()
     return Array.from({ length: project.sceneCount }, (_, scene) => measureScene(id, project, scene))
   })

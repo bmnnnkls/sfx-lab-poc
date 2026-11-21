@@ -26,9 +26,6 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * A change of the lane count, of the voice count, or of `spread` across 0 with more than one lane rebuilds the
   instrument, which cuts the held notes and, on a mono patch, the insert graph's tails ([BACKLOG](../BACKLOG.md) X22).
   With an even lane count the lane 0 that a shared node follows is detuned by `detune / (N − 1)`.
-* A glide's shape and arrival depend on how the engine splits its renders at other tracks' note events: a mono glide of
-  0.05 s is within 0.12 st of the line at renders of 128 frames and 0.6 st at renders of 7 ([BACKLOG](../BACKLOG.md)
-  X21).
 * Audio clips have no time-stretch (only re-pitch or original speed), no loop crossfade (a loop whose ends don't
   match will click unless you add fades) and no recording. Trim is non-destructive but there are no separate loop
   points inside the region. An audio clip plays its sample's two channels (a mono sample in both) unless its track's

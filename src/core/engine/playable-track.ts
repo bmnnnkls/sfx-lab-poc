@@ -70,9 +70,10 @@ export interface PlayableTrack {
   /** Which event source `schedule` follows: the session launchers or the arrangement timeline. */
   setMode(mode: PlaybackMode): void
   /**
-   * Adds the events falling in `range` to `into`, each to be run at its beat's sample (the engine calls the track's
-   * `runEvent` with it there). `board` is where tracks share the notes they produced in this range: a track writes its
-   * own and reads those of the tracks it takes notes from (the engine runs those first).
+   * Adds the events falling in `range` to `into`, each to be run at its beat's sample (`runEvent`, with the frame the engine gives it:
+   * an audio track's as the engine plans the block, an instrument track's by the track itself as it renders, from its own list; I4a
+   * decision 13). `board` is where tracks share the notes they produced in this range: a track writes its own and reads those of the
+   * tracks it takes notes from (the engine runs those first).
    */
   schedule(range: ScheduleRange, board: TapBoard, into: ScheduledEvents): void
   /** Ids of the tracks this one takes notes from. */

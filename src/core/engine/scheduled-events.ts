@@ -3,9 +3,9 @@ import type { AudioEvent, NoteEvent } from '../session'
 /** What a track hands the engine to run at a sample: a note for an instrument track, a start or stop for an audio track. */
 export type ScheduledPayload = NoteEvent | AudioEvent
 
-/** The track that runs an event when the engine reaches its sample. */
+/** The track that runs an event at its sample: `frame`, the block's frame it runs at. */
 export interface ScheduledTarget {
-  runEvent(event: ScheduledPayload): void
+  runEvent(event: ScheduledPayload, frame: number): void
 }
 
 /** One event the engine runs at a sample: what a track scheduled, and where the engine placed it. A record is reused. */
@@ -21,8 +21,8 @@ export interface ScheduledEvent {
 }
 
 /**
- * Records ordinary content never fills in one stretch: a block's events of every track (a dense project schedules a few
- * dozen; note-graph automation collects a horizon's 128 frames into one list).
+ * Records ordinary content never fills in one block: a block's audio events of every track, or one instrument track's notes (a dense
+ * arpeggio schedules a few; note-graph automation collects a block's 128 frames into one list).
  */
 const INITIAL_CAPACITY = 256
 
@@ -35,15 +35,21 @@ const byFrameThenOrder = (a: ScheduledEvent, b: ScheduledEvent): number => a.fra
 const record = (): ScheduledEvent => ({ beat: Number.NaN, frame: 0, order: 0, target: null, event: null })
 
 /**
- * The engine's events of one stretch, in preallocated records reused from one block to the next (ADR-0005: note scheduling
- * reuses pooled event records, no closure per event). Tracks `add` to it; the engine sets each record's frame and order,
- * sorts the list and runs it. A stretch with more events than the records doubles them (allocating once), so nothing is
- * dropped.
+ * A block's events, in preallocated records reused from one block to the next (ADR-0005: note scheduling reuses pooled event records,
+ * no closure per event): the audio tracks' starts and stops, which the engine runs as it plans the block, or one instrument track's
+ * notes, which the track runs as it renders (I4a decision 13). Tracks `add` to it; the engine sets each record's frame (and, for the
+ * audio events, its order), and the list is sorted and run. A block with more events than the records doubles them (allocating once),
+ * so nothing is dropped.
  */
 export class ScheduledEvents {
-  private records: ScheduledEvent[] = Array.from({ length: INITIAL_CAPACITY }, record)
+  private records: ScheduledEvent[]
   /** The records in use, `at(0)` to `at(count - 1)`. */
   count = 0
+
+  /** `capacity` records to start with: a track's own list starts small and grows the first time a block needs more (`grow`). */
+  constructor(capacity = INITIAL_CAPACITY) {
+    this.records = Array.from({ length: capacity }, record)
+  }
 
   /** Adds `event`, at its beat, to be run on `target`. */
   add(target: ScheduledTarget, event: ScheduledPayload): void {
@@ -98,9 +104,9 @@ export class ScheduledEvents {
     }
   }
 
-  /** Runs the record's event on its track. */
+  /** Runs the record's event on its track, at its frame. */
   static run(entry: ScheduledEvent): void {
-    ;(entry.target as ScheduledTarget).runEvent(entry.event as ScheduledPayload)
+    ;(entry.target as ScheduledTarget).runEvent(entry.event as ScheduledPayload, entry.frame)
   }
 
   private grow(): void {

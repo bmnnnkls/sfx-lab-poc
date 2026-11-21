@@ -20,7 +20,7 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  * committed set's fingerprints: `GOLDEN_EXACT=0 npm run golden`.
  *
  * Armed by hand with GOLDEN=1 (`npm run golden`): part of the gate for a change to an engine path, not in `npm test` and not in
- * CI. Without the manifest `docs/measurements/engine-pi-i3b/references.json` (`MEASUREMENTS_CAMPAIGN`; I0's set stays beside it,
+ * CI. Without the manifest `docs/measurements/engine-pi-i4a/references.json` (`MEASUREMENTS_CAMPAIGN`; I0's set stays beside it,
  * in `engine-pi-i0/`) there is nothing to check, and the run fails saying so.
  * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  *

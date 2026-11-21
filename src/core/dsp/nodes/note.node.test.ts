@@ -66,6 +66,28 @@ describe('the Note node', () => {
     })
   }
 
+  it('plays the pitch as the glided key’s ramp plus the offset’s own ramp (bend times range, plus detune), each from its own start (I4a decision 15)', () => {
+    const out = run(voiceFacts({ pitch: 62, pitchFrom: 60, pitchDone: 100, offset: 1, offsetFrom: 0, offsetDone: 20, gate: true, trigger: 1 }), 64)
+    const expected = Array.from({ length: 64 }, (_, i) => {
+      const k = 100 + i + 1
+      const o = 20 + i + 1
+      const key = k >= 128 ? 62 : 60 + 2 * (k / 128)
+      const offset = o >= 128 ? 1 : o / 128
+      return Math.fround(key + offset)
+    })
+    expect(Array.from(out.pitch!)).toEqual(expected)
+    // Both done: the sounding pitch's target, 62 and the offset of 1; the frequency is that pitch's.
+    const still = run(voiceFacts({ pitch: 62, offset: 1, gate: true, trigger: 1 }), 8)
+    expect(Array.from(still.pitch!)).toEqual(constant(63, 8))
+    expect(Array.from(still.frequency!)).toEqual(constant(440 * 2 ** ((63 - 69) / 12), 8))
+    // An offset at rest at 0: the glided key's ramp alone.
+    const key = Array.from({ length: 8 }, (_, i) => Math.fround(60 + 2 * ((100 + i + 1) / 128)))
+    expect(Array.from(run(voiceFacts({ pitch: 62, pitchFrom: 60, pitchDone: 100, gate: true, trigger: 1 }), 8).pitch!)).toEqual(key)
+    // The glided key at rest and the offset moving: the key and the offset's ramp.
+    const moving = run(voiceFacts({ pitch: 62, offset: 1, offsetFrom: 0, offsetDone: 20, gate: true, trigger: 1 }), 8)
+    expect(Array.from(moving.pitch!)).toEqual(Array.from({ length: 8 }, (_, i) => Math.fround(62 + (20 + i + 1) / 128)))
+  })
+
   it('a ramp that is done, or that starts where it ends, is its target throughout', () => {
     const out = run(voiceFacts({ pitch: 62, pitchFrom: 60, pitchDone: 128, bend: 0.3, bendFrom: 0.3, bendDone: 5, gate: true, trigger: 1 }), 64)
     expect(Array.from(out.pitch!)).toEqual(constant(62, 64))

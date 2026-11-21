@@ -253,11 +253,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   `findNodeDefinition` while the modules load, before a plain `const` registry in the test file exists; and a test that
   mocks only `requireNodeDefinition` breaks as soon as the compiler looks a definition up another way. *(engine PI I3a,
   step 2)*
-* **The engine renders an instrument once per segment, split at any track's event.** A voice's ramps and a glide are
-  therefore measured at renders of 128, 100, 7 and 1 frames, and a ramp that restarts at every render shrinks to a step
-  (a mono retrigger at frame 127 of a block read −17.2 dBFS); the facts' ramps run 128 frames carried across renders.
-  Under split renders `Note.pitch` trails a glide by up to 128 frames, never overshooting, while `Note.frequency` is
-  already at the target (BACKLOG X21). *(engine PI I3b, step 3)*
+* **An instrument renders its global and voice stages once per segment, split at its own track's note events**, and a
+  host may render 1-frame blocks. A voice's ramps and a glide are therefore measured at renders of 128, 100, 7 and 1
+  frames, and a ramp that restarts at every render shrinks to a step (a mono retrigger at frame 127 of a block read −17.2
+  dBFS); the facts' ramps run 128 frames carried across renders. `Note.pitch` is the glided key plus an offset (bend
+  times range, plus detune), each on its own ramp: while a glide moves, the key ramps over the frames the glide moves in
+  each render, so the pitch is the glide's line whatever the split, and the offset keeps its 128 frames. *(engine PI I3b, step 3; I4a, step 5)*
 * **A bound pitch outside a voice plays note 0.** `NO_VOICE` is all zeros, so `Note.pitch` there is MIDI 0 (8.18 Hz)
   where `Note.frequency` was 0 Hz and froze an oscillator or a sampler. No shipped graph plays a Note-bound pitch
   outside a voice (a sweep of 76), but a patch that does is a bug to look for here. *(engine PI I3b, steps 3 and 5)*

@@ -109,9 +109,13 @@ The mechanics are ADR-0005's.
 5. **Signals are not smoothed**: bindings and routes from signals, automation, and expression. Expression stays as
    decisions 152 and 159 say (read once per block, unsmoothed). A block-rate parameter it reaches doesn't step: it ramps
    across the block. The Note node's `pitch`, `bend`, `pressure` and `slide` ramp to a new value over a block's length
-   (128 frames) from where they are, carried across a render the engine splits, and are a constant once there, so an
-   audio-rate parameter fed from them doesn't step either; a new value takes 128 frames to arrive, where a step arrived
-   at once. From the MIDI CC node or a knob without smoothing an audio-rate parameter steps at the block's start, since
+   (128 frames) from where they are, carried across the renders an instrument splits at its own notes, and are a
+   constant once there, so an audio-rate parameter fed from them doesn't step either; a new value takes 128 frames to
+   arrive, where a step arrived at once. The pitch is the glided key plus an offset, each on its own ramp. The offset is
+   the bend times the wheel's range, plus the unison lane's detune, and ramps over 128 frames whatever moves it. The
+   glided key moves only with the glide: while a glide moves, it ramps to where the glide is over the frames the glide
+   moves in each render, so the pitch follows the glide's line and arrives with it however the renders are split. From
+   the MIDI CC node or a knob without smoothing an audio-rate parameter steps at the block's start, since
    a source that holds still through a block hands it no buffer (rule 2 of "Rates and smoothing"); a patch that wants a
    glide there puts a *Smooth* node after the source.
 6. **Block mode.** A modulator, control or math node whose outputs feed only `block` parameters, routes or other such

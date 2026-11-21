@@ -35,44 +35,58 @@ const ulp = (value: number): number => 2 ** (Math.floor(Math.log2(Math.max(Math.
 
 /**
  * The carried ramp a fact follows (`dsp/voice-facts.ts`), worked out again here: a target that differs from the last starts a ramp
- * of 128 frames from where the fact is then, frame k of it `from + (to − from) · k / 128`, the target itself from frame 128 on;
- * a render shorter than what is left of the ramp leaves the fact on the way.
+ * of `length` frames (128, or for the pitch while a glide moves the frames it moves in the render: I4a decision 15) from where the
+ * fact is then, frame k of it `from + (to − from) · k / length`, the target itself from frame `length` on; a render shorter than
+ * what is left of the ramp leaves the fact on the way.
  */
 class Ramp {
   private from: number
   private to: number
+  private length = BLOCK
   private done = BLOCK
   constructor(value: number) {
     this.from = value
     this.to = value
   }
   get position(): number {
-    return this.done >= BLOCK ? this.to : this.from + (this.to - this.from) * (this.done / BLOCK)
+    return this.done >= this.length ? this.to : this.from + (this.to - this.from) * (this.done / this.length)
   }
   /** A note's own value: the fact is there, its ramp done. */
   set(value: number): void {
     this.from = value
     this.to = value
+    this.length = BLOCK
     this.done = BLOCK
   }
-  /** The frames of a render of `frames` frames whose target is `target`. */
-  render(target: number, frames: number): number[] {
+  /** The frames of a render of `frames` frames whose target is `target`, a new ramp `length` frames long. */
+  render(target: number, frames: number, length = BLOCK): number[] {
     if (target !== this.to) {
       this.from = this.position
       this.to = target
+      this.length = length
       this.done = 0
     }
     const out = Array.from({ length: frames }, (_, i) => {
       const k = this.done + i + 1
-      return k >= BLOCK ? this.to : this.from + (this.to - this.from) * (k / BLOCK)
+      return k >= this.length ? this.to : this.from + (this.to - this.from) * (k / this.length)
     })
-    this.done = Math.min(BLOCK, this.done + frames)
+    this.done = Math.min(this.length, this.done + frames)
     return out
   }
   /** The largest step a frame of its running ramp takes. */
   get slope(): number {
-    return Math.abs(this.to - this.from) / BLOCK
+    return Math.abs(this.to - this.from) / this.length
   }
+}
+
+/**
+ * The frames a glide at `now` moves towards `target` at `rate` in a render of `frames`: all of them, or up to its arrival (I4a decision
+ * 15; a quotient a millionth of a frame past a whole number counts as it, as the voice counts it); 128 when it does not move.
+ */
+const glideLength = (now: number, target: number, rate: number, frames: number): number => {
+  if (now === target || rate <= 0) return BLOCK
+  const arrival = Math.ceil(Math.abs(target - now) / rate - 1e-6)
+  return arrival < frames ? Math.max(arrival, 1) : frames
 }
 
 /** Each frame of `out` within a float32 step or two of `expected`. */
@@ -137,10 +151,12 @@ describe('the Note node’s outputs on a voice', () => {
 
 describe('the facts that ramp over a block’s length (decision 14)', () => {
   for (const piece of [128, 100, 7]) {
-    it(`a bend moving at every render and a glide in mono move the pitch on carried 128-frame ramps, no step larger than a ramp's slope (renders of ${piece} frames)`, () => {
+    it(`a bend moving at every render and a glide in mono move the pitch on carried ramps, the glide's over the frames it moves (I4a decision 15) and the bend's over 128, no step larger than their slopes (renders of ${piece} frames)`, () => {
       const expression = createTrackExpression(2)
       const instrument = instrumentOf(factPatch('pitch'), 4, expression, { mode: 'mono', glide: { mode: 'always', time: 0.05 } })
       const rate = 12 / (0.05 * RATE)
+      // The pitch is two ramps (`dsp/voice-facts.ts`): the unbent pitch's, over the glide's frames while it moves, and the bend's,
+      // over 128 frames, times the wheel's range of 2.
       const pitch = new Ramp(60)
       const bend = new Ramp(0)
       const out: number[] = []
@@ -150,10 +166,12 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
       let k = 0
       const step = (gliding: boolean) => {
         expression.bend = 0.3 * Math.sin(0.7 * k++)
+        const length = gliding ? glideLength(glided, 72, rate, piece) : BLOCK
         if (gliding) glided = Math.min(72, glided + rate * piece)
-        bend.render(expression.bend, piece)
-        expected.push(...pitch.render(glided + expression.bend * 2, piece))
-        slope = Math.max(slope, pitch.slope)
+        const bends = bend.render(expression.bend, piece)
+        const unbent = pitch.render(glided, piece, length)
+        expected.push(...unbent.map((value, i) => value + (bends[i] as number) * 2))
+        slope = Math.max(slope, pitch.slope + 2 * bend.slope)
         out.push(...render(instrument, piece))
       }
       instrument.noteOn(60, 1)
@@ -251,15 +269,16 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
       const all = [bendInstrument, pitchInstrument]
       for (const instrument of all) instrument.noteOn(60, 0.5)
       const bend = new Ramp(0)
-      const pitch = new Ramp(60)
       const bends: number[] = []
       const pitches: number[] = []
       const expectedBends: number[] = []
       const expectedPitches: number[] = []
       let key = 60
       const renderPart = (frames: number) => {
-        expectedBends.push(...bend.render(bendOut.bend, frames))
-        expectedPitches.push(...pitch.render(key + bendOut.bend * 2, frames))
+        // The pitch is the key and the bend's own ramp times the wheel's range of 2 (`dsp/voice-facts.ts`).
+        const ramp = bend.render(bendOut.bend, frames)
+        expectedBends.push(...ramp)
+        expectedPitches.push(...ramp.map((value) => key + value * 2))
         bends.push(...render(bendInstrument, frames))
         pitches.push(...render(pitchInstrument, frames))
       }
@@ -269,7 +288,6 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
           if (offset > 0) renderPart(offset)
           for (const instrument of all) instrument.noteOn(67, 1) // 60 still held: a legato change
           key = 67
-          pitch.set(67 + bend.position * 2)
           const changeAt = pitches.length
           renderPart(BLOCK - offset)
           // The step at the change is the keys' 7 semitones and a frame of the bend's ramp.
@@ -315,7 +333,7 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
    * The glides and the pitch's carried ramp of a mono or legato voice under renders of `piece` frames, worked out again here
    * (`glide.ts`, `dsp/voice-facts.ts`): `play(key)` starts a gliding note from where the glide is (the run's first note does not
    * glide), the pitch's ramp going on (a carried start: it never resets), and `render(frames)` moves the glide on and the ramp
-   * to where the glide is at the render's end.
+   * to where the glide is at the render's end, over the frames the glide moves in it (I4a decision 15).
    */
   const gliding = (time: number, first: number, piece: number) => {
     const glide = { now: first, target: first, rate: 0 }
@@ -330,11 +348,12 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
       render: (frames: number) => {
         for (let done = 0; done < frames; done += piece) {
           const length = Math.min(piece, frames - done)
+          const ramp = glideLength(glide.now, glide.target, glide.rate, length)
           if (glide.now !== glide.target) {
             const next = glide.now < glide.target ? glide.now + glide.rate * length : glide.now - glide.rate * length
             glide.now = glide.now < glide.target ? Math.min(next, glide.target) : Math.max(next, glide.target)
           }
-          expected.push(...pitch.render(glide.now, length))
+          expected.push(...pitch.render(glide.now, length, ramp))
         }
       },
     }
@@ -390,10 +409,10 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
     }
   })
 
-  it('a mono retrigger of the same key soon after its glide arrived does not step the pitch, which may still be on its way there', () => {
-    // Under renders of 1 or 64 frames the pitch trails the glide by up to 128 frames: when the glide reaches 72 the pitch is up to
-    // 1.26 semitones short. The same key again, 20 frames later, glides nowhere (its rate is 0 at no distance), and the pitch goes
-    // on along its ramp to 72 rather than jumping there.
+  it('a mono retrigger of the same key soon after its glide arrived does not step the pitch, which arrived with the glide', () => {
+    // Under renders of 1 or 64 frames the pitch trailed the glide by up to 128 frames before I4a, up to 1.26 semitones short when the
+    // glide reached 72; now it ramps over the frames the glide moves in each render (decision 15) and is at 72 when the glide is. The
+    // same key again, 20 frames later, glides nowhere (its rate is 0 at no distance), and the pitch stays there.
     for (const piece of [1, 64]) {
       const instrument = instrumentOf(factPatch('pitch'), 4, createTrackExpression(2), { mode: 'mono', glide: { mode: 'always', time: 0.05 } })
       const model = gliding(0.05, 48, piece)
@@ -406,10 +425,10 @@ describe('the facts that ramp over a block’s length (decision 14)', () => {
       renderFor(BLOCK)
       instrument.noteOn(72, 1)
       model.play(72)
-      // The glide's 2400 frames, and 20 more: the glide has arrived, the pitch's ramp has not.
+      // The glide's 2400 frames, and 20 more: the glide has arrived, and the pitch with it.
       renderFor(2400 + 20)
       const at = out.length
-      expect(72 - (out[at - 1] as number), `renders of ${piece}: the pitch trails`).toBeGreaterThan(0.1)
+      expect(out[at - 1], `renders of ${piece}: the pitch arrived with the glide`).toBe(72)
       instrument.noteOn(72, 1)
       model.play(72)
       renderFor(4 * BLOCK)

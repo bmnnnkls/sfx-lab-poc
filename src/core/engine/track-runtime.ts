@@ -1,5 +1,5 @@
 import { NoteControlGraph } from '../instrument'
-import { DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
+import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
 import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentBuild, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
@@ -18,7 +18,10 @@ import { InsertGraph } from './insert-graph'
 import { KeptSets } from './kept-sets'
 import { PendingGraph } from './pending-graph'
 import type { MixContext, PlayableTrack, ScheduleRange } from './playable-track'
-import type { ScheduledEvents, ScheduledPayload, ScheduledTarget } from './scheduled-events'
+import { ScheduledEvents, type ScheduledPayload, type ScheduledTarget } from './scheduled-events'
+
+/** The records a track's list of a block's notes starts with (`ScheduledEvents`): a block of a dense arpeggio holds a few. */
+const TRACK_EVENTS = 16
 
 /** How long an audition note sounds before it is released. */
 const AUDITION_SECONDS = 0.3
@@ -124,6 +127,12 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private readonly graphSpan: GraphSpan = { from: Number.NaN, to: Number.NaN, origin: 0 }
   /** A value `setParam` hands on in place (a double passed to a call is boxed). */
   private readonly setValue = new Float64Array(1)
+  /**
+   * The block's notes for this track, each at its frame (the engine schedules them here, `schedule`'s `into`), which the track runs as
+   * its instrument renders (`mixInto`, I4a decision 13): reused every block. It starts with `TRACK_EVENTS` records and doubles the first
+   * time a block needs more, outside the steady state.
+   */
+  readonly scheduled = new ScheduledEvents(TRACK_EVENTS)
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
@@ -620,7 +629,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     }
   }
 
-  /** Runs a note this track scheduled, at its sample. */
+  /** Runs a note this track scheduled, at its sample (`mixInto` renders up to its frame first). */
   runEvent(event: ScheduledPayload): void {
     this.apply(event as NoteEvent)
   }
@@ -674,12 +683,41 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
 
   /**
    * Adds `frames` samples of this track, through its insert graph and through its channel strip, into the buses (or the one a mono
-   * group bus is, at its width). Nothing while the track is held, until its instrument and its insert graph are installed.
+   * group bus is, at its width). Nothing while the track is held, until its instrument and its insert graph are installed. The block's
+   * notes (`scheduled`) run at their frames as the instrument renders (I4a decision 13): its global and voice stages up to a note, the
+   * note, and on; then its shared stage, the duck, the insert graph and the strip over the whole block. A block with no note after its
+   * first frame is one render.
    */
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
     const instrument = this.instrument
-    if (this.holding || instrument === null) return
-    const dry = instrument.render(frames)
+    const events = this.scheduled
+    events.sort(false)
+    const count = events.count
+    let next = 0
+    while (next < count && events.at(next).frame <= 0) ScheduledEvents.run(events.at(next++))
+    if (this.holding || instrument === null) {
+      while (next < count) ScheduledEvents.run(events.at(next++))
+      events.clear()
+      return
+    }
+    let dry: Channels
+    if (next === count) dry = instrument.render(frames)
+    else {
+      instrument.beginBlock(frames)
+      let cursor = 0
+      while (next < count) {
+        const event = events.at(next++)
+        const at = event.frame
+        if (at > cursor) {
+          instrument.renderPart(cursor, at - cursor)
+          cursor = at
+        }
+        ScheduledEvents.run(event)
+      }
+      instrument.renderPart(cursor, frames - cursor)
+      dry = instrument.endBlock()
+    }
+    events.clear()
     this.duck.apply(dry, frames)
     this.played = true
     mix.taps.write(this.trackId, 0, dry, frames)

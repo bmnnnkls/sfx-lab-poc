@@ -6,7 +6,7 @@
  *
  * Without flags it writes, for every render:
  *   * the WAV (32-bit float) to `$SFX_RENDERS_DIR/<commit>/<id>.wav` (default `renders/` in the repository, gitignored), outside git;
- *   * its fingerprint to `MEASUREMENTS_CAMPAIGN`/fingerprints/<id>.json (docs/measurements/engine-pi-i3b/);
+ *   * its fingerprint to `MEASUREMENTS_CAMPAIGN`/fingerprints/<id>.json (docs/measurements/engine-pi-i4a/);
  * and the manifest `MEASUREMENTS_CAMPAIGN`/references.json (commit, options, frames, peak, sha256 of the WAV bytes,
  * fingerprint path and `stochastic` per render, and what the set leaves out). It then prints the count, the bytes written,
  * the time and any render that is not finite or not audible; such a render makes the exit code 1, and then the manifest and the

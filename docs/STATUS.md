@@ -123,7 +123,7 @@ steps the owner accepted, BACKLOG X23); the allocation probe is at I3a's figures
 6.6 ms and 12.1 MB ([baselines](reference/baselines.md#engine-pi-i3b),
 [campaign](measurements/engine-pi-i3b/README.md)). Not done: MPE (D2) and release velocity; Scala files beyond the
 parser's examples, a real keyboard and Firefox and Safari (V18); the build at the cap on the audio thread, a structural
-edit that cuts the tails and a glide's shape under split renders (I4; X21, X22); the 43 preset rows to profile (X23);
+edit that cuts the tails and (I4; X22); the 43 preset rows to profile (X23);
 the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File).
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its

@@ -1,4 +1,4 @@
-import { type Channels, type DownmixMatrix, downmixMatrix, layoutOf } from '../dsp'
+import { type Channels, type DownmixMatrix, MAX_BLOCK_FRAMES, downmixMatrix, layoutOf } from '../dsp'
 import type { VoiceRecipe } from './instrument-build'
 import type { InstrumentPlan } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
@@ -40,6 +40,33 @@ export interface InstrumentMix {
   readonly sanitizeAt: readonly Float32Array[]
   /** The plan's sanitizing point after it: the instrument's mix, before the track's insert graph reads it; none without a shared sink. */
   readonly sanitizeMix: readonly Float32Array[]
+  /**
+   * Every channel of the global stage's outputs the shared stage reads (an input, a sum's source, a binding, a route), and a block of
+   * frames of its own for each, at the same place: a block the instrument splits at its own events renders the global stage a segment
+   * at a time, each from index 0, and the shared stage reads the whole block once, so each segment's frames are kept at their place in
+   * the block and put back before the shared stage runs (I4a decision 13). Empty when the shared stage reads none.
+   */
+  readonly globalReads: readonly Float32Array[]
+  readonly globalBlocks: readonly Float32Array[]
+}
+
+/** The global stage's output buffers that a node of the shared stage reads, in buffer order. */
+const globalReadsOf = (plan: InstrumentPlan): number[] => {
+  const written = new Set<number>()
+  for (const node of plan.global.nodes) for (const buffer of node.outputs) if (buffer >= 0) written.add(buffer)
+  const read = new Set<number>()
+  const reads = (buffer: number): void => {
+    if (written.has(buffer)) read.add(buffer)
+  }
+  for (const node of plan.shared.nodes) {
+    node.inputs.forEach(reads)
+    for (const sum of node.sums) sum.sources.forEach(reads)
+    for (const table of node.tables) {
+      table.bindings.forEach(reads)
+      for (const route of table.routes) reads(route.source)
+    }
+  }
+  return [...read].sort((a, b) => a - b)
 }
 
 /** An instrument's mix over `buffers`, the pool of its build, with its voices put together by `recipe`. */
@@ -59,6 +86,7 @@ export const instrumentMix = (plan: InstrumentPlan, buffers: BufferPool, recipe:
     return pairs(buffer.channels, mix.length).map(([source, target]) => ({ view: views[source] as Float32Array, target: mix[target] as Float32Array }))
   })
   const sinkSources = sharedPairs.map(({ view }) => view)
+  const globalReads = globalReadsOf(plan).flatMap((buffer) => buffers.channels(at(buffer)))
   return {
     voiceTargets: outputPairs.map(({ target }) => voiceSum[target] as Float32Array),
     crossTargets: crossPairs.map(({ boundary, to }) => (crossTargets[boundary] as Float32Array[])[to] as Float32Array),
@@ -77,5 +105,7 @@ export const instrumentMix = (plan: InstrumentPlan, buffers: BufferPool, recipe:
     sanitizeAt: plan.sanitize.filter(({ kind }) => kind !== 'mix').flatMap(({ buffer }) => buffers.channels(at(buffer))),
     // With no shared sink the mix is a copy of the voice sum, already made finite: nothing to scan.
     sanitizeMix: sinkSources.length === 0 ? [] : plan.sanitize.filter(({ kind }) => kind === 'mix').flatMap(({ buffer }) => buffers.channels(at(buffer))),
+    globalReads,
+    globalBlocks: globalReads.map(() => new Float32Array(MAX_BLOCK_FRAMES)),
   }
 }

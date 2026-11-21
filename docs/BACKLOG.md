@@ -399,13 +399,6 @@ Things that shipped without the check their plan asked for.
   playing C1). Nothing reads a tail at runtime yet (the bounce asks only whether a gap is declared, and I4a's duck is a
   fixed 5 ms); I4b's sleep and wake do (ADR-0008). Due: I4b. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
   block); decide it with the filter's per-frame read. Due: I4b.
-- **X21 A glide is heard through the pitch fact's ramps, so its shape follows how the engine splits renders.** The glide
-  state slews in semitones a frame, but the voice hands the Note node a pitch that ramps over 128 frames to each
-  render's target, restarted at every render, and the engine splits renders at any track's note events (ADR-0005 says
-  only the instrument whose event it is splits its voice stage, which is not yet so). A mono glide of 0.05 s from 48 to
-  60 follows the line within 0.12 st at renders of 128 frames and 0.6 st at renders of 7, and arrives 32 to 122 frames
-  late. Split a render only for the instrument whose event it is, or let the glide write its own per-frame pitch. Due:
-  I4a.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
   * lanes: a change of `spread` across 0 with more than one lane rebuilds the instrument, which cuts the held notes in
     one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4a's installs keep them (decision 263 accepts

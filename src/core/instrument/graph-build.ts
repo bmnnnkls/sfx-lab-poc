@@ -47,6 +47,8 @@ export interface AutomatedStage {
   readonly copies: number
   readonly running: () => readonly RunningStage[]
   readonly keep?: KeptAutomation | null
+  /** The stage runs the whole block when its instrument splits the others at its own events (the shared stage; I4a decision 13). */
+  readonly whole?: boolean
 }
 
 /**
@@ -93,9 +95,9 @@ export class AutomationPart implements BuildPart {
   step(): void {
     const { stage, from, to } = this.chunks[this.chunk++] as { stage: number; from: number; to: number }
     this.addStagesTo(stage)
-    const { plan, running, keep } = this.stages[stage] as AutomatedStage
+    const { plan, running, keep, whole } = this.stages[stage] as AutomatedStage
     const instances = running()
-    for (let index = from; index < to; index++) this.automation.addNode(plan.nodes[index]!, index, instances, this.buffers, this.pool, keep ?? null)
+    for (let index = from; index < to; index++) this.automation.addNode(plan.nodes[index]!, index, instances, this.buffers, this.pool, keep ?? null, whole === true)
   }
 
   /** Every stage's running instances added, the empty ones too, and the automation's lists made: after the last step. */

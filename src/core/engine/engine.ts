@@ -40,19 +40,20 @@ export interface EngineOptions {
 const refused = (type: string): Error =>
   new Error(`${type}: a graph as a patch, which this engine does not compile; send its plan (diffProject with the engine's settings, ADR-0010 rule 1)`)
 
-/** A lane's values for one planning horizon, and what the mix needs to hand them on (worked out once, when the curve is made). */
+/**
+ * A lane's values for one block, and what the mix needs to hand them on (worked out once, when the curve is made). The block's planning
+ * horizons fill it in turn, and the mix hands it over once (I4a decision 13).
+ */
 interface Curve {
   readonly target: ControlTarget
-  /** One value per frame of the horizon; NaN where nothing was written, filled forward before the mix reads it. */
+  /** One value per frame of the block; NaN where nothing was written, filled forward before the mix reads it. */
   readonly values: Float64Array
-  /** The stretch of `values` a mix segment reads, copied to its start (a view would be an allocation per segment). */
-  readonly segment: Float64Array
   /** The graph node the target addresses, flattened through its modules (`flatControlNodeId`); empty for other targets. */
   readonly nodeId: string
   baseValue: number
   used: boolean
   /**
-   * In the horizon being planned, filled as the lanes write (`fillCurveTo`): the frames filled so far; whether a lane has written
+   * In the block being planned, filled as the lanes write (`fillCurveTo`): the frames filled so far; whether a lane has written
    * or stopped yet; a lane that stopped and the value it handed back, waiting for the next write (`pendingAt`, -1 for none); and
    * the value handed back by the last such lane when no lane wrote after it, which the target holds once its ramp is over (NaN
    * otherwise).
@@ -62,7 +63,7 @@ interface Curve {
   pendingAt: number
   pendingTo: number
   handedTo: number
-  /** The value at the last frame of the last horizon the curve played: where a lane stopping at a horizon's first frame left it. */
+  /** The value at the last frame of the last block the curve played: where a lane stopping at a block's first frame left it. */
   last: number
   /** A send's latest level, not yet written to its owner's `automationSends` (`sendDirty`; see `flushSends`). */
   sendLevel: number
@@ -97,9 +98,9 @@ class OwnerIds {
 export class Engine {
   private readonly automation = new EngineAutomation((target, write) => this.writeAutomation(target, write))
   private collecting: { frame: number; frames: number } | null = null
-  /** The one `collecting` object, reused by every horizon. */
+  /** The one `collecting` object, reused by every horizon: the frame being planned, of the block's `frames`. */
   private readonly collectingState = { frame: 0, frames: 0 }
-  /** Curves live until every audio subrun of their planning horizon has consumed them. */
+  /** Curves live until the block they stand for has been mixed. */
   private targetMetadata = new WeakMap<ControlTarget, { key: string; nodeId: string; expression?: ExpressionControl }>()
   private readonly curves = new Map<string, Curve>()
   /** `curves` in the order they were made, walked without an iterator. */
@@ -157,10 +158,9 @@ export class Engine {
   private audioTrackList: { readonly id: string; readonly track: AudioTrackRuntime }[] | null = null
   /** What each track's note graph produced in the current block, for other tracks to read. */
   private readonly noteTaps = new NoteTaps()
-  /** The block's audio-clip starts and stops, and a horizon's note events: records reused from block to block. */
+  /** The block's audio-clip starts and stops: records reused from block to block (each instrument track keeps its notes', `scheduled`). */
   private readonly audioEvents = new ScheduledEvents()
-  private readonly noteEvents = new ScheduledEvents()
-  /** Where the stretch being mixed sits, handed to the tracks in the one `MixContext` (both reused by every segment). */
+  /** Where the block being mixed starts, handed to the tracks in the one `MixContext` (both reused by every block). */
   private readonly mixTiming = { beat: Number.NaN, beatsPerSample: Number.NaN }
   private readonly mixContext: MixContext
   /** The range every `schedule` call covers, filled in before it (see `ScheduleRange`). */
@@ -858,7 +858,19 @@ export class Engine {
     }
   }
 
+  /**
+   * One block (I4a decision 13; ADR-0005 "Blocks and events"): every track's events are collected first, each at its frame, the audio
+   * tracks' starts and stops run in their own playback as they are reached, and the curves are filled for the block's frames; then
+   * every track renders the block once, in the mix order (`mixBlock`), an instrument track running its own notes at their frames as
+   * it renders. The planning horizons (at the audio events and the one-shots' ends) and the per-frame cadence of the tracks with note
+   * controls stay as they were, for scheduling only.
+   */
   private renderBlock(left: Float32Array, right: Float32Array, offset: number, frames: number): void {
+    const timing = this.mixTiming
+    timing.beat = this.transport.positionBeats
+    timing.beatsPerSample = this.beatsPerSample
+    const audioTracks = this.audioTracks()
+    for (let t = 0; t < audioTracks.length; t++) audioTracks[t]!.track.startBlock(timing)
     const audioEvents = this.audioEvents
     audioEvents.clear()
     if (this.transport.playing) {
@@ -884,24 +896,20 @@ export class Engine {
     if (!this.automation.configured && !hasNoteControls(instruments)) {
       // No ownership/curves/helper clock needs a planning horizon. Retain the established interval path,
       // including audio clip actions and generators, without paying automation's bookkeeping per block.
-      const events = audioEvents
-      this.collectEvents(0, frames, events, instruments, instruments.length)
-      events.sort(true)
-      let cursor = 0
-      for (let i = 0; i < events.count; i++) {
-        const event = events.at(i)
-        this.mixSegment(left, right, offset, cursor, event.frame - cursor)
-        cursor = event.frame
-        ScheduledEvents.run(event)
-      }
-      this.mixSegment(left, right, offset, cursor, frames - cursor)
+      this.collectEvents(0, frames, instruments, instruments.length)
+      // Each start or stop at its frame in its track's own playback, which reads the clip audio up to it first.
+      for (let i = 0; i < audioEvents.count; i++) ScheduledEvents.run(audioEvents.at(i))
+      this.mixBlock(left, right, offset, frames)
       this.transport.advance(frames)
       this.noteBeat += frames * this.beatsPerSample
       return
     }
     const curves = this.curveList
-    const audioTracks = this.audioTracks()
-    const timing = this.horizonTiming
+    // A curve stands for the whole block (`Curve`): its frames are filled as the horizons are planned, and handed over once.
+    for (let c = 0; c < curves.length; c++) curves[c]!.used = false
+    const horizon = this.horizonTiming
+    const collecting = this.collectingState
+    collecting.frames = frames
     let cursor = 0, audioIndex = 0
     while (cursor < frames) {
       // Apply starts/stops before discovering the new state's one-shot horizon.
@@ -909,22 +917,18 @@ export class Engine {
       let end = audioIndex < audioEvents.count ? audioEvents.at(audioIndex).frame : frames
       for (let t = 0; t < audioTracks.length; t++) {
         const { id, track } = audioTracks[t]!
-        timing.beat = this.transport.positionBeats + cursor * this.beatsPerSample
-        timing.beatsPerSample = this.beatsPerSample
-        const remaining = track.framesUntilEnd(timing)
+        // Where a one-shot ends is read from where the track's playback is: up to the horizon's start (the last horizon's end read it).
+        horizon.beat = this.transport.positionBeats + cursor * this.beatsPerSample
+        horizon.beatsPerSample = this.beatsPerSample
+        const remaining = track.framesUntilEnd(horizon)
         if (remaining === 0) { track.finishClip(this.transport.positionBeats + cursor * this.beatsPerSample); this.automation.finish(id) }
         else end = Math.min(end, cursor + remaining)
       }
       // A zero-length lifecycle was committed above; every planned horizon must now advance.
       if (end <= cursor) throw new Error('Non-progressing audio planning horizon')
-      for (let c = 0; c < curves.length; c++) curves[c]!.used = false
       this.automation.copyOverrides(this.horizonEntryOverrides)
-      const collecting = this.collectingState
-      collecting.frame = 0
-      collecting.frames = end - cursor
+      collecting.frame = cursor
       this.collecting = collecting
-      const events = this.noteEvents
-      events.clear()
       // Commit first-sample ownership and note values before any interval scheduling. A constant-range
       // proof may then retain the established processor without observing a later sample's parameters.
       const span = this.tickSpan
@@ -938,43 +942,41 @@ export class Engine {
       this.planNoteComponents(span)
       // Disconnected components cannot read each other's taps. Fixed-parameter components retain their
       // established interval processors (including autonomous generators); affected components keep sample cadence.
-      this.collectEvents(cursor, end - cursor, events, this.intervalTracks, this.intervalCount)
+      this.collectEvents(cursor, end - cursor, this.intervalTracks, this.intervalCount)
       if (this.sampleCount) {
         for (let frame = cursor; frame < end; frame++) {
-          collecting.frame = frame - cursor
+          collecting.frame = frame
           if (frame > cursor && this.transport.playing && this.automation.configured) {
             span.from = this.transport.positionBeats + frame * this.beatsPerSample
             span.to = this.transport.positionBeats + (frame + 1) * this.beatsPerSample
             this.automation.tick(span)
           }
-          this.collectEvents(frame, 1, events, this.sampleTracks, this.sampleCount)
+          this.collectEvents(frame, 1, this.sampleTracks, this.sampleCount)
         }
       } else if (this.transport.playing && this.automation.configured) {
         for (let frame = cursor + 1; frame < end; frame++) {
-          collecting.frame = frame - cursor
+          collecting.frame = frame
           span.from = this.transport.positionBeats + frame * this.beatsPerSample
           span.to = this.transport.positionBeats + (frame + 1) * this.beatsPerSample
           this.automation.tick(span)
         }
       }
       this.collecting = null
-      for (let c = 0; c < curves.length; c++) {
-        const curve = curves[c]!
-        if (!curve.used) continue
-        this.fillCurveTo(curve, collecting.frames, collecting.frames)
-        curve.last = curve.values[collecting.frames - 1]!
+      // The clip audio up to the horizon's end: a one-shot that ends there releases its track's lanes before the next horizon is planned.
+      for (let t = 0; t < audioTracks.length; t++) {
+        const { id, track } = audioTracks[t]!
+        track.playTo(end)
+        if (!track.playingClipId()) this.automation.finish(id)
       }
-      events.sort(true)
-      let mixed = cursor
-      for (let i = 0; i < events.count; i++) {
-        const event = events.at(i)
-        this.mixSegment(left, right, offset, mixed, event.frame - mixed, mixed - cursor)
-        mixed = event.frame
-        ScheduledEvents.run(event)
-      }
-      this.mixSegment(left, right, offset, mixed, end - mixed, mixed - cursor)
       cursor = end
     }
+    for (let c = 0; c < curves.length; c++) {
+      const curve = curves[c]!
+      if (!curve.used) continue
+      this.fillCurveTo(curve, frames, frames)
+      curve.last = curve.values[frames - 1]!
+    }
+    this.mixBlock(left, right, offset, frames)
     this.transport.advance(frames)
     this.noteBeat += frames * this.beatsPerSample
   }
@@ -988,14 +990,18 @@ export class Engine {
     return capped > 0 ? capped : capped !== capped ? capped : 0
   }
 
-  /** Schedules the first `count` of `tracks` over `frames` samples from `cursor`, into `scheduled`, each event at its frame and with its track's rank. */
-  private collectEvents(cursor: number, frames: number, scheduled: ScheduledEvents, tracks: readonly TrackRuntime[], count: number): void {
+  /**
+   * Schedules the first `count` of `tracks` over `frames` samples from `cursor`, each into its own list (`TrackRuntime.scheduled`), each
+   * event at its frame of the block, which the track runs it at as it renders (I4a decision 13).
+   */
+  private collectEvents(cursor: number, frames: number, tracks: readonly TrackRuntime[], count: number): void {
     const from = this.noteBeat + cursor * this.beatsPerSample
     const to = from + frames * this.beatsPerSample
     this.noteTaps.clear()
     const range = this.scheduleRange
     for (let t = 0; t < count; t++) {
       const track = tracks[t] as TrackRuntime
+      const scheduled = track.scheduled
       const start = scheduled.count
       range.from = from
       range.to = to
@@ -1005,28 +1011,18 @@ export class Engine {
       if (range.playing) range.transportFrom = events.from
       range.transportTo = events.to
       track.schedule(range, this.noteTaps, scheduled)
-      const rank = this.scheduleRanks.get(track)!
       for (let i = start; i < scheduled.count; i++) {
         const event = scheduled.at(i)
         event.frame = cursor + this.eventFrame(event.beat, from, frames)
-        event.order = rank
       }
     }
   }
 
   /**
-   * Mixes `frames` samples starting `cursor` frames into the current block. Audio clips need to know where that
-   * is on the beat clock to stay locked to the grid.
+   * Mixes the block's `frames` samples, once: every curve handed to its target, every track in the mix order (an instrument track
+   * running its notes at their frames as it renders, an audio track's playback read to the block's end), the boards and the master.
    */
-  private mixSegment(
-    left: Float32Array,
-    right: Float32Array,
-    blockOffset: number,
-    cursor: number,
-    frames: number,
-    curveOffset = 0,
-  ): void {
-    if (frames <= 0) return
+  private mixBlock(left: Float32Array, right: Float32Array, blockOffset: number, frames: number): void {
     this.master.clearAutomation()
     this.masterVolumeCurve = null
     const tracks = this.allTracks()
@@ -1040,9 +1036,7 @@ export class Engine {
       const curve = curves[c]!
       if (!curve.used) continue
       const { target } = curve
-      const values = curve.segment
-      const source = curve.values
-      for (let i = 0; i < frames; i++) values[i] = source[curveOffset + i]!
+      const values = curve.values
       if (target.owner.kind === 'master') {
         if (target.kind === 'graph') this.master.setAutomationCurve(curve.nodeId, target.paramId, values)
         else { this.masterVolumeCurve = values; this.masterVolume = values[frames - 1]! }
@@ -1063,8 +1057,8 @@ export class Engine {
         const known = sends !== undefined && Object.prototype.hasOwnProperty.call(sends, target.returnId)
         if (known && track.setSendLevel(target.returnId, values, frames - 1)) {
           // The owner's levels object takes the level before anything reads it (`flushSends`): stored there by key every
-          // stretch, it would be boxed.
-          // A lane that handed the level back in this horizon leaves the value it handed back, the ramp's end, not a frame partway.
+          // block, it would be boxed.
+          // A lane that handed the level back in this block leaves the value it handed back, the ramp's end, not a frame partway.
           if (Number.isNaN(curve.handedTo)) curve.sendLevel = values[frames - 1]!
           else curve.sendLevel = curve.handedTo
           if (!curve.sendDirty) {
@@ -1080,9 +1074,6 @@ export class Engine {
         }
       }
     }
-    const timing = this.mixTiming
-    timing.beat = this.transport.positionBeats + cursor * this.beatsPerSample
-    timing.beatsPerSample = this.beatsPerSample
     const mix = this.mixContext
     // Tracks come after the ones they take sound from, so what they read from the boards is complete.
     if (this.mixStateStale) this.updateMixState()
@@ -1093,14 +1084,14 @@ export class Engine {
     for (let t = 0; t < order.length; t++) {
       const entry = order[t]!
       const id = entry[0], track = entry[1]
-      // A member of a bus adds to the bus's slot, at its start; everything else to the master, at the stretch.
+      // A member of a bus adds to the bus's slot, at its start; everything else to the master, at the block's place in the output.
       const bus = this.outputs.channels(this.routes.get(id) ?? '')
       // A mono bus has one channel: the strip, the converter slot, folds the track into it (`ChannelStrip.monoDestination`).
       track.strip.monoDestination = bus !== undefined && bus.length === 1
       if (bus) track.mixInto(bus[0] as Float32Array, (bus[1] ?? bus[0]) as Float32Array, 0, frames, mix)
-      else track.mixInto(left, right, blockOffset + cursor, frames, mix)
+      else track.mixInto(left, right, blockOffset, frames, mix)
     }
-    this.processMaster(left, right, blockOffset + cursor, frames)
+    this.processMaster(left, right, blockOffset, frames)
     const audioTracks = this.audioTracks()
     for (let t = 0; t < audioTracks.length; t++) {
       const { id, track } = audioTracks[t]!
@@ -1396,7 +1387,7 @@ export class Engine {
     const value = write[0]!, baseValue = write[1]!
     const metadata = this.metadataOf(target)
     // Pitch bend, pressure and CC go to the instrument at once, never into a curve: it reads them each block, as it
-    // reads a keyboard's. Within a planning horizon, the last value written is the one its block hears.
+    // reads a keyboard's. The last value written in a block's planning is the one the block hears (every horizon is planned before the mix).
     if (target.kind === 'expression') {
       if (target.owner.kind === 'track') this.instrument(target.owner.trackId)?.expressAt(LANE_SOURCE, 0, metadata.expression!, write)
       return
@@ -1405,7 +1396,7 @@ export class Engine {
       const key = metadata.key
       let curve = this.curves.get(key)
       if (!curve) {
-        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), segment: new Float64Array(MAX_BLOCK_FRAMES), nodeId: metadata.nodeId, baseValue, used: false, filled: 0, started: false, pendingAt: -1, pendingTo: Number.NaN, handedTo: Number.NaN, last: baseValue, sendLevel: Number.NaN, sendDirty: false }
+        curve = { target, values: new Float64Array(MAX_BLOCK_FRAMES), nodeId: metadata.nodeId, baseValue, used: false, filled: 0, started: false, pendingAt: -1, pendingTo: Number.NaN, handedTo: Number.NaN, last: baseValue, sendLevel: Number.NaN, sendDirty: false }
         this.curves.set(key, curve)
         this.curveList.push(curve)
       }
@@ -1425,7 +1416,7 @@ export class Engine {
       this.fillCurveTo(curve, frame, this.collecting.frames)
       curve.started = true
       // A lane that stopped hands its value back (ADR-0004 "Rates and smoothing" rule 4): a ramp, which the next write or the
-      // horizon's end resolves (`fillCurveTo`).
+      // block's end resolves (`fillCurveTo`).
       if (write[2] === 1) {
         curve.pendingAt = frame
         curve.pendingTo = value
@@ -1479,13 +1470,14 @@ export class Engine {
   }
 
   /**
-   * Fills `curve`'s frames of this horizon (`horizon` long) up to `upto`, as the lanes write, so the curve is what the target would
+   * Fills `curve`'s frames of this block (`horizon` long: every planning horizon of the block fills its own frames of it) up to `upto`,
+   * as the lanes write, so the curve is what the target would
    * have played without it and where a render is split never matters (ADR-0004 "Rates and smoothing" rule 4):
-   * - before any lane's frame in the horizon, a ramp the target is still running (a set from outside) carries on, else the base;
+   * - before any lane's frame in the block, a ramp the target is still running (a set from outside) carries on, else the base;
    * - after a lane that stopped, its value handed back: a ramp from where it left it, over the target's own `smoothMs` on its
-   *   knob's scale, up to the next frame a lane writes or the horizon's end. The target starts that ramp at the lane's frame
+   *   knob's scale, up to the next frame a lane writes or the block's end. The target starts that ramp at the lane's frame
    *   (`handBack`); the curve carries it that far, and with no lane after it the target runs it on afterwards. Each lane that stops
-   *   is resolved at the next write, so a horizon may hold any number of them;
+   *   is resolved at the next write, so a block may hold any number of them;
    * - any other frame holds the one before.
    */
   private fillCurveTo(curve: Curve, upto: number, horizon: number): void {
@@ -1520,7 +1512,7 @@ export class Engine {
     curve.filled = upto
   }
 
-  /** A lane on `curve`'s target stopped inside this horizon: the target ramps as `values` says, its curves carrying the ramp for the horizon's first `carry` frames (`fillCurveTo`). */
+  /** A lane on `curve`'s target stopped inside this block: the target ramps as `values` says, its curves carrying the ramp for the block's first `carry` frames (`fillCurveTo`). */
   private handBack(curve: Curve, values: Float64Array, carry: number): void {
     const target = curve.target
     if (target.kind === 'expression') return
@@ -1531,7 +1523,8 @@ export class Engine {
         const to = values[1]!
         if (from - from !== 0 || to - to !== 0) return
         this.masterVolume = to
-        this.masterRamp.handBack(values, this.masterStarted)
+        // After a frame of the lane's in the coming block the fader has a value to ramp from, its first block included (I4a decision 13).
+        this.masterRamp.handBack(values, this.masterStarted || values[2]! > 0)
         this.masterCarry = this.masterRamp.active ? carry : 0
       }
       return

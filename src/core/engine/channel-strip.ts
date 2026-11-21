@@ -106,7 +106,7 @@ export class SendKnobs {
     if (index < 0 || !finitePair(values)) return
     const ramp = this.ramps[index] as LinearRamp
     this.levels[index] = values[1] as number
-    ramp.handBack(values, this.started)
+    ramp.handBack(values, this.started || (values[2] as number) > 0)
     this.carry[index] = ramp.active ? carry : 0
   }
 
@@ -289,12 +289,13 @@ export class ChannelStrip {
   /**
    * A lane on the fader stopping inside the coming block's planning horizon hands its value back: a ramp from `values[0]` to
    * `values[1]` after frame `values[2]`, whose frames the horizon's curve carries for its first `carry` frames (`peekVolume`), and
-   * which, with no lane after it, runs on after it. Values that are not finite numbers are ignored.
+   * which, with no lane after it, runs on after it. Values that are not finite numbers are ignored. It ramps from the strip's first
+   * block on, or inside it after a frame of the lane's (whole blocks plan the block before the first is mixed, I4a decision 13).
    */
   handBackVolumeAt(values: Float64Array, carry: number): void {
     if (!finitePair(values)) return
     this.volume = values[1] as number
-    this.volumeRamp.handBack(values, this.started)
+    this.volumeRamp.handBack(values, this.started || (values[2] as number) > 0)
     this.volumeCarry = this.volumeRamp.active ? carry : 0
   }
 
@@ -302,7 +303,7 @@ export class ChannelStrip {
   handBackPanAt(values: Float64Array, carry: number): void {
     if (!finitePair(values)) return
     this.pan = values[1] as number
-    this.panRamp.handBack(values, this.started)
+    this.panRamp.handBack(values, this.started || (values[2] as number) > 0)
     this.panCarry = this.panRamp.active ? carry : 0
   }
 

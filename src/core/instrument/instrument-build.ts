@@ -575,7 +575,7 @@ export class InstrumentBuild extends GraphBuild {
       automation,
       [
         { plan: plan.global, copies: 1, running: () => [global.running], keep: kept(0) },
-        { plan: plan.shared, copies: 1, running: () => [shared.running], keep: kept(1) },
+        { plan: plan.shared, copies: 1, running: () => [shared.running], keep: kept(1), whole: true },
         { plan: plan.voice, copies: lanes, running: () => slots.firstSlot().stages.map((stage) => stage.running), keep: kept(2) },
       ],
       plan.buffers,
