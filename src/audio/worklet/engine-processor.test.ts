@@ -76,21 +76,26 @@ for (const rate of [8000, 44100, 48000, 96000]) it(`prepares only a throwaway en
   expect(messages.filter(m=>m.kind === 'ready')).toHaveLength(2)
   const change = { type: 'track/setParam' as const, trackId: t.id, graph: 'notes' as const, nodeId: 'v', paramId: 'value', value: 1 }
   processor.port.onmessage({ data: { kind: 'command', command: change } }); reference.apply(change)
-  const tracks = (processor.engine as unknown as { tracks: Map<string, { apply(event: import('../../core/session').NoteEvent): void }> }).tracks
-  const notes = vi.spyOn(tracks.get(t.id)!, 'apply')
+  const { tracks, sources } = processor.engine as unknown as { tracks: Map<string, { apply(events: import('../../core/session').NoteEvents, row: number): void }>; sources: { live(sourceId: string): number } }
+  const runtime = tracks.get(t.id)!
+  // Every note the track runs, as an object taken when it runs (its list is reused).
+  const notes: import('../../core/session').NoteEvent[] = []
+  const apply = runtime.apply.bind(runtime)
+  vi.spyOn(runtime, 'apply').mockImplementation((events, row) => { notes.push(events.eventAt(row)); apply(events, row) })
   for (const n of [1,97,128,173]) {
     const l = new Float32Array(n), r = new Float32Array(n), a = new Float32Array(n), b = new Float32Array(n)
     processor.process([], [[l,r]]); reference.render(a,b)
     expect(l).toEqual(a); expect(r).toEqual(b)
   }
-  const on = notes.mock.calls.map(([e])=>e).find(e=>e.kind === 'noteOn')
-  expect(on).toMatchObject({ kind: 'noteOn', pitch: 61, identity: { source: JSON.stringify(['live','keyboard']), channel: 2, id: 'held' } })
+  const on = notes.find(e=>e.kind === 'noteOn')
+  // The keyboard's source number, its channel, and the track's first press (I4a decision 17).
+  expect(on).toMatchObject({ kind: 'noteOn', pitch: 61, identity: { source: sources.live('keyboard'), channel: 2, origin: 1, place: 0 } })
   const off = { type: 'track/noteOff' as const, trackId: t.id, note: address }
   processor.port.onmessage({ data: { kind: 'command', command: off } }); reference.apply(off)
   const l = new Float32Array(173), r = new Float32Array(173), a = new Float32Array(173), b = new Float32Array(173)
   processor.process([], [[l,r]]); reference.render(a,b)
   expect(l).toEqual(a); expect(r).toEqual(b)
-  const released = notes.mock.calls.map(([e])=>e).find(e=>e.kind === 'noteOff')
+  const released = notes.find(e=>e.kind === 'noteOff')
   expect(released?.identity).toEqual(on?.identity)
   expect(released).toMatchObject({ kind: 'noteOff', pitch: 61 })
 })

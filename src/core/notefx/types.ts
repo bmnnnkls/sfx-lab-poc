@@ -1,13 +1,6 @@
 import type { NodeCategory, ParamSpec } from '../dsp'
-import type { NoteEvent } from '../session'
+import type { NoteEvents } from '../session'
 
-/**
- * The running side of one note node: turns the note events of a beat range [from, to) into the events that
- * come out of it. Ranges are contiguous across calls, so a node may keep state (held notes, notes that must end
- * later) and may emit events that fall in a later range from a later call.
- * `beatOrigin` anchors grid-based generators to transport beat zero on the continuous render clock.
- * Input and output are sorted by time, note-offs before note-ons at the same beat.
- */
 /** The range a graph runs over, in a record its owner reuses (see `BeatSpan`): [from, to), and the transport's beat 0 on the render clock. */
 export interface GraphSpan {
   from: number
@@ -15,16 +8,27 @@ export interface GraphSpan {
   origin: number
 }
 
+/**
+ * The running side of one note node: turns the note events of a beat range [from, to) into the events that come out of it. Ranges are
+ * contiguous across calls, so a node may keep state (held notes, notes that must end later) and may emit events that fall in a later
+ * range from a later call. `origin` anchors grid-based generators to transport beat zero on the continuous render clock. Input and
+ * output are sorted by time, note-offs before note-ons at the same beat.
+ *
+ * Events are rows of lists (I4a decision 16): a processor reads its input list and writes into a list it owns, which it fills again at
+ * its next call (so a reader takes what it needs before then), and keeps the notes it holds in typed tables (`NoteTable`). In a range it
+ * allocates nothing once its lists have grown to the most a range has needed.
+ */
 export interface NoteProcessor {
   setParam(id: string, value: number): void
   /** `setParam` with the value in `io[0]`, for automation's sets every frame (a double passed to a call is boxed). */
   setParamAt?(id: string, io: Float64Array): void
-  process(input: readonly NoteEvent[], from: number, to: number, beatOrigin?: number): NoteEvent[]
-  /** `process` over `span` (`origin` is `beatOrigin`): a processor the clock drives runs every range, events or not, and a double passed to a call is boxed. */
-  processIn?(input: readonly NoteEvent[], span: GraphSpan): NoteEvent[]
+  /** The events out of `input` over `span` (`origin` is the transport's beat 0): what the graph calls, every range a processor the clock drives runs in. */
+  processIn(input: NoteEvents, span: GraphSpan): NoteEvents
+  /** `processIn` over [from, to), for tests and tools. */
+  process(input: NoteEvents, from: number, to: number, beatOrigin?: number): NoteEvents
   /** For nodes with several outputs: one event list per output, in the order of the definition's `outputs`. */
-  processAll?(input: readonly NoteEvent[], from: number, to: number, beatOrigin?: number): NoteEvent[][]
-  /** Forget everything (transport stopped, graph rebuilt). The caller silences the instrument itself. */
+  processAll?(input: NoteEvents, span: GraphSpan): readonly NoteEvents[]
+  /** Forget everything (transport stopped, graph rebuilt). The caller silences the instrument itself. Allocates nothing. */
   reset(): void
   /**
    * Given no events, it returns none on every output and changes nothing, whatever the range: the graph then skips the

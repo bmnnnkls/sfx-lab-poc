@@ -1,13 +1,14 @@
 import type { ParamSpec } from '../dsp'
 import { ParamStore } from './param-store'
-import { noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../session'
-import { NOTE_IN, NOTE_OUT, type NoteNodeDefinition, type NoteProcessor } from './types'
+import { ALL_OFF, NO_NOTES, NOTE_ON, NoteEvents, NoteTable } from '../session'
+import { SpanProcessor } from './span-processor'
+import { type GraphSpan, NOTE_IN, NOTE_OUT, type NoteNodeDefinition } from './types'
 
-/** Hands its input on unchanged. Sources and sinks do their real work in the graph, which feeds them. */
-export class Passthrough implements NoteProcessor {
+/** Hands its input on unchanged (the same list). Sources and sinks do their real work in the graph, which feeds them. */
+export class Passthrough extends SpanProcessor {
   setParam(): void {}
-  process(input: readonly NoteEvent[]): NoteEvent[] {
-    return input as NoteEvent[]
+  processIn(input: NoteEvents): NoteEvents {
+    return input
   }
   reset(): void {}
 }
@@ -65,19 +66,29 @@ const SPLIT_PARAMS: readonly ParamSpec[] = [
   { id: 'minVelocity', label: 'Min velocity', min: 0, max: 1, default: 0, step: 0.01 },
   { id: 'maxVelocity', label: 'Max velocity', min: 0, max: 1, default: 1, step: 0.01 },
 ]
+const LOW_PITCH = SPLIT_PARAMS.findIndex((param) => param.id === 'lowPitch')
+const HIGH_PITCH = SPLIT_PARAMS.findIndex((param) => param.id === 'highPitch')
+const MIN_VELOCITY = SPLIT_PARAMS.findIndex((param) => param.id === 'minVelocity')
+const MAX_VELOCITY = SPLIT_PARAMS.findIndex((param) => param.id === 'maxVelocity')
+
+/** Both branches empty. Shared, so nothing may add to them. */
+const NOTHING_SPLIT: readonly NoteEvents[] = [NO_NOTES, NO_NOTES]
+
+/** The branch a note went to, in the table's numbers. */
+const BRANCH = 0
 
 /**
  * Sends each note to `inside` when its pitch and velocity are in range, otherwise to `outside`. A note-off goes
  * where its note-on went, so a note is never started on one branch and ended on the other.
+ * The branch each sounding note took is in a typed table; the branches are lists the split fills again every call.
  */
-/** Both branches empty. Shared, so nothing may add to them. */
-const NO_EVENTS: NoteEvent[] = []
-const NOTHING_SPLIT: NoteEvent[][] = [NO_EVENTS, NO_EVENTS]
-
-class RangeSplit implements NoteProcessor {
+class RangeSplit extends SpanProcessor {
   readonly quietWhenEmpty = true
   private readonly params = new ParamStore(SPLIT_PARAMS)
-  private readonly routed = new Map<string, { branch: number; identity?: NoteIdentity }>()
+  private readonly routed = new NoteTable(1)
+  private readonly inside = new NoteEvents(16)
+  private readonly outside = new NoteEvents(16)
+  private readonly branches: readonly NoteEvents[] = [this.inside, this.outside]
 
   setParam(id: string, value: number): void {
     this.params.set(id, value)
@@ -87,36 +98,43 @@ class RangeSplit implements NoteProcessor {
     this.params.setAt(id, io)
   }
 
-  process(input: readonly NoteEvent[]): NoteEvent[] {
-    return this.processAll(input)[0] ?? []
+  processIn(input: NoteEvents, span: GraphSpan): NoteEvents {
+    return this.processAll(input, span)[0] as NoteEvents
   }
 
-  processAll(input: readonly NoteEvent[]): NoteEvent[][] {
-    if (input.length === 0) return NOTHING_SPLIT
-    const inside: NoteEvent[] = []
-    const outside: NoteEvent[] = []
-    const low = this.params.get('lowPitch')
-    const high = this.params.get('highPitch')
-    const minVelocity = this.params.get('minVelocity')
-    const maxVelocity = this.params.get('maxVelocity')
+  processAll(input: NoteEvents, _span?: GraphSpan): readonly NoteEvents[] {
+    if (input.count === 0) return NOTHING_SPLIT
+    const inside = this.inside, outside = this.outside
+    inside.clear()
+    outside.clear()
+    const values = this.params.values
+    const low = values[LOW_PITCH] as number
+    const high = values[HIGH_PITCH] as number
+    const minVelocity = values[MIN_VELOCITY] as number
+    const maxVelocity = values[MAX_VELOCITY] as number
+    const routed = this.routed
 
-    for (const event of input) {
-      if (event.kind === 'noteOn') {
-        const isInside =
-          event.pitch >= low && event.pitch <= high && event.velocity >= minVelocity && event.velocity <= maxVelocity
-        this.routed.set(noteKey(event), { branch: isInside ? 0 : 1, identity: event.identity })
-        ;(isInside ? inside : outside).push(event)
-      } else if (event.kind === 'noteOff') {
-        const branch = this.routed.get(noteKey(event))?.branch ?? 1
-        this.routed.delete(noteKey(event))
-        ;(branch === 0 ? inside : outside).push(event)
+    for (let row = 0; row < input.count; row++) {
+      const kind = input.kind[row] as number
+      if (kind === NOTE_ON) {
+        const pitch = input.pitch[row] as number, velocity = input.velocity[row] as number
+        const isInside = pitch >= low && pitch <= high && velocity >= minVelocity && velocity <= maxVelocity
+        // The index first: `set` may grow the table, and `routed.values` read before it would be the old array.
+        const entry = routed.set(input, row)
+        routed.values[entry + BRANCH] = isInside ? 0 : 1
+        ;(isInside ? inside : outside).copy(input, row)
+      } else if (kind !== ALL_OFF) {
+        const found = routed.find(input, row)
+        const branch = found >= 0 ? (routed.values[found + BRANCH] as number) : 1
+        if (found >= 0) routed.remove(found)
+        ;(branch === 0 ? inside : outside).copy(input, row)
       } else {
-        for (const [key, note] of this.routed) if (inNoteScope(note.identity, event.scope)) this.routed.delete(key)
-        inside.push(event)
-        outside.push(event)
+        for (let i = routed.count - 1; i >= 0; i--) if (routed.inScopeOf(i, input, row)) routed.remove(i)
+        inside.copy(input, row)
+        outside.copy(input, row)
       }
     }
-    return [inside, outside]
+    return this.branches
   }
 
   reset(): void {

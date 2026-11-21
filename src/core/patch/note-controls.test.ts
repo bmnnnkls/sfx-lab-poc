@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NoteGraph } from '../notefx'
-import type { NoteEvent } from '../session'
+import { type NoteEvent, NoteEvents } from '../session'
 import { type Patch, addNode, connect, createNode, describeNode, engineNoteGraph, moduleDomain, noteGraphFrom, setNodeParam } from '.'
 
 const on = (beat: number, pitch: number): NoteEvent => ({ beat, kind: 'noteOn', pitch, velocity: 0.8 })
@@ -16,7 +16,7 @@ const graph = (value: number, extra: Parameters<typeof noteGraphFrom>[0] = [], w
 const play = (patch: Patch) => {
   const noteGraph = new NoteGraph()
   noteGraph.sync(engineNoteGraph(patch, []))
-  return noteGraph.process([on(0, 60)], 0, 4, new Map())
+  return noteGraph.process(NoteEvents.from([on(0, 60)]), 0, 4, new Map()).toArray()
 }
 
 describe('note nodes have parameter sockets', () => {
@@ -76,9 +76,9 @@ describe('the engine plays a note graph with controls in it', () => {
   it('turning the control changes the parameter and does not restart the graph (no all-notes-off)', () => {
     const noteGraph = new NoteGraph()
     noteGraph.sync(engineNoteGraph(graph(0), []))
-    noteGraph.process([], 0, 4, new Map())
+    noteGraph.process(NoteEvents.from([]), 0, 4, new Map()).toArray()
     noteGraph.sync(engineNoteGraph(setNodeParam(graph(0), 'k', 'value', 5), []))
-    const events = noteGraph.process([on(4, 60)], 4, 8, new Map())
+    const events = noteGraph.process(NoteEvents.from([on(4, 60)]), 4, 8, new Map()).toArray()
     expect(events.some((e) => e.kind === 'allOff')).toBe(false)
     expect(pitches(events)).toEqual([65])
   })
@@ -89,9 +89,9 @@ describe('the engine plays a note graph with controls in it', () => {
     const wired = connect(after, { node: 'k', port: 'out' }, { node: 't', port: 'param:semitones' })
     const noteGraph = new NoteGraph()
     noteGraph.sync(engineNoteGraph(before, []))
-    noteGraph.process([], 0, 4, new Map())
+    noteGraph.process(NoteEvents.from([]), 0, 4, new Map()).toArray()
     noteGraph.sync(engineNoteGraph(wired, []))
-    const events = noteGraph.process([on(4, 60)], 4, 8, new Map())
+    const events = noteGraph.process(NoteEvents.from([on(4, 60)]), 4, 8, new Map()).toArray()
     expect(events.some((e) => e.kind === 'allOff')).toBe(false)
     expect(pitches(events)).toEqual([63])
   })

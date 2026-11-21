@@ -95,9 +95,10 @@ describe('mono and legato', () => {
 
   it('a scoped all-notes-off takes that scope’s held notes out, and the voice goes to what is left', () => {
     const instrument = instrumentOf(factPatch('frequency'), 4, { mode: 'mono' })
-    instrument.noteOn(60, 1, { source: 'keys', channel: 0, id: 'a' })
-    instrument.noteOn(64, 1, { source: 'clip', channel: 0, id: 'b' })
-    instrument.allNotesOff({ source: 'clip' })
+    // Two sources by their numbers (I4a decision 17): the keys' 1, the clip's 2.
+    instrument.noteOn(60, 1, { source: 1, channel: 0, origin: 1, place: 0 })
+    instrument.noteOn(64, 1, { source: 2, channel: 0, origin: 1, place: 0 })
+    instrument.allNotesOff({ source: 2 })
     expect(block(instrument)[5]).toBe(hz(60))
   })
 })

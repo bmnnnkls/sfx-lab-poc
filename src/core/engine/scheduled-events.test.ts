@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NoteEvent } from '../session'
+import { type AudioEvent, NoteEvents } from '../session'
 import { NoteTaps } from './note-taps'
 import { INSERTION_SORT_LIMIT, type ScheduledEvent, ScheduledEvents, type ScheduledPayload, type ScheduledTarget } from './scheduled-events'
 
@@ -13,7 +13,8 @@ const generator = (seed: number) => {
 }
 
 const target: ScheduledTarget = { runEvent: () => {} }
-const note = (id: number): NoteEvent => ({ beat: id, kind: 'noteOn', pitch: id % 128, velocity: 1 })
+/** An audio track's stop at beat `id`: what the engine's list carries (an instrument track's notes are rows of its own list). */
+const note = (id: number): AudioEvent => ({ beat: id, kind: 'stop' })
 
 /** Fills a list as the engine does: add, then place each record at a frame and with an order. */
 const fill = (events: ScheduledEvents, placed: readonly (readonly [number, number])[]): void => {
@@ -85,13 +86,13 @@ describe('ScheduledEvents', () => {
 describe('NoteTaps', () => {
   it('reads a tap only in the pass it was written in, as a map cleared every pass would', () => {
     const taps = new NoteTaps()
-    const tap = { clip: [note(1)], out: [note(2)] }
+    const tap = { clip: NoteEvents.from([{ beat: 1, kind: 'noteOn', pitch: 1, velocity: 1 }]), out: NoteEvents.from([{ beat: 2, kind: 'noteOn', pitch: 2, velocity: 1 }]) }
     expect(taps.get('a')).toBeUndefined()
     taps.set('a', tap)
     expect(taps.get('a')).toBe(tap)
     taps.clear()
     expect(taps.get('a')).toBeUndefined()
-    const later = { clip: [], out: [] }
+    const later = { clip: new NoteEvents(), out: new NoteEvents() }
     taps.set('a', later)
     expect(taps.get('a')).toBe(later)
     taps.delete('a')

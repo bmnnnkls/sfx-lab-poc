@@ -1185,6 +1185,51 @@ export const unisonScene = (live = false): SceneRun => {
 }
 
 
+/** The live-arpeggio scene's cycle: 6 beats at 120 BPM, a whole number of blocks (1 125), so the arpeggio's grid and the presses repeat. */
+const LIVE_LOOP_BEATS = 6
+
+/**
+ * Live notes through an arpeggiator and an echo (I4a step 6): a keyboard's commands on a cycle of `LIVE_LOOP_BEATS` (the objects made
+ * once, as a keyboard's would be made outside the engine): a chord pressed, the pedal down, the chord's keys up (the pedal holds them),
+ * the pedal up (they are released), a second chord pressed and released. Every note is a live note with a numbered source and press
+ * (I4a decision 17), stepped by the arpeggiator in 16ths and repeated by the echo, the repeats waiting in its pending list and released
+ * as the clock reaches them: the arpeggiator's held chord, its steps' identities, the echo's repeats and the keyboard's held keys and
+ * pedal, all in a window. Note events are rows of reused lists (I4a decision 16), so it must read 0. Probed after everything, so every
+ * earlier row keeps its place. `pressing` false (*live-arp-held*, probed after it) holds the first chord from before the start and
+ * sends nothing in a window: the same arpeggio and echo of live notes, without the commands.
+ */
+export const liveArpScene = (pressing = true): SceneRun => {
+  const base = emptyBase()
+  const notes = patchOf(
+    [
+      { id: 'clip', type: 'clipNotes' },
+      { id: 'arp', type: 'arpeggiator', params: { rate: 2, gate: 0.5 } },
+      { id: 'echo', type: 'echo', params: { time: 0, repeats: 2, decay: 0.6 } },
+      { id: 'out', type: 'noteOut' },
+    ],
+    ['clip.out>arp.in', 'arp.out>echo.in', 'echo.out>out.in'],
+    { prefix: 'live_n_' },
+  )
+  const track = instrumentTrack({ id: 'live', name: 'Live', patch: plainPatch('live_'), notes, voices: 8, clips: {} }, base.sceneCount)
+  const key = (noteId: string) => ({ sourceId: 'keys', channel: 0, noteId })
+  const press = (noteId: string, pitch: number): EngineCommand => ({ type: 'track/noteOn', trackId: 'live', note: key(noteId), pitch, velocity: 0.8 })
+  const lift = (noteId: string): EngineCommand => ({ type: 'track/noteOff', trackId: 'live', note: key(noteId) })
+  const pedal = (down: boolean): EngineCommand => ({ type: 'notes/sustain', sourceId: 'keys', channel: 0, down })
+  const cycle = Math.round((LIVE_LOOP_BEATS * 60 * SAMPLE_RATE) / (120 * BLOCK_SIZE))
+  const at: Array<readonly EngineCommand[] | undefined> = Array.from({ length: cycle }, () => undefined)
+  at[0] = [press('c', 48), press('e', 52), press('g', 55)]
+  at[280] = [pedal(true)]
+  at[300] = [lift('c'), lift('e'), lift('g')]
+  at[450] = [pedal(false)]
+  at[600] = [press('d', 50), press('f', 53), press('a', 57), press('c2', 60)]
+  at[900] = [lift('a'), lift('d'), lift('c2'), lift('f')]
+  if (!pressing) return new SceneRun('scene/live-arp-held', { ...base, tracks: [track] }, 0, at[0], { loopBeats: LIVE_LOOP_BEATS })
+  return new SceneRun('scene/live-arp', { ...base, tracks: [track] }, 0, [], {
+    loopBeats: LIVE_LOOP_BEATS,
+    everyBlock: (block) => at[block % cycle],
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1632,8 +1677,13 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(unison))
   const unisonSets = unisonScene(true)
   rows.push(await measureSceneAllocation(unisonSets))
+  // Live notes through an arpeggiator and an echo (I4a step 6), after everything, so every row above keeps its place.
+  const liveArp = liveArpScene()
+  rows.push(await measureSceneAllocation(liveArp))
+  const liveArpHeld = liveArpScene(false)
+  rows.push(await measureSceneAllocation(liveArpHeld))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

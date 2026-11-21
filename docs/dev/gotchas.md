@@ -358,10 +358,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A probe row can follow V8's tiering, not the code under test.** The *arp* scene read 140.58, 161.77 or 177.32 B a
   block at one commit by its place in the process, and a row lands on whichever tier ran in the window. The cause then
   was a voice's state as an object: `express` on the note-on path was optimised again after one of its fields
-  generalised, and its boxed reads moved. The facts are one typed array, which fixed it. What still varies in
-  the *arp* row (120 to 189 B a block with the same code, by order) is the arpeggiator's note events, which allocate on
-  their own (BACKLOG X18). Before blaming a step for a moved scene row, run the row alone and in another order at the
-  commit before. *(engine PI I3a, step 4; I3b, step 3)*
+  generalised, and its boxed reads moved. The facts are one typed array, which fixed it. With the note events rows of
+  reused lists, the *arp* row reads 0 or 1.71 B a block from run to run at one commit (BACKLOG X24). A helper as
+  small as a boolean comparison can do the same to a scene with no note in it: `ScheduledEvents.sort` comparing
+  through `goesAfter` took *session-audio* and *telemetry* from 0 to 1.1 and 0.64. Before blaming a step for a moved
+  scene row, run the row alone and in another order at the commit before. *(engine PI I3a, step 4; I3b, step 3; I4a,
+  step 6)*
 * **A double stored in a field or passed to a call boxes unless V8 inlines it.** The oscillator's `private phase`
   without an initializer boxed every store (about 1 µs a voice a block), and its per-frame `exp2` boxed a result a frame
   (4994 B a block in a fresh process with *bent* first, 0 in the probe's order). What held: an initializer on the field,

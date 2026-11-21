@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene, unisonScene } from '../harness/alloc'
+import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, liveArpScene, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene, unisonScene } from '../harness/alloc'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReportAsync } from '../harness/report'
 
@@ -24,7 +24,12 @@ import { takeReportAsync } from '../harness/report'
  * note events' bytes and nothing beyond them. Last of all the inputs the node rows leave unconnected, wired (`node/oscillator/fm`,
  * `cpu-nodes.ts`'s `wiredCases`), which must read 0; and after them the unison scene (`unisonScene`: the flagship voice at four
  * spread lanes, a held chord and *bent*'s clip notes), which must read *bent-still*'s note events and nothing beyond, and its twin
- * with the voices set from outside every few blocks (*unison-sets*), which reads the note events and what a set boxes.
+ * with the voices set from outside every few blocks (*unison-sets*), which reads the note events and what a set boxes. After them, live
+ * notes through an arpeggiator and an echo (`liveArpScene`: a keyboard's presses, releases and pedal on a cycle), which must read 0,
+ * and its twin with the chord held from the start and no command in a window (*live-arp-held*).
+ * Since I4a step 6 note events are rows of reused lists with numeric identities, which allocate nothing in a range. A few scenes still
+ * read a byte or two a block from paths that run once a note and stay at a lower tier (the parameter table and the Note node in a
+ * block a note splits) and from the commands of the live scene, the state the owner accepted (BACKLOG X24).
  * docs/dev/verification.md. About 4 minutes.
  * With ALLOC_SITES=1 the scenes and the five worst nodes are sampled once more by V8's heap profiler, and the top twenty
  * stacks and the top twenty functions of each are printed and written to the JSON as `sites`. ALLOC_SITES=noinline does the same with
@@ -74,7 +79,7 @@ describe.runIf(process.env.MEASURE)('engine allocation measure', () => {
   // audio only if the engine is deterministic: every sample of both channels of the three trial windows of each scene, at the
   // blocks the measured trials started at (the row's `warmUpBlocks`) and as long as they were (`trialBlocks`).
   it('renders every scene the same on a fork advanced to each trial window', () => {
-    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene(), bentScene(), bentStillScene(), unisonScene(), unisonScene(true)]) {
+    for (const scene of [...probeScenes(), ...lateProbeScenes(), routedScene(), setsScene(), newestScene(), telemetryScene(), bentScene(), bentStillScene(), unisonScene(), unisonScene(true), liveArpScene(), liveArpScene(false)]) {
       const from = warmUps.get(`alloc/${scene.id}`)
       expect(from).toBeGreaterThan(0)
       expect({ scene: scene.id, difference: forkDifference(scene, from as number) }).toEqual({ scene: scene.id, difference: 0 })

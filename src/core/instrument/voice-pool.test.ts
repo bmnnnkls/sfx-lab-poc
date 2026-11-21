@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inNoteScope, noteKey, sameNote, type NoteIdentity, type NoteScope } from '../session'
+import { NoteEvents, NoteTable, ROOT_PATH_HI, ROOT_PATH_LO, inNoteScope, noteKey, sameNote, sameRow, type NoteIdentity, type NoteScope } from '../session'
 import { GLIDE_NOW, GLIDE_TARGET, createGlide } from './glide'
 import { NOTE_STACK_SIZE } from './note-stack'
 import { type PoolSettings, type PoolVoice, VoicePool } from './voice-pool'
@@ -20,7 +20,8 @@ class FakeVoice implements PoolVoice {
   /** What `measurePeak` reports. */
   peak = 0
   constructor(readonly index: number, private readonly log: string[]) {}
-  start(pitch: number, velocity: number, startedAt: number, number: number): void {
+  start(pitch: number, velocities: Float64Array, at: number, startedAt: number, number: number): void {
+    const velocity = velocities[at]!
     this.active = true
     this.released = false
     this.pitch = pitch
@@ -76,7 +77,7 @@ class SortingPool {
     const voice = this.allocate()
     this.owners.delete(voice)
     if (identity) this.owners.set(voice, identity)
-    voice.start(pitch, velocity, this.clock++, 0)
+    voice.start(pitch, Float64Array.of(velocity), 0, this.clock++, 0)
   }
   noteOff(pitch: number, identity?: NoteIdentity): void {
     const held = this.voices
@@ -123,13 +124,14 @@ const generator = (seed: number) => {
   }
 }
 
+/** Sources 1 ('a') and 2 ('b'), as the engine numbers them (I4a decision 17); the last two differ from the second only in their path. */
 const IDENTITIES: (NoteIdentity | undefined)[] = [
   undefined,
-  { source: 'a', channel: 0, id: 'n1' },
-  { source: 'a', channel: 0, id: 'n2' },
-  { source: 'b', channel: 1, id: 'n1' },
-  { source: 'a', channel: 0, id: 'n1', path: [0] },
-  { source: 'a', channel: 0, id: 'n1', path: ['0'] },
+  { source: 1, channel: 0, origin: 1, place: 0 },
+  { source: 1, channel: 0, origin: 2, place: 0 },
+  { source: 2, channel: 1, origin: 1, place: 0 },
+  { source: 1, channel: 0, origin: 1, place: 0, pathHi: 5, pathLo: 9 },
+  { source: 1, channel: 0, origin: 1, place: 0, pathHi: 5, pathLo: 10 },
 ]
 
 const settings = (mode: PoolSettings['mode'], priority: PoolSettings['priority'] = 'last', glide: Partial<PoolSettings['glide']> = {}): PoolSettings => ({
@@ -164,7 +166,7 @@ describe('VoicePool', () => {
           scan.noteOff(pitch, identity)
           sort.noteOff(pitch, identity)
         } else {
-          const scope = next(2) ? { source: 'a' } : undefined
+          const scope = next(2) ? { source: 1 } : undefined
           scan.releaseAll(scope)
           sort.releaseAll(scope)
         }
@@ -353,14 +355,37 @@ describe('VoicePool', () => {
 
 describe('sameNote', () => {
   it('agrees with comparing note keys', () => {
-    const parts = [0, -0, 1, Number.NaN, Infinity, -Infinity, '1', 'null']
+    // Every field an identity has, each over values that are equal and not (−0 and 0, an origin past 2³²), and a path left out against the root's.
+    const parts = [0, -0, 1, 2 ** 40]
     const identities: NoteIdentity[] = [...IDENTITIES.filter((identity): identity is NoteIdentity => identity !== undefined)]
     for (const channel of parts) for (const step of parts) {
-      identities.push({ source: 's', channel: channel as number, id: 'x', path: [step as string | number] })
+      identities.push({ source: 3, channel, origin: step, place: 0 }, { source: 3, channel: 0, origin: 1, place: step, pathHi: channel, pathLo: step })
     }
-    identities.push({ source: 's', channel: 0, id: 'x', path: [] }, { source: 's', channel: 0, id: 'x' }, { source: 's', channel: 0, id: 'x', path: [1, 2] })
+    identities.push({ source: 3, channel: 0, origin: 1, place: 0, pathHi: ROOT_PATH_HI, pathLo: ROOT_PATH_LO }, { source: 3, channel: 0, origin: 1, place: 0 }, { source: 3, channel: 0, origin: 1, place: 0, pathHi: 1, pathLo: 2 })
     for (const a of identities) for (const b of identities) {
       expect(sameNote(a, b), `${JSON.stringify(a)} ${JSON.stringify(b)}`).toBe(noteKey({ pitch: 0, identity: a }) === noteKey({ pitch: 0, identity: b }))
+    }
+  })
+})
+
+describe('identities on rows', () => {
+  it('a row comparison and a table lookup agree with sameNote over values the columns hold', () => {
+    // Source, channel and path halves are 32-bit integers in their columns, origin and place doubles: values each holds as it is.
+    const small = [0, 1, -5]
+    const wide = [0, -0, 1, 2 ** 40]
+    const identities: NoteIdentity[] = []
+    for (const source of [1, 2]) for (const channel of small) for (const origin of wide) identities.push({ source, channel, origin, place: 3 })
+    for (const place of wide) for (const pathHi of small) for (const pathLo of small) identities.push({ source: 1, channel: 0, origin: 1, place, pathHi, pathLo })
+    identities.push({ source: 1, channel: 0, origin: 1, place: 0 }, { source: 1, channel: 0, origin: 1, place: 0, pathHi: ROOT_PATH_HI, pathLo: ROOT_PATH_LO })
+    const rows = NoteEvents.from(identities.map((identity) => ({ beat: 0, kind: 'noteOn' as const, pitch: 60, velocity: 1, identity })))
+    for (let a = 0; a < identities.length; a++) {
+      const table = new NoteTable(0, 1)
+      table.add(rows, a)
+      for (let b = 0; b < identities.length; b++) {
+        const same = sameNote(identities[a]!, identities[b]!)
+        expect(sameRow(rows, a, rows, b), `${JSON.stringify(identities[a])} ${JSON.stringify(identities[b])}`).toBe(same)
+        expect(table.find(rows, b) === 0, `${JSON.stringify(identities[a])} ${JSON.stringify(identities[b])}`).toBe(same)
+      }
     }
   })
 })
@@ -433,7 +458,7 @@ describe('mono and legato', () => {
           pool.configure(settings(mode, priority))
           const model = new SortingStack(mode, priority, sortLog)
           // Many identities, so the stack holds many entries at once (up to about 48: never full; the overflow has a test of its own).
-          const identities = [undefined, ...Array.from({ length: 90 }, (_, i): NoteIdentity => ({ source: i % 3 ? 'a' : 'b', channel: 0, id: `n${i}` }))]
+          const identities = [undefined, ...Array.from({ length: 90 }, (_, i): NoteIdentity => ({ source: i % 3 ? 1 : 2, channel: 0, origin: i, place: 0 }))]
           for (let step = 0; step < 400; step++) {
             const key = 48 + next(24)
             const identity = identities[next(next(5) === 0 ? identities.length : 6)]
@@ -446,7 +471,7 @@ describe('mono and legato', () => {
               pool.noteOff(key, identity)
               model.noteOff(key, identity)
             } else {
-              const scope = next(2) ? { source: 'a' } : undefined
+              const scope = next(2) ? { source: 1 } : undefined
               pool.releaseAll(scope)
               model.releaseAll(scope)
             }
@@ -482,7 +507,7 @@ describe('mono and legato', () => {
         const voices = Array.from({ length: 3 }, (_, i) => new FakeVoice(i, log))
         const pool = new VoicePool(voices, { spares: 2 })
         pool.configure(settings(mode, priority))
-        const identity = (i: number): NoteIdentity => ({ source: 'k', channel: 0, id: `n${i}` })
+        const identity = (i: number): NoteIdentity => ({ source: 1, channel: 0, origin: i, place: 0 })
         // The first note is the lowest key under low priority and the highest under high, so it sounds until it is dropped; the
         // others are 64 distinct keys from 40 to 103.
         const first = priority === 'high' ? 120 : 20
@@ -509,15 +534,15 @@ describe('mono and legato', () => {
     const log: string[] = []
     const voices = Array.from({ length: 4 }, (_, i) => new FakeVoice(i, log))
     const pool = new VoicePool(voices, { spares: 2 })
-    const a: NoteIdentity = { source: 'k', channel: 0, id: 'a' }
+    const a: NoteIdentity = { source: 1, channel: 0, origin: 1, place: 0 }
     pool.noteOn(48, 1, a) // a poly note, kept through the change
     pool.configure(settings('mono'))
-    pool.noteOn(60, 1, { source: 'k', channel: 0, id: 'b' })
-    pool.noteOn(62, 1, { source: 'k', channel: 0, id: 'c' })
+    pool.noteOn(60, 1, { source: 1, channel: 0, origin: 2, place: 0 })
+    pool.noteOn(62, 1, { source: 1, channel: 0, origin: 3, place: 0 })
     pool.noteOff(48, a)
     pool.configure(settings('poly'))
-    pool.noteOff(62, { source: 'k', channel: 0, id: 'c' })
-    pool.noteOff(60, { source: 'k', channel: 0, id: 'b' }) // forgotten with the stack: nothing
+    pool.noteOff(62, { source: 1, channel: 0, origin: 3, place: 0 })
+    pool.noteOff(60, { source: 1, channel: 0, origin: 2, place: 0 }) // forgotten with the stack: nothing
     expect(log).toEqual(['start 0 48 1', 'start 1 60 1', 'start 1 62 1', 'release 0', 'release 1'])
   })
 })

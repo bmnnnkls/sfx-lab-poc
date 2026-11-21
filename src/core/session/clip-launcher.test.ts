@@ -163,6 +163,20 @@ describe('ClipLauncher editing while playing', () => {
     expect(launcher.status().playingClipId).toBeNull()
   })
 
+  it('releases 17 sounding notes deleted at once, every note-off at the range’s start', () => {
+    // More releases than the launcher's list holds before it grows (16): each still at the range's start (I4a step 6's review).
+    // Each note starts in a range of its own, so the launcher's list has not grown before the releases.
+    const notes = Array.from({ length: 17 }, (_, i) => createNote(40 + i, i * 0.0625, 3))
+    const clip: Clip = { id: 'a', name: 'a', lengthBeats: 4, notes }
+    const launcher = new ClipLauncher()
+    launcher.launch(clip)
+    for (let i = 0; i < 24; i++) launcher.collectEvents(i * 0.0625, (i + 1) * 0.0625)
+    launcher.syncClips([withNotes(clip, [])])
+    const released = offs(launcher.collectEvents(1.5, 2))
+    expect(released).toHaveLength(17)
+    expect(released.every(([beat]) => beat === 1.5)).toBe(true)
+  })
+
   it('does not release a note whose first loop pass already ended', () => {
     const { launcher, clip, sustained } = setup()
     launcher.collectEvents(1.5, 3.5) // note ended at 3

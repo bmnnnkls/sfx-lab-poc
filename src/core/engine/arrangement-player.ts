@@ -1,15 +1,12 @@
 import { arrangementLoopEnd, isAudioContent } from '../project'
 import type { ArrangementClip, AudioClip, Clip } from '../project'
-import { type AudioEvent, type BeatSpan, BeatSpanRecord, type NoteEvent, type NoteIdentity } from '../session'
+import { type AudioEvent, type BeatSpan, BeatSpanRecord, BY_TIME, NO_NOTES, NOTE_OFF, NOTE_ON, type NoteEvent, NoteEvents, PASS_SPAN, ROOT_PATH_HI, ROOT_PATH_LO } from '../session'
 import { clipSettings } from './audio-clip-playback'
 
-const KIND_PRIORITY: Record<NoteEvent['kind'], number> = { allOff: 0, noteOff: 1, noteOn: 2 }
-
-const byTime = (a: NoteEvent, b: NoteEvent): number =>
-  a.beat - b.beat || (KIND_PRIORITY[a.kind] ?? 0) - (KIND_PRIORITY[b.kind] ?? 0)
-
-/** No events. Shared, so nothing may add to them: a list is made only when there is an event to put in it. */
-const NO_NOTES: NoteEvent[] = []
+/** Imported constants copied here: one read in a loop is boxed where V8 doesn't fold it. */
+const ROOT_HI = ROOT_PATH_HI
+const ROOT_LO = ROOT_PATH_LO
+const PASS = PASS_SPAN
 
 /**
  * Plays the arrangement timeline of one track: which regions sound is *derived from the transport
@@ -48,8 +45,8 @@ export class ArrangementPlayer {
 }
 
 /**
- * A MIDI clip's note times as the scan reads them, in typed arrays: reading a number from note objects of several shapes can
- * box it, and the scan reads every note of every sounding region every block. Made once per clip object played.
+ * A MIDI clip's notes as the scan reads them, in typed arrays: reading a number from note objects of several shapes can box it,
+ * and the scan reads every note of every sounding region every block. Made once per clip object played.
  */
 interface RegionNotes {
   /** The clip's length, `[0]`. */
@@ -57,6 +54,8 @@ interface RegionNotes {
   readonly starts: Float64Array
   /** Where each note ends, `start + duration`. */
   readonly ends: Float64Array
+  readonly pitches: Float64Array
+  readonly velocities: Float64Array
 }
 
 const notesByClip = new WeakMap<Clip, RegionNotes>()
@@ -68,64 +67,102 @@ const regionNotes = (clip: Clip): RegionNotes => {
       length: Float64Array.of(clip.lengthBeats),
       starts: Float64Array.from(clip.notes, (note) => note.start),
       ends: Float64Array.from(clip.notes, (note) => note.start + note.duration),
+      pitches: Float64Array.from(clip.notes, (note) => note.pitch),
+      velocities: Float64Array.from(clip.notes, (note) => note.velocity),
     }
     notesByClip.set(clip, notes)
   }
   return notes
 }
 
-/** Note events of a track's arrangement, derived from the transport range. */
+/**
+ * Note events of a track's arrangement, derived from the transport range. Each note's identity (I4a decision 17): the track's source,
+ * channel 0, the region's number (`origin`), and its pass times `PASS_SPAN` plus its number (`place`); regions and notes are numbered
+ * by their ids when they are set, so an edit keeps a sounding note's numbers.
+ */
 export class ArrangementNotes extends ArrangementPlayer {
   /** `collectEvents`'s range, kept here rather than passed (see `BeatSpan`). */
   private readonly span: BeatSpan = new BeatSpanRecord()
+  /** The events of the latest `collect`, reused by the next: made when regions are first set (command time). */
+  private out: NoteEvents | null = null
+  /** Each region id's number and each note id's number, given when they are first set. */
+  private readonly regionNumbers = new Map<string, number>()
+  private readonly noteNumbers = new Map<string, number>()
+  /** `regions`' numbers, in their order, and each clip's notes' numbers. */
+  private numbers = new Float64Array(0)
+  private readonly clipNumbers = new WeakMap<Clip, Float64Array>()
 
-  constructor(private readonly source: string) {
+  /** `source`: the number of the notes' source (I4a decision 17); without one the notes carry no identity. */
+  constructor(private readonly source?: number) {
     super()
   }
 
   setRegions(regions: readonly ArrangementClip[]): void {
     super.setRegions(regions)
-    // Each clip's note times made now, not when the song first reaches it.
-    for (const region of regions) if (!isAudioContent(region.content)) regionNotes(region.content)
+    if (regions.length > 0) this.out ??= new NoteEvents(16)
+    this.numbers = Float64Array.from(regions, (region) => this.numberOf(this.regionNumbers, region.id))
+    // Each clip's note times and numbers made now, not when the song first reaches it.
+    for (const region of regions) {
+      if (isAudioContent(region.content)) continue
+      const clip = region.content
+      regionNotes(clip)
+      if (!this.clipNumbers.has(clip)) this.clipNumbers.set(clip, Float64Array.from(clip.notes, (note) => this.numberOf(this.noteNumbers, note.id) % PASS_SPAN))
+    }
   }
 
-  /**
-   * Events in [from, to), sorted by time. Ranges must be contiguous so every event is emitted once.
-   * A region is followed one boundary past its end, so a note that runs to the end is released there.
-   * A range without events returns a shared empty list (nothing may add to it), so it allocates nothing.
-   */
+  private numberOf(numbers: Map<string, number>, id: string): number {
+    let number = numbers.get(id)
+    if (number === undefined) {
+      number = numbers.size
+      numbers.set(id, number)
+    }
+    return number
+  }
+
+  /** Events in [from, to) as objects, for tests and tools (`collect` is the engine's). */
   collectEvents(from: number, to: number): NoteEvent[] {
     this.span.from = from
     this.span.to = to
-    return this.collect(this.span)
+    return this.collect(this.span).toArray()
   }
 
-  /** `collectEvents` over `span`'s range. */
-  collect(span: BeatSpan): NoteEvent[] {
+  /**
+   * Events in [from, to), sorted by time, in a list reused by the next call. Ranges must be contiguous so every event is emitted once.
+   * A region is followed one boundary past its end, so a note that runs to the end is released there. Allocates nothing once the list
+   * has grown to the most a range has held.
+   */
+  collect(span: BeatSpan): NoteEvents {
     const from = span.from, to = span.to
-    let events = NO_NOTES
+    const events = this.out
+    // No region set yet: nothing to play, and no list to fill.
+    if (events === null) return NO_NOTES
+    events.clear()
     const regions = this.regions
     for (let r = 0; r < regions.length; r++) {
       if (!this.soundsIn(r, from, to)) continue
       const region = regions[r] as ArrangementClip
       const clip: Clip | AudioClip = region.content
       if (isAudioContent(clip)) continue
-      events = this.regionNoteEvents(clip, region, r, span, events)
+      this.regionNoteEvents(clip, r, span, events)
     }
-    return events.length > 1 ? events.sort(byTime) : events
+    events.sort(BY_TIME)
+    return events
   }
 
   /**
-   * The note events of MIDI region `index` in `span`, added to `events` (or to a new list when `events` is the shared empty
-   * one; the list is returned). A non-looping region plays *once*, spanning its own length; notes are cut at its end. A
-   * looping region repeats its clip, each pass cut at the pass end (a note runs at most to the end of the clip), until the
-   * loop end — which may fall mid-pass and cut that pass short. A method, and its numbers read from typed arrays and the
-   * span, so nothing is boxed in the scan (every block); only an event made allocates.
+   * The note events of MIDI region `index` in `span`, added to `events`. A non-looping region plays *once*, spanning its own length;
+   * notes are cut at its end. A looping region repeats its clip, each pass cut at the pass end (a note runs at most to the end of the
+   * clip), until the loop end — which may fall mid-pass and cut that pass short. A method, and its numbers read from typed arrays and the
+   * span, so nothing is boxed in the scan (every block).
    */
-  private regionNoteEvents(clip: Clip, region: ArrangementClip, index: number, span: BeatSpan, events: NoteEvent[]): NoteEvent[] {
+  private regionNoteEvents(clip: Clip, index: number, span: BeatSpan, events: NoteEvents): void {
     const notes = regionNotes(clip)
     const length = notes.length[0] as number
     const noteStarts = notes.starts, noteEnds = notes.ends
+    const numbers = this.clipNumbers.get(clip) as Float64Array
+    const identified = this.source !== undefined
+    const source = this.source ?? 0
+    const region = this.numbers[index] as number
     const startBeat = this.starts[index] as number
     const localFrom = span.from - startBeat
     const localTo = span.to - startBeat
@@ -149,24 +186,37 @@ export class ArrangementNotes extends ArrangementPlayer {
         const off = passStart + (passLength < end ? passLength : passLength !== passLength ? passLength : end)
         const starts = on >= localFrom && on < localTo
         const ends = off >= localFrom && off < localTo
-        // Identity belongs to an emitted event, not every idle scan of every stored note.
         if (!starts && !ends) continue
-        const note = clip.notes[i]!
-        if (events === NO_NOTES) events = []
-        const identity: NoteIdentity = {
-          source: this.source,
-          channel: 0,
-          id: JSON.stringify(region.loop ? ['arr', region.id, pass, note.id] : ['arr', region.id, note.id]),
-        }
+        const place = pass * PASS + (numbers[i] as number)
         if (starts) {
-          events.push({ beat: startBeat + on, kind: 'noteOn', pitch: note.pitch, velocity: note.velocity, identity })
+          const row = events.add(NOTE_ON)
+          events.beat[row] = startBeat + on
+          events.pitch[row] = notes.pitches[i] as number
+          events.velocity[row] = notes.velocities[i] as number
+          if (identified) {
+            events.identified[row] = 1
+            events.source[row] = source
+            events.origin[row] = region
+            events.place[row] = place
+            events.pathHi[row] = ROOT_HI
+            events.pathLo[row] = ROOT_LO
+          }
         }
         if (ends) {
-          events.push({ beat: startBeat + off, kind: 'noteOff', pitch: note.pitch, identity })
+          const row = events.add(NOTE_OFF)
+          events.beat[row] = startBeat + off
+          events.pitch[row] = notes.pitches[i] as number
+          if (identified) {
+            events.identified[row] = 1
+            events.source[row] = source
+            events.origin[row] = region
+            events.place[row] = place
+            events.pathHi[row] = ROOT_HI
+            events.pathLo[row] = ROOT_LO
+          }
         }
       }
     }
-    return events
   }
 }
 

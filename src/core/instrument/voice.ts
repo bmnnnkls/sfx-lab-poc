@@ -275,11 +275,11 @@ export class Voice {
   }
 
   /**
-   * Starts a note: its key, its velocity, its order among the pool's note-ons and its number from the run's counter. The pool has
-   * set `glide` before. The nodes keep their state (a reused voice's oscillators run on, a mono voice's envelope retriggers from its
-   * level); a stolen one was `reset` first.
+   * Starts a note: its key, its velocity (`velocities[at]`, read there: a double passed to a call is boxed), its order among the pool's
+   * note-ons and its number from the run's counter. The pool has set `glide` before. The nodes keep their state (a reused voice's
+   * oscillators run on, a mono voice's envelope retriggers from its level); a stolen one was `reset` first.
    */
-  start(pitch: number, velocity: number, startedAt: number, number: number): void {
+  start(pitch: number, velocities: Float64Array, at: number, startedAt: number, number: number): void {
     // A mono retrigger of a note that has sounded: the velocity, pressure, bend and slide go on from where they are, and ramp to the
     // new note's (`render`). Nothing here reads a fraction into a local: this path can run unoptimised, which would box it. A second
     // start before any render keeps what the first set.
@@ -295,7 +295,7 @@ export class Voice {
     this.rendered = false
     this.fresh = true
     this.ageFrames = 0
-    this.velocity[0] = velocity
+    this.velocity[0] = velocities[at] as number
     const lanes = this.laneFacts
     for (let lane = 0; lane < lanes.length; lane++) {
       const facts = lanes[lane] as VoiceState

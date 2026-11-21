@@ -357,12 +357,6 @@ Things that shipped without the check their plan asked for.
   its image. It changes the decoder (`keepChannels`, `src/audio/decode-audio.ts`), the stored sample and its `SampleInfo`,
   and the wave editor, which counts the kept channels before a file's audio loads; the sampler's and the audio track's
   played count follow (the owner, 2026-11-16).
-- **X18 The allocation probe's *arp* scene reads 120 to 189 B a block by its order in the process, depending on V8's
-  tiering.** In the probe's own order it reads 140.58 to 145.59. Its voice part is gone: I3b's voice facts (one typed array, decision
-  260) left no site in the voice, the instrument or the Note node, and took *routed* to 0 and *arrangement* from 96.84 to 1.43.
-  What the row still allocates is the arpeggiator's note events (`childIdentity`, the `sort` in `arpSequence`, `qualify`,
-  `fire`), which I4a pools with numeric identities (ADR-0005, "Note scheduling"); re-baseline the row then
-  ([measurements/engine-pi-i3a/final](measurements/engine-pi-i3a/final/README.md#allocation) for the earlier readings).
 - **X19 Small things I3a left in the engine and the patcher**, none reached by shipped content or measured as a real
   cost:
   * the layout module: the general downmix path starts its sum at +0, so a −0 input comes out +0 (stereo to mono takes
@@ -427,6 +421,13 @@ Things that shipped without the check their plan asked for.
   a block a voice, accepted in decision 260): skipping the unwired ones needs ADR-0005's contract to say that an output
   the plan leaves unwired gets no buffer. The other, a suspect and not measured, is the oscillator copying its unbuffered
   `waveform` and `detune` into its lanes whenever any parameter has a buffer. Due: I4b.
+- **X24 The allocation probe's note scenes read under 2 B a block, not 0.** After I4a's step 6 made note events rows
+  of reused lists, five scenes keep a residue that settles over the trials as V8 warms the code: *Drop* 0.57, *steal*
+  0.85, *arp* 0 or 1.71 by run, *arrangement* 1.56 (1.43 before, the 0.13 with no site found) and *live-arp* 0.87 (its
+  twin with the same notes held and no commands reads 0). The sites are code that runs once a note, not note-event
+  code: `ParamTable.valueAt` in blocks a note splits, the Note node's `writeFact` ramp after a note-on, and
+  `Voice.measurePeak` on a steal's search. *unison-sets* reads 7.0 from `VoicePool.configure` on `track/setVoices`, a
+  command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan.
 
 ## Effects and audio editing
 

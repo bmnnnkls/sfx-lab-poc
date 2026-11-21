@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import type { NoteEvent } from '../session'
+import { type NoteEvent, NoteEvents } from '../session'
 import { findNoteNode } from './registry'
-import type { NoteProcessor } from './types'
+
+/**
+ * A processor driven on lists (I4a decision 16): each call's events are put in a list, and the list it returns is read back as objects
+ * at once (it fills it again at its next call). The cases below are written with objects, as they were.
+ */
+interface Driven {
+  setParam(id: string, value: number): void
+  process(events: NoteEvent[], from: number, to: number, beatOrigin?: number): NoteEvent[]
+}
 
 const on = (beat: number, pitch: number, velocity = 0.8): NoteEvent => ({ beat, kind: 'noteOn', pitch, velocity })
 const off = (beat: number, pitch: number): NoteEvent => ({ beat, kind: 'noteOff', pitch })
 const allOff = (beat: number): NoteEvent => ({ beat, kind: 'allOff' })
 
-const make = (type: string, params: Record<string, number> = {}): NoteProcessor => {
+const make = (type: string, params: Record<string, number> = {}): Driven => {
   const processor = findNoteNode(type)!.create()
   for (const [id, value] of Object.entries(params)) processor.setParam(id, value)
-  return processor
+  return {
+    setParam: (id, value) => processor.setParam(id, value),
+    process: (events, from, to, beatOrigin) => processor.process(NoteEvents.from(events), from, to, beatOrigin).toArray(),
+  }
 }
 const ons = (events: NoteEvent[]) => events.filter((event) => event.kind === 'noteOn') as Extract<NoteEvent, { kind: 'noteOn' }>[]
 const summary = (events: NoteEvent[]) => events.map((e) => `${e.beat}:${e.kind === 'allOff' ? 'X' : (e.kind === 'noteOn' ? '+' : '-') + e.pitch}`)
@@ -43,7 +54,7 @@ describe('transpose', () => {
 
 describe('scale lock', () => {
   const lock = (params: Record<string, number>) => make('scaleLock', params)
-  const snapped = (p: NoteProcessor, pitch: number) => ons(p.process([on(0, pitch)], 0, 1))[0]!.pitch
+  const snapped = (p: Driven, pitch: number) => ons(p.process([on(0, pitch)], 0, 1))[0]!.pitch
 
   it('moves notes that are not in the scale to the nearest one that is', () => {
     const cMinor = lock({ root: 0, scale: 1 })

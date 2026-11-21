@@ -79,7 +79,10 @@ export class Transport {
     // `beatsPerSample` written out: a getter that isn't inlined returns a boxed double.
     const beatsPerSample = this.tempo / 60 / this.sampleRate
     into.from = fromFrames === 0 && this.eventsStart !== null ? this.eventsStart : this.positionBeats + fromFrames * beatsPerSample
-    into.to = Math.min(this.positionBeats + toFrames * beatsPerSample, this.eventsEnd)
+    // `Math.min(to, eventsEnd)` written out to the same result (NaN in, NaN out; of two zeros −0 if either is): this runs for every
+    // track every range, and a tier that calls the builtin out of line boxes its result.
+    const to = this.positionBeats + toFrames * beatsPerSample, end = this.eventsEnd
+    into.to = to < end ? to : end < to ? end : to !== to ? to : end !== end ? end : to === 0 && 1 / end < 0 ? end : to
   }
 
   /**

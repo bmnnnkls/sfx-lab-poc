@@ -4,7 +4,7 @@ import type { Channels } from '../dsp'
 import { type GraphPlan, type InstrumentPlan, LinearRamp, MAX_BLOCK_FRAMES, MIXER_SMOOTH_MS, RAMP_TO, createNonFiniteCount, sanitizeFrames, smoothingFrames } from '../instrument'
 import { SampleBank } from '../sample'
 import { type ExpressionControl, LANE_SOURCE, isExpressionControl } from '../midi'
-import { type BeatSpan, BeatSpanRecord, type LauncherStatus, type NoteScope } from '../session'
+import { type BeatSpan, BeatSpanRecord, type LauncherStatus, type NoteEvents, type NoteScope } from '../session'
 import { Transport } from '../transport'
 import { AudioBoard } from './audio-board'
 import { AudioTaps } from './audio-taps'
@@ -23,7 +23,7 @@ import { NoteTaps } from './note-taps'
 import { SamplePreview } from './sample-preview'
 import { ScheduledEvents } from './scheduled-events'
 import type { EngineStatus } from './status'
-import { clipSource, liveSource } from './live-notes'
+import { NoteSources } from './note-sources'
 import { TrackRuntime } from './track-runtime'
 
 /** How an engine is made. */
@@ -158,6 +158,8 @@ export class Engine {
   private audioTrackList: { readonly id: string; readonly track: AudioTrackRuntime }[] | null = null
   /** What each track's note graph produced in the current block, for other tracks to read. */
   private readonly noteTaps = new NoteTaps()
+  /** The numbers of the notes' sources (I4a decision 17): each track's clips and each live source, numbered when first named. */
+  private readonly sources = new NoteSources()
   /** The block's audio-clip starts and stops: records reused from block to block (each instrument track keeps its notes', `scheduled`). */
   private readonly audioEvents = new ScheduledEvents()
   /** Where the block being mixed starts, handed to the tracks in the one `MixContext` (both reused by every block). */
@@ -346,11 +348,14 @@ export class Engine {
           this.instrument(command.trackId)?.expressAt(command.sourceId, command.channel, command.control, io)
         }
         break
-      case 'notes/sustain':
-        for (const track of this.tracks.values()) if (track instanceof TrackRuntime) track.sustain(command.sourceId, command.channel, command.down)
+      case 'notes/sustain': {
+        // Over the instrument tracks' list, kept between edits: a `Map`'s iterator would be made for every pedal.
+        const tracks = this.noteTracks()
+        for (let t = 0; t < tracks.length; t++) (tracks[t] as TrackRuntime).sustain(command.sourceId, command.channel, command.down)
         break
+      }
       case 'notes/releaseSource':
-        this.cancelNotes({ source: liveSource(command.sourceId), ...(command.channel === undefined ? {} : { channel: command.channel }) })
+        this.cancelNotes({ source: this.sources.live(command.sourceId), ...(command.channel === undefined ? {} : { channel: command.channel }) })
         for (const track of this.tracks.values()) if (track instanceof TrackRuntime) track.restExpression(command.sourceId, command.channel)
         break
       case 'notes/panic':
@@ -778,7 +783,7 @@ export class Engine {
   private seekArrangement(beat: number, eventsFrom?: number): void {
     this.transport.seek(beat, eventsFrom)
     // A track's notes may come from another track's timeline through a tap: release every source it can hear.
-    for (const { tracks, ids } of this.components()) for (const track of tracks) for (const id of ids) track.cancelNotes({ source: clipSource(id) })
+    for (const { tracks, ids } of this.components()) for (const track of tracks) for (const id of ids) track.cancelNotes({ source: this.sources.clip(id) })
     for (const track of this.tracks.values()) if (track instanceof AudioTrackRuntime) track.seekArrangement()
   }
 
@@ -1010,11 +1015,24 @@ export class Engine {
       this.transport.eventsInto(cursor, cursor + frames, events)
       if (range.playing) range.transportFrom = events.from
       range.transportTo = events.to
-      track.schedule(range, this.noteTaps, scheduled)
-      for (let i = start; i < scheduled.count; i++) {
-        const event = scheduled.at(i)
-        event.frame = cursor + this.eventFrame(event.beat, from, frames)
-      }
+      track.schedule(range, this.noteTaps)
+      this.placeFrames(scheduled, start, cursor, frames)
+    }
+  }
+
+  /**
+   * The frames of the rows `start` on of a track's list, scheduled over `frames` samples from `cursor`: each its beat rounded to a frame of
+   * the block (`eventFrame`, written out here over the list's own columns, so no beat crosses a call: a double passed to one is boxed).
+   */
+  private placeFrames(list: NoteEvents, start: number, cursor: number, frames: number): void {
+    const from = this.noteBeat + cursor * this.beatsPerSample
+    const beatsPerSample = this.beatsPerSample
+    const last = frames - 1
+    const beats = list.beat, placed = list.frame
+    for (let i = start; i < list.count; i++) {
+      const frame = Math.round(((beats[i] as number) - from) / beatsPerSample)
+      const capped = frame < last ? frame : frame !== frame ? frame : last
+      placed[i] = cursor + (capped > 0 ? capped : capped !== capped ? capped : 0)
     }
   }
 
@@ -1360,6 +1378,7 @@ export class Engine {
           this.builds,
           command.layout,
           command.tuning,
+          this.sources,
         )
         // The instrument first, then its insert graph, as they have always been made; with no budget both are installed here.
         track.setPatch(command.plan as InstrumentPlan)

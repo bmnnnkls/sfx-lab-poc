@@ -7,10 +7,11 @@ import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { Patch } from '../patch'
 import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, type VoiceSettings, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
-import { type BeatSpan, BeatSpanRecord, ClipLauncher, type LauncherStatus, type NoteEvent, type NoteScope } from '../session'
+import { ALL_OFF, type BeatSpan, BeatSpanRecord, BY_BEAT, BY_FRAME, CHANNEL_SCOPE, ClipLauncher, type LauncherStatus, NO_NOTES, NOTE_OFF, NOTE_ON, NoteEvents, type NoteScope, SOURCE_SCOPE } from '../session'
 import { ArrangementNotes } from './arrangement-player'
 import type { PlaybackMode } from './playable-track'
-import { LiveNotes, clipSource, type LiveNoteAddress } from './live-notes'
+import { LiveNotes, type LiveNoteAddress } from './live-notes'
+import { NoteSources } from './note-sources'
 import { ChannelStrip, SendKnobs } from './channel-strip'
 import { Duck } from './duck'
 import type { GraphBuilds } from './graph-builds'
@@ -18,14 +19,13 @@ import { InsertGraph } from './insert-graph'
 import { KeptSets } from './kept-sets'
 import { PendingGraph } from './pending-graph'
 import type { MixContext, PlayableTrack, ScheduleRange } from './playable-track'
-import { ScheduledEvents, type ScheduledPayload, type ScheduledTarget } from './scheduled-events'
 
-/** The records a track's list of a block's notes starts with (`ScheduledEvents`): a block of a dense arpeggio holds a few. */
+/** The rows a track's list of a block's notes starts with (`scheduled`): a block of a dense arpeggio holds a few. */
 const TRACK_EVENTS = 16
 
 /** How long an audition note sounds before it is released. */
 const AUDITION_SECONDS = 0.3
-const EMPTY_EVENTS: NoteEvent[] = []
+const EMPTY_EVENTS = NO_NOTES
 
 /**
  * Each kind of control's range, minimum then maximum: the wheel's, pressure's, a CC's (which doesn't depend on its number).
@@ -41,12 +41,19 @@ interface ExpressionWriter {
 }
 
 /** Live, audio-thread counterpart of a project Track: voice + clip player + level. */
-export class TrackRuntime implements PlayableTrack, ScheduledTarget {
+export class TrackRuntime implements PlayableTrack {
   private readonly launcher: ClipLauncher
   private readonly arrangement: ArrangementNotes
   private mode: PlaybackMode = 'session'
-  private readonly live = new LiveNotes()
-  private cancellations: (NoteScope | undefined)[] = []
+  private readonly live: LiveNotes
+  /**
+   * The cancellations not yet scheduled, as everything-off rows (their scopes; the beat is the next range's start), and the graph's output
+   * with them in front: made with the track, since a cancellation can come from inside a render (a loop jump's), reused after.
+   */
+  private readonly cancellations = new NoteEvents(4)
+  private readonly cancelled = new NoteEvents(16)
+  /** A range's clip and live notes together: made at the first live note (command time), reused every range after. */
+  private input: NoteEvents | null = null
   private readonly graph = new NoteGraph()
   private noteControls?: NoteControlGraph
   readonly strip: ChannelStrip
@@ -128,11 +135,11 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /** A value `setParam` hands on in place (a double passed to a call is boxed). */
   private readonly setValue = new Float64Array(1)
   /**
-   * The block's notes for this track, each at its frame (the engine schedules them here, `schedule`'s `into`), which the track runs as
-   * its instrument renders (`mixInto`, I4a decision 13): reused every block. It starts with `TRACK_EVENTS` records and doubles the first
-   * time a block needs more, outside the steady state.
+   * The block's notes for this track (I4a decision 16), each at its frame (`schedule` adds them, the engine sets their frames), which the
+   * track runs as its instrument renders (`mixInto`, I4a decision 13): reused every block. It starts with `TRACK_EVENTS` rows and doubles
+   * the first time a block needs more, outside the steady state.
    */
-  readonly scheduled = new ScheduledEvents(TRACK_EVENTS)
+  readonly scheduled = new NoteEvents(TRACK_EVENTS)
   /** The helper graph's values go to the note graph through this, bound once (no closure per block). */
   private readonly setNoteParam = (nodeId: string, paramId: string, value: number): void => this.graph.setParam(nodeId, paramId, value)
 
@@ -156,11 +163,15 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     layout: EndLayout = DEFAULT_END_LAYOUT,
     /** The pitch each key plays (`track/setTuning`); each key itself when not given. */
     private tuning?: Float64Array,
+    /** The engine's numbers of the notes' sources (I4a decision 17): this track's clips', and every live source's. */
+    sources: NoteSources = new NoteSources(),
   ) {
     this.layout = layout
     this.nextLayout = layout
-    this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, clipSource(trackId))
-    this.arrangement = new ArrangementNotes(clipSource(trackId))
+    const source = sources.clip(trackId)
+    this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, source)
+    this.arrangement = new ArrangementNotes(source)
+    this.live = new LiveNotes(sources)
     this.expression = createTrackExpression(bendRange)
     this.fx = new InsertGraph(sampleRate, samples, nonFinite, builds)
     this.duck = new Duck(sampleRate)
@@ -177,7 +188,10 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return this.graph.sync(graph)
   }
 
-  noteOn(note: LiveNoteAddress, pitch: number, velocity: number): void { this.live.noteOn(note, pitch, velocity) }
+  noteOn(note: LiveNoteAddress, pitch: number, velocity: number): void {
+    this.input ??= new NoteEvents(16)
+    this.live.noteOn(note, pitch, velocity)
+  }
   noteOff(note: LiveNoteAddress): void { this.live.noteOff(note) }
   sustain(sourceId: string, channel: number, down: boolean): void { this.live.sustain(sourceId, channel, down) }
 
@@ -237,11 +251,20 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     return this.expression
   }
 
-  /** Cancel ownership even when the graph has no connected source/sink. */
+  /**
+   * Cancel ownership even when the graph has no connected source/sink. A command, or a loop jump inside a render: it allocates only when
+   * more cancellations wait than ever before (the list doubles).
+   */
   cancelNotes(scope?: NoteScope): void {
     this.live.clear(scope)
     this.graph.cancel(scope)
-    this.cancellations.push(scope)
+    const cancellations = this.cancellations
+    const row = cancellations.add(ALL_OFF)
+    if (scope) {
+      cancellations.identified[row] = scope.channel === undefined ? SOURCE_SCOPE : CHANNEL_SCOPE
+      cancellations.source[row] = scope.source
+      cancellations.channel[row] = scope.channel ?? 0
+    }
     this.instrument?.allNotesOff(scope)
     if (!scope) this.audition = null
   }
@@ -589,49 +612,73 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   }
 
   /**
-   * Adds this range's notes to `into`. Allocates only for events: a range without any reads and passes on shared empty
-   * lists.
+   * Adds this range's notes to `scheduled` (the engine sets their frames). Allocates nothing once the lists have grown to the most a
+   * range has held: the notes are rows copied from list to list (I4a decision 16).
    */
-  schedule(range: ScheduleRange, board: TapBoard, into: ScheduledEvents): void {
+  schedule(range: ScheduleRange, board: TapBoard): void {
     this.noteControls?.process(this.setNoteParam)
     const from = range.from, to = range.to
     // Clips follow transport; the graph follows a continuous render clock even while stopped.
-    let sourceEvents = EMPTY_EVENTS
+    let clipEvents = EMPTY_EVENTS
     if (range.playing) {
       const transportFrom = range.transportFrom
       this.beatOrigin = from - transportFrom
       const span = this.clipSpan
       span.from = transportFrom
       span.to = range.transportTo
-      sourceEvents = this.mode === 'arrangement' ? this.arrangement.collect(span) : this.launcher.collect(span)
-      if (sourceEvents.length) sourceEvents = onRenderClock(sourceEvents, from, transportFrom)
+      clipEvents = this.mode === 'arrangement' ? this.arrangement.collect(span) : this.launcher.collect(span)
+      // Moved from the transport's beats to the render clock's, in the clips' own list (reused, read only here).
+      for (let row = 0; row < clipEvents.count; row++) clipEvents.beat[row] = from + (clipEvents.beat[row] as number) - transportFrom
     }
-    const clipEvents = sourceEvents
-    const live = this.live.idle ? EMPTY_EVENTS : this.live.take(from)
-    const input = live.length ? [...clipEvents, ...live].sort((a, b) => a.beat - b.beat) : clipEvents
+    let input = clipEvents
+    const live = this.live
+    if (!live.idle) {
+      // The keyboard's notes at the range's start, after the clips' notes at that beat: the stable sort by beat the arrays had.
+      input = this.input as NoteEvents
+      input.clear()
+      input.append(clipEvents)
+      const pending = live.pending
+      for (let row = 0; row < pending.count; row++) {
+        // The index first: `copy` may grow the list, and `input.beat` read before it would be the old array.
+        const copied = input.copy(pending, row)
+        input.beat[copied] = from
+      }
+      live.taken()
+      input.sort(BY_BEAT)
+    }
     const graphSpan = this.graphSpan
     graphSpan.from = from
     graphSpan.to = to
     graphSpan.origin = this.beatOrigin
     let events = this.graph.processSpan(input, graphSpan, board)
-    if (this.cancellations.length) {
-      events = withCancellations(this.cancellations, from, events)
-      this.cancellations.length = 0
+    const cancellations = this.cancellations
+    if (cancellations.count) {
+      const cancelled = this.cancelled
+      cancelled.clear()
+      for (let row = 0; row < cancellations.count; row++) {
+        const copied = cancelled.copy(cancellations, row)
+        cancelled.beat[copied] = from
+      }
+      cancelled.append(events)
+      cancellations.clear()
+      events = cancelled
     }
     // Held, the track keeps its clips', its note graph's and its keyboard's time, and plays, taps and keeps none of their notes.
     if (this.holding) return
     this.tap.clip = input
     this.tap.out = events
     board.set(this.trackId, this.tap)
-    for (let i = 0; i < events.length; i++) {
-      const event = events[i] as NoteEvent
-      into.add(this, event)
-    }
+    this.scheduled.append(events)
   }
 
-  /** Runs a note this track scheduled, at its sample (`mixInto` renders up to its frame first). */
-  runEvent(event: ScheduledPayload): void {
-    this.apply(event as NoteEvent)
+  /** Runs the note at row `row` of `events` (this track's schedule), at its sample (`mixInto` renders up to its frame first). */
+  apply(events: NoteEvents, row: number): void {
+    const instrument = this.instrument
+    if (instrument === null) return
+    const kind = events.kind[row] as number
+    if (kind === NOTE_ON) instrument.noteOnAt(events, row)
+    else if (kind === NOTE_OFF) instrument.noteOffAt(events, row)
+    else instrument.allNotesOffIn(events.identified[row] as number, events.source[row] as number, events.channel[row] as number)
   }
 
   launchScene(scene: number): void {
@@ -645,7 +692,7 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
     this.launcher.reset()
     this.arrangement.reset()
     this.live.clear()
-    this.cancellations = []
+    this.cancellations.clear()
     this.graph.reset()
     this.audition = null
     this.instrument?.allNotesOff()
@@ -655,7 +702,8 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   auditionNote(pitch: number, velocity: number): void {
     this.endAudition()
     const instrument = this.instrument
-    if (instrument === null) return
+    // A key that is not a whole number in 0..127 plays nothing, as a live note's (`LiveNotes.noteOn`): a command never throws.
+    if (instrument === null || !Number.isInteger(pitch) || pitch < 0 || pitch > 127) return
     instrument.noteOn(pitch, velocity)
     this.audition = { pitch, framesLeft: Math.round(AUDITION_SECONDS * this.sampleRate) }
   }
@@ -663,22 +711,6 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   private endAudition(): void {
     if (this.audition) this.instrument?.noteOff(this.audition.pitch)
     this.audition = null
-  }
-
-  private apply(event: NoteEvent): void {
-    const instrument = this.instrument
-    if (instrument === null) return
-    switch (event.kind) {
-      case 'noteOn':
-        instrument.noteOn(event.pitch, event.velocity, event.identity)
-        break
-      case 'noteOff':
-        instrument.noteOff(event.pitch, event.identity)
-        break
-      case 'allOff':
-        instrument.allNotesOff(event.scope)
-        break
-    }
   }
 
   /**
@@ -691,12 +723,13 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   mixInto(left: Float32Array, right: Float32Array, offset: number, frames: number, mix: MixContext): void {
     const instrument = this.instrument
     const events = this.scheduled
-    events.sort(false)
+    events.sort(BY_FRAME)
     const count = events.count
+    const eventFrames = events.frame
     let next = 0
-    while (next < count && events.at(next).frame <= 0) ScheduledEvents.run(events.at(next++))
+    while (next < count && (events.frame[next] as number) <= 0) this.apply(events, next++)
     if (this.holding || instrument === null) {
-      while (next < count) ScheduledEvents.run(events.at(next++))
+      while (next < count) this.apply(events, next++)
       events.clear()
       return
     }
@@ -706,13 +739,12 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       instrument.beginBlock(frames)
       let cursor = 0
       while (next < count) {
-        const event = events.at(next++)
-        const at = event.frame
+        const at = eventFrames[next] as number
         if (at > cursor) {
           instrument.renderPart(cursor, at - cursor)
           cursor = at
         }
-        ScheduledEvents.run(event)
+        this.apply(events, next++)
       }
       instrument.renderPart(cursor, frames - cursor)
       dry = instrument.endBlock()
@@ -735,24 +767,4 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
       if (this.audition.framesLeft <= 0) this.endAudition()
     }
   }
-}
-
-/*
- * The helpers below hold the per-event work of `schedule` out of it: a closure there that reads one of its locals would
- * make it allocate a context for them on every call, events or not.
- */
-
-/** The clips' events moved from the transport's beats to the render clock's (`from` is `transportFrom` there). */
-const onRenderClock = (events: readonly NoteEvent[], from: number, transportFrom: number): NoteEvent[] => {
-  const moved: NoteEvent[] = []
-  for (const event of events) moved.push({ ...event, beat: from + event.beat - transportFrom })
-  return moved
-}
-
-/** An everything-off at `beat` for each pending cancellation, ahead of `events`. */
-const withCancellations = (cancellations: readonly (NoteScope | undefined)[], beat: number, events: readonly NoteEvent[]): NoteEvent[] => {
-  const all: NoteEvent[] = []
-  for (const scope of cancellations) all.push({ beat, kind: 'allOff', ...(scope ? { scope } : {}) })
-  for (const event of events) all.push(event)
-  return all
 }

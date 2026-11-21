@@ -173,10 +173,13 @@ generates parameter sockets, and `whenInactive` is a field of the node in the pa
   that frame; its shared stage, which reads the global stage's outputs put back together at the frames they belong to,
   the insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
   their own per-track horizons. A dense arpeggio on one track no longer fragments every other track.
-* Note scheduling and mixing reuse pooled event records; no closures per event. In I1 these are the engine's own
-  records (what is scheduled, where, for which track); the note events themselves (`NoteEvent`, its `NoteIdentity`
-  built as a string, the lists the clip launchers and note effects return) are still made per event, and I4 pools them
-  with numeric identities when events gain their frame offsets.
+* Note scheduling and mixing reuse rows of lists; no object and no closure per event. A note event is a row in columns
+  of typed arrays (its beat, its frame, its kind, its pitch and velocity, its identity), in a list owned by what fills it
+  (a clip launcher, the arrangement, the live notes, a note effect's output, a track's schedule) and filled again every
+  range; the note effects keep the notes they hold in typed tables. A note's identity is numbers: its source, its
+  channel, two exact numbers for where it comes from (a clip launch's serial, a region's number or a press's number,
+  and the note's pass and number), and a 64-bit hashed path into which a note effect mixes a token for each child it
+  makes. `toArray()` gives a list's rows as objects to the tests and the tools.
 * **I1 is sound-neutral**: the plan delivers each parameter as a constant for the block, at the moment v1's `setParam`
   delivered it, and automation as buffers, so hashes of the content check the port (ADR-0002). Ramps and
   smoothing come in I2.

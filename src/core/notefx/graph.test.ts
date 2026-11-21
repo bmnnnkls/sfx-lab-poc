@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NoteEvent } from '../session'
+import { type NoteEvent, NoteEvents } from '../session'
 import { type NoteGraphSpec, NoteGraph, type TapBoard, noteTapSources } from './graph'
 import { Merger } from './merge'
 import { findNoteNode } from './registry'
@@ -36,7 +36,12 @@ const spec = (nodes: TestNode[], wires: string[]): NoteGraphSpec => ({
 })
 
 const empty: TapBoard = new Map()
-const run = (graph: NoteGraph, events: NoteEvent[], from = 0, to = 4, board: TapBoard = empty) => graph.process(events, from, to, board)
+/** The graph driven on lists (I4a decision 16): the events put in a list, and the list that leaves the graph read back as objects at once. */
+const run = (graph: NoteGraph, events: NoteEvent[], from = 0, to = 4, board: TapBoard = empty) => graph.process(NoteEvents.from(events), from, to, board).toArray()
+/** A merger driven on a list. */
+const merge = (merger: Merger, events: NoteEvent[]) => merger.process(NoteEvents.from(events)).toArray()
+/** A tap of lists, as a track writes it on the board. */
+const tap = (clip: NoteEvent[], out: NoteEvent[]) => ({ clip: NoteEvents.from(clip), out: NoteEvents.from(out) })
 
 const passthrough = spec([{ id: 'c', type: 'clipNotes' }, { id: 'o', type: 'noteOut' }], ['c.out>o.in'])
 
@@ -44,8 +49,8 @@ describe('NoteGraph basics', () => {
   it('clip notes straight to the instrument come out untouched (the same events)', () => {
     const graph = new NoteGraph()
     graph.sync(passthrough)
-    const input = [on(0, 60)]
-    expect(run(graph, input)).toBe(input)
+    const input = NoteEvents.from([on(0, 60)])
+    expect(graph.process(input, 0, 4, empty)).toBe(input)
   })
 
   it('a graph with no instrument output is silent', () => {
@@ -142,31 +147,31 @@ describe('splitting and merging', () => {
 
 describe('merger', () => {
   it('passes notes of different pitches through', () => {
-    expect(summary(new Merger().process([on(0, 60), on(0, 64), off(1, 60), off(1, 64)]))).toEqual(['0:+60', '0:+64', '1:-60', '1:-64'])
+    expect(summary(merge(new Merger(), [on(0, 60), on(0, 64), off(1, 60), off(1, 64)]))).toEqual(['0:+60', '0:+64', '1:-60', '1:-64'])
   })
 
   it('keeps a note sounding until the last overlapping note of that pitch ends', () => {
     // one stream holds C from 0 to 4, another plays C from 1 to 2
-    const out = new Merger().process([on(0, 60), off(4, 60), on(1, 60), off(2, 60)])
+    const out = merge(new Merger(), [on(0, 60), off(4, 60), on(1, 60), off(2, 60)])
     expect(summary(out)).toEqual(['0:+60', '1:-60', '1:+60', '4:-60'])
   })
 
   it('a note that ends exactly when another begins does not cut the new one', () => {
-    expect(summary(new Merger().process([on(0, 60), off(1, 60), on(1, 60), off(2, 60)]))).toEqual(['0:+60', '1:-60', '1:+60', '2:-60'])
+    expect(summary(merge(new Merger(), [on(0, 60), off(1, 60), on(1, 60), off(2, 60)]))).toEqual(['0:+60', '1:-60', '1:+60', '2:-60'])
   })
 
   it('the same note arriving twice at the same beat is one note', () => {
-    expect(summary(new Merger().process([on(0, 60), on(0, 60), off(2, 60), off(2, 60)]))).toEqual(['0:+60', '2:-60'])
+    expect(summary(merge(new Merger(), [on(0, 60), on(0, 60), off(2, 60), off(2, 60)]))).toEqual(['0:+60', '2:-60'])
   })
 
   it('remembers across calls, and "all off" clears it', () => {
     const merger = new Merger()
-    merger.process([on(0, 60), on(0.5, 60)])
-    expect(merger.process([off(1, 60)])).toEqual([]) // one still sounding
-    expect(merger.process([off(2, 60)])).toEqual([off(2, 60)])
-    merger.process([on(3, 62), on(3.5, 62)])
-    merger.process([allOff(4)])
-    expect(merger.process([off(5, 62)])).toEqual([off(5, 62)])
+    merge(merger, [on(0, 60), on(0.5, 60)])
+    expect(merge(merger, [off(1, 60)])).toEqual([]) // one still sounding
+    expect(merge(merger, [off(2, 60)])).toEqual([off(2, 60)])
+    merge(merger, [on(3, 62), on(3.5, 62)])
+    merge(merger, [allOff(4)])
+    expect(merge(merger, [off(5, 62)])).toEqual([off(5, 62)])
   })
 })
 
@@ -185,7 +190,7 @@ describe('merging in the graph', () => {
 
 describe('notes from another track', () => {
   const board = (): TapBoard =>
-    new Map([['other', { clip: [on(0, 48), off(1, 48)], out: [on(0, 55), off(1, 55)] }]])
+    new Map([['other', tap([on(0, 48), off(1, 48)], [on(0, 55), off(1, 55)])]])
   const tapGraph = (tap: number, trackId: string | null = 'other') =>
     spec([{ id: 't', type: 'trackNotes', trackId: trackId ?? undefined, params: { tap } }, { id: 'o', type: 'noteOut' }], ['t.out>o.in'])
 
@@ -270,7 +275,7 @@ describe('editing a running graph', () => {
       graph.sync(s)
       return cuts.slice(0, -1).flatMap((from, i) => {
         const to = cuts[i + 1]!
-        return summary(graph.process(input.filter((e) => e.beat >= from && e.beat < to), from, to, empty))
+        return summary(run(graph, input.filter((e) => e.beat >= from && e.beat < to), from, to))
       })
     }
     const fine = Array.from({ length: 65 }, (_, i) => i * 0.0625)

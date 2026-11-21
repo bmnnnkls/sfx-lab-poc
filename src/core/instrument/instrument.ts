@@ -1,4 +1,4 @@
-import type { NoteIdentity, NoteScope } from '../session'
+import type { NoteEvents, NoteIdentity, NoteScope } from '../session'
 import { type Channels, DEFAULT_TEMPO, type DownmixMatrix, type TrackExpression, downmixInto } from '../dsp'
 import { createTrackExpression } from '../midi'
 import type { EffectiveDomain } from '../patch'
@@ -301,6 +301,7 @@ export class Instrument implements EffectiveSource {
     return this.voices.flatMap((voice, slot) => (voice.active ? [{ slot, pitch: voice.pitch, number: voice.number, fading: voice.fading, released: voice.released }] : []))
   }
 
+  /** A note given as values (tests, tools, the audition); the engine's notes come as rows (`noteOnAt`). */
   noteOn(pitch: number, velocity = 1, identity?: NoteIdentity): void {
     this.pool.noteOn(pitch, velocity, identity)
   }
@@ -309,9 +310,23 @@ export class Instrument implements EffectiveSource {
     this.pool.noteOff(pitch, identity)
   }
 
-  /** Releases every held note (their envelopes still fade out naturally). */
+  /** The note-on at row `row` of `list` (I4a decision 16): its pitch, velocity and identity read there. */
+  noteOnAt(list: NoteEvents, row: number): void {
+    this.pool.noteOnAt(list, row)
+  }
+
+  noteOffAt(list: NoteEvents, row: number): void {
+    this.pool.noteOffAt(list, row)
+  }
+
+  /** Releases every held note in `scope`, every one without (their envelopes still fade out naturally). */
   allNotesOff(scope?: NoteScope): void {
     this.pool.releaseAll(scope)
+  }
+
+  /** `allNotesOff` with the scope as numbers (`inScope`'s kind, source and channel), as an everything-off row carries it. */
+  allNotesOffIn(scope: number, source: number, channel: number): void {
+    this.pool.releaseIn(scope, source, channel)
   }
 
   clearAutomation(): void { this.automation.clear() }

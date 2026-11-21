@@ -1,4 +1,4 @@
-import { inNoteScope, sameNote, type NoteIdentity, type NoteScope } from '../session'
+import { NOTE_OFF, NOTE_ON, NoteEvents, type NoteIdentity, type NoteScope, inScope, scopeKind, wholePitch, writeIdentity } from '../session'
 import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET } from './glide'
 import { NoteStack, PRIORITY_HIGH, PRIORITY_LAST, PRIORITY_LOW } from './note-stack'
 import { isMapped } from '../tuning'
@@ -32,7 +32,8 @@ export interface PoolVoice {
   readonly rendered: boolean
   readonly glide: Float64Array
   readonly level: Float64Array
-  start(pitch: number, velocity: number, startedAt: number, number: number): void
+  /** Starts a note at `pitch` with the velocity `velocities[at]` (read there, so no double crosses the call). */
+  start(pitch: number, velocities: Float64Array, at: number, startedAt: number, number: number): void
   legato(pitch: number): void
   release(): void
   fadeOut(): void
@@ -72,8 +73,19 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   private clock = 0
   /** A note started since the last render: that voice's first block is the next one (`Instrument.render` reads and clears it). */
   started = false
-  /** The identity of the note each voice plays, by the voice's index; undefined for a legacy caller's note, a fading voice and the mono voice. */
-  private readonly owners: (NoteIdentity | undefined)[]
+  /**
+   * The identity of the note each voice plays, by the voice's index, as numbers (I4a decision 17): 1 in `owned` and the identity in the
+   * columns; 0 for a legacy caller's note, a fading voice and the mono voice.
+   */
+  private readonly owned: Uint8Array
+  private readonly ownerSource: Int32Array
+  private readonly ownerChannel: Int32Array
+  private readonly ownerOrigin: Float64Array
+  private readonly ownerPlace: Float64Array
+  private readonly ownerPathHi: Int32Array
+  private readonly ownerPathLo: Int32Array
+  /** A note handed in as values (`noteOn`, `noteOff`: the tests' and the audition's), as a row. */
+  private readonly single = new NoteEvents(1)
   /** 1 for a voice held back as a spare. */
   private readonly spare: Uint8Array
   /**
@@ -96,7 +108,14 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   private monoVoice = -1
 
   constructor(readonly voices: readonly V[], options: PoolOptions = {}) {
-    this.owners = voices.map(() => undefined)
+    const count = voices.length
+    this.owned = new Uint8Array(count)
+    this.ownerSource = new Int32Array(count)
+    this.ownerChannel = new Int32Array(count)
+    this.ownerOrigin = new Float64Array(count)
+    this.ownerPlace = new Float64Array(count)
+    this.ownerPathHi = new Int32Array(count)
+    this.ownerPathLo = new Int32Array(count)
     this.spare = new Uint8Array(voices.length)
     this.built = new Uint8Array(voices.length).fill(1)
     const spares = Math.min(Math.max(0, options.spares ?? 0), voices.length - 1)
@@ -115,7 +134,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     const mode = settings.mode === 'mono' ? MONO : settings.mode === 'legato' ? LEGATO : POLY
     if (mode === POLY && this.mode !== POLY) {
       const stack = this.stack
-      if (this.monoVoice >= 0 && stack.sounding >= 0) this.owners[this.monoVoice] = stack.identity(stack.sounding)
+      if (this.monoVoice >= 0 && stack.sounding >= 0) this.ownFromStack(this.monoVoice, stack.sounding)
       stack.clear()
       this.monoVoice = -1
     }
@@ -139,9 +158,18 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   adopt(running: VoicePool<V>): void {
     this.clock = running.clock
     this.started = running.started
-    const both = Math.min(this.owners.length, running.owners.length)
-    for (let v = 0; v < this.owners.length; v++) {
-      this.owners[v] = v < both ? running.owners[v] : undefined
+    const length = this.owned.length
+    const both = Math.min(length, running.owned.length)
+    for (let v = 0; v < length; v++) {
+      if (v < both) {
+        this.owned[v] = running.owned[v] as number
+        this.ownerSource[v] = running.ownerSource[v] as number
+        this.ownerChannel[v] = running.ownerChannel[v] as number
+        this.ownerOrigin[v] = running.ownerOrigin[v] as number
+        this.ownerPlace[v] = running.ownerPlace[v] as number
+        this.ownerPathHi[v] = running.ownerPathHi[v] as number
+        this.ownerPathLo[v] = running.ownerPathLo[v] as number
+      } else this.owned[v] = 0
       this.spare[v] = v < both ? (running.spare[v] as number) : 0
     }
     this.mode = running.mode
@@ -151,7 +179,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     this.glideTime.set(running.glideTime)
     this.stack = running.stack
     this.monoVoice = running.monoVoice < both ? running.monoVoice : -1
-    if (this.owners.length !== running.owners.length) this.layoutSpares()
+    if (length !== running.owned.length) this.layoutSpares()
   }
 
   /**
@@ -206,7 +234,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
   /** The voice in `index` lets its note go as a stolen voice does: its identity given up, faded out over 3 ms, or cut when it never rendered. */
   private letGo(index: number): void {
     const voice = this.voices[index] as PoolVoice
-    this.owners[index] = undefined
+    this.owned[index] = 0
     if (this.monoVoice === index) this.monoVoice = -1
     if (voice.rendered) voice.fadeOut()
     else voice.reset()
@@ -241,10 +269,22 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     return newest
   }
 
+  /** A note given as values (tests, the audition): `noteOnAt` on a row of its own. */
   noteOn(pitch: number, velocity: number, identity?: NoteIdentity): void {
+    this.noteOnAt(this.singleRow(NOTE_ON, pitch, velocity, identity), 0)
+  }
+
+  /** A note-off given as values (tests, the audition): `noteOffAt` on a row of its own. */
+  noteOff(pitch: number, identity?: NoteIdentity): void {
+    this.noteOffAt(this.singleRow(NOTE_OFF, pitch, 0, identity), 0)
+  }
+
+  /** The note-on at row `row` of `list`: its pitch, its velocity and its identity are read there. */
+  noteOnAt(list: NoteEvents, row: number): void {
     // The note's number: the run's counter, in the order the notes arrive (ADR-0012 rule 1, decision 16). Taken before the tuning is
     // asked, so a change of tuning renumbers nothing (it changes only what a key sounds like, ADR-0003) and `Note.random` and the seeds hold.
     const number = this.run.notes++
+    const pitch = list.pitch[row] as number
     // A key the tuning leaves out plays nothing: no voice and no place in a mono stack. Its note-off finds nothing.
     if (!isMapped(this.tune, pitch)) return
     if (this.mode === POLY) {
@@ -252,27 +292,26 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
       const index = this.allocate()
       // No voice to play it in (while an instrument's voices are built): the note is not played.
       if (index < 0) return
-      this.owners[index] = identity
-      // The velocity handed on as it came: a number the caller holds, passed along, is not boxed again (a double read back from a
-      // typed array is, wherever the note-on path runs unoptimised, as it does in a scene with few notes).
-      this.startVoice(index, pitch, velocity, number, keyHeld)
+      this.own(index, list, row)
+      // The velocity read from the row where it is used: a double passed to a call that isn't inlined is boxed.
+      this.startVoice(index, pitch, list.velocity, row, number, keyHeld)
       return
     }
     const stack = this.stack
     const keyHeld = stack.size > 0
-    stack.push(pitch, velocity, identity, number)
+    stack.push(list, row, number)
     const pick = stack.pick(this.priority)
     if (pick !== stack.sounding) this.sound(pick, keyHeld)
   }
 
   /**
-   * Releases the matching identity; legacy unidentified callers release their oldest matching pitch. Of several matches,
-   * the oldest (and of equal ages the first), as a stable sort by age would put first. In mono and legato a held note leaves the
+   * Releases the note-off's identity (row `row` of `list`); legacy unidentified callers release their oldest matching pitch. Of several
+   * matches, the oldest (and of equal ages the first), as a stable sort by age would put first. In mono and legato a held note leaves the
    * stack, and the voice goes to the note the priority picks next, or is released when none is held.
    */
-  noteOff(pitch: number, identity?: NoteIdentity): void {
+  noteOffAt(list: NoteEvents, row: number): void {
     if (this.mode !== POLY) {
-      const index = this.stack.find(pitch, identity)
+      const index = this.stack.find(list, row)
       if (index >= 0) {
         const sounding = index === this.stack.sounding
         this.stack.remove(index)
@@ -282,20 +321,79 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     }
     let oldest = -1
     const voices = this.voices
+    const identified = list.identified[row] === 1
+    const pitch = list.pitch[row] as number
     for (let v = 0; v < voices.length; v++) {
       const voice = voices[v] as PoolVoice
       if (!voice.active || voice.released || v === this.monoVoice) continue
-      const owner = this.owners[v]
-      const matches = identity ? owner !== undefined && sameNote(owner, identity) : owner === undefined && voice.pitch === pitch
+      const matches = identified ? this.owns(v, list, row) : this.owned[v] === 0 && voice.pitch === pitch
       if (matches && (oldest < 0 || voice.startedAt < (voices[oldest] as PoolVoice).startedAt)) oldest = v
     }
     if (oldest >= 0) (voices[oldest] as PoolVoice).release()
   }
 
+  /** Releases the notes in `scope` (every note without one). */
   releaseAll(scope?: NoteScope): void {
-    if (this.mode !== POLY && this.stack.removeScope(scope)) this.afterSounding()
+    this.releaseIn(scopeKind(scope), scope?.source ?? 0, scope?.channel ?? 0)
+  }
+
+  /** `releaseAll` with the scope as numbers (`inScope`'s kind, source and channel). */
+  releaseIn(scope: number, source: number, channel: number): void {
+    if (this.mode !== POLY && this.stack.removeScope(scope, source, channel)) this.afterSounding()
     // The mono voice has no owner: only an unscoped call reaches it here, and its stack is empty by then.
-    for (let v = 0; v < this.voices.length; v++) if (inNoteScope(this.owners[v], scope)) (this.voices[v] as PoolVoice).release()
+    for (let v = 0; v < this.voices.length; v++) {
+      if (inScope(this.owned[v] as number, this.ownerSource[v] as number, this.ownerChannel[v] as number, scope, source, channel)) (this.voices[v] as PoolVoice).release()
+    }
+  }
+
+  /** The pool's own row holding a note given as values; a pitch that is not a whole number is refused (`wholePitch`). */
+  private singleRow(kind: number, pitch: number, velocity: number, identity?: NoteIdentity): NoteEvents {
+    wholePitch(pitch)
+    const single = this.single
+    single.clear()
+    const row = single.add(kind)
+    single.pitch[row] = pitch
+    single.velocity[row] = velocity
+    if (identity) writeIdentity(single, row, identity)
+    return single
+  }
+
+  /** Voice `index` plays the note of row `row` of `list` (its identity, or none). */
+  private own(index: number, list: NoteEvents, row: number): void {
+    const identified = list.identified[row] === 1 ? 1 : 0
+    this.owned[index] = identified
+    if (identified === 0) return
+    this.ownerSource[index] = list.source[row] as number
+    this.ownerChannel[index] = list.channel[row] as number
+    this.ownerOrigin[index] = list.origin[row] as number
+    this.ownerPlace[index] = list.place[row] as number
+    this.ownerPathHi[index] = list.pathHi[row] as number
+    this.ownerPathLo[index] = list.pathLo[row] as number
+  }
+
+  /** Voice `index` plays the mono stack's entry `entry`'s note (its identity, or none). */
+  private ownFromStack(index: number, entry: number): void {
+    const stack = this.stack
+    this.owned[index] = stack.identified[entry] as number
+    this.ownerSource[index] = stack.source[entry] as number
+    this.ownerChannel[index] = stack.channel[entry] as number
+    this.ownerOrigin[index] = stack.origin[entry] as number
+    this.ownerPlace[index] = stack.place[entry] as number
+    this.ownerPathHi[index] = stack.pathHi[entry] as number
+    this.ownerPathLo[index] = stack.pathLo[entry] as number
+  }
+
+  /** Whether voice `index` plays the identified note of row `row` of `list`. */
+  private owns(index: number, list: NoteEvents, row: number): boolean {
+    return (
+      this.owned[index] === 1 &&
+      this.ownerSource[index] === list.source[row] &&
+      this.ownerChannel[index] === list.channel[row] &&
+      this.ownerOrigin[index] === list.origin[row] &&
+      this.ownerPlace[index] === list.place[row] &&
+      this.ownerPathHi[index] === list.pathHi[row] &&
+      this.ownerPathLo[index] === list.pathLo[row]
+    )
   }
 
   /** A fading voice has played its fade (`Instrument.render`): it is reset and becomes a spare, in place of the one its stealer took. */
@@ -329,8 +427,8 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
         stack.sounding = -1
         return
       }
-      this.owners[fresh] = undefined
-      this.startVoice(fresh, pitch, stack.velocities[index] as number, stack.numbers[index] as number, keyHeld)
+      this.owned[fresh] = 0
+      this.startVoice(fresh, pitch, stack.velocities, index, stack.numbers[index] as number, keyHeld)
       return
     }
     if (this.mode === LEGATO && keyHeld && !voice.released) {
@@ -338,13 +436,14 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
       voice.legato(pitch)
       return
     }
-    this.startVoice(mono, pitch, stack.velocities[index] as number, stack.numbers[index] as number, keyHeld)
+    this.startVoice(mono, pitch, stack.velocities, index, stack.numbers[index] as number, keyHeld)
   }
 
-  private startVoice(index: number, pitch: number, velocity: number, number: number, keyHeld: boolean): void {
+  /** Starts voice `index` at `pitch` with the velocity `velocities[at]`. */
+  private startVoice(index: number, pitch: number, velocities: Float64Array, at: number, number: number, keyHeld: boolean): void {
     const voice = this.voices[index] as PoolVoice
     this.glideInto(voice.glide, pitch, keyHeld)
-    voice.start(pitch, velocity, this.clock++, number)
+    voice.start(pitch, velocities, at, this.clock++, number)
     this.started = true
   }
 
@@ -466,7 +565,7 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
    */
   private steal(victim: number): number {
     const voice = this.voices[victim] as PoolVoice
-    this.owners[victim] = undefined
+    this.owned[victim] = 0
     if (this.monoVoice === victim) this.monoVoice = -1
     const spare = voice.rendered ? this.freeSpare() : -1
     if (spare < 0) {

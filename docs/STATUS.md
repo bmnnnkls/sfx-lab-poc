@@ -100,7 +100,7 @@ delay have `spread`, *Downmix* replaces *Mono sum*, *Stereo reverb* is gone, *Pa
 compressor's detector is linked, and the sampler plays a stereo sample in stereo. Ten renders changed (the Hall
 returns, now *Reverb* at spread 1), passed a listening check, and the references were retaken; every other render is
 bit for bit as at I2. Scenes cost 1.006 of I2 and presets 1.007; the allocation probe is as I2 left it but for the
-*arp* scene (BACKLOG X18) ([baselines](reference/baselines.md#engine-pi-i3a),
+*arp* scene ([baselines](reference/baselines.md#engine-pi-i3a),
 [campaign](measurements/engine-pi-i3a/final/README.md)). Not done: layouts beyond stereo in the pickers, and the device
 request on a real multichannel interface (V17); a file of more than two channels plays mono (X17); a structural edit
 still cuts the graph's tails (I4).

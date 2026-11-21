@@ -319,13 +319,16 @@ change, by little; the step lists them for the owner's listening check and the r
   identity's fields (decision 16). A list is owned by what fills it (a launcher, the arrangement, the live notes, each
   note-graph node's outputs, the track's schedule) and reused every range; it grows by doubling, outside the steady
   state. `toArray()` gives objects to the tests, the tools and `heardNotes`.
-* **Identity** (decision 17) is numbers: a source (0 for the track's own clips; a live source's number, given when a
-  command first names it), a channel, two exact numbers for where the note comes from (a clip launch's serial and the
-  note's index in its clip; a region's number, its pass and the note's index; a press's number), and a 64-bit path, two
-  32-bit hashes, into which a note effect mixes its token for each child (the effect and its output; an interval's
-  index; the arpeggiator's and the echo's beats and repeats). Clips, regions and their notes are numbered when they
-  are set, at command time. A scope is a source number and a channel or none. Two identities are the same when every
-  field is.
+* **Identity** (decision 17) is numbers: a source (each track's clips their own, given at `track/add`; a live
+  source's number, given when a command first names it), a channel, two exact
+  numbers for where the note comes from (a clip launch's serial and the note's number in its clip; a region's number,
+  its pass and the note's number; a press's number), and a 64-bit path, two 32-bit hashes, into which a note effect
+  mixes its token for each child (the effect and its output; an interval's index; the arpeggiator's and the echo's
+  beats and repeats). Clips, regions and their notes are numbered by their ids when they are set, at command time, so
+  an edit that inserts a note before a sounding one leaves that note's number, and its note-off still matches. A scope
+  is a source number and a channel or none. Two identities are the same when every field is. Since each track's clips
+  have a source of their own, a launch's everything-off ends that track's notes only, also where a *Track notes* tap
+  brings two tracks' notes together.
 * **The note effects** read a list and write a list (`NoteProcessor`), keep their sounding and pending notes in
   typed tables keyed by identity, sort in place, and allocate nothing in a range. `qualify`, the merger, the pending
   queue and the cancellations work on rows.
@@ -447,7 +450,9 @@ callback; a track added while playing is silent until then. A note played while 
 being built may steal earlier than its count suggests. An event on one track no longer splits the others: parameter
 ramps in insert graphs, shared effects, strips and the master run over whole blocks, so every render with modulation
 there changes by little; the shipped content sounds the same to the ear. A glide follows its line whatever else plays.
-A note effect's generated notes are told apart by numbers: nothing to hear, nothing in a file.
+A note effect's generated notes are told apart by numbers: nothing to hear, nothing in a file. An arrangement region whose
+loop is turned on while one of its notes sounds now releases that note, where it hung before (step 6: a region's
+note identity always holds the pass).
 
 ## Verification
 
@@ -1191,3 +1196,113 @@ blocker, each followed by its delta review).
 
 Commit: 4cc0377. The references were retaken from it into `docs/measurements/engine-pi-i4a/` in the commit that names
 this hash: byte-identical to the renders listened to, `--verify` 61 of 61, `npm run golden` 123 of 123 exact.
+
+Step 6: note events as records (senior engineer; one rework on the probe, the owner's call; one review round of four
+reviewers with two blockers, then its delta review).
+
+**What was built**
+* **The list** (`session/note-events.ts`, `NoteEvents`): typed-array columns, a row per event (beat, frame, kind,
+  pitch, velocity, whether it has an identity or which scope an everything-off has, and the identity's six numbers),
+  written in place and grown by doubling outside the steady state. `sort` gives what a stable `Array.prototype.sort`
+  with the old comparisons gave: one pass when the rows are in order, else an index order (insertion under 32 rows,
+  merge above) and one permute through a sort scratch all lists share. `toArray()`, `eventAt`, `push` and `from` serve
+  the tests, the tools and `heardNotes`; `NoteEvent` keeps its object shape for them and for commands.
+* **The identity** (decision 17; `types.ts`, `note-path.ts`): `{ source, channel, origin, place, pathHi?, pathLo? }`.
+  `origin` is a launch's serial, a region's number or a press's number; `place` is the pass times 2^24 plus the note's
+  number (0 for a press). The path is two 32-bit halves, each a chain of bijective finalisers (Murmur3's, and an odd
+  multiply then lowbias32) over a token's words: a route (node number, output), an interval, the arpeggiator's step
+  beat, the echo's repeat and beat. Only a note's own children can share its source, channel, origin and place, so a
+  collision needs both halves to coincide (about 2^-64). Nothing reads a clock or a random source (ADR-0012).
+* **Numbering** (`engine/note-sources.ts`): one source number per track's clips, given at `track/add`; a live source
+  when a command first names it; presses numbered engine-wide. Clips, regions and their notes are numbered by id when
+  they are set, so an edit keeps a sounding note's number and its note-off matches.
+* **Effects, merger, pending notes, cancellations** read a list and write a list of their own (`processIn`;
+  `process` for tests and tools through `SpanProcessor`), keep sounding and held notes in `NoteTable`
+  (`session/note-table.ts`, typed columns keyed by identity, or by pitch without one), and sort in place.
+  `PendingNotes` replaces `EventQueue`. **The pool and the stack** keep owners and held identities in typed arrays;
+  `Voice.start` reads its velocity from an array and an index.
+* **The schedule**: `TrackRuntime.schedule` shifts the clip rows onto the render clock in place, merges keyboard rows
+  by beat, adds the cancellations, and appends to its `scheduled` list; `mixInto` sorts by frame and runs `apply(events,
+  row)`. `ScheduledEvents` carries audio events only; its sort above 512 records is a merge sort with no allocation.
+* Rarely used lists (a note graph's gathered, qualified, sink-merger and restart lists; a track's input list; live
+  notes' pending list; the launcher's releases; the arrangement's list) are made at command time when first needed.
+  The cancellation lists, which a loop jump reaches from inside a render, are made with their node and their track.
+* ADR-0005's note-scheduling sentence states decisions 16 and 17. Outside the named parts, each for the probe:
+  `notes/sustain` loops over `noteTracks()`, and `Transport.eventsInto`'s `Math.min` is written out (same result,
+  −0 and NaN included).
+
+**Decisions where the plan left room, or departed from it** (the owner accepted both departures, 2026-11-21, and the
+Design says so now)
+* One source number per track's clips, not 0 for every track's: a launch's everything-off is scoped to its track's
+  source and reaches other tracks through *Track notes* taps, so with a shared 0 a launch on one track released
+  another's notes. `scoped-cancel.test.ts` holds it.
+* Notes numbered by note id, not by index: an inserted note would have moved a sounding note's index.
+* Pitch is an Int32 column (every pitch is whole: the sanitizer rounds, live pitches are checked, effects move by
+  semitones); `wholePitch` throws a `RangeError` where a note enters as a value (`NoteEvents.push`, the pool's
+  `noteOn`/`noteOff`).
+* A region's identity always holds the pass, so a loop turned on under a sounding note releases it (Behavior changes).
+
+**The check's numbers**
+* The note effects' and the note graph's tests on lists, their cases unchanged (each rewritten file compared with HEAD
+  in review); `held-notes.test.ts` unchanged. One sweep, "sameNote agrees with note keys", now takes numeric values only
+  (strings, NaN and ±Infinity cannot occur); a new case holds `sameRow` and `NoteTable.find` to `sameNote`.
+* The identity sweep (`tests/golden/note-identity.golden.test.ts`, under `npm run golden`): 3795 note-ons over the 61
+  renders, 106 families of more than one note (576 notes), none shared; `note-path.test.ts`: 2184 tokens at 41 parents,
+  every child distinct from its parent and siblings. Mutations (one source for every track's clips; `mixArp` a no-op;
+  the pass dropped from `place`) each fail.
+* A scoped cancel releases its source's notes and no others (`scoped-cancel.test.ts`: live source and channel scopes,
+  pending echo repeats, a launch's everything-off through a tap).
+* **The allocation probe**, bytes a block (f776a35 → now, the same in five runs): *Drop* 1160.7 → 0.57, *steal* 79.8 →
+  0.85, *automation* 35.8 → 0, *arp* 142.3 → 1.71 (0 in one run), *bent*, *bent-still* and *unison* 43.75 → 0,
+  *unison-sets* 50.8 → 7.0, *arrangement* 1.43 → 1.56; the new *live-arp* (keyboard commands through an arpeggiator
+  and an echo) 0.87, its twin *live-arp-held* (the same notes held, no commands) 0; every other scene 0; node rows 0
+  but `graph/stereo-voice` 0.134 (it flakes at f776a35 too). In a fresh process (`probe-bent-first.ts`) *bent* 44.9 →
+  1.96, *bent-still* 44.8 → 1.46. **Not 0 as the check says**: the residues settle over the trials as V8 warms code
+  that runs once a note (`ParamTable.valueAt` in split blocks, the Note node's `writeFact` ramp, `Voice.measurePeak`),
+  not note-event code; *unison-sets*' 7.0 is `VoicePool.configure` on `track/setVoices`. After one rework the owner
+  accepted them (2026-11-21) with a BACKLOG line, X24; X18 is closed.
+* **CPU** against f776a35, A, B, B, A: scenes 1.000 (largest +2.1%, *glass-rain/1-fog*), presets 1.005; the arpeggio
+  scene 1.011. Three factory drum patterns read +5 to 6% in the engineer's runs; the performance review's 11-repeat runs
+  read them at parity (hat 12.55 against 12.50 to 12.63 µs; the 69 pattern rows 1.0009). Load 2 to 4.4.
+* **Memory**: a track holds 779 KB where it held 753 (the two example projects, 27 tracks, 21.03 MB against 20.34,
+  +3.4%); the first build held 872 KB a track, cut by the shared sort scratch and the lazy lists.
+
+**The gate**
+* Typecheck clean; 5290 unit tests; golden 123 of 123, the 61 references exact against step 5's set, and the identity
+  sweep; the link check; smoke 278, audio 37.
+
+**The rework on the probe** (the owner's call: once): `ScheduledEvents.sort` comparing through a helper had taken
+*session-audio* and *telemetry* from 0 to 1.10 and 0.64 (gotchas follows); written out again, both read 0. The note
+scenes' last bytes were chased to the sites above and left.
+
+**The reviews**
+* Blocker, fixed: `x.col[x.add(…)] = v` reads the column before the call, so a write was lost when the call grew the
+  storage: at eight sites the 9th note held in a merger stuck, a range split's 9th outside note stuck, the arpeggiator's
+  9th held note played at velocity 0, a live note in a range past 16 rows kept beat 0 (an echo fired its repeats at
+  once), and everything-offs, restarts and releases lost their beat. Tests that fill each list one past its capacity
+  (`notefx/list-growth.test.ts`, `engine/list-growth.test.ts`, a launcher case) fail against the old pattern.
+* Blocker, fixed: presses were numbered per track under an engine-wide live source, so one keyboard on two tracks gave
+  two notes one identity and a tap merged them (b played [60, 64] where [60, 60, 64, 67]); now engine-wide
+  (`press-identity.test.ts`).
+* Fixed (`should`): the path hash's comment claimed more than holds (two tokens can share one half); the memory above;
+  `clipEvents`' `WeakMap.get` every range, now a field. From the delta review: a node's cancellation list was made at
+  the first loop jump after a structural edit, inside a render (now made with the node; the unit test fails against the
+  lazy code, the engine-level one could not reach the case and passes either way); a `track/audition` at a pitch that is
+  not a whole number in 0..127 threw out of `Engine.apply`, and is now dropped as `track/noteOn` drops it.
+* Kept (`nit`): `qualify` makes a node's `qualified` list in a block the first time an effect hands back its own input;
+  no shipped effect does (only `Passthrough`, and a bypassed effect is left out).
+* The DSP review rendered 27 edit-under-held-note sequences at four chunk sizes against f776a35 (clip edits, loop
+  passes, arrangement edits, live notes through effects, sustain, taps, mono and legato, steals, panic): bit for bit
+  but the live/tap pairs (the press blocker) and the region loop toggle (Behavior changes).
+
+**Kept for later**
+* BACKLOG X24 (above).
+* Existing tests that drive `apply` record `events.eventAt(row)` as it runs; a processor's output list is refilled at
+  its next call, so a reader takes it, or `toArray()`s it, before then (a gotcha for step 7).
+* A non-steady fresh-process order (steal, then arp) can make the oscillator's `process` box per frame (8260 B a block
+  in one order before the pitch column was Int32), the order-dependent oscillator trap gotchas records.
+* For step 7's docs: `architecture/clips-and-arrangement.md` 118, 125–127, 167, 182; `architecture/midi.md` 340–343;
+  `architecture/graphs-and-nodes.md` 82, 390–395; `architecture/control-and-automation.md` 122–123;
+  `dev/verification.md` 133, 199–202, 266–277 (and the two new scenes); `reference/baselines.md` 310, 313, 507–508.
+
+Commit: (pending).

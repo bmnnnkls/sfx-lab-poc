@@ -1,7 +1,7 @@
-import type { AudioEvent, NoteEvent } from '../session'
+import type { AudioEvent } from '../session'
 
-/** What a track hands the engine to run at a sample: a note for an instrument track, a start or stop for an audio track. */
-export type ScheduledPayload = NoteEvent | AudioEvent
+/** What a track hands the engine to run at a sample: a start or stop for an audio track (an instrument track's notes are rows of its own list, `TrackRuntime.scheduled`). */
+export type ScheduledPayload = AudioEvent
 
 /** The track that runs an event at its sample: `frame`, the block's frame it runs at. */
 export interface ScheduledTarget {
@@ -20,35 +20,31 @@ export interface ScheduledEvent {
   event: ScheduledPayload | null
 }
 
-/**
- * Records ordinary content never fills in one block: a block's audio events of every track, or one instrument track's notes (a dense
- * arpeggio schedules a few; note-graph automation collects a block's 128 frames into one list).
- */
+/** Records ordinary content never fills in one block: a block's audio events of every track. */
 const INITIAL_CAPACITY = 256
 
-/** Above this many records a stretch is sorted by `Array.prototype.sort` instead of an insertion sort. */
+/** Above this many records a stretch is sorted by a merge sort instead of an insertion sort (both stable, neither allocating). */
 export const INSERTION_SORT_LIMIT = 512
-
-const byFrame = (a: ScheduledEvent, b: ScheduledEvent): number => a.frame - b.frame
-const byFrameThenOrder = (a: ScheduledEvent, b: ScheduledEvent): number => a.frame - b.frame || a.order - b.order
 
 const record = (): ScheduledEvent => ({ beat: Number.NaN, frame: 0, order: 0, target: null, event: null })
 
 /**
- * A block's events, in preallocated records reused from one block to the next (ADR-0005: note scheduling reuses pooled event records,
- * no closure per event): the audio tracks' starts and stops, which the engine runs as it plans the block, or one instrument track's
- * notes, which the track runs as it renders (I4a decision 13). Tracks `add` to it; the engine sets each record's frame (and, for the
- * audio events, its order), and the list is sorted and run. A block with more events than the records doubles them (allocating once),
- * so nothing is dropped.
+ * A block's audio events, in preallocated records reused from one block to the next (ADR-0005: scheduling reuses pooled event records,
+ * no closure per event): the audio tracks' starts and stops, which the engine runs as it plans the block. Tracks `add` to it; the
+ * engine sets each record's frame and order, and the list is sorted and run. A block with more events than the records doubles them
+ * (allocating once), so nothing is dropped; nothing else allocates.
  */
 export class ScheduledEvents {
   private records: ScheduledEvent[]
+  /** A merge sort's other half, as long as `records`. */
+  private merged: ScheduledEvent[]
   /** The records in use, `at(0)` to `at(count - 1)`. */
   count = 0
 
   /** `capacity` records to start with: a track's own list starts small and grows the first time a block needs more (`grow`). */
   constructor(capacity = INITIAL_CAPACITY) {
     this.records = Array.from({ length: capacity }, record)
+    this.merged = this.records.slice()
   }
 
   /** Adds `event`, at its beat, to be run on `target`. */
@@ -80,15 +76,13 @@ export class ScheduledEvents {
   /**
    * Sorts the records by frame, then (with `byOrder`) by order, keeping the order they were added in among equals: what a
    * stable `Array.prototype.sort` with the same comparison gives, without its copy. An insertion sort: the lists are
-   * short and nearly in order already.
+   * short and nearly in order already; past `INSERTION_SORT_LIMIT` (no ordinary block comes near it), a bottom-up merge sort
+   * through `merged`, which allocates nothing either.
    */
   sort(byOrder: boolean): void {
     const records = this.records
     if (this.count > INSERTION_SORT_LIMIT) {
-      // Insertion sort is quadratic: past the limit (no ordinary block comes near it), a stable `Array.prototype.sort` with
-      // the same comparison. It allocates (the copy of the records in use, and the sort's own), on this path only.
-      const used = records.slice(0, this.count).sort(byOrder ? byFrameThenOrder : byFrame)
-      for (let i = 0; i < used.length; i++) records[i] = used[i] as ScheduledEvent
+      this.mergeSort(byOrder)
       return
     }
     for (let i = 1; i < this.count; i++) {
@@ -96,11 +90,41 @@ export class ScheduledEvents {
       let j = i - 1
       while (j >= 0) {
         const before = records[j] as ScheduledEvent
+        // Written out, not `goesAfter`: with the helper called here the probe's session-audio and telemetry scenes read 1.1 and 0.64
+        // bytes a block where they read 0 (I4a step 6's rework), through what the engine's block loop compiles around this.
         if (before.frame < entry.frame || (before.frame === entry.frame && (!byOrder || before.order <= entry.order))) break
         records[j + 1] = before
         j--
       }
       records[j + 1] = entry
+    }
+  }
+
+  /** A stable bottom-up merge sort of the records in use, through `merged` (the two arrays swap places when the passes end in it). */
+  private mergeSort(byOrder: boolean): void {
+    const count = this.count
+    let source = this.records, target = this.merged
+    for (let width = 1; width < count; width *= 2) {
+      for (let low = 0; low < count; low += 2 * width) {
+        const middle = low + width < count ? low + width : count
+        const high = low + 2 * width < count ? low + 2 * width : count
+        let i = low, j = middle, k = low
+        while (i < middle && j < high) {
+          if (goesAfter(source[i] as ScheduledEvent, source[j] as ScheduledEvent, byOrder)) target[k++] = source[j++] as ScheduledEvent
+          else target[k++] = source[i++] as ScheduledEvent
+        }
+        while (i < middle) target[k++] = source[i++] as ScheduledEvent
+        while (j < high) target[k++] = source[j++] as ScheduledEvent
+      }
+      const swap = source
+      source = target
+      target = swap
+    }
+    if (source !== this.records) {
+      // The records past `count` stay in place: the sorted half takes them over from the other.
+      for (let i = count; i < source.length; i++) source[i] = this.records[i] as ScheduledEvent
+      this.merged = this.records
+      this.records = source
     }
   }
 
@@ -114,5 +138,10 @@ export class ScheduledEvents {
     const grown = Array.from({ length: records.length * 2 }, record)
     for (let i = 0; i < records.length; i++) grown[i] = records[i] as ScheduledEvent
     this.records = grown
+    this.merged = grown.slice()
   }
 }
+
+/** Whether `before` goes after `entry`: a later frame, or (with `byOrder`) the same frame and a higher order (the merge sort's comparison; the insertion sort writes it out). */
+const goesAfter = (before: ScheduledEvent, entry: ScheduledEvent, byOrder: boolean): boolean =>
+  before.frame > entry.frame || (before.frame === entry.frame && byOrder && before.order > entry.order)

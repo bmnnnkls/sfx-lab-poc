@@ -1,17 +1,26 @@
-/** Runtime ownership. Source is namespaced by the engine; id distinguishes repeated notes. */
+/**
+ * A note's identity (I4a decision 17), numbers only: the source (a track's clips, or a live source, each numbered when a command first
+ * names it), the channel, two exact numbers for where the note comes from (`origin`: a clip launch's serial, a region's number, a
+ * press's number; `place`: the note's pass and its number in its clip or region, 0 for a press), and a 64-bit path (`pathHi`, `pathLo`,
+ * `note-path.ts`) into which a note effect mixes a token for each child it makes. Two identities are the same note when every field is.
+ * In the engine an identity is the columns of a row (`NoteEvents`); this object is what `toArray()` gives the tests and tools.
+ */
 export interface NoteIdentity {
-  readonly source: string
+  readonly source: number
   readonly channel: number
-  readonly id: string
-  /** Route/generated-event tokens; kept flat to avoid repeatedly escaping nested IDs. */
-  readonly path?: readonly (string | number)[]
+  readonly origin: number
+  readonly place: number
+  /** The path's two halves, as signed 32-bit integers; left out, the root's (a note no effect has made). */
+  readonly pathHi?: number
+  readonly pathLo?: number
 }
+/** The notes an everything-off ends: a source's, perhaps on one channel only. */
 export interface NoteScope {
-  readonly source: string
+  readonly source: number
   readonly channel?: number
 }
 
-/** Runtime musical event at an absolute beat. Engine streams always carry identity; legacy pure callers may omit it. */
+/** A musical event at an absolute beat, as `NoteEvents.toArray()` gives a row: the engine's notes always carry an identity; a legacy pure caller's may not. */
 export type NoteEvent =
   | { readonly beat: number; readonly kind: 'noteOn'; readonly pitch: number; readonly velocity: number; readonly identity?: NoteIdentity }
   | { readonly beat: number; readonly kind: 'noteOff'; readonly pitch: number; readonly identity?: NoteIdentity }
