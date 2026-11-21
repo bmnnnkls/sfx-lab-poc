@@ -1305,4 +1305,4 @@ scenes' last bytes were chased to the sites above and left.
   `architecture/graphs-and-nodes.md` 82, 390–395; `architecture/control-and-automation.md` 122–123;
   `dev/verification.md` 133, 199–202, 266–277 (and the two new scenes); `reference/baselines.md` 310, 313, 507–508.
 
-Commit: (pending).
+Commit: 669c315.
