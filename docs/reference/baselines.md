@@ -157,7 +157,7 @@ threshold for building it in an idle callback is 150 ms.
 
 ## Audio engine
 
-The newest engine figures are [Engine PI, I3b](#engine-pi-i3b), below, taken against [I3a](#engine-pi-i3a). The F1 capacity campaign (2026-10-19) set the
+The newest engine figures are [Engine PI, I4a](#engine-pi-i4a), below, taken against [I3b](#engine-pi-i3b), and the worklet's first callback limit is there too. The F1 capacity campaign (2026-10-19) set the
 accepted worklet results (first callback 3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead), which are in
 [STATUS](../STATUS.md#accepted-limits); the method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md)
 and [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
@@ -310,7 +310,8 @@ pool **79** (316 973), a lane on a node parameter **36** (429 912); no collectio
 *no-notes* (*Drop* with no note event) and *count-in* read **0**; the clocked *arp* 141 (its steps are note events); the
 *arrangement* 95 and *session-audio* 32 carry the Note node's known remainder (about 32 B per held voice per block in probe
 order, while the wheel or pressure holds a fraction; it reads 0 alone; I3b decides on `VoiceState`). *Drop*, *steal*,
-*automation* and *arp* allocate only where a note event is made (`clipEvents`, `qualify`, `childIdentity`, the events' arrays).
+*automation* and *arp* allocate only where a note event is made (`clipEvents`, `qualify`, `childIdentity`, the events' arrays), as I1's
+`NoteEvent` objects were; note events are rows since I4a and these scenes read under 2 bytes ([Engine PI, I4a](#engine-pi-i4a)).
 **All 78 node cases read 0 and are clean** (I0: 13 clean, 65 allocating up to 12 288). I1's exit criterion is met.
 
 ## Engine PI, I2
@@ -499,20 +500,53 @@ pitch is converted per frame; `hzToMidi/unwired` and `msToHz/unwired`, 0.05 to 0
 1.92 to 2.06, is +7% with no known cause). The oscillator's `pitch` is 1.21 µs constant and 2.29 under a curve; under an
 LFO route 6.05 (I3a's `frequency` 5.65), the sampler's `pitch` 8.09 and the comb's 7.57.
 
-**Build and memory at the cap** (the flagship voice, `new Instrument`): 8 voices × 1 lane 0.89 ms and 1.0 MB, 32 × 1 2.36 ms and
+**Build and memory at the cap** (the flagship voice, `new Instrument` as it was then; since I4a `instrumentFromPatch`, a build inside its call): 8 voices × 1 lane 0.89 ms and 1.0 MB, 32 × 1 2.36 ms and
 3.1 MB, 32 × 4 (136 copies with the spares') 6.62 ms and 12.1 MB, 16 × 8 (144) 6.79 ms and 9.5 MB, 32 × 8 (272, above the cap) 11.74 ms
 and 23.9 MB.
 
 **Allocation** (bytes per block after warm-up): Low Light *Drop* **1 161**, *steal* **80**, *automation* **36**, *arrangement* **1.4**
-(I3a 96), *session-audio* **0** (32), *arp* **141** (145, baselined again, BACKLOG X18); *no-notes*, *count-in*, *routed*, *sets*, *newest*
+(I3a 96), *session-audio* **0** (32), *arp* **141** (145, baselined again, BACKLOG X18, closed by I4a); *no-notes*, *count-in*, *routed*, *sets*, *newest*
 and *telemetry* read **0**; *bent*, *bent-still* and *unison* 43.8 to 43.9, the clip launcher's note events and nothing beyond them
 (*unison-sets* 50.8); no collection in any window, and **all 148 node rows** and **3 graph rows** read 0.
+
+## Engine PI, I4a
+
+What a block costs and allocates after the graph's life cycle work (the engine PI's I4a: plans in the commands, builds in slices of 48
+units a block, installs by identity under a 5 ms duck, voices built in the background, whole blocks with events at their frames, note
+events as rows of reused lists with numeric identities), against [I3b](#engine-pi-i3b). Taken on 2026-11-21 on the same Apple M3 Pro,
+Node v24.22.1, 48 kHz, 128-frame blocks, through `npm run measure`, at HEAD `214d5d4` (no change under `src/` or `tests/`); every run started
+and ended below a 1-minute load of 5 (1.5 to 2.5 for the timing runs), two runs of each timing runner, one of the allocation probe and
+one of the build runners, and `compare-runs.ts` flags **no row** of the four timing runners, so this is a baseline in the strict sense. Full
+tables and the commands: [measurements/engine-pi-i4a/final](../measurements/engine-pi-i4a/final/README.md).
+
+* **Scenes** (ms per block, mean of two, against I3b's): the geometric mean of the 19 is 0.941, the sum 2.479 to 2.320 ms, none more than 1.6%
+  slower (*demo/4*, a 0.2 µs row); Low Light *6-build*, the busiest, 0.220 (0.236). The arpeggio scene (32nd notes on one track beside eight
+  held pads): 0.638 ms.
+* **Presets** (319): geometric mean 0.950 (held 0.964, chord 0.948, pattern 0.935, idle 0.965, per voice 0.940), none slower than 0.991.
+  **Nodes** (81): 0.964, none slower than 1.001; `note` 0.243 µs. **Modulated parameters** (317): 0.975, none slower than 1.03. The node rows,
+  whose code did not change, read 0.964, which is about the machine's share of the scene and preset gains.
+* **Build** (the flagship voice, `instrumentFromPatch`, inside its call): 8 × 1 0.86 ms, 32 × 1 2.26, 32 × 4 (136 copies) 5.26 and 11.5 MB,
+  16 × 8 (144) 5.38 and 11.4 MB, 32 × 8 (272) 8.62. **`BUILD_UNITS_PER_BLOCK` is 48**: the flagship at 32 × 4 is 1841 units in 39 slices, median
+  0.093 ms, p99 0.144, a unit 1.9 µs; the 80-node voice at 32 voices 2861 units in 60 slices (p99 0.280); the shipped content's 75 plans,
+  built after `prepareEngine`'s warm-up, a slice p99 of **0.325 ms over the slices no collection fell in** (0.749 over all), held against
+  0.3 ms. An edit of the 80-node voice at 32 voices allocates 7.0 to 8.2 MB of heap and 2.2 to 2.4 MB of buffers and leaves 3.5 to 4.3 and 1.9
+  to 2.0 live.
+* **Allocation** (bytes per block): *Drop* 0.57 (I3b 1160.7), *steal* 0.85 (80.1), *automation* 0 (35.8), *arrangement* 1.56 (1.43), *arp* 1.71
+  (140.6), *bent*, *bent-still* and *unison* 0 (43.8), *unison-sets* 7.0 (50.8), *live-arp* 0.87 (new; its twin holding the notes, 0); every
+  other scene 0; no collection in any window; all 148 node rows and 2 of 3 graph rows 0 (`graph/stereo-voice` 0.134). The residues are code
+  that runs once a note, accepted by the owner (BACKLOG X24); BACKLOG X18 is closed.
+* **The worklet** (60 s of `steady`, five runs on each of Low Light *Intro* and *Drop* and Glass Rain *Storm*, Chromium 156): no underrun in
+  15, the first callback 0.965 to 1.418 ms (the accepted 3.265 ms before), p50 0.30 to 0.49 ms, p99 0.89 to 1.23 ms. **The first callback's
+  limit is 2.127 ms**, one and a half times the worst (decision 18), read by hand against each report's `callback.first` (the script does not check it); the runs are in
+  [measurements/engine-pi-i4a/worklet](../measurements/engine-pi-i4a/worklet/README.md#the-steady-runs-and-the-first-callbacks-limit-i4a-step-7).
 
 ## Bit-for-bit references
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
 the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I3b's set, the current one, is in
+([verification](../dev/verification.md#golden-renders)). I4a's set, the current one, is in
+[measurements/engine-pi-i4a](../measurements/engine-pi-i4a/changed-renders.md) (15 renders changed from I3b's: where a
+released voice is freed, the kick's ring filter, block-rate ramps outside an instrument's own stages); I3b's is in
 [measurements/engine-pi-i3b](../measurements/engine-pi-i3b/changed-renders.md) (60 renders changed from I3a's: 26 steals
 that now fade and reset, the cutoff's read point, the voice settings given to presets, the pitch in the last bits);
 I3a's is in [measurements/engine-pi-i3a](../measurements/engine-pi-i3a/changed-renders.md) (ten renders changed from

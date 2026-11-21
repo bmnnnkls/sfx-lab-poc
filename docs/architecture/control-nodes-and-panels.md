@@ -278,7 +278,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   positive number, it is 120 (`tempoOf`), so the many tests that build a context by hand keep working and a node never divides by zero.
   The engine hands it down: `Engine.apply` on `transport/setTempo` calls `setTempo` on **every track** (`PlayableTrack.setTempo`: instrument,
   audio and return runtimes, which pass it to their `Instrument` and `FxGraph`) and on the master graph, and a track added later is told the
-  transport's current tempo as it is created; each runtime also keeps it, so a rebuilt instrument or insert graph (`setPatch`, `setVoices`,
+  transport's current tempo as it is created; each runtime also keeps it, so an instrument or insert graph built after it (`setPatch`, `setVoices`,
   `setFx`, `master/setFx`) starts with it, not with 120. `Instrument` puts it in the context of its global, voice and shared stages and `FxGraph`
   in its own, from the next block on. Math nodes see it as `BlockInfo.tempo`, the third argument of `MathSpec.make`, refreshed before each
   block, which is how *Clock* counts beats: the rate is re-read every block, so a change of tempo bends the next cycle (the one running

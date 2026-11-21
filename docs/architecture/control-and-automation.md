@@ -82,7 +82,7 @@ preserve identities and rewrite the owner. Incompatible destination nodes remain
 from authored data, separately from the main thread's effective-value projection. The engine evaluates automation once per required sample in a bounded planning horizon, routing note writes
 immediately to the note runtime and retaining audio/mixer writes in reusable block curves. Instrument stages apply curves only to addressed DSP processors; varying helper
 buffers propagate to parameter-socket consumers without taking ownership away from the wire. Mono/stereo scratch
-buffers preserve port shape. Send sinks accept an optional segment offset so automated Send nodes write at the
+buffers preserve port shape. Send sinks accept an optional offset so automated Send nodes write at the
 correct frame. Mixer volume/pan/post-fader sends read curves inside their sample loops. Curves are never smoothed; a write
 outside a horizon (an override, a base restored by a stop, a mode switch or a reconfigure: `writeAutomation`'s direct branch) is
 a set from outside and ramps over the parameter's `smoothMs` or a mixer level's 10 ms (ADR-0004 "Rates and smoothing" rule 4),
@@ -92,8 +92,11 @@ target start the ramp from the lane's last value at that frame, whose frames `En
 the next frame a lane writes there (any number of lanes may stop in one horizon), and with no lane after it the target runs it on
 after the horizon; the frames before a lane's first value carry on a ramp the target is still running, else the
 base. So a render split anywhere sounds the same. Unrelated processors keep
-normal block processing. An outer block is at most 128 frames; actual note actions split audio runs, while changing a
-note parameter alone does not split the mix. Curves survive every subrun and are sliced at its horizon-relative offset.
+normal block processing. An outer block is at most 128 frames and is mixed whole: a curve is planned for the block's
+frames, horizon by horizon, and handed to its target once (`Engine.mixBlock`), and only an instrument track's own global
+and voice stages split at its notes ([mixing and routing](mixing-and-routing.md#blocks-and-where-events-split)). A lane's
+hand-back in a target's first block ramps when it stops at a frame after 0 in the block, where it once jumped, since the
+whole block is planned before it renders.
 Planning stops at audio start/stop/replacement or the current one-shot end; newly started clips supply their new end
 before further planning. This keeps base restoration ahead of the first effect-tail sample.
 
@@ -119,8 +122,9 @@ cannot apply the pre-boundary parameter to the next sample's note. Transport and
 
 Note graphs compile input adjacency and reuse their output maps; effective lane metadata and alternating ownership
 maps are retained. Empty live/mapping outputs and per-track tap entries are reused only after downstream consumption.
-Deferred actions retain immutable event objects; legitimate bursts have no event cap. Clip ownership identities are
-constructed only for emitted events. The reviewed C3 scheduler compiles full undirected note-tap components,
+Deferred actions are rows of the note effects' own typed lists (a note effect keeps its pending and sounding notes in
+typed tables, [clips and arrangement](clips-and-arrangement.md)); legitimate bursts have no event cap, the lists growing by doubling
+outside the steady state. Clip ownership identities are numbers written only for emitted events. The reviewed C3 scheduler compiles full undirected note-tap components,
 including upstream sources and transitive readers. Components containing playing/queued notes automation or
 installed clocked helpers retain sample cadence; other components keep their existing interval processors, including
 autonomous generators. Topology edits rebuild the component/order caches; compatible note-graph scalar edits keep them. Deferred actions retain the original
@@ -130,7 +134,7 @@ queued ownership transitions conservatively retain sample cadence; uniform loops
 constant. Clocked helpers always retain sample cadence. Capacity acceptance remains open; see `docs/measurements/f1-fix/README.md`.
 
 Clip launch/retrigger/stop/empty-scene behavior follows the shared quantized launch queue. Audio one-shot boundaries
-split mix segments so automation releases when playback ends, including unwarped clips and tempo changes. Stop
+end a planning horizon so automation releases when playback ends, including unwarped clips and tempo changes. Stop
 clears lane/override ownership and restores bases while existing effect/release tails continue. `Bounce` configures
 its own `Engine` with `diffProject`, so clip and scene exports use exactly the live evaluator and no UI clock.
 
@@ -165,7 +169,7 @@ lane editor; shortening is undoable and trims points. Show automation on a retur
 selected automation scene (scene 1 initially), creating it when empty. Editor keys reset point selection on slot changes,
 following React's state-reset contract checked through Context7 `/reactjs/react.dev` on 2026-10-17.
 
-Master effects and fader curves run per mix segment, including boundaries split by note events and audio endings.
+Master effects and fader curves run over each whole block; a curve's value in the block is planned horizon by horizon, up to the audio endings.
 Scene WAV exports launch the row's return/master slots and use the longest selected clip/slot for default duration.
 Clip WAV exports launch only that clip's lanes, keeping the return/master authored bases and normal effect routing.
 Production tests cover slot editing/trim/undo/reload, live status, no playback saves and real-worklet master-filter /

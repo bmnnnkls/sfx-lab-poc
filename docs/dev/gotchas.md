@@ -269,6 +269,12 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A test of a branch the usual inputs never take passes without the branch.** The oscillator's phase wrap at 1 was
   tested at 128 frames and a triangle case, and both passed with the branch taken out; a phase that reaches 1 needs 1e30
   Hz or 48 kHz. Every test added with a fix is run once without the fix. *(engine PI I3b, steps 5 and 8)*
+* **A note processor's output list is refilled at its next call.** `NoteProcessor.processIn` hands back a `NoteEvents` list the
+  processor owns and writes again the next time it runs (one list per node, reused every range), so a reader takes what it needs,
+  or `toArray()`s it, before the next call. A test that records `events.eventAt(row)` as `apply` runs, or keeps the list itself
+  and reads it after another range, sees the later notes. Likewise a column is read after the call that may grow it:
+  `x.col[x.add(…)] = v` reads the column before the call, so the write is lost when `add` doubles the storage; take the row
+  first (`const row = x.add(…); x.col[row] = v`). *(engine PI I4a, step 6)*
 
 ## Measuring
 

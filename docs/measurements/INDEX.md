@@ -6,6 +6,10 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i4a/final](engine-pi-i4a/final/README.md) | 2026-11-21 | I4a step 7, the engine after I4a: the four timing runners twice (no flagged row; scenes 0.941, presets 0.950 of I3b's), the allocation probe and the build runners once, the 48-unit constant's slices |
+| [engine-pi-i4a/worklet](engine-pi-i4a/worklet/README.md) | 2026-11-21 | I4a steps 4 and 7, the worklet trace: structural edits under a playing scene against their control (no underrun in 31 runs), and fifteen steady runs, the first callback's limit 2.127 ms |
+| [engine-pi-i4a/whole-blocks](engine-pi-i4a/whole-blocks/README.md) | 2026-11-21 | I4a step 5, whole blocks: what the arpeggio scene and denser arpeggios gain |
+| [engine-pi-i4a/changed-renders](engine-pi-i4a/changed-renders.md) | 2026-11-21 | I4a step 5, the 15 of 61 reference renders that changed from I3b's, accepted by listening |
 | [engine-pi-i4a/builds](engine-pi-i4a/builds/README.md) | 2026-11-19 | I4a step 2, builds in slices: the 75 plans of the shipped content built cold (p99 0.80 to 0.85 ms) and the flagship at 32 × 4 (0.11 ms a slice at the chosen 48, p99 0.25 to 0.29, no step above 5 units, its install 0.02 ms), 40 oscillators, the replay of kept sets, every node type's units, the GC pauses in slices, the garbage per node instance before and after, the pool at the cap, the probe's answer (no clock), and the allocation probe twice (as at I3b) |
 | [engine-pi-i3b](engine-pi-i3b/README.md) | 2026-11-17 | I3b, the folder's overview: what `changed-renders.md`, `references.json`, `fingerprints/` and `final/` hold |
 | [engine-pi-i3b/final](engine-pi-i3b/final/README.md) | 2026-11-17 | I3b step 8, the engine after I3b: the scene, node, per-preset and modulated-parameter runners twice, the allocation probe and the build runner once, against I3a's (no scene more than 10% slower; 93 of 309 preset rows are, each with its cause; every node and graph row 0 bytes), with the preset runner at each of I3b's steps for where the cost came from |

@@ -1306,3 +1306,58 @@ scenes' last bytes were chased to the sites above and left.
   `dev/verification.md` 133, 199–202, 266–277 (and the two new scenes); `reference/baselines.md` 310, 313, 507–508.
 
 Commit: 669c315.
+
+Step 7: the docs, the baselines, the first callback (junior engineer; one review round of two reviewers, then two
+rework rounds, each reviewed for correctness).
+* **The harness after I4a** (`docs/measurements/engine-pi-i4a/final/`, 214d5d4, every timing run below a 1-minute load
+  of 6, two runs each, against I3b's final, the mean of two runs each side): scenes 0.941 (19 rows, the slowest
+  *demo/4* at 1.016), presets 0.950 (319 rows, none above 0.991), nodes 0.964, modulation 0.975; no scene and no
+  preset more than 10% slower, so no note is needed. The nodes, whose code did not change, read 0.964: about 3.5 points
+  of the scenes' and presets' gain are the quieter machine, the rest whole blocks. The arpeggio scene 0.638 ms a block
+  (no I3b row). `compare-runs.ts` flags no row between the two runs of any runner.
+* **Builds**: `BUILD_UNITS_PER_BLOCK` stays 48; the flagship at 32 × 4 is 1841 units in 39 slices (p99 0.144 ms, a unit
+  about 1.9 µs), built whole in 5.26 ms (I3b 6.62) and 11.5 MB (12.1); the 80-node voice at 32 voices 2861 units in
+  60 slices (p99 0.280). The shipped content's warmed slices with no collection read a p99 of 0.325 ms, 8% over the
+  0.3 ms the build budget is calibrated to and inside step 2's 0.31 to 0.34: **for the owner**. The 16 × 8 build's
+  heap read 1.8 MB above I3b's in this one run (a growth measure between forced collections; 32 × 4 fell), cause not
+  found.
+* **The allocation probe**: 150 of 151 node and graph rows 0 (`graph/stereo-voice` 0.134, a flake it shows at the
+  commit before too); the scenes as step 6 left them, the residues the owner accepted (BACKLOG X24): *Drop* 0.57,
+  *steal* 0.85, *arrangement* 1.56, *arp* 1.71, *live-arp* 0.87, *unison-sets* 7.01, every other scene 0. The plan's
+  "every scene 0" (Verification, step 6's check) does not hold, by the owner's call at step 6.
+* **The first callback** (decision 18; BACKLOG P7): five `steady` runs of 60 s on each of *Intro* (Low Light 1),
+  *Drop* (Low Light 7) and *Storm* (Glass Rain 5), `CAPACITY_SET=final`, on 214d5d4 with only docs edited (the reports
+  say dirty). First callbacks 0.965 to 1.071, 1.002 to 1.067 and 1.177 to 1.418 ms; every run without an underrun or a
+  callback over the quantum. **The limit: 1.5 × 1.418 = 2.127 ms**, under the 3.265 cap. It is read by hand against a
+  report's `callback.first`: the script's `check` does not read it and keeps `firstCallbackBaselineMs: 3.265`; P7
+  stays open for that alone.
+* **The ADR check**: every sentence decision rows 1, 3, 4, 5, 7, 13, 15 (ADR-0004 rule 5), 16 and 17 name reads as
+  the row says, edited by its step (694f1ab; e0f6a54; e0f6a54; e0f6a54; f33c84f; 4cc0377; 4cc0377; 669c315; 669c315).
+  Decision 4's "decision 211 follows" had not been done: row 211 of `decisions/README.md` now reads one `ArrayBuffer`
+  per graph and build.
+* **The docs**: `architecture/graphs-and-nodes.md` (new sections on building and installing a graph, the match, the
+  duck and the input fades, background voices; the glide's pitch; numeric identities), `mixing-and-routing.md` (blocks
+  and where events split, `mixBlock`; structural edits as installs by identity), `clips-and-arrangement.md`, `midi.md`,
+  `control-and-automation.md`, `control-nodes-and-panels.md` 281, `dev/common-changes.md` (a node's `buildUnits`),
+  `dev/verification.md` (the swap, held and steady activities, the underrun check, the build rows, the twin measure,
+  the new scenes), `dev/gotchas.md` (a note effect's output list is refilled at its next call), `reference/limits.md`
+  ("Editing while it plays": the owner's step 4 calls and the other limits the ledger kept), `reference/baselines.md`
+  (an I4a section), `measurements/INDEX.md`, the worklet READMEs. BACKLOG: X25 (an audio track's clip automation dropped
+  at a quantized launch in a frame's second half, from step 5), X26 (the comb's period jump), X27 (the steps' kept
+  smaller items); X6, X15, X19 and X22 trimmed of what I4a did.
+* **The check**: typecheck; 5290 unit tests; `npm run golden` 184 tests passed, the 61 renders exact; `render-references.ts
+  --verify` 61 of 61 against step 5's manifest (4cc0377); smoke 278, audio 37; the link check, 162 files.
+* **Fixed in review**: a deleted `## Storage` heading in BACKLOG; a limit stated backwards (16 of 34 slots stay built
+  under edits faster than a build, not unbuilt); step 2's and I3b's build figures in the architecture text; two
+  misquoted older figures; a harness file named wrongly; the units list (*Reverb* scales with the rate, *Pan* is 3);
+  docs that claimed the first callback is checked; stale "rebuilds" in `mixing-and-routing.md`. The second round: the
+  first round had said a channel override, a structural parameter, a sampler's channel count or a spread across 0
+  makes only that node again; by `sameSetups` every node whose channels the width change reaches is made again too (a
+  reviewer's probes: a *Downmix* layout rebuilds the reverb behind it, a spread across 0 the shared stage); *Master in*
+  and *Group in* added to the units list; BACKLOG X6's clause kept for the audio arrangement's records, which still go
+  through `ScheduledEvents`; `track/setLayout` carries a plan; row 211's reason; `runEvent` is an audio track's only.
+* Kept (`nit`): row 211 links this plan under `docs/active/`, which the archive move at landing must follow.
+* **Left for landing**: STATUS (its "Now", the accepted limits that still name 3.265, the stale I4 lines), BACKLOG X1's
+  "I4 is next", the archive, the notes sorted into decision rows, `architecture/overview.md` 47 (I6).
+
+Commit: pending.

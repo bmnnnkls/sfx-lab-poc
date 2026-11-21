@@ -162,3 +162,48 @@ holds one or nothing. `playout` counted no underrun in any of the fifteen runs.
 - **Major collections:** 23 to 28 a swap run, 2 a steady run, none in a held run. The follow-up's cut of what an edit allocates
   (12.1 to 7.9 MB of heap in the harness) does not show in this count; the scene differs from step 4's runs, and V8 sizes its
   heap to what it sees.
+
+## The steady runs and the first callback's limit (I4a, step 7)
+
+**Question.** BACKLOG P7: the worklet's tails were a baseline, not a gate, until I4a, which sets the first callback's limit from at least
+five runs a scene (decision 18: one and a half times the worst first callback of five steady runs a scene, and at most the accepted
+3.265 ms).
+
+**Method.** `steady`, 60 s, five runs on each of three scenes the earlier campaigns traced (Low Light 1 and 7, Glass Rain 5), taken in turns
+(each run on the three scenes in order), nothing else running, on the production bundle built at `214d5d4` with only docs edited (the reports say
+`dirty: true`, the tree's docs; no file under `src/` differs from the commit), 2026-11-21, Apple M3 Pro, Chromium 156.0.8078.4, 48 kHz. The
+folders end in `-final` (`CAPACITY_SET=final`): `steady-low-scene-1-final/`, `steady-low-scene-7-final/`, `steady-glass-scene-5-final/`.
+
+```sh
+npm run build
+npx vite preview --host 127.0.0.1 --port 4199 --strictPort &
+PW_PORT=4199 CAPACITY_CAMPAIGN=pi-i4a CAPACITY_SET=final CAPACITY_RUN=<1..5> CAPACITY_ACTIVITY=steady CAPACITY_SCENARIO=<low|glass> \
+  CAPACITY_SCENE=<n> CAPACITY_SECONDS=60 node --experimental-transform-types --disable-warning=ExperimentalWarning \
+  --import ./scripts/review-benchmark/loader.mjs scripts/review-benchmark/worklet-capacity.ts
+```
+
+| Run | Load (1 min) | First callback, ms | Callback p50 / p99, ms | Longest, ms | Over the quantum | Gaps over two quanta | Underruns |
+|---|---|---|---|---|---|---|---|
+| Low Light 1 *Intro* 1 | 2.87 → 3.19 | 1.071 | 0.295 / 0.927 | 1.480 | 0 | 4 | 0 |
+| Low Light 1 *Intro* 2 | 2.48 → 2.29 | 1.052 | 0.322 / 0.944 | 2.162 | 0 | 5 | 0 |
+| Low Light 1 *Intro* 3 | 1.97 → 1.58 | 1.032 | 0.321 / 0.896 | 1.538 | 0 | 2 | 0 |
+| Low Light 1 *Intro* 4 | 2.17 → 1.58 | 1.031 | 0.306 / 0.890 | 1.340 | 0 | 3 | 0 |
+| Low Light 1 *Intro* 5 | 1.99 → 2.28 | 0.965 | 0.331 / 0.926 | 1.379 | 0 | 3 | 0 |
+| Low Light 7 *Drop* 1 | 3.19 → 2.09 | 1.056 | 0.388 / 1.158 | 1.842 | 0 | 2 | 0 |
+| Low Light 7 *Drop* 2 | 2.59 → 2.27 | 1.067 | 0.444 / 1.233 | 1.981 | 0 | 2 | 0 |
+| Low Light 7 *Drop* 3 | 1.58 → 2.99 | 1.002 | 0.419 / 1.189 | 1.865 | 0 | 1 | 0 |
+| Low Light 7 *Drop* 4 | 1.58 → 1.46 | 1.032 | 0.414 / 1.201 | 1.859 | 0 | 1 | 0 |
+| Low Light 7 *Drop* 5 | 2.42 → 1.82 | 1.046 | 0.435 / 1.160 | 1.977 | 0 | 1 | 0 |
+| Glass Rain 5 *Storm* 1 | 2.09 → 2.48 | 1.221 | 0.485 / 1.197 | 1.959 | 0 | 1 | 0 |
+| Glass Rain 5 *Storm* 2 | 2.27 → 1.97 | 1.338 | 0.486 / 1.131 | 1.868 | 0 | 1 | 0 |
+| Glass Rain 5 *Storm* 3 | 2.99 → 2.17 | 1.418 | 0.474 / 1.147 | 1.745 | 0 | 2 | 0 |
+| Glass Rain 5 *Storm* 4 | 1.46 → 1.99 | 1.266 | 0.466 / 1.107 | 1.615 | 0 | 2 | 0 |
+| Glass Rain 5 *Storm* 5 | 1.82 → 1.28 | 1.177 | 0.478 / 1.128 | 2.214 | 0 | 1 | 0 |
+
+**Results.** No run underran (`playout.underrunEvents` 0 in all 15) and no callback went over the 2.667 ms quantum. The first callbacks are
+0.965 to 1.071 ms on *Intro*, 1.002 to 1.067 on *Drop* and 1.177 to 1.418 on *Storm*; the worst is Glass Rain 5's third run, 1.418 ms (load 2.99
+to 2.17). The gaps over two quanta (1 to 5 a run) are the device's pair rule with nothing but the scene, as in the step 4 runs.
+
+**The limit: 1.5 × 1.418 = 2.127 ms** (below the accepted 3.265 ms, so the cap does not bind). A steady run whose first callback is
+over 2.127 ms is a regression to look at; the script does not check it (`check.pass` ignores the first callback and `firstCallbackBaselineMs` stays 3.265), so it is read by hand; the figure is `callback.first` of the report
+(`callback.firstCallbackBaselineMs` there still holds the accepted 3.265). I0's runs read 1.19 and 1.47 ms on *Drop* and 1.14 and 1.16 on *Storm*.

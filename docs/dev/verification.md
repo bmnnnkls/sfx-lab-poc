@@ -127,11 +127,11 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 
 | File | Measures |
 |---|---|
-| `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices |
+| `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices, and last the arpeggio scene (`scene/arpeggio`, `tests/harness/arpeggio-scene.ts`: 32nd notes on one track beside eight held pads, the case where one track's notes used to split every track; not in the reference set) |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`), then the inputs those rows leave unconnected, wired (`node/oscillator/fm`) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters, the two reference patches and the flagship voice at 4 and 8 unison lanes (`flagship-4-lanes`, `flagship-8-lanes`, after the two reference patches), and µs per voice per block, a voice with all its lanes (ADR-0015 rule 6): (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by sixteen scenes (thirteen of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, by the oscillator with its `fm` wired, and, last, by the unison scene and its twin with live sets ([the allocation probe](#the-allocation-probe)) |
-| `engine-build` | ms to build the flagship voice's instrument (`new Instrument`: the plan, every copy of the voice stage, the pool) and the memory one holds (typed arrays' backing stores and heap, each the growth over four kept between forced collections), at 8 voices, 32, the cap's 32 at 4 lanes and 16 at 8, and 32 at 8 for scale (`build/flagship/<count>x<lanes>`, `cpu-build.ts`; the cap of ADR-0007 rule 5); then, as `build-slices`, the builds in slices (ADR-0010 rule 2, `cpu-build-slices.ts`): every instrument and insert graph plan of the example projects, the demo and the Starters built once each at the worklet's budget (`BUILD_UNITS_PER_BLOCK`), in a thread of its own after a new session's preparation, every node type's `create` warmed as `prepareEngine` warms them (`build/slice/real@48`: its `p99Uncollected`, the p99 of the slices no collection fell in, is the figure to hold against 0.3 ms, with the p99 of all slices and the slices a collection fell in, `collected`, reported beside it) and cold (`build/slice/real-cold@48`); the flagship at 32 × 4 at that budget, half and twice it, and 40 oscillators at 32 × 4, every slice timed, with the p90, p99 and longest slice, the largest single step, the install and the build's start (`build/slice/...`); a set of every parameter played onto a new instrument (`build/replay/...`); each node type's `create` and its units against a light node's (`build/node/<type>`); and the pool's allocation at the cap's two shapes (`build/pool/...`); then, as `build-garbage`, what one structural edit costs the collector (`cpu-build-garbage.ts`): the 80-node voice at 32 voices edited by identity, the count from 32 to 24 and back and one node of every voice made new (`garbage/voice80/32x1/...`, with `/posted` a copy of the plan per edit, as the worklet gets it), each as two rows: `live`, the heap and the buffers an edit's build leaves held (a generation, over six kept between forced collections), and `allocated`, all the heap and buffers one edit allocates (across an edit with no collection in it), the part that dies within the build included; with `GARBAGE_BREAKDOWN=1` both by the function that allocated them (V8's sampling heap profiler) and the live objects by kind (two heap snapshots) |
+| `engine-alloc` | bytes allocated per block by eighteen scenes (fifteen of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, by the oscillator with its `fm` wired, by the unison scene and its twin with live sets, and, last, by live notes through an arpeggiator and an echo (*live-arp*) and its twin that holds the chord with no command (*live-arp-held*) ([the allocation probe](#the-allocation-probe)) |
+| `engine-build` | ms to build the flagship voice's instrument (`instrumentFromPatch`: the plan compiled, every copy of the voice stage, the pool; a build finishes inside the call, with no budget) and the memory one holds (typed arrays' backing stores and heap, each the growth over four kept between forced collections), at 8 voices, 32, the cap's 32 at 4 lanes and 16 at 8, and 32 at 8 for scale (`build/flagship/<count>x<lanes>`, `cpu-build.ts`; the cap of ADR-0007 rule 5); then, as `build-slices`, the builds in slices (ADR-0010 rule 2, `cpu-build-slices.ts`): every instrument and insert graph plan of the example projects, the demo and the Starters built once each at the worklet's budget (`BUILD_UNITS_PER_BLOCK`), in a thread of its own after a new session's preparation, every node type's `create` warmed as `prepareEngine` warms them (`build/slice/real@48`: its `p99Uncollected`, the p99 of the slices no collection fell in, is the figure to hold against 0.3 ms, with the p99 of all slices and the slices a collection fell in, `collected`, reported beside it) and cold (`build/slice/real-cold@48`); the flagship at 32 × 4 at that budget, half and twice it, and 40 oscillators at 32 × 4, every slice timed, with the p90, p99 and longest slice, the largest single step, the install and the build's start (`build/slice/...`); a set of every parameter played onto a new instrument (`build/replay/...`); each node type's `create` and its units against a light node's (`build/node/<type>`); and the pool's allocation at the cap's two shapes (`build/pool/...`); then, as `build-garbage`, what one structural edit costs the collector (`cpu-build-garbage.ts`): the 80-node voice at 32 voices edited by identity, the count from 32 to 24 and back and one node of every voice made new (`garbage/voice80/32x1/...`, with `/posted` a copy of the plan per edit, as the worklet gets it), each as two rows: `live`, the heap and the buffers an edit's build leaves held (a generation, over six kept between forced collections), and `allocated`, all the heap and buffers one edit allocates (across an edit with no collection in it), the part that dies within the build included; with `GARBAGE_BREAKDOWN=1` both by the function that allocated them (V8's sampling heap profiler) and the live objects by kind (two heap snapshots) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `pitch` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
@@ -177,8 +177,16 @@ audio rate the route rows in [measurements/engine-pi-i2/audio-rate](../measureme
 **The worklet.** `scripts/review-benchmark/worklet-capacity.ts` traces the production bundle in Chromium, not Node:
 `CAPACITY_CAMPAIGN=pi-i0` writes the report to `docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/` with the
 gzipped trace beside it (gitignored), and `CAPACITY_SCENE` picks the scene by number or name
-([its README](../../scripts/review-benchmark/README.md)). The same README gives the `pi-i4a` campaign and its `swap` and `held`
-activities, structural edits while a scene plays and their control.
+([its README](../../scripts/review-benchmark/README.md)). The same README gives the `pi-i4a` campaign and its activities:
+`steady` (the scene alone), `swap` (the 80-node voice at 32 voices added to a playing scene and edited every 200 ms, a wire, a
+node, the count, with the host's own plans), `held` (the same track and chord with no edit, the control a swap run's callbacks are
+read against), and `CAPACITY_SET` for a further set of runs on a scene that has one. A run **passes** when the context counted no
+underrun (`playout.underrunEvents`, `AudioContext.playoutStats`); the callbacks over the quantum, the gaps between callback starts
+over two quanta and the p99 stand beside it, since a pair of callbacks comes late without an underrun (the output latency is 28 ms),
+and each long callback and gap has an attribution (a build's slice, a command, a collection: `trace-attribution.ts`). The first
+callback of a `steady` run has a limit, 2.127 ms ([baselines](../reference/baselines.md#engine-pi-i4a)), which the script does not check:
+it is read by hand against each report's `callback.first` (`firstCallbackBaselineMs` stays the accepted 3.265 ms). The worklet's scope has no
+`performance.now`, so a build's budget is work, not time (a test and a probe in the built worklet hold it).
 
 ## The allocation probe
 
@@ -198,18 +206,20 @@ with a numeric parameter again with every numeric parameter under a curve at onc
 modulated-parameter runner's curves, so a node's per-frame and sampled paths both run; they must read 0 as the plain node
 rows do), then *routed*, *sets*, *newest* and *telemetry* (below), which must read 0. The late
 scenes and the curves run after the nodes so that every earlier row stays comparable with runs made before they existed,
-and every late scene but the last has no note event in any window: the check that nothing but the note events allocates
-(the `NoteEvent` objects, their identities and the arrays that carry them, until pooled events and numeric identities
-remove them). Those four must read 0. After *telemetry* come every `lift` type at four channels (`node/<type>/4`, one copy per
+and every late scene but the last has no note event in any window: the check that nothing but the note events can allocate. Since
+note events are rows of reused lists with numeric identities (a block that schedules notes allocates nothing in the engine's own
+code), the scenes with notes read 0 or within a byte or two of it, from code that runs once a note and stays at a lower tier (the
+parameter table and the Note node in a block a note splits, `Voice.measurePeak`) and from the commands of the live scenes: the
+residues the owner accepted (BACKLOG X24). The four late scenes with no notes must read 0. After *telemetry* come every `lift` type at four channels (`node/<type>/4`, one copy per
 channel, each made with its `channel`), a graph through the executor at four channels (`graph/lifted-4`: lifted filter,
 delay and gain, then four channels into one and into two through the downmix table's taps), and a graph whose wider outputs
 reach narrower inputs (`graph/downmix`: stereo into mono, alone, beside a mono source and into a block-mode reader), and
 an instrument whose voice output is stereo (`graph/stereo-voice`: four held voices, a *Pan*'s two channels into a voice
 Output and across a `sum` boundary at two channels into a lifted *Delay* and a shared Output, and into a `newest` one downmixed
-by the table, the two-channel mix then through the default insert graph compiled for two); all read 0, and they run after
+by the table, the two-channel mix then through the default insert graph compiled for two); two of the three read 0 (`graph/stereo-voice` read 0.134 in the I4a baseline, a flake it shows at the commit before too), and they run after
 every scene but *bent* and *bent-still* so that every earlier row keeps its place. After *bent-still*, the inputs the
-node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0. Last of all *unison* and
-*unison-sets* (below).
+node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0. *Unison* and
+*unison-sets* (below), and last of all *live-arp* and *live-arp-held* (below).
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
@@ -263,18 +273,24 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   out again, once, when the owner or a graph changes (`engine/effective.test.ts`). A whole `status()` allocates its own records (the
   tracks, peaks and readouts) whether anything is watched or not, and about 25 bytes more a report with an owner watched (the
   spread that adds `effective` to the status), however many parameters are reported; the probe doesn't read `status()`. It runs after *newest*.
-* *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event, so it does not read 0; its
-  sites are the steps. The same arpeggiator holding nothing is in *no-notes*.
+* *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event; it reads a byte or two a block
+  (its band depends on the order of the rows, V8's tiering: BACKLOG X24). The same arpeggiator holding nothing is in *no-notes*.
 * *Bent* is a held chord and a clip note every beat under a keyboard's wheel, pressure and CC 74 moving every
   block, on a patch that binds a saw's pitch to the Note node's (a moving pitch: `exp2` per frame) and routes its pressure, slide and
-  bend into audio-rate parameters; *bent-still* is the same scene with the keyboard at rest. The clip's notes are note events, so neither reads 0, and the two must read the same: nothing
-  beyond the note events. They run after the channel rows, so every earlier row keeps its place.
+  bend into audio-rate parameters; *bent-still* is the same scene with the keyboard at rest. Both read 0 or what a note's own
+  paths leave (X24) and the two must read the same. They run after the channel rows, so every earlier row keeps its place.
 * *Unison* is the flagship voice at four unison lanes, spread (ADR-0007 rule 3): a held chord and *bent*'s clip notes, so the same note
   events, every lane's stage run with its own facts, each voice summing its lanes into two channels on the balance curve and the
-  shared stage widened behind it. It must read *bent-still*'s bytes, the note events', and nothing beyond. *Unison-sets*, after it,
+  shared stage widened behind it. It must read *bent-still*'s bytes and nothing beyond. *Unison-sets*, after it,
   is the same scene with the voices set from outside three times every 16 blocks (`track/setVoices`: the detune, the spread and the
-  blend, once while the lanes' gains still ramp): a set is rare and runs unoptimised (ADR-0005 rule 1), so it reads the note events
-  and what the sets box. The two run last.
+  blend, once while the lanes' gains still ramp): a set is rare and runs unoptimised (ADR-0005 rule 1), so it reads what the sets
+  box (`VoicePool.configure` among them).
+* *Live-arp* is a keyboard's commands on a cycle of 6 beats (a chord pressed, the pedal down, the keys up with the pedal holding
+  them, the pedal up, a second chord pressed and released), through an arpeggiator and an echo: the live notes' numbered
+  sources and presses, the arpeggiator's held chord and its steps' identities, the echo's repeats waiting in its pending list and
+  the keyboard's held keys and pedal, all in a window. It reads 0 or a byte (the commands, which allocate: ADR-0005 allows it).
+  *Live-arp-held* holds the first chord from before the start and sends nothing in a window: the same arpeggio and echo with no
+  command, which reads 0. The four run last.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, a command for each block (the keyboard's), always the same objects, and a call after each block's render (the telemetry scene's read).
@@ -350,3 +366,38 @@ both, bit for bit where the arithmetic is the same and within a stated bound in 
   (the values `wire-signatures.test.ts` pins).
 * `probe-bent-first.ts`: the allocation probe's *bent*, *bent-still* and *routed* scenes in a fresh process, the order in which a
   moving pitch's per-frame conversion is met before the node rows have warmed the code.
+
+## Swaps: installs, builds and the dip
+
+A graph's install ([graphs and nodes](../architecture/graphs-and-nodes.md#building-and-installing-a-graph), ADR-0010) is held by
+the engine's own tests, each against a **twin**, the same engine with the same track and chord that is not edited
+(`core/engine/install-by-identity.test.ts`, `background-voices.test.ts`, `sliced-builds.test.ts`, `duck.test.ts`,
+`graph-builds.test.ts`):
+
+* **Bit for bit where nothing changed.** A kept node with no changed node upstream renders as its twin's, a held chord under a wire
+  added to an unconnected node, a reverb's tail under an edit off its path, a count change's kept copies, a build pending (the
+  running graph plays on as without it, a note-on included). The tests compare the bits (`sameBits`) and the instances by
+  identity of the objects.
+* **The measure for a step into a state.** A row of "no step into a node's state" (rule 3) renders the edit and the twin for two
+  seconds, longer than every delay in it, and measures the **difference from the twin** before the master's soft clip
+  (`Math.atanh` of the render: near full scale the clip bends the two waveforms differently), so the tone is not in the measure,
+  only the dip, the new sound and any step. Its largest third difference reads a linear fade's corner on a tone of peak A as A / T
+  for a fade of T frames, two ramps that start or end together twice that, and a step twice its height; the bound is two and
+  a half corners plus the difference's own tone, 2.3 dB over two ramps together on a 110 Hz sine, and the rows at −20 dBFS
+  also hold −60 dBFS absolute. **Its limits:** it is a high-pass, so it assumes nothing low-passes between the node that keeps
+  its state and the output (a step replayed through a two-pole low-pass at 2 kHz passes up to −19.5 dBFS: a row with such a
+  node needs another measure); the smallest unfiltered step it lets through is −65.3 dBFS at 48 kHz (−64.5 at 44.1, −71.5 at 96),
+  −44.2 at 1 kHz near 0 dBFS, where two reverb rows catch their mutations only at 110 Hz; a row at gain 1 that drives the master's
+  `tanh`, or an edit that drops an echo the twin still has, can fail falsely; and every stateful node has one audio input today,
+  so a node with two, one of them changed, is not a case yet.
+* **Mutations on a scratch copy.** These tests are held by changing the code and watching a test fail: the fades' and the match's
+  (the wait for the fades down, a dropped build's inputs, the insert graph's exception, the one-hop rule, the tables, the removed
+  wire), the install's freeze, the shared per-plan parts. A mutation is made on a **scratch copy** of the tree (`git archive`
+  or a worktree into `$TMPDIR`), never in the working tree, and a test added with a fix is run once without the fix
+  ([gotchas](gotchas.md)).
+* **The build harness** (`engine-build`, above) measures what a build costs: units per node type, the heaviest `create`, the slices at
+  the constant (`BUILD_UNITS_PER_BLOCK`: the p99 of the slices no collection fell in is held against 0.3 ms, the collections reported
+  apart), the pool's allocation at the cap, the 80-node voice (`tests/harness/patches.ts`, `voice80Patch`) at 32 voices, and
+  what an edit leaves the collector (`garbage/...`). The constant is read from these rows and is not changed without them.
+* **The worklet trace** (above) runs the same edits in the real worklet: its `swap` activity adds the 80-node voice and edits it every
+  200 ms under a playing scene; the check is the device's underruns, read beside its control, `held`.

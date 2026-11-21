@@ -15,15 +15,20 @@ work in it unchanged (a module whose ports are `signal` goes anywhere sound goes
   `NodeDefinition.insertOnly` keeps *Send*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in* and *Track
   audio* out of the Instrument tab's picker; *Pan*, *Width*, *Ping-pong*, *Reverb* and *Downmix* can sit in an instrument. The Effects picker leaves out
   `note`, `output` and `sampler`, which need a note. A stray one in the wrong graph is harmless: it is silent.
-* **Runtime** (`FxGraph`, `core/instrument`). Compiles the whole patch to a plan (`compileGraphPlan`: one copy of every
-  node, no voices) run by the executor, and `process(input, frames)` returns what reaches the sinks. It runs every block, also when the track is idle,
-  so reverb and delay tails ring on after the sound stops. `TrackRuntime` runs it on `instrument.render()`;
-  `AudioTrackRuntime` renders its clip into a scratch buffer first (the 5 ms declick tail is unchanged) and runs it on
-  that. The fader comes after the graph.
-* **Commands and diff.** `track/add` carries `fx`; a change of wiring sends `track/setFx` (the graph restarts, and so
-  do its tails); a knob or sample change sends the ordinary `track/setParam` / `track/setSample`, which the track applies
-  to its patch and its insert graph alike (node ids are unique across a track's graphs), so turning a knob never cuts a
-  tail. `diffPatch` in `sync/diff-project.ts` is one function for both slots.
+* **Runtime** (`FxGraph`, `core/instrument`). Made from the graph's plan (`compileGraphPlan` compiles it off the audio
+  thread, in the command builder: one copy of every node, no voices), run by the executor; `process(input, frames)` returns
+  what reaches the sinks. It runs every block, also when the track is idle, so reverb and delay tails ring on after the sound
+  stops. `TrackRuntime` runs it over the whole block after its instrument has rendered it (`mixInto`, "Blocks and where
+  events split" below); `AudioTrackRuntime` renders its clip into a scratch buffer first (the 5 ms declick tail is unchanged)
+  and runs it on that. The fader comes after the graph.
+* **Commands and diff.** `track/add` carries `fxPlan`; a change of wiring, of a structural parameter or of a node's channels
+  sends `track/setFx` with the new plan, which is built beside the running graph and installed by node identity
+  ([graphs and nodes](graphs-and-nodes.md#building-and-installing-a-graph)): the nodes that did not change keep their
+  state, so a reverb's tail rings on through an edit off its path, and an edit on it dips the output once, for about 10 ms.
+  A knob or sample change sends the ordinary `track/setParam` / `track/setSample`, which the track applies to the running
+  graphs (node ids are unique across a track's graphs), so turning a knob never cuts a tail. When an edit of the patch or of
+  the voices changes the width of the instrument's output, the same diff sends the insert graph again, compiled at the new
+  width. `diffPatch` in `sync/diff-project.ts` is one function for both slots.
 * **Files.** A missing `fx` loads as the default graph (silently), a stored one goes through `sanitizePatch` in the sound
   domain, so a note node or an unknown node in it is dropped with a warning. No format-version bump was needed.
 * **UI.** The **Effects** tab sits beside Instrument and Notes and works for every track. A track header shows **fx N**
@@ -99,8 +104,8 @@ rules are ADR-0006's.
   stereo: `Project.outputLayout` holds only `stereo`, is never written, and *Master in* hands the master graph two
   channels. A signal wider than the end's layout is downmixed at *Track out* by the table
   (the plan's `PlanSum.downmix`, which the patcher marks); a mono signal reaching a stereo end is heard in both
-  channels. A layout change is `track/setLayout` (carrying the flattened graph): the engine rebuilds the graph and
-  remakes the board slots.
+  channels. A layout change is `track/setLayout` (carrying the graph's plan): the engine builds the new graph and installs it by identity (the nodes whose width
+  the layout changes are made again), and remakes the board slots.
 * **A wire carries a count, not a wire kind.** The patcher's `WireKind` is `signal`, `control` or `notes`, and any audio
   output connects to any audio input (ADR-0006 rule 3): a mono signal is heard in every channel of a wider input; a wider
   one is downmixed by the table into a narrower input or a parameter socket (the socket reads a one-channel buffer
@@ -132,26 +137,28 @@ rules are ADR-0006's.
   (`hasChannelOverride`); not to converters (*Pan*, *Downmix*: their output is their own layout), graph starts
   (*Return in*, *Group in*, *Master in*: the width their owner's layout gives), sinks (*Track out* has its owner's layout,
   *Output* takes what reaches it), or `mono` nodes. The property editor has a **Channels** select (Auto, 1, 2, and a file's other count so it is never
-  misstated; the card shows a fixed count as `2 ch`); `setNodeChannels` sets it and keeps every wire. A change rebuilds
-  the graph (ADR-0010).
+  misstated; the card shows a fixed count as `2 ch`); `setNodeChannels` sets it and keeps every wire. A change is a structural edit,
+  installed by identity (ADR-0010): the node is made again, and so is every node whose own channel count the change reaches (a lifted
+  node has one setup per channel, so the Auto nodes behind it that take the new width are made again too); the others and their tails are kept.
 * **Instruments output what their patch makes.** `Instrument.render` returns a `Channels` list of the width the patch
   makes: one for a mono patch, which is every shipped patch, and the same bits as before. *Output* is a `layout` node that
   takes what reaches it, and a voice with a *Pan*, a *Width* or a stereo sampler inside plays in stereo through its track.
   At the voice → shared boundaries a `sum` boundary carries the width of its source (the voices add channel by channel,
   so a shared node behind a stereo voice runs at two), and a `newest` boundary, which feeds a parameter table, is one
   channel: a wider voice output is downmixed into it by the table, once a block, for the newest voice. The voice sum is
-  as wide as the widest voice sink, and the mix as the voice sum and the widest shared sink. A track rebuilds its insert
-  graph when an edit changes the instrument's width, from the graph's patch and the values set on it since.
+  as wide as the widest voice sink, and the mix as the voice sum and the widest shared sink. When an edit changes the instrument's
+  width, the same diff sends the insert graph's plan again, compiled at the new width, and it installs by identity.
 * **Unison's width** ([ADR-0007](../decisions/adr/0007-voice-architecture.md) rule 3). A voice with more than one unison
   lane adds its lanes into a sum of its own, and the sum's width follows `spread`. At 0 it keeps the stage's width: a
   mono patch stays one channel, every lane added at its level, and what follows runs once. Above 0 it is at least
   stereo: a lane is placed at `position × spread` on `balanceGains` (a mono lane into both channels, a stereo one
   balanced; a stage wider than stereo is summed by level only), and the voice sum and the shared nodes behind it widen
   to match (`PlanSettings.voiceWidth`, `ChannelEnds.least`). A change of `spread` across 0 therefore changes the
-  instrument's width and rebuilds it, with more than one lane only; a voice of one lane keeps its stage's width whatever
+  instrument's width and is built again by identity, with more than one lane only; a voice of one lane keeps its stage's width whatever
   the spread, and any other change of `spread`, `blend` or `detune` is a value (the first two ramp over 10 ms, the
-  detune through the pitch's 128-frame ramp). A rebuild ends the track's notes and, on a mono patch, restarts the insert
-  graph and its tails (as any change of the instrument's width does).
+  detune through the pitch's 128-frame ramp). The build is by identity, so the voice copies and the notes that sound go on, but a shared node behind the lane sum whose width changes (a shared reverb) is made again and loses its state and tail; on a mono patch the
+  change of width also sends the insert graph again, compiled at the new width, which installs under a dip of its own
+  output (as any change of the instrument's width does).
 * **The nodes that need a word.** *Pan* places a one-channel input (constant power, -3 dB in each channel at the centre)
   and balances a two-channel one on the strip's curve (unity at the centre); more than two are downmixed to stereo first.
   *Width* (mid/side; 0 mono, 1 unchanged, 2 wider) and *Ping-pong delay* take two channels. *Downmix* turns what reaches it
@@ -162,13 +169,13 @@ rules are ADR-0006's.
   compressor has one linked detector: the loudest channel of its input (or sidechain) sets one gain for every channel,
   and `gr` is one channel. The sampler plays a stereo sample in two channels and anything else in one (a file of more
   than two channels is stored as its average, so it plays mono); the count is worked out from the project's samples
-  when the graph is compiled (`sample/setChannels` tells the engine), and a swap to a sample of another count rebuilds
-  the graph. There is no *Stereo reverb* or *Mono sum*: a saved file that holds either loses those nodes, as any node
+  when the graph is compiled (`sample/setChannels` tells the engine), and a swap to a sample of another count is a structural edit: the sampler and the nodes its width reaches are made again, the rest is kept. There is no *Stereo reverb* or *Mono sum*: a saved file that holds either loses those nodes, as any node
   of an unknown type (ADR-0014 rule 4).
-* **A structural parameter** (*Reverb*'s Spread, *Downmix*'s Layout) is read once in `create`, so a change rebuilds the
-  graph and the tails in it stop. It is not an automation or mapping target: it is absent from the automation target
+* **A structural parameter** (*Reverb*'s Spread, *Downmix*'s Layout) is read once in `create`, so a change is a structural edit installed by identity: the node is made again, and so is any node whose
+  setup the change reaches (a *Downmix* Layout changes the width that flows behind it, so the nodes after it, a reverb's tail among them, are made
+  again); the rest of the graph and its tails are kept. It is not an automation or mapping target: it is absent from the automation target
   and MIDI mapping lists, and presets and snapshots still hold it. Its slider commits when released, so a drag does not
-  rebuild a hundred times. An A/B morph holds it (switching at the midpoint) rather than sweeping it, and an armed recall
+  make the node a hundred times. An A/B morph holds it (switching at the midpoint) rather than sweeping it, and an armed recall
   applies it as a base value without recording a lane.
 * **The strip is the converter slot** between a track's layout and its destination's (ADR-0006 rule 5). Into a stereo
   destination (the master, or a stereo group bus) a mono source is panned and a stereo one balanced, both on
@@ -216,8 +223,8 @@ A **return track** (`ReturnTrack`, `kind: 'return'`) has automation-only session
 tracks; a return track *is* the bus, so there are no bus names.
 
 * **One primitive.** "Add this much of this signal to return track X" is `SendSink.add` (`dsp/types.ts`), implemented by the
-  engine's `AudioBoard` (`engine/audio-board.ts`): one buffer per return track, as wide as its layout (two channels for a stereo one, one for a mono one), cleared before every stretch the
-  engine mixes (`mixSegment`, so it follows the segments a block is split into), added to by senders, read by the return as its
+  engine's `AudioBoard` (`engine/audio-board.ts`): one buffer per return track, as wide as its layout (two channels for a stereo one, one for a mono one), cleared before every block the
+  engine mixes (`mixBlock`), added to by senders, read by the return as its
   input, made finite first (`AudioBoard.readFinite`: a non-finite sample a sender left is replaced with 0 and counted in
   `EngineStatus.nonFinite`, [ADR-0003](../decisions/adr/0003-signal-conventions.md) "Safety"; a group bus reads its members'
   board the same way, and the master's input is checked before the master graph). The **Send** node uses it from anywhere in an insert graph (its `trackId` is the return, `amount` the level, its
@@ -264,6 +271,33 @@ add together on the same return. A track's send targets for ordering are its Sen
   "post-fader" in its tooltip and is disabled when `mixesAfter` says it would make a loop. The model, the command and
   `setTrackSend` are unchanged.
 
+## Blocks and where events split
+
+`Engine.render` cuts its output into blocks of at most 128 frames, and at a loop's end and a count-in's. Each block is
+mixed once (`mixBlock`): every curve handed to its target, every track in the mix order, the boards and the master, each
+over the block's whole length.
+
+* **Events are collected first, each at its frame.** Every track schedules its events for the block (`TrackRuntime.schedule`,
+  `AudioTrackRuntime.schedule`) into a list of its own (an instrument's `scheduled`; the audio tracks' starts and stops share
+  one), each with the frame the beat rounds to. The planning horizons (at an audio track's starts, stops and one-shot ends)
+  and the per-frame cadence of the tracks with note controls stay as they are, for scheduling only: they decide what is
+  collected, not where the mix is cut. A live note has no frame: a command queues it, and it lands at the start of the next
+  block.
+* **An event splits only its own track.** An instrument track runs its notes as it renders: its global and voice stages
+  render the frames up to the next note, the note runs, and they go on; the voices add into the voice sum and the `sum`
+  boundaries at the segment's offset, the newest voice's buffers are copied there, and the global outputs the shared stage
+  reads are assembled the same way. The shared stage, the insert graph, the strip, the sends and the boards then run the
+  block whole, and so does the master. A block without a note of its own is one segment with no copy. An audio track starts
+  and stops its clips at their frames inside its own playback and runs its insert graph over the whole block. A note on one
+  track, an arpeggio in 32nd notes among them, leaves every other track rendering whole blocks.
+* **A parameter's ramp** (a block-rate parameter's, the filter's and the EQ's 16-frame cadence, the sets' ramps) therefore
+  runs over the whole block in every stage but an instrument's own global and voice stages, where it restarts at its own
+  notes.
+* **Curves** (automation) are planned for the whole block and handed to their targets once; a lane's hand-back keeps its rule
+  (a target's value after the lane ends), and ramps when it falls at a frame after 0 in the block.
+* **Where a released voice is freed** is the end of one of its instrument's renders, so a voice runs up to a render longer
+  than it did when every track was split at every note.
+
 ## The master bus
 
 `Project.master` (`MasterBus { fx: Patch }`) is an insert graph on the final mix: `Master in -> effects -> Track out`, in
@@ -273,7 +307,7 @@ sends to it; it just processes what the tracks and returns have summed.
 * **Engine.** `Engine.render` runs the master `FxGraph` on each block of the mix after the tracks are mixed (`processMaster`)
   and before the sample preview (an audition is not part of the mix) and the output soft clip, so a limiter or glue reverb
   sits where it should. It runs every block, so tails ring on after the tracks stop. The engine starts with a pass-through
-  graph; `master/setFx` replaces it (restarting its tails), `master/setParam` and `master/setSample` are the knob and picker
+  graph; `master/setFx` carries a new plan, installed by node identity under a dip of the master's output (the nodes that did not change keep their tails), `master/setParam` and `master/setSample` are the knob and picker
   changes. `diffProject` sends `master/setFx` when a project is loaded, then only what changed, by the same function that
   diffs track graphs (`diffPatch('master', ...)`).
 * **Nodes.** `Master in` is the same source as `Return in` and `Group in` (one implementation, three names), at two channels. The master's picker
@@ -361,7 +395,7 @@ slider (the same `track.volume`) and gains no other control; its header only str
   sample. The result is each strip's `audible` and its set of blocked send targets.
 * **Buses in the engine.** A bus is a channel in the engine's track map, keyed by its group id: `GroupBusRuntime`, which
   shares the return's input, graph and taps code (`StereoBus`) and adds real send knobs. Each channel has an output (a
-  bus id or none, in the engine's `routes`); `mixSegment` hands it its destination: the master's arrays at the stretch's
+  bus id or none, in the engine's `routes`); `mixBlock` hands it its destination: the master's arrays at the block's
   offset, or its bus's slot on a second `AudioBoard` (`outputs`, views made at `sync` by `channels(id)`) at offset 0. A
   channel whose bus isn't there mixes into the master. The mix order puts a bus after the channels that sum into it.
 * **Commands.** `track/setPan`, `track/setMute`, `track/setSolo`, `master/setVolume`, small and separate like
@@ -390,8 +424,8 @@ it listens to, with a gain-reduction out for metering).
 
 * **Engine** (`engine/audio-taps.ts`). Each track writes its sound before and after its insert graph to `AudioTaps`, one two-channel
   buffer each (a mono signal is stored in both), only for tracks someone reads; Track audio nodes read it through `ProcessContext.taps`. Like the sends board
-  it is cleared before every stretch the engine mixes (`mixSegment`), which is why the master graph, which runs on the whole
-  block, has no Track audio node. A return track can be taken too (its `before` is its input, its `after` its output).
+  it is cleared before every block the engine mixes (`mixBlock`), which is why the master graph, which runs after the
+  tracks, has no Track audio node. A return track can be taken too (its `before` is its input, its `after` its output).
 * **Two orders.** Notes are passed on before any sound is mixed, so the engine keeps two orders: the schedule order (a track after
   the tracks it takes notes from) and the mix order (a return after the tracks that send to it, a track after the tracks it
   takes audio from). A notes loop and a sound dependency in opposite directions are therefore not a loop.

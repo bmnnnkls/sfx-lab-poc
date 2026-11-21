@@ -9,9 +9,9 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * One clip plays per track.
 * Voices: at most 32 a track, and a track holds at most 128 copies of its voice stage, its voices times its unison lanes
   (1 to 8), so 32 voices go up to 4 lanes and 16 voices to 8; the sanitizer and the editor lower the count to keep it
-  there, and the two spare voices a steal fades into are on top. A rebuild at the cap takes 6 to 7 ms on the audio
-  thread (builds are not yet sliced), and a change of the voice count, of the lanes or of the spread across 0 with more
-  than one lane cuts the track's notes. A steal takes a released voice, the quietest first, else the oldest held one
+  there, and the two spare voices a steal fades into are on top. A build at the cap is 5 to 7 ms of work, done in slices
+  of about 0.1 ms; a change of the voice count, of the lanes or of the spread across 0 with more than one lane keeps the
+  notes that sound ("Editing while it plays" below). A steal takes a released voice, the quietest first, else the oldest held one
   with the lowest and the highest held notes kept when more than two are held; it fades over 3 ms while the note starts
   in a spare, and with both spares fading it is cut. A mono or legato stack remembers 64 held notes. Expression is per
   track: the wheel, pressure and CC 74 reach every voice alike (no MPE).
@@ -23,9 +23,7 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * A preset recall and a library item hold no *Tuning* node's file (`tuningId`), so a recall leaves the node on its file
   and a library item plays 12-TET in another project; a node whose file was removed plays 12-TET. A key held in a mono
   or legato stack that a retune then unmapped comes back at its own 12-TET pitch.
-* A change of the lane count, of the voice count, or of `spread` across 0 with more than one lane rebuilds the
-  instrument, which cuts the held notes and, on a mono patch, the insert graph's tails ([BACKLOG](../BACKLOG.md) X22).
-  With an even lane count the lane 0 that a shared node follows is detuned by `detune / (N − 1)`.
+* With an even lane count the lane 0 that a shared node follows is detuned by `detune / (N − 1)`.
 * Audio clips have no time-stretch (only re-pitch or original speed), no loop crossfade (a loop whose ends don't
   match will click unless you add fades) and no recording. Trim is non-destructive but there are no separate loop
   points inside the region. An audio clip plays its sample's two channels (a mono sample in both) unless its track's
@@ -51,3 +49,38 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * One autosaved project per browser. Two tabs on the same site overwrite each other (last write wins).
   `localStorage` holds ~5 MB, plenty for projects, not for samples (see above).
 * Targets desktop Chromium/Firefox. Safari/iOS quirks are untested.
+* **Editing while it plays.** A structural edit (a wire, a node, a module's definition, a channel, a layout, a structural
+  parameter, the voice or lane count) is built beside the running graph and installed by node identity under a dip of about 10 ms
+  ([graphs and nodes](../architecture/graphs-and-nodes.md#building-and-installing-a-graph)); the notes and tails of what the
+  edit did not change go on. What the edit leaves out:
+  * **It is heard late, and a track added while playing is silent until it is built.** An 80-node patch at 32 voices takes about
+    160 ms to build in full; an edit is heard once the voices that sound are built, and edits faster than a build starve the voices built after the install (at an edit every 80 ms only 16 of 34 slots are built, and the other 18 stay unbuilt until the edits stop). A note played meanwhile steals
+    earlier than the count suggests.
+  * **A third note within about one voice's build of an install cuts, and a chord of four there loses a note.** The install
+    builds one free voice and one spare before it: the first note after it takes the free voice, the second fades into the spare, the
+    third steals with a cut, at full level, until the other spare is built (3 blocks for the 80-node patch at 32 voices, 4 when
+    the edit was heard, 8 blocks, 21 ms, at 32 voices of 4 lanes). A chord of four new notes there plays 5 of 7 notes where an
+    instrument built whole plays 7: the fourth steals the first before it has sounded. Two steals in one block as a heard install's
+    duck rises read −57.0 dBFS at 48 kHz (−62.6 at 44.1, −76.4 at 96), over the steal's −60.
+  * **Lanes added under a held note are new instances that attack** (an envelope starts, a sampler plays from its start); lanes added to
+    a voice that has been released stay silent and lower its release tail by their lane gain (3 dB at 2 lanes, 6 dB at 4), where a
+    voice built whole at those lanes would not. Lanes are renumbered by index: from 2 to 3 lanes lane 1 goes from −1 to +1, a chirp with
+    no step. A voice count lowered and then raised again does not bring back the notes already faded.
+  * **A few changes are not installs and stay outside the rule that no step enters a state:** a live `track/setSample` (the sampler
+    switches at its playing position, −14.7 dBFS in the probe, replayed by a delay at −41.8 against −69.2) and an edit of a tuning file's
+    data (`tuning/setFile`); a kept sampler's own switch falls at the bottom of the dip, and a one-shot past the new sample's end is
+    silent until its next note. A comb's own period jumps at a pitch change (an octave's tuning change reads −39.9 dBFS at the first
+    echo behind it: [BACKLOG](../BACKLOG.md) X26). A *Tuning* node's pitch output wired straight into a delay's or a filter's audio
+    input steps unfaded; nobody patches that for sound. Two mono-source cases with tones hotter than −20 dBFS read −58.1 to −59.6
+    dBFS from the insert graph's duck, inside the rule's bound, which is relative to the dip's corner.
+  * **An edit leaves garbage.** An edit of the 80-node patch at 32 voices allocates about 8 MB of heap and 2 MB of buffers and leaves
+    about 4 MB and 2 MB live until the old generation is collected; the collections fall in the worklet's callbacks (major ones of 1 to
+    6 ms, 20 to 28 a minute at an edit every 200 ms) and no run of the trace underran. A build that throws after its install leaves
+    the instrument with the voices built so far until the next build.
+  * **A lane's hand-back in a target's first block ramps.** An automation lane that stops at a frame after 0 of the block the target
+    is first planned in (the strip's volume and pan, a send, a graph parameter, the master fader) ramps from the lane's last value
+    from that frame, where it jumped; expression lanes (bend, pressure, CC) are heard at the last value written in the block's
+    planning, where each horizon heard its own, which differs only in a block with several horizons; the audition note counts down
+    per block. All three are renders of a few ten-thousandths, and the shipped content sounds the same.
+  * **An event on one track no longer splits the others:** parameter ramps in insert graphs, shared effects, strips and the master run
+    over whole blocks, so a render with modulation there differs by little from one made with every track split at every note.

@@ -15,7 +15,7 @@ note graph and tempo-synced delay timing.
   voice is reused.
 * **Voice to shared** ([ADR-0004](../decisions/adr/0004-modulation-model.md) "Voices and visibility"). A voice output wired to
   an input of a shared node is a `sum` boundary, added up over the sounding voices; one wired to a shared node's parameter
-  socket, as a binding or a route, is a `newest` boundary (`planStages`, `PlanBoundary`): `Instrument.render` copies the
+  socket, as a binding or a route, is a `newest` boundary (`planStages`, `PlanBoundary`): the instrument copies the
   **newest sounding voice**'s buffer into it, the active voice whose note started last (`VoicePool.newest`, the largest
   `startedAt`; a releasing voice counts until it is freed, below, and the voice a stealing note starts in is the
   newest), and while no voice sounds the socket holds the last frame it read, through the whole block (0 before any voice has
@@ -23,7 +23,7 @@ note graph and tempo-synced delay timing.
   to both has a target of each kind. A `sum` boundary carries the channels its source has (the voices add channel by
   channel, so a shared node behind a stereo voice runs at two); a `newest` boundary is one channel, and a wider voice
   output reaches it as the downmix table's one channel, made once a block for the newest voice. The
-  engine splits a render at every note event, so the newest voice changes at the note's frame. The voices' indicators show
+  instrument splits its own render at its notes, so the newest voice changes at the note's frame. The voices' indicators show
   the same voice.
 * **Freeing voices:** `Voice` is done once it has been released and its audio stayed below −80 dB for 50 ms
   (this works for any envelope shape), or after a 10 s safety cap (a patch with no envelope never goes quiet). Its audio is
@@ -32,9 +32,11 @@ note graph and tempo-synced delay timing.
   bit, for 50 ms (a released envelope that only modulates runs to its end).
   Idle voices cost nothing: only active voices are rendered.
 * **Files:** `stages.ts` plans the split; `plan.ts` compiles a patch to a plan (pure data: every node's buffers,
-  sums, parameter feeds and automation slots, ADR-0005); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
+  sums, parameter feeds and automation slots, ADR-0005), where the command is built, not in the worklet ("Building and
+  installing a graph" below); `pool.ts` lays the buffers out in one `ArrayBuffer`, the
   graph's region then one per voice; `executor.ts` instantiates a stage of the plan and runs it (a flat loop, no
-  closures, no allocation); `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals (with `note-stack.ts`, `glide.ts`,
+  closures, no allocation); `graph-build.ts`, `stage-build.ts`, `instrument-build.ts` and `fx-graph-build.ts` build a plan's instances a
+  few at a time, and `install-match.ts` matches a new plan with the running one; `voice.ts` is one note's state and lifetime; `voice-pool.ts` allocates and steals (with `note-stack.ts`, `glide.ts`,
   `voice-run.ts` and `tune-table.ts`); `lanes.ts` places and sums the unison lanes;
   `instrument.ts` ties them together and sums the output. Every node is a Node API v2 definition (ADR-0005) from
   `dsp/registry.ts`; `dsp/probe.ts` runs one outside an engine, for `patch/resolve.ts` and the unit tests.
@@ -45,7 +47,8 @@ note graph and tempo-synced delay timing.
   parameter that declares a latch (a switch's press, a reseed). `io` is one planar view per channel per port. A node
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
-  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `blockMode` (one frame can stand for a block of it,
+  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `buildUnits` (the work its `create` is worth in a
+  build's budget, declared when `create` is heavy, "Building and installing a graph"), `blockMode` (one frame can stand for a block of it,
   [control nodes](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)), on each parameter its `rate` (`block`, a ramp
   from the last frame of the sources, or `audio`, every frame), `smoothMs` and `bindingsOnly`, and on its ports
   `carries`, what the numbers mean ([ADR-0003](../decisions/adr/0003-signal-conventions.md)). The registry test
@@ -79,7 +82,7 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
   path of its own in the instrument's add (`addFading`) while the note starts in a spare; when the fade ends the victim
   is `reset()` (every node, [ADR-0005](../decisions/adr/0005-node-contract.md)) and becomes the spare. With both spares
   fading, or a victim that never rendered a frame (a chord on too few voices), the victim is cut, reset and restarted in
-  place. The pool keeps each voice's note identity, so the note-off of a stolen note finds nothing.
+  place. The pool keeps each voice's note identity (numbers, in typed arrays), so the note-off of a stolen note finds nothing.
 * **Mono and legato** play one voice and a stack of held notes (`NoteStack`, 64 entries, made once; the oldest is
   dropped when one more arrives); `priority` picks which held note sounds, and releasing a key returns to the previous
   one. Mono restarts the voice on every change of note, at the new (or returned-to) note's velocity and number, with its
@@ -89,9 +92,10 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
 * **Glide** (`glide.ts`) slews the tuned pitch at a constant rate in semitones a frame, from where the track's last
   started note is now to the new key: `seconds` is the time to the target, `perOctave` seconds per octave. It works in
   poly mode too, and the track's first note does not glide. The bend is added after it. What is heard is the pitch fact
-  (next section): it ramps over 128 frames to the glide's position at each render's end, so it trails the line by up to
-  a block, and its shape and arrival follow how the engine splits renders at any track's note events
-  ([BACKLOG](../BACKLOG.md) X21). Where the last note is, glide included, is part of the track's **run** (`VoiceRun`,
+  (next section): the glided key, which ramps over the frames the glide moves in each render while it moves, so the heard
+  pitch is the glide's own line and it arrives on its frame whatever the render sizes, plus an offset (the bend times the
+  range, plus the lane's detune) on its own 128-frame ramp ([ADR-0004](../decisions/adr/0004-modulation-model.md) rule 5).
+  Where the last note is, glide included, is part of the track's **run** (`VoiceRun`,
   `voice-run.ts`): with the **note-on counter** (`notes`, whose value at a note-on is the note's number, the seed of its
   `random`, never the slot) it belongs to the track's runtime, outlives a rebuild of the instrument, and is put back by
   the transport's restart (`newRun()`) and a new engine.
@@ -107,18 +111,146 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
   per sink and per `sum` boundary: at `spread` 0 at the stage's width, above 0 at two channels at least, each lane
   placed at `position × spread` on the balance curve ([mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)).
   `blend` and `spread` ramp the lane gains over 10 ms when set live.
-* **What a change rebuilds.** A change of `count`, of `unison.lanes`, or of whether `spread` is above 0 when there is
-  more than one lane builds the instrument again from the patch with the values set since, by identity over the running
-  one: the copies both layouts have are kept and the notes that sound go on (`TrackRuntime.setVoices`,
-  [ADR-0010](../decisions/adr/0010-graph-swaps.md) rule 2). Every other field is set on the running pool and heard from
+* **What a change builds.** A change of `count`, of `unison.lanes`, or of whether `spread` is above 0 when there is
+  more than one lane is a build of the instrument's plan by identity over the running one: every copy both layouts have is
+  kept with its note, and the notes that sound go on (`TrackRuntime.setVoices`,
+  [ADR-0010](../decisions/adr/0010-graph-swaps.md) rule 2; "Voices in the background" below). Every other field is set on the running pool and heard from
   the next note or block: the sounding voices go on. A `blend`, a `detune` and a `spread` on one
   side of 0 are values, as a knob is.
-* **Memory and build time** are linear in the copies of the voice stage: about 45 to 50 µs a copy, so a rebuild
-  at the cap of 128 copies takes 6 to 7 ms, and the instrument holds about 12 MB at the cap (about 3 MB of it arrays, the
-  rest heap), roughly 94 KB a copy.
+* **Memory and build time** are linear in the copies of the voice stage: about 39 µs a copy, so a build
+  at the cap of 128 copies is about 5 ms of work (5.3 ms for the flagship voice), done in slices of the budget (below) and not in one callback, and the
+  instrument holds about 11.5 MB at the cap (about 3 MB of it arrays, the
+  rest heap), roughly 85 KB a copy. An edit leaves the old generation's heap to the collector: for the 80-node voice at 32
+  voices about 8 MB allocated and 4 MB live ([verification](../dev/verification.md#the-cpu-harness)).
 * **A voice's facts.** Each lane's voice holds the facts the Note node outputs (next section) as one `Float64Array`
   (`VoiceState`), written by the voice before each render. They are never an object with optional fields: every read has
   one shape and nothing is boxed (ADR-0005 rule 1).
+
+## Building and installing a graph
+
+A structural edit (a wire, a node, a module's definition, a channel override, a layout, a structural parameter, the voice
+count, the unison's lanes or its spread across 0) never cuts what sounds. The new graph is built beside the running one, in
+slices, and installed by node identity under a short dip of the output
+([ADR-0010](../decisions/adr/0010-graph-swaps.md)). Everything else is a value (`track/setParam`, `track/setRouteDepth`,
+`track/setSample`) and goes to the running graph.
+
+### Plans in the commands
+
+A structural command carries the **plan** of each graph it names, in place of the flat patch (`track/add` an instrument's
+`plan` and its insert graph's `fxPlan`, an audio track's `fxPlan`; `track/setPatch`, `track/setFx`, `track/setLayout`,
+`master/setFx` and a rebuilding `track/setVoices` a `plan`). `diffProject`, given the engine's settings (`{ sampleRate }`),
+compiles them where the command is built: on the main thread for the worklet, in the same process for the bounce and the
+tests. It compiles an instrument's plan with its voice width and its insert graph's at the instrument's output width and the
+track's layout, so it sends the insert graph again in the same diff when an edit of the patch or of the voices changes that
+width. A plan is plain data (it survives a structured clone) and carries its sample rate; an engine refuses a plan compiled
+at another rate. The worklet's engine never sorts a node graph, plans its stages or flattens it, and refuses a command
+that would make it (the **patch form**, a command that carries the flat patch, exists for tests and tools that write
+commands by hand: `engine/patch-form.ts` is the one engine module that compiles, and a strict engine, the worklet's, the
+warm-up's and the bounce's, throws on it). A note graph is the exception: `NoteGraph.sync` and `NoteControlGraph` still
+work out their order and their helpers' plan in the worklet.
+
+### Builds
+
+A **build** is a plan being instantiated beside the running graph: a pool of its own (one `ArrayBuffer` per graph and
+build, the old one dropped at the install), the stages made so far, and a cursor over parts (each stage's nodes, each
+voice's assembly, the automation a node at a time, the mix's views, the replay of the sets made meanwhile, the install).
+Each owner of a graph (a track's instrument and its insert graph, a bus's, the master's) has at most one pending build
+(`GraphBuild`, `InstrumentBuild`, `FxGraphBuild` in `core/instrument`; `GraphBuilds` and `PendingGraph` in `core/engine`).
+
+* **The budget is work, not time.** The worklet's scope has no clock, so a build is counted in units: a node instance
+  placed is one, a node whose `create` is heavy declares more (`NodeDefinition.buildUnits(setup)`: *Ping-pong delay* 18, *Delay* 9 and
+  *Reverb* 5 at 48 kHz, scaled by the rate; *Pan* 3; 2 for *Track in*, *Return in*, *Group in*, *Master in*, *Downmix*, *Compressor*, *XY pad*, *Smooth*,
+  *Control delay* and *Map range*), and the rest of a build's work, the voices put
+  together, the automation, the replay and the install, is counted the same way. `GraphBuilds` places at most
+  `BUILD_UNITS_PER_BLOCK` (48) units once per quantum, across the pending builds in the order they started; a step that does
+  not fit waits unless nothing is placed yet. 48 units is about 0.09 ms on the reference machine (a unit is about 1.9 µs;
+  the flagship at 32 voices × 4 lanes is 1841 units in 39 slices, its slices 0.14 ms at p99). A single `create` is
+  the smallest slice. A garbage collection that falls in a slice is outside the budget.
+* **With no budget set a build finishes inside its command**: before the engine's first render, in a bounce, in the tests
+  and in `prepareEngine`, which is why they are deterministic. The worklet sets the budget once it has prepared. A build
+  that has to wait (below) is installed at the block's edge after it, even without a budget.
+* **The running graph plays on**, bit for bit as without the build. A set (`setParam`, `setRouteDepth`, `setSample`, a curve)
+  during a build reaches the running graph at once; the last one of each target is kept (`KeptSets`) and played onto the
+  new graph before its first block. A second structural command for the same graph drops the pending build and starts its
+  own against the running graph. A build that throws is dropped, counted (`engine.building.failures`) and the running graph
+  plays on.
+* **A new track** (nothing running) is held whole until all its graphs are installed: it renders, taps and sends nothing,
+  keeps time (its clips advance and its launches start on their boundaries) and drops the events it schedules, so a note its clips or
+  note graph produce before the install is not played; a live note sent while it is held is taken by the next block, held or not. An audio track that rendered held blocks fades in over 5 ms at its start. A track whose first build
+  fails is removed.
+* **`prepareEngine` warms every registered node type's `create`** (`warmNodeCreates`), so a build that adds a type the project
+  did not use is not built cold.
+
+### Installing by identity
+
+At a block's edge, when the build is ready, each node of the new plan is matched with the running graph's node of the same
+flat id and stage (`matchPlans`, `install-match.ts`):
+
+* **Kept**: the same type and the same setups (structural values, channels, layout, quality, sample rate). Its instances move into the new
+  stage, copy by copy for a voice node (voice slot and lane), with their state; its parameter values, ramps in flight, latch
+  counts and curves carry on. A table whose `wiring` (what reaches it, by the sources' node and port ids, with each route's id,
+  polarity and rate) is unchanged carries its state, a changed one starts afresh. A value the new plan stores differently
+  is set as `setParam` sets it, ramped. A kept node set to play another sample, track or tuning (`sampleId`, `trackId`,
+  `tuningId`) keeps its instances and state and has the new one set at the install; it is compared with what the node plays
+  now (`RunningNode.playing`), not with the running plan's field, since a sample picked in the app arrives as `track/setSample`
+  without a plan.
+* **Rebuilt or new**: created from the plan's values in its created state; it sees a held note as a note-on. A new copy of a
+  kept node (a new voice or lane) takes the node's running values from copy 0.
+* **Removed**: dropped with the old generation.
+
+What outlives the install beside the instances: every voice with its note, facts, glide, age, fade and level; the pool's owners,
+spares, stack and clock; the lanes' gains; the track's run; the automation's ramps for kept nodes; the `newest` boundaries' held
+frames. The first block after an install renders every stage at full rate (block mode's frame is the full render's last, bit for
+bit, so a kept node does not move), and only new and changed tables ramp from their sources' frame 0. **A kept node with no
+changed node upstream renders bit for bit as if nothing had been installed**: a reverb's tail rings on through an edit
+elsewhere, a held note goes on through a rewire, an envelope continues from its level.
+
+Plans whose ids cannot be matched one to one (an id twice in either) are not matched: the build is a whole replacement under
+the duck, with the track's notes ended, and `engine.building.fallbacks` counts it. A live `track/setSample` and an edit of a tuning
+file's data (`tuning/setFile`) are not installs and keep their rule: the sampler switches at its playing position, a tuning's
+data is read every block.
+
+### The duck and the input fades
+
+A node is **changed** when it is new, rebuilt or removed, its `wiring` differs, or it is kept but plays another sample, track
+or tuning. An install **ducks** when a changed node is heard, in the new plan or the running one (`PlanNode.heard`: it has a
+path to a sink or to a `sideEffects` node, whether or not it sounds now). The duck is on the output of the graph that swaps
+(`core/engine/duck.ts`): an instrument's mix before its insert graph and its tap, an insert graph's output before the strip and
+what its *Send* nodes hand out, the master's output. It fades linearly to 0 over 5 ms, the install happens at the first block edge
+where it is down, and it fades back over 5 ms: one dip of about 10 ms, at most a block more. A graph that has never played a
+block installs at once with no dip, so a bounce, whose commands all come before its first block, never swaps. An instrument and
+its insert graph install each on their own; between the two the insert graph may be handed another width than it was compiled
+for, which it plays through *Track in*'s downmix or widening.
+
+**No step enters a state** ([ADR-0010](../decisions/adr/0010-graph-swaps.md) rule 3). Over a graph that has played, a node that
+declares a tail or a gap (a delay, a reverb, a filter, a comb, an EQ) fades every changed audio input (`carries: 'audio'`) over
+the same 5 ms: a new or rebuilt node's every input up from 0 after the install; a kept node's input whose wiring changed, or that
+has a change anywhere upstream of it through kept nodes up to a kept node that fades it, down before the install (with the duck
+when it ducks; an install that does not duck waits for the fade alone, about two blocks) and up from the new source after it, if
+it has one. An input that is not changed is untouched. What counts as unchanged is worked out over the whole matched plan
+(`steadyBuffers`, once when a build starts): a kept node's output goes on only when its wiring is unchanged and everything it
+reads goes on, through its inputs, sums, tables and routes, across the stages. A voice that starts a note from silence or is reset
+moves its fades to their end; the install waits only for the voices that run. A fade still running at the next install carries
+on. At rest the executor checks one count per stage.
+
+### Voices in the background
+
+* **Order.** The global and shared stages; the copies of every voice that sounds (the first voice when none does); then the voice
+  the pool hands a note next (the lowest slot that does not sound and that the installed pool does not hold back as a spare) and
+  one spare; then the install; then the other spare and the other voices in slot order, into the instrument that runs, with what
+  the other builds leave of each block. So an edit of a 32-voice patch is heard after the sounding voices' blocks, and the first
+  note after it takes a free voice, in the slot an instrument built whole gives it. Once the install's wait has begun (its duck,
+  its fades down, the voices and lanes letting go) nothing a note does holds it up.
+* **The pool hands out built voices only.** A note that finds none free steals among the built ones by
+  [ADR-0007](../decisions/adr/0007-voice-architecture.md)'s rules; until the other spare is built, a steal made while the first
+  steal's victim fades cuts. With nothing to steal it takes a free built spare, and with no voice built it is not played.
+  Nothing is built at a note-on.
+* **A count, lane or spread change** is a build in which every node of every voice copy both layouts have is kept, with its note; a shared node behind the lane sum whose width the change alters (a spread across 0) is made again, and loses its state and tail. The
+  voices in slots the new pool no longer has release their notes and fade over 3 ms, as a stolen voice does, before the install;
+  at it, while more voices sound than the new count, those the steal's order takes. Lanes taken away ramp down over the lanes'
+  10 ms, a spread taken to 0 brings each lane's pan to the centre the same way, and the install waits for these. Lanes added ramp
+  in from 0 and are new instances: under a held note they see a note-on and attack; added to a voice that has been released they
+  stay silent and lower its tail by their lane gain. `track/setVoices` ends notes only on the fallback.
 
 ## The Note node's facts
 
@@ -140,13 +272,14 @@ The **Note node** (`dsp/nodes/note.node.ts`, *Sources*) outputs the facts of the
 | `frequency` (*Freq*) | `value` | The pitch in Hz, for math |
 
 * **Where they live.** `dsp/voice-facts.ts` gives each fact its fixed index in the voice's `Float64Array` (`NOTE`,
-  `PITCH`, `GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`), and to
-  each of the five that ramp two more: where its running ramp started and how many of its frames have played. Outside a
+  `PITCH`, `GATE`, `TRIGGER`, `VELOCITY`, `PRESSURE`, `BEND`, `SLIDE`, `RANDOM`, `LANE`, `AGE`, `FREQUENCY`, `GLIDED` and `OFFSET`), and to
+  each of the six that ramp two more: where its running ramp started and how many of its frames have played. Outside a
   voice (a shared, global or insert stage) the Note node reads `NO_VOICE`, every fact 0, so *Pitch* there is note 0;
   `voiceFacts({…})` builds facts by name for tests and tools.
-* **Five ramp, over 128 frames.** `pitch`, `velocity`, `pressure`, `bend` and `slide` move to a new value over a block's
-  length (`RAMP_FRAMES`) from where they are, carried across the renders the engine splits at any track's note event,
-  and are a constant once they have arrived, so an audio-rate parameter fed from them does not step
+* **Six ramp.** `velocity`, `pressure`, `bend` and `slide` move to a new value over a block's length (`RAMP_FRAMES`, 128
+  frames) from where they are, carried across the renders an instrument's own notes split. `pitch` is two ramps added: the glided key (`GLIDED`), which moves over the frames the
+  glide moves in the render, and an offset (`OFFSET`: the bend times the range, plus the lane's detune) over 128 frames, so only a
+  glide's movement follows its own frames. All are a constant once they have arrived, so an audio-rate parameter fed from them does not step
   ([ADR-0004](../decisions/adr/0004-modulation-model.md) "Rates and smoothing" rule 5). A note's first render starts at
   its own values. A mono retrigger carries the velocity, pressure, bend and slide ramps on; legato carries all but the
   velocity, which keeps the phrase's. The other facts are constants. `frequency` does not ramp: it is the pitch's target
@@ -214,7 +347,7 @@ override it (`InstrumentTrack.tuning`), and the project holds the Scala files (`
   the file leaves out the line between the nearest mapped keys' pitches, so a sweep stays continuous. *Snap* moves a
   pitch to the nearest step the table holds (the lower on a tie; 0 to 135 with no file). A non-finite input holds the
   last output. The node reads the file's data every block through `SampleLookup.tunings`, so editing a file is heard at
-  once, while choosing another file rebuilds the graph, as a send's `trackId` does.
+  once, while choosing another file is an install (a plan naming another `tuningId`; the node keeps its state), as a send's `trackId` is.
 
 ## Channels
 
@@ -244,9 +377,9 @@ A definition says how it handles them, the plan works out the count of every por
   `discrete(n)`), which is what the matrices are looked up by; four channels are not taken for quad.
 * **The override** (`PatchNode.channels`, ADR-0006 rule 6) fixes a count where `hasChannelOverride(definition)` is true: a
   `lift` node, or a `layout` node with an undeclared audio port, and not a converter (*Pan*, *Downmix*), a graph start or end
-  or a sink. It is part of the graph's structure, so a change rebuilds the graph.
+  or a sink. It is part of the graph's structure, so a change is a structural edit: the node is made again, and so is every node whose channel count its width changes; the rest is kept.
 * **Structural parameters** (`ParamSpec.structural`) are read in `create` and have no socket. The plan carries their values
-  in `structureOf`, so a change rebuilds the graph, and the editor commits one on release. They are not automation or
+  in `structureOf`, so a change is a structural edit (the node is made again, and any node whose setup its width reaches), and the editor commits one on release. They are not automation or
   mapping targets.
 * **A source's count.** The sampler plays its sample's channels (two for a stereo file, one for anything else), worked out
   from the project's samples when the graph is compiled; *Track in* and the other graph starts take what their owner hands
@@ -387,16 +520,18 @@ voice's frequency and gate, while an arpeggiator or chord needs all the notes to
   and may emit events for a later range. Everything is in beats, so it follows tempo and stays sample-accurate. The result
   is the same however time is cut into ranges (tested). An output may feed several inputs (a split, nothing special needed)
   and an input may have several sources (a merge).
-* **Merging** (`Merger`). Engine notes carry runtime identities independent of pitch: a namespaced source, channel,
-  root per-press/clip-occurrence ID and flat descendant-path tokens. Merges count duplicate routes of one identity;
+* **Merging** (`Merger`). Engine notes carry runtime identities independent of pitch, numbers: a source, a channel, a
+  per-press or clip-occurrence origin and place, and a hashed path of the effects they passed through
+  ([MIDI](midi.md#held-note-engine-input) says what each is). Merges count duplicate routes of one identity;
   different owners, including equal-pitch/equal-beat notes, remain separate voices. Effect outputs qualify the route,
   mappings remember each identity's original output pitches, and arpeggio/echo children get deterministic identities.
   The voice pool replaces a slot's ownership when stealing, so a delayed old release cannot release its replacement.
   Pure legacy callers without identities retain pitch-counting behavior; engine and heard-note preview always use IDs.
 * **No hanging notes.** Knob changes keep running state. Topology, bypass and tap changes restart the graph; the engine
-  clears held/sustained/generated notes on that track and every transitive note reader. Instrument/voice rebuilds and
-  track removal/replacement use the same cleanup. Unrelated tracks keep their notes. Clip all-off is scoped to its clip
-  source, preserving live owners. Source release/disconnect cancels only that source/channel everywhere, including
+  clears held/sustained/generated notes on that track and every transitive note reader. Track removal/replacement and the
+  fallback of an install use the same cleanup; an edit of the sound patch or of the voices does not end the notes
+  ("Building and installing a graph"). Unrelated tracks keep their notes. Clip all-off is scoped to its track's clip
+  source (one per track, also where a *Track notes* tap brings two tracks' notes together), preserving live owners. Source release/disconnect cancels only that source/channel everywhere, including
   scheduled children. Stop resets graphs and keys while release/effect tails keep rendering. A node on a cycle never runs.
 * **Between tracks.** Each block, every track writes what its clip player produced and what left its graph on a shared
   `TapBoard`; *Track notes* nodes read it. The engine runs a track after the tracks it reads from (`runOrder`, rebuilt
@@ -406,6 +541,11 @@ voice's frequency and gate, while an arpeggiator or chord needs all the notes to
 * **Modules of notes.** The same modules as for sound: grouping nodes gives a module whose ports inherit their kind
   (`notes`), and `moduleDomain` says which kind of patch it belongs to, so the Notes tab only offers note modules and the
   Instrument tab only sound ones. A module cannot mix the two (persistence enforces it).
+* **Events are rows.** The graph reads and writes lists of typed-array columns (`NoteEvents`): each node's processor has its
+  output list, reused every range, keeps its sounding and pending notes in typed tables (`NoteTable`) keyed by identity, sorts in place
+  and allocates nothing in a range; `track.schedule` appends the result to the track's own list of rows. `toArray()` gives
+  objects to the tests and tools. A processor's output list is refilled at its next call, so a reader takes what it needs, or
+  `toArray()`s it, before then.
 * **Engine** (`TrackRuntime`). `schedule` merges live input with launcher events before the `NoteGraph`; with just
   clip notes wired to the instrument the graph passes events through. `track/setNoteGraph` carries the flattened graph;
   `diffProject` sends it only when behaviour changed (moving nodes or renaming a module sends nothing).

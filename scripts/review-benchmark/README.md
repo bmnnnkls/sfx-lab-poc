@@ -119,7 +119,7 @@ every scene itself and refuses `CAPACITY_SCENE`). `CAPACITY_CAMPAIGN=pi-i0` writ
 `trace-outliers.ts` looks; the trace is gitignored (`CAPACITY_OUTPUT` still overrides the report folder). The report adds
 the scene, the dirty state of the working tree (`null` without git; this campaign's own reports excluded), the machine,
 `traceFile` (relative to the repository root) and `callback.firstCallbackBaselineMs` (the accepted 3.265 ms) beside
-`callback.first`. The first callback is a baseline, not a gate, until I4.
+`callback.first`. I4a set the first callback's limit, 2.127 ms (one and a half times the worst of fifteen steady runs), but the script does not check it: `check.pass` ignores `callback.first`, and `firstCallbackBaselineMs` stays the accepted 3.265 ms cap; read `callback.first` by hand.
 
 Build, then keep the preview running in a second terminal (stop it with Ctrl-C; the port is `PW_PORT`, default 4173):
 

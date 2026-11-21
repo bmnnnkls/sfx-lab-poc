@@ -136,10 +136,10 @@ Things that shipped without the check their plan asked for.
 - **P5 The in-place edit of a long sample blocks the main thread**: on 120 s of stereo, one task of 100 to 130 ms
   (applying the edit, encoding the WAV and hashing it), with the spectrogram on or off (round 11d-1's measure). Move
   the encode and the hash to a worker, or split them into tasks.
-- **P7 The worklet's tails are a baseline, not a gate, until I4a.** *Drop*'s callback p99 and first callback moved 23%
-  between two 30 s runs ([baselines](reference/baselines.md#engine-pi-i0)); the p50 repeats within 4%. I4a, the first
-  iteration to gate the first callback, takes at least five runs per scene before it sets a limit (the owner,
-  2026-11-07).
+- **P7 The trace's check does not read the first callback.** I4a set its limit, 2.127 ms (one and a half times the worst
+  first callback of fifteen steady runs; [worklet README](measurements/engine-pi-i4a/worklet/README.md#the-steady-runs-and-the-first-callbacks-limit-i4a-step-7)),
+  but `worklet-capacity.ts` still writes the accepted 3.265 ms as `firstCallbackBaselineMs` and `check.pass` ignores
+  `callback.first`; the limit is read by hand. Make the check read it.
 
 ## Storage
 
@@ -241,8 +241,7 @@ Things that shipped without the check their plan asked for.
 - **X6 Small things I1 left in the engine**, none reached by shipped content or measured as a cost:
   * a finite value that overflows after the last sanitizing point (a fader gain over 1 on a sample near 3.4e38) isn't
     caught live;
-  * the arrangement's region-boundary path allocates about 200 bytes a boundary while unoptimised; `ScheduledEvents`
-    holds the arrangement's reused records until the next collect; `regionNoteEvents` walks every pass to the span's
+  * the arrangement's region-boundary path allocates about 200 bytes a boundary while unoptimised; the audio arrangement's reused start and stop records stay in the engine's `ScheduledEvents` until the next block's `audioEvents.clear()`; `regionNoteEvents` walks every pass to the span's
     end per block; clip settings are cached by object identity (clips are immutable today);
   * the Send copies both 128-frame channels every block; `FxGraph` clears 128 frames, not `frames`, and sanitizes both
     channels of a mono graph; `Automation.set` copies 128 values per stretch; every unwired parameter has a 512-byte
@@ -330,8 +329,7 @@ Things that shipped without the check their plan asked for.
   * behaviour: a released voice with no audio path keeps a shared parameter while its outputs still move bit for bit,
     so a *Smooth* after its envelope pins a shared cutoff for 2.4 to 5.4 s while an older held voice waits (a
     threshold on the change a frame, like the audio path's −80 dB, would fix it), and a control into a shared node's
-    input counts as audio; before the first note a shared socket reads 0, below a parameter's minimum, and a rebuild
-    while no voice sounds resets a held value to 0; a voice wire into a structural or latched socket, or a route into
+    input counts as audio; before the first note a shared socket reads 0, below a parameter's minimum; a voice wire into a structural or latched socket, or a route into
     a `bindingsOnly` one, gets a newest target copied every block and read by nothing; a hand-written patch can route
     into a knob's `value` or an xyPad's axes, which have no socket; `perlin.octaves`, `display.decimals` and the
     sampler's `root` have a `step` without `smoothMs: 0` and ramp, a control's `min`, `max`, `step` and `default`
@@ -370,11 +368,9 @@ Things that shipped without the check their plan asked for.
     *Reverb* pair repeats the predelay *Stereo reverb* shared (3% at the node); `pan/constant` reads 1.14 from the
     mono/stereo dispatch (decision 254); `StereoBus.process` reads its width through `channelsOf` each block, the
     strip's `mixDown` tests `signalRight` per frame and the engine writes `monoDestination` per track per block (no cost
-    measured); an audio track reads a mono sample's channel 1 as a second read of channel 0; `setParamAt` with no
-    insert graph records into `fxSets`; no runner and no probe scene has a mono layout, so "mono stays cheap" (ADR-0006
+    measured); an audio track reads a mono sample's channel 1 as a second read of channel 0; no runner and no probe scene has a mono layout, so "mono stays cheap" (ADR-0006
     rule 6) is unmeasured at the ends;
-  * behaviour: a change of an instrument's width, of a layout or of a structural parameter rebuilds the whole graph and
-    cuts its tails ("that node alone" waits for I4a's install and duck, ADR-0010); a compressor with a mono `in` and a
+  * behaviour: a compressor with a mono `in` and a
     stereo `sidechain` makes two identical channels (the widest of its inputs; ADR-0006 rule 6 says nothing of a
     sidechain); a stereo send into a mono return is the average within 5.7e-8, not bit for bit (the *Send* node still
     declares two channels); `ReadChannel 'mono'` and `valueAt`'s `monoAt` branch in `audio-clip-playback.ts` have no
@@ -390,13 +386,11 @@ Things that shipped without the check their plan asked for.
 - **X20 The tails a node declares are worked out from stored values.** The filter's tail is declared from its stored
   cutoff and key tracking, the comb's from its stored `pitch + transpose`, and `nodeTailSeconds` passes stored values,
   so a tail is short under a route on the cutoff or a pitch bound to `Note.pitch` (6.7 times short for a bound comb
-  playing C1). Nothing reads a tail at runtime yet (the bounce asks only whether a gap is declared, and I4a's duck is a
+  playing C1). Nothing reads a tail at runtime yet (the bounce asks only whether a gap is declared, and the install's duck is a
   fixed 5 ms); I4b's sleep and wake do (ADR-0008). Due: I4b. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
   block); decide it with the filter's per-frame read. Due: I4b.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
-  * lanes: a change of `spread` across 0 with more than one lane rebuilds the instrument, which cuts the held notes in
-    one sample and, on a mono patch, the insert graph's tails (`matchFx`), until I4a's installs keep them (decision 263 accepts
-    it); with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
+  * lanes: with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
     shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at
     another frequency ratio does not keep its relation (a per-lane time offset in place of a phase fraction, due: I5);
     at detune 0 random lane phases sum a fixed comb in the harmonics, not √N; a gate-only patch clicks at its first
@@ -428,6 +422,35 @@ Things that shipped without the check their plan asked for.
   code: `ParamTable.valueAt` in blocks a note splits, the Note node's `writeFact` ramp after a note-on, and
   `Voice.measurePeak` on a steal's search. *unison-sets* reads 7.0 from `VoicePool.configure` on `track/setVoices`, a
   command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan.
+- **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
+  The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
+  so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole
+  blocks; found in step 5's review). Fix it where the horizon is planned, with a test that launches at a boundary just past a
+  frame's midpoint.
+- **X26 A comb's period jumps at a pitch change.** The first echo behind a comb after an octave of tuning change reads −39.9 dBFS
+  (an install that counts the tuning as a change fades the comb's input, but the jump is written into the comb's own feedback
+  line, which any pitch jump on a comb makes). It needs a glide on the comb's pitch: a DSP change, for the owner to place
+  ([limits](reference/limits.md)).
+- **X27 Small things I4a left**, none reached by shipped content or measured as a real cost:
+  * builds: a graph that keeps failing to compile freezes every engine update, with only a `console.error` (show it in the UI?);
+    the patcher's width (`graphEnds`, `patchOutputChannels`) ignores the unison's spread, which `voiceWidthOf` counts (it predates
+    I4a); units near 1.5 flip between runs (`perlin`, `pitch`, `comb`, sometimes `divide`, `clamp`, `schmitt`, `clock`) and stay at 1
+    under the constant's 2× margin; each routed parameter of an instrument's global and voice stages has a 1 KB `part` buffer and each
+    global output the shared stage reads a 512-byte block, made at build whether or not the instrument splits (heap, not a block's); a
+    non-strict engine's tools set the budget only if asked; an insert-graph edit compiles the instrument to read its width; the real
+    rows of the build harness run in a worker only under `npm run measure`, and no unit test loads it, so the gate stays green if it
+    breaks; the edit's garbage (8 MB allocated and 4 MB live for the 80-node voice at 32 voices) could be cut further by keeping the
+    pool and the records of the kept copies (decision 4's other option, which changes ADR-0005);
+  * installs: a *Track audio* node always counts as heard (`sideEffects`), so an unwired one switched to another track dips the graph
+    for 10 ms that nobody needs, and a path only an indicator reads does the same (decision 9); a tool that makes an unheard edit of a
+    kept stateful node's input and reads the graph at once sees the old graph for about two blocks; a kept envelope whose gate source
+    changes passes the change on (a unit row; no render can show it); a node with two audio inputs, one of them changed, is not a case
+    yet; of two kept stateful nodes in series only the first fades; a kept sampler's own switch falls at the bottom of the dip;
+  * tests: a copy that joins while a route depth ramps (`rampingDepths` at `joinStage`) is pinned by no test; removing the
+    `monoVoice` clear in `VoicePool.letGo` fails none; `plan-form.test.ts`'s `setVoices` case passes by construction (the cover is
+    `plan-form.diff.test.ts`); the plan-form golden renders only the first build; the browser helper's `SampleBank` gets no
+    `sample/setChannels`; a non-strict engine's `PatchForm` allocates per set (tools and tests only); `qualify` makes a node's
+    `qualified` list in a block the first time an effect hands back its own input, which no shipped effect does.
 
 ## Effects and audio editing
 
