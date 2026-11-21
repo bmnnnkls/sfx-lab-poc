@@ -36,7 +36,7 @@ When I4a is done:
 Exit criteria (the report's I4 row, its O3 half and its events): a held note survives a rewire; a reverb tail survives
 an insert-graph edit off its path bit for bit, and one on its path with one dip; no swap puts a step into the output
 above −60 dBFS (the measure of I3b's steal); a changed delay maximum rebuilds that node alone; while a 32-voice patch
-of 80 voice nodes is built and rebuilt in the worklet no callback exceeds the quantum, by the worklet trace; a dense
+of 80 voice nodes is built and rebuilt in the worklet the device never underruns, by the worklet trace; a dense
 arpeggio on one track leaves every other track rendering whole blocks; the allocation probe reads 0 over every scene,
 note events included; the arrangement-loop audio spec and the MIDI recording timing specs pass unchanged; no scene and
 no preset more than 10% slower than I3b's baseline without a note.
@@ -396,9 +396,10 @@ steps 6 and 7 have an exact baseline.
    steal's bound; a note during a build takes a built voice, and with one built and none free steals it; the copies
    are built in the order above, the same in two runs; the harness: the 80-node patch at 32 voices built within the
    budget in the blocks its units give; **the worklet trace**, five runs: while the 80-node patch at 32 voices is
-   added and then edited every 200 ms (a wire, a node, the count) under a playing scene, no callback over the quantum
-   and no gap between callback starts over two quanta, with the callback's p99 beside the steady run's in the ledger;
-   golden exact.
+   added and then edited every 200 ms (a wire, a node, the count) under a playing scene, no underrun the context
+   counts, with the callbacks over the quantum (read against the same track held without edits), the gaps between
+   callback starts over two quanta and the callback's p99 beside the held and steady runs' in the ledger (the owner's
+   reading, 2026-11-21, in place of "no callback over the quantum and no gap over two quanta"); golden exact.
 5. **Whole blocks.** The per-track event lists with frames; the instrument's split of its global and voice stages,
    the offsets at the voice sum and the boundaries and the assembled global outputs; the audio track's own events;
    curves once a block; the mix, the boards and the master whole; the glide's ramp over its render. ADR-0005's
@@ -457,7 +458,8 @@ A note effect's generated notes are told apart by numbers: nothing to hear, noth
 * The allocation probe: every scene and every node row 0.
 * Golden: exact against I3b's references through step 4, against step 5's from step 6 on; the renders step 5 changed
   listened to before the retake.
-* The worklet trace: the `swap` activity's five runs and the steady runs' first callback under its limit.
+* The worklet trace: the `swap` activity's five runs without an underrun, and the steady runs' first callback under
+  its limit.
 * Every smoke group and the audio specs before the last commit.
 * Not verified: the worklet on another machine and in Firefox and Safari; a real keyboard (BACKLOG V5); a build
   under memory pressure.
@@ -1073,3 +1075,17 @@ in place of four changed the longest callback by 0.02 ms in a short run). *Intro
 
 
 Commit: 86fadcf. The worklet trace on scene 1 is in the commit that names this hash.
+
+Step 4, the owner's calls on the open points (2026-11-21, the owner: "count underruns, go with your recommendations").
+* **The worklet trace's check reads the underruns** the context counts (`playoutStats`), with the callbacks over the
+  quantum read against the `held` control and the gaps over two quanta beside them; step 4's check text, the exit
+  criteria and Verification say so, and the script's `check` follows. By it all 31 runs recorded (16 on scene 7 at
+  step 4, 15 on scene 1 after its follow-up) pass: none underran. Of the callbacks over the quantum, one in the scene 1
+  swap runs would have been under it without its build slice (2.68 ms, 2.32 without); the rest had no slice or were
+  descheduled.
+* **Accepted as they are** (ADR-0010 rule 2 and ADR-0007 rules 3 and 4 as written): a third note within about one
+  voice's build of an install cuts, and a chord of four there loses a note; two steals in one block as a heard
+  install's duck rises read −57.0 dBFS at 48 kHz; lanes added under a held note are new instances that attack, and
+  added to a released voice they stay silent and lower its tail by their lane gain. Each goes to
+  `reference/limits.md` at step 7.
+* **The edit's garbage** stays as the follow-up left it; its collections do not cause underruns in these runs.

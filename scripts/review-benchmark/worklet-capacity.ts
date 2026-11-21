@@ -297,13 +297,18 @@ try {
   const attribution = attribute(events, quantumMs)
   const engineTimes = durations('engine')
   const callbackTimes = durations('callback')
-  // The check of I4a step 4 (the swap activity), read after the first two seconds, where the activity starts: no callback over the
-  // quantum, no gap between callback starts over two quanta. The whole run's counts beside it.
+  // The check of I4a step 4 (the swap activity): the device's underruns, read from the context's own count (`playoutStats`), so it
+  // passes when the context had to fill no frame for want of audio and is null where the browser has no such count. The callbacks
+  // over the quantum and the gaps between callback starts over two quanta (after the first two seconds, where the activity starts)
+  // stand beside it, read against the `held` control's, with the whole run's counts and the callbacks over the quantum that the
+  // build's slice accounts for (those with a slice in their block that would have been under the quantum without it).
   const check = {
     quantumMs,
+    pass: playout === null ? null : playout.underrunEvents === 0,
+    underruns: playout === null ? null : { events: playout.underrunEvents, duration: playout.underrunDuration },
     callbacksOverQuantum: callbackTimes.afterFirstTwoSeconds.overQuantum,
+    callbacksOverQuantumFromSlices: (attribution?.callbacks.overQuantum ?? []).filter((c: any) => c.buildUnits > 0 && c.withoutSliceMs !== null && c.withoutSliceMs < quantumMs).length,
     gapsOverTwoQuanta: callbackGaps.afterFirstTwoSeconds.overTwoQuanta,
-    pass: callbackTimes.afterFirstTwoSeconds.overQuantum === 0 && callbackGaps.afterFirstTwoSeconds.overTwoQuanta === 0,
     wholeRun: { callbacksOverQuantum: callbackTimes.overQuantum, gapsOverTwoQuanta: callbackGaps.overTwoQuanta },
   }
   const report = { scenario, scene: { index: launchScene, number: launchScene + 1, name: project.sceneNames?.[launchScene] ?? null, requested: sceneRequest ?? null }, campaign: campaign ?? null, set: set ?? null, run, seconds, activity, check, swap: swapTrace, attribution, playout, diagnostics, hookMode: prototypeHook ? 'prototype' : 'instance', scenes, harnessSHA256, renderedAudioSeconds: traffic.report.frames / traffic.report.rate, initialLoad, finalLoad: os.loadavg(), dataLossOccurred, cpu: os.cpus()[0]?.model, machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, platform: os.platform(), release: os.release(), arch: os.arch(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, dirty: dirty && dirty.length > 0, dirtyFiles: dirty, traceFile, elapsed: (Date.now()-start)/1000, browser: browser.version(), commit, bundles, traffic, edits, preparation: { ...durations('prepare'), audioDeadlineApplies: false }, engine: engineTimes, callback: { ...callbackTimes, firstCallbackBaselineMs: 3.265 }, callbackGaps, overhead: durations('overhead'), eventNames: [...new Set(events.map((e:any)=>e.name))] }

@@ -2,8 +2,9 @@
 
 **Question.** While the 80-node voice at 32 voices is added to a playing scene and then edited every 200 ms (a wire, a node, the
 count), built in slices of `BUILD_UNITS_PER_BLOCK` (48) and installed once its sounding voices are built (ADR-0010 rule 2, I4a
-decision 11), does any callback of the real AudioWorklet run over the quantum, and does any gap between two callback starts run
-over two quanta? How does the callback's p99 compare with the same scene played with no edit?
+decision 11), does the device underrun (the context's own count, `playout.underrunEvents`)? The callbacks over the quantum and the gaps between
+two callback starts over two quanta stand beside that, read against the same scene played with the track held and no edit, and so
+does the callback's p99.
 
 **Method.** `scripts/review-benchmark/worklet-capacity.ts` against the production bundle in Chromium, as at I0
 ([its README](../../../../scripts/review-benchmark/README.md)), with three activities:
@@ -39,7 +40,14 @@ The report (`report.json`) holds, beside I0's figures:
   the one figure that says whether the device had to fill frames for want of audio.
 - `swap` (the edits posted, the commands the worklet saw, the blocks a build placed units in, the installs) and `check`.
 
-The check is read after the first two seconds, where the activity starts: the first callbacks of every run leave one gap of about
+The check is the device's underruns: `check.pass` is true when `playout.underrunEvents` is 0 (null where the browser has no
+`playoutStats`), with `check.underruns` beside it. The callbacks over the quantum, the gaps over two quanta and the callbacks over
+the quantum that the build's slice accounts for (`check.callbacksOverQuantumFromSlices`) are reported beside it, and a `swap` run's
+callbacks are read against the `held` control's. The reports recorded before this rule carry the earlier one in `check.pass` (no
+callback over the quantum and no gap over two quanta); by the underruns all 31 runs recorded so far pass (16 on scene 7 at step 4,
+15 on scene 1 after its follow-up: `playout.underrunEvents` is 0 in every `report.json` here).
+
+The counts are read after the first two seconds, where the activity starts: the first callbacks of every run leave one gap of about
 28 ms, the start of playback. `check.wholeRun` counts the whole run.
 
 What the check means: Chromium calls `process` for this device in pairs, two quanta back to back and then about 5.3 ms of nothing; the

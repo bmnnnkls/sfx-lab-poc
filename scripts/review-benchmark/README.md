@@ -75,7 +75,7 @@ every 200 ms, or every `CAPACITY_SWAP_EDIT_MS` (a wire, a node, the count; `swap
 only the chord's first notes in both (4 by default; the folder names another count, `held-2notes-…`). Every report also holds
 `callbackGaps`, the time between callback starts, `attribution` (`trace-attribution.ts`: what each long callback and
 late start holds), `playout` (the context's own underrun count, where Chromium has `AudioContext.playoutStats`) and
-`check` (no callback over the quantum, no gap over two quanta, after the first two seconds). `CAPACITY_CAMPAIGN=pi-i4a`
+`check` (the pass rule is the device's underruns, `playout.underrunEvents === 0`, and null where the browser has no `playoutStats`; beside it the callbacks over the quantum, the gaps over two quanta after the first two seconds, the whole run's counts and the callbacks over the quantum the build's slice accounts for, read against the `held` control's). Reports recorded before this rule carry the earlier one in `check.pass` (no callback over the quantum and no gap over two quanta). `CAPACITY_CAMPAIGN=pi-i4a`
 with `CAPACITY_RUN=<run>` writes to `docs/measurements/engine-pi-i4a/worklet/<activity>-<scenario>-scene-<scene>/run-<run>/`, and
 `CAPACITY_SET=<name>` to `…-scene-<scene>-<name>/run-<run>/` for a further set on a scene that has one
 ([its README](../../docs/measurements/engine-pi-i4a/worklet/README.md)).
