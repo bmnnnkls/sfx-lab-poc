@@ -1,11 +1,11 @@
-import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, requireNodeDefinition } from '../dsp'
+import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } from './executor'
 import type { BuildPart } from './graph-build'
 import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
-import type { PlanNode, PlanStage } from './plan'
+import type { PlanNode, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 
 /*
@@ -237,6 +237,59 @@ const NO_VIEWS: readonly Float32Array[] = []
 const NO_VALUES = new Float64Array(0)
 const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint16Array(0) }
 const NO_PORTS = new Uint8Array(0)
+/**
+ * What a node holds where it has none, shared by every node, never written: a node not in block mode never touches its frame views,
+ * and a node's tables and sums are only read.
+ */
+const NO_FRAME_VIEWS: Float32Array[] = []
+const NO_TABLES: RunningTable[] = []
+const NO_SUMS: RunningSum[] = []
+
+/** Per count of parameters, a list of that many nulls: a block-mode frame's buffers, which nothing writes. */
+const nulls: Array<ReadonlyArray<Float32Array | null>> = []
+const nullsOf = (count: number): ReadonlyArray<Float32Array | null> => (nulls[count] ??= Array.from({ length: count }, () => null))
+
+/** Per sum of a plan, each source's matrix (`PlanSum.downmix`), null where it has none: the same in every copy of the stage, only read. */
+const downmixes = new WeakMap<PlanSum, ReadonlyArray<DownmixMatrix | null>>()
+const downmixOf = (sum: PlanSum): ReadonlyArray<DownmixMatrix | null> => {
+  let found = downmixes.get(sum)
+  if (found === undefined) {
+    found = sum.sources.map((_, k) => sum.downmix?.[k] ?? null)
+    downmixes.set(sum, found)
+  }
+  return found
+}
+
+/** Every buffer a node reads at `buffer` (the sources of the sum it writes there, or the buffer itself) is in `set` (`readsAt`, without its list). */
+const readsOnly = (node: PlanNode, buffer: number, set: ReadonlySet<number>): boolean => {
+  const sums = node.sums
+  for (let k = 0; k < sums.length; k++) {
+    const sum = sums[k] as PlanSum
+    if (sum.target !== buffer) continue
+    const sources = sum.sources
+    for (let s = 0; s < sources.length; s++) if (!set.has(sources[s] as number)) return false
+    return true
+  }
+  return set.has(buffer)
+}
+
+/** Some latch is declared. */
+const anyLatch = (latches: ReadonlyArray<ParamLatch | undefined>): boolean => {
+  for (let p = 0; p < latches.length; p++) if (latches[p] !== undefined) return true
+  return false
+}
+
+/** A wire reaches one of the node's inputs. */
+const anyWired = (inputs: readonly number[]): boolean => {
+  for (let p = 0; p < inputs.length; p++) if ((inputs[p] as number) >= 0) return true
+  return false
+}
+
+/** Some port is marked. */
+const anyMarked = (ports: Uint8Array, count: number): boolean => {
+  for (let p = 0; p < count; p++) if (ports[p] === 1) return true
+  return false
+}
 
 /**
  * The work of creating one instance of a node (ADR-0010 rule 2's budget, counted in work): 1, or what its definition declares for a
@@ -302,6 +355,9 @@ export class StageBuild implements BuildPart {
   private readonly first = (index: number): Float32Array => this.view(index, 0)
   /** Units of the whole stage. */
   readonly units: number
+  /** Scratch for a node's faded and changed inputs (`step`), as many as the stage's widest node has: copied when a fade keeps them. */
+  private readonly portScratch: Uint8Array
+  private readonly changedScratch: Uint8Array
   /**
    * Per node, 1 for a kept node that shares its values with the running node it keeps (not rewired): until the install the running
    * copy moves them (`Automation.joinStage` leaves them).
@@ -332,6 +388,10 @@ export class StageBuild implements BuildPart {
     this.frameContext.frames = 1
     this.units = nodeUnits === null ? plan.nodes.length : nodeUnits.reduce((sum, units) => sum + units, 0)
     this.sharesValues = new Uint8Array(plan.nodes.length)
+    let widest = 0
+    for (let n = 0; n < plan.nodes.length; n++) widest = Math.max(widest, (plan.nodes[n] as PlanNode).inputs.length)
+    this.portScratch = new Uint8Array(widest)
+    this.changedScratch = new Uint8Array(widest)
   }
 
   /** Every node is made. */
@@ -417,14 +477,14 @@ export class StageBuild implements BuildPart {
     }))
     const count = definition.params.length
     // A kept node's values and latch counts are the running node's, shared; a rewired one's values are its own until the install.
-    const values = from !== null && !rewired ? from.values : Float64Array.from(node.values)
+    const values = from !== null && !rewired ? from.values : new Float64Array(node.values)
     if (from !== null && !rewired) this.sharesValues[index] = 1
     const paramBuffers = new Array<Float32Array | null>(count).fill(null)
-    const latched = from !== null ? from.latched : Uint16Array.from(node.latched)
+    const latched = from !== null ? from.latched : new Uint16Array(node.latched)
     const { params, ids, latches } = paramTable(definition)
     const { bound, tableOf } = wiredOf(node, count)
     const carried = from === null ? null : ((keep as StageKeep).match.tables[index] as Int16Array)
-    const tables = node.tables.map((table, t) => {
+    const tables = node.tables.length === 0 ? NO_TABLES : node.tables.map((table, t) => {
       const kept = carried === null ? -1 : (carried[t] as number)
       if (from !== null && kept >= 0) return new RunningTable(table, 0, this.first, from.tables[kept] as RunningTable)
       const made = new RunningTable(table, node.values[table.param] as number, this.first)
@@ -432,10 +492,14 @@ export class StageBuild implements BuildPart {
       made.fresh = keep !== null
       return made
     })
-    for (const table of tables) table.ids.forEach((id, index) => this.routes.set(id, { table, index }))
+    for (let t = 0; t < tables.length; t++) {
+      const table = tables[t] as RunningTable
+      const ids = table.ids
+      for (let r = 0; r < ids.length; r++) this.routes.set(ids[r] as string, { table, index: r })
+    }
     // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
-    const frameSources: Float32Array[] = []
-    const frameInputs: Float32Array[] = []
+    const frameSources: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
+    const frameInputs: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
     const frameIos = node.blockMode
       ? ios.map((io): NodeIO => ({
           inputs: io.inputs.map((channels) =>
@@ -459,17 +523,17 @@ export class StageBuild implements BuildPart {
     let down: FadeViews | null = null
     let onInput = false
     if (fadeFrom !== null && keepsInput(definition)) {
-      // What each input reads: its buffer, or the sources of the sum written there.
-      const reads = (index: number): readonly number[] => readsAt(node, index)
+      const inputs = node.inputs.length
+      // An audio input wired in the new plan.
       const audio = (p: number): boolean => (node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio'
-      const ports = new Uint8Array(node.inputs.length)
+      const ports = this.portScratch.fill(0)
       if (from === null) {
-        for (let p = 0; p < ports.length; p++) if (audio(p)) ports[p] = 1
+        for (let p = 0; p < inputs; p++) if (audio(p)) ports[p] = 1
       } else {
         const runningPlan = (keep as StageKeep).match.running.nodes[at] as PlanNode
-        const changed = new Uint8Array(node.inputs.length)
+        const changed = this.changedScratch.fill(0)
         let changes = false
-        for (let p = 0; p < ports.length; p++) {
+        for (let p = 0; p < inputs; p++) {
           if (!audio(p)) {
             // Wired before and not now: it fades down with the duck, and after the install there is nothing to fade up.
             if ((runningPlan.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio' && node.wiring[p] !== runningPlan.wiring[p]) {
@@ -478,7 +542,8 @@ export class StageBuild implements BuildPart {
             }
             continue
           }
-          if (node.wiring[p] !== runningPlan.wiring[p] || reads(node.inputs[p] as number).some((buffer) => !fadeFrom.steady.has(buffer))) {
+          // What it reads: its buffer, or the sources of the sum written there.
+          if (node.wiring[p] !== runningPlan.wiring[p] || !readsOnly(node, node.inputs[p] as number, fadeFrom.steady)) {
             changed[p] = 1
             changes = true
           }
@@ -486,12 +551,15 @@ export class StageBuild implements BuildPart {
         }
         // The running node fades its changed inputs down (and those it fades already), through views of its own pool.
         if (changes) {
-          down = fadeViewsOf(from.ios, Uint8Array.from(changed, (port, p) => (port === 1 || from.fadePorts[p] === 1 ? 1 : 0)))
+          const fading = new Uint8Array(inputs)
+          for (let p = 0; p < inputs; p++) fading[p] = changed[p] === 1 || from.fadePorts[p] === 1 ? 1 : 0
+          down = fadeViewsOf(from.ios, fading)
         }
       }
-      if (ports.some((port) => port === 1)) {
-        fade = fadeViewsOf(ios, ports)
-        onInput = node.inputs.every((index, p) => ports[p] !== 1 || reads(index).every((buffer) => fadeFrom.inputOnly.has(buffer)))
+      if (anyMarked(ports, inputs)) {
+        fade = fadeViewsOf(ios, ports.slice(0, inputs))
+        onInput = true
+        for (let p = 0; p < inputs && onInput; p++) if (ports[p] === 1 && !readsOnly(node, node.inputs[p] as number, fadeFrom.inputOnly)) onInput = false
       }
     }
     this.nodes.push({
@@ -514,9 +582,9 @@ export class StageBuild implements BuildPart {
       createdLatched: node.latched,
       curves: new Array<Float64Array | null>(count).fill(null),
       curveCount: 0,
-      sums: node.sums.map((sum): RunningSum => {
+      sums: node.sums.length === 0 ? NO_SUMS : node.sums.map((sum): RunningSum => {
         const targets = this.views(sum.target)
-        const downmix = sum.sources.map((_, k) => sum.downmix?.[k] ?? null)
+        const downmix = downmixOf(sum)
         return {
           targets,
           // A mono source is heard in every channel (its one view in each); one the table takes is read whole.
@@ -526,12 +594,12 @@ export class StageBuild implements BuildPart {
         }
       }),
       blockMode: node.blockMode,
-      wired: node.inputs.some((index) => index >= 0),
+      wired: anyWired(node.inputs),
       frameIos,
       frameSources,
       frameInputs,
       frameOutputs,
-      lastFrame: node.blockMode ? { values: lastValues, buffers: Array.from({ length: count }, () => null), latched } : NO_FRAME,
+      lastFrame: node.blockMode ? { values: lastValues, buffers: nullsOf(count), latched } : NO_FRAME,
       lastValues,
       fadeLevel: fade === null ? 0 : this.fadeFrames,
       fadeDir: 0,
@@ -551,7 +619,7 @@ export class StageBuild implements BuildPart {
       const runningPlan = (keep as StageKeep).match.running.nodes[at] as PlanNode
       const differ = node.sampleId !== runningPlan.sampleId || node.trackId !== runningPlan.trackId || node.tuningId !== runningPlan.tuningId
       const settings = differ ? { next: node, running: runningPlan } : null
-      if (rewired || settings !== null || latches.some((latch) => latch !== undefined)) this.moved.push({ node: this.nodes[index] as RunningNode, from, rewired, settings })
+      if (rewired || settings !== null || anyLatch(latches)) this.moved.push({ node: this.nodes[index] as RunningNode, from, rewired, settings })
     }
   }
 
@@ -680,7 +748,9 @@ export class StageBuild implements BuildPart {
     if (!this.done) throw new Error('a stage is read before all its nodes are made')
     const nodes = this.nodes
     const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
-    this.stage = { nodes, byId: new Map(nodes.map((node) => [node.id, node])), context: this.context, routes: this.routes, fresh: true, blockNodes, frameContext: this.frameContext, fullRate: false, fading: 0 }
+    const byId = new Map<string, RunningNode>()
+    for (let n = 0; n < nodes.length; n++) byId.set((nodes[n] as RunningNode).id, nodes[n] as RunningNode)
+    this.stage = { nodes, byId, context: this.context, routes: this.routes, fresh: true, blockNodes, frameContext: this.frameContext, fullRate: false, fading: 0 }
     return this.stage
   }
 }

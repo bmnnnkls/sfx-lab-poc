@@ -56,10 +56,14 @@ masks without re-instantiating (ADR-0008).
    played or fades down an input there (rule 3): then it is installed at the block's edge after the dip or the fade,
    about two blocks on. The worklet sets the budget once it has prepared.
    * Voices and their unison lanes are built in background slices: the voices that sound first (the first voice when
-     none does), then the install, then the spares and the other voices within the budget, into the instrument that
-     runs, with what the other builds leave of each block. A note that finds no voice built yet takes a built one, by
-     ADR-0007's steal rules; until the spares are built a steal cuts. With nothing it can steal (every built voice a
-     spare or fading) it takes a free built spare, and with no voice built it is not played. Nothing is built at note-on.
+     none does), then the voice the pool hands a note next (the lowest that does not sound and is not a spare) and one
+     spare, then the install, then the other spare and the other voices within the budget, into the instrument that
+     runs, with what the other builds leave of each block. So the first note after the install takes a free voice, in
+     the slot a fully built instrument gives it, and the first steal fades its victim. Once the install's wait has begun
+     those two are all it has: a note that takes one then holds nothing up, and the dip keeps its length. A note that
+     finds no voice built free takes a built one, by ADR-0007's steal rules; until the other spare is built, a steal
+     made while the first steal's victim fades cuts. With nothing it can steal (every built voice a spare or fading) it
+     takes a free built spare, and with no voice built it is not played. Nothing is built at note-on.
    * Buffers come from the new graph's own pool, one `ArrayBuffer` per graph and build (ADR-0005). The old pool is
      dropped at the install.
    * A change of the voice or lane count adds or removes voices or lanes this way; it is not a whole swap. Every copy

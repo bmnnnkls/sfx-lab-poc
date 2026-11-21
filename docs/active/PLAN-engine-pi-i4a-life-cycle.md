@@ -268,11 +268,17 @@ width than it was compiled for, which it plays through *Track in*'s downmix or w
 ### Voices in the background
 
 * **Order.** The global and shared stages; then the copies of every voice that sounds, or of the first when none
-  does; then the spares; then the other voices in slot order.
-* **When it installs** (decision 11): once the stages and the sounding voices' copies are built. The rest are built
-  after the install, within the same budget.
+  does; then the voice the pool hands a note next (the lowest slot that does not sound and that the installed pool does
+  not hold back as a spare; the first already, when none sounds) and one spare (the lowest of the installed pool's); then
+  the other spare; then the other voices in slot order.
+* **When it installs** (decision 11): once the stages, the sounding voices' copies, the voice a note takes and the
+  spare are built; a note or a steal that takes one of those two before the install's wait begins has another built
+  first. Once the wait has begun (its duck, its inputs' fades down, the voices and lanes letting go) nothing a note does
+  holds it: a note or a steal that takes the free voice or the spare then leaves the install where it is, and the dip
+  keeps its length (ADR-0010 rule 2). The rest are built after the install, within the same budget.
 * **The pool hands out built voices only.** A note that finds none free steals among the built ones by ADR-0007's
-  rules; until the spares are built a steal cuts, as it does today with both spares fading.
+  rules; until the other spare is built a steal made while the first steal's victim fades cuts, as it does today with
+  both spares fading.
 * **A count, lane or spread change** is a build like any other in which every node of every existing copy is kept: the
   pool is laid out again, the views are made again, the new copies are created, and nothing ducks unless the plan's
   widths changed a shared node's setup. Until it installs, the pool hands out only the voices the build has built. A
@@ -380,11 +386,11 @@ steps 6 and 7 have an exact baseline.
    envelope attacks under a held note; a build replaced during its fade-out leaves no step; a knob turned between the
    two plans ramps; the fallback ends the notes under one duck and is counted; a swap in the master ducks the mix
    once; golden exact; the allocation probe's scenes unmoved; scenes and presets against I3b's baseline.
-4. **Voices in the background, and their count.** The build order; the install when the sounding voices are built;
-   built flags in the pool and the steal among built voices; the count, lane and spread changes as builds that keep
-   every copy; the fade of a voice the count no longer has; `track/setVoices` no longer ending notes; the worklet
-   trace's `swap` activity (structural edits posted while a scene plays) and its report of the gaps between callback
-   starts; an 80-node voice patch in the harness.
+4. **Voices in the background, and their count.** The build order; the install when the sounding voices, a voice a
+   note takes and a spare are built; built flags in the pool and the steal among built voices; the count, lane and
+   spread changes as builds that keep every copy; the fade of a voice the count no longer has; `track/setVoices` no
+   longer ending notes; the worklet trace's `swap` activity (structural edits posted while a scene plays) and its report
+   of the gaps between callback starts; an 80-node voice patch in the harness.
    *Check:* a held chord survives 8 to 16 voices, 16 to 8 (the notes on slots that remain), 1 to 4 lanes and a spread
    across 0, with the pitch, the age and the envelopes going on; a voice above the new count fades in 3 ms under the
    steal's bound; a note during a build takes a built voice, and with one built and none free steals it; the copies
@@ -462,8 +468,9 @@ Signed off on 2026-11-17, every row as recommended. Rows 1, 3, 4, 5, 7, 13, 16 a
 in place by the step that builds it. Written into the Design without a row: the engine's default master compiled in
 its constructor; a graph with nothing running is silent until its first install; a kept node is matched by flat id,
 type, stage and setups; the first block after an install at full rate; an instrument and its insert graph installing
-each on their own; the build order (sounding voices, the first, the spares, the rest); the fallback to a whole
-replacement; scheduling keeping its horizons; live notes still at the block's start; commands may allocate.
+each on their own; the build order (sounding voices, the first, a voice a note takes and a spare, the other spare, the
+rest); the fallback to a whole replacement; scheduling keeping its horizons; live notes still at the block's start;
+commands may allocate.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
@@ -477,7 +484,7 @@ replacement; scheduling keeping its horizons; live notes still at the block's st
 | 8 | The duck's length | 5 ms down, the install at the next block edge, 5 ms up, for every graph. A kept node's tail survives it and a rebuilt node's is lost at any length | A longer dip for insert graphs with long tails (the outline's question): it hides nothing more |
 | 9 | When an install ducks | When a new, rebuilt, removed or rewired node has a path to a sink or a `sideEffects` node in either plan, whether or not it sounds now. Extended at step 3's follow-up: also a kept node set to play another sample, track or tuning (the ledger) | Only while the graph's output is above a threshold: saves 5 ms on a silent track, needs a level per graph |
 | 10 | A kept node's values | Its running values and ramps stay; a value the new plan stores differently is set with its ramp; a new copy takes copy 0's values | The differ sends the value commands beside the plan: two commands that must stay in order across a pending build |
-| 11 | When an instrument installs | When its stages and the copies of every sounding voice are built; the other voices after. An edit of a 32 × 4 instrument is heard after the sounding voices' blocks, not all 136 copies' | When every copy is built: simpler, and an edit at the cap is heard some hundred blocks late |
+| 11 | When an instrument installs | When its stages and the copies of every sounding voice are built; the other voices after. An edit of a 32 × 4 instrument is heard after the sounding voices' blocks, not all 136 copies'. Extended at step 4's follow-up: also a voice a note takes and one spare, so the first note after the install takes a free voice and the first steal fades (the ledger) | When every copy is built: simpler, and an edit at the cap is heard some hundred blocks late |
 | 12 | A voice the count no longer has | Releases its note and fades over 3 ms, as a stolen voice | Cut at the install |
 | 13 | What splits at an instrument's event | Its global and voice stages; the shared stage, the insert graph, the strip and the mix run the block whole, the global outputs they read assembled. ADR-0005's "Blocks and events" gains "and the global stage its voices read" | The global stage whole too: voices read a moving knob up to 127 frames early in a split block. Or only the voice the event touches: every voice node would need to render at an offset |
 | 14 | The renders step 5 changes | Accepted by the owner's listening check, the references retaken, as at I3b's step 5 | Keep the per-event ramps inside whole blocks, bit for bit: the engine would still do the splitting's work |
@@ -954,3 +961,95 @@ an edit every 200 ms; Apple M3 Pro, Chromium 156, load 1.4 to 4.3)
 
 
 Commit: 49fdcb3.
+
+Step 4, follow-up: a free voice and a spare before the install, the garbage of an edit, the trace's scene (the same
+senior engineer; one review round with one blocker, then its delta). The owner chose the four parts from step 4's open
+points and extended decision 11.
+
+**What was done**
+* **A voice a note takes and one spare before the install** (decision 11, extended; ADR-0010 rule 2). After the
+  voices that sound, the build makes the voice the pool hands a note next (the lowest slot that does not sound and that
+  the installed pool will not hold back as a spare, predicted by `VoicePool.sparesAfterAdopt`) and the lowest spare of
+  that layout; then the install; then the other spare and the rest. This closes step 4's first "Kept for later" item.
+  A note or a steal that takes one of the two before the install's wait begins has another built first; once the wait
+  has begun (`VoiceSlots.freeze`) nothing a note does holds the install, so the dip keeps its length.
+* **The garbage of an edit, measured and cut.** Step 4's "9 to 15 MB" is what an edit *allocates* (32 to 24 voices
+  8.2 to 8.7 MB, 24 to 32 14.1 to 14.8, the second making 8 voices); what it leaves *live* is a third of that. The
+  harness rows `garbage/voice80/32x1/...` (`tests/harness/cpu-build-garbage.ts`) report both. The cuts, no render path
+  touched and `RunningNode`'s shape kept: a plan table's shapes, ids and scale made once per plan table and shared; one
+  shared empty list where a node has no tables, sums or block-mode views; a sum's downmix cached per plan sum; no
+  per-copy temporaries in `StageBuild.step` (scratch port lists, loops for closures and iterators), in the slots' steps
+  or in `Automation.joinStage`. `shared-parts.test.ts` holds that every copy shares those parts and nothing writes them.
+* **Tests:** lanes added to a released voice take lane 0's gate and stay silent; the wait's restriction; a spare
+  below the free voice; five rows in which a note in every block of an install's wait (a heard edit, an unheard one
+  waiting for a kept delay's input to fade down, a count change, 4 to 3 lanes, a spread taken to 0) leaves the
+  install's block and its silent blocks as without notes; a kept filter fed by a sum.
+* **The trace:** `CAPACITY_SET` (a further run set on a scene that has one) and `CAPACITY_SWAP_NOTES` (the held chord's
+  first n notes, in the folder's name when not 4); the README's Method and Run name the scene and the chord.
+
+**The numbers**
+* A note in the install's first block takes a free voice: bit for bit the instrument built whole at the same moment,
+  at 44.1, 48 and 96 kHz (the DSP review), where it cut a held voice before (−22.7 dBFS unheard). The second note fades
+  into the spare built before the install: −61.0 to −71.3 dBFS.
+* The install comes later: `voice80Patch` at 32 voices with four held notes, unheard edit at block 11 where 8, heard at
+  13 where 10; the whole build still ends at blocks 61 and 62 (2861 units in 60 slices, unchanged). Other shapes in the
+  DSP review: 2 to 8 blocks later.
+* An edit of `voice80Patch` at 32 voices, MB, before and after:
+
+  | Edit | Heap allocated | Heap live | Buffers allocated | Buffers live |
+  |---|---|---|---|---|
+  | count 32 to 24 and back | 12.07 → 7.93 | 4.74 → 4.09 | 2.25 → 2.17 | 1.90 → 1.84 |
+  | one node new in every voice | 10.75 → 6.95 | 4.20 → 3.48 | 2.49 → 2.40 | 2.05 → 1.98 |
+
+  Live objects 79,691 → 65,493 and 72,659 → 57,340. What is left is the views over the new pool and the records that
+  hold them, each copy's own state, and the new instances: decision 4's ground.
+* Lanes added to a released voice: the voice drops by its lane gain, 1/√N (−2.9 to −3.1 dB at 2 lanes, −6.0 at 4),
+  over the lanes' 10 ms, no step (−78.6 to −102.5 dBFS).
+
+**What remains, for the owner** (allowed by ADR-0010 rule 2 as it reads now)
+* **A third note close after an install cuts at full level** (−18.0, −39.0 and −23.9 dBFS at 96, 48 and 44.1 kHz,
+  unheard edit), for about one voice's build after the install, until the other spare is built: `voice80Patch` at 32
+  voices 3 blocks unheard and 4 heard (the two blocks before the install included, where the duck is going down and
+  the pool hands out only built voices), 8 blocks (21 ms) at 32 × 4. A chord of four new notes there loses one: the
+  fourth steals the first before it has sounded, so 5 of 7 notes play where an instrument built whole plays 7.
+* **A note during a heard install's wait** takes the free voice; after the install the first note then steals with a
+  fade (−62.4 to −67.9 dBFS), the second in the same block fades too (−62.6, **−57.0** and −76.4 at 44.1, 48 and
+  96 kHz: two fades starting together as the duck rises, over the steal's −60 at 48 kHz), the third cuts (−43.8 to
+  −63.5).
+* Lanes added to a released voice lower its release tail by 3 or 6 dB, where a voice built whole at those lanes would
+  not.
+
+**The trace's scene.** No Low Light scene keeps the `held` control well under the quantum: alone the lighter scenes
+peak at about 1.6 ms, and the held chord of the 80-node voice at 32 voices adds about a millisecond whatever the
+scene. *Intro* (scene 1) had the most room in short runs (not kept). The campaign on the committed tree follows.
+
+**The gate**
+* Typecheck clean; 5244 unit tests; golden 123 of 123, the 61 references exact; the link check; smoke 278, audio 37
+  (before the delta review's two test-only changes).
+* The allocation probe: 0 on all 151 node rows; the scenes within 0.2 bytes a block of step 4's (*telemetry* 0 here,
+  0.64 at step 4: the flake step 4 recorded).
+* Scenes and presets against a4d8ded, three alternating runs each, load about 2: scenes 0.997 (largest +1.2%,
+  *demo/1*), presets 1.007 (largest +6.0%, *glass-rain/ticks/pattern*, then +4.8% and +3.9%; smallest −3.7%), the
+  run-to-run noise of three runs.
+* Mutations: the engineer's 24 over the three rounds each fail a test, among them the freeze removed (the three wait rows) and the shared
+  parts made per copy. One survives, at HEAD too: a copy that joins while a route depth ramps (`rampingDepths` at
+  `joinStage`) is pinned by no test.
+* Existing expectations changed for the new order, each listed in the test diff: the install's block in "is installed
+  once…", the build order (`[2, 5, 0, 8, 9, …]`), the steal during a build (now cut on the third note, not the second),
+  the note while the install waits (`[45, 52]`), the voice that starts to sound while it waits (`[0, 1, 8]`).
+
+**The reviews**
+* Blocker, fixed: a note during a heard install's wait made the build want another free voice and held the install at
+  the bottom of its duck (3 to 7 silent blocks in the reviewer's probe, none at HEAD); now `freeze`, 0.
+* Fixed: two tests that could not fail (the wait's restriction; a spare below the free voice); docs (step 4's text,
+  the trace README's scene and paths). From the delta review: `shared-parts.test.ts` now has a sum and a block-mode
+  node, so the cached downmix, the nulls lists and the shared empty frame views each fail it when made per copy; the
+  two further kinds of wait above.
+* Kept: the `monoVoice` clear in `VoicePool.letGo` changes nothing a test can see (150,000 random sequences against a
+  copy without it gave the same voices), and stays as defence; ADR-0007 rule 4 is left as it is, ADR-0010 rule 2 being
+  the home of the build order.
+
+**Kept for later**
+* The `rampingDepths` test gap above.
+* Step 4's other "Kept for later" items stand: edits faster than one build starve the background voices; lanes
+  renumbered by index; a count drop called off; a build that throws after its install; the trace reports' dirty tree.

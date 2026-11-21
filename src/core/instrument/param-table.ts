@@ -77,6 +77,37 @@ const ROUTES = 1
 const TARGET = 2
 const FROM = 3
 
+/** What every copy of a plan table's node reads alike and nothing writes: its routes' shapes and ids, and its scale. */
+interface FixedParts {
+  readonly shapes: Uint8Array
+  readonly ids: readonly string[]
+  readonly scale: ScaleTable
+}
+
+const fixedParts = new WeakMap<PlanTable, FixedParts>()
+
+/** A plan table's `FixedParts`, made once per plan table and shared by every copy of its node. */
+const fixedOf = (plan: PlanTable): FixedParts => {
+  let fixed = fixedParts.get(plan)
+  if (fixed === undefined) {
+    fixed = {
+      shapes: Uint8Array.from(plan.routes, (route) => (route.shape === 'to-bipolar' ? TO_BIPOLAR : route.shape === 'to-unipolar' ? TO_UNIPOLAR : AS_IS)),
+      ids: plan.routes.map((route) => route.id),
+      scale: scaleTable(plan.scale.curve, plan.scale.min, plan.scale.max, plan.scale.step),
+    }
+    fixedParts.set(plan, fixed)
+  }
+  return fixed
+}
+
+/** A plan table's routes' depths, a copy for a table of its own. */
+const depthsOf = (plan: PlanTable): Float64Array => {
+  const routes = plan.routes
+  const depths = new Float64Array(routes.length)
+  for (let r = 0; r < routes.length; r++) depths[r] = (routes[r] as PlanTable['routes'][number]).depth
+  return depths
+}
+
 export class RunningTable {
   readonly param: number
   /** The bindings' first channels. */
@@ -132,11 +163,13 @@ export class RunningTable {
     this.sources = plan.routes.map((route) => view(route.source))
     this.bindingBits = this.bindings.map(bitsOf)
     this.sourceBits = this.sources.map(bitsOf)
-    this.shapes = Uint8Array.from(plan.routes, (route) => (route.shape === 'to-bipolar' ? TO_BIPOLAR : route.shape === 'to-unipolar' ? TO_UNIPOLAR : AS_IS))
-    this.depths = running === null ? Float64Array.from(plan.routes, (route) => route.depth) : running.depths
-    this.ids = plan.routes.map((route) => route.id)
+    // Read only, the same in every copy of the node: shared (`fixedOf`).
+    const fixed = fixedOf(plan)
+    this.shapes = fixed.shapes
+    this.depths = running === null ? depthsOf(plan) : running.depths
+    this.ids = fixed.ids
     this.depthLanes = running === null ? plan.routes.map(() => null) : running.depthLanes
-    this.scale = scaleTable(plan.scale.curve, plan.scale.min, plan.scale.max, plan.scale.step)
+    this.scale = fixed.scale
     this.whole = plan.whole
     this.curve = plan.curve
     this.buffer = view(plan.buffer)

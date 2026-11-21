@@ -36,8 +36,9 @@ export interface InstrumentSettings extends PoolSettings {
  * (`lanes.ts`, ADR-0007 rule 3): `(count + 2) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
  * above 0) makes the voice sum, the `sum` boundaries and the shared nodes behind them two channels at least (decision 8).
  *
- * Made from a build in slices, it is installed once its stages and the voices that sound are built (ADR-0010 rule 2, I4a decision 11):
- * its other voices are built after, into it (`place`), and until a voice is built the pool does not hand it out (`VoicePool.built`).
+ * Made from a build in slices, it is installed once its stages, the voices that sound, a voice a note takes and a spare are built
+ * (ADR-0010 rule 2, I4a decision 11): its other voices are built after, into it (`place`), and until a voice is built the pool does not
+ * hand it out (`VoicePool.built`).
  */
 export class Instrument implements EffectiveSource {
   private readonly pool: VoicePool<Voice>
@@ -183,7 +184,7 @@ export class Instrument implements EffectiveSource {
       copies: this.voices.map((voice, slot) => (this.placed[slot] === 1 ? voice.laneStages : [])),
       sounding: (slot) => this.voices[slot]?.active === true,
       voice: (slot) => (this.placed[slot] === 1 ? (this.voices[slot] as Voice) : null),
-      spare: (slot) => this.pool.isSpare(slot),
+      spares: (into) => this.pool.sparesAfterAdopt(into),
       automation: this.automation,
       lanes: this.lanes,
       restrict: (built) => this.restrict(built),

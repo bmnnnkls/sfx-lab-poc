@@ -8,14 +8,24 @@ over two quanta? How does the callback's p99 compare with the same scene played 
 **Method.** `scripts/review-benchmark/worklet-capacity.ts` against the production bundle in Chromium, as at I0
 ([its README](../../../../scripts/review-benchmark/README.md)), with three activities:
 
-- `swap`: Low Light's *Drop* (scene 7) plays; after two seconds the track `capacity_swap` is added (`voice80Patch`, 80 voice nodes,
-  32 voices, `tests/harness/patches.ts`) and a chord of four held notes launched on it; then every 200 ms (`CAPACITY_SWAP_EDIT_MS`) one
-  edit, in turn: a route from an LFO onto a cutoff put in or taken out (`track/setPatch`, heard: it ducks), a gain put into one
-  oscillator's path or taken out (`track/setPatch`, a new node in every voice, heard), the count from 32 to 24 or back
-  (`track/setVoices`). The commands are the host's own (`diffProject` with the context's rate, `scripts/review-benchmark/swap-edits.ts`):
-  plans, posted straight to the worklet. With another period the folder is `swap-<ms>ms-…`.
+- `swap`: a Low Light scene plays (`CAPACITY_SCENE`; below); after two seconds the track `capacity_swap` is added (`voice80Patch`,
+  80 voice nodes, 32 voices, `tests/harness/patches.ts`) and a chord of four held notes launched on it (its first
+  `CAPACITY_SWAP_NOTES`, below); then every 200 ms (`CAPACITY_SWAP_EDIT_MS`) one edit, in turn: a route from an LFO onto a
+  cutoff put in or taken out (`track/setPatch`, heard: it ducks), a gain put into one oscillator's path or taken out
+  (`track/setPatch`, a new node in every voice, heard), the count from 32 to 24 or back (`track/setVoices`). The commands are
+  the host's own (`diffProject` with the context's rate, `scripts/review-benchmark/swap-edits.ts`): plans, posted straight to the
+  worklet. With another period the folder is `swap-<ms>ms-…`.
 - `held`: the same track added and its chord held, no edit after: the control a swap run's callbacks are read against.
 - `steady`: the same scene, no track added, no edit.
+
+**The scene and the chord.** Step 4's runs played *Drop* (scene 7), which alone peaks at 2.5 ms of the 2.667 ms quantum, so its
+`held` control ran over the quantum in four runs of five and the callback rule could not be read against the edits. The campaign
+after step 4's follow-up plays *Intro* (scene 1: kick, hat, shaker, knocks, drone and dust), the scene whose `held` control had the
+most room in a few short runs of 25 s on the follow-up's tree, which were not kept. In those runs the lighter scenes alone stayed
+well under the quantum, while with the held chord of the 80-node voice at 32 voices every Low Light scene came within a few tenths
+of a millisecond of it: the held track's own render is what comes near the quantum, not the scene. `CAPACITY_SWAP_NOTES` (1 to 4,
+4 by default) holds only the chord's first notes in the `swap` and `held` activities, for a control with more room; the report
+records it (`swap.notes`) and a folder names it when it is not 4 (`held-2notes-low-scene-1/`).
 
 The report (`report.json`) holds, beside I0's figures:
 - `callbackGaps`: the time between consecutive callback starts, each gap over two quanta with the collections and build marks in it.
@@ -44,20 +54,23 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4199 --strictPort &
 for run in 1 2 3 4 5; do
   for activity in swap held steady; do
-    PW_PORT=4199 CAPACITY_CAMPAIGN=pi-i4a CAPACITY_RUN=$run CAPACITY_ACTIVITY=$activity CAPACITY_SCENARIO=low CAPACITY_SECONDS=60 \
-      node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs \
-      scripts/review-benchmark/worklet-capacity.ts > /dev/null
+    PW_PORT=4199 CAPACITY_CAMPAIGN=pi-i4a CAPACITY_RUN=$run CAPACITY_ACTIVITY=$activity CAPACITY_SCENARIO=low CAPACITY_SCENE=1 \
+      CAPACITY_SECONDS=60 node --experimental-transform-types --disable-warning=ExperimentalWarning \
+      --import ./scripts/review-benchmark/loader.mjs scripts/review-benchmark/worklet-capacity.ts > /dev/null
   done
 done
 ```
 
-Each run lands in `docs/measurements/engine-pi-i4a/worklet/<activity>-low-scene-7/run-<n>/report.json`, the trace beside it
-(`trace.json.gz`, gitignored). Chromium does not start inside Claude Code's Bash sandbox ([gotchas](../../../dev/gotchas.md)).
+(`CAPACITY_SWAP_NOTES=<1 to 4>` beside the others holds fewer notes of the chord.) Each run lands in
+`docs/measurements/engine-pi-i4a/worklet/<activity>-low-scene-<scene>/run-<run>/report.json`, the trace beside it
+(`trace.json.gz`, gitignored); step 4's runs are the `…-scene-7` folders. A further set on a scene that has one already takes
+`CAPACITY_SET=<name>`, which ends its folders in `-<name>` (`swap-low-scene-7-<name>/run-1/`) and leaves the others as they are. Chromium does not start inside Claude Code's Bash sandbox ([gotchas](../../../dev/gotchas.md)).
 `trace-outliers.ts <run folder>` adds the thread clock to any overrun; `trace-attribution.ts <run folder> [<out file>]` writes the
 attribution of a capture taken before the report carried it.
 
-**Results.** Sixteen runs of 60 s, one after another with nothing else running: five `swap`, five `held` and five `steady`, taken
-in turns (swap, held, steady for each run), then one `swap` at one edit every 2 s. Apple M3 Pro (12 cores, 36 GB), macOS
+**Results.** Step 4's runs, on scene 7 (*Drop*), the `…-scene-7` folders: sixteen runs of 60 s, one after another with nothing
+else running: five `swap`, five `held` and five `steady`, taken in turns (swap, held, steady for each run), then one `swap` at one
+edit every 2 s. Apple M3 Pro (12 cores, 36 GB), macOS
 (Darwin 27.2.0), Chromium 156.0.8078.4, Node v24.22.1, 48 kHz, on step 4's uncommitted tree on `7db0a9a`, 2026-11-20. Each
 folder holds `report.json`, `attribution.json` (`trace-attribution.ts`) and the trace (gitignored). Only the runs that add the
 track (`swap`, `held`) carry the `builds.step` and `engine.apply` marks; a `steady` run has neither.

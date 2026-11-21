@@ -321,9 +321,9 @@ export class TrackRuntime implements PlayableTrack, ScheduledTarget {
   /**
    * Builds an instrument from `plan` for the track's voices (`instrumentBuild`) in place of a pending build, if any (the latest
    * command wins; and in place of the running instrument's build of its other voices, if it is still under way), over the running one
-   * (ADR-0010 rule 3), and installs it once its stages and its sounding voices are built, after the duck when its edit is heard: the
-   * instrument, made with the track's expression and run, the sets made since the build started, the running instrument's state moved
-   * over (its voices and their notes, every kept node's instances and values: `Instrument.adopt`), what is set on the track then (the
+   * (ADR-0010 rule 3), and installs it once its stages, its sounding voices, a voice a note takes and a spare are built, after the duck
+   * when its edit is heard: the instrument, made with the track's expression and run, the sets made since the build started, the
+   * running instrument's state moved over (its voices and their notes, every kept node's instances and values: `Instrument.adopt`), what is set on the track then (the
    * voices' other settings, the tuning, the tempo), then the swap, and the mix back up. The running instrument plays on until then. Its
    * other voices are built after (`instrumentTail`), into it. Installed whole (the fallback: plans whose ids can't be matched, counted),
    * the running instrument is dropped with its notes, and `endNotes` runs first: the engine ends the track's notes there, as before I4a.

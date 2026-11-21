@@ -162,25 +162,25 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
    * Runs at an install, not per note.
    */
   layoutSpares(): void {
-    const voices = this.voices
-    let held = 0
-    for (let v = 0; v < voices.length; v++) held += this.spare[v] === 1 || ((voices[v] as PoolVoice).active && (voices[v] as PoolVoice).fading) ? 1 : 0
-    for (let v = 0; v < voices.length && held > this.spares; v++) {
-      if (this.spare[v] !== 1) continue
-      this.spare[v] = 0
-      held--
-    }
-    for (let v = voices.length - 1; v >= 0 && held < this.spares; v--) {
-      if ((voices[v] as PoolVoice).active || this.spare[v] === 1) continue
-      this.spare[v] = 1
-      held++
-    }
+    let held = arrangeSpares(this.spare, this.spares, this.voices)
     while (held < this.spares) {
       const victim = this.victim()
       if (victim < 0) break
       this.letGo(victim)
       held++
     }
+  }
+
+  /**
+   * The voices a pool of `into.length` voices would hold back as spares if it adopted this one now (`adopt`, and `layoutSpares` for
+   * another size), 1 for a spare, into `into`: what an instrument's build reads to know which slots a note will take after its install
+   * (I4a decision 11). The voices past this pool's last slot are free; those past the other's have faded out before an install
+   * (`retire`). A voice that `layoutSpares` would let go fades and becomes a spare only when its fade ends, so it is not one here.
+   */
+  sparesAfterAdopt(into: Uint8Array): void {
+    const both = Math.min(into.length, this.voices.length)
+    for (let v = 0; v < into.length; v++) into[v] = v < both ? (this.spare[v] as number) : 0
+    if (into.length !== this.voices.length) arrangeSpares(into, this.spares, this.voices)
   }
 
   /**
@@ -485,4 +485,30 @@ export class VoicePool<V extends PoolVoice = PoolVoice> {
     for (let v = 0; v < spare.length; v++) if (spare[v] === 1 && built[v] === 1) return v
     return -1
   }
+}
+
+/**
+ * The spares in `spare` (1 for a spare, one per voice of a pool) made `spares` together with the fading voices of `voices` again, as
+ * `layoutSpares` keeps them: spares taken back, the lowest first, or given to free voices, the highest first. A slot past `voices` is a
+ * free voice. Returns the spares and fading voices held then, fewer than `spares` when no voice was free to give.
+ */
+const arrangeSpares = (spare: Uint8Array, spares: number, voices: readonly PoolVoice[]): number => {
+  const length = spare.length
+  let held = 0
+  for (let v = 0; v < length; v++) {
+    const voice = v < voices.length ? (voices[v] as PoolVoice) : null
+    held += spare[v] === 1 || (voice !== null && voice.active && voice.fading) ? 1 : 0
+  }
+  for (let v = 0; v < length && held > spares; v++) {
+    if (spare[v] !== 1) continue
+    spare[v] = 0
+    held--
+  }
+  for (let v = length - 1; v >= 0 && held < spares; v--) {
+    const voice = v < voices.length ? (voices[v] as PoolVoice) : null
+    if ((voice !== null && voice.active) || spare[v] === 1) continue
+    spare[v] = 1
+    held++
+  }
+  return held
 }

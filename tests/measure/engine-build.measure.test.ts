@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BUILD_SHAPES, measureBuilds } from '../harness/cpu-build'
+import { GARBAGE_CASES, type GarbageSite, editGarbageObjects, editGarbageSites, garbageRowId, measureEditsGarbage } from '../harness/cpu-build-garbage'
 import { measureBuildSlices } from '../harness/cpu-build-slices'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReport, takeReportAsync } from '../harness/report'
@@ -13,9 +14,15 @@ import { takeReport, takeReportAsync } from '../harness/report'
  * cold, each in a thread of its own; the flagship's build at the cap in slices of that budget, half and twice it, each slice timed,
  * with the install; every node type's `create` and its units; the pool's allocation at the cap's two shapes.
  *
+ * Then what a structural edit leaves live and what it allocates (I4a step 4's follow-up; `tests/harness/cpu-build-garbage.ts`): the
+ * 80-node voice at 32 voices edited by identity, the count from 32 to 24 and back, and one node of every voice made new, each with the
+ * plans handed over again and with a copy per edit; with GARBAGE_BREAKDOWN=1 also both kinds of bytes by the function that allocated
+ * them and the live objects by kind.
+ *
  * Run: npm run measure -- tests/measure/engine-build.measure.test.ts
- * Prints two JSON objects, { environment, loadBefore, loadAfter, baseline, builds } and the same with `build-slices`; with
- * MEASURE_OUT_DIR=<folder> it also writes them to <folder>/cpu-builds.json and <folder>/cpu-build-slices.json. Same conditions as the
+ * Prints three JSON objects, { environment, loadBefore, loadAfter, baseline, builds } and the same with `build-slices` and
+ * `build-garbage`; with MEASURE_OUT_DIR=<folder> it also writes them to <folder>/cpu-builds.json, <folder>/cpu-build-slices.json and
+ * <folder>/cpu-build-garbage.json. Same conditions as the
  * other measure files: the native runner of vitest.measure.config.ts, a quiet machine for a baseline, skipped in the normal suite.
  * About 20 s.
  */
@@ -29,5 +36,19 @@ describe.runIf(process.env.MEASURE)('instrument build measure', () => {
   it('prints the slices of the real plans, warm and cold, and of the flagship build at the cap, every node type\'s units and the pool at the cap', async () => {
     const rows = await takeReportAsync('build-slices', SAMPLE_RATE, BLOCK_SIZE, () => measureBuildSlices())
     expect(rows.length).toBeGreaterThan(3)
+  }, 600_000)
+
+  it('prints the heap and the buffers one structural edit of the 80-node voice at 32 voices leaves live and allocates', async () => {
+    const breakdown: Record<string, { live: GarbageSite[]; allocated: GarbageSite[]; objects: Record<string, number> }> = {}
+    const rows = await takeReportAsync('build-garbage', SAMPLE_RATE, BLOCK_SIZE, async () => {
+      const measured = await measureEditsGarbage()
+      if (process.env.GARBAGE_BREAKDOWN === '1') {
+        for (const of of GARBAGE_CASES.filter(({ posted }) => !posted)) {
+          breakdown[of.edit] = { live: await editGarbageSites(of, 'live'), allocated: await editGarbageSites(of, 'allocated'), objects: await editGarbageObjects(of) }
+        }
+      }
+      return measured
+    }, () => (Object.keys(breakdown).length > 0 ? { breakdown } : {}))
+    expect(rows.map((row) => row.id)).toEqual(GARBAGE_CASES.flatMap((of) => (['live', 'allocated'] as const).map((measure) => garbageRowId(of, measure))))
   }, 600_000)
 })

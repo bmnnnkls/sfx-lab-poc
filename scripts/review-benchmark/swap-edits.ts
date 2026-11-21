@@ -87,14 +87,18 @@ export const encodeMaps = (value: unknown): unknown => {
   return value
 }
 
+/** The swap track's chord, four notes held for the clip's length; `swapCommands` plays its first `notes`. */
+export const SWAP_CHORD: readonly number[] = [48, 55, 60, 64]
+
 /**
- * The swap activity's commands at `sampleRate`: the add and the launch of the track's chord, then `edits` edits, each the commands of
- * one (the wire, the node and the count in turn), every one encoded for `page.evaluate` (`encodeMaps`).
+ * The swap activity's commands at `sampleRate`: the add and the launch of the track's chord (its first `notes`, `SWAP_CHORD`), then
+ * `edits` edits, each the commands of one (the wire, the node and the count in turn), every one encoded for `page.evaluate`
+ * (`encodeMaps`).
  */
-export const swapCommands = (project: Project, scene: number, sampleRate: number, edits: number): { readonly add: unknown[]; readonly edits: unknown[][]; readonly kinds: string[] } => {
+export const swapCommands = (project: Project, scene: number, sampleRate: number, edits: number, notes = SWAP_CHORD.length): { readonly add: unknown[]; readonly edits: unknown[][]; readonly kinds: string[] } => {
   const settings = { sampleRate }
-  // A chord of four held for the clip's length, so voices sound through every edit.
-  const clip = { ...createClip('capacity', 16, [48, 55, 60, 64].map((pitch) => createNote(pitch, 0, 16))), id: 'capacity_chord' }
+  // A chord held for the clip's length, so voices sound through every edit.
+  const clip = { ...createClip('capacity', 16, SWAP_CHORD.slice(0, notes).map((pitch) => createNote(pitch, 0, 16))), id: 'capacity_chord' }
   const kept: Kept = { clip, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), base: voice80Patch() }
   const added = withSwap(project, scene, -1, kept)
   const add = [...diffProject(project, added, false, settings), { type: 'clip/launch', trackId: SWAP_TRACK, clipId: clip.id } satisfies EngineCommand]

@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { relative, resolve } from 'node:path'
 import { exampleProjects } from '../../src/core/examples/index.ts'
 import { serializeProject } from '../../src/core/persistence/index.ts'
-import { SWAP_TRACK, swapCommands } from './swap-edits.ts'
+import { SWAP_CHORD, SWAP_TRACK, swapCommands } from './swap-edits.ts'
 import { attribute } from './trace-attribution.ts'
 
 const seconds = Number(process.env.CAPACITY_SECONDS ?? 60)
@@ -26,6 +26,10 @@ if (!['interactive', 'steady', 'arrangement', 'swap', 'held'].includes(activity)
 const SWAP_EDIT_MS = Number(process.env.CAPACITY_SWAP_EDIT_MS ?? 200)
 if (!Number.isFinite(SWAP_EDIT_MS) || SWAP_EDIT_MS < 50) throw Error('CAPACITY_SWAP_EDIT_MS is at least 50')
 const adding = activity === 'swap' || activity === 'held'
+// CAPACITY_SWAP_NOTES: how many of the swap track's chord the `swap` and `held` activities hold (its first n, 1 to 4; 4 by default,
+// `SWAP_CHORD`): the held 80-node voice is what brings the callback near the quantum, so fewer notes leave the control room.
+const SWAP_NOTES = Number(process.env.CAPACITY_SWAP_NOTES ?? SWAP_CHORD.length)
+if (!Number.isInteger(SWAP_NOTES) || SWAP_NOTES < 1 || SWAP_NOTES > SWAP_CHORD.length) throw Error(`CAPACITY_SWAP_NOTES is 1 to ${SWAP_CHORD.length}`)
 const scenario = process.env.CAPACITY_SCENARIO ?? 'low-notes'
 // CAPACITY_CAMPAIGN=pi-i0 is the engine PI safety-net convention: the report goes to
 // docs/measurements/engine-pi-i0/worklet-<scenario>-scene-<n>/. The trace stays beside the report, where trace-outliers.ts
@@ -49,8 +53,13 @@ const sceneIndex = (): number => {
   return index
 }
 const launchScene = sceneIndex()
-const activityName = activity === 'swap' && SWAP_EDIT_MS !== 200 ? `swap-${SWAP_EDIT_MS}ms` : activity
-const output = process.env.CAPACITY_OUTPUT ?? (campaign === 'pi-i0' ? `docs/measurements/engine-pi-i0/worklet-${scenario}-scene-${launchScene + 1}` : campaign === 'pi-i4a' ? `docs/measurements/engine-pi-i4a/worklet/${activityName}-${scenario}-scene-${launchScene + 1}/run-${run}` : 'docs/measurements/f1-fix/worklet')
+// The folder names a period other than 200 ms and a chord other than four notes, so sets of runs don't collide.
+const activityName = `${activity === 'swap' && SWAP_EDIT_MS !== 200 ? `swap-${SWAP_EDIT_MS}ms` : activity}${adding && SWAP_NOTES !== SWAP_CHORD.length ? `-${SWAP_NOTES}notes` : ''}`
+// CAPACITY_SET names a further set of runs of the pi-i4a campaign on a scene that already has one (step 4's sixteen runs on scene 7
+// stay as they are): its folders end in `-<set>`, `<activity>-<scenario>-scene-<n>-<set>/run-<n>/`.
+const set = process.env.CAPACITY_SET || undefined
+if (set !== undefined && !/^[a-z0-9-]+$/.test(set)) throw Error('CAPACITY_SET is lower-case letters, digits and hyphens')
+const output = process.env.CAPACITY_OUTPUT ?? (campaign === 'pi-i0' ? `docs/measurements/engine-pi-i0/worklet-${scenario}-scene-${launchScene + 1}` : campaign === 'pi-i4a' ? `docs/measurements/engine-pi-i4a/worklet/${activityName}-${scenario}-scene-${launchScene + 1}${set === undefined ? '' : `-${set}`}/run-${run}` : 'docs/measurements/f1-fix/worklet')
 mkdirSync(output, { recursive: true })
 // Relative to the repository root when the trace is inside it, absolute otherwise (a report folder in $TMPDIR).
 const repositoryRoot = resolve(import.meta.dirname, '../..')
@@ -159,7 +168,7 @@ try {
   if (adding) {
     const rate = await page.evaluate(() => (window as any).__capacity.probes[0].rate as number)
     const count = activity === 'held' ? 0 : Math.max(0, Math.floor(((seconds - 2) * 1000) / SWAP_EDIT_MS) - 1)
-    const swap = swapCommands(project, launchScene, rate, count)
+    const swap = swapCommands(project, launchScene, rate, count, SWAP_NOTES)
     await page.waitForTimeout(2000)
     await page.evaluate((commands) => { for (const command of commands) (window as any).__capacityCommand(command) }, swap.add)
     swapLog.push({ atSeconds: (Date.now() - start) / 1000, kind: 'add', commands: (swap.add as { type: string }[]).map((command) => command.type) })
@@ -281,7 +290,7 @@ try {
   const swapTrace = !adding ? null : (() => {
     const marks = (prefix: string) => events.filter((e: any) => typeof e.args?.data?.message === 'string' && e.args.data.message.startsWith(prefix))
     const builds = marks('F1:build:')
-    return { track: SWAP_TRACK, editMs: SWAP_EDIT_MS, posted: swapLog, commandsSeen: marks('F1:command:').length, buildBlocks: builds.length, installs: builds.reduce((n: number, e: any) => n + Number(e.args.data.message.split(':')[3] ?? 0), 0) }
+    return { track: SWAP_TRACK, editMs: SWAP_EDIT_MS, notes: SWAP_NOTES, posted: swapLog, commandsSeen: marks('F1:command:').length, buildBlocks: builds.length, installs: builds.reduce((n: number, e: any) => n + Number(e.args.data.message.split(':')[3] ?? 0), 0) }
   })()
   // What each long callback and each late callback start holds: the build units of its block, the commands handled, the collections
   // (`trace-attribution.ts`).
@@ -297,7 +306,7 @@ try {
     pass: callbackTimes.afterFirstTwoSeconds.overQuantum === 0 && callbackGaps.afterFirstTwoSeconds.overTwoQuanta === 0,
     wholeRun: { callbacksOverQuantum: callbackTimes.overQuantum, gapsOverTwoQuanta: callbackGaps.overTwoQuanta },
   }
-  const report = { scenario, scene: { index: launchScene, number: launchScene + 1, name: project.sceneNames?.[launchScene] ?? null, requested: sceneRequest ?? null }, campaign: campaign ?? null, run, seconds, activity, check, swap: swapTrace, attribution, playout, diagnostics, hookMode: prototypeHook ? 'prototype' : 'instance', scenes, harnessSHA256, renderedAudioSeconds: traffic.report.frames / traffic.report.rate, initialLoad, finalLoad: os.loadavg(), dataLossOccurred, cpu: os.cpus()[0]?.model, machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, platform: os.platform(), release: os.release(), arch: os.arch(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, dirty: dirty && dirty.length > 0, dirtyFiles: dirty, traceFile, elapsed: (Date.now()-start)/1000, browser: browser.version(), commit, bundles, traffic, edits, preparation: { ...durations('prepare'), audioDeadlineApplies: false }, engine: engineTimes, callback: { ...callbackTimes, firstCallbackBaselineMs: 3.265 }, callbackGaps, overhead: durations('overhead'), eventNames: [...new Set(events.map((e:any)=>e.name))] }
+  const report = { scenario, scene: { index: launchScene, number: launchScene + 1, name: project.sceneNames?.[launchScene] ?? null, requested: sceneRequest ?? null }, campaign: campaign ?? null, set: set ?? null, run, seconds, activity, check, swap: swapTrace, attribution, playout, diagnostics, hookMode: prototypeHook ? 'prototype' : 'instance', scenes, harnessSHA256, renderedAudioSeconds: traffic.report.frames / traffic.report.rate, initialLoad, finalLoad: os.loadavg(), dataLossOccurred, cpu: os.cpus()[0]?.model, machine: { cpu: os.cpus()[0]?.model, cores: os.cpus().length, platform: os.platform(), release: os.release(), arch: os.arch(), memoryGB: Math.round(os.totalmem() / 2 ** 30), node: process.version }, dirty: dirty && dirty.length > 0, dirtyFiles: dirty, traceFile, elapsed: (Date.now()-start)/1000, browser: browser.version(), commit, bundles, traffic, edits, preparation: { ...durations('prepare'), audioDeadlineApplies: false }, engine: engineTimes, callback: { ...callbackTimes, firstCallbackBaselineMs: 3.265 }, callbackGaps, overhead: durations('overhead'), eventNames: [...new Set(events.map((e:any)=>e.name))] }
   writeFileSync(`${output}/report.json`, JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report, null, 2))
 } finally { writeFileSync(bundlePath, originalBundle); await browser.close() }

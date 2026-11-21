@@ -282,6 +282,21 @@ export class Automation {
   }
 
   /**
+   * Each node's targets as a list (`targets`' values), made at the first copy that joins, so no copy walks an iterator: a node's targets
+   * are all made when its automation is wired (`addNode`), before any copy joins.
+   */
+  private readonly lists = new Map<string, ParamTarget[]>()
+
+  private listOf(nodeId: string, byParam: Map<string, ParamTarget>): ParamTarget[] {
+    let list = this.lists.get(nodeId)
+    if (list === undefined) {
+      list = [...byParam.values()]
+      this.lists.set(nodeId, list)
+    }
+    return list
+  }
+
+  /**
    * A copy of a stage made after its nodes' targets were (a build wires the voice stage's automation over its first voice's lanes and
    * builds the other voices after, some after the install: ADR-0010 rule 2): its nodes join their targets, and the stage the list of
    * stages. A joining node takes the node's running state from the first copy (I4a decision 10: "a new copy of a kept node takes the
@@ -298,7 +313,9 @@ export class Automation {
       const sync = skip === null || skip[n] !== 1
       const byParam = this.targets.get(node.id)
       if (byParam !== undefined) {
-        for (const target of byParam.values()) {
+        const list = this.listOf(node.id, byParam)
+        for (let t = 0; t < list.length; t++) {
+          const target = list[t] as ParamTarget
           const first = target.nodes[0] as RunningNode
           const param = target.param
           growOnce(target.nodes, node)
@@ -320,7 +337,9 @@ export class Automation {
           }
         }
       }
-      for (const table of node.tables) {
+      const tables = node.tables
+      for (let k = 0; k < tables.length; k++) {
+        const table = tables[k] as RunningTable
         for (let r = 0; r < table.ids.length; r++) {
           const target = this.routes.get(table.ids[r] as string)
           if (target === undefined) continue
@@ -330,7 +349,11 @@ export class Automation {
           table.depths[r] = firstTable.depths[r] as number
           table.depthLanes[r] = target.laned ? target.lane : null
         }
-        if (sync) table.rampingDepths = table.depthLanes.reduce((count, lane) => count + (lane === null ? 0 : 1), 0)
+        if (sync) {
+          let ramping = 0
+          for (let r = 0; r < table.depthLanes.length; r++) if (table.depthLanes[r] !== null) ramping++
+          table.rampingDepths = ramping
+        }
       }
     }
   }

@@ -295,6 +295,45 @@ describe('VoicePool', () => {
     expect(log).toEqual(['release 2', 'fade 2', 'start 0 69 1'])
   })
 
+  it('knows the spares a pool of any size will hold after adopting it now (`sparesAfterAdopt`), as `adopt` lays them out, over random notes and steals', () => {
+    const rand = generator(7)
+    let laidOut = 0
+    for (let trial = 0; trial < 400; trial++) {
+      const length = 3 + rand(8)
+      const log: string[] = []
+      const voices = Array.from({ length }, (_, i) => new FakeVoice(i, log))
+      const running = new VoicePool(voices, { spares: 2 })
+      for (let step = rand(30); step > 0; step--) {
+        const op = rand(5)
+        if (op <= 1) running.noteOn(40 + rand(30), 1)
+        else if (op === 2) running.noteOff(40 + rand(30))
+        else if (op === 3) for (const voice of voices) voice.rendered = voice.active
+        else {
+          const fading = voices.findIndex((voice) => voice.active && voice.fading)
+          if (fading >= 0) running.fadeEnded(fading)
+        }
+      }
+      // A pool of the same size, one smaller or larger (a change of the count): its voices take the running ones' state, as
+      // `Instrument.adopt` hands it over, and a running voice past its last slot has faded out before (`retire`).
+      const size = Math.max(3, length + rand(7) - 3)
+      for (let v = size; v < length; v++) voices[v]!.reset()
+      const predicted = new Uint8Array(size)
+      running.sparesAfterAdopt(predicted)
+      const next = Array.from({ length: size }, (_, i) => {
+        const voice = new FakeVoice(i, log)
+        const from = voices[i]
+        if (from) Object.assign(voice, { active: from.active, released: from.released, fading: from.fading, pitch: from.pitch, startedAt: from.startedAt, rendered: from.rendered })
+        return voice
+      })
+      const pool = new VoicePool(next, { spares: 2 })
+      pool.adopt(running)
+      expect(Array.from({ length: size }, (_, v) => (pool.isSpare(v) ? 1 : 0)), `trial ${trial}`).toEqual([...predicted])
+      if ([...predicted].some((spare, v) => spare !== (v < length && running.isSpare(v) ? 1 : 0))) laidOut++
+    }
+    // Laid out again, not only copied, in many of them.
+    expect(laidOut).toBeGreaterThan(40)
+  })
+
   it('numbers each note by the run’s counter in the order the notes come, restarted with the run, while startedAt counts on', () => {
     const voices = Array.from({ length: 6 }, (_, i) => new FakeVoice(i, []))
     const run = new VoiceRun()

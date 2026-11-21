@@ -128,6 +128,17 @@ describe('held notes', () => {
     expect(instrumentOf(edited).voiceNotes()).toEqual([])
   })
 
+  it('a kept filter whose input sums two sources goes on bit for bit under an edit off its path: no fade where every source goes on', () => {
+    // Two oscillators into the filter's input: a sum, whose sources (not its target) say whether the input changed.
+    const summed = (): Patch => ({
+      nodes: [...voicePatch().nodes, { id: 'osc2', type: 'oscillator', x: 0, y: 0, params: { waveform: 1 } }],
+      connections: [...voicePatch().connections, ...noteGraphFrom([], ['note.pitch>osc2.param:pitch', 'osc2.out>filt.in']).connections],
+    })
+    const [edited, twin] = twins(summed())
+    edited.apply({ type: 'track/setPatch', trackId: 't', patch: withWires(summed(), ['osc.out>spare.in']) })
+    expect(sameBits(render(edited, 20), render(twin, 20))).toBe(true)
+  })
+
   it.each([
     ['a voice node', withRoutes(voicePatch(), [route('r', 'note.velocity', 'filt.param:cutoff')])],
     ['a shared node', withRoutes(voicePatch(), [route('r', 'k.out', 'room.param:mix')])],
