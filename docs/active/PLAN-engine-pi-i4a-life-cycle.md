@@ -1089,3 +1089,5 @@ Step 4, the owner's calls on the open points (2026-11-21, the owner: "count unde
   added to a released voice they stay silent and lower its tail by their lane gain. Each goes to
   `reference/limits.md` at step 7.
 * **The edit's garbage** stays as the follow-up left it; its collections do not cause underruns in these runs.
+
+Commit: dcb0002.
