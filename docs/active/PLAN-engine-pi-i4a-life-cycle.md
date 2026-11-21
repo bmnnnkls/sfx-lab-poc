@@ -1189,4 +1189,5 @@ blocker, each followed by its delta review).
   `architecture/control-and-automation.md` 85–97, 133, 168; `architecture/clips-and-arrangement.md` 128; the pre-existing
   launch bug and the hand-back change in `reference/limits.md` or BACKLOG.
 
-The code is in the commit that names step 5; the references are retaken from it, in the commit after.
+Commit: 4cc0377. The references were retaken from it into `docs/measurements/engine-pi-i4a/` in the commit that names
+this hash: byte-identical to the renders listened to, `--verify` 61 of 61, `npm run golden` 123 of 123 exact.

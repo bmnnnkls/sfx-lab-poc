@@ -60,6 +60,12 @@ render's spectrum is within 0.3 dB of I3b's in every band and its level within 0
 `renders/bf740c2f796c948219ea5cb642117cf60b68282a-dirty/low-light/scene-2-groove.wav`). The folders are gitignored: they exist in
 this checkout only. Listen to the clap and the kick in Low Light's scenes 1 to 4 and 6 to 8, and to *4-hook*'s last second.
 
+**The retake.** The owner passed the listening check on 2026-11-21, the freed voices' changes among them. The set was then rendered
+from step 5's clean commit `4cc0377` (`render-references.ts`) into the manifest and fingerprints beside this file; its WAVs are in
+`renders/4cc03775139bad43f5afb75b96285bb263b29869/`, byte-identical to the renders of the listening check (61 of 61). 61 renders
+(the empty `demo/scene-4` left out, as before); `render-references.ts --verify` reproduces 61 of 61 hashes, `npm run golden` passes
+123 of 123. I3b's set stays in git in `docs/measurements/engine-pi-i3b/`.
+
 **Result.** "Largest difference" is the sample that moved most (channel, time, frame), against I3b; "residual" the level of the rms
 of the difference over the worse channel, in dBFS, as the golden message prints it; "level" the whole render's rms against I3b's,
 in dB; "peak" I3b's then step 5's, in dBFS; "frames" where the lengths differ; "check" the golden harness's settled or stochastic
