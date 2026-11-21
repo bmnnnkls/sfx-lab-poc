@@ -115,3 +115,42 @@ From `attribution.json`:
   collection alone, 13 both. The commands in them: message events of 0.56 to 0.69 ms, of which the handler (`engine.apply`) 0.21 to
   0.39. The major collections in them: 1.26 to 4.98 ms.
 - **Major collections** on the audio thread: 20 to 23 a swap run at 200 ms, 4 in the run at 2 s, none in a held or a steady run.
+
+**Results after step 4's follow-up**, on scene 1 (*Intro*), the `…-scene-1` folders: fifteen runs of 60 s, five each of `swap`,
+`held` and `steady` taken in turns, the chord of four notes, on the committed tree `86fadcf` (the reports say `dirty: false`),
+2026-11-21, the same machine and browser as above. The attribution is in each `report.json` (`attribution`); the columns are read
+as in the table above.
+
+| Run | Load | Callbacks over the quantum | Longest callback, ms | Callback p50 / p99, ms | Gaps over two quanta (command / collection / both) | Longest gap, ms | Major collections | Underruns |
+|---|---|---|---|---|---|---|---|---|
+| swap 1 | 3.70 → 2.21 | 2 | 2.926 | 0.924 / 1.606 | 8 (2 / 2 / 4) | 6.37 | 28 | 0 |
+| swap 2 | 2.28 → 2.19 | 0 | 2.263 | 0.878 / 1.617 | 7 (0 / 5 / 2) | 8.91 | 27 | 0 |
+| swap 3 | 1.92 → 2.66 | 1 | 2.835 | 0.915 / 1.541 | 5 (1 / 2 / 2) | 6.37 | 28 | 0 |
+| swap 4 | 7.92 → 4.11 | 1 | 3.122 | 0.909 / 1.396 | 7 (1 / 4 / 2) | 8.22 | 27 | 0 |
+| swap 5 | 2.21 → 2.11 | 0 | 2.637 | 0.917 / 1.411 | 5 (1 / 3 / 1) | 6.21 | 23 | 0 |
+| held 1 | 2.21 → 2.99 | 0 | 2.256 | 1.185 / 1.633 | 0 | 5.00 | 0 | 0 |
+| held 2 | 2.19 → 1.52 | 0 | 2.431 | 1.187 / 1.633 | 0 | 5.13 | 0 | 0 |
+| held 3 | 2.66 → 4.32 | 26 | 3.352 | 0.854 / 2.217 | 0 | 5.04 | 0 | 0 |
+| held 4 | 4.11 → 2.56 | 1 | 2.885 | 1.168 / 1.616 | 0 | 5.06 | 0 | 0 |
+| held 5 | 2.11 → 1.77 | 0 | 2.466 | 1.175 / 1.553 | 0 | 5.04 | 0 | 0 |
+| steady 1 | 2.99 → 2.28 | 0 | 1.926 | 0.349 / 0.845 | 1 (0 / 1 / 0) | 5.67 | 2 | 0 |
+| steady 2 | 1.72 → 1.92 | 0 | 1.905 | 0.347 / 0.844 | 3 (0 / 2 / 0; 1 with neither) | 6.20 | 2 | 0 |
+| steady 3 | 4.53 → 7.92 | 0 | 1.499 | 0.387 / 0.945 | 0 | 5.31 | 2 | 0 |
+| steady 4 | 2.56 → 2.21 | 0 | 1.563 | 0.342 / 0.931 | 4 (0 / 2 / 0; 2 with neither) | 6.31 | 2 | 0 |
+| steady 5 | 1.77 → 2.15 | 0 | 2.087 | 0.337 / 0.972 | 1 (0 / 1 / 0) | 7.37 | 2 | 0 |
+
+**The check as written fails** in all five `swap` runs, on the gaps in all five (5 to 8 each) and on the callbacks in runs 1, 3
+and 4; in two `held` runs, on the callbacks (run 3's 26 came while the load rose from 2.7 to 4.3, its median callback lower than
+the others'); and in four `steady` runs, on the gaps: on *Intro* the scene alone runs two major collections a minute, and a gap
+holds one or nothing. `playout` counted no underrun in any of the fifteen runs.
+
+- **The swap runs' callbacks over the quantum.** Run 1's two had renders of 2.914 and 2.672 ms, 48 units and a slice of 0.25 and
+  0.36 ms in their blocks: 2.67 and 2.32 ms without the slice, the second under the quantum without it. Run 3's (2.83 ms) had a
+  render of 0.98 ms and run 4's (3.12 ms) one of 1.17 ms: descheduled.
+- **The slices' own time:** p50 0.068 to 0.077 ms, p99 0.264 to 0.299, longest 0.582 to 0.897. The callbacks of the blocks with a
+  build and of those without: p99 1.388 to 1.579 ms against 1.385 to 1.672.
+- **The gaps over two quanta**, 32 in the five swap runs: 5 hold a structural command alone, 16 a collection alone, 11 both. The
+  commands' message events: 0.43 to 0.98 ms. The major collections in them: 1.10 to 5.68 ms.
+- **Major collections:** 23 to 28 a swap run, 2 a steady run, none in a held run. The follow-up's cut of what an edit allocates
+  (12.1 to 7.9 MB of heap in the harness) does not show in this count; the scene differs from step 4's runs, and V8 sizes its
+  heap to what it sees.

@@ -1019,9 +1019,26 @@ points and extended decision 11.
 * Lanes added to a released voice lower its release tail by 3 or 6 dB, where a voice built whole at those lanes would
   not.
 
-**The trace's scene.** No Low Light scene keeps the `held` control well under the quantum: alone the lighter scenes
-peak at about 1.6 ms, and the held chord of the 80-node voice at 32 voices adds about a millisecond whatever the
-scene. *Intro* (scene 1) had the most room in short runs (not kept). The campaign on the committed tree follows.
+**The worklet trace, again** ([the runs](../measurements/engine-pi-i4a/worklet/README.md), scene 1, `86fadcf`
+clean). No Low Light scene keeps the `held` control well under the quantum: alone the lighter scenes peak at about
+1.6 ms, and the held chord of the 80-node voice at 32 voices adds about a millisecond whatever the scene (two notes
+in place of four changed the longest callback by 0.02 ms in a short run). *Intro* had the most room. Fifteen runs:
+
+| Activity | Runs failing the check | Callbacks over the quantum | Gaps over two quanta | Callback p99, ms | Major collections | Underruns |
+|---|---|---|---|---|---|---|
+| swap | 5 of 5 | 2, 0, 1, 1, 0 | 8, 7, 5, 7, 5 | 1.40 to 1.62 | 23 to 28 | 0 |
+| held | 2 of 5 | 0, 0, 26, 1, 0 | 0 | 1.55 to 1.63 (run 3: 2.22) | 0 | 0 |
+| steady | 4 of 5 | 0 | 1, 3, 0, 4, 1 | 0.84 to 0.97 | 2 | 0 |
+
+* **The callbacks:** of the swap runs' four, two were descheduled (renders of 1.0 and 1.2 ms) and one would be under
+  the quantum without its slice; the held runs' 27 have no build. Slices: p50 0.07 ms, p99 0.26 to 0.30, at most 0.90.
+* **The gaps:** 32 in the swap runs, 27 of them holding a collection (major ones up to 5.68 ms), 5 a command alone
+  (message events up to 0.98 ms). The steady runs fail the gap rule too, with nothing but the scene: the rule sits on
+  the device's period (two quanta back to back, then 5.3 ms of nothing), so any collection in that space breaks it.
+* **The garbage cut does not show** in the worklet's count of major collections (23 to 28 a run here, 20 to 23 on
+  *Drop* at step 4).
+* **For the owner, still open:** how the check reads. On these runs: the underruns (0 in 15, as in step 4's 16) and
+  the callbacks against `held` hold; the gap rule as written fails even with no edit, so it cannot be the measure.
 
 **The gate**
 * Typecheck clean; 5244 unit tests; golden 123 of 123, the 61 references exact; the link check; smoke 278, audio 37
@@ -1053,3 +1070,6 @@ scene. *Intro* (scene 1) had the most room in short runs (not kept). The campaig
 * The `rampingDepths` test gap above.
 * Step 4's other "Kept for later" items stand: edits faster than one build starve the background voices; lanes
   renumbered by index; a count drop called off; a build that throws after its install; the trace reports' dirty tree.
+
+
+Commit: 86fadcf. The worklet trace on scene 1 is in the commit that names this hash.
