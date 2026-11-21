@@ -1360,4 +1360,4 @@ rework rounds, each reviewed for correctness).
 * **Left for landing**: STATUS (its "Now", the accepted limits that still name 3.265, the stale I4 lines), BACKLOG X1's
   "I4 is next", the archive, the notes sorted into decision rows, `architecture/overview.md` 47 (I6).
 
-Commit: pending.
+Commit: 5194491.
