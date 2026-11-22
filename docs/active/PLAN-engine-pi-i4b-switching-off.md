@@ -910,4 +910,4 @@ the curve cache is never cleared (one table per fade length, bounded by 20 ms); 
 linear install fade in `fadeBothInputs` keeps the install fade's corners (measured −84.2 to −102.8, better than HEAD's
 −73.8 to −84.2). Timing not measured: no shipped content fades, the steady path is unchanged. Allocation probe 170 rows
 within 1 B/block of HEAD, `alloc/scene/switch` 0. Gate: typecheck; 5437 unit tests; golden 184, the 61 renders exact,
-block mode exact; smoke 278, audio 37; links 163 files.
+block mode exact; smoke 278, audio 37; links 163 files. Commit: b7bc486.
