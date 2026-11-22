@@ -13,7 +13,8 @@ const legacyAssetSignature = (payload: AssetPayload, locale: string): string => 
   const shape = (graph: Patch) => ({
     nodes: [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id, locale)).map(n => ({
       // v1 signed `stereo`, which a file's `stereo: true` now loads as: a channel override of 2.
-      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, bypassed: n.bypassed ?? false,
+      // v1 signed `bypassed`, the slot `whenInactive: 'bypass'` fills now (I4b decision 15).
+      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, bypassed: n.whenInactive === 'bypass',
       config: ['control', 'xy', 'switch', 'selector'].includes(n.type)
         ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => a.localeCompare(b, locale)))
         : undefined,

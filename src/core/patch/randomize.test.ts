@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { fromSlider, nodeDefinitions, toSlider } from '../dsp'
 import { createDefaultPatch } from './default-patch'
@@ -5,6 +6,7 @@ import { addNode, connect, createNode, setNodeLocked, setNodeParam } from './edi
 import { createModuleUse } from './group-module'
 import { exampleModules } from './example-modules'
 import { describeNode, resolveSpec } from './node-shape'
+import { noteGraphFrom } from './note-graph-builder'
 import { randomizeParams } from './randomize'
 import type { Patch } from './types'
 
@@ -192,11 +194,13 @@ describe('a module use', () => {
     let patch = addNode({ nodes: [], connections: [] }, createModuleUse(definition, 0, 0))
     const use = patch.nodes[0]!
     const shape = describeNode(use, [definition])!
-    expect(shape.params.length).toBe(9)
+    // Nine knobs, then the use's switch (ADR-0008 rule 12), which Randomize never touches.
+    expect(shape.params.map((spec) => spec.id).slice(9)).toEqual(['active'])
     const next = randomizeParams(patch, [definition], { seed: 11 })
     const levels = next.nodes[0]!.params
     expect(Object.keys(levels)).toHaveLength(9)
-    for (const spec of shape.params) {
+    expect(levels.active).toBeUndefined()
+    for (const spec of shape.params.slice(0, 9)) {
       expect(levels[spec.id]!).toBeGreaterThanOrEqual(spec.min)
       expect(levels[spec.id]!).toBeLessThanOrEqual(spec.max)
     }
@@ -208,4 +212,41 @@ describe('a module use', () => {
 it('toSlider and fromSlider are the same ones the knobs use: a round trip returns the value', () => {
   const spec = { id: 'f', label: 'F', min: 20, max: 20000, default: 1000 }
   for (const value of [20, 440, 20000]) expect(fromSlider(spec, toSlider(spec, value))).toBeCloseTo(value, 6)
+})
+
+describe('the switch (ADR-0008 rule 1)', () => {
+  /**
+   * Sound nodes with and without a switch, a module use and a note graph of effects, randomized and mutated at four seeds. The
+   * expectation is what the code at 80bc277, before any definition had `active`, gave for the same patches and seeds
+   * (`fixtures/randomize-seeds.json`): skipping the switch before anything is drawn leaves every draw where it was.
+   */
+  it('Randomize and Mutate give every seed the result they gave before the switch, and never set it', () => {
+    const { definition } = exampleModules[1]!
+    const ids = ['osc', 'flt', 'lfo', 'amp', 'cmp', 'knob', 'dly', 'rev']
+    const types = ['oscillator', 'filter', 'lfo', 'gain', 'compare', 'control', 'delay', 'reverb']
+    let sound: Patch = { nodes: [], connections: [] }
+    types.forEach((type, i) => {
+      sound = addNode(sound, { ...createNode(type, 0, 0), id: ids[i]! })
+    })
+    sound = addNode(sound, { ...createModuleUse(definition, 0, 0), id: 'use' })
+    const notes = noteGraphFrom(
+      [{ id: 'c', type: 'clipNotes' }, { id: 'a', type: 'arpeggiator' }, { id: 't', type: 'transpose' }, { id: 'v', type: 'velocity' }, { id: 'o', type: 'noteOut' }],
+      ['c.out>a.in', 'a.out>t.in', 't.out>v.in', 'v.out>o.in'],
+    )
+    const strip = (patch: Patch) => patch.nodes.map((node) => [node.id, node.params])
+    const results: unknown[] = []
+    for (const seed of [1, 7, 42, 1234]) {
+      for (const amount of [1, 0.25]) {
+        const rolled = [randomizeParams(sound, [definition], { seed, amount }), randomizeParams(notes, [], { seed, amount })]
+        for (const patch of rolled) for (const node of patch.nodes) expect(node.params.active, `${node.id} at seed ${seed}`).toBeUndefined()
+        results.push([seed, amount, ...rolled.map(strip)])
+      }
+    }
+    expect(results).toEqual(JSON.parse(readFileSync(new URL('./fixtures/randomize-seeds.json', import.meta.url), 'utf8')))
+  })
+
+  it('leaves a switch that is stored off as it is', () => {
+    const off = setNodeParam(addNode({ nodes: [], connections: [] }, { ...createNode('filter', 0, 0), id: 'f' }), 'f', 'active', 0)
+    expect(randomizeParams(off, [], { seed: 5 }).nodes[0]!.params.active).toBe(0)
+  })
 })

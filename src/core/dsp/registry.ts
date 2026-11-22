@@ -41,6 +41,7 @@ import { smoothNode } from './nodes/math/smooth.node'
 import { selectorNode } from './nodes/selector.node'
 import { switchNode } from './nodes/switch.node'
 import { xyPadNode } from './nodes/xy-pad.node'
+import { withActive } from './active'
 import { documented } from './document'
 import { nodeDocs } from './node-docs'
 import type { NodeDefinition } from './types'
@@ -119,8 +120,11 @@ const definitions: readonly NodeDefinition[] = [
   pitchNode,
 ]
 
-/** Every node type, with the words that go with it (`node-docs.ts`) attached. */
-export const nodeDefinitions: readonly NodeDefinition[] = definitions.map((definition) => documented(definition, nodeDocs[definition.type]))
+/**
+ * Every node type, with the words that go with it (`node-docs.ts`) attached, and the `active` switch appended last to those that
+ * have one (`withActive`, after the words, since the category decides; ADR-0008 rule 1).
+ */
+export const nodeDefinitions: readonly NodeDefinition[] = definitions.map((definition) => withActive(documented(definition, nodeDocs[definition.type])))
 
 const byType = new Map(nodeDefinitions.map((definition) => [definition.type, definition]))
 

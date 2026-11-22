@@ -1,5 +1,5 @@
-import { type ParamSpec, findNodeDefinition } from '../dsp'
-import { type Patch, type PatchNode, boundParams, describeNode, flattenPatch, resolveSpec } from '../patch'
+import { ACTIVE_PARAM, ACTIVE_SPEC, type ParamSpec, findNodeDefinition, isBooleanParam } from '../dsp'
+import { MODULE_NODE_TYPE, type Patch, type PatchNode, boundParams, describeNode, flattenPatch, resolveSpec, useSwitches } from '../patch'
 import { type Project, busGroups, mixesAfter } from '../project'
 import { controlTargetKey, type ControlOwner, type ControlTarget, type ControlResolution } from './types'
 import { clampControlValue } from './values'
@@ -58,7 +58,8 @@ export const resolveControlTarget = (project: Project, target: ControlTarget): C
   }
   const original = patch.nodes.find((node) => node.id === target.nodeId)
   if (!original) return { status: 'missing', reason: 'Node is missing' }
-  if (original.type !== target.nodeType || original.type === 'module') return { status: 'incompatible', reason: 'Node type changed' }
+  if (original.type !== target.nodeType) return { status: 'incompatible', reason: 'Node type changed' }
+  if (original.type === MODULE_NODE_TYPE) return resolveUseSwitch(project, root, patch, original, target)
   const flat = flattenPatch(root, project.modules)
   const matches = flat.nodes.filter((node) => node.id === flatControlNodeId(target))
   if (matches.length !== 1) return { status: 'incompatible', reason: 'Ambiguous or unavailable flattened identity' }
@@ -76,7 +77,23 @@ export const resolveControlTarget = (project: Project, target: ControlTarget): C
   // and a lane or mapping already saved on one stays, unavailable, as one whose target no longer resolves does. It stays a control
   // (a snapshot captures it, a preset holds it).
   const rebuilds = spec.structural === true
-  return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? node.params[spec.id] ?? spec.default), automatable: !driven && !structural && !rebuilds, interpolation: spec.options || node.type === 'switch' || node.type === 'selector' || rebuilds ? 'hold' : 'linear', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : structural ? { reason: 'Control configuration is not a performance target' } : rebuilds ? { reason: 'A change rebuilds the graph, so it is not an automation or MIDI target' } : {}) }
+  // A boolean holds to a morph's midpoint, then switches (ADR-0008 rule 1), as an option does: it never passes through a value between.
+  return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? node.params[spec.id] ?? spec.default), automatable: !driven && !structural && !rebuilds, interpolation: spec.options || isBooleanParam(spec) || node.type === 'switch' || node.type === 'selector' || rebuilds ? 'hold' : 'linear', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : structural ? { reason: 'Control configuration is not a performance target' } : rebuilds ? { reason: 'A change rebuilds the graph, so it is not an automation or MIDI target' } : {}) }
+}
+
+/**
+ * A module use's own `active` as a target (ADR-0008 rule 12): the use is the target's node (`nodeType: 'module'`), its value the
+ * use's stored `active` (an empty path) or a saved control value (inside other uses), else what an outer knob gives it, else on.
+ * A use has no other parameter of its own: its knobs are the inner nodes' targets. `patch` is the graph that holds the use.
+ */
+const resolveUseSwitch = (project: Project, root: Patch, patch: Patch, use: PatchNode, target: Extract<ControlTarget, { kind: 'graph' }>): ControlResolution => {
+  if (target.paramId !== ACTIVE_PARAM) return { status: 'missing', reason: 'Parameter is missing' }
+  if (!project.modules.some((module) => module.id === use.moduleId)) return { status: 'missing', reason: 'Module definition is missing' }
+  const spec = ACTIVE_SPEC
+  const driven = boundParams(patch, use.id).has(ACTIVE_PARAM)
+  const saved = project.controlValues?.find((entry) => controlTargetKey(entry.target) === controlTargetKey(target))
+  const stored = target.path.length === 0 ? use.params[ACTIVE_PARAM] : useSwitches(root, project.modules).get(flatControlNodeId(target))
+  return { status: 'available', spec, baseValue: clampControlValue(spec, saved?.value ?? stored ?? spec.default), automatable: !driven, interpolation: 'hold', ...(driven ? { reason: 'Driven by a wire; target the upstream control' } : {}) }
 }
 
 const collectTargets = (project: Project, offers: (spec: ParamSpec) => boolean): ControlTarget[] => {
@@ -100,6 +117,8 @@ const collectTargets = (project: Project, offers: (spec: ParamSpec) => boolean):
         for (const node of patch.nodes) {
           if (node.type === 'module') {
             const definition = project.modules.find((module) => module.id === node.moduleId)
+            // The use's own switch first, then what is inside it (ADR-0008 rule 12).
+            if (definition && offers(ACTIVE_SPEC)) targets.push({ kind: 'graph', owner, domain, path, nodeId: node.id, nodeType: MODULE_NODE_TYPE, paramId: ACTIVE_PARAM })
             if (definition && !seen.has(definition.id)) walk(definition.patch, [...path, { nodeId: node.id, moduleId: definition.id }], new Set([...seen, definition.id]))
           } else for (const spec of describeNode(node)?.params ?? []) if (offers(spec)) targets.push({ kind: 'graph', owner, domain, path, nodeId: node.id, nodeType: node.type, paramId: spec.id })
         }

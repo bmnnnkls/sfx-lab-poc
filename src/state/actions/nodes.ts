@@ -1,4 +1,4 @@
-import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, takesRoutesAt, setNodeBypassed, setNodeSample } from '@core'
+import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, takesRoutesAt, nodePower, setNodePower, setNodeSample } from '@core'
 import { graphKey, useGraphViewStore } from '../graph-view-store'
 import { useProjectStore } from '../project-store'
 import { nodeClipboard } from './clipboards'
@@ -80,14 +80,15 @@ export const nodeActions: readonly Action<NodesSubject>[] = [
     const shape = node && shapeOf(node)
     return !!node && !!shape && !!controlKindFor(node, shape.panelKind)
   }),
+  // Bypass sets `whenInactive` and turns `active` off; unbypass turns it on (ADR-0008 rule 2). Offered where the shape has pairs.
   {
     id: 'nodes.bypass',
-    title: (subject) => (nodesOf(subject).every((node) => node.bypassed) ? 'Unbypass' : 'Bypass'),
+    title: (subject) => (nodesOf(subject).every((node) => nodePower(node) === 'bypass') ? 'Unbypass' : 'Bypass'),
     group: 'edit',
     applies: (subject) => nodesOf(subject).length > 0 && nodesOf(subject).every((node) => shapeOf(node)?.bypassable),
     run: (subject) => {
-      const bypassed = !nodesOf(subject).every((node) => node.bypassed)
-      edit(subject, (patch) => subject.nodeIds.reduce((next, id) => setNodeBypassed(next, id, bypassed), patch))
+      const power = nodesOf(subject).every((node) => nodePower(node) === 'bypass') ? 'on' : 'bypass'
+      edit(subject, (patch) => subject.nodeIds.reduce((next, id) => setNodePower(next, id, power), patch))
     },
   },
   {

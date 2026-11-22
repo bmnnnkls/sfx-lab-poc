@@ -1,3 +1,4 @@
+import { ACTIVE_PARAM, paramPortId } from '../dsp'
 import { createId } from '../shared'
 import {
   MODULE_NODE_TYPE,
@@ -7,7 +8,7 @@ import {
   type ModulePort,
   exposedPortId,
 } from './module-types'
-import { describeNode, findModule, kindsConnect } from './node-shape'
+import { describeNode, findModule, isBypassPair, kindsConnect } from './node-shape'
 import type { Patch, PatchConnection, PatchNode, PortRef } from './types'
 
 export interface GroupResult {
@@ -122,11 +123,16 @@ export const pruneModuleInterface = (definition: ModuleDefinition, modules: Modu
   const inputs = definition.inputs.filter((port) => has(port.inner, 'inputs'))
   const outputs = definition.outputs.filter((port) => has(port.inner, 'outputs'))
   const knobs = definition.knobs.filter(knobOk)
+  // A bypass pair goes with either of its ports, or when they no longer travel alike (ADR-0008 rule 14).
+  const kept = definition.bypass?.filter((pair) => isBypassPair({ ...definition, inputs, outputs }, pair, modules))
+  // Pairs that all went leave no list, which would suppress the default pair (`bypassPairs`); a list declared empty stays.
+  const bypass = kept !== undefined && kept.length === 0 && definition.bypass!.length > 0 ? undefined : kept
   return inputs.length === definition.inputs.length &&
     outputs.length === definition.outputs.length &&
-    knobs.length === definition.knobs.length
+    knobs.length === definition.knobs.length &&
+    bypass?.length === definition.bypass?.length
     ? definition
-    : { ...definition, inputs, outputs, knobs }
+    : (({ bypass: _old, ...rest }) => ({ ...rest, inputs, outputs, knobs, ...(bypass === undefined ? {} : { bypass }) }))(definition)
 }
 
 /**
@@ -137,6 +143,8 @@ export const pruneModuleUses = (patch: Patch, modules: ModuleLibrary): Patch => 
   const portExists = (ref: PortRef, direction: 'inputs' | 'outputs'): boolean => {
     const node = patch.nodes.find((candidate) => candidate.id === ref.node)
     if (!node || node.type !== MODULE_NODE_TYPE) return true
+    // A use's own socket, its `active` (ADR-0008 rule 12), is no port of its definition.
+    if (direction === 'inputs' && ref.port === paramPortId(ACTIVE_PARAM)) return true
     const definition = findModule(modules, node.moduleId)
     return Boolean(definition?.[direction].some((port) => port.id === ref.port))
   }

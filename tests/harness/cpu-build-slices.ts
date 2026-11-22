@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads'
-import { defaultNodeSetup, nodeDefinitions, requireNodeDefinition, warmNodeCreates } from '../../src/core/dsp'
+import { ACTIVE_PARAM, defaultNodeSetup, nodeDefinitions, requireNodeDefinition, warmNodeCreates } from '../../src/core/dsp'
 import { BUILD_UNITS_PER_BLOCK, type EngineCommand } from '../../src/core/engine'
 import { KeptSets } from '../../src/core/engine/kept-sets'
 import { FxGraph, type GraphBuild, type GraphPlan, Instrument, type InstrumentPlan, createNonFiniteCount, fxGraphBuild, instrumentBuild } from '../../src/core/instrument'
@@ -378,7 +378,8 @@ export const measureReplay = (shape: BuildShape = SLICE_SHAPE, patch = 'flagship
   const value = new Float64Array(1)
   for (const node of [...plan.global.nodes, ...plan.shared.nodes, ...plan.voice.nodes]) {
     requireNodeDefinition(node.type).params.forEach((spec, index) => {
-      if (spec.structural === true) return
+      // Not the `active` switch (ADR-0008 rule 1), so the replay sets what it set before.
+      if (spec.structural === true || spec.id === ACTIVE_PARAM) return
       value[0] = node.values[index] as number
       kept.param(node.id, spec.id, value)
     })

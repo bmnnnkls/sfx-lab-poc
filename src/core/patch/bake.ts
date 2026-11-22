@@ -1,10 +1,10 @@
 import { findNoteNode } from '../notefx'
-import { paramOfPort } from '../dsp'
+import { ACTIVE_PARAM, ACTIVE_SPEC, paramOfPort } from '../dsp'
 import { withoutRoutes } from './edit'
 import { flattenPatch } from './flatten'
 import type { ModuleLibrary } from './module-types'
 import { resolveParams } from './resolve'
-import type { Patch } from './types'
+import type { Patch, PatchNode } from './types'
 
 /**
  * A note graph as the engine plays it. Control and math nodes may sit in a note graph and drive a note node's parameters
@@ -19,17 +19,48 @@ import type { Patch } from './types'
  * rule and changes no result today (`resolveParams` skips routes and the last filter below drops every `param:` wire); it keeps
  * the rule in one visible place for the day the baking changes.
  */
-export const engineNoteGraph = (patch: Patch, modules: ModuleLibrary): Patch => {
+export const engineNoteGraph = (patch: Patch, modules: ModuleLibrary): EngineNoteGraph => {
   const flat = withoutRoutes(flattenPatch(patch, modules))
   const driven = flat.connections.some((connection) => paramOfPort(connection.to.port) !== undefined)
   const hasHelpers = flat.nodes.some((node) => findNoteNode(node.type) === undefined)
-  if (!driven && !hasHelpers) return flat
+  if (!driven && !hasHelpers) return bridged(flat)
   const kept = flat.nodes.filter((node) => findNoteNode(node.type) !== undefined)
   const ids = new Set(kept.map((node) => node.id))
-  return {
+  return bridged({
     nodes: kept.map((node) => (driven ? { ...node, params: resolveParams(flat, node.id).values } : node)),
     connections: flat.connections.filter(
       (connection) => ids.has(connection.from.node) && ids.has(connection.to.node) && paramOfPort(connection.to.port) === undefined,
     ),
+  })
+}
+
+/**
+ * A note node as the engine's note graph takes it until I4b step 5: with the `bypassed` its spec still reads (`NoteGraphSpec`), worked
+ * out from `whenInactive` and the baked `active`.
+ */
+export type EngineNoteNode = PatchNode & { readonly bypassed?: true }
+
+/** A note graph as the engine plays it (`engineNoteGraph`). */
+export interface EngineNoteGraph extends Patch {
+  readonly nodes: readonly EngineNoteNode[]
+}
+
+/**
+ * The bridge from the switch to the note graph's own `bypassed` (I4b plan, "Note effects and note modules"), until step 5 takes
+ * both away: a note effect with one notes input and one notes output (the ones the note graph bypasses) whose `whenInactive` is
+ * `bypass` and whose `active`, as baked, is off (not above 0.5) is `bypassed`, so it passes its notes on and a toggle restarts the
+ * graph as before. Off without bypass does nothing to a note effect yet. The same graph when no node is bypassed.
+ */
+const bridged = (graph: Patch): EngineNoteGraph => {
+  const bypassed = (node: PatchNode): boolean => {
+    const definition = node.whenInactive === 'bypass' ? findNoteNode(node.type) : undefined
+    return (
+      definition !== undefined &&
+      definition.role === 'effect' &&
+      definition.inputs.length === 1 &&
+      definition.outputs.length === 1 &&
+      !((node.params[ACTIVE_PARAM] ?? ACTIVE_SPEC.default) > 0.5)
+    )
   }
+  return graph.nodes.some(bypassed) ? { ...graph, nodes: graph.nodes.map((node) => (bypassed(node) ? { ...node, bypassed: true as const } : node)) } : graph
 }

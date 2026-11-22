@@ -30,12 +30,23 @@ on and fed, but by silence (rule 9).
 
 ### One switch per node, with a socket
 
-1. **`active`** is a parameter on every node and every module use: boolean, default on.
-   * The engine generates it, as it generates parameter sockets; it is stored in `PatchNode.params.active` (and in a
-     module use's params), so snapshots and presets carry it and it switches at the midpoint of a morph.
+1. **`active`** is a parameter on every node that makes or processes sound, modulation or notes, and on every module
+   use: boolean, default on. That is the categories *Sources*, *Modulation*, *Analysis*, *Filters* and *Effects*, the
+   *Routing* nodes that are not an end of a graph, and the note effects. Controls, indicators, math and logic have
+   none, nor do a graph's ends (*Note*, *MIDI CC*, *Output*, *Track in*, *Track out*, *Return in*, *Group in*,
+   *Master in*, a note graph's sources and its sink): they cost a frame a block or nothing once dormancy runs, and a
+   switch there would silence a track by a wire or strand the notes behind an off source.
+   * The registries append it, last, to the definitions that have a switch (one function says which), and a use's
+     shape has it beside its knobs. Everything else asks the shape: a part with `active` has a socket, a control
+     target and a power control.
+   * It is stored in `PatchNode.params.active` (and in a module use's params) once it is set, and never filled:
+     absent is on. Snapshots and presets carry it, and it holds to the midpoint of a morph and switches there, as
+     every boolean does.
    * It has a **socket**, so a toggle, a macro, a gate, a logic node or a note's velocity can drive it. It takes
      **bindings only** (ADR-0004): a wired value above 0.5 is on, the rule for every boolean (ADR-0003's gate).
-   * It is a `block` parameter with `smoothMs: 0`, read at block edges; the fade (rule 4) keeps it click-free.
+   * It is a `block` parameter with `smoothMs: 0`, read at block edges; the fade (rule 4) keeps it click-free. The
+     node never reads it: it has no table and no automation buffer, and the plan holds a switch per part that the
+     engine reads.
 2. **`whenInactive`** is a field of the node in the patch (`PatchNode.whenInactive?: 'bypass'`; absent is `off`), not
    modulated:
    * `off` (the default): the node outputs silence, doesn't run, and freezes its state;
@@ -43,7 +54,7 @@ on and fed, but by silence (rule 9).
      parallel branches stay aligned, and the node doesn't run.
 
    Only nodes that declare bypass pairs offer `bypass`. `whenInactive` belongs to the graph's structure (it counts in
-   the library's structural signature, where `bypassed` counts today); `active` is a value.
+   the library's structural signature, where the `bypassed` slot counts today); `active` is a value.
 
    A tri-state on, off, bypass control in the UI sets both: `active` and, when off, the `whenInactive` choice. A wire
    only moves `active`. Note effects use the same two fields; `PatchNode.bypassed` goes.
@@ -134,10 +145,11 @@ Switching them must work exactly like switching a node.
 
 ### In the patcher
 
-21. **On the node.** The header has a **power** control: on, off, or bypass where supported; shown on sound nodes and
-    module uses, hidden on controls and math. Inactive nodes are greyed; dormant nodes are hatched, with a tooltip
-    naming the cause; sleeping effects show a small moon; a routing node shows its current choice on its card. Round
-    13a's `data-power` states (`off`, `bypass`, `dormant`, `sleeping`) are the hooks.
+21. **On the node.** The header has a **power** control: on, off, or bypass where supported; shown on every part that
+    has an `active` switch (rule 1) and on module uses, hidden on controls, indicators, math, logic and a graph's ends.
+    Inactive nodes are greyed; dormant nodes are hatched, with a tooltip naming the cause; sleeping effects show a small
+    moon; a routing node shows its current choice on its card. Round 13a's `data-power` states (`off`, `bypass`,
+    `dormant`, `sleeping`) are the hooks.
 22. **CPU.** A track's live CPU share (the harness, ADR-0013) is shown after the PI, so users can see that switching
     things off helps.
 

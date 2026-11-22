@@ -1,4 +1,4 @@
-import { documented } from '../dsp'
+import { documented, withActive } from '../dsp'
 import { arpeggiatorEffect } from './arpeggiator'
 import { echoEffect } from './echo'
 import { chordEffect, scaleLockEffect, transposeEffect, velocityEffect } from './effects'
@@ -20,7 +20,8 @@ const plainNoteDefinitions: readonly NoteNodeDefinition[] = [
   noteOutNode,
 ]
 
-export const noteNodeDefinitions: readonly NoteNodeDefinition[] = plainNoteDefinitions.map((definition) => documented(definition, noteNodeDocs[definition.type]))
+/** With their words attached, and the `active` switch appended last to the effects (`withActive`; ADR-0008 rule 1). */
+export const noteNodeDefinitions: readonly NoteNodeDefinition[] = plainNoteDefinitions.map((definition) => withActive(documented(definition, noteNodeDocs[definition.type])))
 
 const byType = new Map(noteNodeDefinitions.map((definition) => [definition.type, definition]))
 

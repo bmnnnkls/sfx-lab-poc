@@ -219,6 +219,8 @@ const wiredOf = (node: PlanNode, count: number): WiredParams => {
       tableOf[table.param] = index
       if (table.bindings.length > 0) bound[table.param] = 1
     })
+    // A switch with a binding takes no set either (ADR-0004 "The value of a parameter" rule 1): the wire is its value.
+    if (node.switch !== undefined && node.switch.bindings.length > 0) bound[node.switch.param] = 1
     wired = { bound, tableOf }
     wiredTables.set(node, wired)
   }

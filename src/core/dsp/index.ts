@@ -9,6 +9,7 @@ export { MIDI_CC_TYPE } from './nodes/midi-cc.node'
 export { TRACK_AUDIO_TYPE } from './nodes/track-audio.node'
 export { DOWNMIX_TYPE, downmixLayout } from './nodes/downmix.node'
 export { type NodeDocs, documented } from './document'
+export { ACTIVE_PARAM, ACTIVE_SPEC, defaultValues, switchable, withActive } from './active'
 export { DEFAULT_TEMPO, NODE_CATEGORIES, type NodeCategory, tempoOf } from './types'
 export type {
   ChannelPolicy,
@@ -54,6 +55,7 @@ export {
   denormLane,
   fromSlider,
   fromSliderAt,
+  isBooleanParam,
   isLogarithmic,
   isStraightScale,
   normAt,

@@ -1,5 +1,5 @@
 import { createNonFiniteCount, fxGraphFromPatch } from '../../src/core/instrument'
-import { nodeDefinitions } from '../../src/core/dsp'
+import { ACTIVE_PARAM, nodeDefinitions } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { fromSlider, toSlider } from '../../src/core/dsp/param-scale'
 import type { Channels, NodeDefinition, NodeIO, ParamSpec, ProcessContext } from '../../src/core/dsp/types'
@@ -53,8 +53,11 @@ export const MODULATION_MIN_TRIAL_MS = 20
 /** The share of the knob's travel the curve covers, around the default's position. */
 const SWING = 0.2
 
-/** A parameter a curve moves through a range: not an enum, nothing read only in `create`, no latch (ADR-0005). */
-export const isModulated = (spec: ParamSpec): boolean => spec.options === undefined && spec.structural !== true && spec.latch === undefined
+/**
+ * A parameter a curve moves through a range: not an enum, nothing read only in `create`, no latch (ADR-0005), and not the `active`
+ * switch, which the node never reads (ADR-0008 rule 1), so the rows stay the baseline's.
+ */
+export const isModulated = (spec: ParamSpec): boolean => spec.options === undefined && spec.structural !== true && spec.latch === undefined && spec.id !== ACTIVE_PARAM
 
 /** The types without such a parameter, which have no rows. */
 export const unmodulatedTypes = (): string[] => nodeDefinitions.filter((definition) => !definition.params.some(isModulated)).map((definition) => definition.type)

@@ -1,4 +1,4 @@
-import { MAX_CHANNELS, requireNodeDefinition } from '../dsp'
+import { MAX_CHANNELS, defaultValues, requireNodeDefinition } from '../dsp'
 import {
   type ControlDisplay,
   type ControlSize,
@@ -188,7 +188,8 @@ export const patchOf = (specs: readonly NodeSpec[], wires: readonly string[], op
     }
     return {
       ...base,
-      params: { ...Object.fromEntries(shape.params.map((param) => [param.id, param.default])), ...spec.params },
+      // Every default but `active`, which is never filled (absent is on; ADR-0008 rule 1).
+      params: { ...defaultValues(shape.params), ...spec.params },
       ...(spec.name === undefined ? {} : { name: spec.name }),
       ...(spec.channels === undefined ? {} : { channels: spec.channels }),
       ...(spec.trackId === undefined ? {} : { trackId: spec.trackId }),

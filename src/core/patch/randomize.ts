@@ -1,4 +1,4 @@
-import { createRng, fromSlider, snapToStep, toSlider } from '../dsp'
+import { ACTIVE_PARAM, createRng, fromSlider, snapToStep, toSlider } from '../dsp'
 import { boundParams } from './bound-params'
 import type { ModuleLibrary } from './module-types'
 import { describeNode, resolveSpec } from './node-shape'
@@ -26,7 +26,7 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 
 /**
  * The settings `randomizeParams` would touch: numbers within a knob-sized range and choices, on nodes that are not locked, leaving
- * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, and switches and indicators (a switch is for pressing).
+ * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, switches and indicators (a switch is for pressing), and every part's `active` (Randomize never switches a part off).
  */
 export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: RandomizeOptions): Patch => {
   const amount = clamp(Number.isFinite(options.amount ?? 1) ? (options.amount ?? 1) : 1, 0, 1)
@@ -43,6 +43,8 @@ export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: R
     let params = node.params
 
     for (const spec of shape.params) {
+      // A switch is no setting to roll (ADR-0008 rule 1): left out before anything is drawn, so every seed gives what it gave before.
+      if (spec.id === ACTIVE_PARAM) continue
       if (allowed && !allowed.includes(spec.id)) continue
       if (bound.has(spec.id)) continue
       const live = resolveSpec(node, spec)

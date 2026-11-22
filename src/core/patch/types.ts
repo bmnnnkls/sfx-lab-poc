@@ -53,8 +53,11 @@ export interface PatchNode {
    * (`hasChannelOverride`). Saved files before I3a hold `stereo: true`, read as 2.
    */
   readonly channels?: number
-  /** For note effects: notes pass through untouched while this is true. */
-  readonly bypassed?: boolean
+  /**
+   * What the node or module use does while its `active` switch is off (ADR-0008 rule 2): `bypass` passes its bypass pairs from input
+   * to output; absent is `off` (silent, not running). Part of the graph's structure; `active` itself is a value in `params`.
+   */
+  readonly whenInactive?: 'bypass'
   /** The node keeps its settings when the patch is randomized or mutated (`randomizeParams`). Absent: it does not. */
   readonly locked?: true
   /** For `module` nodes: which module definition this is a use of. `params` then holds the exposed knobs. */

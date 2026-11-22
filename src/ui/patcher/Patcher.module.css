@@ -474,10 +474,6 @@
   color: var(--text-dim);
 }
 
-.nodeBypassed {
-  opacity: 0.55;
-}
-
 .channelsTag {
   margin-left: 8px;
   padding: 1px 5px;

@@ -86,7 +86,9 @@ describe('patchOf', () => {
 
   it('starts every node at its defaults and applies only what was given', () => {
     const osc = chain().nodes.find((node) => node.id === 'osc')!
-    expect(osc.params).toEqual(Object.fromEntries(describeNode(osc)!.params.map((param) => [param.id, param.default])))
+    // Every default but the switch, which is never filled (absent is on; ADR-0008 rule 1).
+    expect(osc.params).toEqual(Object.fromEntries(describeNode(osc)!.params.filter((param) => param.id !== 'active').map((param) => [param.id, param.default])))
+    expect(osc.params.active).toBeUndefined()
     const tuned = patchOf([{ id: 'f', type: 'filter', params: { cutoff: 300 } }], []).nodes[0]!
     expect(tuned.params.cutoff).toBe(300)
     expect(tuned.params.resonance).toBeCloseTo(0.707)

@@ -208,8 +208,12 @@ it('remaps snapshot routes for root, nested and shared-definition group/unlink w
     const reloaded = read(changed)
     for (const snapshot of reloaded.snapshots!) expect(recallSnapshot(reloaded, snapshot).issues).toEqual([])
     expect(() => morphSnapshots(reloaded, reloaded.snapshots![0]!, reloaded.snapshots![1]!, 0.5)).not.toThrow()
-    // Both uses of the shared definition retain their saved values.
-    expect(reloaded.snapshots![0]!.values.length).toBe(a.values.length)
+    // Both uses of the shared definition retain their saved values. A use unlinked at the root takes its own switch with it (I4b
+    // step 1: a use's `active` is a target, and the use is gone), so the snapshot holds one value less, that one.
+    const unlinked = changed === variants[2]
+    const gone = a.values.filter((entry) => entry.target.kind === 'graph' && entry.target.path.length === 0 && entry.target.nodeId === 'left' && entry.target.nodeType === 'module')
+    expect(gone.map((entry) => entry.target.kind === 'graph' && entry.target.paramId)).toEqual(['active'])
+    expect(reloaded.snapshots![0]!.values.length).toBe(a.values.length - (unlinked ? 1 : 0))
   }
 })
 it('keeps unrelated and already-stale snapshot routes through history and a project package round trip', async () => {

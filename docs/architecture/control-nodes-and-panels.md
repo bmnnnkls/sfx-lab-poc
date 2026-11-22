@@ -378,7 +378,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   `docs/browser-checks/quickadd.mjs`. The Notes tab's preview aside is 30% (at most 440 px) so the canvas keeps room next to the property editor.
 * **Cards** (`ui/patcher/NodeView.tsx`). A card is a **title, its sockets and, where it helps, a picture** (below), or, for a control, its working widget (above): no sliders, fields, pickers or switches otherwise (the
   height is the header plus the port rows, plus the picture's area, `nodeHeight`). It shows the node's title (`nodeTitles`: its name, else its label numbered when
-  alike) and only state that matters at a glance: `shared`, a fixed channel count (`2 ch`), `module`, bypassed (dimmed), and the module's *Edit* / *Unlink*. A
+  alike) and only state that matters at a glance: `shared`, a fixed channel count (`2 ch`), `module`, and the module's *Edit* / *Unlink*. A
   parameter socket is drawn only when it is wired, or for all of them while the **Sockets** toggle (a checkbox in the toolbar,
   remembered like the Graph | Panel switch) is on, or for one card while its own **⊶** toggle in the title bar is (a node
   with parameter sockets only; kept per canvas in the graph-view store's `sockets` for the session, not in the project;
@@ -463,7 +463,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   aside (`role=complementary`, "Properties") beside the canvas in the graph view of every graph, for the **selected** node: nothing
   selected, a hint; several, the count. For one: its kind and **Name** (an empty field hints the default title; applied on Enter or
   leaving the field, since a name is trimmed and a keystroke edit would eat a trailing space; Escape reverts), the **Channels**
-  select (Auto, 1, 2; `hasChannelOverride` says which nodes have it) and the **Bypass** switch where the node has them, the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
+  select (Auto, 1, 2; `hasChannelOverride` says which nodes have it), the **Power** select on a node or module use with an `active` switch (on, off, and bypass where it has bypass pairs; until the header's power control, I4b step 9), the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
   unit** and **Y unit**), then **one row per parameter**: label, a number field, a slider, the unit, reset, and a choice for an enum.
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where

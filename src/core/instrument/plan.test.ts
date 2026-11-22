@@ -121,7 +121,9 @@ describe('an insert graph’s plan', () => {
     ])
     expect(plan.buffers[filter.tables[0]!.buffer]).toMatchObject({ region: 'graph', channels: 1 })
     expect(filter.automation[resonance]).toBe(-1)
-    expect(filter.automation.filter((slot) => slot >= 0)).toHaveLength(filter.automation.length - 1)
+    // Nor does the switch, its last parameter, which the node never reads (ADR-0008 rule 1).
+    expect(filter.automation.at(-1)).toBe(-1)
+    expect(filter.automation.filter((slot) => slot >= 0)).toHaveLength(filter.automation.length - 2)
     const gain = nodeOf(plan.stage.nodes, 'g')
     expect(gain.tables.map(({ param, bindings }) => [param, bindings])).toEqual([[0, [plan.outputs.get(bufferKey('l', 'out'))]]])
   })

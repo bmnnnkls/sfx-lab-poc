@@ -1,4 +1,4 @@
-import { MAX_CHANNELS, type ParamSpec } from '../dsp'
+import { ACTIVE_PARAM, ACTIVE_SPEC, MAX_CHANNELS, type ParamSpec, defaultValues, paramPortId } from '../dsp'
 import { createId } from '../shared'
 import { isDownstream } from './graph'
 import { MODULE_NODE_TYPE, type ModuleLibrary } from './module-types'
@@ -8,10 +8,11 @@ import { type ControlDisplay, type Patch, type PatchConnection, type PatchNode, 
 export const MAX_NODE_NAME = 60
 export const MAX_UNIT = 16
 
+/** Every parameter's default but `active`, which is never filled (absent is on; ADR-0008 rule 1). */
 const defaultParams = (type: string): Record<string, number> => {
   const shape = describeNode({ id: '', type, x: 0, y: 0, params: {} })
   if (!shape) throw new Error(`Unknown node type: ${type}`)
-  return Object.fromEntries(shape.params.map((spec) => [spec.id, spec.default]))
+  return defaultValues(shape.params)
 }
 
 export const createNode = (type: string, x: number, y: number): PatchNode => ({
@@ -129,17 +130,35 @@ export const setNodeDisplay = (patch: Patch, nodeId: string, display: ControlDis
   return { ...patch, nodes: patch.nodes.map((candidate) => (candidate === node ? (display === 'knob' ? rest : { ...rest, display }) : candidate)) }
 }
 
-export const setNodeBypassed = (patch: Patch, nodeId: string, bypassed: boolean): Patch =>
-  patch.nodes.some((node) => node.id === nodeId && (node.bypassed === true) !== bypassed)
-    ? {
-        ...patch,
-        nodes: patch.nodes.map((node) => {
-          if (node.id !== nodeId) return node
-          const { bypassed: _previous, ...rest } = node
-          return bypassed ? { ...rest, bypassed } : rest
-        }),
-      }
-    : patch
+/**
+ * What a node or module use does while its switch is off (ADR-0008 rule 2): `bypass`, or `undefined` for off (stored as nothing).
+ * The same patch when nothing changes.
+ */
+export const setNodeWhenInactive = (patch: Patch, nodeId: string, whenInactive: 'bypass' | undefined): Patch => {
+  const node = patch.nodes.find((candidate) => candidate.id === nodeId)
+  if (!node || node.whenInactive === whenInactive) return patch
+  const { whenInactive: _previous, ...rest } = node
+  return { ...patch, nodes: patch.nodes.map((candidate) => (candidate === node ? (whenInactive === undefined ? rest : { ...rest, whenInactive }) : candidate)) }
+}
+
+/** The three states of a switch as the UI sets them: on, off, or off and bypassed (ADR-0008 rule 2). */
+export type NodePower = 'on' | 'off' | 'bypass'
+
+/** A node's or a use's power as the patch stores it: on unless `active` is stored off, then bypassed where `whenInactive` says so. */
+export const nodePower = (node: PatchNode): NodePower => ((node.params[ACTIVE_PARAM] ?? ACTIVE_SPEC.default) > 0.5 ? 'on' : node.whenInactive === 'bypass' ? 'bypass' : 'off')
+
+/**
+ * Sets a node's or a use's switch as the UI's tri-state does (ADR-0008 rule 2): `active`, and when off the `whenInactive` choice; on
+ * leaves `whenInactive` as it is, for a wire that switches the part off. `active` is stored once set (never removed). The same patch
+ * when nothing changes.
+ */
+export const setNodePower = (patch: Patch, nodeId: string, power: NodePower): Patch => {
+  const node = patch.nodes.find((candidate) => candidate.id === nodeId)
+  if (!node) return patch
+  const active = power === 'on' ? 1 : 0
+  const withActive = node.params[ACTIVE_PARAM] === active ? patch : setNodeParam(patch, nodeId, ACTIVE_PARAM, active)
+  return power === 'on' ? withActive : setNodeWhenInactive(withActive, nodeId, power === 'bypass' ? 'bypass' : undefined)
+}
 
 /**
  * Sets a node's channel override (ADR-0006 rule 6): a whole count from 1 to `MAX_CHANNELS` fixes what it runs at, undefined
@@ -231,6 +250,8 @@ export const socketParam = (patch: Patch, ref: PortRef, modules: ModuleLibrary, 
   const node = patch.nodes.find((candidate) => candidate.id === ref.node)
   if (!node || depth > 32) return undefined
   if (node.type === MODULE_NODE_TYPE) {
+    // A use's own socket: its `active` (ADR-0008 rule 12), which no inner port stands for.
+    if (ref.port === paramPortId(ACTIVE_PARAM)) return ACTIVE_SPEC
     const definition = findModule(modules, node.moduleId)
     const inner = definition?.inputs.find((port) => port.id === ref.port)?.inner
     return definition && inner ? socketParam(definition.patch, inner, modules, depth + 1) : undefined

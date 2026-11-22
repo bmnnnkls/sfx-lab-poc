@@ -259,6 +259,13 @@ export class Automation {
       if (was !== null) this.restarts.push(target)
       add(param, target)
     })
+    // A switch has no target: a set writes its value at once, in every stage (`setParamAt`'s path for a parameter without one), and a
+    // curve is not kept yet (I4b step 2 reads its last frame). A bound one takes no set, as a bound parameter does.
+    if (node.switch !== undefined && node.switch.bindings.length > 0) {
+      const bound = this.bound.get(node.id) ?? new Set<string>()
+      bound.add(first.paramIds[node.switch.param] as string)
+      this.bound.set(node.id, bound)
+    }
     node.tables.forEach((table, t) => {
       const tables = instances.map((instance) => instance.tables[t] as RunningTable)
       const frames = smoothingFrames(table.smoothMs, rate)

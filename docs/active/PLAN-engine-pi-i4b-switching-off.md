@@ -637,7 +637,7 @@ track's notes or restarts its graph; what it made is released. A node nothing li
 runs: an unwired oscillator left on the canvas is free, and its modulated values in the property editor stand still.
 Idle effects in returns, group buses, insert graphs and the master sleep after their tail and wake on the next sound; a
 render can differ by what sleep cuts of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter
-in a morph switches at the midpoint by rule. The *Bypass* checkbox becomes the header's power control. Nothing in the
+in a morph switches at the midpoint by rule, and an automation lane on one steps at its points (the same `hold`, read by the lanes as discrete). The *Bypass* checkbox becomes the header's power control. Nothing in the
 shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes.
 
 ## Verification
@@ -695,4 +695,46 @@ note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5.
 
 ## Changes made while implementing
 
-(none yet)
+Step 1: the model. `active` (`dsp/active.ts`: `ACTIVE_SPEC`, `switchable`) is appended last by both registries
+(`withActive(documented(…))`) to 24 sound definitions and the 7 note effects, decision 25's list exactly (`tuning` and
+*Sample & hold* are *Math*, so no switch); a use's shape takes it after its knobs, with a `param:active` socket. Never
+filled: `defaultValues` (behind `createNode`, `noteGraphFrom`, `patchOf`) leaves it out, `sanitizeParams` keeps it where
+the file has it. `whenInactive?: 'bypass'` replaces `bypassed` on `PatchNode`; a file's `bypassed` is dropped (decision
+21); the signatures' `bypassed` slot reads `whenInactive === 'bypass'`, a definition's `bypass` signed only when present
+(decision 15), the 272 pins and the three fixtures untouched. `ModuleDefinition.bypass` sanitized against the ports
+(a list none of whose pairs holds is dropped with a warning, so the default pair stands), `bypassPairs()` giving the
+default pair (one signal or one notes input and output; a control port is no default pair). The compiler gives
+`active` a value slot (latch 0, smoothing 0) and no table and no automation buffer, and a `PlanNode.switch` of its
+stored value and its bindings' raw source buffers (no socket sum: step 2 skips an off node's sums, and a summed view
+would freeze; a wider source is downmixed when read); `markHeard` counts them; a route into `active` is ignored; a
+bound switch refuses sets. A use's `active` is a control target (`nodeType: 'module'`), reaches the engine on its flat
+id through `useSwitches`, and is ignored there. `engineNoteGraph` fills the note spec's `bypassed` (the bridge).
+Every boolean resolves to `hold`; `morphSnapshots` reads a missing `active` as on. *Randomize*/*Mutate* skip `active`
+before drawing (`patch/fixtures/randomize-seeds.json`, captured at 80bc277, identical); the dropped-wire fallback skips
+`param:active` and a module input exposing one; the property rows hide it; the harness's rows and the probe's sweep
+skip it (317 modulation ids and 169 probe rows, the baseline's). The property editor's checkbox is a temporary
+*Power* select; `nodes.bypass` sets power. ADR-0008 rules 1, 2 and 21 and ADR-0005's line follow decisions 1 and 25.
+Calls made while building, for the owner: **booleans in lanes**: `hold` is also what makes a lane discrete
+(`automation/evaluate.ts` 75), so a lane on a 0..1 step-1 *Control* now steps at its points instead of switching where
+its line crosses 0.5 (written into "Behavior changes"; no shipped lane does this). **Bypass without pairs**: the
+sanitizer keeps `whenInactive: 'bypass'` wherever the shape has `active` (offered only where pairs exist), so a file
+saved before a module's pairs change keeps its choice; steps 3 and 4 read it as off, and it signs apart from off.
+**Unlink**: unlinking a use drops its own snapshot value (the target leaves with the use; `mapControlRoutesAt` takes
+`null`) and keeps the rest of what the user chose: a bypass is copied onto the inner nodes that offer it, and a
+stored off and a wire into the use's `param:active` onto every inner switch nothing binds after the unlink. **An inner
+switch already bound** (inside the module, or through an exposed input) keeps its binding and takes neither, so the
+use's off and its wire are lost there, an accepted limit for the owner (summing two bindings would turn on what rule 13
+keeps off). A malformed or invalid `bypass` list is dropped with a warning (a non-array and entries past the 64-port cap
+are cut without one: nits). A removed `active` key is sent as on by the diff. Two rework rounds after the reviews: the
+diff's removed key, the unlink, an exposed inner switch in the dropped-wire fallback, then a duplicated wire on unlink
+and malformed pairs suppressing the default pair (both reproduced by the delta review, fixed and tested). A bound
+inner switch that offers bypass taking the use's bypass is checked by hand, not by a test (left for step 4).
+Left: for step 2, curves on `active` have no target and are ignored, a kept node's changed stored `active` is not in
+`Automation.share`/`diffs`, `setParamAt` drops a switch set during a build, and `install-match` does not compare
+`switch` (a node that only gained a switch wire is kept with its old sources); for step 4, a use's `whenInactive`
+sends nothing (the flat graph has no uses), a nested use's `active` stored as a control value reaches no command, and
+`useSwitches` flattens a second time. Nits kept: `resetStage`, `holdCurveEnds` and block mode's scan take one more
+slot per switchable node; the probe's `alloc/scene/telemetry` read 0.448 B/block once (trial noise, the probe clean).
+Timing not measured: the per-block path is untouched, and the machine's load (25 to 33) was above the harness's
+limit during review. Gate: typecheck; 5356 unit tests; golden 184, the 61 renders exact, block mode exact; smoke 278,
+audio 37; links. Commit: (this commit).

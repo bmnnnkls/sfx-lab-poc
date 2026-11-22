@@ -31,6 +31,13 @@ describe('the modulated-parameter cases', () => {
     expect(nodeDefinitions.every((definition) => measured.has(definition.type) !== unmodulatedTypes().includes(definition.type))).toBe(true)
   })
 
+  it('leaves out the switch (ADR-0008 rule 1): no row, no curve and no replayed set names `active`, so the rows are the baseline\'s', () => {
+    expect(cases.filter((modulated) => modulated.id.split('/').includes('active'))).toEqual([])
+    expect(isModulated(nodeDefinitions.find((definition) => definition.type === 'filter')!.params.at(-1)!)).toBe(false)
+    // A type whose only numeric parameter would be its switch has no rows, as before it had one.
+    expect(unmodulatedTypes()).toEqual(nodeDefinitions.filter((definition) => !definition.params.some((spec) => spec.id !== 'active' && isModulated(spec))).map((definition) => definition.type))
+  })
+
   it('leaves out enums, structural and latched parameters', () => {
     const ids = new Set(cases.map((modulated) => modulated.id))
     for (const id of ['modulation/filter/mode', 'modulation/noise/seed', 'modulation/switch/on', 'modulation/lfo/shape']) expect(ids.has(id), id).toBe(false)

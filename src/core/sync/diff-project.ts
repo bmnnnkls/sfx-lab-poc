@@ -1,9 +1,9 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
-import { findNodeDefinition } from '../dsp'
+import { ACTIVE_PARAM, ACTIVE_SPEC, findNodeDefinition } from '../dsp'
 import type { EngineCommand, EngineSettings } from '../engine'
 import { type GraphPlan, type InstrumentPlan, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
-import { type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail } from '../patch'
+import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail, useSwitches } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
 import { tuningDataOf, tuningTableOf } from '../tuning'
 
@@ -22,12 +22,13 @@ const builtWith = (node: PatchNode, samples: SampleChannels): number[] => {
 
 /**
  * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions; a node's channel override is part of it
- * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6), and so is what it is built with (`builtWith`). A route's id is
- * part of it, since `setRouteDepth` finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
+ * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6), and so is what it is built with (`builtWith`) and what it does while
+ * it is switched off (`whenInactive`, ADR-0008 rule 2; its `active` is a value). A route's id is part of it, since `setRouteDepth`
+ * finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
  */
 const structureOf = (patch: Patch, samples: SampleChannels): string =>
   JSON.stringify([
-    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, node.tuningId ?? null, ...builtWith(node, samples)]),
+    patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, node.tuningId ?? null, node.whenInactive ?? null, ...builtWith(node, samples)]),
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
   ])
 
@@ -108,6 +109,16 @@ const diffPatch = (
         )
       }
     }
+    // `active` is the one parameter a node may stop storing (an undo to before it was set, a recall): absent is on, so the engine
+    // is told so, or it would keep the value it was last sent (ADR-0008 rule 1).
+    if (before?.params[ACTIVE_PARAM] !== undefined && node.params[ACTIVE_PARAM] === undefined && before.params[ACTIVE_PARAM] !== ACTIVE_SPEC.default) {
+      const value = ACTIVE_SPEC.default
+      commands.push(
+        slot === 'master'
+          ? { type: 'master/setParam', nodeId: node.id, paramId: ACTIVE_PARAM, value }
+          : { type: 'track/setParam', graph: slot, trackId, nodeId: node.id, paramId: ACTIVE_PARAM, value },
+      )
+    }
     if (before?.sampleId !== node.sampleId) {
       const sampleId = node.sampleId ?? null
       commands.push(
@@ -117,14 +128,25 @@ const diffPatch = (
       )
     }
   }
+  // A use's `active` is a value on its flat id, as a node's is (ADR-0008 rule 12); the flat patch has no use, so its switches come
+  // from the unflattened one. The engine knows no use yet and leaves the set alone (I4b step 4 finds it among the plan's scopes).
+  const switchesBefore = useSwitches(prevPatch, prevModules)
+  for (const [nodeId, value] of useSwitches(nextPatch, nextModules)) {
+    if (switchesBefore.get(nodeId) === value) continue
+    commands.push(
+      slot === 'master'
+        ? { type: 'master/setParam', nodeId, paramId: ACTIVE_PARAM, value }
+        : { type: 'track/setParam', graph: slot, trackId, nodeId, paramId: ACTIVE_PARAM, value },
+    )
+  }
   return commands
 }
 
 const sameClips = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a === b || (a.length === b.length && a.every((clip, index) => clip === b[index]))
 
-/** What the note graph does, ignoring where its nodes sit on the canvas. */
-const behaviourOf = (graph: Patch): string =>
+/** What the note graph does, ignoring where its nodes sit on the canvas: `bypassed` as `engineNoteGraph` bridges it until I4b step 5. */
+const behaviourOf = (graph: EngineNoteGraph): string =>
   JSON.stringify([
     graph.nodes.map((node) => [node.id, node.type, node.params, node.trackId ?? null, node.bypassed ?? false]),
     graph.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),

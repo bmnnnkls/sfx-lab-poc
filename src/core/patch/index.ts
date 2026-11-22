@@ -20,6 +20,7 @@ export { type EffectiveDomain, effectiveParamKey } from './effective-key'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
   MODULE_NODE_TYPE,
+  type ModuleBypassPair,
   type ModuleDefinition,
   type ModuleKnob,
   type ModuleLibrary,
@@ -27,7 +28,7 @@ export {
   exposedKnobId,
   exposedPortId,
 } from './module-types'
-export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, describeNode, findModule, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
+export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, bypassPairs, describeNode, findModule, isBypassPair, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
 export { type ChannelEnds, type NodeChannels, type SampleChannels, channelCounts, channelOverride, followsChannels, playedChannels } from './channel-counts'
 export { type WireWidth, patchOutputChannels, wireWidths } from './wire-widths'
 export { createDefaultNoteGraph } from './default-note-graph'
@@ -38,10 +39,10 @@ export { createDefaultGroupGraph } from './default-group-graph'
 export { sendTargets } from './send-targets'
 export { audioSources } from './audio-sources'
 export { type NoteGraphNodeSpec, noteGraphFrom } from './note-graph-builder'
-export { engineNoteGraph } from './bake'
+export { type EngineNoteGraph, type EngineNoteNode, engineNoteGraph } from './bake'
 export { type RandomizeOptions, randomizeParams } from './randomize'
 export { DRAWBAR_MODULE_ID, type ExampleModule, OVERTONE_MODULE_ID, exampleModules, findExampleModule } from './example-modules'
-export { containsModule, expandModuleUse, flattenPatch, modulesUsedBy, unlinkModuleUse } from './flatten'
+export { containsModule, expandModuleUse, flattenPatch, modulesUsedBy, unlinkModuleUse, useSwitches } from './flatten'
 export {
   type GroupResult,
   createModuleUse,
@@ -80,7 +81,10 @@ export {
   setNodeSample,
   setNodeTrack,
   setNodeTuning,
-  setNodeBypassed,
+  setNodeWhenInactive,
+  setNodePower,
+  nodePower,
+  type NodePower,
   setNodeLocked,
   setNodeName,
   setNodeUnit,

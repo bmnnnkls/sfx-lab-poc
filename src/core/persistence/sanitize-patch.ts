@@ -1,4 +1,4 @@
-import { MAX_CHANNELS, type ParamSpec } from '../dsp'
+import { ACTIVE_PARAM, MAX_CHANNELS, type ParamSpec } from '../dsp'
 import {
   MODULE_NODE_TYPE,
   type ModuleLibrary,
@@ -21,14 +21,15 @@ import { type Raw, type Warn, asList, finiteNumber, isRecord } from './raw'
 
 /**
  * A node's parameters, each read as a number inside its spec's range. A node has all of them (the default for what the file
- * lacks, except the additive optional delay division); a use of a module only has the ones the file gives, since a use keeps nothing but the values somebody turned and the
+ * lacks, except the additive optional delay division and the `active` switch, which is never filled); a use of a module only has the ones the file gives, since a use keeps nothing but the values somebody turned and the
  * rest follow the module's definition.
  */
 const sanitizeParams = (specs: readonly ParamSpec[], raw: unknown, onlyGiven = false): Record<string, number> => {
   const source = isRecord(raw) ? raw : {}
   return Object.fromEntries(
-    // Division is additive and optional: retain its absence in old strict library v1 records.
-    specs.filter((spec) => (!onlyGiven && spec.id !== 'division') || source[spec.id] !== undefined).map((spec) => [
+    // Division is additive and optional: retain its absence in old strict library v1 records. `active` is kept where the file has it
+    // and never filled (absent is on, ADR-0008 rule 1), so a file, a library record and a signature from before it stay as they are.
+    specs.filter((spec) => (!onlyGiven && spec.id !== 'division' && spec.id !== ACTIVE_PARAM) || source[spec.id] !== undefined).map((spec) => [
       spec.id,
       clamp(finiteNumber(source[spec.id], spec.default), spec.min, spec.max),
     ]),
@@ -143,7 +144,8 @@ export const sanitizePatch = (
       ...(definition.usesTrack !== undefined && typeof rawNode.trackId === 'string' ? { trackId: rawNode.trackId } : {}),
       // Whether the project holds the file is not checked here: a node that names a missing one plays 12-TET.
       ...(definition.usesTuning === true && typeof rawNode.tuningId === 'string' && rawNode.tuningId !== '' ? { tuningId: rawNode.tuningId } : {}),
-      ...(definition.bypassable === true && rawNode.bypassed === true ? { bypassed: true } : {}),
+      // `whenInactive` where the shape has a switch (ADR-0008 rule 2); a v16 file's `bypassed` has no reader (I4b decision 21).
+      ...(rawNode.whenInactive === 'bypass' && definition.params.some((spec) => spec.id === ACTIVE_PARAM) ? { whenInactive: 'bypass' as const } : {}),
       ...(rawNode.locked === true ? { locked: true as const } : {}),
       ...(definition.hasChannelOverride === true ? readChannels(rawNode) : {}),
     })

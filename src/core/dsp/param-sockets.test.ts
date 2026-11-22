@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveSpec, nodeDefinitions, paramOfPort, paramPortId, paramSockets, requireNodeDefinition } from '.'
+import { ACTIVE_SPEC, liveSpec, nodeDefinitions, paramOfPort, paramPortId, paramSockets, requireNodeDefinition } from '.'
 
 describe('parameter sockets', () => {
   it('a socketed parameter without a real knob range (the ±100000 bounds, or 0 to 100000) takes bindings only (ADR-0004 "The value of a parameter" rule 7)', () => {
@@ -54,6 +54,16 @@ describe('parameter sockets', () => {
         param: 'gain',
         description: requireNodeDefinition('gain').params[0]!.description,
         range: { min: 0, max: 2, default: 1 },
+      },
+      // The switch the registry appends (ADR-0008 rule 1), its socket last.
+      {
+        id: 'param:active',
+        label: 'Active',
+        kind: 'audio',
+        carries: 'value',
+        param: 'active',
+        description: ACTIVE_SPEC.description,
+        range: { min: 0, max: 1, default: 1 },
       },
     ])
   })

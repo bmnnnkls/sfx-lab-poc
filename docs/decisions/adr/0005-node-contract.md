@@ -114,8 +114,9 @@ interface NodeSetup {
 | `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames exactly as the full render would, bit for bit (an LFO adds `hop` increments with the same wraps and draws; an envelope takes its `hop` steps; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `usesTuning`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
 
-`active` and `whenInactive` are not declared: the engine generates `active` for every node and module use, as it
-generates parameter sockets, and `whenInactive` is a field of the node in the patch (ADR-0008).
+`active` and `whenInactive` are not declared: the registries append `active` to the definitions that have a switch
+(ADR-0008 rule 1) and a module use's shape has it, as parameter sockets are generated, and `whenInactive` is a field of
+the node in the patch (ADR-0008 rule 2).
 
 ### Rules for implementations
 

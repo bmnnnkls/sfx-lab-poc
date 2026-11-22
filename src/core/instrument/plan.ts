@@ -1,4 +1,5 @@
 import {
+  ACTIVE_PARAM,
   type DownmixMatrix,
   type NodeDefinition,
   type NodeSetup,
@@ -8,6 +9,7 @@ import {
   findNodeDefinition,
   initialLatchEvents,
   instanceMeaning,
+  isBooleanParam,
   layoutOf,
   meaningPolarity,
   paramOfPort,
@@ -102,6 +104,25 @@ export interface PlanTable {
   readonly buffer: number
 }
 
+/**
+ * A node's `active` switch (ADR-0008 rule 1), on a node whose definition has one (`switchable`). The node never reads the parameter,
+ * so it has no table and no automation buffer; its value is kept at `param` in the node's values like any other (the stored one,
+ * then what a set from outside writes), its bindings are read by the engine, and they count as read (`markHeard`). The engine reads
+ * the switch at block edges from I4b step 2 (and a curve's last frame with it); at step 1 it only keeps a bound switch from taking sets.
+ */
+export interface PlanSwitch {
+  /** `active`'s index in the definition's parameters: its last, so every other parameter keeps the index it had. */
+  readonly param: number
+  /** The stored value, 1 when the patch stores none (absent is on). */
+  readonly value: number
+  /**
+   * Its bindings' sources, in the patch's order: each the buffer its wire comes from (an output of this stage or the global one, or a
+   * `newest` target across the voice→shared boundary), as it is, of any width; a wider one is downmixed when it is read, as a socket
+   * hears it, and nothing is summed into a buffer of the node's. Empty: its value is the stored one or a set's.
+   */
+  readonly bindings: readonly number[]
+}
+
 export interface PlanNode {
   readonly id: string
   readonly type: string
@@ -155,6 +176,8 @@ export interface PlanNode {
    * an edit of it can be heard: an install that changes it ducks (I4a decision 9).
    */
   readonly heard: boolean
+  /** Its `active` switch, on a node whose definition has one; absent on the others. */
+  readonly switch?: PlanSwitch
 }
 
 export interface PlanStage {
@@ -269,8 +292,8 @@ export const setBlockModeDefault = (on: boolean): void => {
 /** The default smoothing of a value set from outside, in ms (ADR-0004 "Rates and smoothing" rule 4). */
 const DEFAULT_SMOOTH_MS = 10
 
-/** A boolean parameter: a stepped 0 or 1 without options. It never ramps, like an option (ADR-0004 "The value of a parameter" rule 6). */
-const isBoolean = (spec: ParamSpec): boolean => spec.step === 1 && spec.min === 0 && spec.max === 1
+/** A boolean parameter (`isBooleanParam`): it never ramps, like an option (ADR-0004 "The value of a parameter" rule 6). */
+const isBoolean = isBooleanParam
 
 /**
  * How long a value set from outside ramps, in ms (ADR-0004 "Rates and smoothing" rule 4, ADR-0005 `smoothMs`): the spec's, 10 when
@@ -431,6 +454,10 @@ const compileStage = (
     const bindings = new Map<number, number[]>()
     const bindingKeys = new Map<number, string[]>()
     const routes = new Map<number, Array<PlanRoute & { readonly key: string }>>()
+    // The switch is the engine's, not the node's (ADR-0008 rule 1): its bindings go to the plan's switch as their sources are, never
+    // to a table (and a route into it is none: it takes bindings only).
+    const switchParam = definition.params.findIndex((spec) => spec.id === ACTIVE_PARAM)
+    const switchBindings: number[] = []
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
       const key = bufferKey(connection.from.node, connection.from.port)
@@ -438,6 +465,10 @@ const compileStage = (
       const param = paramId === undefined ? -1 : definition.params.findIndex((spec) => spec.id === paramId)
       const spec = definition.params[param]
       if (wired === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
+      if (param === switchParam) {
+        if (connection.role !== 'route') switchBindings.push(wired)
+        continue
+      }
       if (connection.role !== 'route') {
         bindings.set(param, [...(bindings.get(param) ?? []), socketSource(wired)])
         bindingKeys.set(param, [...(bindingKeys.get(param) ?? []), key])
@@ -476,7 +507,7 @@ const compileStage = (
     const latched = definition.params.map((spec) => initialLatchEvents(spec, node.params[spec.id]))
     // Curves land in the graph region, once for every voice.
     const moved = new Set(tables.map((entry) => entry.param))
-    const automation = definition.params.map((spec, index) => (moved.has(index) || spec.structural === true ? -1 : table.add('graph', 1)))
+    const automation = definition.params.map((spec, index) => (moved.has(index) || spec.structural === true || index === switchParam ? -1 : table.add('graph', 1)))
     const structural = structuralValues(definition, values)
     // A `layout` node is told its widest port's channels; a lifted instance and a `mono` node see one channel (ADR-0005).
     const setupChannels = policy === 'layout' ? Math.max(1, ...count.inputs, ...count.outputs) : 1
@@ -512,6 +543,7 @@ const compileStage = (
       wiring,
       // Worked out once every stage is compiled (`markHeard`).
       heard: false,
+      ...(switchParam < 0 ? {} : { switch: { param: switchParam, value: values[switchParam] as number, bindings: switchBindings } }),
     })
   }
   return { nodes }
@@ -520,7 +552,9 @@ const compileStage = (
 /**
  * Marks every node that has a path to a sink or to a `sideEffects` node (`PlanNode.heard`, I4a decision 9), through the buffers
  * the plan reads: a node's inputs, its sums' sources and its tables' bindings and routes, a boundary's target standing for its voice
- * output (`across`). Walked back from those nodes; the nodes are the plan's own, made for it, so they are marked in place.
+ * output (`across`). A switch's bindings are read too, by the engine for the node they switch (ADR-0008 rule 1): a node whose only
+ * reader is a heard node's `active` is heard. Walked back from those nodes; the nodes are the plan's own, made for it, so they are
+ * marked in place.
  */
 const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, number> = new Map()): void => {
   const nodes = stages.flatMap((stage) => stage.nodes) as Array<PlanNode & { heard: boolean }>
@@ -534,6 +568,7 @@ const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, num
       ...node.inputs.filter((buffer) => buffer >= 0),
       ...node.sums.flatMap((sum) => sum.sources),
       ...node.tables.flatMap((table) => [...table.bindings, ...table.routes.map((route) => route.source)]),
+      ...(node.switch?.bindings ?? []),
     ]
     const found = new Set<number>()
     for (const buffer of read) {

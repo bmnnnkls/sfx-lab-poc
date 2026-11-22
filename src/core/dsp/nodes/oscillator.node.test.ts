@@ -85,7 +85,7 @@ describe('the oscillator’s pitch (ADR-0003): a note number, the frequency 440 
   it('is a pitch parameter in place of Freq: 0 to 135, at 57 (220 Hz, Freq’s old default), audio rate, its socket in the main input’s place', () => {
     const spec = definition.params[PITCH]!
     expect([spec.id, spec.min, spec.max, spec.default, spec.format, spec.rate, spec.mainInput]).toEqual(['pitch', 0, 135, 57, 'midiNote', 'audio', true])
-    expect(definition.params.map((param) => param.id)).toEqual(['waveform', 'pitch', 'detune'])
+    expect(definition.params.map((param) => param.id)).toEqual(['waveform', 'pitch', 'detune', 'active'])
   })
 
   it('plays it, without a buffer, on every waveform: bit for bit the arithmetic, `2 **` once per block', () => {

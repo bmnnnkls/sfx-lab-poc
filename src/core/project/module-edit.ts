@@ -176,9 +176,10 @@ export const unlinkModuleNode = (project: Project, target: PatchTarget, nodeId: 
     const fresh = createId(kind)
     if (kind === 'node') ids.set(id, fresh)
     return fresh
-  })
+  }, true)
   if (expanded === patch) return project
-  const remapped = mapControlRoutesAt(project, target, (route) => route[0] === nodeId && route[1] && ids.has(route[1]) ? [ids.get(route[1]) as string, ...route.slice(2)] : undefined)
+  // The use's own switch goes with the use (ADR-0008 rule 12): a snapshot drops its value; what is inside keeps its targets.
+  const remapped = mapControlRoutesAt(project, target, (route) => route[0] !== nodeId ? undefined : route.length === 1 ? null : route[1] && ids.has(route[1]) ? [ids.get(route[1]) as string, ...route.slice(2)] : undefined)
   // A graph that takes no route (a note graph, a note module) gets none from the copy; the definition keeps its
   // own, and so does the graph any it already held (from a file).
   const before = new Set(patch.connections.map((wire) => wire.id))

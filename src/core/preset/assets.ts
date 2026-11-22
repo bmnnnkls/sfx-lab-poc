@@ -50,12 +50,15 @@ const voicesShape = (voices: VoiceSettings) => (voices.unison.lanes === 1 ? voic
 /** A collision-free canonical structural identity, separate from the opaque revision ID. */
 export const assetSignature = (payload: AssetPayload): string => {
   // The channel override keeps the shape `stereo` had (decision 7 of the I3a plan): `stereo` is whether it is 2, and the count
-  // is added only for another value, so every signature and link of content without one stays as it was until I6's bump.
-  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, ...(n.channels === undefined || n.channels === 2 ? {} : { channels: n.channels }), bypassed: n.bypassed ?? false,
+  // is added only for another value, so every signature and link of content without one stays as it was until I6's bump. The
+  // `bypassed` slot holds whether `whenInactive` is `bypass` (I4b decision 15), a use's as a node's, until the same bump; `active`
+  // is a value, never signed (the `config` below covers nodes that have no switch). A module's `bypass` pairs are signed only
+  // where it declares them.
+  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, ...(n.channels === undefined || n.channels === 2 ? {} : { channels: n.channels }), bypassed: n.whenInactive === 'bypass',
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
     config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
     connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
-  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), voicesShape(payload.voices)] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch)])])
+  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), voicesShape(payload.voices)] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch), ...(m.bypass === undefined ? [] : [m.bypass.map(pair => [pair.input, pair.output]).sort()])])])
 }
 export const saveProjectPreset = (project: Project, scope: SnapshotScope, name: string, id = createId('preset')): Project => {
   if (!project.presets?.some(p => p.id === id) && (project.presets?.length ?? 0) >= 128) throw new Error('Project preset limit reached (128)')

@@ -101,7 +101,52 @@ const shippedCounts = async (): Promise<Record<string, string>> =>
     ['default/master', graphCounts(createDefaultMasterGraph())],
   ])
 
+/** Every plan of the shipped projects and default graphs, as the engine receives them (the stages of each). */
+const shippedPlans = async (): Promise<Array<[string, readonly PlanStage[]]>> => {
+  const plans: Array<[string, readonly PlanStage[]]> = []
+  const graph = (name: string, patch: Patch) => plans.push([name, [compileGraphPlan(patch, SETTINGS).stage]])
+  const instrument = (name: string, patch: Patch) => {
+    const plan = compileInstrumentPlan(patch, SETTINGS)
+    plans.push([name, [plan.global, plan.voice, plan.shared]])
+  }
+  const projects: Array<[string, Project]> = [...exampleProjects.map((example): [string, Project] => [example.id, example.create()]), ['demo', createDemoProject()], ['starters', (await loadFactoryModule()).createStarters()]]
+  for (const [name, project] of projects) {
+    for (const command of diffProject(null, project)) {
+      if (command.type === 'master/setFx') graph(`${name}/master`, command.graph!)
+      if (command.type !== 'track/add') continue
+      if (command.kind === 'instrument') instrument(`${name}/${command.trackId}/patch`, command.patch!)
+      graph(`${name}/${command.trackId}/fx`, command.fx!)
+    }
+  }
+  instrument('default/patch', createDefaultPatch())
+  for (const [name, make] of [['fx', createDefaultFxGraph], ['return', createDefaultReturnGraph], ['group', createDefaultGroupGraph], ['master', createDefaultMasterGraph]] as const) graph(`default/${name}`, make())
+  return plans
+}
+
 describe('the shipped graphs', () => {
+  it('compile with no automation buffer and no table for a switch, every other parameter where it was (I4b step 1)', async () => {
+    let switched = 0
+    for (const [name, stages] of await shippedPlans()) {
+      for (const node of stages.flatMap((stage) => stage.nodes)) {
+        const params = findNodeDefinition(node.type)!.params
+        const at = params.findIndex((spec) => spec.id === 'active')
+        if (at < 0) {
+          expect(node.switch, `${name} ${node.id}`).toBeUndefined()
+          continue
+        }
+        switched++
+        // The last parameter, stored nowhere in the content (on), wired nowhere: no automation buffer, no table, no latch, no ramp.
+        expect(at, `${name} ${node.type}`).toBe(params.length - 1)
+        expect(node.switch, `${name} ${node.id}`).toEqual({ param: at, value: 1, bindings: [] })
+        expect([node.automation[at], node.values[at], node.smoothMs[at], node.latched[at]], `${name} ${node.id}`).toEqual([-1, 1, 0, 0])
+        expect(node.tables.every((table) => table.param !== at), `${name} ${node.id}`).toBe(true)
+        expect([node.values.length, node.automation.length], `${name} ${node.id}`).toEqual([params.length, params.length])
+      }
+    }
+    expect(switched).toBeGreaterThan(300)
+  })
+
+
   it('compile to the channel counts they had before the plan worked them out per wire', async () => {
     const counts = await shippedCounts()
     const fixture = new URL('./fixtures/shipped-channels.json', import.meta.url)

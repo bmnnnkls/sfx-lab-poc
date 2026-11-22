@@ -1,9 +1,9 @@
-import { DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, drawnInputs, findNodeDefinition, hasChannelOverride, liveSpec, RETURN_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
+import { ACTIVE_SPEC, DOWNMIX_TYPE, GROUP_IN_TYPE, MASTER_IN_TYPE, type NodeCategory, type NodeDefinition, type ParamSpec, type PortSpec, channelsOf, downmixLayout, drawnInputs, findNodeDefinition, hasChannelOverride, liveSpec, paramSockets, RETURN_IN_TYPE, TRACK_OUT_TYPE } from '../dsp'
 import { channelOverride } from './channel-counts'
 import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
 import { nodeTitles } from './titles'
-import { MODULE_NODE_TYPE, type ModuleDefinition, type ModuleLibrary, type ModulePort } from './module-types'
+import { MODULE_NODE_TYPE, type ModuleBypassPair, type ModuleDefinition, type ModuleLibrary, type ModulePort } from './module-types'
 import type { PatchNode } from './types'
 
 /** Which kind of patch a node belongs to: sound (`audio`) or notes (`notes`). */
@@ -47,7 +47,11 @@ export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords
   readonly category?: NodeCategory | 'Modules'
   /** The node refers to another track and the editor shows a track picker: `notes` takes notes from an instrument track, `return` sends to a return track, `audio` takes another track's sound. */
   readonly usesTrack?: 'notes' | 'return' | 'audio'
-  /** A note effect that can be switched off (notes then pass straight through). */
+  /**
+   * The node offers bypass (ADR-0008 rule 2): it has bypass pairs, so `whenInactive: 'bypass'` passes them on while it is off. A
+   * note effect with one notes input and one notes output, a module use with pairs (`bypassPairs`), and a sound node that declares
+   * `bypass` (none until I4b step 3 declares them).
+   */
   readonly bypassable?: boolean
   readonly domain?: NodeDomain
 }
@@ -133,6 +137,36 @@ const outsidePorts = (
     return { id, label, ...(port?.kind === undefined ? {} : { kind: port.kind }), ...(port?.channels === undefined ? {} : { channels: port.channels }) }
   })
 
+/** How a port of a use travels (ADR-0008 rule 14's "transport"): notes, or audio, a control's value among it. */
+const transportOf = (port: ShapePort | undefined): 'notes' | 'audio' | undefined => (port === undefined ? undefined : port.kind === 'notes' ? 'notes' : 'audio')
+
+/**
+ * Whether a pair of a module's ports can be a bypass pair (ADR-0008 rule 14): an input and an output of the module, of the same
+ * transport (notes with notes, audio with audio).
+ */
+export const isBypassPair = (definition: ModuleDefinition, pair: ModuleBypassPair, modules: ModuleLibrary): boolean => {
+  const input = definition.inputs.find((port) => port.id === pair.input)
+  const output = definition.outputs.find((port) => port.id === pair.output)
+  if (!input || !output) return false
+  const [inside] = outsidePorts(definition, [input], 'inputs', modules)
+  const [outside] = outsidePorts(definition, [output], 'outputs', modules)
+  return transportOf(inside) !== undefined && transportOf(inside) === transportOf(outside)
+}
+
+/**
+ * The pairs a use of the module passes while it is bypassed (ADR-0008 rule 14): those its definition declares, else the default pair
+ * of a module with exactly one input and one output that are both sound signals or both notes (a control's value is no signal to
+ * pass on: VCV's rule, never unrelated signals), else none.
+ */
+export const bypassPairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
+  if (definition.bypass !== undefined) return definition.bypass
+  if (definition.inputs.length !== 1 || definition.outputs.length !== 1) return []
+  const [input] = outsidePorts(definition, definition.inputs, 'inputs', modules)
+  const [output] = outsidePorts(definition, definition.outputs, 'outputs', modules)
+  const kind = input?.kind ?? 'signal'
+  return kind !== 'control' && kind === (output?.kind ?? 'signal') ? [{ input: definition.inputs[0]!.id, output: definition.outputs[0]!.id }] : []
+}
+
 /** The domain a module works in, from what is inside it. Undefined while it is empty (it fits anywhere). */
 export const moduleDomain = (definition: ModuleDefinition, modules: ModuleLibrary, seen = new Set<string>()): NodeDomain | undefined => {
   if (seen.has(definition.id)) return undefined
@@ -177,6 +211,9 @@ const socketPort = (port: PortSpec): ShapePort => {
   return { ...rest, kind: 'control' }
 }
 
+/** The socket of a use's `active` (ADR-0008 rule 12), drawn after its ports as a node's sockets are. */
+const USE_SOCKETS: readonly ShapePort[] = paramSockets({ params: [ACTIVE_SPEC] }).map((port) => socketPort(port))
+
 /**
  * The ends of a graph take their owner's layout (ADR-0006 rule 5), which the compiler gets from the owner. A card knows only its
  * own definition, so the ends' cards are shown at the default layout, stereo; the wires into and out of them are drawn by what the
@@ -204,6 +241,7 @@ const soundShape = (definition: NodeDefinition, channels: number | undefined, ma
     inputs: drawnInputs(definition, (port) => shapePort(definition.type, port, fixed), socketPort),
     outputs: outputs.map((port) => shapePort(definition.type, port, made ?? fixed)),
     ...(override ? { hasChannelOverride: true } : {}),
+    ...(definition.bypass !== undefined && definition.bypass.length > 0 ? { bypassable: true } : {}),
   }
   soundShapes.set(key, shape)
   return shape
@@ -235,12 +273,14 @@ export const describeNode = (node: PatchNode, modules: ModuleLibrary = []): Node
   }
   const definition = findModule(modules, node.moduleId)
   if (!definition) return undefined
+  // A use has `active` beside its knobs, with its socket after its ports (ADR-0008 rule 12; I4b decision 25: every use).
   return {
     label: definition.name,
     category: 'Modules',
-    inputs: outsidePorts(definition, definition.inputs, 'inputs', modules),
+    inputs: [...outsidePorts(definition, definition.inputs, 'inputs', modules), ...USE_SOCKETS],
     outputs: outsidePorts(definition, definition.outputs, 'outputs', modules),
-    params: moduleParams(definition, modules),
+    params: [...moduleParams(definition, modules), ACTIVE_SPEC],
+    ...(bypassPairs(definition, modules).length > 0 ? { bypassable: true } : {}),
     domain: moduleDomain(definition, modules),
   }
 }

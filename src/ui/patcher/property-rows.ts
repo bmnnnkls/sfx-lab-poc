@@ -1,4 +1,4 @@
-import { type ControlResolution, type NodeShape, type ParamSpec, type PatchNode, resolveSpec } from '@core'
+import { ACTIVE_PARAM, type ControlResolution, type NodeShape, type ParamSpec, type PatchNode, resolveSpec } from '@core'
 import type { WireRow } from './route-rows'
 
 /** One line of the property editor: a parameter as this node has it, what drives it, and where "reset" goes. */
@@ -31,7 +31,8 @@ export const rowsOf = (
   driven: ReadonlyMap<string, string>,
   wires: ReadonlyMap<string, readonly WireRow[]> = new Map(),
 ): readonly PropertyRow[] =>
-  shape.params.map((param) => {
+  // `active` has no row: the power control stands for it (until I4b step 9, the editor's On / Off / Bypass select).
+  shape.params.filter((param) => param.id !== ACTIVE_PARAM).map((param) => {
     const spec = resolveSpec(node, param)
     return {
       spec,

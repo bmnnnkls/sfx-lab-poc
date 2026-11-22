@@ -3,7 +3,7 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, defaultVoiceSettings, diffProject, exampleProjects, findNodeDefinition } from '../../src/core'
+import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, defaultVoiceSettings, diffProject, exampleProjects, findNodeDefinition, ACTIVE_PARAM } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
@@ -531,8 +531,8 @@ const rampLane = (id: string, target: AutomationLane['target'], beats: number, p
   points: Array.from({ length: points + 1 }, (_, i) => ({ id: `${id}-${i}`, beat: (i * beats) / points, value: (i % 2) * 0.6 + 0.2, interpolation: i % 3 === 2 ? ('hold' as const) : ('linear' as const) })),
 })
 
-/** The first parameter of a node that a lane can sweep: a range, not a list of options. */
-const sweepable = (type: string): string | undefined => findNodeDefinition(type)?.params.find((param) => !param.options && param.max > param.min)?.id
+/** The first parameter of a node that a lane can sweep: a range, not a list of options, and not the `active` switch (ADR-0008 rule 1). */
+const sweepable = (type: string): string | undefined => findNodeDefinition(type)?.params.find((param) => !param.options && param.max > param.min && param.id !== ACTIVE_PARAM)?.id
 
 /**
  * Step 7's amended check (engine PI I1): every path but the note events themselves, which may allocate (their objects,
@@ -975,6 +975,8 @@ export const setsScene = (): SceneRun => {
   const recall = (graph: Patch, domain: 'patch' | 'fx', moved: boolean): EngineCommand[] =>
     graph.nodes.flatMap((node) =>
       (findNodeDefinition(node.type)?.params ?? [])
+        // Not the `active` switch (ADR-0008 rule 1): the scene recalls the values it recalled before.
+        .filter((spec) => spec.id !== ACTIVE_PARAM)
         .map((spec): EngineCommand => {
           const stored = node.params[spec.id] ?? spec.default
           const span = Math.min(spec.max - spec.min, 100)

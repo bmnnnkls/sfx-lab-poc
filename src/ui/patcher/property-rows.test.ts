@@ -16,6 +16,11 @@ describe('property rows', () => {
     expect(row(list, 'mode').hasSocket).toBe(false)
   })
 
+  it('shows no row for the switch: the power control stands for it (ADR-0008 rule 1)', () => {
+    expect(describeNode(createNode('filter', 0, 0))!.params.at(-1)!.id).toBe('active')
+    expect(rows('filter', { params: { ...createNode('filter', 0, 0).params, active: 0 } }).some((r) => r.spec.id === 'active')).toBe(false)
+  })
+
   it('a driven parameter says by what', () => {
     const list = rows('filter', {}, new Map([['cutoff', 'Control']]))
     expect(row(list, 'cutoff').drivenBy).toBe('Control')

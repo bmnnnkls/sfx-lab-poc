@@ -22,11 +22,11 @@ const play = (patch: Patch) => {
 describe('note nodes have parameter sockets', () => {
   it('one per numeric parameter, none for a choice, with the words of the parameter', () => {
     const shape = describeNode(createNode('transpose', 0, 0))!
-    expect(shape.inputs.map((port) => port.id)).toEqual(['in', 'param:semitones'])
+    expect(shape.inputs.map((port) => port.id)).toEqual(['in', 'param:semitones', 'param:active'])
     expect(shape.inputs[1]).toMatchObject({ kind: 'control', param: 'semitones', range: { min: -24, max: 24, default: 0 } })
     expect(shape.inputs[1]!.description).toBeTruthy()
     const scale = describeNode(createNode('scaleLock', 0, 0))!
-    expect(scale.inputs.map((port) => port.id)).toEqual(['in']) // root and scale are both choices
+    expect(scale.inputs.map((port) => port.id)).toEqual(['in', 'param:active']) // root and scale are both choices; the switch is not
   })
 
   it('a control can be wired into one; the note wires keep their kinds', () => {

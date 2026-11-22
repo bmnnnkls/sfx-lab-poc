@@ -1,5 +1,5 @@
 import { projectWithSampleBindings } from '../preset'
-import { flattenPatch, setNodeParam } from '../patch'
+import { MODULE_NODE_TYPE, flattenPatch, setNodeParam } from '../patch'
 import type { Project } from '../project'
 import { controlGraph, flatControlNodeId, resolveControlTarget } from './resolve'
 import { controlTargetKey, type ControlValue } from './types'
@@ -41,6 +41,9 @@ export const projectWithControlValues = (project: Project, overrides: readonly C
       }
       continue
     }
+    // A use's `active` has no node in the flat patch to hold it: the engine finds a use only from I4b step 4, by its scopes, and a
+    // flattened graph would hide the use's stored switch from the diff (`useSwitches`). Its override reaches the engine directly.
+    if (target.nodeType === MODULE_NODE_TYPE) continue
     const graph = controlGraph(next, target.owner, target.domain)
     if (!graph) continue
     const patch = setNodeParam(flattenPatch(graph, project.modules), flatControlNodeId(target), target.paramId, clamped)

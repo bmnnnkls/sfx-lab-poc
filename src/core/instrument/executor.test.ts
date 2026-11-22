@@ -51,7 +51,8 @@ describe('the parameter frame', () => {
     const { stage } = running(patch)
     setStageParam(stage, 'h', 'gain', Number.NaN)
     setStageParam(stage, 'h', 'nope', 3)
-    expect(Array.from(nodeOf(stage, 'h').values)).toEqual([1])
+    // The gain, then its switch (ADR-0008 rule 1), both as they were.
+    expect(Array.from(nodeOf(stage, 'h').values)).toEqual([1, 1])
   })
 
   it('a curve is the buffer until cleared; afterwards the value is what the node last received from it, the float32 frame', () => {

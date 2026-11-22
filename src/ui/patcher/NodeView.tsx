@@ -54,7 +54,7 @@ interface NodeViewProps {
 /**
  * A card is a title, its sockets and, where it helps, a small picture of what the node does with its settings. What a node is
  * set to lives in the property editor (select the
- * card), so a patch reads as wiring. Cards show only state that matters at a glance (shared, a fixed channel count, bypassed, module).
+ * card), so a patch reads as wiring. Cards show only state that matters at a glance (shared, a fixed channel count, module).
  */
 export const NodeView = ({
   node,
@@ -89,7 +89,7 @@ export const NodeView = ({
   return (
     <ActionMenu subject={subject}>
     <div
-      className={`${styles.node} ${selected ? styles.selected : ''} ${node.bypassed ? styles.nodeBypassed : ''}`}
+      className={`${styles.node} ${selected ? styles.selected : ''}`}
       style={{ left: node.x, top: node.y, width: NODE_WIDTH }}
       data-testid={`node-${node.id}`}
       data-node={node.id}

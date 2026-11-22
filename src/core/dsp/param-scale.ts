@@ -49,6 +49,12 @@ export const fromSliderAt = (spec: ParamSpec, io: ScaleValue): void => {
   io[0] = spec.min + t * (spec.max - spec.min)
 }
 
+/**
+ * A boolean parameter: a stepped 0 or 1 (whatever its options say). It never ramps, like an option (ADR-0004 "The value of a
+ * parameter" rule 6), and holds to a morph's midpoint, then switches (ADR-0008 rule 1).
+ */
+export const isBooleanParam = (spec: Pick<ParamSpec, 'step' | 'min' | 'max'>): boolean => spec.step === 1 && spec.min === 0 && spec.max === 1
+
 /** Rounds to the parameter's step (e.g. whole MIDI notes), when it declares one. */
 export const snapToStep = (spec: ParamSpec, value: number): number =>
   spec.step ? Math.round(value / spec.step) * spec.step : value
