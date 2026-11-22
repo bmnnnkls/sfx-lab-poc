@@ -93,6 +93,8 @@ export class Voice {
   startedAt = 0
   /** The note's number: the run's note-on counter at its note-on (`VoiceRun`), what its own randomness derives from (ADR-0012 rule 1). */
   number = 0
+  /** How many notes it has started from silence (a mono restart is none): which voice a `newest` boundary's readers follow (`followBoundary`). */
+  starts = 0
   /**
    * Stolen and fading out (ADR-0007 rule 4): released, its note's identity given up, its sound added through a ramp to 0 over
    * `fadeFrames` (`Instrument.render`), then reset and kept as a spare. It counts as active, is never the newest and is never stolen
@@ -226,6 +228,7 @@ export class Voice {
     this.pitch = running.pitch
     this.startedAt = running.startedAt
     this.number = running.number
+    this.starts = running.starts
     this.fading = running.fading
     this.fadeLeft = running.fadeLeft
     this.rendered = running.rendered
@@ -287,6 +290,8 @@ export class Voice {
     const sounding = this.active && this.rendered
     if (sounding) this.carried = true
     else if (!this.active) this.carried = false
+    // From silence it is another source to what reads its newest output (`followBoundary`); a mono restart is the same one.
+    if (!sounding) this.starts++
     this.active = true
     this.released = false
     this.pitch = pitch
@@ -408,12 +413,13 @@ export class Voice {
   }
 
   /**
-   * Renders a block, or the part of one before or after one of its instrument's own note events (I4a decision 13): every lane's
+   * Renders a block, or the part of one before or after one of its instrument's own note events (I4a decision 13; `midBlock`, a part that is
+   * not the block's last: its switches are read after the last one): every lane's
    * stage, lane 0 first, then with more than one lane their sums (`LaneSum`). The facts first (`advanceFacts`); after the stages have
    * run, the ramps move on by the frames rendered. Without frames the facts are left as they are, so the next render's ramps start
    * where the last one left them.
    */
-  render(frames: number, tempo = DEFAULT_TEMPO): void {
+  render(frames: number, tempo = DEFAULT_TEMPO, midBlock = false): void {
     if (frames > 0) this.advanceFacts(frames)
     const stages = this.stages
     for (let lane = 0; lane < stages.length; lane++) {
@@ -421,6 +427,8 @@ export class Voice {
       const context = stage.context
       context.frames = frames
       context.tempo = tempo
+      // A segment that is not its block's last: its switches are read at the block's end (I4b decision 2).
+      stage.deferScan = midBlock
       runStage(stage)
     }
     if (this.laneSum !== null) this.laneSum.sum(frames)

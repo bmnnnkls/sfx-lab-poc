@@ -1,6 +1,6 @@
 import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
+import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquadInto, designRingSeconds } from './biquad'
 import { HeldParams } from './held-params'
 import { cappedTail, heldValue } from './tail'
 import { FREQUENCY, NO_VOICE, PITCH } from '../voice-facts'
@@ -245,8 +245,8 @@ const KEY_TRACK_OCTAVES_DOWN = KEY_TRACK_CENTRE / 12
 const filterTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number => {
   const octavesDown = KEY_TRACK_OCTAVES_DOWN * heldValue(values, PARAMS, KEY_TRACK)
   const lowest = heldValue(values, PARAMS, CUTOFF) * 2 ** -octavesDown
-  const design = designBiquad(Math.round(heldValue(values, PARAMS, MODE)), lowest, heldValue(values, PARAMS, RESONANCE), sampleRate, heldValue(values, PARAMS, GAIN))
-  return cappedTail(ringSeconds(design, sampleRate, Math.round(heldValue(values, PARAMS, SLOPE)) === 1 ? 2 : 1))
+  // Through scratch, making nothing: a switch calls this on the audio thread when it stops the filter (I4b).
+  return cappedTail(designRingSeconds(Math.round(heldValue(values, PARAMS, MODE)), lowest, heldValue(values, PARAMS, RESONANCE), sampleRate, heldValue(values, PARAMS, GAIN), Math.round(heldValue(values, PARAMS, SLOPE)) === 1 ? 2 : 1))
 }
 
 export const filterNode: NodeDefinition = {

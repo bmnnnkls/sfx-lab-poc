@@ -738,3 +738,116 @@ slot per switchable node; the probe's `alloc/scene/telemetry` read 0.448 B/block
 Timing not measured: the per-block path is untouched, and the machine's load (25 to 33) was above the harness's
 limit during review. Gate: typecheck; 5356 unit tests; golden 184, the 61 renders exact, block mode exact; smoke 278,
 audio 37; links. Commit: faab2e7.
+
+Step 2: switching nodes off and on. A switch's state per node and per stage copy (voice × lane included) lives in
+`instrument/switch.ts` as slices of one array per stage copy: running, entering, leaving, off, never run since the
+voice started (`UNRUN`), the fade's level, the time it stopped and its tail. Switches are read at a block's end (a
+binding's last frame through the socket's downmix, else a curve's last frame, else the stored or set value), once per
+block even when the track splits it (`deferScan`), and applied from the next block's start; a voice from silence, a
+stage's first block and a node an install made new read each switch as the order reaches it, and an off part is
+skipped from frame 0 with no fade. Only stages with a bound switch, or a set or a curve on one, are read, and a
+restart walks the switches only while a stage is restless, so the shipped content reads nothing. The fade is linear
+over `fadeMs` at the node's outputs; a reversed fade turns round from its level; outputs are cleared once, at the first
+skipped block. **A node that keeps its input in its state (it declares a tail or a gap) also fades its audio inputs,
+in sequence with its outputs on one level** (off: inputs, then outputs; on: outputs, then inputs), so the dry path
+passes one ramp and a resume does not replay the step frozen into its state: such a node takes two fades (10 ms) to
+switch, a call for the owner. Rule 5: an audio input or a route reads the buffer (the fade, then zeros); a binding
+follows its source, holds a value or blends from it back to the source over one fade, **one mechanism for every
+path** (`settle()` in `switch.ts`, the only code that moves a binding; its state in the reader's own table or switch,
+so an install carries it with the reader). A source changing phase (full level, away, or not run since its voice or
+stage started) only flags its reader stages; each reader settles its bindings at the end of its own block, when the
+source has rendered that block and not the next, whatever the stage order, split blocks included, so a hold is the
+source's last frame before it left. A binding that has read nothing yet (its reader's first block, a voice from
+silence, one a build made) holds the stored value while the source is not at full level, the value stored now (a set
+on the bound parameter and an install reach it as they reach an unbound value, below); several bindings follow ADR-0004's sum, else the stored value: while every one
+holds the stored value one carries it and the others hold 0, while any follows, blends or holds what it read those
+holding the stored value add nothing, and the first back blends from the whole stored value; a held binding blends back
+once the source runs at full level from a block's first frame, and a re-off during a blend holds the blend's last
+frame. Across the `newest` boundary the shared stage settles from the newest voice's node phase and its own last read,
+a different slot or a voice restarted from silence counting as swapped.
+
+`runStage` skips an off node (no sums, tables or `process`; latch counts kept); a sum leaves off, cleared sources out,
+and a reader whose input has one source left reads it in place through views made at build (sinks excepted, as the mix
+reads a sink's input), bit for bit the patch without the others. Wake: a node that declares a tail and was off longer
+than the tail its held values gave at the stop is `reset()`; `wake: 'reset'` always; the filter's, EQ's and reverb's
+tail declarations allocate nothing now (equal to HEAD over 120 000 cases), a wired parameter read at its base until
+step 7 keeps the tail current; at a stop, a bound parameter that held still through the block counts at the value it
+holds, a moving one at the last tail worked out. Installs: a kept switch whose fade span the new wiring changes
+(an effect given an input) has its level mapped onto the new span; bound switch wires are in `wiring`; an unbound switch has an automation target
+with no buffer (a curve's first and last frames written into the switch's state, decision 1's 512 bytes avoided); a
+kept node keeps its state, fade and holds; a kept reader of a node rebuilt in place keeps its hold while the node
+reads off and blends back when it reads on; an off node settles an install's input fade, so it never holds the
+install up; a changed node off in both plans does not duck. ADR-0008 rules 1, 4 and 10 follow decision 2 (the step's
+text names rules 1 and 4; row 2 names 10 too), and rule 6 follows the Design's waking bullet (a node with no declared
+tail resumes). Rule 4 and the Design's fade bullet do not yet say that a tail node takes two fades, nor the Design's
+rule 5 bullet the reading of rule 5 below: both wait for the owner's answers.
+
+Owner's call on the check: **the note-on block** with three of four oscillators stored off is within the floor (+0.019
+µs at the call, before the rebuild; the floor the one-oscillator voice's range of trials); with three off by a velocity
+binding it is +0.13 to +0.18 µs over, outside that floor in the quietest runs, the cost of reading three bindings at
+frame 0: accepted by the owner on 2026-11-22 (the harness's own spread is that range, and the runs' medians vary by
+0.016 µs, so no wider floor applies). The rebuild's review found the harness timed the block only; it now times the
+note-on with its block, the restart walk included, and the figures move by that walk (below), the render's cost
+unchanged (alternating the two measures on the same code: render only +0.157 to +0.192 µs by velocity).
+
+Reviews and rework: the gate's rework read a single source in place and added rule 5 across `newest`; review round 1 fixed a
+binding that jumped when its source came back (−28.3 dBFS, now −89.9), a hold taken mid-block in a split block, the
+dry path faded twice (−55.6 in a chatter, now under −60), fixed tails that replayed a stale ring (−18.3 dBFS), the
+per-switch automation buffer and the build heap (+28%, now +11.6%); round 2 fixed a re-off during a blend across
+`newest` falling to 0, a curve read only after a split block's first segment, an install held up by an off node, an
+early release across `newest`, a boundary hold cut by an install and a rebuilt off node dropping its readers' holds;
+round 3 still found the hold built apart on each path (a global source re-off during a blend jumping back to its
+live value, a voice from silence reading the last note's hold, a rebuilt node across `newest` dropping its hold, a
+binding added or a shared reader rebuilt across `newest` reading 0), and the owner had a fresh senior rebuild it as the
+one mechanism above: the per-source capture, the pending hold and release flags, the stand-in and its carried mode
+are gone, and the five cases are tests. The rebuild's review (round 1 of its own rework) found a kept effect given an
+input switching off with a step (−32.4 dBFS, now −80.0), a bound parameter's stored value missed by sets and installs
+(0.3 where a whole build reads −0.6), two stored-off bindings reading 0, a bound reverb size's tail taken from the
+stored value (79 369 frames instead of 1 087 335) and the note-on walk untimed; all fixed. Its round 2 had an
+install always apply the plan's stored value (after a live set, an install back to the running plan's value kept the
+set); its review found that wrote a stale value into voices built after the install (`[0.1, 0.3, 0.3, 0.3, 0.1,
+0.3]` after a set of 0.1). The owner left the rule to the coordinator, who settled it as **a bound parameter's stored
+value follows the rules of an unbound parameter's value**: a set changes it in every copy; an install applies the new
+plan's value where it differs from the running plan's, unless set while the build was pending; a voice built late
+takes it from the first voice (I4a decision 10). Round 3 put that in, its review finding no blocker
+(`switching-stored.test.ts`: bound and unbound alike in every copy, late voices equal to the first, the order of the
+late voice's install and its copy from the first voice pinned; NaN equal to NaN in the install's comparison, as for
+an unbound value).
+
+Left: **the build heap is +11.4 to +12.5% over
+I4a** on the flagship rows (32×4: about 9.5 MB; the rebuild within 0.2% of the step before it), about 96 B per switch
+object and a view per state slice, indexing by offset next, for the owner and step 10; a voice table reading a wider
+global source through its own downmix now reads its own sum at its block's end (untested: no switchable global node
+is wider than mono); in a split block, a newest voice's node reaching full level in an earlier segment starts the
+shared blend a block early (timing only); `alloc/scene/low-light/7-drop` reads 0.97 or 0.57 B/block by run order
+(within 1 B, unexplained); a tail-bearing node set and then stopped works its tail out on the audio thread (ADR-0005
+rule 1's derive after a set; no probe case sets a value before a stop, one for step 10); a stop under a moving
+binding takes the last tail worked out (exact needs `tailSeconds` to write into a scratch array, not return a boxed
+number: ADR-0005's, or step 7's current tail); a set on a bound parameter's stored value jumps (no automation target
+to ramp it), heard only while every binding holds the stored value; `adopt` allocates on an install (an iterator, a
+`.find` closure, `forget()`'s `[]`, the lazy lists), `fillHold` fills the whole block view, and the tail at a stop
+counts a parameter as still when its block's first and last values match, nits; `verification.md` lists the
+note-on runner and the switch scene (nineteen scenes) at step 11.
+
+Owner's questions: the two fades (10 ms) of a tail node, above; the build heap, above; rule 5's wording, "a binding
+that has read nothing of its source holds the stored value while the source is not at full level", this step's
+reading of "a part that has not run since its voice started" (ADR-0008 unchanged); only `newest` boundaries carry
+holds, a shared binding of a summed voice output reading the sum; **the fade's shape**: the check passes at its
+settings, but on a node that fades its inputs resonant settings pass the −60 dBFS bound (filter at 150 Hz, resonance
+15: −56.7, chatter −50.1, a plain gain after it −60.7; 24 dB at 300 Hz, resonance 8, chatter −48.9; delay 3 ms,
+feedback 0.9: −57.4, the input fade's end ringing into the output fade's corner), and a linear fade turned round
+mid-way leaves a corner that uses the margin up for inputs over about −21 dBFS (chatter on gain −61.4, a single fade
+−67.6). The Design fixes a linear fade: a raised cosine, or a resonant case in the check with the bound named as
+level- and resonance-dependent, is the owner's; whether the accepted note-on figure is read against the measure with
+the walk (off by velocity about +0.22 µs, against +0.18 at the call); I4a's install rule, found here and not changed:
+after a live set, a structural command (a recall or replace that also rewires) whose plan stores the running plan's
+value keeps the set, bound or not, so the engine differs from a whole build until the next set.
+
+Numbers, after the rebuild: click bound on the 110 Hz sine at −20 dBFS, gain −67.6, filter −75.4, delay −66.0, reverb −71.2, Pan −70.6,
+compressor −67.6 dBFS, reversals and chatter at blocks of 1 to 128 under −60; note-on with the walk timed, three
+runs at load 4.5, three of four oscillators stored off +0.047, +0.074, +0.094 µs (floors 0.100, 0.093, 0.090: over by
+0.004 in one; within in 5 of 6 such runs), off by velocity +0.263, +0.219, +0.216 µs; allocation probe
+169 rows within 1 B/block of I4a, `alloc/scene/switch` 0, clean; scenes A/B against HEAD at load 3, none flagged,
++1.3 to +1.8% in all (worst `low-light/1-intro` +6.2%; the review's interleaved pairs +0.9% summed, worst
+`glass-rain/2-rain` +3.4%, from the per-node switch checks on the per-block path). Gate: typecheck; 5427 unit tests; golden 184, the 61 renders
+exact, block mode exact; smoke 278, audio 37; links. Commit: (this commit).

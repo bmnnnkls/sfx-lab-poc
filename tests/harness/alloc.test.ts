@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { AudioTrackRuntime } from '../../src/core/engine/audio-track-runtime'
 import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
+import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, telemetryScene, unisonScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene } from './alloc'
 
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
@@ -264,6 +265,33 @@ describe('allocation probe', () => {
     expect(apart).toBeGreaterThan(0.001)
     const fork = scene.forkAt(150)
     fork.run(50)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the switch scene: its filter, LFO and insert delay go off and on every 20 blocks, the same on a fork', () => {
+    const scene = switchScene()
+    expect(scene.id).toBe('scene/switch')
+    expect(scene.loopBlocks).toBe(40)
+    expect(scene.trialBlocks).toBe(1160)
+    const internals = (run: SceneRun) => (run as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get('switch') as unknown as {
+      instrument: { running(): { copies: ReadonlyArray<ReadonlyArray<{ byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> }>> }; voiceNotes(): Array<{ slot: number }> }
+      fx: { running: { running(): { stage: { byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> } } } }
+    }
+    const states = (): number[] => {
+      const track = internals(scene)
+      const slot = track.instrument.voiceNotes()[0]!.slot
+      const voice = track.instrument.running().copies[slot]![0]!
+      return [switchState(voice.byId.get('switch_filt')!), switchState(voice.byId.get('switch_lfo')!), switchState(track.fx.running.running().stage.byId.get('switch_fx_echo')!)]
+    }
+    // Block 0's set is read at its end and faded over blocks 1 and 2; the delay's set at block 5, the LFO's at 10.
+    scene.run(15)
+    expect(states()).toEqual([3, 3, 3])
+    scene.run(25)
+    expect(states()).toEqual([0, 0, 0])
+    const sound = scene.record(40)
+    expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
+    const fork = scene.forkAt(40)
+    fork.run(40)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
   })
 

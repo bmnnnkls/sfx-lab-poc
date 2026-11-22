@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, requireNodeDefinition } from '../dsp'
+import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } from './executor'
@@ -7,6 +7,7 @@ import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
+import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, phaseNext, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle } from './switch'
 
 /*
  * Instantiating a plan's stage (ADR-0005, ADR-0010 rule 2): every node created and its buffers resolved to views of the pool, once.
@@ -176,6 +177,123 @@ export const stageContext = (sampleRate: number, samples: SampleLookup, expressi
 
 /** How long a node an install made new over a running graph fades its audio inputs in: the duck's up-fade (I4a decision 8). */
 export const INSTALL_FADE_SECONDS = 0.005
+
+/** A switch's fade when its definition declares none (ADR-0008 rule 4), in ms: the install's (`INSTALL_FADE_SECONDS`). */
+const SWITCH_FADE_MS = INSTALL_FADE_SECONDS * 1000
+/** The longest fade a definition may declare (ADR-0005 `fadeMs`). */
+const MAX_SWITCH_FADE_MS = 20
+
+/**
+ * Each plan node's tail cache (`SwitchTail`): its declaration, its instances' setups, and its tail at the plan's values, in frames (the
+ * longest of its instances'), worked out once per plan node where it is built, shared by every copy of it.
+ */
+const switchTails = new WeakMap<PlanNode, SwitchTail>()
+const switchTailOf = (node: PlanNode, definition: NodeDefinition): SwitchTail => {
+  ensureTailValues(node.values.length)
+  let tail = switchTails.get(node)
+  if (tail === undefined) {
+    const declare = definition.tailSeconds
+    const at = new Float64Array(node.values.length + 1)
+    at.set(node.values, 1)
+    const values = Float64Array.from(node.values)
+    if (declare !== undefined) for (const setup of node.setups) at[0] = Math.max(at[0] as number, Math.ceil(declare(setup, values) * setup.sampleRate))
+    tail = { declare, setups: node.setups, at }
+    switchTails.set(node, tail)
+  }
+  return tail
+}
+
+/** Each plan stage's nodes by their output buffers: which node writes a buffer (`StageBuild.switchOf`), worked out once per plan stage. */
+const producerIndexes = new WeakMap<PlanStage, ReadonlyMap<number, number>>()
+const producerIndexOf = (plan: PlanStage): ReadonlyMap<number, number> => {
+  let found = producerIndexes.get(plan)
+  if (found === undefined) {
+    const index = new Map<number, number>()
+    plan.nodes.forEach((node, n) => {
+      for (const buffer of node.outputs) index.set(buffer, n)
+    })
+    found = index
+    producerIndexes.set(plan, found)
+  }
+  return found
+}
+
+/**
+ * The scratch views every switch's input fade reads into (`SwitchInputs`), shared by every node of every graph: a node fills them just
+ * before it runs and nothing reads them after, so one set serves all. Grown where a node that needs more is built, never in a block.
+ */
+const switchScratch: Float32Array[] = []
+const switchScratchAt = (index: number): Float32Array => {
+  while (switchScratch.length <= index) switchScratch.push(new Float32Array(MAX_BLOCK_FRAMES))
+  return switchScratch[index] as Float32Array
+}
+
+/** A switch's input fade views over `ios` for the input ports in `ports`, on the shared scratch (`switchScratchAt`), one per source view. */
+const switchInputsOf = (ios: readonly NodeIO[], ports: Uint8Array): SwitchInputs => {
+  const sources: Float32Array[] = []
+  const targets: Float32Array[] = []
+  const scratchOf = (view: Float32Array): Float32Array => {
+    const at = sources.indexOf(view)
+    if (at >= 0) return targets[at] as Float32Array
+    const scratch = switchScratchAt(sources.length)
+    sources.push(view)
+    targets.push(scratch)
+    return scratch
+  }
+  return {
+    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs })),
+    sources,
+    targets,
+  }
+}
+
+/** A kept node's parameter, as a build pending records the sets it hears (`StageBuild.adopt`'s `storedSets`). */
+export const storedKey = (nodeId: string, paramId: string): string => `${nodeId}\u0000${paramId}`
+
+/** Each plan node's key and stored value per bound parameter (`storedChanges`), made once per plan node, shared by every copy. */
+const storedEntries = new WeakMap<PlanNode, Map<number, { readonly key: string; readonly stored: Float64Array }>>()
+const storedEntryOf = (node: PlanNode, definition: NodeDefinition, param: number): { readonly key: string; readonly stored: Float64Array } => {
+  let byParam = storedEntries.get(node)
+  if (byParam === undefined) {
+    byParam = new Map()
+    storedEntries.set(node, byParam)
+  }
+  let entry = byParam.get(param)
+  if (entry === undefined) {
+    entry = { key: storedKey(node.id, definition.params[param]?.id ?? ''), stored: Float64Array.of(node.values[param] as number) }
+    byParam.set(param, entry)
+  }
+  return entry
+}
+
+/** The new plan stores another value than the running plan (`stored`, `was`), as `Automation.share` tests it: NaN equals NaN. */
+const storedDiffers = (stored: number, was: number): boolean => !(stored === was || (stored !== stored && was !== was))
+
+/** No parameter set while a build was pending. */
+const NO_KEYS: ReadonlySet<string> = new Set<string>()
+
+/** A stage's bindings that hold when it has none, and a build's: never written. */
+const NO_LINKS: readonly HoldLink[] = []
+const NO_HELD: readonly HeldBinding[] = []
+
+/** A stage's bound switches when it has none: never written. */
+const NO_SWITCH_NODES: readonly RunningNode[] = []
+
+/** Each plan node's `SwitchSpec`, shared by every copy of it. */
+const switchSpecs = new WeakMap<PlanNode, SwitchSpec>()
+
+/** What a switch without bindings reads: nothing. */
+const NO_SOURCES: ReadonlyArray<readonly Float32Array[]> = []
+const NO_MATRICES: ReadonlyArray<DownmixMatrix | null> = []
+
+/** A switch's last wiring entry, its bindings' (`PlanNode.wiring`), or null for one without a binding. */
+const switchWiring = (node: PlanNode): string | null => (node.switch !== undefined && node.switch.bindings.length > 0 ? (node.wiring[node.wiring.length - 1] ?? null) : null)
+
+/** A reader's binding of this build whose source has a switch (`HoldLink`), and its table (null for a switch's own binding). */
+interface HeldBinding {
+  readonly link: HoldLink
+  readonly table: RunningTable | null
+}
 
 /** How far apart two lanes of one voice put their nodes' salts (`NodeSetup.voiceSalt`): above any slot, so no two copies share one. */
 export const LANE_SALT_STRIDE = 64
@@ -365,6 +483,30 @@ export class StageBuild implements BuildPart {
    * copy moves them (`Automation.joinStage` leaves them).
    */
   readonly sharesValues: Uint8Array
+  /** Which node writes a buffer, by index (`producerIndexOf`, shared by every copy). */
+  private readonly producers: ReadonlyMap<number, number>
+  /**
+   * The bindings of this copy's readers whose source has a switch, and its sums' sources that such a node writes: what an install or a
+   * copy placed after it settles (`settleHolds`), then forgets (`forget`).
+   */
+  private heldBindings: HeldBinding[] | null = null
+  private skippedSums: Array<{ readonly skip: Uint16Array; readonly k: number; readonly source: RunningSwitch; readonly alias: SumAlias | null }> = []
+  /** Those of its bindings whose source is a switch of this stage or of the global stage: the running stage's `holds` (made at the first). */
+  private holdLinks: HoldLink[] | null = null
+  /** The stage's `switchEvents` (`switch.ts`), shared by its switches and its bindings that hold; and its clock. */
+  private readonly switchEvents = new Int32Array(SWITCH_EVENTS)
+  private readonly clock = new Float64Array(1)
+  /**
+   * Its kept bound parameters (a table carried on, or a bound switch) whose stored value the new plan changes, and that value: taken at
+   * the install unless the parameter was set while the build was pending (ADR-0008 rule 5's stored value follows the rules an unbound
+   * parameter's value follows, I4a's `Automation.share`; a voice built later takes it from the first voice, `Automation.joinStage`).
+   */
+  private storedChanges: Array<{ readonly key: string; readonly table: RunningTable | null; readonly sw: RunningSwitch | null; readonly stored: Float64Array }> | null = null
+  /** Its kept switches whose fade's span changed, and the running one's span: mapped at the install (`respanSwitch`). */
+  private respans: Array<{ readonly sw: RunningSwitch; readonly from: number }> | null = null
+  /** Every switch's state of this copy, one after another (`nextSwitchState`), and how many are made. */
+  private switchStates: Float64Array | null = null
+  private switchesMade = 0
 
   constructor(
     private readonly plan: PlanStage,
@@ -384,8 +526,15 @@ export class StageBuild implements BuildPart {
      * the duck before the install (`fadeDown`, on the running node) and up after, or only down when the new plan leaves it unwired.
      */
     private readonly fadeFrom: FadeSources | null = null,
+    /**
+     * What a binding of a buffer of another stage holds by (ADR-0008 rule 5): the switch of the global stage's node writing it, for an
+     * instrument's voice and shared stages, or a `newest` boundary's hold (`BoundaryHold`), for its shared stage; a sum leaves out only a
+     * switch's outputs (`switchOf`). Null: only this stage's nodes.
+     */
+    private readonly outer: ((buffer: number) => RunningSwitch | BoundaryHold | null) | null = null,
   ) {
     this.copy = voice < 0 ? 0 : voice * pool.lanes + lane
+    this.producers = producerIndexOf(plan)
     this.frameContext = stageContext(context.sampleRate, context.samples, context.expression)
     this.frameContext.frames = 1
     this.units = nodeUnits === null ? plan.nodes.length : nodeUnits.reduce((sum, units) => sum + units, 0)
@@ -430,6 +579,82 @@ export class StageBuild implements BuildPart {
       this.lists.set(index, found)
     }
     return found
+  }
+
+  /** The switch of what writes `buffer`: a node of this stage, or what `outer` names; null for none (a node without one, a sum's buffer). */
+  switchOf(buffer: number): RunningSwitch | null {
+    const index = this.producers.get(buffer)
+    if (index !== undefined) return index < this.nodes.length ? (this.nodes[index] as RunningNode).switch : null
+    const outer = this.outer?.(buffer) ?? null
+    return outer instanceof RunningSwitch ? outer : null
+  }
+
+  /** What a binding of `buffer` holds by: the switch of the node writing it, here or in the global stage, or a `newest` boundary's hold. */
+  private holdSourceOf(buffer: number): RunningSwitch | BoundaryHold | null {
+    const index = this.producers.get(buffer)
+    if (index !== undefined) return index < this.nodes.length ? (this.nodes[index] as RunningNode).switch : null
+    return this.outer?.(buffer) ?? null
+  }
+
+  /**
+   * A sum of a node (`PlanSum`, resolved to views): a source written by a node with a switch is left out while that node is off
+   * (`RunningSum.skip`, which the switch keeps), and an input whose sum has one source left is read in place (`SumAlias`): per source that
+   * no downmix takes, each instance's input list of the source's buffer, made here, swapped into the node's `aliasIos` at a block edge.
+   */
+  private makeSum(sum: PlanSum, node: PlanNode, definition: NodeDefinition, ios: readonly NodeIO[], aliasIos: () => readonly NodeIO[]): RunningSum {
+    const targets = this.views(sum.target)
+    const downmix = downmixOf(sum)
+    const switched = sum.sources.map((source) => this.switchOf(source))
+    const skip = switched.some((sw) => sw !== null) ? new Uint16Array(sum.sources.length + 1) : null
+    // A sink's input is read by the graph's mix too (`PlanNode.sink`), not only by the node: its sum always runs (with one source left
+    // it is copied, `sumFrames`; `RunningSum.skip` says what that gives).
+    const port = skip === null || sum.sources.length < 2 || sum.target === node.sink ? -1 : node.inputs.indexOf(sum.target)
+    // A mono source is heard in every channel (its one view in each); one the table takes is read whole.
+    const sources = sum.sources.map((source, k) => (downmix[k] === null ? targets.map((_, channel) => this.view(source, channel)) : this.views(source)))
+    let alias: SumAlias | null = null
+    if (skip !== null && port >= 0) {
+      // Each source's input list per instance, the lists the sum reads it through (a lifted instance's channel list, `single`): no new one.
+      const spec = definition.inputs[port]
+      const perChannel = node.lifted && spec !== undefined && followsChannels(spec)
+      const lists: Array<readonly Float32Array[] | null> = []
+      for (let k = 0; k < sum.sources.length; k++) {
+        for (let instance = 0; instance < ios.length; instance++) lists.push(downmix[k] !== null ? null : perChannel ? this.single(sum.sources[k] as number, instance) : (sources[k] as Float32Array[]))
+      }
+      alias = new SumAlias(skip, port, aliasIos(), lists)
+    }
+    if (skip !== null) {
+      for (let k = 0; k < switched.length; k++) {
+        const sw = switched[k]
+        if (sw === null || sw === undefined) continue
+        sw.addSum(skip, k, alias)
+        this.skippedSums.push({ skip, k, source: sw, alias })
+      }
+    }
+    return {
+      targets,
+      sources,
+      downmix,
+      only: sum.sources.length === 1 ? (downmix[0] ?? null) : null,
+      skip: skip ?? undefined,
+      alias,
+    }
+  }
+
+  /**
+   * `holder`'s binding `k` reads `buffer`: when the node writing it has a switch (here or in the global stage), or a `newest` boundary's
+   * node does, the binding holds while that node is not running (ADR-0008 rule 5), settled by this stage or by the boundary.
+   */
+  private holdFrom(holder: Holder, table: RunningTable | null, k: number, buffer: number): void {
+    const source = this.holdSourceOf(buffer)
+    if (source === null) return
+    table?.holdable(k, this.switchEvents)
+    const switched = source instanceof RunningSwitch ? source : null
+    const link: HoldLink = { holder, k, source: switched, stage: null }
+    if (switched !== null) {
+      switched.addHolder(link, this.switchEvents)
+      ;(this.holdLinks ??= []).push(link)
+    } else (source as BoundaryHold).links.push(link)
+    ;(this.heldBindings ??= []).push({ link, table })
   }
 
   /** One channel of a buffer as a list of its own, one per buffer and channel for all its readers. */
@@ -488,7 +713,17 @@ export class StageBuild implements BuildPart {
     const carried = from === null ? null : ((keep as StageKeep).match.tables[index] as Int16Array)
     const tables = node.tables.length === 0 ? NO_TABLES : node.tables.map((table, t) => {
       const kept = carried === null ? -1 : (carried[t] as number)
-      if (from !== null && kept >= 0) return new RunningTable(table, 0, this.first, from.tables[kept] as RunningTable)
+      if (from !== null && kept >= 0) {
+        const carriedOn = new RunningTable(table, 0, this.first, from.tables[kept] as RunningTable)
+        // A bound parameter whose stored value the new plan changes takes it at the install, as an unbound one's value does (I4a's
+        // `Automation.share`: only where the plans differ, unless it was set while the build was pending).
+        const was = ((keep as StageKeep).match.running.nodes[at] as PlanNode).values[table.param] as number
+        if (table.bindings.length > 0 && storedDiffers(node.values[table.param] as number, was)) {
+          const { key, stored } = storedEntryOf(node, definition, table.param)
+          ;(this.storedChanges ??= []).push({ key, table: carriedOn, sw: null, stored })
+        }
+        return carriedOn
+      }
       const made = new RunningTable(table, node.values[table.param] as number, this.first)
       // Over a running stage, a new table starts as in a first block, whatever the stage's next block is.
       made.fresh = keep !== null
@@ -498,7 +733,16 @@ export class StageBuild implements BuildPart {
       const table = tables[t] as RunningTable
       const ids = table.ids
       for (let r = 0; r < ids.length; r++) this.routes.set(ids[r] as string, { table, index: r })
+      // A binding whose source can be switched off holds while its source is not running (ADR-0008 rule 5); a wider source's binding
+      // reads the node's own downmix of it (a sum), whose source is the one switched.
+      const bindings = (node.tables[t] as PlanNode['tables'][number]).bindings
+      for (let k = 0; k < bindings.length; k++) this.holdFrom(table, table, k, readsAt(node, bindings[k] as number)[0] as number)
     }
+    const runningSwitch = node.switch === undefined ? null : this.makeSwitch(node, definition, values, ios, from, rewired, at)
+    // Its own `NodeIO`s for reading an input in place, made only for a node one of whose sums can come down to one source.
+    let ownAliasIos: NodeIO[] | null = null
+    const aliasIos = (): readonly NodeIO[] => (ownAliasIos ??= ios.map((io): NodeIO => ({ inputs: [...io.inputs], outputs: io.outputs })))
+    const runningSums = node.sums.length === 0 ? NO_SUMS : node.sums.map((sum) => this.makeSum(sum, node, definition, ios, aliasIos))
     // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
     const frameSources: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
     const frameInputs: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
@@ -584,17 +828,7 @@ export class StageBuild implements BuildPart {
       createdLatched: node.latched,
       curves: new Array<Float64Array | null>(count).fill(null),
       curveCount: 0,
-      sums: node.sums.length === 0 ? NO_SUMS : node.sums.map((sum): RunningSum => {
-        const targets = this.views(sum.target)
-        const downmix = downmixOf(sum)
-        return {
-          targets,
-          // A mono source is heard in every channel (its one view in each); one the table takes is read whole.
-          sources: sum.sources.map((source, k) => (downmix[k] === null ? targets.map((_, channel) => this.view(source, channel)) : this.views(source))),
-          downmix,
-          only: sum.sources.length === 1 ? (downmix[0] ?? null) : null,
-        }
-      }),
+      sums: runningSums,
       blockMode: node.blockMode,
       wired: anyWired(node.inputs),
       frameIos,
@@ -610,7 +844,20 @@ export class StageBuild implements BuildPart {
       fadeIos: fade === null ? NO_IOS : fade.ios,
       fadeSources: fade === null ? NO_VIEWS : fade.sources,
       fadeTargets: fade === null ? NO_VIEWS : fade.targets,
+      switch: runningSwitch,
+      aliasIos: ownAliasIos ?? NO_IOS,
+      aliased: 0,
+      blending: 0,
     })
+    for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).owner = this.nodes[index] as RunningNode
+    for (let k = 0; k < runningSums.length; k++) {
+      const alias = (runningSums[k] as RunningSum).alias
+      if (alias !== null && alias !== undefined) alias.node = this.nodes[index] as RunningNode
+    }
+    if (runningSwitch !== null) {
+      const bindings = (node.switch as NonNullable<PlanNode['switch']>).bindings
+      for (let k = 0; k < bindings.length; k++) this.holdFrom(runningSwitch, null, k, bindings[k] as number)
+    }
     if (from === null) {
       if (fade !== null) {
         this.fades.push(this.nodes[index] as RunningNode)
@@ -626,15 +873,122 @@ export class StageBuild implements BuildPart {
   }
 
   /**
+   * A node's switch (`switch.ts`): its bindings' views and their downmix, its outputs, its fade (`fadeMs`, 5 ms by default, 0 to 20),
+   * the scratch views its audio inputs fade through when it keeps its input in its state, and its tail at the plan's values. A kept
+   * node's state is the running node's, shared as its values are, and its bindings' holds too when its switch reads the same sources
+   * (ADR-0010 rule 3: a kept part that is off stays off, one mid-fade fades on).
+   */
+  private makeSwitch(node: PlanNode, definition: NodeDefinition, values: Float64Array, ios: readonly NodeIO[], from: RunningNode | null, rewired: boolean, at: number): RunningSwitch {
+    const plan = node.switch as NonNullable<PlanNode['switch']>
+    const sources = plan.bindings.length === 0 ? NO_SOURCES : plan.bindings.map((buffer) => this.views(buffer))
+    // A node that keeps its input in its state fades its wired audio inputs too (`SwitchInputs`), on the shared scratch.
+    let inputs: SwitchInputs | null = null
+    if (keepsInput(definition)) {
+      const ports = new Uint8Array(node.inputs.length)
+      for (let p = 0; p < ports.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') ports[p] = 1
+      if (anyMarked(ports, ports.length)) inputs = switchInputsOf(ios, ports)
+    }
+    const spec = this.switchSpecOf(node, definition, inputs !== null, sources)
+    const kept = from?.switch ?? null
+    const runningPlan = from === null ? null : ((this.keep as StageKeep).match.running.nodes[at] as PlanNode)
+    const sameWires = kept !== null && runningPlan !== null && (!rewired || switchWiring(runningPlan) === switchWiring(node)) && kept.sources.length === plan.bindings.length
+    // Its state is its slice of the stage's array; a kept node's is the running node's.
+    const state = kept?.state ?? RunningSwitch.initState(this.nextSwitchState(), spec.span, spec.tail.at[0] as number, node.values[plan.param] as number)
+    // Its outputs, each view once: one instance's by port, as they are; a lifted node's in one list.
+    const outputs = ios.length === 1 ? (ios[0] as NodeIO).outputs : [[...new Set(ios.flatMap((io) => io.outputs.flat()))]]
+    const made = new RunningSwitch(spec, values, sources, state, kept !== null && sameWires ? kept.holds : null, outputs, this.switchEvents, inputs)
+    // A kept bound switch whose stored value the new plan changes takes it at the install (`setSwitchStored`), by the same rule.
+    if (runningPlan !== null && plan.bindings.length > 0 && storedDiffers(node.values[plan.param] as number, runningPlan.values[plan.param] as number)) {
+      const { key, stored } = storedEntryOf(node, definition, plan.param)
+      ;(this.storedChanges ??= []).push({ key, table: null, sw: made, stored })
+    }
+    // A kept node that now fades its inputs too, or no longer does: its level goes onto the new span at the install (`respanSwitch`).
+    if (kept !== null && kept.span !== spec.span) (this.respans ??= []).push({ sw: made, from: kept.span })
+    return made
+  }
+
+  /** The stage's array of switch states (`SWITCH_SLOTS` each, every switch of its plan), made at its first switch; the next one's slice. */
+  private nextSwitchState(): Float64Array {
+    if (this.switchStates === null) {
+      let count = 0
+      for (const node of this.plan.nodes) if (node.switch !== undefined) count++
+      this.switchStates = new Float64Array(count * SWITCH_SLOTS)
+    }
+    const at = this.switchesMade++ * SWITCH_SLOTS
+    return this.switchStates.subarray(at, at + SWITCH_SLOTS)
+  }
+
+  /** What every copy of a plan node's switch shares (`SwitchSpec`), made once per plan node. */
+  private switchSpecOf(node: PlanNode, definition: NodeDefinition, fadesInputs: boolean, sources: ReadonlyArray<readonly Float32Array[]>): SwitchSpec {
+    let spec = switchSpecs.get(node)
+    if (spec === undefined) {
+      const fadeMs = Math.min(MAX_SWITCH_FADE_MS, Math.max(0, definition.fadeMs ?? SWITCH_FADE_MS))
+      const total = Math.max(1, Math.round((fadeMs / 1000) * this.context.sampleRate))
+      spec = {
+        param: (node.switch as NonNullable<PlanNode['switch']>).param,
+        total,
+        span: fadesInputs ? 2 * total : total,
+        wakeReset: definition.wake === 'reset',
+        tail: switchTailOf(node, definition),
+        matrices: sources.length === 0 ? NO_MATRICES : sources.map((views) => (views.length > 1 ? downmixMatrix(layoutOf(views.length), layoutOf(1)) : null)),
+      }
+      switchSpecs.set(node, spec)
+    }
+    return spec
+  }
+
+  /**
+   * Where the graph is installed, or a voice copy placed after it: each binding of this copy whose source has a switch reads what its
+   * shared state says (a table an install carries on holds, or blends, as the running one did); one the build made new is settled as in
+   * a first block by its source's phase now, a source in the stage's first block settling it at its read (a boundary's are settled by
+   * the instrument, `followBoundary`); and the stage settles them all at its first block's end, or a voice's at its next start from
+   * silence (`HOLD_EVENTS`). Each sum leaves out the sources whose node is off and cleared. Then it forgets them.
+   */
+  private settleHolds(): void {
+    const held = this.heldBindings ?? NO_HELD
+    let away = 0
+    for (let h = 0; h < held.length; h++) {
+      const { link, table } = held[h] as HeldBinding
+      const { holder, k, source } = link
+      table?.syncHold(k)
+      if (source !== null && holder.isNew(k)) settle(holder, k, phaseNext(source), FIRST, 0, null, 0, source.total)
+      if (holder.mode(k) !== FOLLOW) away++
+    }
+    this.switchEvents[HOLD_AWAY] = away
+    this.switchEvents[HOLD_EVENTS] = this.holdLinks !== null ? 1 : 0
+    // A sum of this copy leaves out a source whose node is off with its outputs cleared, as the running graph's sums did.
+    const sums = this.skippedSums
+    for (let s = 0; s < sums.length; s++) {
+      const { skip, k, source, alias } = sums[s] as (typeof sums)[number]
+      const flag = leftOut(source) ? 1 : 0
+      if (skip[k] === flag) continue
+      skip[k] = flag
+      skip[skip.length - 1] = (skip[skip.length - 1] as number) + (flag === 1 ? 1 : -1)
+      if (alias !== null) refreshAlias(alias)
+    }
+    this.forget()
+  }
+
+  /** What only a settle reads (`settleHolds`) goes: a graph installed, or made whole and never settled, keeps none of it. */
+  forget(): void {
+    this.heldBindings = null
+    this.skippedSums = []
+  }
+
+  /**
    * At the install, once the running graph has played its last block (ADR-0010 rule 3): what kept nodes don't share with the running
    * ones (a rewired node's values, latch counts still to show), a sample, track or tuning the new plan names on a kept node (unless
    * `sampled`, a sample set since the build started, which the running node took), and the stage's own state: its next block is a
    * first one when the running stage's was, and is rendered at full rate (block mode's frame is the full render's last, bit for
    * bit, so a kept node doesn't move, and a new table's sources render their frame 0). Does nothing for a graph made whole.
    */
-  adopt(sampled: ReadonlySet<string>): void {
+  adopt(sampled: ReadonlySet<string>, storedSets: ReadonlySet<string> = NO_KEYS): void {
+    this.settleHolds()
     const keep = this.keep
     if (keep === null) return
+    const respans = this.respans
+    if (respans !== null) for (let r = 0; r < respans.length; r++) respanSwitch((respans[r] as (typeof respans)[number]).sw, (respans[r] as (typeof respans)[number]).from)
+    this.respans = null
     const moved = this.moved
     for (let k = 0; k < moved.length; k++) {
       const { node, from, rewired, settings } = moved[k] as Moved
@@ -652,9 +1006,23 @@ export class StageBuild implements BuildPart {
       node.playing.trackId = next.trackId ?? null
       node.playing.tuningId = next.tuningId ?? null
     }
+    // The stored values of bound parameters the new plan changes, after a rewired node took the running values.
+    const changes = this.storedChanges
+    if (changes !== null) {
+      for (let c = 0; c < changes.length; c++) {
+        const { key, table, sw, stored } = changes[c] as (typeof changes)[number]
+        if (storedSets.has(key)) continue
+        if (table !== null) table.setStoredAt(stored, 0)
+        else if (sw !== null) setSwitchStored(sw, stored, 0)
+      }
+      this.storedChanges = null
+    }
     const stage = this.running
     stage.fresh = keep.stage.fresh
     stage.fullRate = true
+    // The switches go on as the kept nodes' shared states say, absences counted on the running stage's clock; read at the first block's end.
+    stage.clock[0] = keep.stage.clock[0] as number
+    recountSwitches(stage)
   }
 
   /** The fade's length in frames: the duck's (`INSTALL_FADE_SECONDS`). */
@@ -752,7 +1120,30 @@ export class StageBuild implements BuildPart {
     const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
     const byId = new Map<string, RunningNode>()
     for (let n = 0; n < nodes.length; n++) byId.set((nodes[n] as RunningNode).id, nodes[n] as RunningNode)
-    this.stage = { nodes, byId, context: this.context, routes: this.routes, fresh: true, blockNodes, frameContext: this.frameContext, fullRate: false, fading: 0 }
+    const switches = nodes.filter((node) => node.switch !== null)
+    this.stage = {
+      nodes,
+      byId,
+      context: this.context,
+      routes: this.routes,
+      fresh: true,
+      blockNodes,
+      frameContext: this.frameContext,
+      fullRate: false,
+      fading: 0,
+      switches,
+      boundSwitches: switches.reduce((count, node) => count + ((node.switch as RunningSwitch).sources.length > 0 ? 1 : 0), 0),
+      boundSwitchNodes: switches.some((node) => (node.switch as RunningSwitch).sources.length > 0) ? switches.filter((node) => (node.switch as RunningSwitch).sources.length > 0) : NO_SWITCH_NODES,
+      switchEvents: this.switchEvents,
+      clock: this.clock,
+      deferScan: false,
+      holds: this.holdLinks ?? NO_LINKS,
+    }
+    // Each binding's reader stage: a source's first read in this stage's first block is the binding's first too (`settle`).
+    const links = this.holdLinks ?? NO_LINKS
+    for (let h = 0; h < links.length; h++) (links[h] as HoldLink).stage = this.stage
+    // A switch may be away from rest from the start when one is bound or stored off (`RESTLESS`): a voice's restart then reads them.
+    this.switchEvents[RESTLESS] = switches.some((node) => (node.switch as RunningSwitch).sources.length > 0 || ((node.switch as RunningSwitch).values[(node.switch as RunningSwitch).param] as number) <= 0.5) ? 1 : 0
     return this.stage
   }
 }

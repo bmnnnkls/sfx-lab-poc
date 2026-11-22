@@ -1232,6 +1232,52 @@ export const liveArpScene = (pressing = true): SceneRun => {
   })
 }
 
+/** The switch scene's cycle in blocks: each switched node goes off at one block of it and on again 20 blocks later. */
+export const SWITCH_CYCLE = 40
+
+/**
+ * Switching nodes off and on (I4b step 2): a held chord on a voice whose filter, whose LFO (bound to a pan's position, routed into the
+ * filter's cutoff) and whose insert graph's delay are each switched every 20 blocks by `track/setParam`, the same command objects every
+ * cycle of `SWITCH_CYCLE` blocks: the reads at a block's end, the fades of the outputs and of a delay's and a filter's inputs, the skip
+ * of a node that is off, a binding that holds and a route that falls to its base, the wake (a filter reset after its tail, a delay
+ * resuming), in every voice copy and in an insert graph. Probed after everything, so every earlier row keeps its place.
+ */
+export const switchScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 2 } },
+      { id: 'lfo', type: 'lfo', params: { rate: 3 } },
+      { id: 'pan', type: 'pan' },
+      { id: 'amp', type: 'gain', params: { gain: 0.15 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>pan.in', 'pan.out>amp.in', 'amp.out>out.in', 'lfo.out>pan.param:pan', 'lfo.uni>filt.param:cutoff@0.2'],
+    { prefix: 'switch_' },
+  )
+  const fx = patchOf(
+    [{ id: 'in', type: 'trackIn' }, { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } }, { id: 'out', type: 'trackOut' }],
+    ['in.out>echo.in', 'echo.out>out.in'],
+    { prefix: 'switch_fx_' },
+  )
+  const track = instrumentTrack({ id: 'switch', name: 'Switch', patch, fx, voices: 8, clips: {} }, base.sceneCount)
+  const set = (graph: 'patch' | 'fx', nodeId: string, value: number): EngineCommand => ({ type: 'track/setParam', graph, trackId: 'switch', nodeId, paramId: ACTIVE_PARAM, value })
+  const at: Array<EngineCommand | undefined> = Array.from({ length: SWITCH_CYCLE }, () => undefined)
+  at[0] = set('patch', 'switch_filt', 0)
+  at[20] = set('patch', 'switch_filt', 1)
+  at[10] = set('patch', 'switch_lfo', 0)
+  at[30] = set('patch', 'switch_lfo', 1)
+  at[5] = set('fx', 'switch_fx_echo', 0)
+  at[25] = set('fx', 'switch_fx_echo', 1)
+  // The loop is the cycle (at the project's 120 BPM), so every window holds a whole number of them.
+  return new SceneRun('scene/switch', { ...base, tracks: [track] }, 0, [held('switch', 48), held('switch', 52), held('switch', 55)], {
+    loopBeats: (SWITCH_CYCLE * BLOCK_SIZE * 2) / SAMPLE_RATE,
+    everyBlock: (block) => at[block % SWITCH_CYCLE],
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1684,8 +1730,11 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(liveArp))
   const liveArpHeld = liveArpScene(false)
   rows.push(await measureSceneAllocation(liveArpHeld))
+  // Nodes switched off and on (I4b step 2), after everything, so every row above keeps its place.
+  const switching = switchScene()
+  rows.push(await measureSceneAllocation(switching))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

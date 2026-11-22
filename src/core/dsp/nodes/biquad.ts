@@ -131,9 +131,12 @@ export const designBiquadInto = (out: Float64Array, args: Float64Array): void =>
  * 24 dB slope is two) ring longer: a double pole's ring `(n + 1)·rⁿ` first grows, then dies. A pole on or outside the unit
  * circle never dies: `Infinity`.
  */
-export const ringSeconds = (c: Coefficients, sampleRate: number, sections: 1 | 2 = 1): number => {
-  const discriminant = c.a1 * c.a1 - 4 * c.a2
-  const radius = discriminant < 0 ? Math.sqrt(c.a2) : Math.max(Math.abs((-c.a1 + Math.sqrt(discriminant)) / 2), Math.abs((-c.a1 - Math.sqrt(discriminant)) / 2))
+export const ringSeconds = (c: Coefficients, sampleRate: number, sections: 1 | 2 = 1): number => ringSecondsOf(c.a1, c.a2, sampleRate, sections)
+
+/** `ringSeconds` from the two feedback coefficients alone, the same arithmetic: no object made. */
+export const ringSecondsOf = (a1: number, a2: number, sampleRate: number, sections: 1 | 2 = 1): number => {
+  const discriminant = a1 * a1 - 4 * a2
+  const radius = discriminant < 0 ? Math.sqrt(a2) : Math.max(Math.abs((-a1 + Math.sqrt(discriminant)) / 2), Math.abs((-a1 - Math.sqrt(discriminant)) / 2))
   if (!(radius < 1)) return Infinity
   if (radius === 0) return 0
   // The time constant in samples: the ring falls by e every `tau` samples.
@@ -144,4 +147,22 @@ export const ringSeconds = (c: Coefficients, sampleRate: number, sections: 1 | 2
   let x = level + 1 + Math.log(level + 1)
   for (let step = 0; step < 20; step++) x -= (x - Math.log(x) - 1 - level) / (1 - 1 / x)
   return (x * tau) / sampleRate
+}
+
+/** The scratch `designRingSeconds` designs into: a tail declaration runs on the audio thread when a switch stops a node (I4b), and makes nothing. */
+const RING_ARGS = new Float64Array(5)
+const RING_OUT = new Float64Array(5)
+
+/**
+ * `ringSeconds(designBiquad(mode, cutoff, q, sampleRate, gainDb), sampleRate, sections)`, the same arithmetic, through scratch arrays: no
+ * object made, for the tail declarations (ADR-0005 `tailSeconds`), which a switch calls on the audio thread.
+ */
+export const designRingSeconds = (mode: number, cutoff: number, q: number, sampleRate: number, gainDb: number, sections: 1 | 2 = 1): number => {
+  RING_ARGS[DESIGN_CUTOFF] = cutoff
+  RING_ARGS[DESIGN_Q] = q
+  RING_ARGS[DESIGN_RATE] = sampleRate
+  RING_ARGS[DESIGN_GAIN] = gainDb
+  RING_ARGS[DESIGN_MODE] = mode
+  designBiquadInto(RING_OUT, RING_ARGS)
+  return ringSecondsOf(RING_OUT[A1] as number, RING_OUT[A2] as number, sampleRate, sections)
 }

@@ -1,6 +1,6 @@
 import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquad, designBiquadInto, ringSeconds } from './biquad'
+import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquadInto, designRingSeconds } from './biquad'
 import { HeldParams } from './held-params'
 import { cappedTail, heldValue } from './tail'
 
@@ -173,9 +173,11 @@ class Eq implements DspNode {
  * stays well under a second, the mid band's peak at Q 10 and 200 Hz the longest.
  */
 const eqTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number => {
-  const v = (index: number) => heldValue(values, PARAMS, index)
-  const ring = (mode: number, freq: number, q: number, gain: number) => ringSeconds(designBiquad(mode, freq, q, sampleRate, gain), sampleRate)
-  return cappedTail(ring(LOW_SHELF, v(LOW_FREQ), SHELF_Q, v(LOW_GAIN)) + ring(PEAK, v(MID_FREQ), v(MID_Q), v(MID_GAIN)) + ring(HIGH_SHELF, v(HIGH_FREQ), SHELF_Q, v(HIGH_GAIN)))
+  // No closure and no object: a switch calls this on the audio thread when it stops the EQ (I4b).
+  const low = designRingSeconds(LOW_SHELF, heldValue(values, PARAMS, LOW_FREQ), SHELF_Q, sampleRate, heldValue(values, PARAMS, LOW_GAIN))
+  const mid = designRingSeconds(PEAK, heldValue(values, PARAMS, MID_FREQ), heldValue(values, PARAMS, MID_Q), sampleRate, heldValue(values, PARAMS, MID_GAIN))
+  const high = designRingSeconds(HIGH_SHELF, heldValue(values, PARAMS, HIGH_FREQ), SHELF_Q, sampleRate, heldValue(values, PARAMS, HIGH_GAIN))
+  return cappedTail(low + mid + high)
 }
 
 export const eqNode: NodeDefinition = {

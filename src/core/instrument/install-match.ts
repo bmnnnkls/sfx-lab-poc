@@ -100,11 +100,17 @@ const carriedTables = (next: PlanNode, running: PlanNode): Int16Array =>
     return next.wiring[next.inputs.length + t] === running.wiring[running.inputs.length + at] ? at : -1
   })
 
+/** The node stays off by the plan's values: its switch has no binding and stores off (ADR-0008 rule 1). */
+const offInPlan = (node: PlanNode): boolean => node.switch !== undefined && node.switch.bindings.length === 0 && node.switch.value <= 0.5
+
 /**
  * Matches `next`'s stages with `running`'s, stage by stage in the same order (an instrument's global, shared and voice stages, an
- * insert graph's one): null when either plan holds an id twice, so no one-to-one match exists.
+ * insert graph's one): null when either plan holds an id twice, so no one-to-one match exists. `offNow` says which running nodes are
+ * switched off and stay off by their values (by stage and index; none without it): a changed node that is off in the running graph and
+ * in the new plan's values is not heard, so it does not duck (I4b "Installs and switches"); a new one counts as off before, a removed one
+ * as off after.
  */
-export const matchPlans = (running: readonly PlanStage[], next: readonly PlanStage[]): PlanMatch | null => {
+export const matchPlans = (running: readonly PlanStage[], next: readonly PlanStage[], offNow: ((stage: number, index: number) => boolean) | null = null): PlanMatch | null => {
   if (running.length !== next.length || !uniqueIds(running) || !uniqueIds(next)) return null
   const kept = new Set<string>()
   let ducks = false
@@ -114,12 +120,15 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
     const keeps = new Uint8Array(before.nodes.length)
     const from = new Int32Array(stage.nodes.length).fill(-1)
     const rewired = new Uint8Array(stage.nodes.length)
+    const offBefore = (index: number): boolean => offNow !== null && offNow(s, index)
     const tables = stage.nodes.map((node, index): Int16Array | null => {
       const at = byId.get(node.id)
       const old = at === undefined ? undefined : before.nodes[at]
+      // Changed, and heard in one of the plans while switched on in it.
+      const heardChange = (): boolean => (node.heard || (old?.heard ?? false)) && !(offInPlan(node) && (at === undefined || offBefore(at)))
       if (old === undefined || at === undefined || old.type !== node.type || !sameSetups(old.setups, node.setups)) {
         // New, or rebuilt in place of the running node of its id.
-        if (node.heard) ducks = true
+        if (heardChange()) ducks = true
         return null
       }
       from[index] = at
@@ -127,14 +136,14 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
       kept.add(node.id)
       if (!sameWiring(old.wiring, node.wiring)) {
         rewired[index] = 1
-        if (node.heard || old.heard) ducks = true
+        if (heardChange()) ducks = true
       }
-      if (playsOther(old, node) && (node.heard || old.heard)) ducks = true
+      if (playsOther(old, node) && heardChange()) ducks = true
       return carriedTables(node, old)
     })
     // Removed, or rebuilt: the running nodes nothing keeps.
     before.nodes.forEach((node, index) => {
-      if (keeps[index] === 0 && node.heard) ducks = true
+      if (keeps[index] === 0 && node.heard && !offBefore(index)) ducks = true
     })
     return { running: before, from, rewired, tables }
   })

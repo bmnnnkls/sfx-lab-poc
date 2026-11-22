@@ -9,6 +9,7 @@ import {
   latchEvents,
 } from '../dsp'
 import type { RunningTable } from './param-table'
+import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_DIRTY, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage } from './switch'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -47,6 +48,16 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  *   parameter at the block's last frame, as its last frame reads it; it couldn't render the whole block anyway, since the
  *   producers of its inputs may have rendered one frame.
  *
+ * A node with an `active` switch (ADR-0008 rules 1 and 4 to 6; `switch.ts`) is read at each block's end and changes from the next
+ * block's start; one that reads off where no block came before (a stage's first block, a voice's from silence, a node an install made
+ * new) is read as the loop reaches it and skipped from frame 0. A node that is off is skipped at the top of the loop: no sums, no
+ * tables, no `process`, its latch counts kept for when it wakes; its outputs are cleared at the first block it is skipped, and a sum
+ * leaves them out while they stay so (`RunningSum.skip`). A node fading on or off renders the whole block and its outputs go through
+ * the fade after it has run (and its audio inputs before, when it keeps its input in its state). At rest a node with a switch costs a
+ * check of its state, and a stage with no bound switch and no set or curve on one reads none at the block's end. A binding whose source
+ * is not running holds (rule 5): its stage settles it after the switches are read, once a source of its bindings has changed, here or
+ * in the global stage (`settleStage`), and at rest checks one flag.
+ *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
  * in `ParamFrame.latched` in its next block, and only then: it is cleared once the node has run. A curve counts nothing.
@@ -74,6 +85,16 @@ export interface RunningSum {
   readonly downmix: ReadonlyArray<DownmixMatrix | null>
   /** The matrix of a sum's only source when the table takes it: written into the target, as `downmixInto` writes it, not added to zero. */
   readonly only: DownmixMatrix | null
+  /**
+   * For a sum some of whose sources a node with a switch writes: per source, 1 while that node is off (its buffer cleared, nothing
+   * writing it: `switch.ts`), so the sum leaves it out, and after the sources how many are left out. Leaving a cleared buffer out
+   * changes no bit (a sum starts at +0 and no partial sum is −0). With one source left, added channel by channel, it is copied: the
+   * patch without the others reads a source of the input's channels in place, bit for bit what the copy gives; a mono source into a
+   * wider input it sums too, so there the copy keeps a −0 frame that patch makes +0. Absent when no source can be switched.
+   */
+  readonly skip?: Uint16Array
+  /** The reader reading the one source left in place (`SumAlias`), for a sum into an input with a source that can be switched; null otherwise. */
+  readonly alias?: SumAlias | null
 }
 
 /**
@@ -150,6 +171,16 @@ export interface RunningNode {
   /** The input views the fade reads, and the scratch views at the same index it writes. */
   fadeSources: readonly Float32Array[]
   fadeTargets: readonly Float32Array[]
+  /** Its `active` switch (`switch.ts`), on a node whose definition has one (`PlanNode.switch`); null on the others. */
+  readonly switch: RunningSwitch | null
+  /**
+   * Each instance's `NodeIO` for reading in place an input whose sum has one source left (`SumAlias`): its own arrays, which only
+   * `process` reads; empty for a node with no such sum. `aliased` counts the inputs read so now.
+   */
+  readonly aliasIos: readonly NodeIO[]
+  aliased: number
+  /** How many of its tables' bindings go back from a held value to their source now (`RunningTable.blend`), each block before they run. */
+  blending: number
 }
 
 /** Where `setStageRouteDepth` finds a route: its table and its place there. */
@@ -178,6 +209,30 @@ export interface RunningStage {
   fullRate: boolean
   /** How many of its nodes fade their inputs (`RunningNode.fadeDir` not 0): 0 at rest, the only thing `runStage` checks then. */
   fading: number
+  /** Its nodes with a switch, in order (`switch.ts`). */
+  readonly switches: readonly RunningNode[]
+  /** How many of those have a binding: read at every block's end; and those nodes. */
+  readonly boundSwitches: number
+  readonly boundSwitchNodes: readonly RunningNode[]
+  /**
+   * Shared by its switches: sets and curves on them since their last read (`EVENTS`: above 0, the block's end reads every switch), 1
+   * while one may be away from rest (`RESTLESS`: a voice's restart reads its switches again); and by its bindings that hold (`holds`): 1
+   * once a source of theirs has changed (`HOLD_EVENTS`: they settle at its block's end), and how many hold or blend (`HOLD_AWAY`).
+   */
+  readonly switchEvents: Int32Array
+  /**
+   * Its bindings that hold while their source is not running (ADR-0008 rule 5; `switch.ts`), whose source is a switch of this stage or
+   * of the instrument's global stage: settled at its block's end once one of those sources has changed (`settleStage`), and when a voice
+   * starts from silence (`restartHolds`). A `newest` boundary's are the instrument's (`followBoundary`).
+   */
+  readonly holds: readonly HoldLink[]
+  /** The frames it has rendered (element 0), which a switch's absence is counted in (ADR-0008 rule 6). */
+  readonly clock: Float64Array
+  /**
+   * Set by its owner for the next run: a segment that is not its block's last (a block its instrument splits at its own events), so its
+   * switches are read after the block's last segment, at the block's end (I4b decision 2). Cleared by its owner.
+   */
+  deferScan: boolean
 }
 
 /**
@@ -210,6 +265,12 @@ const settleFades = (stage: RunningStage): void => {
 export const restartStage = (stage: RunningStage, sounding = false): void => {
   stage.fresh = true
   if (stage.fading > 0 && !sounding) settleFades(stage)
+  // From silence its switches are read as in a first block (I4b decision 2), and its bindings start as in one; a mono restart's go on
+  // at block edges.
+  if (!sounding) {
+    if (stage.switches.length > 0) freshSwitches(stage, false)
+    if (stage.holds.length > 0) restartHolds(stage)
+  }
 }
 
 /**
@@ -234,6 +295,8 @@ export const resetStage = (stage: RunningStage): void => {
   }
   stage.fresh = true
   if (stage.fading > 0) settleFades(stage)
+  // Its switches are read as in a first block, and nothing a node holds is from before.
+  if (stage.switches.length > 0) freshSwitches(stage, true)
 }
 
 /**
@@ -271,6 +334,61 @@ const fadeInputs = (stage: RunningStage, node: RunningNode, frames: number): rea
 }
 
 /**
+ * An install's fade of the inputs of a node that is off (`runStage`'s skip): it reads nothing, so the fade is where it goes. Down (an
+ * install that changes them is coming), it is at 0 and holds there; up (after an install), it is over, the inputs at full gain, and the
+ * switch's own fade takes them when the node runs again.
+ */
+const settleOffFade = (stage: RunningStage, node: RunningNode): void => {
+  if (node.fadeDir < 0) {
+    node.fadeLevel = 0
+    return
+  }
+  node.fadeLevel = node.fadeTotal
+  node.fadeDir = 0
+  stage.fading--
+}
+
+/**
+ * A node that keeps its input in its state, with an install fading its inputs (`fadeInputs`) and its switch fading them too
+ * (`switch.ts`'s `fadeInputs`), in the same block: each audio input into the switch's scratch through both gains, the install's on the
+ * ports it fades, so the input still reaches 0 before the node stops and no step enters its state. The install's fade moves on as
+ * `fadeInputs` moves it; the switch's level moves on after the node has run (`fadeOutputs`). Returns the views the node runs with.
+ */
+const fadeBothInputs = (stage: RunningStage, node: RunningNode, sw: RunningSwitch, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
+  fadeSwitchInputs(sw, inputs, frames)
+  const total = node.fadeTotal
+  const dir = node.fadeDir
+  const start = node.fadeLevel
+  const step = 1 / total
+  const sources = inputs.sources
+  const targets = inputs.targets
+  const faded = node.fadeSources
+  for (let k = 0; k < sources.length; k++) {
+    // Only the ports the install fades: the same source views (`fadeSources`).
+    let covered = false
+    for (let f = 0; f < faded.length; f++) if (faded[f] === sources[k]) covered = true
+    if (!covered) continue
+    const target = targets[k] as Float32Array
+    let level = start
+    for (let i = 0; i < frames; i++) {
+      level += dir
+      if (level < 0) level = 0
+      else if (level > total) level = total
+      target[i] = (target[i] as number) * (level * step)
+    }
+  }
+  let level = start + dir * frames
+  if (level <= 0) level = 0
+  else if (level >= total) {
+    level = total
+    node.fadeDir = 0
+    stage.fading--
+  }
+  node.fadeLevel = level
+  return inputs.ios
+}
+
+/**
  * Frames `from` to `to` of `inputs` through `matrix`'s taps into `outputs`: `downmixInto`'s taps and arithmetic over a range,
  * so a block-mode reader's last frame is the full block's. Written (`write`), each frame is what `downmixInto` writes; added,
  * each frame is rounded to a float32 first, so a downmixed source adds the same float32 term as `downmixInto` into a buffer of
@@ -302,12 +420,31 @@ const downmixFrames = (matrix: DownmixMatrix, inputs: readonly Float32Array[], o
  */
 export const sumFrames = (sum: RunningSum, from: number, to: number): void => {
   const { targets, sources, downmix, only } = sum
+  // Sources whose node is off are left out (`RunningSum.skip`): their buffers are cleared, and adding them changes no bit.
+  const skip = sum.skip
+  const skipping = skip !== undefined && skip[sources.length] !== 0
   if (only !== null) {
-    downmixFrames(only, sources[0] as readonly Float32Array[], targets, from, to, true)
+    if (skipping) for (let c = 0; c < targets.length; c++) (targets[c] as Float32Array).fill(0, from, to)
+    else downmixFrames(only, sources[0] as readonly Float32Array[], targets, from, to, true)
     return
+  }
+  // One source left, added channel by channel: copied (see `RunningSum.skip` for what that gives against the patch without the others).
+  if (skipping && (skip as Uint16Array)[sources.length] === sources.length - 1) {
+    let k = 0
+    while ((skip as Uint16Array)[k] === 1) k++
+    if (downmix[k] === null) {
+      const views = sources[k] as readonly Float32Array[]
+      for (let c = 0; c < targets.length; c++) {
+        const target = targets[c] as Float32Array
+        const source = views[c] as Float32Array
+        for (let i = from; i < to; i++) target[i] = source[i] as number
+      }
+      return
+    }
   }
   for (let c = 0; c < targets.length; c++) (targets[c] as Float32Array).fill(0, from, to)
   for (let k = 0; k < sources.length; k++) {
+    if (skipping && (skip as Uint16Array)[k] === 1) continue
     const views = sources[k] as readonly Float32Array[]
     const matrix = downmix[k] as DownmixMatrix | null
     if (matrix !== null) {
@@ -320,6 +457,12 @@ export const sumFrames = (sum: RunningSum, from: number, to: number): void => {
       for (let i = from; i < to; i++) target[i] = (target[i] as number) + (source[i] as number)
     }
   }
+}
+
+/** Each table of the node whose bindings go back from a held value to their source fills its blend for the block (`RunningTable.blend`). */
+const blendTables = (node: RunningNode, frames: number): void => {
+  const tables = node.tables
+  for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).blend(frames)
 }
 
 /** Adds the sources into the target for the block's frames. */
@@ -367,13 +510,42 @@ export const runStage = (stage: RunningStage): void => {
   }
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
+    // A switch: read here in a first block; a node that is off is skipped; one fading renders whole and fades its outputs after.
+    const sw = node.switch
+    let switched = RUNNING
+    if (sw !== null) {
+      switched = sw.state[SWITCH_STATE] as number
+      if (switched !== RUNNING) {
+        if (switched >= FRESH) {
+          if (frames > 0) {
+            firstRead(stage, node, sw)
+            switched = sw.state[SWITCH_STATE] as number
+          } else switched = RUNNING
+        }
+        if (switched === OFF) {
+          if (sw.state[SWITCH_DIRTY] === 1) clearOutputs(sw)
+          // An install's fade of its inputs is complete for a node that reads nothing: it holds no install up, and comes to rest.
+          if (node.fadeDir !== 0) settleOffFade(stage, node)
+          continue
+        }
+      }
+    }
     const fades = fading && node.fadeDir !== 0
-    if (oneFrame && node.blockMode && !fades) {
+    if (oneFrame && node.blockMode && !fades && switched === RUNNING) {
       runOneFrame(node, context, stage.frameContext, frames)
       continue
     }
+    // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, or a switch's
+    // of a node that keeps its input in its state): its sum does not run.
+    const aliasing = node.aliased > 0 && !fades && (switched === RUNNING || (sw as RunningSwitch).inputs === null)
     const sums = node.sums
-    for (let k = 0; k < sums.length; k++) runSum(sums[k] as RunningSum, frames)
+    for (let k = 0; k < sums.length; k++) {
+      const sum = sums[k] as RunningSum
+      if (aliasing && sum.alias?.active === true) continue
+      runSum(sum, frames)
+    }
+    // Bindings going back from a held value to their source (rule 5), their sources run and summed by now.
+    if (node.blending > 0) blendTables(node, frames)
     const tables = node.tables
     for (let k = 0; k < tables.length; k++) {
       const table = tables[k] as RunningTable
@@ -383,8 +555,13 @@ export const runStage = (stage: RunningStage): void => {
     }
 
     const runs = node.runs
-    const ios = fades && frames > 0 ? fadeInputs(stage, node, frames) : node.ios
+    // An install's fade of its inputs (ADR-0010 rule 3), or a switch's for a node that keeps its input in its state; the install's first.
+    let ios = aliasing ? node.aliasIos : node.ios
+    const switchInputs = switched !== RUNNING && frames > 0 ? (sw as RunningSwitch).inputs : null
+    if (fades && frames > 0) ios = switchInputs !== null ? fadeBothInputs(stage, node, sw as RunningSwitch, switchInputs, frames) : fadeInputs(stage, node, frames)
+    else if (switchInputs !== null) ios = fadeSwitchInputs(sw as RunningSwitch, switchInputs, frames)
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
+    if (switched !== RUNNING && frames > 0) fadeOutputs(stage, node, sw as RunningSwitch, frames)
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {
       node.latched.fill(0)
@@ -393,6 +570,16 @@ export const runStage = (stage: RunningStage): void => {
 
     for (let k = 0; k < tables.length; k++) (tables[k] as RunningTable).commit(node.values)
     if (node.curveCount > 0) holdCurveEnds(node, frames)
+  }
+  if (frames > 0) {
+    stage.clock[0] = (stage.clock[0] as number) + frames
+    if (!stage.deferScan) {
+      // The switches read at the block's end (I4b decision 2): every bound one, the others when a set or a curve reached one.
+      if (stage.boundSwitches > 0 || (stage.switchEvents[EVENTS] as number) > 0) scanSwitches(stage, frames)
+      // Then its bindings whose source changed (here, or in the global stage before it): what each read at this block's last frame is
+      // still in its views (ADR-0008 rule 5).
+      if (stage.switchEvents[HOLD_EVENTS] !== 0) settleStage(stage, frames - 1)
+    }
   }
   stage.fresh = false
   stage.fullRate = false
@@ -411,6 +598,7 @@ const runOneFrame = (node: RunningNode, context: StageContext, frameContext: Sta
   const last = frames - 1
   const sums = node.sums
   for (let k = 0; k < sums.length; k++) sumLastFrame(sums[k] as RunningSum, last)
+  if (node.blending > 0) blendTables(node, frames)
   const tables = node.tables
   for (let k = 0; k < tables.length; k++) {
     const table = tables[k] as RunningTable
@@ -488,11 +676,43 @@ export const setStageParam = (stage: RunningStage, nodeId: string, paramId: stri
 const SET_VALUE = new Float64Array(1)
 
 /**
+ * A set from outside on a bound parameter, which takes none (ADR-0004): its stored value only, which a binding from a part that has not
+ * run reads (ADR-0008 rule 5): the table's (`RunningTable.setStoredAt`), or a bound switch's (`switch.ts`'s `setSwitchStored`).
+ */
+export const setBoundStored = (node: RunningNode, param: number, values: Float64Array, index: number): void => {
+  const table = node.tableOf[param] as number
+  if (table >= 0) (node.tables[table] as RunningTable).setStoredAt(values, index)
+  const sw = node.switch
+  if (sw !== null && sw.param === param) setSwitchStored(sw, values, index)
+}
+
+/**
+ * A copy of a node built later takes its bound parameters' stored values from the first copy's (`first`), as an unbound parameter's
+ * value is taken (`Automation.joinStage`): each table with bindings, and a bound switch.
+ */
+export const copyBoundStored = (node: RunningNode, first: RunningNode): void => {
+  const tables = node.tables
+  for (let t = 0; t < tables.length; t++) {
+    const table = tables[t] as RunningTable
+    const from = first.tables[t]
+    if (table.bindings.length > 0 && from !== undefined) table.setStoredAt(from.state, 0)
+  }
+  const sw = node.switch
+  if (sw !== null && sw.sources.length > 0 && first.switch !== null) copySwitchStored(sw, first.switch)
+}
+
+/**
  * `setStageParam` on one node, by parameter index, with the value in `values[index]` (a double passed to a call is boxed): the
  * jump, for every instance in turn. A bound parameter is left alone.
  */
 export const setNodeParam = (node: RunningNode, param: number, values: Float64Array, index: number): void => {
   if (node.bound[param] === 1) return
+  // A set on a switch is read at the block's end (I4b decision 2).
+  const sw = node.switch
+  if (sw !== null && sw.param === param) {
+    sw.events[EVENTS] = (sw.events[EVENTS] as number) + 1
+    sw.events[RESTLESS] = 1
+  }
   const value = values[index] as number
   const latch = node.latches[param]
   if (latch !== undefined && latchEvents(latch, node.values[param] as number, value) === 1) {

@@ -159,11 +159,19 @@ export class ReverbTank {
  * about +25 dB at the largest Size), so the tail falls that much further.
  */
 export const reverbTailSeconds = (sampleRate: number, values: Float64Array, spread = 0): number => {
-  const seconds = (length: number) => Math.max(1, Math.round(((length + spread) * sampleRate) / REFERENCE_RATE)) / sampleRate
   const feedback = reverbFeedback(heldValue(values, REVERB_PARAMS, SIZE))
   const mix = heldValue(values, REVERB_PARAMS, MIX)
   const level = (INPUT_GAIN * COMB_TUNING.length * WET_GAIN * mix) / (1 - feedback)
-  const combs = Math.max(...COMB_TUNING.map((length) => feedbackTailSeconds(seconds(length), feedback, level)))
-  const allpasses = ALLPASS_TUNING.reduce((sum, length) => sum + feedbackTailSeconds(seconds(length), ALLPASS_FEEDBACK, level), 0)
+  // Loops, no closure and no array: a switch calls this on the audio thread when it stops the reverb (I4b).
+  let combs = Number.NEGATIVE_INFINITY
+  for (let c = 0; c < COMB_TUNING.length; c++) {
+    const tail = feedbackTailSeconds(tunedSeconds(COMB_TUNING[c] as number, spread, sampleRate), feedback, level)
+    if (tail > combs) combs = tail
+  }
+  let allpasses = 0
+  for (let a = 0; a < ALLPASS_TUNING.length; a++) allpasses += feedbackTailSeconds(tunedSeconds(ALLPASS_TUNING[a] as number, spread, sampleRate), ALLPASS_FEEDBACK, level)
   return cappedTail(heldValue(values, REVERB_PARAMS, PREDELAY) / 1000 + combs + allpasses)
 }
+
+/** A line's length at `sampleRate`, in seconds: its tuning at the reference rate, spread, scaled and rounded as the tank sizes it. */
+const tunedSeconds = (length: number, spread: number, sampleRate: number): number => Math.max(1, Math.round(((length + spread) * sampleRate) / REFERENCE_RATE)) / sampleRate

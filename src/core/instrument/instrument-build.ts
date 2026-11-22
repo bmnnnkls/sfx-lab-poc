@@ -1,6 +1,7 @@
 import type { TrackExpression } from '../dsp'
 import type { SampleLookup } from '../sample'
-import type { RunningStage } from './executor'
+import type { RunningNode, RunningStage } from './executor'
+import { type BoundaryHold, type RunningSwitch, boundaryHold, switchedOff } from './switch'
 import type { Automation } from './automation'
 import { setStageSample } from './executor'
 import { AutomationPart, type BuildPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
@@ -9,7 +10,7 @@ import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } fro
 import type { InstrumentPlan } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type InstrumentMix, channelPairs, instrumentMix } from './instrument-mix'
-import { StageBuild, followPlaying, playingNow, stageContext, stageUnits } from './stage-build'
+import { StageBuild, followPlaying, playingNow, stageContext, stageUnits, storedKey } from './stage-build'
 import { Voice } from './voice'
 import { SPARE_VOICES } from './voice-pool'
 import type { Instrument } from './instrument'
@@ -479,8 +480,12 @@ export class InstrumentBuild extends GraphBuild {
   readonly contradicted: boolean
   /** Its install ducks the instrument's output (I4a decisions 7 and 9): a node it changes is heard; false with nothing running. */
   readonly ducks: boolean
+  /** The `newest` boundaries whose shared readers' bindings follow the newest voice's switched node (`BoundaryHold`). */
+  readonly boundaryHolds: readonly BoundaryHold[]
   /** The kept nodes whose sample was set while the build was pending: the running nodes took it (`StageBuild.adopt`). */
   private readonly sampled: Set<string>
+  /** The kept nodes' parameters set while the build was pending (`storedKey`): their stored value is not the plan's at the install. */
+  private readonly storedSets: Set<string>
   /** The running instrument it was built over; null when none runs. */
   private readonly over: RunningInstrument | null
   /** The instrument made from it (`attach`), which the voices built after the install go into. */
@@ -514,7 +519,13 @@ export class InstrumentBuild extends GraphBuild {
       const copy = of.copies.find((stages) => stages.length > 0)?.[0] as RunningStage
       return [playingNow(of.plan.global, of.global), playingNow(of.plan.shared, of.shared), playingNow(of.plan.voice, copy)]
     }
-    const match: PlanMatch | null = running === null ? null : matchPlans(playing(running), stagesOf(plan))
+    // A running node switched off by its value, in every copy that has it (the voice stage's every built voice): a change to it is not
+    // heard when the new plan keeps it off (no duck).
+    const offNow = (of: RunningInstrument) => (stage: number, index: number): boolean => {
+      const copies = stage === 0 ? [of.global] : stage === 1 ? [of.shared] : of.copies.flatMap((stages) => stages)
+      return copies.length > 0 && copies.every((copy) => switchedOff(copy.nodes[index] as RunningNode))
+    }
+    const match: PlanMatch | null = running === null ? null : matchPlans(playing(running), stagesOf(plan), offNow(running))
     // Each stage over the running one of the same copy, when the plans match.
     const was = running as RunningInstrument
     const keep = (stage: number, at: RunningStage | null) => (match === null || at === null ? null : { match: match.stages[stage]!, stage: at })
@@ -527,7 +538,22 @@ export class InstrumentBuild extends GraphBuild {
         : steadyBuffers([{ plan: plan.global, match: match.stages[0]! }, { plan: plan.voice, match: match.stages[2]! }, { plan: plan.shared, match: match.stages[1]! }], plan.boundaries)
     const over = running === null ? null : { steady, inputOnly: new Set<number>() }
     const global = new StageBuild(plan.global, plan.buffers, pool, context(), stageUnits(plan.global, match?.stages[0]), -1, 0, keep(0, running === null ? null : was.global), over)
-    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, running === null ? null : was.shared), over)
+    // The voice and shared stages read the global stage's buffers: a binding from a global node with a switch holds while it is off.
+    const outer = (buffer: number): RunningSwitch | null => global.switchOf(buffer)
+    // A `newest` boundary whose voice output a node with a switch writes: the shared stage's bindings of its target hold by that node in
+    // the newest voice (`BoundaryHold`, ADR-0008 rule 5), settled by the instrument before the shared stage runs (`followBoundary`).
+    const newest = plan.boundaries.filter((boundary) => boundary.kind === 'newest')
+    const boundaryHolds: BoundaryHold[] = []
+    const byTarget = new Map<number, BoundaryHold>()
+    newest.forEach((boundary, index) => {
+      const node = boundary.source < 0 ? -1 : plan.voice.nodes.findIndex((candidate) => candidate.outputs.includes(boundary.source))
+      if (node < 0 || plan.voice.nodes[node]?.switch === undefined) return
+      const hold = boundaryHold(index, node)
+      byTarget.set(boundary.target, hold)
+      boundaryHolds.push(hold)
+    })
+    const sharedOuter = (buffer: number): RunningSwitch | BoundaryHold | null => global.switchOf(buffer) ?? byTarget.get(buffer) ?? null
+    const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, running === null ? null : was.shared), over, sharedOuter)
     // A copy over a running one places its kept nodes' views; a copy the running instrument has none of creates every node (its units
     // worked out once, when a copy needs them).
     const keptUnits = stageUnits(plan.voice, match?.stages[2])
@@ -545,7 +571,7 @@ export class InstrumentBuild extends GraphBuild {
         () =>
           Array.from({ length: lanes }, (_, lane) => {
             const at = match === null ? null : runningCopy(slot, lane)
-            return new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over)
+            return new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over, outer)
           }),
         (stages) => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression),
         VOICE_UNITS_PER_LANE * lanes,
@@ -591,8 +617,13 @@ export class InstrumentBuild extends GraphBuild {
     // (no node that plays a sample can be in the global stage: no `usesSample` definition is `global`, held by `stages.test.ts`). A
     // kept node took it on the running instrument, whose instances and state are its own (`Automation` leaves their parameters).
     const sampled = new Set<string>()
+    // And the kept nodes' parameters set while it builds: a bound one's stored value set then is newer than the plan's (`StageBuild.adopt`).
+    const storedSets = new Set<string>()
     const target = {
-      setParamAt: (nodeId: string, paramId: string, values: Float64Array) => automation.setParamAt(nodeId, paramId, values),
+      setParamAt: (nodeId: string, paramId: string, values: Float64Array) => {
+        if (match?.kept.has(nodeId) === true) storedSets.add(storedKey(nodeId, paramId))
+        automation.setParamAt(nodeId, paramId, values)
+      },
       setRouteDepthAt: (wireId: string, values: Float64Array) => automation.setRouteDepthAt(wireId, values),
       setSample: (nodeId: string, sampleId: string | null) => {
         if (match?.kept.has(nodeId) === true) {
@@ -611,8 +642,10 @@ export class InstrumentBuild extends GraphBuild {
     super(pool, [global, shared, new FirstVoicePart(slots), wiring, before, mix], install, target, setUnits(voiceCount * lanes), [new RestVoicesPart(slots)], before)
     self.build = this
     this.sampled = sampled
+    this.storedSets = storedSets
     this.identity = match !== null
     this.contradicted = running !== null && match === null
+    this.boundaryHolds = boundaryHolds
     this.ducks = running === null ? false : match !== null ? match.ducks : anyHeard(stagesOf(plan)) || anyHeard(stagesOf(running.plan))
     this.recipe = recipe
     this.global = global
@@ -652,6 +685,12 @@ export class InstrumentBuild extends GraphBuild {
   attach(instrument: Instrument): void {
     this.attached = instrument
     this.installed = true
+    // Made whole, its stages are never settled (`StageBuild.adopt`): what only a settle reads goes now.
+    if (!this.identity) {
+      this.global.forget()
+      this.shared.forget()
+      for (const stage of this.builtStages()) stage.forget()
+    }
   }
 
   /** Whether a slot is a spare: the instrument's pool's, once installed; else the last `SPARE_VOICES`, as a new pool's. */
@@ -672,7 +711,7 @@ export class InstrumentBuild extends GraphBuild {
   private joinSlot(slot: SlotBuild): void {
     const attached = this.attached
     const stages = slot.stages
-    if (attached !== null) for (let lane = 0; lane < stages.length; lane++) (stages[lane] as StageBuild).adopt(this.sampled)
+    if (attached !== null) for (let lane = 0; lane < stages.length; lane++) (stages[lane] as StageBuild).adopt(this.sampled, this.storedSets)
     const first = this.slots.first as SlotBuild
     for (let lane = 0; lane < stages.length; lane++) followPlaying((stages[lane] as StageBuild).running, (first.stages[lane] as StageBuild).running)
     for (let lane = 0; lane < stages.length; lane++) {
@@ -685,9 +724,10 @@ export class InstrumentBuild extends GraphBuild {
   /** Each built stage's own part of an install by identity (`StageBuild.adopt`): the global, the shared and every built copy of the voice stage. */
   adoptStages(): void {
     const sampled = this.sampled
-    this.global.adopt(sampled)
-    this.shared.adopt(sampled)
-    for (const stage of this.builtStages()) stage.adopt(sampled)
+    const storedSets = this.storedSets
+    this.global.adopt(sampled, storedSets)
+    this.shared.adopt(sampled, storedSets)
+    for (const stage of this.builtStages()) stage.adopt(sampled, storedSets)
   }
 
   /**

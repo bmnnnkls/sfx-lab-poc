@@ -44,9 +44,15 @@ on and fed, but by silence (rule 9).
      every boolean does.
    * It has a **socket**, so a toggle, a macro, a gate, a logic node or a note's velocity can drive it. It takes
      **bindings only** (ADR-0004): a wired value above 0.5 is on, the rule for every boolean (ADR-0003's gate).
-   * It is a `block` parameter with `smoothMs: 0`, read at block edges; the fade (rule 4) keeps it click-free. The
-     node never reads it: it has no table and no automation buffer, and the plan holds a switch per part that the
-     engine reads.
+   * It is a `block` parameter with `smoothMs: 0`. The engine reads every switch at a block's end (a binding's last
+     frame, a curve's last frame, the stored value) and applies it from the next block's start, so a switch is up to
+     one block late; the fade (rule 4) keeps it click-free. Where no block came before (a voice that starts from
+     silence, a stage's first block, a node an install made new) the engine reads each switch as it reaches the part
+     in the stage's order (the stored value, a curve's first frame, or frame 0 of its bindings' sources, which the
+     order puts before it), and a part that reads off is skipped from that first frame, with no fade. A voice that
+     starts again while it sounds (a mono note change) is not a first block: its switches are read and applied at
+     block edges. The node never reads the switch: it has no table and no automation buffer, and the plan holds a
+     switch per part that the engine reads.
 2. **`whenInactive`** is a field of the node in the patch (`PatchNode.whenInactive?: 'bypass'`; absent is `off`), not
    modulated:
    * `off` (the default): the node outputs silence, doesn't run, and freezes its state;
@@ -62,15 +68,17 @@ on and fed, but by silence (rule 9).
 
 ### No clicks, no stale state
 
-4. **Fades.** Every change of `active` crossfades over 5 ms (a node may declare 0 to 20 ms as `fadeMs`, ADR-0005).
-   The node stops computing only after the fade.
+4. **Fades.** Every change of `active` crossfades over 5 ms (a node may declare 0 to 20 ms as `fadeMs`, ADR-0005),
+   starting at the next block's start (rule 1), except in a first block (rule 1). A switch reversed mid-fade turns the
+   fade round from its level. The node stops computing only after the fade.
 5. **What a part that isn't running reads**, for an inactive, dormant or sleeping node or module use, decided per wire
    (one output can feed both):
    * audio outputs without a bypass pair are silent;
    * on a modulation **route** they read 0, so the target falls back to its base (ADR-0004 adds nothing);
    * on a **binding** they hold their last value, so a parameter never jumps because its source stopped.
-6. **Waking.** A node that wakes after not running for longer than its `tailSeconds` calls `reset()` first, so it
-   never replays stale audio. Otherwise it resumes where it froze. A node may declare `wake: 'reset'` to always reset.
+6. **Waking.** A node that declares a tail and wakes after not running for longer than its `tailSeconds` calls
+   `reset()` first, so it never replays stale audio. Otherwise it resumes where it froze, as a node with no declared
+   tail does. A node may declare `wake: 'reset'` to always reset.
 
 ### The engine skips what isn't needed, in both directions
 
@@ -90,8 +98,11 @@ on and fed, but by silence (rule 9).
     * **Each voice has its own mask.** Values in the voice stage (a selector driven by velocity, note number, the
       per-voice random or a per-voice envelope) switch branches **per voice**: velocity layers, key splits inside one
       instrument.
-    * A voice's mask is recomputed at note-on and at block edges where one of its routing values changed: a bit-mask
-      walk over the stage's nodes, a few microseconds.
+    * A voice's mask is recomputed at note-on, and applied from the voice's second block, and at block edges where one
+      of its routing values changed: a bit-mask walk over the stage's nodes, a few microseconds.
+    * A first block (rule 1) skips what is switched off from its first frame, but the masks need a block's values:
+      there every part that is not switched off runs, and the masks apply from the second block. Only dormancy and
+      the routing nodes' live ports wait for the second block (a routing node reads its choice from frame 0).
 
 ### Routing nodes express the choice; the engine does the rest
 

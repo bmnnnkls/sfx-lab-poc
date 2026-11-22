@@ -1,11 +1,12 @@
 import type { SampleLookup } from '../sample'
 import type { Automation } from './automation'
-import { type RunningStage, setStageSample } from './executor'
+import { type RunningNode, type RunningStage, setStageSample } from './executor'
+import { switchedOff } from './switch'
 import { AutomationPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
 import { anyHeard, matchPlans, steadyBuffers } from './install-match'
 import type { GraphPlan } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
-import { StageBuild, inputOnlyBuffers, playingNow, stageContext, stageUnits } from './stage-build'
+import { StageBuild, inputOnlyBuffers, playingNow, stageContext, stageUnits, storedKey } from './stage-build'
 
 /** Where an insert graph's output and sinks are, as views of its pool: worked out by its build, so its install does no work. */
 export interface FxViews {
@@ -43,6 +44,8 @@ export class FxGraphBuild extends GraphBuild {
   readonly ducks: boolean
   /** The kept nodes whose sample was set while the build was pending: the running nodes took it. */
   readonly sampled: ReadonlySet<string>
+  /** The kept nodes' parameters set while the build was pending (`storedKey`): their stored value is not the plan's at the install. */
+  readonly storedSets: ReadonlySet<string>
 
   constructor(
     readonly plan: GraphPlan,
@@ -53,7 +56,9 @@ export class FxGraphBuild extends GraphBuild {
   ) {
     const pool = new BufferPool(plan.graphFrames, 0, 0)
     // Matched with the running graph as it plays now: a sample set on it since its plan counts, not the plan's stale field.
-    const match = running === null ? null : matchPlans([playingNow(running.plan.stage, running.stage)], [plan.stage])
+    // A running node switched off by its value: a change to it is not heard when the new plan keeps it off (no duck).
+    const offNow = running === null ? null : (_stage: number, index: number): boolean => switchedOff(running.stage.nodes[index] as RunningNode)
+    const match = running === null ? null : matchPlans([playingNow(running.plan.stage, running.stage)], [plan.stage], offNow)
     const matched = match?.stages[0] ?? null
     const keep = matched === null ? null : { match: matched, stage: (running as RunningGraph).stage }
     // Over a running graph: the signals that go on through the install (`steadyBuffers`; none, replaced whole), against which a kept
@@ -82,8 +87,13 @@ export class FxGraphBuild extends GraphBuild {
     // A set kept during the build goes where the graph would put it: its automation, its stage's samples. A kept node took it on the
     // running graph, whose instance and state are its own (`Automation` leaves its parameters).
     const sampled = new Set<string>()
+    // And the kept nodes' parameters set while it builds: a bound one's stored value set then is newer than the plan's (`StageBuild.adopt`).
+    const storedSets = new Set<string>()
     const target = {
-      setParamAt: (nodeId: string, paramId: string, values: Float64Array) => automation.setParamAt(nodeId, paramId, values),
+      setParamAt: (nodeId: string, paramId: string, values: Float64Array) => {
+        if (match?.kept.has(nodeId) === true) storedSets.add(storedKey(nodeId, paramId))
+        automation.setParamAt(nodeId, paramId, values)
+      },
       setRouteDepthAt: (wireId: string, values: Float64Array) => automation.setRouteDepthAt(wireId, values),
       setSample: (nodeId: string, sampleId: string | null) => {
         if (match?.kept.has(nodeId) === true) sampled.add(nodeId)
@@ -95,6 +105,7 @@ export class FxGraphBuild extends GraphBuild {
     this.automation = automation
     this.made = made
     this.sampled = sampled
+    this.storedSets = storedSets
     this.identity = match !== null
     this.contradicted = running !== null && match === null
     this.ducks = running === null ? false : match !== null ? match.ducks : anyHeard([plan.stage]) || anyHeard([running.plan.stage])

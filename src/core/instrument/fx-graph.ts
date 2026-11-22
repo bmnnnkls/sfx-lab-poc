@@ -50,7 +50,9 @@ export class FxGraph implements EffectiveSource {
     this.input = plan.input
     const build = built ?? fxGraphBuild(plan, sampleRate, samples).complete()
     if (!build.ready || build.plan !== plan) throw new Error('an insert graph made from a build of another plan, or from one not ready')
-    // Everything is made by the build (its stage, its automation, its views): the graph only takes them.
+    // Everything is made by the build (its stage, its automation, its views): the graph only takes them. Made whole, its stage is never
+    // settled: what only a settle reads goes now.
+    if (!build.identity) build.stage.forget()
     this.stage = build.stage.running
     this.automation = build.automation
     const { out, sanitizeAt, sinks } = build.views
@@ -83,7 +85,7 @@ export class FxGraph implements EffectiveSource {
    * ramps (`Automation.adopt`). A reverb kept keeps its buffers: its instance is the running one.
    */
   adopt(running: FxGraph, build: FxGraphBuild): void {
-    build.stage.adopt(build.sampled)
+    build.stage.adopt(build.sampled, build.storedSets)
     this.automation.adopt(running.automation)
   }
 

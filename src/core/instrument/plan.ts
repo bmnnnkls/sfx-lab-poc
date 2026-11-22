@@ -108,7 +108,7 @@ export interface PlanTable {
  * A node's `active` switch (ADR-0008 rule 1), on a node whose definition has one (`switchable`). The node never reads the parameter,
  * so it has no table and no automation buffer; its value is kept at `param` in the node's values like any other (the stored one,
  * then what a set from outside writes), its bindings are read by the engine, and they count as read (`markHeard`). The engine reads
- * the switch at block edges from I4b step 2 (and a curve's last frame with it); at step 1 it only keeps a bound switch from taking sets.
+ * the switch at each block's end (its bindings, a curve, the value) and in a first block as its order reaches the node (`switch.ts`).
  */
 export interface PlanSwitch {
   /** `active`'s index in the definition's parameters: its last, so every other parameter keeps the index it had. */
@@ -167,8 +167,8 @@ export interface PlanNode {
   /**
    * What reaches the node, by the sources' node and port ids (`bufferKey`), never by buffer: one entry per input port (its sources
    * in the patch's order), then one per table, in `tables`' order (its parameter, rate, bindings and routes, each route with its
-   * id and shape). An install compares it with the running plan's (ADR-0010 rules 3 and 4, I4a decision 9): a node whose wiring
-   * differs is rewired, and a table whose entry is the same carries its state.
+   * id and shape), then, for a switch with bindings, one for them. An install compares it with the running plan's (ADR-0010 rules
+   * 3 and 4, I4a decision 9): a node whose wiring differs is rewired, and a table whose entry is the same carries its state.
    */
   readonly wiring: readonly string[]
   /**
@@ -458,6 +458,7 @@ const compileStage = (
     // to a table (and a route into it is none: it takes bindings only).
     const switchParam = definition.params.findIndex((spec) => spec.id === ACTIVE_PARAM)
     const switchBindings: number[] = []
+    const switchKeys: string[] = []
     for (const connection of patch.connections) {
       const paramId = connection.to.node === id ? paramOfPort(connection.to.port) : undefined
       const key = bufferKey(connection.from.node, connection.from.port)
@@ -466,7 +467,10 @@ const compileStage = (
       const spec = definition.params[param]
       if (wired === undefined || !spec || spec.structural === true || spec.latch !== undefined) continue
       if (param === switchParam) {
-        if (connection.role !== 'route') switchBindings.push(wired)
+        if (connection.role !== 'route') {
+          switchBindings.push(wired)
+          switchKeys.push(key)
+        }
         continue
       }
       if (connection.role !== 'route') {
@@ -502,6 +506,9 @@ const compileStage = (
         buffer: table.add(region, 1),
       })
     })
+    // A bound switch's wires after the tables (I4b step 2): a node that gains or loses one, or whose switch reads another source, is
+    // rewired at an install, not kept on its old sources. An unbound switch adds nothing, so the wiring of every other node stays.
+    if (switchKeys.length > 0) wiring.push(JSON.stringify([ACTIVE_PARAM, switchKeys]))
 
     const values = definition.params.map((spec) => node.params[spec.id] ?? spec.default)
     const latched = definition.params.map((spec) => initialLatchEvents(spec, node.params[spec.id]))

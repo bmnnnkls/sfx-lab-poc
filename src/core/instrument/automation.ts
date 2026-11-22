@@ -1,10 +1,11 @@
 import { MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
-import { type RunningNode, type RunningStage, setNodeParam } from './executor'
+import { type RunningNode, type RunningStage, copyBoundStored, setBoundStored, setNodeParam } from './executor'
 import type { StageMatch } from './install-match'
 import type { RunningTable } from './param-table'
 import type { PlanNode, PlanStage } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 import { LinearRamp, RAMP_HELD, RAMP_TO, smoothingFrames } from './smoothing'
+import { EVENTS, RESTLESS, curveEnds } from './switch'
 
 /*
  * What a graph's parameters take from outside the graph, for every voice at once: automation curves (ADR-0005: automation
@@ -70,6 +71,11 @@ class ParamTarget {
   next: ParamTarget | null = null
   /** The new plan stores another value than the running one: it is set at the install, unless something sets it before. */
   planned = false
+  /**
+   * A switch's (ADR-0008 rule 1): no buffer of the node's holds its curve; the curve's first and last frames go into the switch's state
+   * (`curveEnds`), which reads them, and a set jumps (`smoothMs` 0).
+   */
+  switch = false
   /**
    * A node of an instrument's shared stage: its curve and ramp run the whole block even when the instrument splits its global and voice
    * stages at its own events (`runSegment`, I4a decision 13); false for those stages' nodes and for an insert graph's, which run whole.
@@ -182,6 +188,8 @@ export class Automation {
   private readonly io = new Float64Array(1)
   /** The parameters of each node a binding moves, which take no set (ADR-0004 "The value of a parameter" rule 1). */
   private readonly bound = new Map<string, Set<string>>()
+  /** A node with a bound parameter (or a bound switch): its first copy, whose stored values a copy built later takes (`joinStage`). */
+  private readonly boundFirst = new Map<string, RunningNode>()
   /** The graph has rendered a block: from now on a set ramps. */
   private started = false
   /** Built over a running graph's automation, not installed yet: a shared target takes no set (`adopt`). */
@@ -243,6 +251,7 @@ export class Automation {
       this.sharing = true
       this.kept.add(node.id)
     }
+    if ((node.switch !== undefined && node.switch.bindings.length > 0) || node.tables.some((table) => table.bindings.length > 0)) this.boundFirst.set(node.id, first)
     node.automation.forEach((slot, param) => {
       if (slot < 0) return
       const knob = knobOf(node.type, param)
@@ -259,12 +268,32 @@ export class Automation {
       if (was !== null) this.restarts.push(target)
       add(param, target)
     })
-    // A switch has no target: a set writes its value at once, in every stage (`setParamAt`'s path for a parameter without one), and a
-    // curve is not kept yet (I4b step 2 reads its last frame). A bound one takes no set, as a bound parameter does.
-    if (node.switch !== undefined && node.switch.bindings.length > 0) {
+    // A switch (ADR-0008 rule 1) has no automation buffer, here or in the plan: an unbound one gets a target that holds none, so a curve
+    // reaches it (its first and last frames into the switch's state, read at the block's end and in a first block: `switch.ts`), a set
+    // jumps (`smoothMs` 0) in every copy, and a kept node's switch is shared and set at the install as any value is. A bound one takes no
+    // set and no curve, as a bound parameter does.
+    const switched = node.switch
+    if (switched !== undefined && switched.bindings.length > 0) {
       const bound = this.bound.get(node.id) ?? new Set<string>()
-      bound.add(first.paramIds[node.switch.param] as string)
+      bound.add(first.paramIds[switched.param] as string)
       this.bound.set(node.id, bound)
+    } else if (switched !== undefined) {
+      const param = switched.param
+      const knob = knobOf(node.type, param)
+      const old = before?.get(first.paramIds[param] as string)
+      if (old !== undefined && old.copies) {
+        const target = new ParamTarget(param, NO_BUFFER, true, instances, [], NO_LANE, old.ramp, knob.step, knob.range, old.scale)
+        target.switch = true
+        this.share(target, old, node.values[param] as number, (was as PlanNode).values[param] as number)
+        add(param, target)
+      } else {
+        const ramp = new LinearRamp(smoothingFrames(node.smoothMs[param] as number, rate), first.values, param, knob.scale)
+        const target = new ParamTarget(param, NO_BUFFER, true, instances, [], NO_LANE, ramp, knob.step, knob.range, knob.scale)
+        target.switch = true
+        // A kept node's switch that a wire moved before and none does now goes to its stored value at the install.
+        if (was !== null) this.restarts.push(target)
+        add(param, target)
+      }
     }
     node.tables.forEach((table, t) => {
       const tables = instances.map((instance) => instance.tables[t] as RunningTable)
@@ -345,6 +374,9 @@ export class Automation {
     for (let n = 0; n < nodes.length; n++) {
       const node = nodes[n] as RunningNode
       const sync = skip === null || skip[n] !== 1
+      // A bound parameter's stored value (ADR-0008 rule 5) from the first copy, as an unbound parameter's value below.
+      const boundFirst = this.boundFirst.get(node.id)
+      if (sync && boundFirst !== undefined && boundFirst !== node) copyBoundStored(node, boundFirst)
       const byParam = this.targets.get(node.id)
       if (byParam !== undefined) {
         const list = this.listOf(node.id, byParam)
@@ -518,7 +550,13 @@ export class Automation {
       const node = nodes[n] as RunningNode
       if (node.curves[param] === null) node.curveCount++
       node.curves[param] = values
-      if (copies) node.buffers[param] = buffer
+      if (copies && !target.switch) node.buffers[param] = buffer
+      // A curve on a switch is read at the block's end (`switch.ts`).
+      const switched = node.switch
+      if (switched !== null && switched.param === param) {
+        switched.events[EVENTS] = (switched.events[EVENTS] as number) + 1
+        switched.events[RESTLESS] = 1
+      }
     }
     target.curve = values
     if (!target.active) {
@@ -563,7 +601,17 @@ export class Automation {
     io[0] = value
     const target = this.targets.get(nodeId)?.get(paramId)
     if (target === undefined) {
-      if (this.bound.get(nodeId)?.has(paramId) === true) return
+      if (this.bound.get(nodeId)?.has(paramId) === true) {
+        // Bound, it takes no set (ADR-0004), but its stored value is what a binding from a part that has not run reads (ADR-0008 rule
+        // 5): kept current in every stage that has the node, so the live engine reads what a new build would.
+        const stages = this.stages
+        for (let s = 0; s < stages.length; s++) {
+          const node = (stages[s] as RunningStage).byId.get(nodeId)
+          const param = node?.params.get(paramId)
+          if (node !== undefined && param !== undefined) setBoundStored(node, param, io, 0)
+        }
+        return
+      }
       // A kept node's values may be the running graph's until the install, which took the set.
       if (this.sharing && this.kept.has(nodeId)) return
       // A parameter with no ramp of its own (a structural one): at once, in every stage that has the node.
@@ -708,7 +756,7 @@ export class Automation {
     for (let t = 0; t < this.activeCount; t++) {
       const target = this.active[t] as ParamTarget
       const curve = target.curve
-      if (curve === null || target.whole) continue
+      if (curve === null || target.whole || target.switch) continue
       const { param, nodes } = target
       if (target.copies) {
         const buffer = target.buffer
@@ -735,6 +783,12 @@ export class Automation {
       const target = this.active[t] as ParamTarget
       const curve = target.curve
       if (curve === null || !takes(which, target.whole)) continue
+      if (target.switch) {
+        // A switch's curve: its frames of this block (or segment) into the switch's state, where it is read.
+        const nodes = target.nodes
+        for (let n = 0; n < nodes.length; n++) curveEnds(nodes[n] as RunningNode, curve, offset, frames)
+        continue
+      }
       if (target.carry >= frames) {
         // The curve carries the ramp's frames (a lane handed its value back in this horizon): the ramp moves on under it.
         target.ramp.skip(frames)

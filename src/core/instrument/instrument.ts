@@ -9,6 +9,7 @@ import { type RunningStage, runStage, setStageSample, stageReadouts } from './ex
 import { type InstrumentBuild, type InstrumentVoices, type RunningInstrument, instrumentBuild, poolVoices, voicesOf } from './instrument-build'
 import { type Lanes, type UnisonSettings, laneCount } from './lanes'
 import type { InstrumentPlan, PlanBoundary } from './plan'
+import { type BoundaryHold, followBoundary } from './switch'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable, setTuneTable } from './tune-table'
 import { Voice } from './voice'
@@ -77,6 +78,19 @@ export class Instrument implements EffectiveSource {
   private readonly newestMatrices: ReadonlyArray<DownmixMatrix | null>
   /** Each `newest` target's last frame after the last render, which it holds while no voice sounds (0 before any voice has). */
   private readonly held: Float32Array
+  /**
+   * The `newest` boundaries whose voice output a node with a switch writes (`BoundaryHold`, ADR-0008 rule 5): before the shared stage
+   * runs, their shared readers' bindings are settled by that node in the newest voice (`followBoundary`). `lastRead` is each target's
+   * last frame as the shared stage read it in its last block, what a following binding holds when the node has begun leaving (the voices
+   * have written the target's next block since).
+   */
+  private readonly boundaryHolds: readonly BoundaryHold[]
+  private readonly lastRead: Float64Array
+  /**
+   * The segment the global and voice stages render now is not the block's last (a block its track splits, `renderPart`): their switches
+   * are read at the block's end (I4b decision 2), after its last segment.
+   */
+  private midBlock = false
   /** One channel of a shared sink's input each, added into the mix's channel at the same place of `sinkTargets`. */
   private readonly sinkSources: readonly Float32Array[]
   private readonly sinkTargets: readonly Float32Array[]
@@ -162,6 +176,8 @@ export class Instrument implements EffectiveSource {
     this.newestLists = mix.newestLists
     this.newestMatrices = mix.newestMatrices
     this.held = new Float32Array(mix.newestTargets.length)
+    this.boundaryHolds = build.boundaryHolds
+    this.lastRead = new Float64Array(mix.newestTargets.length)
     this.sinkSources = mix.sinkSources
     this.sinkTargets = mix.sinkTargets
     this.voiceSum = mix.voiceSum
@@ -261,6 +277,16 @@ export class Instrument implements EffectiveSource {
         if (other.kind !== 'newest') continue
         if (other.key === boundary.key) {
           this.held[b] = running.held[at] as number
+          this.lastRead[b] = running.lastRead[at] as number
+          // A boundary's readers go on with the voice they were settled by (a kept one keeps its hold or its blend), settled again at
+          // the first block as that voice's node is then (a binding the build made new as in a first block).
+          for (const hold of this.boundaryHolds) {
+            if (hold.boundary !== b) continue
+            const was = running.boundaryHolds.find((other) => other.boundary === at)
+            if (was === undefined) continue
+            hold.slot = was.slot
+            hold.starts = was.starts
+          }
           break
         }
         at++
@@ -440,7 +466,9 @@ export class Instrument implements EffectiveSource {
   renderPart(offset: number, frames: number): void {
     if (frames <= 0) return
     this.automation.runSegment(offset, frames)
+    this.midBlock = offset + frames < this.blockFrames
     this.renderVoices(offset, frames)
+    this.midBlock = false
     // Each `newest` target's last frame so far, made finite as the sanitizing will: what it holds through a later segment no voice sounds in.
     const held = this.held
     const newestTargets = this.newestTargets
@@ -493,6 +521,7 @@ export class Instrument implements EffectiveSource {
     const global = this.global.context
     global.frames = frames
     global.tempo = this.tempo
+    this.global.deferScan = this.midBlock
     runStage(this.global)
     // The newest sounding voice among those that render now: no note starts inside a segment (the track splits its block at its events).
     const newest = this.pool.newest()
@@ -502,7 +531,7 @@ export class Instrument implements EffectiveSource {
     for (let v = 0; v < voices.length; v++) {
       const voice = voices[v] as Voice
       if (!voice.active) continue
-      voice.render(frames, this.tempo)
+      voice.render(frames, this.tempo, this.midBlock)
       // A stolen voice fading out: added through its ramp, a path of its own, so every other voice is added as it always was.
       if (voice.fading) {
         addFading(voice, voiceTargets, crossTargets, offset, frames)
@@ -530,10 +559,26 @@ export class Instrument implements EffectiveSource {
     for (let p = 0; p < points.length; p++) replaced += sanitizeFrames(points[p] as Float32Array, frames)
     if (frames > 0) keepLastFrames(this.held, this.newestTargets, frames)
 
+    // A shared binding of a voice node settled by that node in the newest voice (ADR-0008 rule 5); with no voice sounding, the targets
+    // hold their last frame, and so do the bindings.
+    const holds = this.boundaryHolds
+    if (holds.length > 0 && frames > 0) {
+      const newest = this.pool.newest()
+      if (newest >= 0) {
+        const voice = this.voices[newest] as Voice
+        const stage = voice.laneStages[0] as RunningStage
+        for (let h = 0; h < holds.length; h++) followBoundary(holds[h] as BoundaryHold, stage, frames, newest, voice.starts, this.lastRead)
+      }
+    }
     const shared = this.shared.context
     shared.frames = frames
     shared.tempo = this.tempo
     runStage(this.shared)
+    if (holds.length > 0 && frames > 0) {
+      const targets = this.newestTargets
+      const lastRead = this.lastRead
+      for (let b = 0; b < targets.length; b++) lastRead[b] = (targets[b] as Float32Array)[frames - 1] as number
+    }
     // The output is the voice sum with the shared sinks added: the same additions, in the same order, as one buffer had, channel by
     // channel. A shared sink is not checked on its way out, so the mix is, before the track's insert graph and its taps read it.
     const mix = this.output

@@ -80,7 +80,7 @@ describe('the switch in the diff', () => {
     expect(diffProject(project, setTrackPatch(project, trackId, setNodeWhenInactive(patchOf(project), 'u', 'bypass')), false)).toEqual([])
   })
 
-  it('the engine leaves a set on a use\'s flat id alone, and a set of a node\'s switch changes nothing it renders yet', () => {
+  it('the engine leaves a set on a use\'s flat id alone (until I4b step 4), and a set of a node\'s switch switches it from the next block', () => {
     const render = (commands: (engine: Engine) => void): Float32Array => {
       const engine = new Engine(48000)
       const patch: Patch = noteGraphFrom(
@@ -100,7 +100,11 @@ describe('the switch in the diff', () => {
     expect(Math.max(...plain.map(Math.abs))).toBeGreaterThan(0.01)
     expect(render((engine) => engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'layer', paramId: 'active', value: 0 }))).toEqual(plain)
     expect(render((engine) => engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'outer/layer', paramId: 'active', value: 0 }))).toEqual(plain)
-    expect(render((engine) => engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'g', paramId: 'active', value: 0 }))).toEqual(plain)
+    // Set before block 3, read at its end (I4b step 2): blocks 0 to 3 as they were, the fade over blocks 4 and 5, silence after.
+    const switched = render((engine) => engine.apply({ type: 'track/setParam', graph: 'patch', trackId: 't', nodeId: 'g', paramId: 'active', value: 0 }))
+    expect(switched.subarray(0, 4 * 128)).toEqual(plain.subarray(0, 4 * 128))
+    expect(switched.subarray(4 * 128, 6 * 128)).not.toEqual(plain.subarray(4 * 128, 6 * 128))
+    expect(switched.subarray(6 * 128).every((value) => value === 0)).toBe(true)
   })
 })
 

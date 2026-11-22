@@ -1,5 +1,6 @@
 import { MAX_BLOCK_FRAMES, type ScaleTable, denormAt, denormLane, normAt, normLane, scaleTable, snapAt } from '../dsp'
 import type { PlanTable } from './plan'
+import type { Holder } from './switch'
 
 /*
  * A parameter that a wire moves, running (ADR-0004 "The value of a parameter" and "Rates and smoothing" rule 1; the plan's
@@ -35,6 +36,14 @@ import type { PlanTable } from './plan'
  * a routed parameter ramps, handed over frame by frame as a curve is (`ramp`); and a route's depth set by command ramps, read
  * at the block's end at block rate (`depths`) and frame by frame at audio rate (`depthLanes`), where the parameter is then the
  * formula at every frame even when its sources hold still.
+ *
+ * A binding whose source's node is not running (ADR-0008 rule 5: switched off, or fading off or back on; `switch.ts`) holds: the
+ * table reads a buffer of its own (`hold`) that holds one value, or a line from that value to its source while it goes back to it
+ * (`BLEND`, filled before the table runs, `blend`); a route reads its source as it is (silence: 0). Which of the three a binding
+ * reads is moved by `switch.ts`'s `settle` alone (the table is its `Holder`); a held binding is a source that holds still, so it takes
+ * the paths above unchanged. Each binding's mode, value and blend are in `state` after its four slots, so a table an install carries
+ * on holds as the running one does; the buffers are each table's own (`holdable`, made where the table is built, for the bindings
+ * whose source can be switched).
  *
  * Nothing here allocates.
  */
@@ -75,7 +84,11 @@ const TO_UNIPOLAR = 2
 const BASE = 0
 const ROUTES = 1
 const TARGET = 2
+/** `RunningTable.state`'s slot of the value the parameter ends its last block on: what its node holds (`switch.ts`'s `stopTail`). */
+export const TABLE_TARGET = TARGET
 const FROM = 3
+/** After those, per binding, its hold (ADR-0008 rule 5): `HOLD_STRIDE` slots. */
+const HOLDS = 4
 
 /** What every copy of a plan table's node reads alike and nothing writes: its routes' shapes and ids, and its scale. */
 interface FixedParts {
@@ -108,14 +121,61 @@ const depthsOf = (plan: PlanTable): Float64Array => {
   return depths
 }
 
-export class RunningTable {
+/**
+ * A table's bindings that can hold (`RunningTable.holdable`): per binding, the buffer it reads while it holds or blends and its bits (null
+ * for one whose source has no switch), and its stage's `switchEvents`, where its bindings count while they do not follow.
+ */
+interface TableHolds {
+  readonly views: Array<Float32Array | null>
+  readonly bits: Array<Int32Array | null>
+  readonly counts: Int32Array
+}
+
+/** What a table counts its blending bindings into (`RunningTable.blend`): its node (`RunningNode.blending`). */
+export interface BlendOwner {
+  blending: number
+}
+
+/**
+ * `state`'s slots per binding, after `HOLDS`: its mode (`switch.ts`'s `FOLLOW`, `HOLD`, `BLEND`), the value held (where a blend starts),
+ * the blend's last frame written, frames of its blend left (−1: its last block blended to the end, it reads its source from the next),
+ * the blend's length, 1 while it is new (`isNew`: made by a build and not settled), and 1 while it holds the parameter's stored value
+ * (`holdStored`, which follows the stored value: `setStoredAt`).
+ */
+const HOLD_STRIDE = 7
+const MODE = 0
+const VALUE = 1
+const LAST = 2
+const LEFT = 3
+const SPAN = 4
+const NEW = 5
+const STORED = 6
+/** `switch.ts`'s modes (not imported: `switch.ts` imports this file). */
+const FOLLOW = 0
+const HOLD = 1
+const BLEND = 2
+/** A scratch element for a value read from a buffer (a double passed to a call is boxed). */
+const READ = new Float64Array(1)
+/** `RunningStage.switchEvents`' slot counting the bindings that do not follow (`switch.ts`'s `HOLD_AWAY`). */
+const AWAY = 3
+
+export class RunningTable implements Holder {
   readonly param: number
-  /** The bindings' first channels. */
-  readonly bindings: readonly Float32Array[]
+  /** The bindings' first channels, or, for one that holds, its hold buffer (`hold`): its own copy once a binding can hold (`holdable`). */
+  bindings: Float32Array[]
   /** The routes' sources' first channels, their shapes, depths and wire ids, in the plan's order. */
   readonly sources: readonly Float32Array[]
   /** The bindings' and the sources' bits (`holdsStill`), for an audio-rate parameter. */
-  private readonly bindingBits: readonly Int32Array[]
+  private bindingBits: Int32Array[]
+  /** The bindings' own first channels and their bits, which `bindings` reads again when a hold ends. */
+  private readonly live: readonly Float32Array[]
+  private readonly liveBits: readonly Int32Array[]
+  /** Its hold buffers and where they count (`TableHolds`), null until a binding can hold (`holdable`). */
+  private holding: TableHolds | null = null
+  /** Its node, which counts the tables whose bindings blend (`blend`); set where the node is made. */
+  owner: BlendOwner | null = null
+  /** Its bindings blending now. */
+  private blendCount = 0
   private readonly sourceBits: readonly Int32Array[]
   readonly shapes: Uint8Array
   readonly depths: Float64Array
@@ -159,9 +219,12 @@ export class RunningTable {
    */
   constructor(plan: PlanTable, stored: number, view: (index: number) => Float32Array, running: RunningTable | null = null) {
     this.param = plan.param
-    this.bindings = plan.bindings.map(view)
+    this.live = plan.bindings.map(view)
+    this.liveBits = this.live.map(bitsOf)
+    // The same lists until a binding can hold (`holdable` makes its own copies to swap in).
+    this.bindings = this.live as Float32Array[]
+    this.bindingBits = this.liveBits as Int32Array[]
     this.sources = plan.routes.map((route) => view(route.source))
-    this.bindingBits = this.bindings.map(bitsOf)
     this.sourceBits = this.sources.map(bitsOf)
     // Read only, the same in every copy of the node: shared (`fixedOf`).
     const fixed = fixedOf(plan)
@@ -179,9 +242,246 @@ export class RunningTable {
       this.state = running.state
       return
     }
-    this.state = new Float64Array(4)
+    this.state = new Float64Array(HOLDS + HOLD_STRIDE * plan.bindings.length)
     this.state[BASE] = stored
     this.state[TARGET] = stored
+    for (let k = 0; k < plan.bindings.length; k++) this.state[HOLDS + HOLD_STRIDE * k + NEW] = 1
+  }
+
+  /**
+   * Binding `k`'s source can be switched off (ADR-0008 rule 5): it gets a buffer to hold in, and counts in `counts` (its stage's
+   * `switchEvents`) while it does not follow. Made where the table is built, never in a block.
+   */
+  holdable(k: number, counts: Int32Array): void {
+    if (this.holding === null) {
+      this.holding = { views: this.live.map(() => null), bits: this.live.map(() => null), counts }
+      this.bindings = [...this.live]
+      this.bindingBits = [...this.liveBits]
+    }
+    const holding = this.holding
+    if (holding.views[k] === null) {
+      const view = new Float32Array(MAX_BLOCK_FRAMES)
+      holding.views[k] = view
+      holding.bits[k] = bitsOf(view)
+    }
+  }
+
+  /**
+   * At an install, binding `k` reads what the state it shares with the running table says (a table carried on holds, or blends, as the
+   * running one did): its hold buffer, filled with the value held, or its source. Counts a blend in its node.
+   */
+  syncHold(k: number): void {
+    if (this.holding?.views[k] == null) return
+    const slot = HOLDS + HOLD_STRIDE * k
+    const state = this.state
+    if (state[slot + MODE] === FOLLOW) {
+      this.readLive(k)
+      return
+    }
+    this.fillHold(k)
+    if (state[slot + MODE] === BLEND) this.countBlend(1)
+  }
+
+  /** Binding `k` reads its hold buffer: it holds or blends back (for the tests). */
+  held(k: number): boolean {
+    return this.state[HOLDS + HOLD_STRIDE * k + MODE] !== FOLLOW
+  }
+
+  mode(k: number): number {
+    return this.state[HOLDS + HOLD_STRIDE * k + MODE] as number
+  }
+
+  isNew(k: number): boolean {
+    return this.state[HOLDS + HOLD_STRIDE * k + NEW] === 1
+  }
+
+  settled(k: number): void {
+    this.state[HOLDS + HOLD_STRIDE * k + NEW] = 0
+  }
+
+  /**
+   * Binding `k` goes back to its source (its source runs at full level from the next block's first frame): over `frames` frames, a line
+   * from the value it holds to the source's frames (`blend`), so the parameter does not jump; at once for 0 (a first block). A blend in
+   * flight goes on. One that held the stored value while every binding did starts its line from the whole stored value, and the others
+   * then hold 0 (`restoreStored`), so the parameter goes on from the stored value with no step.
+   */
+  follow(k: number, frames: number): void {
+    if (this.holding?.views[k] == null) return
+    const state = this.state
+    const slot = HOLDS + HOLD_STRIDE * k
+    const mode = state[slot + MODE] as number
+    if (mode === FOLLOW) return
+    const stored = state[slot + STORED] === 1
+    const whole = stored && this.allStored()
+    state[slot + STORED] = 0
+    if (frames <= 0) {
+      this.endBlend(k)
+      this.toLive(k)
+      if (stored) this.restoreStored()
+      return
+    }
+    if (mode === BLEND) return
+    if (whole) state[slot + VALUE] = state[BASE] as number
+    state[slot + MODE] = BLEND
+    state[slot + LEFT] = frames
+    state[slot + SPAN] = frames
+    state[slot + LAST] = state[slot + VALUE] as number
+    this.countBlend(1)
+    if (stored) this.restoreStored()
+  }
+
+  /**
+   * Binding `k` holds the parameter's stored value (its source has not run since its voice started). Its bindings make the parameter (ADR-0004
+   * "The value of a parameter"): while every one of them holds the stored value, the parameter is the stored value, as if nothing bound it
+   * (one of them holds it, the others 0); while one follows, blends or holds what it read, those holding the stored value add nothing (0).
+   */
+  holdStored(k: number): void {
+    if (this.holding?.views[k] == null) return
+    this.state[HOLDS + HOLD_STRIDE * k + STORED] = 1
+    this.restoreStored()
+  }
+
+  /**
+   * The parameter's stored value is `values[index]` (a set from outside on a bound parameter, or an install that stores another value):
+   * the bindings that hold it take it (`holdStored`), so a binding from a part that has not run reads what a new build would read.
+   * Allocates nothing.
+   */
+  setStoredAt(values: Float64Array, index: number): void {
+    this.state[BASE] = values[index] as number
+    this.restoreStored()
+  }
+
+
+  /** Binding `k` holds what it read at frame `at` of its last block: its blend's last frame, or its source's there. */
+  holdLast(k: number, at: number): void {
+    const slot = HOLDS + HOLD_STRIDE * k
+    if (this.state[slot + MODE] === BLEND) {
+      this.holdAt(k, this.state, slot + LAST)
+      return
+    }
+    READ[0] = (this.bindings[k] as Float32Array)[at] as number
+    this.holdAt(k, READ, 0)
+  }
+
+  /** Binding `k` holds `values[index]` from now on, a blend in flight ended where it was (ADR-0008 rule 5). Allocates nothing. */
+  holdAt(k: number, values: Float64Array, index: number): void {
+    if (this.holding?.views[k] == null) return
+    const slot = HOLDS + HOLD_STRIDE * k
+    const stored = this.state[slot + STORED] === 1
+    this.state[slot + STORED] = 0
+    this.place(k, values, index)
+    if (stored) this.restoreStored()
+  }
+
+  /** Every binding of the table holds the stored value. */
+  private allStored(): boolean {
+    const state = this.state
+    for (let k = 0; k < this.live.length; k++) if (state[HOLDS + HOLD_STRIDE * k + STORED] !== 1) return false
+    return true
+  }
+
+  /** The bindings that hold the stored value hold what `holdStored` says: the stored value in the first of them while all do, else 0. */
+  private restoreStored(): void {
+    const state = this.state
+    let whole = this.allStored()
+    for (let k = 0; k < this.live.length; k++) {
+      if (state[HOLDS + HOLD_STRIDE * k + STORED] !== 1) continue
+      READ[0] = whole ? (state[BASE] as number) : 0
+      whole = false
+      this.place(k, READ, 0)
+    }
+  }
+
+  /** Binding `k` holds `values[index]`, its hold buffer filled with it (only when it changes). */
+  private place(k: number, values: Float64Array, index: number): void {
+    const state = this.state
+    const slot = HOLDS + HOLD_STRIDE * k
+    const value = values[index] as number
+    const mode = state[slot + MODE] as number
+    if (mode === HOLD && state[slot + VALUE] === value) return
+    this.endBlend(k)
+    state[slot + VALUE] = value
+    state[slot + MODE] = HOLD
+    if (mode === FOLLOW) this.count(1)
+    this.fillHold(k)
+  }
+
+  /**
+   * Before the node's tables run a block of `frames` (its sources run, its sums summed): each binding going back to its source fills its
+   * hold buffer with the line from the value it held to the source, frame by frame (its last frame kept, `LAST`), and reads its source
+   * once the line has reached it.
+   */
+  blend(frames: number): void {
+    if (this.blendCount === 0) return
+    const state = this.state
+    const views = (this.holding as TableHolds).views
+    for (let k = 0; k < this.live.length; k++) {
+      const slot = HOLDS + HOLD_STRIDE * k
+      const left = state[slot + LEFT] as number
+      if (left === 0) continue
+      if (left < 0) {
+        // Its last block blended to the source: it reads the source from this block on.
+        this.endBlend(k)
+        this.toLive(k)
+        continue
+      }
+      const view = views[k] as Float32Array
+      const live = this.live[k] as Float32Array
+      const held = state[slot + VALUE] as number
+      const span = state[slot + SPAN] as number
+      const done = span - left
+      for (let i = 0; i < frames; i++) {
+        const at = done + i + 1
+        const amount = at < span ? at / span : 1
+        view[i] = held + ((live[i] as number) - held) * amount
+      }
+      state[slot + LAST] = view[frames - 1] as number
+      // This block is read from the blend, the last one too: it reads the source from the next.
+      state[slot + LEFT] = left - frames > 0 ? left - frames : -1
+    }
+  }
+
+  /** Binding `k` follows its source again. */
+  private toLive(k: number): void {
+    this.state[HOLDS + HOLD_STRIDE * k + MODE] = FOLLOW
+    this.count(-1)
+    this.readLive(k)
+  }
+
+  /** Binding `k`'s blend, if any, is over: its count goes. */
+  private endBlend(k: number): void {
+    const slot = HOLDS + HOLD_STRIDE * k
+    if (this.state[slot + LEFT] === 0) return
+    this.state[slot + LEFT] = 0
+    this.countBlend(-1)
+  }
+
+  private countBlend(by: number): void {
+    this.blendCount += by
+    const owner = this.owner
+    if (owner !== null) owner.blending += by
+  }
+
+  /** Its stage's count of bindings that do not follow (`switchEvents`). */
+  private count(by: number): void {
+    const holding = this.holding
+    if (holding !== null) holding.counts[AWAY] = (holding.counts[AWAY] as number) + by
+  }
+
+  /** Binding `k` reads its source. */
+  private readLive(k: number): void {
+    this.bindings[k] = this.live[k] as Float32Array
+    this.bindingBits[k] = this.liveBits[k] as Int32Array
+  }
+
+  /** Binding `k`'s hold buffer, every frame the value held (a loop: `fill` with a fraction boxes it), read in its source's place. */
+  private fillHold(k: number): void {
+    const view = this.holding?.views[k]
+    if (view === null || view === undefined) return
+    const value = this.state[HOLDS + HOLD_STRIDE * k + VALUE] as number
+    for (let i = 0; i < view.length; i++) view[i] = value
+    this.bindings[k] = view
+    this.bindingBits[k] = (this.holding as TableHolds).bits[k] as Int32Array
   }
 
   /** The stored value: the base until something binds the parameter, read from the next block on. */

@@ -53,8 +53,10 @@ describe('the switch in the plan', () => {
     expect(filter.sums.every((sum) => !sum.sources.includes(filter.switch!.bindings[0]!) || sum.target === filter.inputs[0])).toBe(true)
     // A node without a switch has none.
     expect(nodeOf(plan.stage.nodes, 'cmp')).not.toHaveProperty('switch')
-    // Its wiring, which an install compares, is the node's own: the switch's wires are not in it.
-    expect(gain.wiring).toEqual(['["in:out"]', '[]'])
+    // Its wiring, which an install compares, holds the switch's wires after the tables (I4b step 2), so a node that gains or loses one
+    // is rewired; a switch with no wire adds nothing.
+    expect(gain.wiring).toEqual(['["in:out"]', '[]', '["active",["cmp:out"]]'])
+    expect(nodeOf(compileGraphPlan(noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>g.in', 'g.out>out.in']), SETTINGS).stage.nodes, 'g').wiring).toEqual(['["in:out"]', '[]'])
   })
 
   it('counts its bindings as read: a node whose only reader is a switch is heard, one nothing reads is not', () => {
