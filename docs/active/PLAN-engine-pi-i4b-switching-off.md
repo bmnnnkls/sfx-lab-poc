@@ -1,122 +1,697 @@
 ---
 status: active
-date: 2026-11-17
-note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. A draft outline, reviewed with I4a's full plan on 2026-11-17 (the decision rows below are open); the full plan is written when I4a lands."
+date: 2026-11-22
+note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. The full plan, written on I4a's landing (e86b154) from the outline reviewed on 2026-11-17; its decision rows are open for sign-off."
 ---
-# Plan: engine PI, I4b, switching parts off (draft outline)
+# Plan: engine PI, I4b, switching parts off
 
 Builds [ADR-0008](../decisions/adr/0008-switching-parts-off.md) (`active` and `whenInactive`, bypass pairs, module
-scopes, dormancy, routing nodes, sleep) on [I4a](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)'s plans in the commands and installs
-by identity. The second half of the report's I4. The UI gets a coarse proposal, refined in the review.
+scopes, dormancy, sleep, the routing nodes) and the fields ADR-0005 lists for it (`generator`, `sideEffects`, `bypass`,
+`fadeMs`, `wake`, `latencySamples`, `tailSeconds` at runtime), on [I4a](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)'s
+plans in the commands and installs by identity (EG14, EG20's first half). The second half of the report's I4. The UI
+gets a coarse proposal, refined in the review after the PI.
 
 ## Goal
 
-* `active` (a generated, bindings-only parameter with a socket) and `whenInactive` on every node and module use, with
-  5 ms fades (or the node's `fadeMs`), bypass pairs delayed by `latencySamples`, and ADR-0008 rule 5's reads (silence,
-  0 on a route, the last value on a binding). `whenInactive` is structure and goes through I4a's install; `active`
-  is a value. `PatchNode.bypassed` goes, and a note effect's switch no longer restarts its graph.
-* Module uses as scopes with boundary points in `flattenPatch`; `ModuleDefinition.bypass` pairs with the default pair;
-  nesting; note modules releasing the notes they made.
-* Dormancy backward, forward and per voice as skip masks over the plan, recomputed in the worklet from the plan's
-  consumer and producer lists; declared-tail sleep in shared and insert stages with silence flags on buffers.
-* *Audio selector*, *Audio router*, *Crossfader* and *Audio switch*.
-* The power control and the inactive, dormant and sleeping looks in the patcher.
+When I4b is done:
 
-Exit criteria (the report's I4 row, its O4 half): a disabled or dormant branch measures 0 µs; switching on, off and
-bypass is click-free; an idle effect sleeps after its tail and wakes without a click; an idle reverb return sleeps and
-wakes; velocity layers switch per voice, and two voices on different layers each run only their own; a bypassed
-module with latency inside stays aligned with a parallel dry path; a note module switched off or bypassed leaves no
-note hanging; two uses of one module switch independently and an outer bypass overrides inner switches; a patch with
-every use active renders bit for bit as its flattened form does today.
+* Every node that makes or processes sound, modulation or notes, and every module use, has an `active` switch (decision
+  25 names the nodes that have none): a parameter the registry generates, stored in `params.active` once it is set
+  (absent is on), carried by snapshots, presets, morphs, automation and MIDI like any other, with a socket that takes
+  bindings only. `whenInactive` (`off`, or `bypass` where pairs exist) is a field of the node and of the use, and part
+  of the graph's structure. `PatchNode.bypassed` is gone.
+* A switch is read at a block's end and takes effect from the next block's start with a 5 ms fade (or the node's
+  `fadeMs`). A part switched off when a voice starts is silent, and is not run, from the voice's first frame. A part
+  that is not running costs nothing: it outputs silence on audio and 0 on a route, and holds its last
+  value on a binding (ADR-0008 rule 5). A bypassed node passes each declared pair from input to output, delayed by its
+  `latencySamples`. A node that wakes after an absence longer than its tail is `reset()` first.
+* A module use is a scope: switched off, everything inside is inactive at any depth; bypassed, its definition's pairs
+  (or the default pair) pass from its inputs to its outputs, delayed by the latency along the inner path. Two uses of
+  one module switch independently, and an outer bypass overrides inner switches. A use's `active` is a control target.
+* Note effects and note modules switch with the same two fields: a toggle is a value and no longer restarts the note
+  graph, and what a switched note part generated gets its note-offs.
+* The engine skips what is not needed: backward (nothing running listens), forward (nothing arrives, the tail has
+  passed), per stage and per voice copy, recomputed in the worklet from the plan's reader and feeder lists when a switch
+  or a choice changes. A node no sink and no `sideEffects` node reads does not run.
+* Effects in shared and insert stages sleep once their input has been silent (below −100 dBFS) for longer than the tail
+  their held values declare, and wake at the first block whose input is not silent; silence travels as a flag on
+  buffers.
+* *Audio selector*, *Audio router*, *Crossfader* and *Audio switch* in the *Routing* category, with a crossfade, whose
+  unselected branches go dormant.
+* The patcher has a power control in the node and module-use header, and draws inactive, bypassed, dormant and sleeping
+  parts with round 13a's `data-power` looks, fed by a per-node state in the status of the graph being watched.
+* An output the plan leaves unread is marked in `NodeIO`, and the Note node skips it (BACKLOG X23); the preset rows X23
+  names are profiled.
 
-## What the inventory found (2026-11-17)
+Exit criteria (the report's I4 row, its O4 half): a disabled or dormant branch measures 0 µs (within the harness's
+floor against the same patch without the branch); switching on, off and bypass is click-free (the largest second
+difference under −60 dBFS on I4a's 110 Hz sine at −20 dBFS); an idle effect sleeps after its tail and wakes without a
+click; an idle reverb return sleeps and wakes; velocity layers switch per voice with no click, and two voices on
+different layers each run only their own, from each voice's first frame (the note-on block of a voice whose other layers
+are switched off costs what the same voice without them does, within the floor); a selector's unselected branches are
+dormant; a bypassed module with latency inside stays aligned with a parallel dry path; an off module's
+binding sources hold their value and its route sources fall to 0; a note module switched off or bypassed while notes
+sound leaves none hanging; two uses of one module switch independently and an outer bypass overrides inner switches; an
+indicator keeps its source awake, and goes dark inside an off module; a patch with every part active renders bit for
+bit as it does at I4a (golden exact through step 6); no scene and no preset more than 10% slower than I4a's baseline
+without a note.
 
-* **The contract's fields exist as types and nothing reads them.** `generator` (10 nodes), `sideEffects` (7),
-  `tailSeconds` (7), `gapSeconds` (2) are declared; `bypass`, `fadeMs`, `wake`, `latencySamples` and `DspNode.silent`
-  by no node. Only the bounce reads a declaration (`declaresGap`). No shipped node has a latency, so the bypass delay
-  is tested with a node made for the test.
-* **`bypassed` works for six note effects only** (`NodeShape.bypassable`: one notes input, one notes output). It is in
-  the note graph's `structureOf`, so a toggle rebuilds every processor, sends an all-off and ends the track's notes.
-  The sanitizer drops it on sound nodes and module uses; `flattenPatch` would copy a use's flag onto its inner nodes.
-  No shipped content sets it. It has a slot in `assetSignature` and `graphShape`, in all 272 pinned signatures.
-* **Flattening leaves no trace of a use** but the id prefix `<use id>/<inner id>`: a use's port is re-pointed at one
-  inner `PortRef`, its knob values are written into the inner nodes, nesting is repetition. Seventeen callers read the
-  flat patch's nodes and wires. `ModuleDefinition` has `id`, `name`, `patch`, `inputs`, `outputs`, `knobs`.
-* **A use's own parameters are not control targets.** Snapshots, presets and morphs key a value by the path of uses
-  and the inner node's parameter (`ControlTarget`), and `enumerateControlTargets` emits nothing for the use itself.
-  A morph holds options, switches and selectors at the midpoint; a plain boolean flips there through the step's
-  rounding, by no rule of its own.
-* **No cancel by node or module exists.** A `NoteScope` is a source and a channel; a generated note's path is never
-  looked at. ADR-0008 rule 19's "existing scoped cancel" does not reach a module's notes.
-* **The UI hooks are there and unused**: `data-power` (`off`, `bypass`, `dormant`, `sleeping`) and its tokens in the
-  three themes, the icons `power`, `sleep`, `dormant`, `bypass`; only the gallery sets the attribute. A node card's
-  header has no power control; bypass today is a checkbox in the property editor and the action `nodes.bypass`.
-* **A *Routing* category exists** with nine nodes (the graph ends, *Send*, *Track audio*, *Downmix*).
+Not I4b's work: muted-track suspension (P2's product question, outside the PI); a track's live CPU share in the UI
+(ADR-0008 rule 22, after the PI); latency compensation between parallel paths that are both running (a graph has none;
+I4b keeps a bypass in line with the path it replaces, nothing more); the unison fast path (`unisonScope`); a press as
+an event (X3); the routed cutoff's 128-frame table under an 8-frame stride (X20's second half, decision 22); the
+note graph's sort moving off the worklet (decision 291 stands).
 
-## Design (bullets)
+## Inventory
 
-* **`active` as a parameter of every definition** (decision 1), appended by the registry after the node's own, so the
-  plan, the tables, presets, snapshots, morphs and automation carry it with no second mechanism; hidden from the
-  parameter rows, shown as the header's power control. A use's `active` is a parameter of the use and becomes a
-  control target (the first a use has of its own).
-* **When a switch takes effect** (decision 2): `active` values and routing choices are read at a block's end and
-  apply from the next block's start, where the fade begins and the masks already account for them, so a consumer
-  never reads a producer that was still asleep. A voice's first block runs every branch awake and snaps its switches
-  from its sources' frame 0; its mask applies from its second block.
-* **Fades at the outermost switched unit** (decision 3): a use fades at its boundary outputs while its inner nodes
-  run on to the fade's end; a node inside it does not fade again.
-* **What a part that is not running leaves behind**: its outputs cleared once and flagged, per buffer and copy:
-  silent to an input and to a route, held to a binding, whose table keeps the value it read last before the fade
-  began.
-* **Scopes** (decision 4): `flattenPatch` returns its nodes and wires as today and, beside them, the scopes: each
-  use's id path, its `active` and the wires into its socket, its `whenInactive`, its ports' inner ends and its pairs.
-  Membership is the id prefix. A boundary point is a record of the plan, not a node: an active use's outputs are read
-  in place.
-* **Masks.** Per stage and per copy of the voice stage (decision 6), recomputed by a walk over the plan's consumer
-  and producer lists when a switch or a choice changed. Dormancy runs inside the voice, shared and insert stages and
-  across the voice→shared boundary; the global stage's nodes run unless switched off themselves (decision 5).
-* **Sleep.** A scan for −100 dBFS at a stage's entries (*Track in*, *Return in*, the boundaries' targets), flags from
-  there on; a node's tail from the values it holds when its input falls silent (BACKLOG X20); never for generators,
-  `sideEffects`, infinite tails or a parameter a running source modulates.
-* **Note effects and note modules**: `active` is a value set like any note parameter, through the helper graph when
-  wired; off releases what the processor made (each processor knows its sounding and pending notes), bypass passes
-  the input on (decision 11).
-* **The routing nodes** as lifted nodes of the *Routing* category with a block-rate choice and a crossfade time; the
-  50 ms rule keeps every branch awake while a choice has not held that long.
-* **An output nothing reads** (BACKLOG X23): the plan knows it, and a node may skip it; ADR-0005's `NodeIO` says how
-  (decision 14).
-* **Coarse UI proposal.** A power control in the node header (click: on or off; right-click or long-press: bypass
-  where pairs exist); greyed inactive, hatched dormant with a tooltip naming the cause, a moon for sleeping; routing
-  node cards show their choice; a banner in the module editor; the bypass pairs listed under *Ports & knobs*. Built on
-  round 13a's `data-power` states and tokens, fed by a per-node state in the status.
+At e86b154. Three read-only sweeps of `src/` and the docs, 2026-11-22.
 
-## Steps (sketch)
+**The contract's fields.** `NodeDefinition` (`dsp/types.ts` 243 to 334) declares every field ADR-0005 lists. Of the
+71 definitions, 10 are `generator` (sampler, MIDI CC, comb, Perlin, LFO, noise, Note, Geiger, random, oscillator), 7
+`sideEffects` (the three indicators, *Track audio*, *Track out*, *Output*, *Send*), 7 declare `tailSeconds` (comb,
+ping-pong, EQ, envelope, filter, reverb, delay) and 2 `gapSeconds` (delay, ping-pong); 14 declare `buildUnits`. None
+declares `bypass`, `fadeMs`, `wake` or `latencySamples`, and no node sets `DspNode.silent`. Readers: `generator` only
+in `inputOnlyBuffers` (`instrument/stage-build.ts` 57), `sideEffects` only as a root of `markHeard` (`plan.ts` 545), a
+tail or a gap only as "keeps its input in its state" for I4a's input fades (`keepsInput`, `install-match.ts` 157) and
+in the bounce's `declaresGap`; `nodeTailSeconds` (`engine/tail.ts` 50) has only tests for callers, and passes stored
+values (X20). `reset()` is called by `resetStage` (`executor.ts` 220) on a steal and a voice reset; nothing calls it on
+a wake. Every tail is declared down to −80 dB (`TAIL_LEVEL`, `dsp/nodes/tail.ts` 11), and `reverbTailSeconds` builds
+arrays as it runs (`reverb-tank.ts` 161). Every wire of a sound graph is `kind: 'audio'`; a port's `carries` tells audio
+from a value, a gate, a trigger or a pitch.
 
-`active`, `whenInactive`, fades, the reads and the wake on nodes, with bypass pairs and their latency, and the note
-effects; module scopes, boundary points, the definition's pairs, nesting, note modules; the masks from the plan's
-lists, backward and forward; per voice; sleep and the silence flags; the routing nodes; the patcher's power control
-and styling; the cost pass (the preset rows of X23, the unread outputs), docs, baselines, references retaken.
+**Parameters.** Every definition passes through one line, `registry.ts` 123 (`documented(d, nodeDocs[d.type])`); nothing
+appends a parameter to every definition today. Note effects have their own registry (`notefx/registry.ts` 23). A
+parameter's index is its place in `params`; patches store values by id (`plan.ts` 475) and nodes read by their own index
+constants, so a parameter appended last moves no index. Appending one adds, per node, a value, a latch count, a
+smoothing time and an automation buffer of 128 floats for every parameter without a table (`plan.ts` 479; X6 counts the
+cost); the value and the latch count are there once per running copy (voice and lane), and `Automation.addNode` makes a
+target and a ramp for each unwired parameter (`automation.ts` 246). There is no `hidden` flag on `ParamSpec`; the
+property editor shows every row (`property-rows.ts` 28). A boolean is `step 1`, `0..1` (`isBoolean`, `plan.ts` 273, which
+does not look at options). Sockets are generated where they are used (`paramSockets`, `param-sockets.ts` 24): every parameter that
+is not an option, not `socket: false`, not structural and not latched gets `param:<id>`, drawn last; unwired sockets are
+hidden unless the card's or the toolbar's Sockets toggle is on (`visible-shape.ts`). A `mainInput` socket is drawn with
+the inputs and always shown, and a definition with `paramSockets: false` has no sockets at all: the control, the XY pad,
+the selector, *MIDI CC* and the three indicators.
 
-## Decisions to sign off (open; completed with the full plan)
+**What else walks every parameter of a definition.** Beyond the property rows, the sockets, the four fill sites and the
+control targets:
+
+* `randomizeParams` rolls every unbound parameter of a node that is no panel control (`patch/randomize.ts` 45), and
+  *Mutate* with it.
+* A wire dropped on a card falls back to the first socket that fits (`targetInput`, `ui/patcher/wire-drop.ts` 13).
+* A panel node's parameters outside a fixed list per `panelKind` count as configuration: not automatable and not in
+  snapshots (`control/resolve.ts` 72).
+* A snapshot captures every available target, default or not (`captureSnapshot`, `preset/snapshots.ts` 20), up to 4096
+  entries, and `morphSnapshots` refuses two snapshots whose targets differ (46).
+* The library's validator compares each stored record with its sanitized form (`persistence/validate-library.ts` 12),
+  so a parameter the sanitizer fills makes every record saved before it invalid; `division` is left unfilled for this
+  reason (`sanitize-patch.ts` 31).
+* The harness makes a modulation row per numeric parameter of every type (`tests/harness/cpu-modulation.ts`,
+  `cpu-build-slices.ts`), and the allocation probe sweeps a graph's first sweepable parameter (`alloc.ts` 535).
+* The lane picker, the automation editor, *Add control* and *Ports & knobs* list every target, socket or parameter; the
+  canvas shows a card's Sockets toggle when the shape has any socket (`PatchCanvas.tsx` 221).
+* About fourteen test files pin exact parameter, socket or target lists.
+
+**The plan.** `PlanNode` (`plan.ts` 105 to 158) holds its setups, input and output buffer indices (−1 unconnected),
+sums, tables, values, latches, smoothing, automation buffers, `sink`, `blockMode`, I4a's `wiring` and `heard`.
+Buffers (`pool.ts` 37) are laid out one after another, never shared between two nodes, in a `graph`, `voice` or `lanes`
+region; a voice copy's index is `voice × lanes + lane`. The plan holds **no reader or feeder lists**: `markHeard`
+(525 to 555), `blockModeNodes` (310), `inputOnlyBuffers` and `steadyBuffers` (`install-match.ts` 188) each walk the
+wiring on the fly. `heard` is a path to a sink or a `sideEffects` node, across the voice→shared boundaries. An
+instrument's plan has its global, voice and shared stages, the `sum` and `newest` boundaries, the voice sum and the
+mix; an insert graph's plan (`compileGraphPlan`, 633) one stage. A binding is a wire into `param:x` without
+`role: 'route'`; a bound parameter ignores its stored value, `setParam` and curves; a route has a depth and a shape, and
+a `bindingsOnly` parameter takes none (446).
+
+**The executor.** `runStage` (`executor.ts` 351 to 399) runs each node in order: its sums (the target cleared, then
+summed), its tables, `process` for each instance (with `fadeIos` swapped in while an install fades its inputs, 386), the
+latch counts cleared, the tables committed, the curve ends held. Nodes overwrite their outputs; the executor never
+clears one, and no buffer carries a flag. A node's `ios` are not its only views of what it reads: each sum and each
+table holds its own views of its sources (`executor.ts` 72, `param-table.ts` 114). The only skip that exists is a whole
+voice (`if (!voice.active) continue`, `instrument.ts` 504). A voice ends after 50 ms below 1e-4 or 10 s released
+(`voice.ts` 43 to 47, `checkFinished` 573). Block mode runs one frame a block for modulators, controls and pure math
+whose readers are block rate.
+
+**Fades that exist.** I4a's input fades (`fadeInputs`, `executor.ts` 244: a linear gain one step a frame, scratch views
+because a source's view is shared), the duck (`engine/duck.ts`: a linear 5 ms gain on a graph's output, and on what its
+*Send* nodes hand out), the steal's 3 ms fade (`voice.ts` 49), the lanes' 10 ms gain ramps (`lanes.ts` 44). The 5 ms
+constant is `INSTALL_FADE_SECONDS` (`stage-build.ts` 178), which `DUCK_SECONDS` reuses.
+
+**Modules and flattening.** `ModuleDefinition` is `{ id, name, patch, inputs, outputs, knobs }`
+(`patch/module-types.ts` 27); a use is a `PatchNode` with `type: 'module'`, whose sparse `params` hold knob values
+(`innerNode:param`) and inner control values. `flattenPatch` (`patch/flatten.ts` 93) expands the first use until none
+is left (`MAX_EXPANSIONS` 1000), prefixing ids with `<use id>/`, re-pointing outer wires at the inner `PortRef`s and
+writing knob values into the inner nodes; it returns a plain `Patch`, the same object when there is no use (which
+`diff-project.ts` 87 relies on). It copies a use's `bypassed` onto every inner node (60), which nothing exercises, and
+drops a wire into a port of a use that the definition does not list (68).
+It has 31 call sites in 16 files outside the tests, 30 in 15 test files. Note modules exist (a module whose nodes
+include a note node, `moduleDomain`, `node-shape.ts` 137) and flatten through `engineNoteGraph` (`patch/bake.ts` 22),
+which also bakes the helper nodes' values into the note nodes and drops them; no shipped content uses one.
+
+**`bypassed` today.** Works for the six note effects with one notes input and one notes output
+(`NodeShape.bypassable`, `node-shape.ts` 231). It is in the note graph's `structureOf` (`notefx/graph.ts` 118) and in
+`behaviourOf` (`diff-project.ts` 129), so a toggle sends `track/setNoteGraph`, `sync` makes every processor again,
+the graph prepends an unscoped all-off and the engine ends the notes of the track and of every track that taps it
+(`engine.ts` 732, `track-runtime.ts` 258). While bypassed a processor is `reset()` every range and the feed passes with
+its identities (`graph.ts` 314). The sanitizer keeps `bypassed` only where the shape is bypassable
+(`sanitize-patch.ts` 146): never on a sound node or a use. Edits: `setNodeBypassed` (`patch/edit.ts` 132), the action
+`nodes.bypass` (`state/actions/nodes.ts` 84; no key), the property editor's checkbox (`PropertyEditor.tsx` 200), the
+card's `nodeBypassed` class (`NodeView.tsx` 92). No shipped content sets it.
+
+**Signatures.** `assetSignature` (`preset/assets.ts` 51) signs the unflattened graph, each node with a `bypassed` slot
+(54), each module as `[id, inputs, outputs, knobs, shape(patch)]`, and no use's params. `graphShape`
+(`library/clips.ts` 13) signs the flat graph, slot 2 of each node's tuple `bypassed ?? false`, which the validator
+requires to be a boolean (`signature-migration.ts` 51). Both also sign, as `config`, every stored parameter of a
+control, a switch and a selector but its value (`value`, `x`, `y`, `on`, `index`), so a parameter stored on one of
+those moves its signature. 272 signatures are pinned (`library/fixtures/shipped-signatures.json`),
+and three persistence fixtures hold `"bypassed":false` inside stored strings. Both functions say their shape holds
+"until I6's bump".
+
+**Commands, values and targets.** The sound graph's `structureOf` (`diff-project.ts` 28) signs each node's id, type,
+channels, track, tuning and structural values, and each wire; any other value goes out as `track/setParam` or
+`master/setParam` on the flat id (`outer/use/inner`). A use's own parameters have no address: the engine never sees the
+use. `ControlTarget` (`control/types.ts` 11) keys a value by the path of uses and the inner node's parameter;
+`collectTargets` (`control/resolve.ts` 82) emits no target for a use itself and `resolveControlTarget` refuses one
+(61). Interpolation is `hold` for options, switches, selectors and rebuilds, `linear` for everything else, a plain
+boolean included, which then flips at the midpoint through rounding (`resolve.ts` 79; `preset/snapshots.ts` 53). The
+sanitizer drops a parameter its shape does not list (`sanitizeParams`, 27), on nodes and uses alike, and keeps only the
+module fields it knows (`sanitize-modules.ts` 39): `params.active` and a `bypass` list would be dropped today. Four
+sites fill a node's parameters from its shape (`defaultParams`, `noteGraphFrom`, the examples' `patchOf`,
+`sanitizeParams`); a new use starts with `params: {}`. A set on an id the engine does not know is ignored without an
+error (`automation.ts` 553, `notefx/graph.ts` 186).
+
+**The note graph.** Its ten node types are two sources (*Clip notes*, *Track notes*), the sink (*Note out*) and seven
+effects. `NoteProcessor` (`notefx/types.ts` 21) has `processIn`, `process`, `processAll`, `reset` and no release. Each
+processor keeps its state in typed tables since I4a: the arpeggiator its held notes and pending notes, the echo its
+pending notes, the mapping effects (transpose, scale lock, chord, velocity) their sounding notes and what each mapped
+to, *Range split* the branch of each note, the merger its routed and unidentified notes. Each ends its state only on an
+all-off row of its input. A scope is a source and a channel (`note-identity.ts` 30); a child's path is a one-way 64-bit
+hash mixed with the node's index in the spec (`graph.ts` 38, 207), so no cancel can reach the notes of one node or one
+module. Note effects' parameters have sockets; their bindings are baked into values by `engineNoteGraph`, live only
+through `NoteControlGraph` when a note-graph lane exists.
+
+**The UI hooks.** `data-power` (`off`, `bypass`, `dormant`, `sleeping`) is styled in `ui/theme/base.css` 80 to 107 with
+`--state-*` tokens and `--inactive-opacity` in the three themes; the icons `power`, `sleep`, `dormant` and `bypass`
+are in `ui/shared/icon/icons.ts`. Only the gallery sets the attribute. A card's header (`NodeView.tsx` 102 to 155) has
+the title, the tags, the sockets toggle and the remove button. The module editor (`ModuleBar.tsx`, the *Ports & knobs*
+panel `ModuleInterface.tsx` 65) lists inner ports and parameters to expose. The status (`engine/status.ts` 12) carries
+peaks, readouts, the non-finite count and the watched parameters' effective values (`engine/watchParams`), and no
+per-node state; `Engine.building` is read by tests and tools only.
+
+**Measures and tests.** The harness (`tests/harness/cpu.ts`, `cpu-presets.ts`, `cpu-nodes.ts`) times scenes, presets
+with the flagship, unison and 80-node reference voices, and nodes in isolation; `cpu-modulation.ts` times one node
+inside an insert graph (*Track in*, the node, *Track out*) against the empty graph, which the 0 µs pairs can build on.
+The allocation probe's scenes are in `tests/harness/alloc.ts`, new rows appended last. Golden: 61 renders against
+`docs/measurements/engine-pi-i4a` (`EXACT_TOLERANCE` 1e-6, settled 1 dB). The click measure is a local helper in each
+test (`secondDifference`, `install-by-identity.test.ts` 55; `largestSecondDifference`, `steal.test.ts` 58), with the
+bounds and method in `dev/verification.md`. The worklet trace has the activities `interactive`, `steady`,
+`arrangement`, `swap` and `held`.
+
+**Left for I4b by earlier iterations.** BACKLOG X20 (tails from held values, for sleep and wake) and X23 (the 43 preset
+rows; unread outputs, decision 260); ADR-0010 rule 1 (the plan carries the static dormancy that wiring and `active`
+imply); I4a's note that `NoteGraph.sync` keeps its rule until I4b changes what counts as structural there; X27's two
+install items on `heard` (an unwired *Track audio* and a path only an indicator reads both duck), which this plan's
+reader lists make cheap to revisit but does not change.
+
+## Design
+
+### `active` and `whenInactive`
+
+* **`active` is a parameter the registries append** (decision 1) to every definition that has a switch: the sound
+  registry after `documented` at `registry.ts` 123, the note registry the same way. It is `{ id: 'active', label:
+  'Active', min 0, max 1, step 1, default 1, bindingsOnly, smoothMs: 0, rate: 'block' }` with its description,
+  documented once. So the sockets, the control and automation targets, presets, snapshots, morphs, MIDI learn and
+  `track/setParam` carry it with no second path. The node never reads it: the compiler takes it out of the node's tables
+  and automation buffers and compiles a **switch** per node (its stored value, its bindings' sources, a curve's last
+  frame), which the engine reads at block edges. A use's shape gains the same parameter beside its knobs.
+* **Which definitions have a switch** (decision 25): the ones that make or process sound, modulation or notes, which are
+  the categories *Sources*, *Modulation*, *Analysis*, *Filters* and *Effects*, the *Routing* nodes that are not an end
+  of a graph (*Send*, *Track audio*, *Downmix* and the four new ones) and the seven note effects. None for *Controls*,
+  *Indicators*, *Math* and *Logic*, nor for the ends where a graph meets what is outside it: *Note*, *MIDI CC*,
+  *Output*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in*, and a note graph's two sources and its sink.
+  Those cost a frame a block or nothing once dormancy runs, and a switch on an end would silence a track by a wire or
+  strand the notes behind an off source. One function of the registry says which (`switchable`), and everything else
+  asks the shape: a node with `active` in its shape has a power control, a socket and a target.
+* **It is stored once it is set and never filled**: absent is on, for a node as for a use. The four fill sites leave it
+  out, as `sanitizeParams` leaves `division` out, and the sanitizer keeps it where the file has it. So a file, a library
+  record (which the validator compares with its sanitized form) and a pinned signature from before I4b stay as they are.
+* **What walks every parameter treats it as a switch, not a knob.** `randomizeParams` and *Mutate* skip it before they
+  draw, so every seed's result stays; a dropped wire's fallback socket is never `param:active`; the harness's rows per
+  parameter and the probe's sweeps skip it, so their rows stay the baseline's; the property rows do not show it (the
+  header's control stands for it). The lane picker, the automation editor, *Add control* and *Ports & knobs* list it as
+  they list any target.
+* **Snapshots.** A snapshot captures every target, so one taken after I4b holds an `active` entry for each switch that
+  one from before lacks. `morphSnapshots` reads an `active` entry missing on one side as on, so the two still morph.
+* **Booleans hold at a morph's midpoint by rule**: `resolve.ts` 79 gives every boolean `hold`, not only `active`, so
+  a boolean no longer flips through rounding.
+* **`whenInactive?: 'bypass'`** on `PatchNode` (nodes and uses; absent is `off`), offered only where pairs exist. It is
+  structure: in `structureOf` and in the signatures' `bypassed` slot (decision 15), and an install of a plan whose only
+  change is a `whenInactive` keeps every node and does not duck (below, "Installs"). `bypassed` goes from the type, the
+  sanitizer (dropped, no reader: ADR-0002, decision 21), the builders, the signatures' wording and the UI in step 1,
+  and from the note graph in step 5. In between the note graph's own spec keeps its `bypassed` field, filled by
+  `engineNoteGraph` from the new model (below, "Note effects and note modules").
+* **A use's `active` is a control target**: a graph target whose `nodeId` is the use, `nodeType: 'module'`, `paramId:
+  'active'`, its value in the use's params (an empty path) or in `controlValues` (inside other uses). The engine finds a
+  use by its flat id among the plan's scopes, so `track/setParam`, automation and MIDI reach it as they reach a node.
+  An inner node's or inner use's `active` can be exposed as a knob of the outer module like any parameter (ADR-0008
+  rule 18).
+
+### When a switch takes effect, and the fade
+
+* **At the next block's start** (decision 2). The engine reads every switch at a block's end (a binding's last frame
+  above 0.5, a curve's last frame, the stored value) and every routing node's live ports (below), works the states out,
+  and applies them from the next block's start, where the fades begin and the masks already account for them. A
+  consumer never reads a producer that was still asleep, and a switch is up to one block (2.7 ms) late.
+* **A part switched off is off from the first frame.** A voice that starts from silence, a stage's first block and a
+  node an install made new have no block before them to read a switch in. There the engine reads each switch as it
+  reaches the node or the scope in the stage's order: the stored value, a curve's first frame, or frame 0 of its
+  bindings' sources, which the order puts before it (a binding is a wire of the patch; for a use's socket see "Module
+  uses as scopes"). A part that reads off is skipped in that block, with no fade, and leaves what an off part leaves;
+  one that reads bypass passes its pairs from frame 0. So the wrong velocity layer is never heard and never run, and
+  a note-on costs the layers that sound.
+* **The states the engine works out take one block.** Dormancy and the routing nodes' live ports need a block's values,
+  so in such a first block every part that is not switched off runs, and the masks apply from the second. A routing
+  node reads its choice from frame 0 itself, so a branch it does not select runs for one block and is not heard.
+* A voice that starts again while it sounds (a mono note change) is no first block: its switches go on at block edges,
+  with their fades.
+* **The fade** is linear over `fadeMs` (5 by default, 0 to 20), at the **outermost switched unit** (decision 3): a node
+  fades its own outputs; a use fades at its boundary outputs while its inner nodes run on to the fade's end, and a node
+  inside it does not fade again. Fading off, the outputs go from the processed signal to what the part leaves behind
+  (silence, or the bypass source); fading on, the node runs from the block's start (after a reset if the wake rule asks)
+  and the outputs come up from what it left. A switch reversed mid-fade turns the fade round from its level, as the
+  duck does. A part stops computing only after its fade.
+* **Waking** (ADR-0008 rule 6): a node that has not run for longer than its tail, worked out from its held values when
+  it stopped (decision 13), is `reset()` before its first block; `wake: 'reset'` resets it always; otherwise it resumes
+  where it froze. A node with no declared tail resumes.
+
+### What a part that is not running leaves behind
+
+* Each output buffer has a state per stage copy, kept beside the pool: **running**, **leaving** (its producer is fading
+  off) or **silent** (cleared once, all zeros). A part that stops clears its outputs once and marks them silent; a node
+  that runs marks its outputs running; nothing else writes them while they are silent.
+* Readers follow ADR-0008 rule 5 by that state: an audio input reads the buffer (silence); a **route** reads the buffer
+  (0, so the target falls to its base, and a ramp to 0 during the fade); a **binding** holds the value its table read
+  last before the producer began leaving. A binding from a part that has not run since its voice started (off from the
+  first frame) reads the parameter's stored value: there is no last value, and the one a reused voice still holds is
+  the last note's.
+* A bypassed node's paired output carries the pair's input and is **running** for its readers; its unpaired outputs are
+  silent.
+
+### Bypass pairs and latency
+
+* **Which nodes declare pairs** (decision 7): every sound node with one main audio input and one main audio output:
+  gain, filter, comb, delay, reverb, EQ, pan, width, ping-pong, *Downmix*, and the compressor's `in`→`out` (its
+  sidechain and its `gr` output unpaired). Note effects with one notes input and one notes output pair them, as
+  `bypassable` does today. A pair whose widths differ (*Pan*'s mono in and stereo out, *Downmix*'s) passes through the
+  downmix table (ADR-0006).
+* **Latency.** A bypassed node's pair is delayed by its `latencySamples(setup)`: a delay line per pair, allocated with
+  the node when the latency is above 0 (no shipped node has one; the tests declare a node with 64 samples). With no
+  latency the pass is a copy of the input's channels into the output, one `set` per channel per block.
+* **The fade** into bypass mixes the processed output down and the pair's source up over `fadeMs`; out of bypass the
+  other way.
+
+### Module uses as scopes
+
+* **Scopes beside the flat patch** (decision 4). A second function, `flattenScopes(patch, modules)`, returns the flat
+  patch exactly as `flattenPatch` does and, beside it, the scopes: for each use its flat id path, its `active` value and
+  the wires into its socket, its `whenInactive`, its ports' inner ends and the outer sources of its inputs, and its
+  pairs. Membership is the id prefix. `flattenPatch` and its 31 callers do not change; `diffProject` and
+  `engineNoteGraph` call the new function.
+* **A use's socket wires.** `flattenPatch` drops a wire into a use's `param:active`, since the definition lists no
+  such port; `flattenScopes` returns it, and the compiler takes it as it takes a node's switch binding: its source is
+  read by the engine (below, "Dormancy") and sorted before the use's inner nodes, by an edge of the sort from the
+  source to each of them. No patch has such a wire today, so the order of every existing plan stays. Across stages a
+  switch's binding follows a parameter binding's rules (a shared part reads the newest voice's copy).
+* **Boundary points** are records of the plan, not nodes: each use output's inner buffer, its own buffer of the same
+  width, and the readers outside the use. While the use is active its readers read the inner buffer in place (an
+  alias, nothing copied); each outer reader of a boundary point gets a second set of views against the boundary buffer,
+  as I4a's input fades swap `fadeIos`, used while the use fades, is off or is bypassed. The boundary buffer then holds
+  the fade, the silence or the bypass source. The second set covers every view the reader has of the buffer: its `ios`,
+  its sums' sources and its tables' bindings and routes, and the shared stage's where the reader is across the
+  voice→shared boundary. While an install fades a reader's inputs, the fade's scratch views are filled from whichever
+  set is in force.
+* **Pairs belong to the definition** (ADR-0008 rule 14): `ModuleDefinition.bypass?: { input, output }[]`, ports of the
+  same transport, sanitized against the ports, signed only when present. A module with exactly one audio input and one
+  audio output, or one notes input and one notes output, has that pair by default. The compiler works out each pair's
+  latency as the largest sum of `latencySamples` along the inner paths from the paired input to the output, and delays
+  the bypass by it.
+* **Nesting** (rules 13 and 18). A node runs only if it and every use around it are active; an explicit off overrides
+  `sideEffects`, so an indicator inside an off use goes dark. An outer bypass skips everything inside whatever the inner
+  switches say; inner uses keep their own switches otherwise.
+* **The bit-for-bit invariant.** With every use active, the plan's nodes, buffers and order are the flat patch's as at
+  I4a, and the render is bit for bit the same.
+
+### Note effects and note modules
+
+* `active` and `whenInactive` on a note node are values to the note graph: `structureOf` drops `bypassed` and takes
+  neither, so a switch is a `track/setNoteGraph` whose `sync` keeps every processor (the diff sends the whole spec on a
+  value change, as it does now) and ends no note. A switch bound to a helper is live through `NoteControlGraph` as any
+  note parameter is.
+* **Off releases what the processor made** (decision 11). `NoteProcessor` gains `release(out, span)`: it writes a
+  note-off at the span's start for every note it sounds and drops its pending notes (the arpeggiator, the echo, the
+  mapping effects, *Range split*). While off it reads nothing and writes nothing. The sources and the sink have no
+  switch (decision 25): an off source would pass no note-off on, and everything behind it would hang.
+* **Bypass passes the input on**, after the same release. The node keeps a table of the notes it passed on while
+  bypassed, and releases them when it switches back on or off, so a note-off that the processor would not recognise
+  never strands a note. A key held across the switch is not struck again: it sounds again at its next press.
+* **Note modules** take their scopes from `engineNoteGraph`: off, every note node inside releases and stops; bypassed,
+  the use's output reads its paired input's feed, after the inner nodes have released.
+* **Until step 5 the note graph runs as it does today.** From step 1 `engineNoteGraph` sets the spec's `bypassed`
+  (`NoteGraphSpec`, `notefx/graph.ts` 14) on a note effect whose `whenInactive` is `bypass` and whose `active`, as
+  baked, is 0, and the note graph's `structureOf` and the diff's `behaviourOf` go on reading it. So through steps 1 to
+  4 a note effect's bypass works as it does now (a toggle restarts the graph and ends the track's notes), and off
+  without bypass does nothing on a note effect yet, as on a sound node at step 1. Step 5 takes the bridge and the
+  field away with the behaviour they kept.
+
+### Dormancy
+
+* **Reader and feeder lists in the plan** (ADR-0010 rule 1's static part): per node, in compact typed arrays, the nodes
+  that read any of its outputs (inputs, sums, a table's bindings and routes, across the voice→shared boundaries) and the
+  nodes that feed each of its input ports; and per boundary point its readers. Compiled on the main thread with the
+  plan.
+* **A switch reads its sources.** `active` is out of the node's tables, which is where `markHeard` and the lists find a
+  parameter's sources, so the compiler adds a switch's bindings to both. That reader is the engine: it runs while the
+  scopes around the switched part run, whether the part itself is on, off or dormant. A compare node that feeds only
+  an `active` socket is heard and stays awake while the part it switches is off, or the part could never come back.
+* **Static backward dormancy** (decision 18): a node that is not `heard` (no path to a sink, a `sideEffects` node or a
+  switch of a heard part in the plan) does not run, from its creation on. An unwired oscillator on the canvas costs
+  nothing; its watched values stand still.
+* **Backward** (rule 7): a node is dormant when every reader is off, dormant or bypassed around it (a bypassed reader
+  still needs the inputs of its pairs), and it is not `sideEffects`. A route counts as a reader.
+* **Forward** (rule 8, decision 17): a node with at least one wired audio input, not a `generator`, whose every wired
+  audio input is fed only by parts that are not running (or by a routing node's unselected output) goes dormant once
+  its tail from its held values has passed (kept current as sleep's is, below). An audio input is a port that
+  `carries: 'audio'`: every wire of a sound graph is `kind: 'audio'`, and a wire into a parameter socket, a gate, a
+  trigger or a pitch input does not count, or a filter whose cutoff a running LFO moves would never stop after its
+  oscillator did. That LFO then goes backward dormant. A node fed only by values (a control, math, logic) does not go
+  forward dormant: it costs a frame a block in block mode, and a held value where its inputs changed would mislead.
+* **Per stage and per copy** (decision 6): a state byte per node per stage and, in the voice stage, per voice and lane
+  copy, so a lane's own position or random value can switch. Dormancy runs in the voice, shared and insert stages and
+  backward across the voice→shared boundary (a voice node read only by a shared node that is not running is dormant in
+  every copy). The global stage's nodes run unless switched off themselves (decision 5).
+* **Recomputed** by a walk over the lists, backward then forward, at block edges where a switch, a routing node's live
+  ports or a forward tail changed, and at a voice's second block. The walk allocates nothing; at rest a stage checks
+  one counter. A plan with no switch binding, no routing node and no unheard node has one mask that never changes, and
+  walks nothing at a note-on: that is every plan of the shipped content, so its baseline says nothing of the walk. The
+  harness times the walk itself (step 6): expected at a few microseconds for one voice's lanes of the flagship
+  reference.
+* **`runStage`** skips a node whose state is not running at the top of its loop (`executor.ts` 369): no sums, no
+  tables, no `process`. A dormant node is frozen; it keeps its latch counts for when it wakes.
+
+### Sleep
+
+* **Where** (ADR-0008 rule 9): in shared stages and insert graphs. Voices end by themselves after 50 ms below −80 dB,
+  as now.
+* **The detector** (decision 12) scans the stage's entries once a block for −100 dBFS (|x| below 1e-5 on every
+  channel): *Track in*, *Return in*, *Group in*, *Master in* and the voice→shared boundaries' targets. Silence then
+  travels as the buffers' silent state: a node with at least one wired audio input (`carries: 'audio'`, as for forward
+  dormancy) whose wired audio inputs are all silent counts its silent frames, and after the tail its held values
+  declare (decision 13) it stops, clears its outputs once and marks them silent. A node with no declared tail (a gain,
+  a pan) stops at once.
+* **The tail is kept current while the node counts**: worked out at the block its input fell silent, and again at any
+  block in which one of the node's values changed (a set from outside, a curve, a table that moved). The count goes on
+  against the newest tail, so a reverb whose decay is turned up while it rings out sleeps by the new decay and is not
+  cut at the old one. The tail functions run on the audio thread from here on and allocate nothing; the reverb's is
+  rewritten without its arrays.
+* **Never**: generators, `sideEffects`, a tail of `Infinity`, or a node one of whose tables moved in the block (a
+  parameter a moving source modulates; a knob bound and still does not keep it awake; decision 20).
+* **Waking**: at a block whose entry scan finds sound the flags go and the node runs from that block's start, reset
+  first when it slept longer than its tail; no block late, since the scan comes before the stage.
+* **What sleep cuts.** A tail is declared down to −80 dB below its input, so when a node sleeps what is left of its
+  ring is at most that: −80 dBFS after a full-scale input, the level a voice already ends at, and lower after anything
+  quieter. The −100 dBFS of the detector is the input's threshold, not a bound on the output. The renders move by that
+  residue where an effect now sleeps (the returns' reverbs); step 7 lists them for the owner and the references are
+  retaken (decision 23).
+
+### The routing nodes
+
+* *Audio selector* (eight inputs, one output; `index` 0 to 7; `fadeMs` 0 to 100, 5 by default), *Audio router* (one
+  input, eight outputs; `index`; `fadeMs`), *Crossfader* (two inputs, one output; `position` 0 to 1, equal power),
+  *Audio switch* (one input, one output; `on`; `fadeMs`). Lifted, in the *Routing* category, each with docs and a
+  preview (decisions 8, 9 and 10). Their choice is a block parameter and can be bound, routed (the index rounds),
+  automated or set per voice.
+* **How a routing node tells the engine its choice** (decision 19): the instance exposes `live`, a bit mask of the
+  ports it reads (the selector, the crossfader) or writes (the router, the switch) this block, read at the block's end
+  with the switches. A node whose choice moved starts its crossfade one block later and reports both ports live from
+  the block the change arrived, so the branch it fades to has run a block when the fade begins. An unwired port costs
+  nothing. A lifted node's instances make the same choice in every channel; the engine reads the first one's `live`.
+* **`DspNode.silent` goes** (decision 26). No node sets it and nothing here reads it: silence is a state of the
+  buffers, set by the entry scans and by the parts that stop.
+* **The 50 ms rule**: a routing node whose choice has not held for 50 ms reports every wired port live, so CPU does not
+  depend on a modulation's phase.
+* They are distinct from the panel *Selector* and *Switch*, which output a value.
+
+### Installs and switches
+
+* `active` values and the switch states are values: an install carries them for kept nodes as I4a carries values
+  (decision 281), and a kept node keeps its state byte, its fade and its silent count: a kept part that is off stays
+  off and does not run. A node the install made new reads its switch as in a first block. The masks are recomputed at
+  the install, and in the first block after it every part that is not switched off runs.
+* A plan whose only change is a `whenInactive` keeps every node; if the part is active nothing is heard and nothing
+  ducks; if it is inactive, the change fades from the old leftover to the new one over `fadeMs`, like a switch.
+* A changed node that is inactive, by its own switch or a use's, in the running graph and in the new plan's values does
+  not duck the install (it is not heard). Every node is built, inactive or not, so a switch never waits for a build.
+
+### Outputs nothing reads (X23)
+
+* `NodeIO` gains `read`, a `Uint8Array` with a 1 for each output the plan gives a reader (decision 14). The buffer is
+  still there (a scratch region shared by the node's unread outputs), so a node that ignores the flag stays correct. The
+  Note node writes only its read outputs. The oscillator's copy of its unbuffered `waveform` and `detune` into its
+  lanes, X23's other suspect, is measured and fixed if it is a cost.
+
+### The patcher (coarse proposal)
+
+* **The power control** in the header of every card whose shape has `active` (decision 25: a sound node, a modulator, a
+  note effect, a module use; not a control, math, logic, an indicator or a graph's end): a click switches on and off; a
+  right-click or a long press offers *Bypass* where pairs exist, which sets `whenInactive` and turns `active` off. With
+  the socket wired the control shows the live state and does not toggle, as a driven parameter does. `nodes.bypass`
+  covers every node with pairs; a `nodes.power` action toggles the selection. The property editor's *Bypass* checkbox
+  goes; the `active` row is not shown (the control stands for it).
+* **The looks**: `data-power` on the card: `off`, `bypass`, `dormant` (with a tooltip naming the cause: nothing listens,
+  nothing arrives, not selected by *X*), `sleeping` (the moon). A routing node's card shows its choice. Fed by a
+  per-node state in the status for the owner whose graph is open (decision 24), beside the watched parameters: a voice
+  node shows the newest voice's state, and *dormant* when it is dormant in every sounding copy.
+* **Modules**: the use's card has the same control; inside the module editor a banner says when the use being edited is
+  off or bypassed; *Ports & knobs* lists the bypass pairs (the default shown, add and remove pairs of the same
+  transport) with each pair's latency.
+
+## Steps
+
+Each step is a commit; the unit suite, the link check and `npm run golden` run before each. Steps 1 to 6 leave every
+reference render exact (every shipped part is active; an unheard node's skip changes no sample). Step 7 moves renders by
+what sleep cuts of a tail and lists them for the owner; the references are retaken at its end, so steps 8 to 11 have an
+exact baseline. Every ADR sentence a decision row names is edited by the step that builds it.
+
+1. **The model.** `active` appended by both registries to the definitions that have a switch (`switchable`, decision
+   25), with its label and description, documented once; the use's `active`; never filled (the four fill sites leave it
+   out, the sanitizer keeps it where the file has it); `whenInactive` on nodes and uses, in the sanitizer (`bypassed`
+   dropped), in `structureOf` and the signatures' slot (decision 15); `ModuleDefinition.bypass` sanitized and signed
+   when present; the use as a control target, booleans holding at the midpoint, a morph reading a missing `active` entry
+   as on; what walks every parameter (*Randomize* and *Mutate*, a dropped wire's fallback, the harness's rows and the
+   probe's sweeps skip it; the property rows do not show it; the tests that pin parameter, socket and target lists
+   follow); `bypassed` gone from the type, the builders, the edits and the action (the property editor's checkbox becomes
+   a temporary tri-state select until step 9). The note graph is not touched: its spec keeps `bypassed`, which
+   `engineNoteGraph` now fills from `whenInactive` and the baked `active` (the bridge step 5 removes). The compiler takes
+   `active` out of the node's tables and automation buffers and puts the switch in the plan, its bindings' sources
+   counted as read (`markHeard`); the engine reads it and does nothing with it yet, and ignores a set on a use's
+   `active`, which reaches it on the use's flat id, until step 4. ADR-0008 rule 1 and ADR-0005's line on `active` follow
+   decisions 1 and 25.
+   *Check:* a project from before I4b loads, saves and validates as it is: no `active` filled in, the library's
+   validator passes its records, the 272 pinned signatures and the three fixtures hold; a project with `active` and
+   `whenInactive` on nodes, uses and note effects saves and loads unchanged; a control, a math node, an indicator and
+   each end of a graph have no `active` in their shape, no socket and no target; *Randomize* and *Mutate* give every
+   seed the result they gave before; a wire dropped on a card is never bound to `param:active`; the harness's and the
+   probe's row names are the baseline's; a snapshot from before morphs with one from after; a note effect set to bypass
+   in the patcher still passes its notes on, and its toggle still restarts the graph (`notefx/graph.test.ts` and
+   `engine/held-notes.test.ts` pass unedited); a use's `active` is enumerated, captured in a snapshot, recalled, morphed
+   (holding to the midpoint) and given a lane; a boolean of a node holds at a morph's midpoint; a `whenInactive` edit is
+   structural in the diff, an `active` edit a `track/setParam`; a node whose only reader is an `active` socket is
+   `heard`; the plan of every shipped project has no automation buffer for `active` and its nodes' parameter indices
+   unchanged; golden exact.
+2. **Switching nodes off and on.** The switch states per node and copy, read at a block's end and applied at the next
+   start; the fade of a node's outputs; the buffers' running, leaving and silent states and rule 5's reads (the
+   binding's hold, and the stored value from a part that has not run); `runStage`'s skip; the wake with its reset rule
+   and `wake: 'reset'`; the first block (a switch read as the stage's order reaches its node, an off part skipped from
+   the first frame; a kept part that is off staying off through an install); a changed node that is inactive not
+   ducking. Off only: a `whenInactive` of `bypass` does nothing until step 3. ADR-0008 rules 1 and 4 follow decision 2.
+   *Check:* for gain, filter, delay, reverb, *Pan* and the compressor, switching on and off on the 110 Hz sine at
+   −20 dBFS keeps the largest second difference under −60 dBFS; an off node's `process` is not called after its fade (a
+   counter) and its outputs are zeros; a binding from an off LFO holds its last value and a route from it falls to 0
+   over the fade; a reverb off for longer than its tail resets on wake and resumes when off for less; a switch set
+   mid-block is heard from the next block; a node stored off is never run in a new voice, and one whose switch is bound
+   to velocity is not run from the voice's first frame when it reads off (counters), the voice's output equal from
+   frame 0 to the same patch without the node; a binding from a node off since its voice started reads the stored
+   value; a kept node that is off does not run in the block after an install; **the note-on block** in the harness: a
+   reference voice of four oscillators with three stored off, and with three off by a binding from velocity, each
+   within the floor of the one-oscillator voice's note-on block; golden exact; the allocation probe's scenes unmoved,
+   with a new scene that switches a node every 20 blocks.
+3. **Bypass.** The bypass pairs of decision 7, with the downmix table across widths; the latency line; the crossfade
+   into and out of bypass; a bypassed node's paired output running for its readers and its unpaired outputs silent;
+   bypass from the first frame; `whenInactive` installs that keep every node and fade from one leftover to the other.
+   *Check:* for gain, filter, delay, reverb, *Pan* and the compressor, switching into and out of bypass on the 110 Hz
+   sine at −20 dBFS keeps the largest second difference under −60 dBFS; a bypassed test node with 64 samples of latency
+   is in line with a parallel dry path (the cross-correlation's peak at 64, as when active); *Pan*'s and *Downmix*'s
+   pairs pass through the downmix table; the compressor's `gr` is silent while it is bypassed and a binding from it
+   holds; a `whenInactive` edit on an active node installs with no duck and no change in the output, and on an inactive
+   one fades between the two leftovers; a node stored bypassed passes its pair from a voice's first frame; golden exact;
+   the probe's switch scene with a bypass in it.
+4. **Module scopes.** `flattenScopes`; the scopes and boundary points in the plan, the readers' second views (their
+   `ios`, their sums' sources, their tables' bindings and routes) and the boundary buffers; a use's switch and fade at
+   its boundary; a use's socket wires as readers of their sources and edges of the sort; the definition's pairs and the
+   default pair; the latency along the inner path; nesting (an off use overriding `sideEffects`, an outer bypass
+   overriding inner switches); the engine finding a use by its flat id for `setParam`, automation and MIDI. ADR-0008
+   rule 17 follows decision 4, rule 3 of the fades decision 3.
+   *Check:* every shipped project with its uses active renders bit for bit as at step 3, with the same plan nodes and
+   order as `flattenPatch` gives; two uses of one module switch independently; an outer bypass passes its pair whatever
+   the inner switches say; an indicator in an off use reads nothing and its source stops; a bypassed use with the
+   64-sample node inside is in line with a parallel dry path; a use switched off fades once at its outputs (no second
+   fade inside: the inner nodes' outputs stay unfaded until the fade's end) under the −60 dBFS bound; a use whose
+   `active` is wired from a compare node outside it switches by it, the compare node heard and sorted before the inner
+   nodes; a reader that sums two boundary points and one whose parameter is bound to one both follow the swap; an
+   install that fades a reader's inputs while the use it reads is off, bypassed and in mid-fade stays under the bound;
+   an exposed inner switch on an outer knob switches the inner use; the note-on block of a voice with four uses of a
+   layer module, three of them off, within the floor of the one-use voice's; golden exact.
+5. **Note effects and note modules.** `NoteProcessor.release` for every processor that holds notes; `active` and
+   `whenInactive` read by the note graph as values; step 1's bridge and the spec's `bypassed` gone, out of the note
+   graph's `structureOf` and with `whenInactive` in its place in the diff's `behaviourOf`; the bypass table of passed
+   notes; note-module scopes through `engineNoteGraph`; `cancelTrackNotes` no longer reached by a switch. ADR-0008 rule
+   19 follows decision 11.
+   *Check:* an arpeggiator, an echo, a chord and a *Range split*, each switched off and into bypass while a chord is held
+   and while its own notes are pending, leave no note sounding at the instrument after the release (`heardNotes` empty,
+   the pool's owners free), and the track's other notes go on; switching back on releases what passed during bypass;
+   an effect switched off and on again under a held key, the key then released, leaves no stray note; a note module off
+   and bypassed, the same; a switch keeps every processor (no `reset`, no all-off at the output); the note graph's
+   tests pass with their cases unchanged but for the two that pin the old bypass, rewritten on `active` and
+   `whenInactive`: "a bypassed effect lets notes through unchanged" (`notefx/graph.test.ts` 261) and the `bypass` row of
+   the rebuild cases (`engine/held-notes.test.ts` 268), which becomes a switch that rebuilds nothing and ends no note;
+   golden exact; the MIDI and held-notes audio specs.
+6. **Dormancy.** Reader and feeder lists in the plan, a switch's sources among them; static backward dormancy; the
+   backward and forward walks per stage and per copy, across the voice→shared boundary, forward by the inputs that
+   carry audio; the global stage left out; recomputing at the edges that need it, and no walk for a plan with nothing
+   to switch. The harness: pairs of reference patches, one with a branch switched off or made dormant (by an off
+   reader, by an unwired output, by a selector stand-in made of `active` bindings) and one without the branch, built on
+   `cpu-modulation.ts`'s node in a graph; and the walk itself. ADR-0008 rules 7, 8 and 10 follow decisions 6, 17 and
+   18.
+   *Check:* **0 µs**: each pair's two patches within the harness's floor (two runs, the difference under the noise the
+   harness reports for the pair's lighter patch); velocity layers by `active` bound to velocity: two held voices on
+   different layers each run only their own branch from their first frame (counters per copy), the output equal to the
+   same notes with the other branch removed and with no click (the second difference under −60 dBFS); a filter after a
+   switched-off oscillator stops after its tail though a running LFO moves its cutoff, the LFO dormant after it, and
+   is reset when it wakes past the tail; a compare node that feeds only a switch stays awake while the part it switches
+   is off; an indicator keeps its source awake; a node read only by a route into an off node is dormant; an unwired
+   oscillator's `process` is never called; **the walk**: on the flagship reference at 32 × 4, with a switch toggled every
+   block and with a chord's note-ons, the time of one voice's walk in the baselines, and for the owner if it is above
+   10 µs; a plan of the shipped content walks nothing at a note-on (a counter); golden exact; scenes and presets
+   against I4a's baseline (the skip's cost).
+7. **Sleep and the tails from held values.** The entry scans; the silent state carried downstream; the silent count and
+   the tail from the held values, kept current while the node counts (X20's first half: `nodeTailSeconds` reads the
+   node's running values, so a bound comb at C1 declares its own tail); the tail functions allocating nothing (the
+   reverb's rewritten); the never-list; the wake with its reset; `DspNode.silent` out of the contract (decision 26).
+   ADR-0008 rule 9 follows decisions 12 and 20, ADR-0005's `tailSeconds` line decision 13.
+   *Check:* a reverb return sleeps after its input stops and its tail passes (its `process` not called, its cost the
+   empty return's within the floor), and wakes on the next note without a click (the second difference under −60 dBFS,
+   the first block after the wake equal to the render without sleep within −80 dBFS); a delay in an insert graph sleeps
+   only after its gap and feedback tail; a reverb whose decay is turned up from 1 s to 10 s half a second into its
+   ring-out sleeps by the new tail, its output until then the render's without sleep; a filter with a cutoff routed
+   from a running LFO stays awake, one bound to a still knob sleeps; a gain whose `cv` a running LFO moves sleeps when
+   its audio input is silent; a comb bound to `Note.pitch` at C1 declares the tail of C1; golden with exact mode off
+   passes or names every render beyond 1e-6 with its largest difference, all under −80 dBFS, listed for the owner, then
+   the references retaken into `docs/measurements/engine-pi-i4b/`; the allocation probe's scenes unmoved, with a new
+   scene whose return sleeps and wakes every bar and one that turns a knob of an effect while it counts.
+8. **The routing nodes.** The four nodes, their docs and previews, `live` and its block of delay (a lifted node's read
+   from its first instance), the 50 ms rule; a velocity-layer and an engine-slot example in the tests (not in the
+   shipped content, which I6 rebuilds).
+   *Check:* each node's unselected branches are dormant (backward for the selector and the crossfader at its ends,
+   forward for the router's and the switch's outputs) by counters; a choice change crossfades under the −60 dBFS bound,
+   the branch it fades to having run a block; a selector driven by an LFO faster than 50 ms keeps every branch running;
+   two voices with a selector bound to velocity each run only their branch from their second block, and neither's
+   other branch is heard in its first; the crossfader is equal power (−3 dB at 0.5 on uncorrelated noise, 0 dB at the
+   ends); node rows in the harness and the probe; golden exact.
+9. **The patcher.** The power control on every card whose shape has `active`, the right-click bypass, `nodes.power` and
+   `nodes.bypass`; the `data-power` looks from the per-node state in the status (decision 24); the module editor's
+   banner and the pairs in *Ports & knobs*; the step 1 tri-state select gone.
+   *Check:* unit tests for the actions and the status's states; a smoke spec: switch a node off, bypass it, turn it on,
+   undo each, see the card's `data-power` follow; no power control on a control, a math node or an end of a graph; a
+   dormant node's tooltip; a module's pairs edited and saved; every smoke group.
+10. **The cost pass.** `NodeIO.read` and the Note node writing only its read outputs (decision 14); the oscillator's
+    lane copies measured; X23's 43 rows profiled against I4a's baseline, each with its cause or "no cause found" in the
+    ledger; the routed cutoff's stride left to I5 (decision 22). ADR-0005's `NodeIO` follows decision 14.
+    *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
+    rows sorted; golden exact; the allocation probe's scenes unmoved.
+11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
+    routing nodes, the power control), `control-and-automation.md` (a use's `active` as a target, booleans holding),
+    `library-and-presets.md` (switches in presets choose engines by value), `dev/common-changes.md` (a node's pairs,
+    tail and latency; a routing node; which definitions have a switch), `dev/verification.md` (the 0 µs pairs, the
+    note-on blocks, the walk, the switch scenes), `reference/limits.md` (a key held across a note effect's switch
+    sounds again at its next press; what sleep cuts of a tail); a check that every ADR sentence a decision row names
+    was edited by its step; `reference/baselines.md` with the harness after I4b; `render-references.ts --verify`
+    against step 7's set.
+    *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
+
+## Behavior changes
+
+Every sound node, modulator, note effect and module use can be switched off, and bypassed where it has pairs, by hand,
+by a preset, a snapshot, automation, MIDI or a wire, and switching fades over 5 ms; a part switched off when a note
+starts is silent from its first frame. *Randomize* never switches a part off. A note effect's switch no longer ends the
+track's notes or restarts its graph; what it made is released. A node nothing listens to costs nothing and no longer
+runs: an unwired oscillator left on the canvas is free, and its modulated values in the property editor stand still.
+Idle effects in returns, group buses, insert graphs and the master sleep after their tail and wake on the next sound; a
+render can differ by what sleep cuts of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter
+in a morph switches at the midpoint by rule. The *Bypass* checkbox becomes the header's power control. Nothing in the
+shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes.
+
+## Verification
+
+* The exit criteria above.
+* The harness after step 11 against I4a's baseline ([final](../measurements/engine-pi-i4a/README.md)): no scene and no
+  preset more than 10% slower without a note in "Changes made while implementing"; the 0 µs pairs; the note-on blocks;
+  the walk's time; the routing nodes' rows; X23's rows sorted.
+* The allocation probe: every scene at I4a's figures or below, the switch, sleep and routing scenes at 0.
+* Golden: exact against I4a's references through step 6, against step 7's from step 8 on; the renders step 7 moved
+  listed before the retake.
+* The worklet trace: the `steady` runs' first callback under the 2.127 ms limit, five on one scene (read by hand, P7).
+* Every smoke group and the audio specs before the last commit.
+* Not verified: the worklet on another machine and in Firefox and Safari; a real keyboard (BACKLOG V5); the power
+  control by hand on a trackpad and a touch screen.
+
+## Decisions to sign off
+
+Open. Rows 1, 2, 3, 4, 6, 11, 12, 13, 14, 17, 18, 19, 20, 25 and 26 each change a sentence of an ADR, named in the row
+and edited in place by the step that builds it. Written into the Design without a row: booleans holding at a morph's
+midpoint; a morph reading a missing `active` entry as on; a binding from a part that has not run reading the stored
+value; a kept part that is off staying off through an install; a use's socket wires as edges of the sort; a reversed
+fade turning round from its level; the buffers' three states; a `whenInactive`-only install keeping every node; an
+inactive changed node not ducking; every node built whether active or not; a dormant node keeping its latch counts; the
+note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
-| 1 | Where `active` lives | A parameter the registry appends to every definition, stored in `params.active` | A field of its own beside `params`: presets, morphs, automation and the tables each need a second path |
-| 2 | When a switch takes effect | At the next block's start (up to 2.7 ms late), the masks and the fade together; a voice's first block all awake | Inside the block the value changes in: a consumer can read a producer the mask left asleep |
-| 3 | What fades when a module switches | Its boundary outputs only | Every inner node: a chain fades several times over |
-| 4 | Module boundaries in the flat patch | Scopes beside unchanged nodes and wires; boundary points as plan records | Boundary pseudo-nodes in the flat patch: its seventeen readers and every signature see them |
+| 1 | Where `active` lives | A parameter both registries append to every definition that has a switch (row 25), and a use's shape beside its knobs, stored in `params.active` once it is set and never filled (absent is on), so presets, morphs, automation, MIDI and the commands carry it with no second path and a file, a library record and a signature from before stay valid; the compiler takes it out of the node's tables and automation buffers into a switch the engine reads at block edges, so no node reads it and no index moves; what walks every parameter (*Randomize*, a dropped wire, the harness) skips it. ADR-0008 rule 1 and ADR-0005's line on `active` say so | A field beside `params`: presets, morphs, automation and the tables each need a second path. Or an ordinary parameter all the way down: a 512-byte automation buffer per node and a table the node ignores. Or filled like any parameter: every library record saved before fails the validator |
+| 2 | When a switch takes effect | Read at a block's end, applied from the next block's start (up to 2.7 ms late), the masks and the fade together. Where no block came before (a voice from silence, a stage's first block, a new node) a switch is read as the order reaches its node, and an off part is skipped from the first frame; only dormancy and the routing nodes' live ports wait for the second block. ADR-0008 rules 1, 4 and 10 gain the sentences | Inside the block the value changes in: a reader can read a producer the mask left asleep. Or a first block with every node awake: the wrong velocity layer sounds for a block and is cut, or runs muted, and every note-on costs all the engines |
+| 3 | What fades when a module switches | Its boundary outputs only, the inner nodes running to the fade's end | Every inner node: a chain fades several times over |
+| 4 | Module boundaries in the flat patch | Scopes from a second function (`flattenScopes`) beside the unchanged flat patch, a use's socket wires with them; boundary points as plan records whose outer readers swap to a boundary buffer only while the use is not plainly active. ADR-0008 rule 17 reads so where it says "a pass-through" | Boundary pseudo-nodes in the flat patch: its 31 callers and every signature see them. Or `flattenPatch` returning scopes: 31 callers change for nothing |
 | 5 | Dormancy in the global stage | None: its nodes cost one frame a block; an explicit off still applies | Masks there too, across every voice's readers |
-| 6 | A voice's mask with unison | Per lane copy | One per voice, read by all its lanes: a lane's own position or random value could not switch |
-| 7 | Which nodes declare bypass pairs | Every sound node with one main audio input and output (the filters, the effects, *Downmix*), a width change through the downmix table | Effects only |
+| 6 | A voice's mask with unison | Per lane copy. ADR-0008 rule 10 says "per voice and lane" | One per voice, read by all its lanes: a lane's own position or random value could not switch |
+| 7 | Which nodes declare bypass pairs | Every sound node with one main audio input and output (gain, filter, comb, delay, reverb, EQ, pan, width, ping-pong, *Downmix*) and the compressor's `in`→`out`; a width change through the downmix table; the note effects with one input and one output | Effects only; or no compressor (its sidechain makes a bypass ambiguous to some users) |
 | 8 | The selector's and the router's ports | Eight, fixed; an unwired port costs nothing | Four; or a structural count, which the patcher's ports do not support |
 | 9 | The crossfade defaults | 5 ms for the selector, the router and the switch, 0 to 100 ms; the crossfader has none | 10 ms |
 | 10 | *Audio switch* beside `active` | It stays: it switches a wire's path, and a patch can show it | Dropped as redundant |
-| 11 | A note module's notes when it switches off | Each processor releases what it made; a toggle is a value and no longer restarts the graph | A cancel by the path's tokens: I4a's identities hash the path |
-| 12 | The sleep detector | A scan at the stage's entries, flags after | A scan at every node |
-| 13 | The tail a sleep and a wake read (X20) | From the held values when the input falls silent | The stored values, as the bounce reads them |
-| 14 | An output the plan leaves unread (X23) | Marked in `NodeIO`; a node may skip it, the Note node does | No buffer for it: every node checks for null |
-| 15 | `whenInactive` in the signatures | In `bypassed`'s slot until I6's bump, so the 272 pinned signatures and the links hold | A new key now: every signature and link changes twice |
+| 11 | A note part's notes when it switches | `NoteProcessor.release` writes the note-offs of what each processor made; a bypassed node keeps a table of what it passed and releases it when it switches back; a held key is not struck again; a switch is a value and keeps every processor; the sources and the sink have no switch (row 25). ADR-0008 rule 19 reads so where it says "the existing scoped cancel" | A cancel by the path's tokens: I4a's identities hash the path one way, and the token is the node's index. Or re-strike held keys on a switch to bypass: every processor would need its held inputs |
+| 12 | The sleep detector | A scan at the stage's entries (*Track in*, *Return in*, *Group in*, *Master in*, the voice→shared targets), the silent state carried after. ADR-0008 rule 9 names the entries | A scan at every node |
+| 13 | The tail a sleep and a wake read (X20) | From the held values, at the block the input fell silent and again whenever a value of the node changes while it counts; the tail functions allocate nothing. ADR-0005's `tailSeconds` line says "the held ones at runtime" already and gains when they are read | From the stored values, as the bounce reads them: a bound comb at C1 sleeps 6.7 times early. Or worked out once: a reverb whose decay is turned up while it rings out is cut at the old tail |
+| 14 | An output the plan leaves unread (X23) | Marked in `NodeIO.read`; the buffer stays (a shared scratch region), and a node may skip it, the Note node does. ADR-0005's `NodeIO` gains the field | No buffer for it: every node checks for null, and a node that forgets writes into another's buffer |
+| 15 | `whenInactive` in the signatures | `whenInactive === 'bypass'` in `bypassed`'s boolean slot of `assetSignature` and `graphShape`, and a definition's `bypass` signed only when present, until I6's bump: the 272 pinned signatures and the links hold. A use's `whenInactive` is in `assetSignature` (it signs uses) and not in `graphShape` (it signs the flat graph) until the bump. The `config` both sign never holds `active`: the nodes it covers have no switch (row 25) | A new key now: every signature and link changes twice |
 | 16 | What I4b defers if time runs short | The *Audio router* and the *Crossfader*: the selector and the switch cover the flagship's layers and engine slots | Sleep |
+| 17 | Forward dormancy's reach | A node with at least one wired audio input (`carries: 'audio'`), not a generator, every wired audio input fed by parts not running, after its tail; a wire into a parameter, a gate or a pitch does not count; value nodes run unless backward dormant. ADR-0008 rule 8 says "every audio input" | Every wired input: a filter whose cutoff a running LFO moves never stops. Or every node: a math node fed by a dormant source would hold a value its other inputs no longer make |
+| 18 | A node no sink reads | Dormant from its creation (static backward dormancy, the plan's `heard`, a switch's sources counted as read); its watched values stand still. ADR-0008 rule 7 says it in a sentence | Only dynamic dormancy: an unwired node on the canvas costs CPU, as now |
+| 19 | How a routing node tells its choice | The instance's `live` mask of the ports it reads or writes, read at the block's end; the crossfade starts the block after a change, both ports live from the change. ADR-0005's `DspNode` gains `live`, ADR-0008 rule 11 the sentence | The engine reading the index parameter: it knows nothing of the crossfade in flight, so a branch could stop while still faded in |
+| 20 | "A parameter a running source modulates" (sleep's never-list) | A node one of whose tables moved in the block; a bound knob held still does not keep it awake; a set or a curve does not either, and brings the tail up to date (row 13). ADR-0008 rule 9 reads "moves" | Any wired parameter: a reverb whose mix is bound to a knob would never sleep |
+| 21 | `bypassed` in a v16 file | Dropped by the sanitizer, no reader (ADR-0002: no migration; only the branch writes v16, and no shipped content set it) | A reader to `whenInactive: 'bypass'` and `active` 0: two lines kept until I6 for files nobody ships |
+| 22 | X20's routed cutoff (a 128-frame table where the filter reads 8) | Left to I5: the SVF reads its cutoff per frame, so the stride goes with it; X20 keeps that half, due I5 | Fixed here in the table: work on the filter I5 replaces |
+| 23 | The renders sleep moves | Listed with their largest difference and accepted by the owner when all are under −80 dBFS, the level a tail is declared to and a voice ends at; the references retaken at step 7 | Tails declared to −100 dB for sleep, so the bound is −100 dBFS: every effect sleeps later (about a quarter for a plain decay), and the bounce's tails grow with it or a second level is kept. Or sleep only at −120 dBFS so the renders stay exact: a reverb return would sleep seconds later |
+| 24 | The per-node state for the UI | In the status for the owner whose graph is open (beside `engine/watchParams`), a code per flat id; a voice node by the newest voice, *dormant* when dormant in every sounding copy | Every node of every owner in every status: a large object posted 30 times a second |
+| 25 | Which nodes have a switch | The ones that make or process sound, modulation or notes (*Sources*, *Modulation*, *Analysis*, *Filters*, *Effects*, the *Routing* nodes that are not an end, the note effects) and every use. None on controls, indicators, math and logic, nor on a graph's ends (*Note*, *MIDI CC*, *Output*, *Track in*, *Track out*, *Return in*, *Group in*, *Master in*, a note graph's sources and sink): about two thirds of the sound definitions, which dormancy already makes free. A shape with `active` is what has a power control, a socket and a target. ADR-0008 rule 1 reads so where it says "every node" | Every definition, as rule 1 says now: the signatures' `config` must leave `active` out, the panel nodes' fixed list (`resolve.ts` 72) and the seven types without sockets need an exception each, an off note source must send an all-off or its notes hang, *Output* can be silenced by a wire, and every snapshot holds an entry per math node |
+| 26 | `DspNode.silent` | Out of the contract: no node sets it, and silence is the buffers' state, set by the entry scans and by the parts that stop. ADR-0005's `DspNode` loses the field | Honoured: a node that sets it marks its outputs silent for the block, so an effect behind a gain at 0 can sleep; a check per instance that declares it, and no node yet to test it with |
 
 ## Changes made while implementing
 

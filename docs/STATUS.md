@@ -154,8 +154,8 @@ in a frame's second half (X25); the small things in X27; the allocation residues
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
    `main`. **Now: I4b**, switching parts off
-   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline; its full plan is written next, on I4a's plans in
-   the commands and installs by identity). I5 and I6 are
+   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), the full plan in eleven steps on I4a's plans in the commands
+   and installs by identity; its 26 decision rows are open for the owner's sign-off). I5 and I6 are
    planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library

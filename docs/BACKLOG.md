@@ -220,7 +220,7 @@ Things that shipped without the check their plan asked for.
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
   [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
   [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)); I4b, switching parts off
-  ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline whose full plan is written next), is next; I5 and I6 are outlines. Open: what I5 drops if time runs
+  ([plan](active/PLAN-engine-pi-i4b-switching-off.md), the full plan, its decisions open for sign-off), is next; I5 and I6 are outlines. Open: what I5 drops if time runs
   short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback
   pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI

@@ -40,7 +40,7 @@ Step numbers follow each plan's Steps section. Outline plans are assigned when t
 | [I3a, channels](../archive/engine-pi/PLAN-engine-pi-i3a-channels.md) | 1 (the layout module), 6 (layouts at the ends), 7 (UI, docs, references) | 2 (channels per wire), 3 (the override), 4 (instruments at N), 5 (the nodes) |
 | [I3b, voices, pitch, tuning](../archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md) | 1 (settings through the model), 7 (tuning), 8 (UI, docs, baselines) | 2 (the pool), 3 (the facts), 4 (the sampler, the comb, `fm`), 5 (the oscillator, the filter, the content), 6 (lanes) |
 | [I4a, the life cycle](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md) | 7 (docs, baselines, the trace's steady runs) | 1 (plans in the commands), 2 (builds), 3 (the install, the duck), 4 (background voices), 5 (whole blocks), 6 (note events) |
-| [I4b, switching parts off](../active/PLAN-engine-pi-i4b-switching-off.md) (draft) | docs and UI rows | everything else |
+| [I4b, switching parts off](../active/PLAN-engine-pi-i4b-switching-off.md) | 9 (the patcher), 11 (docs, baselines) | 1 (the model, the compiler's switch, the control targets, the signatures), 2 (switching nodes off and on, the first block), 3 (bypass), 4 (module scopes), 5 (note effects and modules), 6 (dormancy), 7 (sleep, tails), 8 (the routing nodes), 10 (the cost pass) |
 | [I5, the DSP kit](../active/PLAN-engine-pi-i5-dsp-kit.md) (draft) | docs and UI rows | everything else |
 | [I6, release](../active/PLAN-engine-pi-i6-release.md) (draft) | the format, the docs, the content rebuild | the listening-pass fixes, the UI slice |
 
