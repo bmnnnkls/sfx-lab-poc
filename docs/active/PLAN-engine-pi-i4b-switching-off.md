@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-22
-note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. The full plan, written on I4a's landing (e86b154) from the outline reviewed on 2026-11-17; its decision rows are open for sign-off."
+note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. The full plan, written on I4a's landing (e86b154) from the outline reviewed on 2026-11-17; signed off on 2026-11-22, every row as recommended."
 ---
 # Plan: engine PI, I4b, switching parts off
 
@@ -656,7 +656,7 @@ shipped content is switched; I6's rebuild is where the content starts to use swi
 
 ## Decisions to sign off
 
-Open. Rows 1, 2, 3, 4, 6, 11, 12, 13, 14, 17, 18, 19, 20, 25 and 26 each change a sentence of an ADR, named in the row
+Signed off on 2026-11-22, every row as recommended. Rows 1, 2, 3, 4, 6, 11, 12, 13, 14, 17, 18, 19, 20, 25 and 26 each change a sentence of an ADR, named in the row
 and edited in place by the step that builds it. Written into the Design without a row: booleans holding at a morph's
 midpoint; a morph reading a missing `active` entry as on; a binding from a part that has not run reading the stored
 value; a kept part that is off staying off through an install; a use's socket wires as edges of the sort; a reversed
