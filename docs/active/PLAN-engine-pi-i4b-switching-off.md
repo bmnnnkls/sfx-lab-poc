@@ -851,3 +851,15 @@ runs at load 4.5, three of four oscillators stored off +0.047, +0.074, +0.094 µ
 +1.3 to +1.8% in all (worst `low-light/1-intro` +6.2%; the review's interleaved pairs +0.9% summed, worst
 `glass-rain/2-rain` +3.4%, from the per-node switch checks on the per-block path). Gate: typecheck; 5427 unit tests; golden 184, the 61 renders
 exact, block mode exact; smoke 278, audio 37; links. Commit: cc26db4.
+
+The owner's answers to step 2's questions, 2026-11-22, all as the coordinator recommended: **the fade becomes a raised
+cosine** (no corner at its ends or at a reversal), with a resonant filter or delay case added to step 2's click check;
+the two fades (10 ms) of a node that keeps its input in its state are accepted, and ADR-0008 rule 4 says so in place
+("a node that keeps its input in its state fades its inputs, then its outputs"); the build heap +11.4 to +12.5% over I4a
+is accepted until step 10's indexing by offset; rule 5's reading is accepted, one sentence in ADR-0008 rule 5 and the
+Design's rule 5 bullet ("a binding that has read nothing of its source holds the stored value while the source is not at
+full level"); only `newest` boundaries carry holds, a sum having no single source to hold, accepted as the scope; the
+note-on figure with the walk timed (off by velocity about +0.22 µs) is accepted; I4a's install rule after a live set is
+BACKLOG X28, outside I4b. **Before step 3**, a follow-up to step 2 in a commit of its own, recorded here as "Step 2,
+follow-up": the raised-cosine fade and the resonant click case (senior; review-correctness and review-dsp), ADR-0008
+rules 4 and 5 and the Design's fade and rule 5 bullets as above.

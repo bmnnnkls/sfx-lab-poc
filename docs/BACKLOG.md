@@ -451,6 +451,12 @@ Things that shipped without the check their plan asked for.
     `plan-form.diff.test.ts`); the plan-form golden renders only the first build; the browser helper's `SampleBank` gets no
     `sample/setChannels`; a non-strict engine's `PatchForm` allocates per set (tools and tests only); `qualify` makes a node's
     `qualified` list in a block the first time an effect hands back its own input, which no shipped effect does.
+- **X28 A live set survives an install back to the running plan's value.** At an install by identity a kept node takes the new
+  plan's value only where it differs from the running plan's (`Automation.share`), and a live set never reaches the running plan;
+  so after a set, a structural command whose plan stores the running plan's value (a recall or a replace that also rewires) keeps
+  the set, bound or not, and the engine differs from a whole build until the next set. It predates I4b (found in I4b step 2's
+  review, `switching-stored.test.ts` pins that bound and unbound agree). First check whether the app's sync can send that
+  sequence; if it can, compare against the live value instead.
 
 ## Effects and audio editing
 
