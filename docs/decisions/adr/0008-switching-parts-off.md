@@ -69,13 +69,17 @@ on and fed, but by silence (rule 9).
 ### No clicks, no stale state
 
 4. **Fades.** Every change of `active` crossfades over 5 ms (a node may declare 0 to 20 ms as `fadeMs`, ADR-0005),
-   starting at the next block's start (rule 1), except in a first block (rule 1). A switch reversed mid-fade turns the
-   fade round from its level. The node stops computing only after the fade.
+   starting at the next block's start (rule 1), except in a first block (rule 1). The fade is a raised cosine, so its
+   gain has no corner where it starts or ends. A node that keeps its input in its state (it declares a tail or a gap)
+   and has an audio input wired fades its inputs, then its outputs, when it switches off, and its outputs, then its
+   inputs, when it switches on, so it takes two fades to switch. A switch reversed mid-fade turns the fade round from
+   its level, its slope continuous. The node stops computing only after the fade.
 5. **What a part that isn't running reads**, for an inactive, dormant or sleeping node or module use, decided per wire
    (one output can feed both):
    * audio outputs without a bypass pair are silent;
    * on a modulation **route** they read 0, so the target falls back to its base (ADR-0004 adds nothing);
-   * on a **binding** they hold their last value, so a parameter never jumps because its source stopped.
+   * on a **binding** they hold their last value, so a parameter never jumps because its source stopped; a binding
+     that has read nothing of its source holds the stored value while the source is not at full level.
 6. **Waking.** A node that declares a tail and wakes after not running for longer than its `tailSeconds` calls
    `reset()` first, so it never replays stale audio. Otherwise it resumes where it froze, as a node with no declared
    tail does. A node may declare `wake: 'reset'` to always reset.

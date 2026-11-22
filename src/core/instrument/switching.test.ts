@@ -11,7 +11,8 @@ import { instrumentBuild } from './instrument-build'
 import { matchPlans } from './install-match'
 import { type PlanNode, compileGraphPlan, compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
-import { ENTERING, LEAVING, OFF, RUNNING, switchState } from './switch'
+import { BLEND, ENTERING, LEAVING, OFF, RUNNING, switchState } from './switch'
+import { fadeCurve } from './switch-fade'
 
 /*
  * Switching nodes off and on (ADR-0008 rules 1 and 4 to 6, I4b step 2): read at a block's end and applied from the next block's start
@@ -28,10 +29,10 @@ const FADE = Math.round(0.005 * RATE)
 
 const dbfs = (value: number): number => 20 * Math.log10(value)
 
-/** The largest second difference |x[n] − 2x[n−1] + x[n−2]|, in dBFS: a step or a corner shows there. */
-const secondDifference = (signal: Float32Array): number => {
+/** The largest second difference |x[n] − 2x[n−1] + x[n−2]| from frame `from`, in dBFS: a step or a corner shows there. */
+const secondDifference = (signal: Float32Array, from = 2): number => {
   let largest = 0
-  for (let i = 2; i < signal.length; i++) largest = Math.max(largest, Math.abs((signal[i] as number) - 2 * (signal[i - 1] as number) + (signal[i - 2] as number)))
+  for (let i = Math.max(2, from); i < signal.length; i++) largest = Math.max(largest, Math.abs((signal[i] as number) - 2 * (signal[i - 1] as number) + (signal[i - 2] as number)))
   return dbfs(largest)
 }
 
@@ -111,8 +112,34 @@ describe('switching a node off and on fades its outputs', () => {
     })
   }
 
+  /** Reversed at once, off/on/off a block apart, and flipped every block: no corner above −60 dBFS on the 110 Hz sine at −20 dBFS. */
+  const turnedRound = (patch: Patch, label: string): void => {
+    for (const frames of [120, 128, 37]) {
+      const fx = fxOf(patch)
+      const left = playSized(fx, 120, frames, (block) => {
+        if (block === 40) fx.setParam('x', ACTIVE_PARAM, 0)
+        if (block === 70) fx.setParam('x', ACTIVE_PARAM, 1)
+        if (block === 71) fx.setParam('x', ACTIVE_PARAM, 0)
+        if (block === 100) fx.setParam('x', ACTIVE_PARAM, 1)
+      })
+      expect(secondDifference(left), `${label} reversed at ${frames}`).toBeLessThan(-60)
+    }
+    const apart = fxOf(patch)
+    const [left] = play(apart, 80, (block) => {
+      if (block === 40 || block === 42) apart.setParam('x', ACTIVE_PARAM, 0)
+      if (block === 41) apart.setParam('x', ACTIVE_PARAM, 1)
+      if (block === 60) apart.setParam('x', ACTIVE_PARAM, 1)
+    })
+    expect(secondDifference(left), `${label} off/on/off`).toBeLessThan(-60)
+    const flipping = fxOf(patch)
+    const [chatter] = play(flipping, 120, (block) => {
+      if (block >= 40 && block < 100) flipping.setParam('x', ACTIVE_PARAM, block % 2)
+    })
+    expect(secondDifference(chatter), `${label} every block`).toBeLessThan(-60)
+  }
+
   // A node that fades its inputs and its outputs fades them one after the other, so the signal through it (its dry path) takes one
-  // linear fade, not their product: reversals, at block sizes that put the turn anywhere, and a switch flipped every block.
+  // fade, not their product: reversals, at block sizes that put the turn anywhere, and a switch flipped every block.
   const chattering: ReadonlyArray<readonly [string, Record<string, number>]> = [
     ['eq', {}],
     ['eq', { midGain: 6 }],
@@ -124,28 +151,123 @@ describe('switching a node off and on fades its outputs', () => {
   ]
   for (const [type, params] of chattering) {
     it(`${type} ${JSON.stringify(params)}: reversed at once, off/on/off a block apart and flipped every block, no corner above −60 dBFS`, () => {
-      for (const frames of [120, 128, 37]) {
-        const fx = fxOf(insert(type, params))
-        const left = playSized(fx, 120, frames, (block) => {
-          if (block === 40) fx.setParam('x', ACTIVE_PARAM, 0)
-          if (block === 70) fx.setParam('x', ACTIVE_PARAM, 1)
-          if (block === 71) fx.setParam('x', ACTIVE_PARAM, 0)
-          if (block === 100) fx.setParam('x', ACTIVE_PARAM, 1)
-        })
-        expect(secondDifference(left), `${type} reversed at ${frames}`).toBeLessThan(-60)
+      turnedRound(insert(type, params), type)
+    })
+  }
+
+  /*
+   * Resonant settings, where the fade's shape shows most: a lowpass ringing near the sine, the same into a plain gain (whose own fade
+   * then carries the louder ring), a 24 dB lowpass at 300 Hz, and a short delay at high feedback. Each is bounded against its own render
+   * with no switch, `margin` above it and never looser than −60 dBFS: there a corner shows far below −60 (a linear fade, or a reversal
+   * between two frames, reads 10 to 30 dB over the raised cosine with its turn). The patterns put the switch at fixed frame times
+   * whatever the block size, from 1 frame to 128, so the turn and the fade's ends fall anywhere in a block. The sine comes up over its
+   * first 1024 frames on a raised cosine and the second difference is read from four blocks before the first switch, so the render with
+   * no switch is the steady state: a sine started at full level has a corner at frame 0, which the delay echoes at its mix for some 50
+   * blocks (−92 dBFS at block 36, against −100 steady).
+   */
+  const RESONANT_SIZES = [1, 2, 7, 16, 37, 64, 97, 120, 128]
+  const MEASURED_FROM = 36 * BLOCK
+  const LENGTH = 120 * BLOCK
+  /** The sine's level at frame `n`: up from 0 over its first `ONSET` frames on a raised cosine. */
+  const ONSET = 1024
+  const onset = (n: number): number => (n >= ONSET ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * n) / ONSET))
+  const at = (block: number): number => block * BLOCK
+  const flipping: Array<readonly [number, number]> = []
+  for (let block = 40; block < 100; block++) flipping.push([at(block), block % 2])
+  /** The switch's value set at each frame time (before the block it falls in): off and on, reversed, off/on/off, flipped every 128 frames. */
+  const RESONANT_PATTERNS: ReadonlyArray<readonly [string, ReadonlyArray<readonly [number, number]>]> = [
+    ['off and on', [[at(40), 0], [at(80), 1]]],
+    ['reversed', [[at(40), 0], [at(70), 1], [at(71), 0], [at(100), 1]]],
+    ['off/on/off', [[at(40), 0], [at(41), 1], [at(42), 0], [at(60), 1]]],
+    ['every block', flipping],
+  ]
+
+  /** The sine through the graph in blocks of `frames`, `events` set on `x` before the block their frame falls in: the left channel. */
+  const renderEvents = (patch: Patch, frames: number, events: ReadonlyArray<readonly [number, number]>): Float32Array => {
+    const fx = fxOf(patch)
+    const out = new Float32Array(LENGTH)
+    let next = 0
+    for (let start = 0; start < LENGTH; start += frames) {
+      const count = Math.min(frames, LENGTH - start)
+      while (next < events.length && (events[next] as readonly [number, number])[0] < start + count) {
+        fx.setParam('x', ACTIVE_PARAM, (events[next] as readonly [number, number])[1])
+        next++
       }
-      const apart = fxOf(insert(type, params))
-      const [left] = play(apart, 80, (block) => {
-        if (block === 40 || block === 42) apart.setParam('x', ACTIVE_PARAM, 0)
-        if (block === 41) apart.setParam('x', ACTIVE_PARAM, 1)
-        if (block === 60) apart.setParam('x', ACTIVE_PARAM, 1)
-      })
-      expect(secondDifference(left), `${type} off/on/off`).toBeLessThan(-60)
-      const flipping = fxOf(insert(type, params))
-      const [chatter] = play(flipping, 120, (block) => {
-        if (block >= 40 && block < 100) flipping.setParam('x', ACTIVE_PARAM, block % 2)
-      })
-      expect(secondDifference(chatter), `${type} every block`).toBeLessThan(-60)
+      const x = new Float32Array(count)
+      for (let i = 0; i < count; i++) x[i] = AMPLITUDE * Math.sin((2 * Math.PI * 110 * (start + i)) / RATE) * onset(start + i)
+      out.set((fx.process([x], count)[0] as Float32Array).subarray(0, count), start)
+    }
+    return out
+  }
+
+  /*
+   * Flipped every block, a switch amplitude-modulates the sine: its gain swings from full level down one block of fade and back every two
+   * blocks (187.5 Hz), so sidebands sit at 110 ± 187.5 Hz, and a resonance near one rings it up (the 24 dB lowpass at 300 Hz against
+   * 297.5 Hz: about −57 dBFS with no switch at all, the modulation alone). That is the modulation's sideband ringing, not a corner, and no
+   * fade's shape takes it away; so the every-block pattern may also reach this reference plus 3 dB (the bound the binding test uses). The
+   * reference is the patch with no switch, its fade's place (`place`) under a smooth modulation with the switch's own phase and depth at
+   * 128-frame blocks: from block 41 (the first flip, set at block 40, is read at its end), down one block and up the next, 30 times, each
+   * half a half-cosine; at the bottom one block of fade below full level less the turn's run-on, at the top the level the next block's
+   * rise reaches plus that run-on (the speed turns round over a sixteenth of the fade, so the level runs on that far before it comes
+   * back); from full level at the start and back to it at the end. Off the 128-frame timing (smaller blocks read the flip sooner) only
+   * its phase differs, not the ring's level. A cornered fade still fails it: a linear fade, or a reversal between two frames, reads about
+   * −48 dBFS at 37-frame blocks.
+   */
+  const smoothChatter = (patch: Patch, place: 'inputs' | 'outputs'): number => {
+    const gain = (level: number): number => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, level / FADE)))
+    const turn = Math.max(1, Math.round(FADE / 16))
+    let runOn = 0
+    for (let k = 1; k <= turn; k++) runOn += Math.max(0, 1 - (2 * k) / turn)
+    // A turn moves the level on by one frame net, then the block's other frames at full speed.
+    const low = gain(FADE - BLOCK - runOn)
+    const high = gain(FADE - BLOCK + 1 + (BLOCK - turn) + runOn)
+    const depth = (n: number): number => {
+      if (n < at(41) || n >= at(101)) return 1
+      const half = Math.floor((n - at(41)) / BLOCK)
+      const u = ((n - at(41)) % BLOCK) / BLOCK
+      const top = half === 0 || half === 59 ? 1 : high
+      return low + (top - low) * (half % 2 === 0 ? 1 + Math.cos(Math.PI * u) : 1 - Math.cos(Math.PI * u)) * 0.5
+    }
+    const fx = fxOf(patch)
+    const out = new Float32Array(LENGTH)
+    for (let b = 0; b < LENGTH / BLOCK; b++) {
+      const x = sineBlock(b)[0] as Float32Array
+      for (let i = 0; i < BLOCK; i++) x[i] = (x[i] as number) * onset(b * BLOCK + i) * (place === 'inputs' ? depth(b * BLOCK + i) : 1)
+      out.set((fx.process([x], BLOCK)[0] as Float32Array).subarray(0, BLOCK), b * BLOCK)
+    }
+    if (place === 'outputs') for (let n = 0; n < out.length; n++) out[n] = Math.fround((out[n] as number) * depth(n))
+    return secondDifference(out, MEASURED_FROM)
+  }
+
+  // Where the switch's fade sits, for the reference: on the node's audio inputs (a node that keeps its input in its state, whose outputs
+  // stay at full level while a switch flipped every block keeps its level in the inputs' fade), or on its outputs (the gain after the
+  // filter). The 24 dB lowpass at 300 Hz takes a wider margin: any 5 ms envelope reaches its resonance and rings it, a raised cosine with
+  // no corner included (about 18 dB over its render with no switch off and on, 23 dB off/on/off), and a linear fade 8 dB more.
+  const resonant: ReadonlyArray<readonly [string, Patch, number, 'inputs' | 'outputs']> = [
+    ['filter at 150 Hz, resonance 15', insert('filter', { cutoff: 150, resonance: 15 }), 20, 'inputs'],
+    [
+      'gain after a filter at 150 Hz, resonance 15',
+      noteGraphFrom(
+        [{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 150, resonance: 15 } }, { id: 'x', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+        ['in.out>f.in', 'f.out>x.in', 'x.out>out.in'],
+      ),
+      20,
+      'outputs',
+    ],
+    ['24 dB filter at 300 Hz, resonance 8', insert('filter', { cutoff: 300, resonance: 8, slope: 1 }), 28, 'inputs'],
+    ['delay at 3 ms, feedback 0.9', insert('delay', { time: 0.003, feedback: 0.9 }), 20, 'inputs'],
+  ]
+  for (const [label, patch, margin, place] of resonant) {
+    it(`${label}: off and on, reversed, off/on/off and flipped every block at block sizes from 1 to 128, within ${margin} dB of its render with no switch`, () => {
+      const dry = secondDifference(renderEvents(patch, BLOCK, []), MEASURED_FROM)
+      const bound = Math.min(-60, dry + margin)
+      const chatterBound = Math.max(bound, smoothChatter(patch, place) + 3)
+      for (const [pattern, events] of RESONANT_PATTERNS) {
+        for (const frames of RESONANT_SIZES) {
+          const measured = secondDifference(renderEvents(patch, frames, events), MEASURED_FROM)
+          expect(measured, `${label} ${pattern} at ${frames}`).toBeLessThan(pattern === 'every block' ? chatterBound : bound)
+        }
+      }
     })
   }
 
@@ -158,11 +280,27 @@ describe('switching a node off and on fades its outputs', () => {
     })
     const [dry] = play(twin, 30)
     expect(secondDifference(left)).toBeLessThan(-60)
-    // Read off at block 10's end: block 11 fades down 128 frames; read on at block 11's end: block 12 comes up from that level.
+    // Read off at block 10's end: block 11 fades down 128 frames, to FADE − 128; read on at block 11's end: block 12 comes up from that
+    // level, its speed turned round over a sixteenth of the fade (15 frames, in which the level goes down 3.27 frames and back up 4.27),
+    // so 51 frames in it is 1 + 36 frames above where it turned. The gain is the raised cosine of the level.
     const level = (frame: number): number => (left[frame] as number) / (dry[frame] as number)
     const at = 12 * BLOCK + 50
-    expect(level(at)).toBeCloseTo((FADE - BLOCK + 51) / FADE, 3)
+    expect(level(at)).toBeCloseTo(0.5 - 0.5 * Math.cos(Math.PI * ((FADE - BLOCK + 37) / FADE)), 3)
     expect(left.subarray(16 * BLOCK)).toEqual(dry.subarray(16 * BLOCK))
+    // The turn alone, on a constant 0.1 (the gain's own second difference, times 0.1): reversed between two frames, the raised cosine
+    // would turn a corner of twice its slope there (−57.7 dBFS at the middle); turned over 15 frames it reads about −81, at every block
+    // size that puts the turn elsewhere.
+    for (const frames of [128, 120, 100, 37]) {
+      const turning = fxOf(insert('gain'))
+      const constant = new Float32Array(frames).fill(AMPLITUDE)
+      const out = new Float32Array(30 * frames)
+      for (let b = 0; b < 30; b++) {
+        if (b === 10) turning.setParam('x', ACTIVE_PARAM, 0)
+        if (b === 11) turning.setParam('x', ACTIVE_PARAM, 1)
+        out.set((turning.process([constant], frames)[0] as Float32Array).subarray(0, frames), b * frames)
+      }
+      expect(secondDifference(out), `turned round at blocks of ${frames}`).toBeLessThan(-78)
+    }
   })
 
   it('an off node\'s process is not called after its fade, and its outputs are zeros', () => {
@@ -274,6 +412,85 @@ describe('what an off node leaves its readers (rule 5)', () => {
       const [dry] = play(reference, 160)
       expect(secondDifference(left), source).toBeLessThan(Math.max(-60, secondDifference(dry) + 3))
     }
+  })
+})
+
+describe('a binding going back to its source (rule 5)', () => {
+  /** A gain `s` on the input, bound to the level of a gain `g` on the input (audio rate): `s` makes the input, so it holds still on a constant. */
+  const bound = (): Patch =>
+    noteGraphFrom(
+      [{ id: 'in', type: 'trackIn' }, { id: 's', type: 'gain' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+      ['in.out>s.in', 'in.out>g.in', 'g.out>out.in', 's.out>g.param:gain'],
+    )
+
+  it('crossfades from the value it held to its source on the fade\'s raised cosine, frame by frame', () => {
+    const fx = fxOf(bound())
+    const gain = nodeOf(fx, 'g')
+    const p = gain.params.get('gain') as number
+    const seen: number[] = []
+    const run = gain.runs[0]!
+    const process = run.process.bind(run)
+    vi.spyOn(run, 'process').mockImplementation((context, io, frame) => {
+      const buffer = frame.buffers[p]
+      for (let i = 0; i < context.frames; i++) seen.push(buffer ? (buffer[i] as number) : (frame.values[p] as number))
+      process(context, io, frame)
+    })
+    // The source makes 0.5, then 0.2 while it is off. Off: set before block 10, read at its end, the binding holds block 10's last frame
+    // (0.5). On: set before block 20, read at its end, it fades on over blocks 21 and 22 and runs at full level from block 23's first frame,
+    // where the binding goes from 0.5 to 0.2 over one fade.
+    for (let b = 0; b < 30; b++) {
+      if (b === 10) fx.setParam('s', ACTIVE_PARAM, 0)
+      if (b === 20) fx.setParam('s', ACTIVE_PARAM, 1)
+      fx.process([new Float32Array(BLOCK).fill(b < 14 ? 0.5 : 0.2)], BLOCK)
+    }
+    const held = 0.5
+    const source = Math.fround(0.2)
+    const curve = fadeCurve(FADE)
+    const start = 23 * BLOCK
+    expect(seen[start - 1]).toBe(held)
+    for (let i = 0; i < FADE; i++) {
+      const at = i + 1
+      const expected = Math.fround(held + (source - held) * (at < FADE ? (curve[at] as number) : 1))
+      expect(seen[start + i], `frame ${at} of the blend`).toBeCloseTo(expected, 6)
+    }
+    expect(seen.slice(start + FADE).every((value) => value === source)).toBe(true)
+  })
+
+  it('an install while it crossfades carries the crossfade on: what it renders is the run without the install, bit for bit', () => {
+    // An LFO bound to a gain's level, off at block 10 and on at block 20 (the binding blends back over blocks 23 and 24); the install,
+    // right after block 23, changes only a spare gain that nothing hears, so it does not duck and keeps every other node and its tables.
+    const patch = (spare: number): Patch =>
+      noteGraphFrom(
+        [
+          { id: 'in', type: 'trackIn' },
+          { id: 'lfo', type: 'lfo', params: { rate: 3 } },
+          { id: 'g', type: 'gain' },
+          { id: 'spare', type: 'gain', params: { gain: spare } },
+          { id: 'out', type: 'trackOut' },
+        ],
+        ['in.out>g.in', 'g.out>out.in', 'lfo.uni>g.param:gain'],
+      )
+    const switched = (block: number, fx: FxGraph): void => {
+      if (block === 10) fx.setParam('lfo', ACTIVE_PARAM, 0)
+      if (block === 20) fx.setParam('lfo', ACTIVE_PARAM, 1)
+    }
+    const plain = fxOf(patch(1))
+    const [reference] = play(plain, 40, (block) => switched(block, plain))
+    const fx = fxOf(patch(1))
+    const [before] = play(fx, 24, (block) => switched(block, fx))
+    expect(nodeOf(fx, 'g').tables[0]!.mode(0)).toBe(BLEND)
+    const plan = compileGraphPlan(patch(0.5), { sampleRate: RATE }, 1, 2)
+    const build = fxGraphBuild(plan, RATE, new SampleBank(), fx.running()).complete()
+    expect(build.ducks).toBe(false)
+    const next = new FxGraph(plan, RATE, new SampleBank(), 120, createNonFiniteCount(), build)
+    next.adopt(fx, build)
+    build.stage.startFades()
+    expect(nodeOf(next, 'g').tables[0]).not.toBe(nodeOf(fx, 'g').tables[0])
+    const [after] = play(next, 16, undefined, 24)
+    const rendered = new Float32Array(40 * BLOCK)
+    rendered.set(before)
+    rendered.set(after, 24 * BLOCK)
+    expect(rendered).toEqual(reference)
   })
 })
 
@@ -738,8 +955,9 @@ describe('one hold for every binding, whatever stages its reader and its source 
         instrument.setParam('rnd', ACTIVE_PARAM, 0)
         for (let b = 0; b < 8; b++) instrument.render(BLOCK)
         const label = `${reader} off again ${again} blocks after the on`
-        // No frame moves more than the blend's slope (0.8 over one fade) and the random's own glide to its new range, twice the slope at
-        // most: the parameter never jumps (holding the last block's value instead would step by 0.43).
+        // No frame moves more than the blend's steepest step (0.8 over one fade on the raised cosine: π/2 · 0.8 / FADE at its middle)
+        // and the random's own glide to its new range, under twice 0.8 / FADE: the parameter never jumps (holding the last block's value
+        // instead would step by 0.43).
         expect(largestStep(seen), label).toBeLessThanOrEqual((2 * 0.8) / FADE)
         // Held from the block after the re-off is read, at what it read last: the last blocks are one value, the one before them.
         const settled = seen.slice(-4 * BLOCK)
@@ -798,7 +1016,8 @@ describe('one hold for every binding, whatever stages its reader and its source 
       for (let b = 0; b < blocks(100); b++) instrument.render(size)
       instrument.setParam('lfo', ACTIVE_PARAM, 1)
       for (let b = 0; b < blocks(100); b++) instrument.render(size)
-      // The LFO's own slope is under 1e-3 a frame; a blend from the held value to it over a fade at most 1 / FADE more.
+      // The LFO's own slope is under 1e-3 a frame. It resumes where it froze, so the blend from the held value covers only what it moved
+      // while fading on (under 0.25), its steepest step π/2 · 0.25 / FADE on the raised cosine: under 1 / FADE more.
       expect(largestStep(seen), `${size}`).toBeLessThan(1e-3 + 1 / FADE)
       expect(new Set(seen.slice(-blocks(50) * size)).size, `${size}`).toBeGreaterThan(10)
     }
@@ -1061,7 +1280,8 @@ describe('a binding holding the stored value (rule 5) reads the stored value as 
     })
     play(fx, 4)
     expect(gain.values[p]).toBe(Math.fround(0.5))
-    // One comes back: the parameter goes from the stored value to that LFO alone (the other adds nothing), over a fade.
+    // One comes back: the parameter goes from the stored value to that LFO alone (the other adds nothing), over a fade on the raised
+    // cosine: 0.5 at most, its steepest step π/2 · 0.5 / FADE, under 1 / FADE beside the LFO's own slope (under 1e-3 a frame).
     fx.setParam('a', ACTIVE_PARAM, 1)
     play(fx, 20, undefined, 4)
     let largest = 0
@@ -1255,7 +1475,7 @@ describe('when a switch is read (decision 2)', () => {
     const [dry] = play(twin, 20)
     // Block 10 as it was, its curve read at its end; block 11 fades from its first frame.
     expect(left.subarray(0, 11 * BLOCK)).toEqual(dry.subarray(0, 11 * BLOCK))
-    expect(left[11 * BLOCK]).toBe(Math.fround((dry[11 * BLOCK] as number) * ((FADE - 1) / FADE)))
+    expect(left[11 * BLOCK]).toBe(Math.fround((dry[11 * BLOCK] as number) * (0.5 - 0.5 * Math.cos(Math.PI * ((FADE - 1) / FADE)))))
     expect(left.subarray(13 * BLOCK).every((value) => value === 0)).toBe(true)
   })
 })

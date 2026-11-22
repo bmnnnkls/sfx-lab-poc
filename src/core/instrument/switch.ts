@@ -1,4 +1,4 @@
-import type { DownmixMatrix, DspNode, NodeIO, NodeSetup } from '../dsp'
+import { type DownmixMatrix, type DspNode, MAX_BLOCK_FRAMES, type NodeIO, type NodeSetup } from '../dsp'
 import type { RunningNode, RunningStage } from './executor'
 import { type RunningTable, TABLE_TARGET } from './param-table'
 
@@ -14,16 +14,17 @@ import { type RunningTable, TABLE_TARGET } from './param-table'
  * before it. A node that reads off there is skipped from that first frame, with no fade. A voice that starts again while it sounds (a
  * mono note change) is no first block: its switches are read and applied at block edges.
  *
- * **The fade** (decision 3) is linear over the node's `fadeMs` (5 ms by default, 0 to 20; one frame at least), at its own outputs,
- * after it has run: fading off (`LEAVING`) from what it makes to silence, fading on (`ENTERING`) from silence up. A switch reversed
- * mid-fade turns the fade round from where it is. A node that keeps its input in its state (a declared tail or gap: a delay line, a
- * reverb, a filter) also fades its audio inputs (`fadeInputs`), one fade after the other on one level (`SWITCH_LEVEL`, 0 to two fades):
- * fading off, its inputs go down first and its outputs after, fading on, its outputs come up first and its inputs after. So what froze in
- * it ends in silence and what it takes in after a wake starts from silence (a node that resumes replays no step where its state froze),
- * and a signal through it (its dry path) passes one linear fade, not two in a row. The node stops once its fade is down (`OFF`): its
- * outputs are cleared once, at the first block it is skipped, nothing writes them until it runs again, so they read as silence, and a
- * reader's sum leaves them out (`skipSources`), or reads its one source left in place (`SumAlias`). An output buffer's state is its
- * producer's: running while it runs, leaving while it fades off, silent once it is off.
+ * **The fade** (decision 3) is a raised cosine over the node's `fadeMs` (5 ms by default, 0 to 20; one frame at least; `switch-fade.ts`),
+ * at its own outputs, after it has run: fading off (`LEAVING`) from what it makes to silence, fading on (`ENTERING`) from silence up. Its
+ * level moves a frame per frame. A switch reversed mid-fade turns the fade round from its level: the level's speed turns round over a
+ * sixteenth of a fade (`SPEED`, `track`), so it slows, stops and comes back and the gain turns with no corner. A node that keeps its input
+ * in its state (a declared tail or gap: a delay line, a reverb, a filter) also fades its wired audio inputs (`fadeInputs`; with none
+ * wired, one fade), one fade after the other on one level (`SWITCH_LEVEL`, 0 to two fades): fading off, its inputs go down first and its outputs after, fading on, its outputs
+ * come up first and its inputs after. So what froze in it ends in silence and what it takes in after a wake starts from silence (a node
+ * that resumes replays no step where its state froze), and a signal through it (its dry path) passes one fade, not two in a row. The node
+ * stops once its fade is down (`OFF`): its outputs are cleared once, at the first block it is skipped, nothing writes them until it runs
+ * again, so they read as silence, and a reader's sum leaves them out (`skipSources`), or reads its one source left in place (`SumAlias`).
+ * An output buffer's state is its producer's: running while it runs, leaving while it fades off, silent once it is off.
  *
  * **What its readers read** (rule 5): an audio input and a route read the buffer (silence: a route's target falls to its base, ramping
  * during the fade); a binding holds. One mechanism serves every binding, whatever stages its reader and its source are in:
@@ -52,10 +53,10 @@ import { type RunningTable, TABLE_TARGET } from './param-table'
  * node with no declared tail does. A voice that starts from silence counts what an off node holds from before as from long ago.
  *
  * The state is a `Float64Array` an install shares with a kept node, as it shares the node's values: a kept part that is off stays off,
- * mid-fade it fades on. Nothing here allocates in a block.
+ * mid-fade it fades on (its level and its speed carried). Nothing here allocates in a block.
  */
 
-/** `RunningSwitch.state`'s slots: its state (below), the fade's level in frames (0 to `span`). */
+/** `RunningSwitch.state`'s slots: its state (below), the fade's level in frames (0 to `span`; between two frames after a turn, `SPEED`). */
 export const SWITCH_STATE = 0
 export const SWITCH_LEVEL = 1
 /** It has run since it was made or reset: what it holds is its own, and a wake may reset it. */
@@ -85,7 +86,12 @@ const CURVE_LAST = 10
  * the stored value (`readSwitch`). Its own value at `param` takes no set while it is bound (ADR-0004).
  */
 const STORED_VALUE = 11
-const SLOTS = 12
+/**
+ * The fade's speed: its level's step per frame at the last frame it moved, −1 to 1 (`track`). A fade from rest starts at full speed; one
+ * reversed mid-fade turns its speed round over `SwitchSpec.turn` per frame.
+ */
+const SPEED = 12
+const SLOTS = 13
 
 /**
  * `RunningStage.switchEvents`' slots: sets and curves since the last read; 1 while a switch may be away from rest; 1 once a source of
@@ -112,7 +118,7 @@ export const PHASE_AWAY = 1
 export const PHASE_UNRUN = 2
 export const PHASE_UNKNOWN = -1
 
-/** What a binding reads (`Holder.mode`): its source, a value it holds, or a line from a value it held to its source. */
+/** What a binding reads (`Holder.mode`): its source, a value it holds, or a crossfade on the fade's curve from a value it held to its source. */
 export const FOLLOW = 0
 export const HOLD = 1
 export const BLEND = 2
@@ -135,8 +141,11 @@ export interface Holder {
   /** Made by a build and not settled yet: it has read nothing of its source. */
   isNew(k: number): boolean
   settled(k: number): void
-  /** Back to its source: over `frames` frames from the value it holds (a table's), at once for 0; a blend in flight goes on. */
-  follow(k: number, frames: number): void
+  /**
+   * Back to its source: over one fade from the value it holds, on `curve` (its source switch's `SwitchSpec.curve`, kept with the binding:
+   * a table's), at once for null (a first block); a blend in flight goes on.
+   */
+  follow(k: number, curve: Float64Array | null): void
   /** Holds the parameter's stored value (with other bindings beside it, 0: they make the base without it). */
   holdStored(k: number): void
   /** Holds `values[index]` (a double passed to a call is boxed). */
@@ -177,6 +186,17 @@ export interface SwitchInputs {
 
 /** A scratch element for a switch's value (a double returned from a call is boxed). */
 const READ = new Float64Array(1)
+/**
+ * A fading block's level at each frame (`track`), and the gain there (`gainsAt`): shared by every switch, filled just before it is read.
+ * A block is never longer than `MAX_BLOCK_FRAMES` (`Instrument.render`, `FxGraph.process`).
+ */
+const LEVELS = new Float64Array(MAX_BLOCK_FRAMES)
+const GAINS = new Float64Array(MAX_BLOCK_FRAMES)
+/** What `track` leaves: the level and the speed after the block, and the lowest level in it. */
+const TRACK = new Float64Array(3)
+const TRACK_LEVEL = 0
+const TRACK_SPEED = 1
+const TRACK_LOWEST = 2
 /** The values a tail is worked out from (`stopTail`): more than any definition has parameters (`ensureTailValues` grows it at a build). */
 let TAIL_VALUES = new Float64Array(32)
 
@@ -214,6 +234,10 @@ export interface SwitchSpec {
   readonly total: number
   /** The fade's whole span, the level's top (`SWITCH_LEVEL`): `total`, or twice it for a node that fades its inputs too, one after the other. */
   readonly span: number
+  /** The fade's gain at each whole frame of one fade (`switch-fade.ts`'s `fadeCurve`: a raised cosine), shared by every switch with that `total`. */
+  readonly curve: Float64Array
+  /** How much the fade's speed changes per frame while a reversal turns it round (`switch-fade.ts`'s `fadeTurn`). */
+  readonly turn: number
   /** `wake: 'reset'`. */
   readonly wakeReset: boolean
   readonly tail: SwitchTail
@@ -352,7 +376,7 @@ export class RunningSwitch implements Holder {
   }
 
   /** A switch reads a value against 0.5 once a block: it takes its source again at once, never over a blend. */
-  follow(k: number, _frames: number): void {
+  follow(k: number, _curve: Float64Array | null): void {
     const slot = HOLD_SLOTS * k
     if (this.holds[slot + HOLD_MODE] === FOLLOW) return
     this.holds[slot + HOLD_MODE] = FOLLOW
@@ -547,21 +571,21 @@ const notify = (sw: RunningSwitch): void => {
 
 /**
  * Binding `k` of `holder` before its reader's next block (ADR-0008 rule 5), by its source's `phase` for that block and `flavor`
- * (`CONTINUE`, `FIRST`, `SWAPPED`; a new binding is `FIRST` whatever it is given): full, it goes back to its source, over `total` frames
- * from a value it holds (a blend in flight goes on), at once in a first block; unrun, it holds the stored value, unless it holds already
+ * (`CONTINUE`, `FIRST`, `SWAPPED`; a new binding is `FIRST` whatever it is given): full, it goes back to its source over one fade on
+ * `curve` (its source switch's fade curve) from a value it holds (a blend in flight goes on), at once in a first block; unrun, it holds the stored value, unless it holds already
  * and its source is the one it held (a node an install rebuilt reading off leaves the hold it carried); away, it keeps holding, or it
  * holds what it read at its last frame: its blend's last frame, its source's at `at` (its views still hold its last block), or, for a
  * source whose buffer has moved on since (`given`, a `newest` boundary), `given[index]`; in a first block it holds the stored value: it
  * has read nothing. Allocates nothing.
  */
-export const settle = (holder: Holder, k: number, phase: number, flavor: number, at: number, given: Float64Array | null, index: number, total: number): void => {
+export const settle = (holder: Holder, k: number, phase: number, flavor: number, at: number, given: Float64Array | null, index: number, curve: Float64Array): void => {
   if (phase === PHASE_UNKNOWN) return
   const first = flavor === FIRST || holder.isNew(k)
   holder.settled(k)
   const mode = holder.mode(k)
   if (phase === PHASE_FULL) {
-    if (first) holder.follow(k, 0)
-    else if (mode === HOLD) holder.follow(k, total)
+    if (first) holder.follow(k, null)
+    else if (mode === HOLD) holder.follow(k, curve)
     return
   }
   if (first || (phase === PHASE_UNRUN && (flavor === SWAPPED || mode === FOLLOW))) {
@@ -576,10 +600,10 @@ export const settle = (holder: Holder, k: number, phase: number, flavor: number,
 /** Its readers read after it in this block (its first read, `phase` full or unrun): each settled now, a first block's as a first. */
 const settleReaders = (sw: RunningSwitch, phase: number): void => {
   const links = sw.holders
-  const total = sw.total
+  const curve = sw.spec.curve
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    settle(link.holder, link.k, phase, link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, total)
+    settle(link.holder, link.k, phase, link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, curve)
   }
 }
 
@@ -594,7 +618,7 @@ export const settleStage = (stage: RunningStage, at: number): void => {
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
     const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, phaseNext(sw), CONTINUE, at, null, 0, sw.total)
+    settle(link.holder, link.k, phaseNext(sw), CONTINUE, at, null, 0, sw.spec.curve)
   }
 }
 
@@ -611,7 +635,7 @@ export const restartHolds = (stage: RunningStage): void => {
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
     const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, phaseNext(sw), FIRST, 0, null, 0, sw.total)
+    settle(link.holder, link.k, phaseNext(sw), FIRST, 0, null, 0, sw.spec.curve)
   }
 }
 
@@ -762,70 +786,108 @@ export const firstRead = (_stage: RunningStage, node: RunningNode, sw: RunningSw
 }
 
 /**
+ * The fade's level at each frame of a block of `frames` (`LEVELS`), from the switch's level and speed, toward `dir` (ADR-0008 rule 4): a
+ * frame of the fade per frame; where a reversal left it going the other way, its speed turns round over `turn` per frame (the level
+ * slows, stops and comes back, so the gain has no corner there); held at an end (0, `span`), where the gain is flat, its speed stopped
+ * there. Then the level and the speed after the block and the lowest level in it (`TRACK`). Reads the switch's state and writes none of
+ * it, so the inputs' fade and the outputs' fade read the same levels for the block. Allocates nothing.
+ */
+const track = (sw: RunningSwitch, dir: number, frames: number): void => {
+  const state = sw.state
+  const span = sw.span
+  const turn = sw.spec.turn
+  let level = state[SWITCH_LEVEL] as number
+  let speed = state[SPEED] as number
+  let lowest = span
+  for (let i = 0; i < frames; i++) {
+    if (speed !== dir) {
+      speed += dir * turn
+      if (speed * dir > 1) speed = dir
+    }
+    level += speed
+    if (level <= 0) {
+      level = 0
+      if (speed < 0) speed = 0
+    } else if (level >= span) {
+      level = span
+      if (speed > 0) speed = 0
+    }
+    if (level < lowest) lowest = level
+    LEVELS[i] = level
+  }
+  TRACK[TRACK_LEVEL] = level
+  TRACK[TRACK_SPEED] = speed
+  TRACK[TRACK_LOWEST] = lowest
+}
+
+/**
+ * The gain at each frame of the block (`GAINS`) of the fade that starts `from` frames up the level (`LEVELS`, from `track`): `curve`'s,
+ * 0 at or below its start, 1 from one fade above it, the line between two of its frames for a level a turn left between them.
+ */
+const gainsAt = (curve: Float64Array, from: number, frames: number): void => {
+  const total = curve.length - 1
+  for (let i = 0; i < frames; i++) {
+    const x = (LEVELS[i] as number) - from
+    if (x <= 0) GAINS[i] = 0
+    else if (x >= total) GAINS[i] = 1
+    else {
+      const j = x | 0
+      const at = curve[j] as number
+      GAINS[i] = at + ((curve[j + 1] as number) - at) * (x - j)
+    }
+  }
+}
+
+/**
  * Before a fading node that keeps its input in its state runs its block of `frames`: its audio inputs into their scratch views through
  * their fade, the second of the two on the level (`span` less one fade up to `span`), which its outputs' fade (`fadeOutputs`, the first)
  * then moves on. Returns the views the node runs with.
  */
 export const fadeInputs = (sw: RunningSwitch, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
-  const state = sw.state
-  const total = sw.total
-  const span = sw.span
-  const below = span - total
-  const dir = state[SWITCH_STATE] === ENTERING ? 1 : -1
-  const start = state[SWITCH_LEVEL] as number
-  const step = 1 / total
+  const dir = sw.state[SWITCH_STATE] === ENTERING ? 1 : -1
+  track(sw, dir, frames)
+  gainsAt(sw.spec.curve, sw.span - sw.total, frames)
   const sources = inputs.sources
   const targets = inputs.targets
   for (let k = 0; k < sources.length; k++) {
     const source = sources[k] as Float32Array
     const target = targets[k] as Float32Array
-    let level = start
     for (let i = 0; i < frames; i++) {
-      level += dir
-      if (level < 0) level = 0
-      else if (level > span) level = span
-      const over = level - below
-      target[i] = over > 0 ? (source[i] as number) * (over * step) : 0
+      const gain = GAINS[i] as number
+      target[i] = gain > 0 ? (source[i] as number) * gain : 0
     }
   }
   return inputs.ios
 }
 
 /**
- * After a fading node has run its block of `frames`: its outputs through their fade (the level's first fade: the gain is the level up to
- * one fade, linear), the level moving a frame per frame, and the fade ended where the level reaches an end: down, the node stops (its
- * outputs cleared at its next block, its tail worked out from its values); up, it runs at full level from the next block, and its
- * readers' stages settle their bindings by that (`notify`).
+ * After a fading node has run its block of `frames`: its outputs through their fade (the level's first fade: the gain is the fade's curve
+ * of the level up to one fade, a raised cosine), the level moving a frame per frame (`track`), and the fade ended where the level reaches
+ * the end it goes to: down, the node stops (its outputs cleared at its next block, its tail worked out from its values); up, it runs at
+ * full level from the next block, and its readers' stages settle their bindings by that (`notify`).
  */
 export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningSwitch, frames: number): void => {
   const state = sw.state
   const total = sw.total
   const span = sw.span
   const dir = state[SWITCH_STATE] === ENTERING ? 1 : -1
-  const start = state[SWITCH_LEVEL] as number
-  const step = 1 / total
-  const outputs = sw.outputs
-  // At full output the whole block (the inputs fading, the outputs not yet or no more), nothing to scale.
-  if (start - frames >= total || (dir > 0 && start >= total)) {
-    // Nothing: the outputs pass at full gain.
-  } else {
+  track(sw, dir, frames)
+  // Below full output somewhere in the block; otherwise (the inputs fading, the outputs not yet or no more) nothing to scale.
+  if ((TRACK[TRACK_LOWEST] as number) < total) {
+    gainsAt(sw.spec.curve, 0, frames)
+    const outputs = sw.outputs
     for (let o = 0; o < outputs.length; o++) {
       const views = outputs[o] as readonly Float32Array[]
       for (let c = 0; c < views.length; c++) {
         const output = views[c] as Float32Array
-        let level = start
-        for (let i = 0; i < frames; i++) {
-          level += dir
-          if (level < 0) level = 0
-          else if (level > span) level = span
-          if (level < total) output[i] = (output[i] as number) * (level * step)
-        }
+        for (let i = 0; i < frames; i++) output[i] = (output[i] as number) * (GAINS[i] as number)
       }
     }
   }
-  let level = start + dir * frames
+  const level = TRACK[TRACK_LEVEL] as number
+  state[SPEED] = TRACK[TRACK_SPEED] as number
   const end = (stage.clock[0] as number) + frames
-  if (level <= 0) {
+  if (dir < 0 && level <= 0) {
     markChange(sw, end)
     state[SWITCH_LEVEL] = 0
     state[SWITCH_STATE] = OFF
@@ -833,13 +895,10 @@ export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningS
     sw.stopTail(node)
     return
   }
-  if (level >= span) {
-    level = span
-    if (dir > 0) {
-      markChange(sw, end)
-      state[SWITCH_STATE] = RUNNING
-      notify(sw)
-    }
+  if (dir > 0 && level >= span) {
+    markChange(sw, end)
+    state[SWITCH_STATE] = RUNNING
+    notify(sw)
   }
   state[SWITCH_LEVEL] = level
 }
@@ -873,6 +932,8 @@ export const scanSwitches = (stage: RunningStage, frames: number): void => {
       if (now === RUNNING) {
         markChange(sw, end)
         state[SWITCH_STATE] = LEAVING
+        // From rest at full speed: the gain is flat at an end of the fade.
+        state[SPEED] = -1
         notify(sw)
       } else if (now === ENTERING) {
         markChange(sw, end)
@@ -885,6 +946,7 @@ export const scanSwitches = (stage: RunningStage, frames: number): void => {
         skipSources(sw, false)
         state[SWITCH_STATE] = ENTERING
         state[SWITCH_LEVEL] = 0
+        state[SPEED] = 1
       } else if (now === LEAVING) {
         markChange(sw, end)
         state[SWITCH_STATE] = ENTERING
@@ -966,10 +1028,10 @@ export const followBoundary = (hold: BoundaryHold, stage: RunningStage, frames: 
   hold.phase = phase
   const links = hold.links
   const flavor = swapped ? SWAPPED : CONTINUE
-  const total = sw.total
+  const curve = sw.spec.curve
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    settle(link.holder, link.k, phase, flavor, 0, last, hold.boundary, total)
+    settle(link.holder, link.k, phase, flavor, 0, last, hold.boundary, curve)
   }
 }
 
@@ -987,9 +1049,10 @@ export const setSwitchStored = (sw: RunningSwitch, values: Float64Array, index: 
 /**
  * At an install, a kept node whose fade's span changed (`from`: the running switch's; its audio inputs wired where none were, or none
  * where some were, so it fades them too or no longer does): its level, shared with the running node, mapped onto the new span with no
- * step in what it outputs. At full level it is at the new full level. Below it, the level is kept (at most the new span): the outputs'
- * gain is the level up to one fade on either span, and the inputs the new span starts fading were unwired until the install (silence),
- * so they may start from 0; ones it stops fading are unwired now. Allocates nothing.
+ * step in what it outputs. At full level it is at the new full level. Below it, the level is kept (at most the new span), and its speed
+ * with it: the outputs' gain is the same curve of the level up to one fade on either span (`curve`, by `total`, which a span does not
+ * change), and the inputs the new span starts fading were unwired until the install (silence), so they may start from 0; ones it stops
+ * fading are unwired now. Allocates nothing.
  */
 export const respanSwitch = (sw: RunningSwitch, from: number): void => {
   const state = sw.state

@@ -38,10 +38,10 @@ import type { Holder } from './switch'
  * formula at every frame even when its sources hold still.
  *
  * A binding whose source's node is not running (ADR-0008 rule 5: switched off, or fading off or back on; `switch.ts`) holds: the
- * table reads a buffer of its own (`hold`) that holds one value, or a line from that value to its source while it goes back to it
- * (`BLEND`, filled before the table runs, `blend`); a route reads its source as it is (silence: 0). Which of the three a binding
- * reads is moved by `switch.ts`'s `settle` alone (the table is its `Holder`); a held binding is a source that holds still, so it takes
- * the paths above unchanged. Each binding's mode, value and blend are in `state` after its four slots, so a table an install carries
+ * table reads a buffer of its own (`hold`) that holds one value, or a crossfade from that value to its source while it goes back to it
+ * over one fade, on the switch fade's curve (`BLEND`, filled before the table runs, `blend`); a route reads its source as it is
+ * (silence: 0). Which of the three a binding reads is moved by `switch.ts`'s `settle` alone (the table is its `Holder`); a held binding
+ * is a source that holds still, so it takes the paths above unchanged. Each binding's mode, value and blend are in `state` after its four slots, so a table an install carries
  * on holds as the running one does; the buffers are each table's own (`holdable`, made where the table is built, for the bindings
  * whose source can be switched).
  *
@@ -176,6 +176,11 @@ export class RunningTable implements Holder {
   owner: BlendOwner | null = null
   /** Its bindings blending now. */
   private blendCount = 0
+  /**
+   * Per binding, the fade curve its blend runs on (its source switch's `SwitchSpec.curve`, given by `follow`), null until one blends:
+   * shared with the table an install carries on, as `state` is, so a blend in flight goes on there.
+   */
+  private readonly blendCurves: Array<Float64Array | null>
   private readonly sourceBits: readonly Int32Array[]
   readonly shapes: Uint8Array
   readonly depths: Float64Array
@@ -240,8 +245,10 @@ export class RunningTable implements Holder {
     this.audio = plan.rate === 'audio' && !plan.whole
     if (running !== null) {
       this.state = running.state
+      this.blendCurves = running.blendCurves
       return
     }
+    this.blendCurves = plan.bindings.map(() => null)
     this.state = new Float64Array(HOLDS + HOLD_STRIDE * plan.bindings.length)
     this.state[BASE] = stored
     this.state[TARGET] = stored
@@ -300,12 +307,13 @@ export class RunningTable implements Holder {
   }
 
   /**
-   * Binding `k` goes back to its source (its source runs at full level from the next block's first frame): over `frames` frames, a line
-   * from the value it holds to the source's frames (`blend`), so the parameter does not jump; at once for 0 (a first block). A blend in
-   * flight goes on. One that held the stored value while every binding did starts its line from the whole stored value, and the others
-   * then hold 0 (`restoreStored`), so the parameter goes on from the stored value with no step.
+   * Binding `k` goes back to its source (its source runs at full level from the next block's first frame): over one fade, a crossfade
+   * from the value it holds to the source's frames on `curve`, its source switch's fade curve (`blend`), so the parameter neither jumps
+   * nor turns a corner; at once for null (a first block). A blend in flight goes on. One that held the stored value while every binding did
+   * starts its crossfade from the whole stored value, and the others then hold 0 (`restoreStored`), so the parameter goes on from the
+   * stored value with no step.
    */
-  follow(k: number, frames: number): void {
+  follow(k: number, curve: Float64Array | null): void {
     if (this.holding?.views[k] == null) return
     const state = this.state
     const slot = HOLDS + HOLD_STRIDE * k
@@ -314,7 +322,7 @@ export class RunningTable implements Holder {
     const stored = state[slot + STORED] === 1
     const whole = stored && this.allStored()
     state[slot + STORED] = 0
-    if (frames <= 0) {
+    if (curve === null) {
       this.endBlend(k)
       this.toLive(k)
       if (stored) this.restoreStored()
@@ -322,6 +330,8 @@ export class RunningTable implements Holder {
     }
     if (mode === BLEND) return
     if (whole) state[slot + VALUE] = state[BASE] as number
+    const frames = curve.length - 1
+    this.blendCurves[k] = curve
     state[slot + MODE] = BLEND
     state[slot + LEFT] = frames
     state[slot + SPAN] = frames
@@ -408,8 +418,9 @@ export class RunningTable implements Holder {
 
   /**
    * Before the node's tables run a block of `frames` (its sources run, its sums summed): each binding going back to its source fills its
-   * hold buffer with the line from the value it held to the source, frame by frame (its last frame kept, `LAST`), and reads its source
-   * once the line has reached it.
+   * hold buffer with the crossfade from the value it held to the source, frame by frame, its amount the switch fade's raised cosine over
+   * the blend's length (the curve `follow` kept, made where the source's switch was built; its last frame kept, `LAST`), and reads its
+   * source once the crossfade has reached it.
    */
   blend(frames: number): void {
     if (this.blendCount === 0) return
@@ -429,10 +440,11 @@ export class RunningTable implements Holder {
       const live = this.live[k] as Float32Array
       const held = state[slot + VALUE] as number
       const span = state[slot + SPAN] as number
+      const curve = this.blendCurves[k] as Float64Array
       const done = span - left
       for (let i = 0; i < frames; i++) {
         const at = done + i + 1
-        const amount = at < span ? at / span : 1
+        const amount = at < span ? (curve[at] as number) : 1
         view[i] = held + ((live[i] as number) - held) * amount
       }
       state[slot + LAST] = view[frames - 1] as number

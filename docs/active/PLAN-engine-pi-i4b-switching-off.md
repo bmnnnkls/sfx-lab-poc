@@ -274,12 +274,16 @@ reader lists make cheap to revisit but does not change.
   node reads its choice from frame 0 itself, so a branch it does not select runs for one block and is not heard.
 * A voice that starts again while it sounds (a mono note change) is no first block: its switches go on at block edges,
   with their fades.
-* **The fade** is linear over `fadeMs` (5 by default, 0 to 20), at the **outermost switched unit** (decision 3): a node
-  fades its own outputs; a use fades at its boundary outputs while its inner nodes run on to the fade's end, and a node
-  inside it does not fade again. Fading off, the outputs go from the processed signal to what the part leaves behind
-  (silence, or the bypass source); fading on, the node runs from the block's start (after a reset if the wake rule asks)
-  and the outputs come up from what it left. A switch reversed mid-fade turns the fade round from its level, as the
-  duck does. A part stops computing only after its fade.
+* **The fade** is a raised cosine over `fadeMs` (5 by default, 0 to 20), so its gain has no corner where it starts or
+  ends, at the **outermost switched unit** (decision 3): a node fades its own outputs; a use fades at its boundary
+  outputs while its inner nodes run on to the fade's end, and a node inside it does not fade again. Fading off, the
+  outputs go from the processed signal to what the part leaves behind (silence, or the bypass source); fading on, the
+  node runs from the block's start (after a reset if the wake rule asks) and the outputs come up from what it left. A
+  node that keeps its input in its state (it declares a tail or a gap) and has an audio input wired fades its inputs,
+  then its outputs, switching off, and its outputs, then its inputs, switching on: two fades, so what froze in it ends
+  in silence and a signal through it passes one fade. A switch reversed mid-fade turns the fade round from its level,
+  its speed turning round over a sixteenth of the fade so the gain's slope stays continuous (the duck turns round from
+  its level too, but linearly, with a corner). A part stops computing only after its fade.
 * **Waking** (ADR-0008 rule 6): a node that has not run for longer than its tail, worked out from its held values when
   it stopped (decision 13), is `reset()` before its first block; `wake: 'reset'` resets it always; otherwise it resumes
   where it froze. A node with no declared tail resumes.
@@ -291,9 +295,10 @@ reader lists make cheap to revisit but does not change.
   that runs marks its outputs running; nothing else writes them while they are silent.
 * Readers follow ADR-0008 rule 5 by that state: an audio input reads the buffer (silence); a **route** reads the buffer
   (0, so the target falls to its base, and a ramp to 0 during the fade); a **binding** holds the value its table read
-  last before the producer began leaving. A binding from a part that has not run since its voice started (off from the
-  first frame) reads the parameter's stored value: there is no last value, and the one a reused voice still holds is
-  the last note's.
+  last before the producer began leaving, and goes back to the source over one fade, on the fade's curve, once the
+  source runs at full level. A binding that has read nothing of its source (a part off from its voice's first frame, a
+  reader's first block, a binding a build made) holds the stored value while the source is not at full level: there is
+  no last value, and the one a reused voice still holds is the last note's.
 * A bypassed node's paired output carries the pair's input and is **running** for its readers; its unpaired outputs are
   silent.
 
@@ -863,3 +868,46 @@ note-on figure with the walk timed (off by velocity about +0.22 µs) is accepted
 BACKLOG X28, outside I4b. **Before step 3**, a follow-up to step 2 in a commit of its own, recorded here as "Step 2,
 follow-up": the raised-cosine fade and the resonant click case (senior; review-correctness and review-dsp), ADR-0008
 rules 4 and 5 and the Design's fade and rule 5 bullets as above.
+
+Step 2, follow-up: the raised-cosine fade. The switch's fade is (1 − cos(π·x))/2 of its progress, read from a table per
+fade length built with the switch spec (`instrument/switch-fade.ts`, equal to the function at every whole frame), in
+`fadeOutputs` and `fadeInputs`; a fade from rest still lasts exactly `fadeMs`. A plain turn on the raised cosine left a
+corner of twice its slope (gain reversed −57.6 dBFS, the gain after a resonant filter −51.1), so a reversal swings the
+level's speed round over a sixteenth of the fade (a `SPEED` slot, 13 per switch; 15 frames at 5 ms and 48 kHz, 14 frames
+longer than a plain turn), its slope continuous: the turn's own bend reads −81 dBFS on the −20 dBFS sine, about −61 on a
+0 dBFS one reversed mid-fade. A fade ends only at the end it is heading for. The binding's blend back to its source
+(rule 5) is on the same curve, kept with the binding (`Holder.follow(k, curve)`, `RunningTable.blendCurves`, carried by an
+install as `state` is), so no block reads the cache. ADR-0008 rule 4 (a raised cosine; a node that keeps its input in
+its state and has an audio input wired fades its inputs, then its outputs, two fades; a reversal's slope continuous) and
+rule 5 (the owner's sentence) and the Design's fade and rule-5 bullets say so. I4a's install fades, the duck, the steal
+and the lanes stay linear.
+
+The owner's calls while building, 2026-11-22: the 24 dB filter at 300 Hz, resonance 8, switched every block reads
+−57.8 dBFS, and the same depth of smooth modulation at the chatter's 187.5 Hz with no switch reads −57.5: its sideband
+(110 + 187.5 Hz) ringing on the resonance, not a corner. Its every-block pattern is bounded at max(−60, the aligned
+smooth reference + 3 dB); every other pattern of every case keeps −60 or tighter. The blend stays on the raised cosine:
+a bipolar source blending through a clamped floor (a gain at 0) reads 1.5 to 2.1 dB worse over 32 phases (worst
+−61.6 dBFS on DC 0.1), an LFO source better (−91.1 against −86.0).
+
+The resonant click cases (filter 150 Hz resonance 15, the gain after it, 24 dB filter 300 Hz resonance 8, delay 3 ms
+feedback 0.9), switched off and on, reversed, off/on/off and every block at fixed frame times, at blocks of 1 to 128,
+the sine with a smooth onset and read from block 36: each bounded at min(−60, dry + 20 dB), the 24 dB case at dry + 28
+(any 5 ms envelope rings it). Every case fails a linear curve with the smooth turn, a linear curve with an instant turn
+(HEAD's engine, figure for figure) and the raised cosine with an instant turn, checked by mutation. Click bound on the
+110 Hz sine at −20 dBFS, linear to raised cosine: gain at rest −67.3 to −90.7, reversed −61.6 to −80.1, chatter −61.4 to
+−81.9; Pan −72.9 to −96.3; reverb chatter −64.5 to −84.3; the gain after the resonant filter chatter −54.7 to −75.1; the
+filter, delay and 2 kHz cases at their dry floor. Margins on the tree (bound − measured, the thinnest): the delay's
+every-block row 1.39 dB, the 24 dB case's every-block row 3.24 dB; the linear mutation fails the 150 Hz filter's
+off/on/off by only 0.17 dB, its other patterns by 1.9 to 2.1. Two pinned expectations moved to the curve (the level
+after a reversal, the first faded frame), their tolerances kept; the blend's shape and an install while a blend is in
+flight are new tests, each failing under its mutation. Step 2's resonant figures (−56.7, chatter −50.1, −48.9, −57.4)
+do not reproduce at 9ca17f2 on these patches; HEAD's own are in the tests' mutation B.
+
+Reviews: correctness, DSP, performance and docs, then correctness on the delta, no blocker. Two rework rounds: the
+resonant cases made to tell the shapes apart, the chatter reference aligned (it was in antiphase), the blend's curve
+kept with the binding, stale wording; then the blend's shape, the install mid-blend and the delay's onset. Left, nits:
+the curve cache is never cleared (one table per fade length, bounded by 20 ms); the switch's input fade times I4a's
+linear install fade in `fadeBothInputs` keeps the install fade's corners (measured −84.2 to −102.8, better than HEAD's
+−73.8 to −84.2). Timing not measured: no shipped content fades, the steady path is unchanged. Allocation probe 170 rows
+within 1 B/block of HEAD, `alloc/scene/switch` 0. Gate: typecheck; 5437 unit tests; golden 184, the 61 renders exact,
+block mode exact; smoke 278, audio 37; links 163 files.

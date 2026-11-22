@@ -8,6 +8,7 @@ import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, phaseNext, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle } from './switch'
+import { fadeCurve, fadeTurn } from './switch-fade'
 
 /*
  * Instantiating a plan's stage (ADR-0005, ADR-0010 rule 2): every node created and its buffers resolved to views of the pool, once.
@@ -928,6 +929,8 @@ export class StageBuild implements BuildPart {
         param: (node.switch as NonNullable<PlanNode['switch']>).param,
         total,
         span: fadesInputs ? 2 * total : total,
+        curve: fadeCurve(total),
+        turn: fadeTurn(total),
         wakeReset: definition.wake === 'reset',
         tail: switchTailOf(node, definition),
         matrices: sources.length === 0 ? NO_MATRICES : sources.map((views) => (views.length > 1 ? downmixMatrix(layoutOf(views.length), layoutOf(1)) : null)),
@@ -951,7 +954,7 @@ export class StageBuild implements BuildPart {
       const { link, table } = held[h] as HeldBinding
       const { holder, k, source } = link
       table?.syncHold(k)
-      if (source !== null && holder.isNew(k)) settle(holder, k, phaseNext(source), FIRST, 0, null, 0, source.total)
+      if (source !== null && holder.isNew(k)) settle(holder, k, phaseNext(source), FIRST, 0, null, 0, source.spec.curve)
       if (holder.mode(k) !== FOLLOW) away++
     }
     this.switchEvents[HOLD_AWAY] = away
