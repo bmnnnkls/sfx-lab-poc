@@ -737,4 +737,4 @@ sends nothing (the flat graph has no uses), a nested use's `active` stored as a 
 slot per switchable node; the probe's `alloc/scene/telemetry` read 0.448 B/block once (trial noise, the probe clean).
 Timing not measured: the per-block path is untouched, and the machine's load (25 to 33) was above the harness's
 limit during review. Gate: typecheck; 5356 unit tests; golden 184, the 61 renders exact, block mode exact; smoke 278,
-audio 37; links. Commit: (this commit).
+audio 37; links. Commit: faab2e7.
