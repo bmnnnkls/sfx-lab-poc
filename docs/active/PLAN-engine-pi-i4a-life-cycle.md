@@ -1361,3 +1361,14 @@ rework rounds, each reviewed for correctness).
   "I4 is next", the archive, the notes sorted into decision rows, `architecture/overview.md` 47 (I6).
 
 Commit: 5194491.
+
+The owner's calls on step 7 (2026-11-22, the owner: "do that and continue", on these recommendations).
+* **The build slice's p99 is accepted at 0.325 ms** (the shipped content's warmed slices with no collection) against
+  the 0.3 ms the budget is calibrated to: a calibration target, not a limit; no worklet run underran, and the figure is
+  step 2's range. `BUILD_UNITS_PER_BLOCK` stays 48 (about 44 would meet 0.3 ms and make every build about 9% slower).
+* **The `swap` and `held` runs taken again on the final code** (0cc7452, clean; Low Light scene 1, 60 s, five each in
+  turns, `CAPACITY_SET=final`; the worklet README's "Results on the final I4a code"): no underrun in any of the ten, so
+  the Verification's `swap` row holds on the code that lands. The swap runs: 0 or 1 callback over the quantum (2.72 to
+  3.04 ms, none from a build slice), 6 to 9 gaps over two quanta, mostly with a collection in them, p99 1.35 to 1.64 ms,
+  245 to 250 edits each installed; the held runs: none over the quantum, no gap, p99 1.44 to 1.63 ms. Step 4's runs on
+  this scene read alike (0 to 2 over, 5 to 8 gaps).

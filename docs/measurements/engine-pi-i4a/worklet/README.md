@@ -163,6 +163,32 @@ holds one or nothing. `playout` counted no underrun in any of the fifteen runs.
   (12.1 to 7.9 MB of heap in the harness) does not show in this count; the scene differs from step 4's runs, and V8 sizes its
   heap to what it sees.
 
+**Results on the final I4a code**, on scene 1 (*Intro*), the `…-scene-1-final` folders (`CAPACITY_SET=final`): ten runs of 60 s,
+five `swap` and five `held`, taken in turns (swap, held for each run), the chord of four notes, on `0cc7452` (the reports say
+`dirty: false`; the production bundle was built from it), 2026-11-22, the same machine and browser as above. Steps 5 and 6 changed the
+render path after the runs above (`86fadcf`), so the `swap` and `held` runs were taken again; the `steady-*-final` folders of the same
+campaign are the step 7 runs below. The load is the 1-minute average at the run's start and end; the callback figures are after the first
+two seconds (p50 over the whole run); "Edits posted / installs" is `swap.posted` (the edits the harness sent) against `swap.installs`.
+
+| Run | Load | Underruns | Callbacks over the quantum | Longest callback, ms | Callback p50 / p99, ms | Gaps over two quanta (command / collection / both) | Longest gap, ms | First callback, ms | Edits posted / installs | Major collections |
+|---|---|---|---|---|---|---|---|---|---|---|
+| swap 1 | 2.22 → 2.21 | 0 | 0 | 2.650 | 0.837 / 1.643 | 9 (0 / 6 / 3) | 7.51 | 1.097 | 250 / 251 | 27 |
+| swap 2 | 2.50 → 3.30 | 0 | 1 | 2.924 | 0.899 / 1.386 | 6 (0 / 5 / 1) | 7.72 | 1.105 | 247 / 248 | 25 |
+| swap 3 | 4.90 → 3.63 | 0 | 1 | 2.718 | 0.918 / 1.382 | 7 (0 / 4 / 3) | 7.85 | 0.988 | 245 / 246 | 22 |
+| swap 4 | 2.44 → 1.93 | 0 | 1 | 3.042 | 0.866 / 1.348 | 9 (2 / 5 / 2) | 7.25 | 1.148 | 245 / 245 | 24 |
+| swap 5 | 2.56 → 2.18 | 0 | 0 | 2.177 | 0.894 / 1.359 | 6 (1 / 2 / 3) | 6.77 | 1.103 | 246 / 247 | 24 |
+| held 1 | 2.21 → 2.29 | 0 | 0 | 2.451 | 1.150 / 1.448 | 0 | 5.06 | 1.064 | none / 2 | 0 |
+| held 2 | 3.30 → 4.90 | 0 | 0 | 2.015 | 1.138 / 1.441 | 0 | 5.07 | 0.965 | none / 2 | 0 |
+| held 3 | 3.66 → 2.44 | 0 | 0 | 2.391 | 1.158 / 1.634 | 0 | 5.03 | 0.900 | none / 2 | 0 |
+| held 4 | 1.93 → 1.74 | 0 | 0 | 2.326 | 1.165 / 1.535 | 0 | 5.04 | 1.020 | none / 2 | 0 |
+| held 5 | 2.18 → 2.65 | 0 | 0 | 2.154 | 1.148 / 1.459 | 0 | 5.10 | 1.018 | none / 2 | 0 |
+
+The device's underruns are 0 in all ten runs (`playout.underrunEvents`), so `check.pass` is true in all ten. Every `swap` run
+installed its edits: 245 to 251 installs for 245 to 250 edits posted, as many or up to two more (the difference was not traced). Three of the five `swap` runs have one callback over the 2.667 ms quantum (2.718 to 3.042 ms) against none in the `held`
+runs; the gaps over two quanta are 6 to 9 a `swap` run and none in a `held` run, as in step 4's runs on this scene (0 to 2 callbacks
+over the quantum, 5 to 8 gaps, 0 underruns). The `swap` p99 (1.35 to 1.64 ms) is at or under the `held` one (1.44 to 1.63), the
+p50 lower (0.84 to 0.92 against 1.14 to 1.17, as at step 4), and the first callback 0.90 to 1.15 ms.
+
 ## The steady runs and the first callback's limit (I4a, step 7)
 
 **Question.** BACKLOG P7: the worklet's tails were a baseline, not a gate, until I4a, which sets the first callback's limit from at least
