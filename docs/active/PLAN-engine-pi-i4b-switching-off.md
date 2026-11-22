@@ -850,4 +850,4 @@ runs at load 4.5, three of four oscillators stored off +0.047, +0.074, +0.094 µ
 169 rows within 1 B/block of I4a, `alloc/scene/switch` 0, clean; scenes A/B against HEAD at load 3, none flagged,
 +1.3 to +1.8% in all (worst `low-light/1-intro` +6.2%; the review's interleaved pairs +0.9% summed, worst
 `glass-rain/2-rain` +3.4%, from the per-node switch checks on the per-block path). Gate: typecheck; 5427 unit tests; golden 184, the 61 renders
-exact, block mode exact; smoke 278, audio 37; links. Commit: (this commit).
+exact, block mode exact; smoke 278, audio 37; links. Commit: cc26db4.
