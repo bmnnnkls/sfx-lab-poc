@@ -1,6 +1,6 @@
 # Engine PI, I4a step 5: whole blocks, the harness
 
-**Question.** What do whole blocks (step 5 of the [I4a plan](../../../active/PLAN-engine-pi-i4a-life-cycle.md): every track renders a
+**Question.** What do whole blocks (step 5 of the [I4a plan](../../../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md): every track renders a
 block once, an instrument splits only its own global and voice stages at its own notes) cost against the commit before, on the
 scenes and on a new scene made for it, an arpeggio in 32nd notes on one track beside eight held pads; how do the scenes and the
 presets stand against [I3b's baseline](../../engine-pi-i3b/final/README.md); and does the allocation probe move?

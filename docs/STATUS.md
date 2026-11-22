@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-17. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-11-22. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -15,8 +15,8 @@ Where the project stands, in one page. Updated 2026-11-17. Update it whenever a 
   of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
-  executor, I2's modulation model (engine half, format v16), I3a's channels and layouts and I3b's voices, pitch and
-  tuning. It merges to `main` once,
+  executor, I2's modulation model (engine half, format v16), I3a's channels and layouts, I3b's voices, pitch and
+  tuning and I4a's graph life cycle. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -30,6 +30,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 | Control nodes, front panels, pinned panels | Shipped | [control-nodes-and-panels](architecture/control-nodes-and-panels.md) |
 | Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
 | Voice settings (poly, mono and legato, glide, unison, up to 32 voices, stealing with a fade), pitch as a note number, project and track tuning (12-TET at a reference pitch, Scala files) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) |
+| Structural edits while it plays: plans from the command builder, builds in slices of counted work, installs by node identity under a 5 ms duck with input fades, voices built in the background, the voice count and lanes changed by identity; whole blocks with note events at their frames, as rows with numeric identities | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#building-and-installing-a-graph) |
 | Track groups, group buses, Tracks tree | Shipped (redesign rounds 7–8) | [tracks-and-groups](architecture/tracks-and-groups.md) |
 | Automation (clip, return and master, and on the arrangement's timeline for every owner, group buses included), touch recording into clips, slots and the timeline | Shipped (the timeline lanes in round 12c, touch into them in 12d) | [control-and-automation](architecture/control-and-automation.md) |
 | Browser MIDI input and learn; recording into Session slots and the Arrangement, overdub, count-in, the metronome; pitch bend, pressure and unmapped CCs played live, drawn as lanes and recorded with the notes | Shipped ([spec](archive/midi-expression/SPEC-midi-expression.md)); physical hardware not verified | [midi](architecture/midi.md) |
@@ -71,7 +72,7 @@ buffers. The sound is unchanged (the hashes and the 61 references, bit for bit).
 flagship reference voice 13.9 µs against 27.2, and a block allocates nothing but its note events
 ([baselines](reference/baselines.md#engine-pi-i1), [campaign](measurements/engine-pi-i1/README.md)). Stage boundaries
 zero non-finite samples and count them in the status; the bar length lives in one place. Not done: the note events'
-own garbage (I4), the Note node's 32 bytes per held voice under a bent wheel (I3b), an automated parameter at 1.2× an
+own garbage (I4a, done), the Note node's 32 bytes per held voice under a bent wheel (I3b), an automated parameter at 1.2× an
 unautomated one (I2 and I5; today 1.2 to 4.1×).
 
 **I2, the modulation model's engine half, is done** (2026-11-15, landed the same day, on `feat/engine-pi`, not yet
@@ -103,7 +104,7 @@ bit for bit as at I2. Scenes cost 1.006 of I2 and presets 1.007; the allocation 
 *arp* scene ([baselines](reference/baselines.md#engine-pi-i3a),
 [campaign](measurements/engine-pi-i3a/final/README.md)). Not done: layouts beyond stereo in the pickers, and the device
 request on a real multichannel interface (V17); a file of more than two channels plays mono (X17); a structural edit
-still cuts the graph's tails (I4).
+still cut the graph's tails (done in I4a).
 
 **I3b, voices, pitch and tuning, is done** (2026-11-17, landed the same day, on `feat/engine-pi`, not yet merged;
 [plan](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)): an instrument has voice settings (up to 32 voices;
@@ -122,9 +123,29 @@ steps the owner accepted, BACKLOG X23); the allocation probe is at I3a's figures
 *session-audio* 32 to 0. The flagship voice costs 11.6, 45.5 and 90.1 µs at 1, 4 and 8 lanes; a build at the cap takes
 6.6 ms and 12.1 MB ([baselines](reference/baselines.md#engine-pi-i3b),
 [campaign](measurements/engine-pi-i3b/README.md)). Not done: MPE (D2) and release velocity; Scala files beyond the
-parser's examples, a real keyboard and Firefox and Safari (V18); the build at the cap on the audio thread, a structural
-edit that cuts the tails and (I4; X22); the 43 preset rows to profile (X23);
-the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File).
+parser's examples, a real keyboard and Firefox and Safari (V18); the lanes' small things (X22); the 43 preset rows to profile (X23);
+the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File). The build at the cap on the
+audio thread, a structural edit that cuts the tails and a glide's shape under split renders were left to I4 and are done in I4a.
+
+**I4a, the graph's life cycle, is done** (2026-11-22, landed the same day, on `feat/engine-pi`, not yet merged;
+[plan](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)): a structural command carries the plan the command builder
+compiled, so the worklet never compiles or sorts a node graph (note graphs and their control helpers apart, decision 291). A build is placed in slices of counted work (48 units a
+block, a typical slice about 0.1 ms, calibrated to a p99 of 0.3 ms) beside the running graph and installed by node identity: a node whose type, stage and setups
+are the same keeps its instances, state, values and ramps, and the notes and tails of what the edit did not change go on,
+under a dip of 5 ms down and 5 ms up on the output of the graph that swaps, with the inputs of kept delays and reverbs
+fading so that no step enters a state. An instrument installs once the voices that sound, a free voice and a spare are
+built, the rest after; a change of the voice count, the lanes or the spread keeps the notes that sound. Every track renders
+a block once: an instrument splits only its global and voice stages at its own note events, and a glide's pitch follows its
+line. Note events are rows of reused lists with numeric identities (a source per track, a 64-bit path for a note effect's
+children), so note events allocate nothing (the bytes the probe still reads come from code that runs once a note, BACKLOG X24). 15 of the 61 reference renders changed (a released voice is
+freed at another render's end, block-rate ramps in whole blocks), passed the listening check and were retaken. Scenes cost
+0.941 of I3b and presets 0.950, none more than 10% slower; a build at the cap takes 5.26 ms and 11.5 MB; the allocation
+probe reads under 2 bytes a block in the note scenes, *unison-sets* 7.0 from its command (BACKLOG X24); no worklet run underran (31 of step 4, ten more on the final
+code and fifteen `steady`), and the first callback is limited at 2.127 ms ([baselines](reference/baselines.md#engine-pi-i4a),
+[campaign](measurements/engine-pi-i4a/README.md)). What an edit while it plays leaves out is in
+[limits](reference/limits.md) ("Editing while it plays"). Not done: the trace's check does not read the first callback's
+limit (P7); a comb's period jump at a pitch change (X26); an audio track's clip automation dropped at a quantized launch
+in a frame's second half (X25); the small things in X27; the allocation residues (X24).
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
@@ -132,11 +153,9 @@ the UI is the plan's coarse proposal, left to the UI review (*Project tuning…*
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I4**, planned as two halves (2026-11-17). **I4a**, the graph's life cycle
-   ([plan](active/PLAN-engine-pi-i4a-life-cycle.md), written in full and signed off on 2026-11-17, every row as recommended): plans in the commands,
-   builds in slices, installs by identity with a duck, voices built in the background, whole blocks with events at
-   their frames, note events pooled. **I4b**, switching parts off
-   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline completed when I4a lands). I5 and I6 are
+   `main`. **Now: I4b**, switching parts off
+   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline; its full plan is written next, on I4a's plans in
+   the commands and installs by identity). I5 and I6 are
    planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
@@ -201,9 +220,15 @@ review (backlog V12, V13), Firefox and Safari (V2).
 These were accepted on purpose and are not bugs to rediscover. The evidence is in
 [archive/2026-10-perf-library](archive/2026-10-perf-library/) and [measurements/f1-fix](measurements/f1-fix/README.md).
 
-* **First audio callback 3.265 ms against a 2.667 ms budget** in the constant-case capacity run, and **+27/+30%
-  overhead on a one-track project with no automation lanes**. Accepted for the demo release on 2026-10-23. The strict
-  F1/R1 performance gate is still unmet, and the C6 measurement campaign was not approved.
+* **First audio callback 3.265 ms against a 2.667 ms budget** in the constant-case capacity run, accepted for the demo
+  release on 2026-10-23. Since I4a the worklet's first callback is limited at **2.127 ms** (one and a half times the
+  worst of fifteen steady runs, 1.418 ms; [baselines](reference/baselines.md#engine-pi-i4a)), which is read by hand
+  because the trace's check does not read it (BACKLOG P7). The **+27/+30% overhead on a one-track project with no
+  automation lanes** is as accepted then. The strict F1/R1 performance gate is still unmet, and the C6 measurement
+  campaign was not approved.
+* **Editing while it plays has limits** (a third note within about one voice's build of an install cuts, lanes added under
+  a held note attack, an edit leaves garbage, an edit is heard once the voices that sound are built): accepted on
+  2026-11-21 and listed in [reference/limits.md](reference/limits.md) under "Editing while it plays".
 * **Muting a track does not suspend its DSP.** Dense projects can exceed the audio callback budget.
 * The deliberate POC limits are listed in [reference/limits.md](reference/limits.md).
 

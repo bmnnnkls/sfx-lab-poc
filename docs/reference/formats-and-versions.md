@@ -77,8 +77,8 @@ Neither is migrated: a change of shape bumps the version and the references are 
 
 | What | Version | Where it's checked | Where it's kept |
 |---|---:|---|---|
-| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i3b/` |
-| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i3b/fingerprints/` |
+| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4a/` |
+| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4a/fingerprints/` |
 
 ## Size limits
 
@@ -90,3 +90,7 @@ Neither is migrated: a change of shape bumps the version and the references are 
 | Decoded audio kept for undo | 128 MB on the main thread, 128 MB in the engine | `app/sample-budgets.ts` |
 | Tracks, groups, pins, scenes, samples, modules, notes per clip | see `LIMITS` | `core/persistence/format.ts` |
 | Arrangement markers / the shortest loop | 256 / 1 beat | `MAX_ARRANGEMENT_MARKERS`, `MIN_LOOP_BEATS` in `core/project/arrangement-marks.ts` |
+| Voices a track / copies of its voice stage (voices times lanes) | 32 / 128 | `MAX_VOICES`, `MAX_VOICE_COPIES` in `core/project/voice-settings.ts` |
+| A graph build's budget per quantum, in units of a light node's place | 48 (a typical slice about 0.1 ms; calibrated to a p99 of 0.3 ms) | `BUILD_UNITS_PER_BLOCK` in `core/engine/graph-builds.ts`; a node declares its own through `buildUnits` |
+| The install's duck and input fades | 5 ms down, 5 ms up | `INSTALL_FADE_SECONDS` in `core/instrument/stage-build.ts`, `DUCK_SECONDS` in `core/engine/duck.ts` |
+| The worklet's first callback: a limit read by hand against a report's `callback.first`; the trace's check does not read it (the report carries `firstCallbackBaselineMs`, the accepted 3.265 ms cap) | 2.127 ms | [baselines](baselines.md#engine-pi-i4a) (BACKLOG P7) |

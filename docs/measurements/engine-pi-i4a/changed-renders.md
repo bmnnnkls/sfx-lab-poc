@@ -3,7 +3,7 @@
 **Question.** Which of the 61 reference renders sound different after I4a's whole blocks (step 5: every track renders a block once;
 an instrument splits only its own global and voice stages, at its own notes; a glide's pitch follows its line) than they did after
 I3b, by how much, and why? The owner listens to those before the references are retaken
-([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the plan's [step 5](../../active/PLAN-engine-pi-i4a-life-cycle.md),
+([ADR-0012](../../decisions/adr/0012-determinism.md) rule 8; the plan's [step 5](../../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
 decision 14: "accepted by the owner's listening check, the references retaken, as at I3b's step 5"). Steps 1 to 4 left every render
 exact against [I3b's references](../engine-pi-i3b/references.json).
 

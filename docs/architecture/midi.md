@@ -340,7 +340,7 @@ repeats and lets the current arpeggio gate finish; source release and panic canc
 `LiveNotes` owns only transient input state, never the project. A note event is a row of typed-array columns (beat, frame,
 kind, pitch, velocity and the identity's numbers) in a list reused every range, from the launchers, the arrangement and
 the keyboard through every note effect, the merger, the pending notes and the cancellations to the schedule, the voice pool
-and the mono stack; a block that schedules notes allocates nothing, and `toArray()` gives objects to the tests, the tools and
+and the mono stack; a pitch is a whole note number in an `Int32` column, and a value that is not whole throws a `RangeError` where a note enters a list or the pool (a `track/audition` or `track/noteOn` with one is dropped); a block that schedules notes allocates nothing, and `toArray()` gives objects to the tests, the tools and
 `heardNotes`. A note's identity is numbers: a **source** (one per track's clips and regions, given when the track is added; a
 live source, given when a command first names it, so a live caller cannot collide with a clip source), a channel, an
 **origin** and a **place** (a clip launch's serial or a region's number, then the pass and the note's number, numbered by

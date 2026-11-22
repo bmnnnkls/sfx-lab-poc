@@ -6,6 +6,7 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i4a](engine-pi-i4a/README.md) | 2026-11-22 | I4a, the folder's overview: what `builds/`, `fingerprints/`, `references.json`, `changed-renders.md`, `whole-blocks/`, `worklet/` and `final/` hold |
 | [engine-pi-i4a/final](engine-pi-i4a/final/README.md) | 2026-11-21 | I4a step 7, the engine after I4a: the four timing runners twice (no flagged row; scenes 0.941, presets 0.950 of I3b's), the allocation probe and the build runners once, the 48-unit constant's slices |
 | [engine-pi-i4a/worklet](engine-pi-i4a/worklet/README.md) | 2026-11-21 | I4a steps 4 and 7, the worklet trace: structural edits under a playing scene against their control (no underrun in 31 runs), and fifteen steady runs, the first callback's limit 2.127 ms |
 | [engine-pi-i4a/whole-blocks](engine-pi-i4a/whole-blocks/README.md) | 2026-11-21 | I4a step 5, whole blocks: what the arpeggio scene and denser arpeggios gain |

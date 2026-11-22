@@ -1,15 +1,16 @@
 ---
-status: active
-date: 2026-11-17
-note: "Iteration 4a of the engine PI (BACKLOG X1): the graph's life cycle (plans in the commands, builds in slices, installs by identity with a duck, voices built in the background) and note events at their frames, pooled. The full plan, its decisions signed off on 2026-11-17. I4 is planned as two halves: switching parts off (ADR-0008) is I4b."
+status: done
+date: 2026-11-22
+shipped_in: architecture/graphs-and-nodes.md
+note: "Done 2026-11-22 on feat/engine-pi (last commit e3cd1d2; landed 2026-11-22; not merged to main, which happens once at the PI's end). Iteration 4a of the engine PI (BACKLOG X1): the graph's life cycle (plans in the commands, builds in slices of counted work, installs by node identity under a 5 ms duck with input fades, voices built in the background, the count and lanes changed by identity), whole blocks with events at their frames, and note events as rows of reused lists with numeric identities. 15 of the 61 reference renders changed, accepted by listening, and the references retaken. Switching parts off (ADR-0008) is I4b. Numbers in reference/baselines.md and measurements/engine-pi-i4a/."
 ---
 # Plan: engine PI, I4a, the graph's life cycle
 
-Builds [ADR-0010](../decisions/adr/0010-graph-swaps.md) (plans from the command builder, sliced instantiation, installs
+Builds [ADR-0010](../../decisions/adr/0010-graph-swaps.md) (plans from the command builder, sliced instantiation, installs
 by identity with a duck, voices built in the background) and the "Blocks and events" and note-scheduling rules of
-[ADR-0005](../decisions/adr/0005-node-contract.md) (EG12, EG13, EG19), on I1's plans and executor and I3b's voice pool.
+[ADR-0005](../../decisions/adr/0005-node-contract.md) (EG12, EG13, EG19), on I1's plans and executor and I3b's voice pool.
 The first half of the report's I4; the second, switching parts off
-([ADR-0008](../decisions/adr/0008-switching-parts-off.md)), is [I4b](PLAN-engine-pi-i4b-switching-off.md). Nothing
+([ADR-0008](../../decisions/adr/0008-switching-parts-off.md)), is [I4b](../../active/PLAN-engine-pi-i4b-switching-off.md). Nothing
 here has a UI.
 
 ## Goal
@@ -126,7 +127,7 @@ event objects, a sort); `onRenderClock` (a copy of every event, `engine/track-ru
 notes; `withCancellations`; `qualify`, `childIdentity` and every processor's lists, sorts and maps; `EventQueue`'s
 filters; `ScheduledEvents.sort` above 512 records. The probe after I3b: *Drop* 1161 bytes a block, *steal* 80,
 *automation* 36, *arp* 141 (BACKLOG X18), *bent*, *bent-still* and *unison* 44, *arrangement* 1.4; the other scenes
-and all 148 node rows 0 ([baselines](../reference/baselines.md#engine-pi-i3b)).
+and all 148 node rows 0 ([baselines](../../reference/baselines.md#engine-pi-i3b)).
 
 **Measures.** The build harness (`tests/harness/cpu-build.ts`) times `new Instrument` of the flagship voice: 0.89 ms
 at 8 voices, 2.36 at 32, 6.62 at 32 × 4 lanes (136 copies, 12.1 MB, 3.0 of them the pool) and 6.79 at 16 × 8, about
@@ -458,7 +459,7 @@ note identity always holds the pass).
 
 * The exit criteria above.
 * The harness after step 7 against I3b's baseline
-  ([final](../measurements/engine-pi-i3b/final/README.md)): no scene and no preset more than 10% slower without a note
+  ([final](../../measurements/engine-pi-i3b/final/README.md)): no scene and no preset more than 10% slower without a note
   in "Changes made while implementing"; the build rows and the constant; the arpeggio scene.
 * The allocation probe: every scene and every node row 0.
 * Golden: exact against I3b's references through step 4, against step 5's from step 6 on; the renders step 5 changed
@@ -638,7 +639,7 @@ Step 2: builds in slices (senior engineer; three review rounds, the first with a
   * `reverb` 5;
   * 2 for `pan`, the graph-in nodes, `downmix`, `xyPad`, `compressor`, `controlDelay`, `mapRange` and `smooth`.
 
-**Measurements** ([builds](../measurements/engine-pi-i4a/builds/README.md); load 8 to 10, not a baseline):
+**Measurements** ([builds](../../measurements/engine-pi-i4a/builds/README.md); load 8 to 10, not a baseline):
 * A unit is 2.3 µs. The heaviest `create` is `pingPong`, 37 to 45 µs.
 * The flagship at 32 × 4 is 1833 units in 39 slices, the same in two runs. Its slices at 48: median 0.11 ms, p90 0.13,
   p99 0.25 to 0.29. The largest step is 5 units, and the install takes 0.02 ms.
@@ -905,7 +906,7 @@ rounds, the first with three blockers). **Its worklet-trace check fails as writt
 * A structural command's own work for this patch: `engine.apply` about 0.15 ms warm; the message event 0.56 to
   0.69 ms in the traces, 0.22 ms of it reading the plan.
 
-**The worklet trace** ([the runs](../measurements/engine-pi-i4a/worklet/README.md): 60 s each, Low Light's *Drop*,
+**The worklet trace** ([the runs](../../measurements/engine-pi-i4a/worklet/README.md): 60 s each, Low Light's *Drop*,
 an edit every 200 ms; Apple M3 Pro, Chromium 156, load 1.4 to 4.3)
 
 | Activity | Runs failing the check | Callbacks over the quantum | Gaps over two quanta | Callback p99, ms | Underruns |
@@ -1026,7 +1027,7 @@ points and extended decision 11.
 * Lanes added to a released voice lower its release tail by 3 or 6 dB, where a voice built whole at those lanes would
   not.
 
-**The worklet trace, again** ([the runs](../measurements/engine-pi-i4a/worklet/README.md), scene 1, `86fadcf`
+**The worklet trace, again** ([the runs](../../measurements/engine-pi-i4a/worklet/README.md), scene 1, `86fadcf`
 clean). No Low Light scene keeps the `held` control well under the quantum: alone the lighter scenes peak at about
 1.6 ms, and the held chord of the 80-node voice at 32 voices adds about a millisecond whatever the scene (two notes
 in place of four changed the longest callback by 0.02 ms in a short run). *Intro* had the most room. Fifteen runs:
@@ -1150,13 +1151,13 @@ blocker, each followed by its delta review).
 * **The harness:** the arpeggio scene (32nds at 120 BPM beside eight held pads, the last scene row, not in the
   reference set) 0.6589 → 0.6559 ms a block against `bf740c2` (0.995): its notes split about 2 blocks in 23. Denser
   arpeggios split more and gain up to 12 to 21%
-  ([whole-blocks](../measurements/engine-pi-i4a/whole-blocks/README.md)); the scene stays as the plan names it (the
+  ([whole-blocks](../../measurements/engine-pi-i4a/whole-blocks/README.md)); the scene stays as the plan names it (the
   owner's call). The 20 scenes against `bf740c2`: 0.992 (largest +1.7%). Against I3b's baseline: 19 scenes 0.972
   (largest +1.7%), 319 presets 0.991 (largest +5.1%, *dust/per-voice*), load about 2.
 * **The allocation probe:** *Drop* 1160.6, *steal* 79.8, *automation* 35.8, *arp* 140.6 to 143.0 (its band), *bent*,
   *bent-still* and *unison* 43.75, *unison-sets* 50.8, *arrangement* 1.43, every other scene 0; 0 of 151 node and graph
   rows.
-* **The renders** ([changed-renders](../measurements/engine-pi-i4a/changed-renders.md)): 15 of 61 changed, 46
+* **The renders** ([changed-renders](../../measurements/engine-pi-i4a/changed-renders.md)): 15 of 61 changed, 46
   byte-identical. Low Light 1 to 4 and 6 to 8 by 0.42 to 0.63 at a sample (residual −35 to −42 dB, levels within 0.02
   dB: the freed voices, the clap's and the kick's, and the kick's ring filter); Low Light 5 and Glass Rain 3 to 5 by
   7.1e-6 to 1.6e-4 (block-rate ramps and the 16-frame cadence in shared stages, insert graphs and the master).

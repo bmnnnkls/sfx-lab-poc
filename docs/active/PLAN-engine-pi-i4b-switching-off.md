@@ -6,7 +6,7 @@ note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. A draft 
 # Plan: engine PI, I4b, switching parts off (draft outline)
 
 Builds [ADR-0008](../decisions/adr/0008-switching-parts-off.md) (`active` and `whenInactive`, bypass pairs, module
-scopes, dormancy, routing nodes, sleep) on [I4a](PLAN-engine-pi-i4a-life-cycle.md)'s plans in the commands and installs
+scopes, dormancy, routing nodes, sleep) on [I4a](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)'s plans in the commands and installs
 by identity. The second half of the report's I4. The UI gets a coarse proposal, refined in the review.
 
 ## Goal

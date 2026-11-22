@@ -367,6 +367,13 @@ both, bit for bit where the arithmetic is the same and within a stated bound in 
 * `probe-bent-first.ts`: the allocation probe's *bent*, *bent-still* and *routed* scenes in a fresh process, the order in which a
   moving pitch's per-frame conversion is met before the node rows have warmed the code.
 
+A change that is meant to move the sound by one cause only is checked by putting the old cause back on a scratch copy of the tree: whole
+blocks' step rendered the 61 references again with every track split at every note as before, and all 61 of the previous set's sha256
+hashes came back, so nothing but the splitting had moved. Two more techniques belong to note events. A list that grows by doubling is
+tested with a case that fills it one past its capacity (`notefx/list-growth.test.ts`, `engine/list-growth.test.ts`); the trap is in
+[gotchas](gotchas.md). Note identities are swept over the reference renders by `tests/golden/note-identity.golden.test.ts` (under
+`npm run golden`): every note-on of the 61 renders, 3795 of them, and no two notes of different origin share an identity.
+
 ## Swaps: installs, builds and the dip
 
 A graph's install ([graphs and nodes](../architecture/graphs-and-nodes.md#building-and-installing-a-graph), ADR-0010) is held by

@@ -215,12 +215,12 @@ Things that shipped without the check their plan asked for.
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
-  half, I3a, channels and layouts, and I3b, voices, pitch and tuning, are done
+  half, I3a, channels and layouts, I3b, voices, pitch and tuning, and I4a, the graph's life cycle, are done
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
-  [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)); I4 is next, in two halves: I4a, the graph's
-  life cycle ([plan](active/PLAN-engine-pi-i4a-life-cycle.md), in full, signed off on 2026-11-17), and I4b, switching
-  parts off ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft); I5 and I6 are outlines. Open: what I5 drops if time runs
+  [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
+  [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)); I4b, switching parts off
+  ([plan](active/PLAN-engine-pi-i4b-switching-off.md), a draft outline whose full plan is written next), is next; I5 and I6 are outlines. Open: what I5 drops if time runs
   short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback
   pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
@@ -440,9 +440,9 @@ Things that shipped without the check their plan asked for.
     non-strict engine's tools set the budget only if asked; an insert-graph edit compiles the instrument to read its width; the real
     rows of the build harness run in a worker only under `npm run measure`, and no unit test loads it, so the gate stays green if it
     breaks; the edit's garbage (8 MB allocated and 4 MB live for the 80-node voice at 32 voices) could be cut further by keeping the
-    pool and the records of the kept copies (decision 4's other option, which changes ADR-0005);
+    pool and the records of the kept copies (decision 275's other option, which changes ADR-0005); the 16 × 8 build's heap read 1.8 MB above I3b's in one run (11.4 against 9.5 MB), cause not found;
   * installs: a *Track audio* node always counts as heard (`sideEffects`), so an unwired one switched to another track dips the graph
-    for 10 ms that nobody needs, and a path only an indicator reads does the same (decision 9); a tool that makes an unheard edit of a
+    for 10 ms that nobody needs, and a path only an indicator reads does the same (decision 280); a tool that makes an unheard edit of a
     kept stateful node's input and reads the graph at once sees the old graph for about two blocks; a kept envelope whose gate source
     changes passes the change on (a unit row; no render can show it); a node with two audio inputs, one of them changed, is not a case
     yet; of two kept stateful nodes in series only the first fades; a kept sampler's own switch falls at the bottom of the dip;

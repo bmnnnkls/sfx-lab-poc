@@ -10,7 +10,7 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * Voices: at most 32 a track, and a track holds at most 128 copies of its voice stage, its voices times its unison lanes
   (1 to 8), so 32 voices go up to 4 lanes and 16 voices to 8; the sanitizer and the editor lower the count to keep it
   there, and the two spare voices a steal fades into are on top. A build at the cap is 5 to 7 ms of work, done in slices
-  of about 0.1 ms; a change of the voice count, of the lanes or of the spread across 0 with more than one lane keeps the
+  (a typical one about 0.1 ms; the budget is calibrated to a p99 of 0.3 ms); a change of the voice count, of the lanes or of the spread across 0 with more than one lane keeps the
   notes that sound ("Editing while it plays" below). A steal takes a released voice, the quietest first, else the oldest held one
   with the lowest and the highest held notes kept when more than two are held; it fades over 3 ms while the note starts
   in a spare, and with both spares fading it is cut. A mono or legato stack remembers 64 held notes. Expression is per
