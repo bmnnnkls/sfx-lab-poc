@@ -1151,4 +1151,4 @@ and +0.669, so the +0.54 was the harness's band on a quiet machine and the rebui
 rows, each within 1 B/block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 0.993 or 0 (the
 probe's jitter). Gate: typecheck; 7053 unit tests (the differential test's 1441 among them); golden 184, the 61 renders
 exact, block mode exact; smoke 278, audio 37 (a first smoke run lost 9 specs to the machine stalling mid-run; they pass
-alone and in the second run); links 164 files. Commit: HASH.
+alone and in the second run); links 164 files. Commit: 88d7943.
