@@ -970,4 +970,4 @@ B/block with `Infinity` and fixed it; `firstRead` still passes `Infinity` to `wa
 the new `scene/switch-bypass` (with the latency node) 0.993 B/block in most runs, traced to the probe's own reading
 jitter (the plain switch scene reads 0.434 in some windows at 2844f80 too), not the bypass code; every other row within
 1 B/block of HEAD. Scenes A/B within −3.3 to +2.8% (load 3 to 4). Gate: typecheck; 5509 unit tests; golden 184, the 61
-renders exact, block mode exact; smoke 278, audio 37; links 163 files.
+renders exact, block mode exact; smoke 278, audio 37; links 163 files. Commit: a42cd28.
