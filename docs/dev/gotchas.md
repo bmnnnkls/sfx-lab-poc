@@ -375,6 +375,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   (4994 B a block in a fresh process with *bent* first, 0 in the probe's order). What held: an initializer on the field,
   and `exp2At(values, at)`, which converts in place so no number crosses the call. Run the probe's scenes in a fresh
   process (`probe-bent-first.ts`) as well as in its own order. *(engine PI I3b, steps 3, 5 and 6)*
+* **`Infinity` is a double too, and boxes like one.** A call on the audio thread that took `Infinity` for "no bound"
+  boxed it at every call: `pairedPhase` given `Infinity` for "the next block" took the probe's switch scenes to 2.4 B a
+  block, and a small integer sentinel (`NEXT_BLOCK`, −1, in `instrument/switch.ts`) took them back to 0. Mark "none" or
+  "always" with a small integer, never `Infinity`, `NaN` or −0, on any path that runs every block. *(engine PI I4b, step
+  3)*
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*
