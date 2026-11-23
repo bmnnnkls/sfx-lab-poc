@@ -1,6 +1,7 @@
 import { type DownmixMatrix, type DspNode, MAX_BLOCK_FRAMES, type NodeIO, type NodeSetup } from '../dsp'
 import type { RunningNode, RunningStage } from './executor'
 import { type RunningTable, TABLE_TARGET } from './param-table'
+import { type RunningBypass, clearPairs, feedLines, mixPairs, passPairs } from './switch-bypass'
 
 /*
  * A node's `active` switch, running (ADR-0008 rules 1 and 4 to 6, I4b decision 2): one per node that has one (`PlanSwitch`), in every
@@ -52,6 +53,22 @@ import { type RunningTable, TABLE_TARGET } from './param-table'
  * it held when it stopped) is `reset()` first, and one declaring `wake: 'reset'` always is; otherwise it resumes where it froze, as a
  * node with no declared tail does. A voice that starts from silence counts what an off node holds from before as from long ago.
  *
+ * **Bypass** (ADR-0008 rule 2, I4b step 3): a node whose definition declares bypass pairs (`switch-bypass.ts`) leaves on each paired
+ * output, while it is inactive, the pair's input (delayed by its latency, through the downmix table where the widths differ) when it is
+ * bypassed, and silence when it is off: its **leftover**. The leftover has a level of its own (`LEFT`, 0 for silence to one fade for the
+ * pair's source), at its plan's choice (`SwitchSpec.bypass`) at rest; an install that changes only `whenInactive` keeps the node and moves
+ * the level over one fade on the same curve, so an inactive node fades from one leftover to the other and an active one hears nothing.
+ * The fade of the switch mixes the processed output down and the leftover up (`mixPairs`), into bypass and out of it the other way; its
+ * unpaired outputs (the compressor's `gr`) fade to silence. A paired output that passes is **running** for its readers: no sum leaves it
+ * out, and a binding of it follows it (`linkPhase`) once the leftover is at the bypass from a block's first frame (while an install fades
+ * it up, the output is not at full level, and a binding holds); its unpaired outputs are silent and their bindings hold, as an off node's.
+ * A paired output of a node off since its first block whose pairs have passed nothing since (a node with latency never bypassed, a new
+ * note's copy after an install ended the bypass) is unrun, as any output of a node that has not run (`pairedPhase`). A node read
+ * as off in a first block that is bypassed passes its pairs from frame 0 (`offBlock`). A node that keeps its input in its state and
+ * fades its inputs too takes the two fades in the other order into bypass (`ORDER`): its outputs crossfade to the bypass first, while its
+ * input still runs, and its inputs fade after, unheard; out of bypass its inputs come up first, unheard, then its outputs crossfade
+ * back. So the dry signal, which the processed output and the bypass both carry, passes one crossfade, with no dip between two fades.
+ *
  * The state is a `Float64Array` an install shares with a kept node, as it shares the node's values: a kept part that is off stays off,
  * mid-fade it fades on (its level and its speed carried). Nothing here allocates in a block.
  */
@@ -91,7 +108,31 @@ const STORED_VALUE = 11
  * reversed mid-fade turns its speed round over `SwitchSpec.turn` per frame.
  */
 const SPEED = 12
-const SLOTS = 13
+/**
+ * The leftover's level (bypass): 0, silence (off), to one fade, the pairs' source (bypassed), its gain the fade's curve of it; at its
+ * plan's choice at rest, moving a frame per frame toward it where an install changed it (`leftGain`). A node without pairs keeps 0.
+ */
+const LEFT = 13
+/**
+ * The order of the two fades of the fade in flight, set where it starts from rest (`orderOf`): 0, the inputs' fade on the level's top (off:
+ * inputs first going down); 1, the outputs' fade there (bypass: outputs first going down, `outputsFrom`, `inputsFrom`).
+ */
+const ORDER = 14
+/** Its paired outputs hold what the node or its bypass wrote since they were last cleared (`clearOutputs`): a node with pairs only. */
+const PAIRED_DIRTY = 15
+/** The leftover level's speed, −1 to 1, at the last frame it moved; 0 at rest (`leftGain`), turned round as the fade's is (`SPEED`). */
+const LEFT_SPEED = 16
+/**
+ * Its pairs have passed since it was last read off as in a first block (`UNRUN`): a binding of a paired output has read them, so it is
+ * away, not unrun, once they stop (`pairedPhase`). 0 from that first read, 1 from the first block they pass (`offBlock`).
+ */
+const PASSED = 17
+/**
+ * The stage's clock at the end of the block in which the leftover last reached the bypass (`leftGain`), −Infinity where it was put there
+ * at once (`settleLeft`, `initState`): its paired outputs run at full level from the block after (`pairedPhase`).
+ */
+const LEFT_AT = 18
+const SLOTS = 19
 
 /**
  * `RunningStage.switchEvents`' slots: sets and curves since the last read; 1 while a switch may be away from rest; 1 once a source of
@@ -159,6 +200,8 @@ export interface HoldLink {
   readonly holder: Holder
   readonly k: number
   readonly source: RunningSwitch | null
+  /** It reads a paired output of its source: running while the source is bypassed (`linkPhase`). */
+  readonly paired: boolean
   /** The reader's stage, set once it is made (`StageBuild.finish`): a first read in its first block is the binding's first too. */
   stage: RunningStage | null
 }
@@ -192,6 +235,8 @@ const READ = new Float64Array(1)
  */
 const LEVELS = new Float64Array(MAX_BLOCK_FRAMES)
 const GAINS = new Float64Array(MAX_BLOCK_FRAMES)
+/** A block's leftover gain at each frame while it moves between silence and the bypass (`leftGain`): shared by every switch. */
+const LEFTS = new Float64Array(MAX_BLOCK_FRAMES)
 /** What `track` leaves: the level and the speed after the block, and the lowest level in it. */
 const TRACK = new Float64Array(3)
 const TRACK_LEVEL = 0
@@ -212,6 +257,8 @@ const NO_INDEX: number[] = []
 const NO_SKIPS: Uint16Array[] = []
 const NO_ALIASES: Array<SumAlias | null> = []
 const NO_HOLDS = new Float64Array(0)
+const NO_BUFFERS: readonly number[] = []
+const NO_PAIRED: number[] = []
 
 /**
  * `RunningSwitch.holds`' slots per binding: its mode (`Holder`), the value it holds, 1 while it is new (`isNew`), 1 while it holds the
@@ -243,6 +290,8 @@ export interface SwitchSpec {
   readonly tail: SwitchTail
   /** Per binding, the table's downmix of a wider source into one channel; null for a one-channel source. */
   readonly matrices: ReadonlyArray<DownmixMatrix | null>
+  /** Bypassed while inactive (`whenInactive: 'bypass'` on a node with pairs, `PlanBypass.on`): the leftover's level at rest is one fade. */
+  readonly bypass: boolean
 }
 
 /** What a switch's readers hand it, made by the build once one has any (`RunningSwitch.addHolder`, `addSum`). */
@@ -253,6 +302,8 @@ interface SwitchLinks {
   readonly sums: Uint16Array[]
   readonly sumIndex: number[]
   readonly sumAliases: Array<SumAlias | null>
+  /** Per sum, 1 where it reads a paired output (`skipSources`' `PAIRED`), 0 for an unpaired one. */
+  readonly sumPaired: number[]
 }
 
 /** New holds for `count` bindings: each following, and new (`HOLD_NEW`). */
@@ -285,8 +336,19 @@ export class RunningSwitch implements Holder {
     readonly events: Int32Array,
     /** For a node that keeps its input in its state, its audio inputs through the fade (`fadeInputs`); null for the others. */
     readonly inputs: SwitchInputs | null = null,
+    /** Its bypass pairs in this copy (`switch-bypass.ts`), on a node that declares any with the input wired; null otherwise. */
+    readonly bypass: RunningBypass | null = null,
+    /** Its outputs without a bypass pair, as `outputs` lists them (all of them without pairs): silent while the pairs pass. */
+    readonly unpaired: ReadonlyArray<readonly Float32Array[]> = outputs,
+    /** Its paired outputs' buffers in the plan: a reader of one reads a running output while the node is bypassed. */
+    readonly pairedBuffers: readonly number[] = NO_BUFFERS,
   ) {
     this.holds = holds ?? newHolds(sources.length)
+  }
+
+  /** `buffer` is one of its paired outputs (`pairedBuffers`). */
+  isPaired(buffer: number): boolean {
+    return this.pairedBuffers.includes(buffer)
   }
 
   get param(): number {
@@ -332,9 +394,18 @@ export class RunningSwitch implements Holder {
     return this.links === null ? NO_ALIASES : this.links.sumAliases
   }
 
-  /** A new switch's state, into `state` (its slice of its stage's array): running and to be read as in a first block, its fade up, not run yet, its tail at the plan's values. */
-  static initState(state: Float64Array, span: number, tail: number, stored: number): Float64Array {
+  get sumPaired(): number[] {
+    return this.links === null ? NO_PAIRED : this.links.sumPaired
+  }
+
+  /**
+   * A new switch's state, into `state` (its slice of its stage's array): running and to be read as in a first block, its fade up, not run
+   * yet, its tail at the plan's values, its leftover at `left` (the plan's: silence, or a whole fade for the bypass).
+   */
+  static initState(state: Float64Array, span: number, tail: number, stored: number, left = 0): Float64Array {
     state[STORED_VALUE] = stored
+    state[LEFT] = left
+    state[LEFT_AT] = Number.NEGATIVE_INFINITY
     state[SWITCH_STATE] = RUNNING + FRESH
     state[SWITCH_LEVEL] = span
     state[STOPPED] = Number.NEGATIVE_INFINITY
@@ -345,7 +416,7 @@ export class RunningSwitch implements Holder {
   }
 
   private linked(): SwitchLinks {
-    return (this.links ??= { holders: [], notify: [], sums: [], sumIndex: [], sumAliases: [] })
+    return (this.links ??= { holders: [], notify: [], sums: [], sumIndex: [], sumAliases: [], sumPaired: [] })
   }
 
   /** A reader's binding holds while this node is not running; its stage's `switchEvents` are told when it changes. Made by the build, never in a block. */
@@ -355,12 +426,16 @@ export class RunningSwitch implements Holder {
     if (!links.notify.includes(readerState)) links.notify.push(readerState)
   }
 
-  /** A reader's sum (`skip`) leaves this node's output out, source `k`, while it is off (and reads `alias` in place). Made by the build. */
-  addSum(skip: Uint16Array, k: number, alias: SumAlias | null): void {
+  /**
+   * A reader's sum (`skip`) leaves this node's output out, source `k`, while it is off (and reads `alias` in place): one of its paired
+   * outputs (`paired`) only while the pairs do not pass. Made by the build.
+   */
+  addSum(skip: Uint16Array, k: number, alias: SumAlias | null, paired = false): void {
     const links = this.linked()
     links.sums.push(skip)
     links.sumIndex.push(k)
     links.sumAliases.push(alias)
+    links.sumPaired.push(paired ? 1 : 0)
   }
 
   mode(k: number): number {
@@ -546,6 +621,73 @@ export const phaseNext = (sw: RunningSwitch): number => {
 }
 
 /**
+ * The leftover passes: a node with pairs whose leftover is the bypass, or is moving from or to it (an install). Its paired outputs then
+ * carry it while the node is inactive, and run for their readers.
+ */
+export const passing = (sw: RunningSwitch): boolean => sw.bypass !== null && ((sw.state[LEFT] as number) > 0 || sw.spec.bypass)
+
+/**
+ * Its leftover may still pass after an install: it passes (`passing`), and it is not to be read as in a first block under a plan that
+ * leaves it off. That read puts the leftover at its plan's choice (`settleLeft`), so a copy that has not rendered since an install ended
+ * its bypass (a voice that has not started since) passes nothing whatever level it kept; under a plan that bypasses it, it may start, and
+ * pass, before the install. Read where an install decides whether to build a copy's pairs (`StageBuild`).
+ */
+export const mayPass = (sw: RunningSwitch): boolean => passing(sw) && (sw.spec.bypass || (sw.state[SWITCH_STATE] as number) < FRESH)
+
+/**
+ * The phase a binding of `link` takes for its source's next block from the source's `phase` for it (ADR-0008 rule 5): a binding of a
+ * paired output of a bypassed node follows it, the output running for its readers (`pairedPhase`); any other the phase.
+ */
+export const linkPhase = (link: HoldLink, phase: number): number => (link.source === null ? phase : pairedPhase(link.source, link.paired, phase, NEXT_BLOCK))
+
+/**
+ * `pairedPhase`'s block: the one after the last its node rendered. A clock is never negative (a Smi: a double passed to a call is boxed,
+ * and Infinity would be, in a block).
+ */
+const NEXT_BLOCK = -1
+
+/**
+ * The phase a reader of `sw`'s output takes from `phase`, the node's own for a block whose first frame is at its stage's clock `from`
+ * (`NEXT_BLOCK` for the block after the last it rendered). For a paired output (`paired`) of a node whose pairs are built: running while `sw`
+ * is bypassed and its leftover was at the bypass from that first frame (what it puts out is then what it makes, the crossfade, or the
+ * pair's input, each at full level); while the leftover fades up into the bypass after an install, not at full level, so the node's own
+ * phase, as for a node that is not bypassed. There a node off since its first block (unrun) is away if its pairs passed since (what they
+ * passed was read: a binding that followed it holds its last frame when the pass ends, never the stored value) and unrun if they did not
+ * (it has passed nothing, as a node without pairs: a binding of it holds the stored value). Else `phase`.
+ */
+const pairedPhase = (sw: RunningSwitch, paired: boolean, phase: number, from: number): number => {
+  if (!paired || phase === PHASE_UNKNOWN || sw.bypass === null) return phase
+  const state = sw.state
+  if (sw.spec.bypass && state[LEFT] === sw.spec.total && (from === NEXT_BLOCK || (state[LEFT_AT] as number) <= from)) return PHASE_FULL
+  return phase === PHASE_UNRUN && state[PASSED] === 1 ? PHASE_AWAY : phase
+}
+
+/**
+ * At an install that changes a kept node's `whenInactive` (`kept`, the running switch; `made`, the new one sharing its state), before any
+ * reader of the new graph reads its holds: if the node is not running at full level (off, or fading), each running reader's binding of
+ * a paired output settled by what the output is from the next block (`pairedPhase`, as every reader of it takes it). No longer bypassed,
+ * the leftover begins to fade out: away, and a following binding holds what it read at the last frame of the running graph's last block,
+ * the frame before that fade, as a switch off holds the frame before its fade (rule 5). Bypassed now, the leftover begins to fade up and
+ * is not at full level yet: a held binding goes on holding, and goes back to the output once the leftover is at the bypass (`leftGain`
+ * tells its readers). Its readers' views still hold that block; a binding the install carries shares its state with its new reader.
+ * Allocates nothing.
+ */
+export const settleRebypassed = (kept: RunningSwitch, made: RunningSwitch): void => {
+  const links = kept.holders
+  const next = phaseNext(made)
+  // Running at full level, its paired outputs are what it makes, whatever it would leave: nothing changes for their readers.
+  if (next === PHASE_UNKNOWN || next === PHASE_FULL) return
+  const phase = pairedPhase(made, true, next, NEXT_BLOCK)
+  const curve = made.spec.curve
+  for (let h = 0; h < links.length; h++) {
+    const link = links[h] as HoldLink
+    if (!link.paired) continue
+    const at = link.stage === null ? 0 : link.stage.context.frames - 1
+    settle(link.holder, link.k, phase, CONTINUE, at, null, 0, curve)
+  }
+}
+
+/**
  * The phase it showed in the block it last rendered, which ended at its stage's clock `clock` after `frames` frames: the phase before a
  * change made at that block's end (`markChange`), else its state's. For a reader that runs after the source's whole block, its state
  * moved on already (the `newest` boundary's, `followBoundary`).
@@ -564,7 +706,7 @@ const markChange = (sw: RunningSwitch, end: number): void => {
 }
 
 /** Its phase for the next block changed: each stage its readers are in settles them at its block's end (`settleStage`). */
-const notify = (sw: RunningSwitch): void => {
+export const notify = (sw: RunningSwitch): void => {
   const notified = sw.notified
   for (let s = 0; s < notified.length; s++) (notified[s] as Int32Array)[HOLD_EVENTS] = 1
 }
@@ -603,7 +745,7 @@ const settleReaders = (sw: RunningSwitch, phase: number): void => {
   const curve = sw.spec.curve
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    settle(link.holder, link.k, phase, link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, curve)
+    settle(link.holder, link.k, linkPhase(link, phase), link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, curve)
   }
 }
 
@@ -618,7 +760,7 @@ export const settleStage = (stage: RunningStage, at: number): void => {
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
     const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, phaseNext(sw), CONTINUE, at, null, 0, sw.spec.curve)
+    settle(link.holder, link.k, linkPhase(link, phaseNext(sw)), CONTINUE, at, null, 0, sw.spec.curve)
   }
 }
 
@@ -635,7 +777,7 @@ export const restartHolds = (stage: RunningStage): void => {
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
     const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, phaseNext(sw), FIRST, 0, null, 0, sw.spec.curve)
+    settle(link.holder, link.k, linkPhase(link, phaseNext(sw)), FIRST, 0, null, 0, sw.spec.curve)
   }
 }
 
@@ -696,29 +838,52 @@ export const refreshAlias = (alias: SumAlias): void => {
   if (node !== null) node.aliased--
 }
 
-/**
- * The node's outputs, every frame, to 0: once, at the first block it is skipped (the block its fade ends in keeps the fade's last
- * frames); nothing writes them until it runs again.
- */
-export const clearOutputs = (sw: RunningSwitch): void => {
-  const outputs = sw.outputs
-  for (let o = 0; o < outputs.length; o++) {
-    const views = outputs[o] as readonly Float32Array[]
-    for (let c = 0; c < views.length; c++) (views[c] as Float32Array).fill(0)
-  }
-  sw.state[DIRTY] = 0
-  skipSources(sw, true)
-}
+/** Which of a node's outputs `skipSources` takes: those without a bypass pair, those with one, or all. */
+const UNPAIRED = 1
+const PAIRED = 2
+const ALL = UNPAIRED | PAIRED
 
 /**
- * Its readers' sums leave its outputs out (`left`: it is off and they are cleared) or read them again (it runs again): each sum's flag
- * for it and its count of sources left out, and the reading in place that follows. Allocates nothing.
+ * The node's outputs, every frame, to 0: once, at the first block it is skipped (the block its fade ends in keeps the fade's last
+ * frames); nothing writes them until it runs again. While its pairs pass, only its unpaired outputs (the paired carry the bypass); its
+ * paired outputs once they stop passing (an install that leaves it off). Called while either is to be cleared.
  */
-export const skipSources = (sw: RunningSwitch, left: boolean): void => {
+export const clearOutputs = (sw: RunningSwitch): void => {
+  const state = sw.state
+  const pass = passing(sw)
+  // A switch built without its pairs (an install after they stopped passing) clears what they passed with the rest.
+  if (state[DIRTY] === 1 || (sw.bypass === null && state[PAIRED_DIRTY] === 1)) {
+    const outputs = pass ? sw.unpaired : sw.outputs
+    for (let o = 0; o < outputs.length; o++) {
+      const views = outputs[o] as readonly Float32Array[]
+      for (let c = 0; c < views.length; c++) (views[c] as Float32Array).fill(0)
+    }
+    state[DIRTY] = 0
+    skipSources(sw, true, pass ? UNPAIRED : ALL)
+    if (!pass) state[PAIRED_DIRTY] = 0
+    return
+  }
+  if (pass || state[PAIRED_DIRTY] !== 1) return
+  clearPairs(sw.bypass as RunningBypass)
+  state[PAIRED_DIRTY] = 0
+  skipSources(sw, true, PAIRED)
+}
+
+/** An off node has outputs to clear (`clearOutputs`): what it wrote, or what its pairs passed before they stopped. */
+export const toClear = (sw: RunningSwitch): boolean => sw.state[DIRTY] === 1 || sw.state[PAIRED_DIRTY] === 1
+
+/**
+ * Its readers' sums leave its outputs out (`left`: it is off and they are cleared) or read them again (it runs again, or its pairs pass):
+ * each sum's flag for it and its count of sources left out, and the reading in place that follows; of the outputs `which` names, the
+ * unpaired or the paired ones or all. Allocates nothing.
+ */
+export const skipSources = (sw: RunningSwitch, left: boolean, which = ALL): void => {
   const sums = sw.sums
   const index = sw.sumIndex
+  const paired = sw.sumPaired
   const flag = left ? 1 : 0
   for (let s = 0; s < sums.length; s++) {
+    if ((which & (paired[s] === 1 ? PAIRED : UNPAIRED)) === 0) continue
     const skip = sums[s] as Uint16Array
     const k = index[s] as number
     if (skip[k] === flag) continue
@@ -747,8 +912,100 @@ const wake = (node: RunningNode, sw: RunningSwitch, absence: number): void => {
   if (state[RAN] === 1 && (sw.wakeReset || ((state[TAIL] as number) > 0 && absence > (state[TAIL] as number)))) wakeReset(node)
   state[RAN] = 1
   state[DIRTY] = 1
+  if (sw.bypass !== null) state[PAIRED_DIRTY] = 1
   state[UNRUN] = 0
 }
+
+/** The leftover at its plan's choice at once (a first block, or a fade starting from rest, where nothing of it is heard). */
+const settleLeft = (sw: RunningSwitch): void => {
+  sw.state[LEFT] = sw.spec.bypass && sw.bypass !== null ? sw.spec.total : 0
+  sw.state[LEFT_SPEED] = 0
+  sw.state[LEFT_AT] = Number.NEGATIVE_INFINITY
+}
+
+/**
+ * The order of the two fades of a node that fades its inputs too, for a fade that starts now (`ORDER`): the outputs' fade on the level's
+ * top while its pairs pass (bypass: its outputs crossfade while its input runs, its inputs fade unheard), else its inputs' (off).
+ */
+const orderOf = (sw: RunningSwitch): number => (sw.span > sw.total && passing(sw) ? 1 : 0)
+
+/** Where the outputs' fade starts on the level, and where the inputs' does, by the fade's order (`ORDER`). */
+const outputsFrom = (sw: RunningSwitch): number => (sw.state[ORDER] === 1 ? sw.span - sw.total : 0)
+const inputsFrom = (sw: RunningSwitch): number => (sw.state[ORDER] === 1 ? 0 : sw.span - sw.total)
+
+/**
+ * The leftover's gain for a block of `frames` that ends at its stage's clock `end`, while it is read (`offBlock`, `fadeOutputs`): 1 at the
+ * bypass, 0 at silence, or, moving between them after an install, -1 with each frame's in `LEFTS`: the fade's curve of the level, which
+ * moves a frame per frame toward the plan's choice. From rest it starts at full speed; one reversed in flight (a second install) turns its
+ * speed round over a sixteenth of a fade (`SwitchSpec.turn`), as the switch's fade does (`track`), so the gain has no corner there either.
+ * Moves the level on. Where it reaches the bypass, its paired outputs run at full level from the next block (`LEFT_AT`, `pairedPhase`),
+ * and its readers' stages settle their bindings by that (`notify`), as at the end of a fade on.
+ */
+const leftGain = (sw: RunningSwitch, frames: number, end: number): number => {
+  const state = sw.state
+  const total = sw.spec.total
+  const target = sw.spec.bypass && sw.bypass !== null ? total : 0
+  let level = state[LEFT] as number
+  let speed = state[LEFT_SPEED] as number
+  if (level === target && speed === 0) return level > 0 ? 1 : 0
+  const dir = target > 0 ? 1 : -1
+  // From rest at an end, at full speed: the gain is flat there.
+  if (speed === 0 && (level === 0 || level === total)) speed = dir
+  const turn = sw.spec.turn
+  const curve = sw.spec.curve
+  for (let i = 0; i < frames; i++) {
+    if (speed !== dir) {
+      speed += dir * turn
+      if (speed * dir > 1) speed = dir
+    }
+    level += speed
+    if (level <= 0) {
+      level = 0
+      if (speed < 0) speed = 0
+    } else if (level >= total) {
+      level = total
+      if (speed > 0) speed = 0
+    }
+    if (level <= 0) LEFTS[i] = 0
+    else if (level >= total) LEFTS[i] = 1
+    else {
+      const j = level | 0
+      const at = curve[j] as number
+      LEFTS[i] = at + ((curve[j + 1] as number) - at) * (level - j)
+    }
+  }
+  state[LEFT] = level
+  state[LEFT_SPEED] = speed
+  if (target > 0 && level === total) {
+    state[LEFT_AT] = end
+    notify(sw)
+  }
+  return -1
+}
+
+/**
+ * An off node's block (the top of `runStage`'s loop), for a node with pairs, its pairs' inputs summed by now when `pairsRead`: while its
+ * pairs pass, each paired output is the leftover (the pair's input, at the leftover's gain), from frame 0 in a first block, a sum leaving
+ * it out reading it again; otherwise its lines fed, if any. Its unpaired outputs are cleared once (`clearOutputs`). Allocates nothing.
+ */
+export const offBlock = (stage: RunningStage, sw: RunningSwitch, frames: number): void => {
+  const bypass = sw.bypass as RunningBypass
+  const clock = stage.clock[0] as number
+  if (!passing(sw)) {
+    if (bypass.latent) feedLines(bypass, frames, clock)
+    return
+  }
+  const state = sw.state
+  if (state[PAIRED_DIRTY] !== 1) {
+    skipSources(sw, false, PAIRED)
+    state[PAIRED_DIRTY] = 1
+  }
+  state[PASSED] = 1
+  passPairs(bypass, frames, clock, leftGain(sw, frames, clock + frames), LEFTS)
+}
+
+/** An off node's pairs' inputs are read in its block (`offBlock`): they pass, or feed a line. */
+export const pairsRead = (sw: RunningSwitch): boolean => sw.bypass !== null && (sw.bypass.latent || passing(sw))
 
 /**
  * The switch read as in a first block (decision 2), as the stage's order reaches the node: on, it runs from frame 0 at full level (woken
@@ -761,11 +1018,13 @@ export const firstRead = (_stage: RunningStage, node: RunningNode, sw: RunningSw
   state[SWITCH_STATE] = was
   let on = readSwitch(node, sw, 0, true)
   if (on < 0) on = (sw.values[sw.param] as number) > 0.5 ? 1 : 0
+  settleLeft(sw)
   if (on === 1) {
     if (was !== RUNNING) wake(node, sw, Number.POSITIVE_INFINITY)
     else {
       state[RAN] = 1
       state[DIRTY] = 1
+      if (sw.bypass !== null) state[PAIRED_DIRTY] = 1
       state[UNRUN] = 0
     }
     state[SWITCH_STATE] = RUNNING
@@ -779,8 +1038,14 @@ export const firstRead = (_stage: RunningStage, node: RunningNode, sw: RunningSw
   // Its outputs are cleared as the block skips it, if it wrote any (and its readers' sums leave them out from then on); clean, they
   // leave them out at once. Whatever it holds is from before this first block: a wake later counts it as long ago.
   state[STOPPED] = Number.NEGATIVE_INFINITY
-  if (state[DIRTY] !== 1) skipSources(sw, true)
+  // Bypassed, its paired outputs pass from frame 0 (`offBlock`), running for its readers; the rest are silent.
+  const pass = passing(sw)
+  if (pass) skipSources(sw, false, PAIRED)
+  if (state[DIRTY] !== 1) skipSources(sw, true, pass || state[PAIRED_DIRTY] === 1 ? UNPAIRED : ALL)
+  state[ORDER] = orderOf(sw)
   state[UNRUN] = 1
+  // Nothing of it has passed since this first block: its pairs, if they pass, from this block on (`offBlock`).
+  state[PASSED] = 0
   sw.events[RESTLESS] = 1
   settleReaders(sw, PHASE_UNRUN)
 }
@@ -846,7 +1111,7 @@ const gainsAt = (curve: Float64Array, from: number, frames: number): void => {
 export const fadeInputs = (sw: RunningSwitch, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
   const dir = sw.state[SWITCH_STATE] === ENTERING ? 1 : -1
   track(sw, dir, frames)
-  gainsAt(sw.spec.curve, sw.span - sw.total, frames)
+  gainsAt(sw.spec.curve, inputsFrom(sw), frames)
   const sources = inputs.sources
   const targets = inputs.targets
   for (let k = 0; k < sources.length; k++) {
@@ -872,10 +1137,14 @@ export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningS
   const span = sw.span
   const dir = state[SWITCH_STATE] === ENTERING ? 1 : -1
   track(sw, dir, frames)
+  const from = outputsFrom(sw)
+  const pass = passing(sw)
   // Below full output somewhere in the block; otherwise (the inputs fading, the outputs not yet or no more) nothing to scale.
-  if ((TRACK[TRACK_LOWEST] as number) < total) {
-    gainsAt(sw.spec.curve, 0, frames)
-    const outputs = sw.outputs
+  const below = (TRACK[TRACK_LOWEST] as number) < from + total
+  if (below || pass) gainsAt(sw.spec.curve, from, frames)
+  if (below) {
+    // Its outputs fade to silence; with its pairs passing, the paired ones to the leftover (`mixPairs`) and only the rest to silence.
+    const outputs = pass ? sw.unpaired : sw.outputs
     for (let o = 0; o < outputs.length; o++) {
       const views = outputs[o] as readonly Float32Array[]
       for (let c = 0; c < views.length; c++) {
@@ -884,6 +1153,11 @@ export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningS
       }
     }
   }
+  const bypass = sw.bypass
+  if (pass) {
+    state[PAIRED_DIRTY] = 1
+    mixPairs(bypass as RunningBypass, frames, stage.clock[0] as number, GAINS, leftGain(sw, frames, (stage.clock[0] as number) + frames), LEFTS)
+  } else if (bypass !== null && bypass.latent) feedLines(bypass, frames, stage.clock[0] as number)
   const level = TRACK[TRACK_LEVEL] as number
   state[SPEED] = TRACK[TRACK_SPEED] as number
   const end = (stage.clock[0] as number) + frames
@@ -934,6 +1208,9 @@ export const scanSwitches = (stage: RunningStage, frames: number): void => {
         state[SWITCH_STATE] = LEAVING
         // From rest at full speed: the gain is flat at an end of the fade.
         state[SPEED] = -1
+        // The leftover it fades to is its plan's now, and the order of its two fades follows (`ORDER`).
+        settleLeft(sw)
+        state[ORDER] = orderOf(sw)
         notify(sw)
       } else if (now === ENTERING) {
         markChange(sw, end)
@@ -947,6 +1224,7 @@ export const scanSwitches = (stage: RunningStage, frames: number): void => {
         state[SWITCH_STATE] = ENTERING
         state[SWITCH_LEVEL] = 0
         state[SPEED] = 1
+        state[ORDER] = orderOf(sw)
       } else if (now === LEAVING) {
         markChange(sw, end)
         state[SWITCH_STATE] = ENTERING
@@ -980,6 +1258,10 @@ export const freshSwitches = (stage: RunningStage, reset: boolean): void => {
       const on = (sw.values[sw.param] as number) > 0.5
       if (!on && now === OFF && state[UNRUN] === 1) {
         state[STOPPED] = Number.NEGATIVE_INFINITY
+        // As a first read leaves it: nothing has passed in this note yet.
+        state[PASSED] = 0
+        // From silence the leftover is its plan's from frame 0, as a first read leaves it (its paired outputs, if they pass, run).
+        if (sw.bypass !== null && (state[LEFT] as number) !== (sw.spec.bypass ? sw.spec.total : 0)) state[SWITCH_STATE] = now + FRESH
         continue
       }
       if (on && now === RUNNING) {
@@ -1002,13 +1284,15 @@ export interface BoundaryHold {
   /** The voice node writing its source, by its index in the voice stage. */
   readonly node: number
   readonly links: HoldLink[]
+  /** The voice output is a paired output of the node: running while the node is bypassed (`linkPhase`). */
+  readonly paired: boolean
   slot: number
   starts: number
   phase: number
 }
 
 /** A boundary's hold, settled by nothing yet. */
-export const boundaryHold = (boundary: number, node: number): BoundaryHold => ({ boundary, node, links: [], slot: -1, starts: -1, phase: PHASE_UNKNOWN })
+export const boundaryHold = (boundary: number, node: number, paired = false): BoundaryHold => ({ boundary, node, links: [], paired, slot: -1, starts: -1, phase: PHASE_UNKNOWN })
 
 /**
  * Before the shared stage runs its block of `frames`, after the voices have rendered theirs: a boundary's readers' bindings settled by
@@ -1020,7 +1304,8 @@ export const boundaryHold = (boundary: number, node: number): BoundaryHold => ({
  */
 export const followBoundary = (hold: BoundaryHold, stage: RunningStage, frames: number, slot: number, starts: number, last: Float64Array): void => {
   const sw = (stage.nodes[hold.node] as RunningNode).switch as RunningSwitch
-  const phase = phaseOfBlock(sw, stage.clock[0] as number, frames)
+  const clock = stage.clock[0] as number
+  const phase = pairedPhase(sw, hold.paired, phaseOfBlock(sw, clock, frames), clock - frames)
   const swapped = slot !== hold.slot || starts !== hold.starts
   if (!swapped && phase === hold.phase) return
   hold.slot = slot
@@ -1059,7 +1344,15 @@ export const respanSwitch = (sw: RunningSwitch, from: number): void => {
   const to = sw.span
   if (from === to) return
   const level = state[SWITCH_LEVEL] as number
-  state[SWITCH_LEVEL] = level >= from ? to : Math.min(level, to)
+  if (state[ORDER] !== 1 || level >= from) {
+    state[SWITCH_LEVEL] = level >= from ? to : Math.min(level, to)
+    return
+  }
+  // A fade into or out of bypass (`ORDER` 1) has the outputs' fade on the level's top: its gain is kept, the outputs' fade put on the
+  // new span's top (the inputs' fade below it, if any, at full: they were unwired, or are no longer).
+  const total = sw.total
+  const outputs = Math.min(total, Math.max(0, level - (from - total)))
+  state[SWITCH_LEVEL] = outputs + (to - total)
 }
 
 /** After an install (ADR-0010 rule 3): a full read of the stage's switches at its first block's end, and a restart reads them. */
@@ -1068,12 +1361,20 @@ export const recountSwitches = (stage: RunningStage): void => {
   stage.switchEvents[RESTLESS] = 1
 }
 
-/** Its outputs are left out of its readers' sums now: it is off and they are cleared (`skipSources`). */
-export const leftOut = (sw: RunningSwitch): boolean => (sw.state[SWITCH_STATE] as number) % FRESH === OFF && sw.state[DIRTY] !== 1
+/**
+ * Its output is left out of its readers' sums now (`skipSources`): it is off and the output cleared; a paired one (`paired`) also
+ * not passing the bypass.
+ */
+export const leftOut = (sw: RunningSwitch, paired = false): boolean => {
+  const state = sw.state
+  if ((state[SWITCH_STATE] as number) % FRESH !== OFF || state[DIRTY] === 1) return false
+  return !paired || (!passing(sw) && state[PAIRED_DIRTY] !== 1)
+}
 
 /**
  * The node is off now, and stays off by its values (ADR-0010 rule 3, I4b "Installs and switches": a changed node that is inactive
- * does not duck): its switch has no binding, its value is off, and it is off or still to be read (a voice not started).
+ * does not duck): its switch has no binding, its value is off, and it is off or still to be read (a voice not started). A bypassed one
+ * is off too: what it passes is told apart by the plans (`matchPlans`).
  */
 export const switchedOff = (node: RunningNode): boolean => {
   const sw = node.switch

@@ -210,6 +210,8 @@ export const compressorNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'layout',
+  // Its main path passes while it is bypassed; the sidechain and `gr` are not paired (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   // About twice a light node's work to make (the build harness).
   buildUnits: fixedUnits(2),
   create: () => new Compressor(),

@@ -105,6 +105,8 @@ export const reverbNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'lift',
+  // Bypassed, its input passes to its output (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   // At the settings: about 0.07 s at the smallest Size, 2.9 s at the defaults, 23 s at the largest Size and full Mix. Each
   // instance declares its own channel's tank, whose longer lines ring a little longer, so a lifted node's longest is its widest
   // channel's.

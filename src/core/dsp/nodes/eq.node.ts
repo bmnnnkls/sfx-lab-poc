@@ -188,6 +188,8 @@ export const eqNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'lift',
+  // Bypassed, its input passes to its output (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   tailSeconds: eqTailSeconds,
   create: () => new Eq(),
 }

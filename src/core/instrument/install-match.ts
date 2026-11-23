@@ -103,6 +103,32 @@ const carriedTables = (next: PlanNode, running: PlanNode): Int16Array =>
 /** The node stays off by the plan's values: its switch has no binding and stores off (ADR-0008 rule 1). */
 const offInPlan = (node: PlanNode): boolean => node.switch !== undefined && node.switch.bindings.length === 0 && node.switch.value <= 0.5
 
+/** The node, inactive, passes its bypass pairs (ADR-0008 rule 2): only they are heard of it. */
+const passes = (node: PlanNode | undefined): boolean => node?.switch?.bypass?.on === true
+
+/**
+ * An inactive node that passes its pairs in either plan passes the same in both: bypassed in both, with the same pairs, each pair's
+ * input wired as before. A wire into one of its parameters is not heard: it does not run (I4b "Installs and switches": an inactive
+ * changed node does not duck). A structural change rebuilds the node: a rebuilt node whose running one passed ducks as a removed one does
+ * (`matchPlans`), and a new one that passes has no running node here, so it ducks. It is called for every changed node, kept or rebuilt,
+ * and decides only for a kept one: for a rebuilt node whose running node passed, a true here keeps it from ducking as a changed node, and
+ * it ducks anyway as a removed one (the running node nothing keeps); a rebuilt node that passes only in the new plan reads false, so it
+ * ducks. A kept node's type and latency (a function of its setup) are unchanged: neither is compared. A change of what reaches a pair's
+ * input is heard at its source, which ducks on its own.
+ */
+const samePass = (running: PlanNode | undefined, next: PlanNode): boolean => {
+  if (!passes(running) && !passes(next)) return true
+  const a = running?.switch?.bypass
+  const b = next.switch?.bypass
+  if (running === undefined || a === undefined || b === undefined || a.on !== b.on || a.pairs.length !== b.pairs.length) return false
+  const definition = requireNodeDefinition(next.type)
+  for (const pair of definition.bypass ?? []) {
+    const port = definition.inputs.findIndex((candidate) => candidate.id === pair.input)
+    if (port >= 0 && running.wiring[port] !== next.wiring[port]) return false
+  }
+  return true
+}
+
 /**
  * Matches `next`'s stages with `running`'s, stage by stage in the same order (an instrument's global, shared and voice stages, an
  * insert graph's one): null when either plan holds an id twice, so no one-to-one match exists. `offNow` says which running nodes are
@@ -124,8 +150,8 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
     const tables = stage.nodes.map((node, index): Int16Array | null => {
       const at = byId.get(node.id)
       const old = at === undefined ? undefined : before.nodes[at]
-      // Changed, and heard in one of the plans while switched on in it.
-      const heardChange = (): boolean => (node.heard || (old?.heard ?? false)) && !(offInPlan(node) && (at === undefined || offBefore(at)))
+      // Changed, and heard in one of the plans while switched on in it, or while it passes its pairs and they change (`samePass`).
+      const heardChange = (): boolean => (node.heard || (old?.heard ?? false)) && !(offInPlan(node) && (at === undefined || offBefore(at)) && samePass(old, node))
       if (old === undefined || at === undefined || old.type !== node.type || !sameSetups(old.setups, node.setups)) {
         // New, or rebuilt in place of the running node of its id.
         if (heardChange()) ducks = true
@@ -143,7 +169,7 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
     })
     // Removed, or rebuilt: the running nodes nothing keeps.
     before.nodes.forEach((node, index) => {
-      if (keeps[index] === 0 && node.heard && !offBefore(index)) ducks = true
+      if (keeps[index] === 0 && node.heard && !(offBefore(index) && !passes(node))) ducks = true
     })
     return { running: before, from, rewired, tables }
   })

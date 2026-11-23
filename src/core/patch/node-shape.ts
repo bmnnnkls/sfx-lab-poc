@@ -50,7 +50,7 @@ export type NodeShape = Pick<NodeDefinition, 'label' | 'description' | 'keywords
   /**
    * The node offers bypass (ADR-0008 rule 2): it has bypass pairs, so `whenInactive: 'bypass'` passes them on while it is off. A
    * note effect with one notes input and one notes output, a module use with pairs (`bypassPairs`), and a sound node that declares
-   * `bypass` (none until I4b step 3 declares them).
+   * `bypass` (since I4b step 3: every sound node with one main audio input and output, and the compressor's main path; decision 7).
    */
   readonly bypassable?: boolean
   readonly domain?: NodeDomain

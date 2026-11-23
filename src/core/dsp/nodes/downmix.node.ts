@@ -74,6 +74,8 @@ export const downmixNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio' }],
   params: PARAMS,
   channels: 'layout',
+  // Bypassed, its input passes through the downmix table to its output's width (ADR-0008 rule 2, ADR-0006; I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   // About twice a light node's work to make (the build harness).
   buildUnits: fixedUnits(2),
   create: ({ structural }) => new Downmix(downmixLayout(structural[LAYOUT])),

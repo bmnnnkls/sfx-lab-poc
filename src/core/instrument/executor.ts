@@ -9,7 +9,8 @@ import {
   latchEvents,
 } from '../dsp'
 import type { RunningTable } from './param-table'
-import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_DIRTY, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage } from './switch'
+import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear } from './switch'
+import { clearLines, feedLines } from './switch-bypass'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -56,7 +57,10 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  * the fade after it has run (and its audio inputs before, when it keeps its input in its state). At rest a node with a switch costs a
  * check of its state, and a stage with no bound switch and no set or curve on one reads none at the block's end. A binding whose source
  * is not running holds (rule 5): its stage settles it after the switches are read, once a source of its bindings has changed, here or
- * in the global stage (`settleStage`), and at rest checks one flag.
+ * in the global stage (`settleStage`), and at rest checks one flag. A node that is off and bypassed (rule 2, `switch-bypass.ts`) runs
+ * no `process`: its pairs' inputs are summed (the sums that write them) and passed to its paired outputs, and its other outputs are
+ * cleared once; a node fading into or out of bypass reads its sums whole (no input read in place), as one with a latency line does
+ * every block, since its pairs read their inputs' buffers.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
@@ -295,8 +299,15 @@ export const resetStage = (stage: RunningStage): void => {
   }
   stage.fresh = true
   if (stage.fading > 0) settleFades(stage)
-  // Its switches are read as in a first block, and nothing a node holds is from before.
-  if (stage.switches.length > 0) freshSwitches(stage, true)
+  // Its switches are read as in a first block, and nothing a node holds is from before: a bypass's latency line neither.
+  const switches = stage.switches
+  if (switches.length > 0) {
+    freshSwitches(stage, true)
+    for (let n = 0; n < switches.length; n++) {
+      const bypass = ((switches[n] as RunningNode).switch as RunningSwitch).bypass
+      if (bypass !== null && bypass.latent) clearLines(bypass)
+    }
+  }
 }
 
 /**
@@ -523,7 +534,17 @@ export const runStage = (stage: RunningStage): void => {
           } else switched = RUNNING
         }
         if (switched === OFF) {
-          if (sw.state[SWITCH_DIRTY] === 1) clearOutputs(sw)
+          // What it wrote is cleared once (its paired outputs only once they no longer pass), before its pairs pass this block's: bypassed,
+          // its pairs pass their inputs (summed first); with a latency line, its line is fed.
+          if (toClear(sw)) clearOutputs(sw)
+          const bypass = sw.bypass
+          if (bypass !== null) {
+            if (pairsRead(sw)) {
+              const pairSums = bypass.sums
+              for (let k = 0; k < pairSums.length; k++) runSum(pairSums[k] as RunningSum, frames)
+            }
+            offBlock(stage, sw, frames)
+          }
           // An install's fade of its inputs is complete for a node that reads nothing: it holds no install up, and comes to rest.
           if (node.fadeDir !== 0) settleOffFade(stage, node)
           continue
@@ -537,7 +558,7 @@ export const runStage = (stage: RunningStage): void => {
     }
     // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, or a switch's
     // of a node that keeps its input in its state): its sum does not run.
-    const aliasing = node.aliased > 0 && !fades && (switched === RUNNING || (sw as RunningSwitch).inputs === null)
+    const aliasing = node.aliased > 0 && !fades && (switched === RUNNING || (sw as RunningSwitch).inputs === null) && (sw === null || sw.bypass === null || (switched === RUNNING && !sw.bypass.latent))
     const sums = node.sums
     for (let k = 0; k < sums.length; k++) {
       const sum = sums[k] as RunningSum
@@ -562,6 +583,7 @@ export const runStage = (stage: RunningStage): void => {
     else if (switchInputs !== null) ios = fadeSwitchInputs(sw as RunningSwitch, switchInputs, frames)
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
     if (switched !== RUNNING && frames > 0) fadeOutputs(stage, node, sw as RunningSwitch, frames)
+    else if (sw !== null && sw.bypass !== null && sw.bypass.latent) feedLines(sw.bypass, frames, stage.clock[0] as number)
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {
       node.latched.fill(0)

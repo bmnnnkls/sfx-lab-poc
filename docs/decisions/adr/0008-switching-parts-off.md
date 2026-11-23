@@ -72,8 +72,10 @@ on and fed, but by silence (rule 9).
    starting at the next block's start (rule 1), except in a first block (rule 1). The fade is a raised cosine, so its
    gain has no corner where it starts or ends. A node that keeps its input in its state (it declares a tail or a gap)
    and has an audio input wired fades its inputs, then its outputs, when it switches off, and its outputs, then its
-   inputs, when it switches on, so it takes two fades to switch. A switch reversed mid-fade turns the fade round from
-   its level, its slope continuous. The node stops computing only after the fade.
+   inputs, when it switches on, so it takes two fades to switch. Into bypass the two fades go the other way: its outputs
+   crossfade to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up
+   first, unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade
+   turns the fade round from its level, its slope continuous. The node stops computing only after the fade.
 5. **What a part that isn't running reads**, for an inactive, dormant or sleeping node or module use, decided per wire
    (one output can feed both):
    * audio outputs without a bypass pair are silent;

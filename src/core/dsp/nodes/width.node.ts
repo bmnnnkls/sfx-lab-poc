@@ -53,5 +53,7 @@ export const widthNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
   channels: 'layout',
+  // Bypassed, its input passes to its output (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   create: () => new Width(),
 }

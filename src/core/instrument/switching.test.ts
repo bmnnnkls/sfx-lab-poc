@@ -506,10 +506,19 @@ describe('what a switch reads', () => {
     expect(switchState(nodeOf(fx, 'g'))).toBe(OFF)
   })
 
-  it('a node set to bypass and switched off is off until bypass pairs exist (I4b step 3)', () => {
-    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'x', type: 'gain', params: { active: 0 }, whenInactive: 'bypass' }, { id: 'out', type: 'trackOut' }], ['in.out>x.in', 'x.out>out.in'])
-    const [left] = play(fxOf(patch), 5)
-    expect(left.every((value) => value === 0)).toBe(true)
+  it('a node set to bypass and switched off passes its pair (I4b step 3); one without pairs is off', () => {
+    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'x', type: 'gain', params: { gain: 0.5, active: 0 }, whenInactive: 'bypass' }, { id: 'out', type: 'trackOut' }], ['in.out>x.in', 'x.out>out.in'])
+    const fx = fxOf(patch)
+    const count = countProcess(nodeOf(fx, 'x').runs)
+    const [left] = play(fx, 5)
+    // The input itself from the first frame, the gain never run.
+    expect(left.every((value, n) => value === (sineBlock(Math.floor(n / BLOCK))[0] as Float32Array)[n % BLOCK])).toBe(true)
+    expect(left.some((value) => value !== 0)).toBe(true)
+    expect(count.calls()).toBe(0)
+    // *Follower* has a switch and no pairs: set to bypass, it is off.
+    const follower = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'x', type: 'follower', params: { active: 0 }, whenInactive: 'bypass' }, { id: 'out', type: 'trackOut' }], ['in.out>x.in', 'x.out>out.in'])
+    const [silent] = play(fxOf(follower), 5)
+    expect(silent.every((value) => value === 0)).toBe(true)
   })
 })
 

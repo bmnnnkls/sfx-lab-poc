@@ -7,7 +7,8 @@ import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
 import type { PlanNode, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
-import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, phaseNext, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle } from './switch'
+import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkPhase, mayPass, notify, phaseNext, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed } from './switch'
+import { BypassLine, type BypassPair, RunningBypass } from './switch-bypass'
 import { fadeCurve, fadeTurn } from './switch-fade'
 
 /*
@@ -283,6 +284,19 @@ const NO_SWITCH_NODES: readonly RunningNode[] = []
 /** Each plan node's `SwitchSpec`, shared by every copy of it. */
 const switchSpecs = new WeakMap<PlanNode, SwitchSpec>()
 
+/** A switch's paired output buffers, per plan switch (`pairedBuffersOf`), shared by every copy; what one without pairs has; no outputs. */
+const pairedBuffersCache = new WeakMap<NonNullable<PlanNode['switch']>, readonly number[]>()
+const pairedBuffersOf = (plan: NonNullable<PlanNode['switch']>): readonly number[] => {
+  let found = pairedBuffersCache.get(plan)
+  if (found === undefined) {
+    found = plan.bypass?.pairs.map((pair) => pair.output) ?? NO_BUFFERS
+    pairedBuffersCache.set(plan, found)
+  }
+  return found
+}
+const NO_BUFFERS: readonly number[] = []
+const NO_OUTPUTS: ReadonlyArray<readonly Float32Array[]> = []
+
 /** What a switch without bindings reads: nothing. */
 const NO_SOURCES: ReadonlyArray<readonly Float32Array[]> = []
 const NO_MATRICES: ReadonlyArray<DownmixMatrix | null> = []
@@ -491,7 +505,7 @@ export class StageBuild implements BuildPart {
    * copy placed after it settles (`settleHolds`), then forgets (`forget`).
    */
   private heldBindings: HeldBinding[] | null = null
-  private skippedSums: Array<{ readonly skip: Uint16Array; readonly k: number; readonly source: RunningSwitch; readonly alias: SumAlias | null }> = []
+  private skippedSums: Array<{ readonly skip: Uint16Array; readonly k: number; readonly source: RunningSwitch; readonly alias: SumAlias | null; readonly paired: boolean }> = []
   /** Those of its bindings whose source is a switch of this stage or of the global stage: the running stage's `holds` (made at the first). */
   private holdLinks: HoldLink[] | null = null
   /** The stage's `switchEvents` (`switch.ts`), shared by its switches and its bindings that hold; and its clock. */
@@ -505,6 +519,11 @@ export class StageBuild implements BuildPart {
   private storedChanges: Array<{ readonly key: string; readonly table: RunningTable | null; readonly sw: RunningSwitch | null; readonly stored: Float64Array }> | null = null
   /** Its kept switches whose fade's span changed, and the running one's span: mapped at the install (`respanSwitch`). */
   private respans: Array<{ readonly sw: RunningSwitch; readonly from: number }> | null = null
+  /**
+   * Its kept switches whose `whenInactive` the new plan changes: their readers' bindings of a paired output settle again at the install
+   * (`notify`), the output running now while the node is bypassed, or not.
+   */
+  private rebypassed: Array<{ readonly made: RunningSwitch; readonly kept: RunningSwitch }> | null = null
   /** Every switch's state of this copy, one after another (`nextSwitchState`), and how many are made. */
   private switchStates: Float64Array | null = null
   private switchesMade = 0
@@ -627,8 +646,10 @@ export class StageBuild implements BuildPart {
       for (let k = 0; k < switched.length; k++) {
         const sw = switched[k]
         if (sw === null || sw === undefined) continue
-        sw.addSum(skip, k, alias)
-        this.skippedSums.push({ skip, k, source: sw, alias })
+        // A paired output of a bypassed node runs while it passes the bypass: the sum leaves it out only while it does not.
+        const paired = sw.isPaired(sum.sources[k] as number)
+        sw.addSum(skip, k, alias, paired)
+        this.skippedSums.push({ skip, k, source: sw, alias, paired })
       }
     }
     return {
@@ -650,7 +671,7 @@ export class StageBuild implements BuildPart {
     if (source === null) return
     table?.holdable(k, this.switchEvents)
     const switched = source instanceof RunningSwitch ? source : null
-    const link: HoldLink = { holder, k, source: switched, stage: null }
+    const link: HoldLink = { holder, k, source: switched, paired: switched !== null && switched.isPaired(buffer), stage: null }
     if (switched !== null) {
       switched.addHolder(link, this.switchEvents)
       ;(this.holdLinks ??= []).push(link)
@@ -744,6 +765,13 @@ export class StageBuild implements BuildPart {
     let ownAliasIos: NodeIO[] | null = null
     const aliasIos = (): readonly NodeIO[] => (ownAliasIos ??= ios.map((io): NodeIO => ({ inputs: [...io.inputs], outputs: io.outputs })))
     const runningSums = node.sums.length === 0 ? NO_SUMS : node.sums.map((sum) => this.makeSum(sum, node, definition, ios, aliasIos))
+    // A bypassed node's pairs read its inputs while it does not run: the sums that write them run then (`RunningBypass.sums`).
+    const bypass = runningSwitch?.bypass ?? null
+    if (bypass !== null) {
+      const inputs = new Set((node.switch?.bypass?.pairs ?? []).map((pair) => this.views(pair.input)))
+      const read = runningSums.filter((sum) => inputs.has(sum.targets as Float32Array[]))
+      if (read.length > 0) bypass.sums = read
+    }
     // Block mode's own views: a frame per wired input channel, each with the view it is copied from.
     const frameSources: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
     const frameInputs: Float32Array[] = node.blockMode ? [] : NO_FRAME_VIEWS
@@ -894,10 +922,21 @@ export class StageBuild implements BuildPart {
     const runningPlan = from === null ? null : ((this.keep as StageKeep).match.running.nodes[at] as PlanNode)
     const sameWires = kept !== null && runningPlan !== null && (!rewired || switchWiring(runningPlan) === switchWiring(node)) && kept.sources.length === plan.bindings.length
     // Its state is its slice of the stage's array; a kept node's is the running node's.
-    const state = kept?.state ?? RunningSwitch.initState(this.nextSwitchState(), spec.span, spec.tail.at[0] as number, node.values[plan.param] as number)
+    const state = kept?.state ?? RunningSwitch.initState(this.nextSwitchState(), spec.span, spec.tail.at[0] as number, node.values[plan.param] as number, spec.bypass ? spec.total : 0)
     // Its outputs, each view once: one instance's by port, as they are; a lifted node's in one list.
     const outputs = ios.length === 1 ? (ios[0] as NodeIO).outputs : [[...new Set(ios.flatMap((io) => io.outputs.flat()))]]
-    const made = new RunningSwitch(spec, values, sources, state, kept !== null && sameWires ? kept.holds : null, outputs, this.switchEvents, inputs)
+    const pairs = this.bypassOf(plan, kept)
+    let unpaired: ReadonlyArray<readonly Float32Array[]> = outputs
+    let pairedBuffers: readonly number[] = NO_BUFFERS
+    if (pairs !== null) {
+      const paired = new Set(pairs.pairs.flatMap((pair) => pair.outputs))
+      const left = outputs.map((views) => views.filter((view) => !paired.has(view))).filter((views) => views.length > 0)
+      unpaired = left.length === 0 ? NO_OUTPUTS : left
+      pairedBuffers = pairedBuffersOf(plan)
+    }
+    const made = new RunningSwitch(spec, values, sources, state, kept !== null && sameWires ? kept.holds : null, outputs, this.switchEvents, inputs, pairs, unpaired, pairedBuffers)
+    // A kept node whose `whenInactive` changes: its readers of a paired output settle again at the install (`rebypassed`).
+    if (kept !== null && kept.spec.bypass !== spec.bypass) (this.rebypassed ??= []).push({ made, kept })
     // A kept bound switch whose stored value the new plan changes takes it at the install (`setSwitchStored`), by the same rule.
     if (runningPlan !== null && plan.bindings.length > 0 && storedDiffers(node.values[plan.param] as number, runningPlan.values[plan.param] as number)) {
       const { key, stored } = storedEntryOf(node, definition, plan.param)
@@ -906,6 +945,29 @@ export class StageBuild implements BuildPart {
     // A kept node that now fades its inputs too, or no longer does: its level goes onto the new span at the install (`respanSwitch`).
     if (kept !== null && kept.span !== spec.span) (this.respans ??= []).push({ sw: made, from: kept.span })
     return made
+  }
+
+  /**
+   * A node's bypass pairs in this copy (`switch-bypass.ts`): each pair's input and output buffers' views, the downmix table between their
+   * widths, and a line per pair when the node declares a latency, made here (a kept node's, of the same latency and width, carried on,
+   * as what it holds goes on through the install). Null for a node without pairs.
+   */
+  private bypassOf(plan: NonNullable<PlanNode['switch']>, kept: RunningSwitch | null): RunningBypass | null {
+    const declared = plan.bypass
+    // Only where the pairs can be heard: the plan bypasses the node, a line must be fed whatever its switch says, or the kept node's
+    // leftover may still pass (an install that leaves it off fades it out; a copy still to be read as in a first block under a plan that
+    // leaves it off takes that plan's leftover there, and passes nothing: `mayPass`). Elsewhere (all the shipped content) nothing is made.
+    if (declared === undefined || !(declared.on || declared.latency > 0 || (kept !== null && mayPass(kept)))) return null
+    const latency = declared.latency
+    const pairs = declared.pairs.map((pair, p): BypassPair => {
+      const inputs = this.views(pair.input)
+      const outputs = this.views(pair.output)
+      const matrix = inputs.length === outputs.length ? null : downmixMatrix(layoutOf(inputs.length), layoutOf(outputs.length))
+      const was = kept?.bypass?.pairs[p]?.line ?? null
+      const line = latency <= 0 ? null : was !== null && was.latency === latency && was.rings.length === outputs.length ? was : new BypassLine(latency, outputs.length)
+      return { inputs, outputs, matrix, line }
+    })
+    return new RunningBypass(pairs, latency > 0)
   }
 
   /** The stage's array of switch states (`SWITCH_SLOTS` each, every switch of its plan), made at its first switch; the next one's slice. */
@@ -934,6 +996,7 @@ export class StageBuild implements BuildPart {
         wakeReset: definition.wake === 'reset',
         tail: switchTailOf(node, definition),
         matrices: sources.length === 0 ? NO_MATRICES : sources.map((views) => (views.length > 1 ? downmixMatrix(layoutOf(views.length), layoutOf(1)) : null)),
+        bypass: (node.switch as NonNullable<PlanNode['switch']>).bypass?.on === true,
       }
       switchSpecs.set(node, spec)
     }
@@ -954,7 +1017,7 @@ export class StageBuild implements BuildPart {
       const { link, table } = held[h] as HeldBinding
       const { holder, k, source } = link
       table?.syncHold(k)
-      if (source !== null && holder.isNew(k)) settle(holder, k, phaseNext(source), FIRST, 0, null, 0, source.spec.curve)
+      if (source !== null && holder.isNew(k)) settle(holder, k, linkPhase(link, phaseNext(source)), FIRST, 0, null, 0, source.spec.curve)
       if (holder.mode(k) !== FOLLOW) away++
     }
     this.switchEvents[HOLD_AWAY] = away
@@ -962,8 +1025,8 @@ export class StageBuild implements BuildPart {
     // A sum of this copy leaves out a source whose node is off with its outputs cleared, as the running graph's sums did.
     const sums = this.skippedSums
     for (let s = 0; s < sums.length; s++) {
-      const { skip, k, source, alias } = sums[s] as (typeof sums)[number]
-      const flag = leftOut(source) ? 1 : 0
+      const { skip, k, source, alias, paired } = sums[s] as (typeof sums)[number]
+      const flag = leftOut(source, paired) ? 1 : 0
       if (skip[k] === flag) continue
       skip[k] = flag
       skip[skip.length - 1] = (skip[skip.length - 1] as number) + (flag === 1 ? 1 : -1)
@@ -986,12 +1049,18 @@ export class StageBuild implements BuildPart {
    * bit, so a kept node doesn't move, and a new table's sources render their frame 0). Does nothing for a graph made whole.
    */
   adopt(sampled: ReadonlySet<string>, storedSets: ReadonlySet<string> = NO_KEYS): void {
+    // A kept node whose `whenInactive` changes: its running readers' bindings of a paired output settled first, from the running graph's
+    // last block, before this stage's readers (and those of the stages adopted after it) read their carried holds (`settleRebypassed`).
+    const rebypassed = this.rebypassed
+    if (rebypassed !== null) for (let r = 0; r < rebypassed.length; r++) settleRebypassed((rebypassed[r] as (typeof rebypassed)[number]).kept, (rebypassed[r] as (typeof rebypassed)[number]).made)
     this.settleHolds()
     const keep = this.keep
     if (keep === null) return
     const respans = this.respans
     if (respans !== null) for (let r = 0; r < respans.length; r++) respanSwitch((respans[r] as (typeof respans)[number]).sw, (respans[r] as (typeof respans)[number]).from)
     this.respans = null
+    if (rebypassed !== null) for (let r = 0; r < rebypassed.length; r++) notify((rebypassed[r] as (typeof rebypassed)[number]).made)
+    this.rebypassed = null
     const moved = this.moved
     for (let k = 0; k < moved.length; k++) {
       const { node, from, rewired, settings } = moved[k] as Moved

@@ -133,6 +133,8 @@ export const pingPongNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'layout',
+  // Bypassed, its input passes to its output (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   // Each echo crosses to the other line with the feedback's gain, so a round of the loop is one time at that gain.
   tailSeconds: (_setup: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values), heldValue(values, PARAMS, FEEDBACK)),
   gapSeconds: (_setup: NodeSetup, values: Float64Array) => timeOf(values),

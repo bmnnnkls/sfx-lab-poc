@@ -281,9 +281,11 @@ reader lists make cheap to revisit but does not change.
   node runs from the block's start (after a reset if the wake rule asks) and the outputs come up from what it left. A
   node that keeps its input in its state (it declares a tail or a gap) and has an audio input wired fades its inputs,
   then its outputs, switching off, and its outputs, then its inputs, switching on: two fades, so what froze in it ends
-  in silence and a signal through it passes one fade. A switch reversed mid-fade turns the fade round from its level,
-  its speed turning round over a sixteenth of the fade so the gain's slope stays continuous (the duck turns round from
-  its level too, but linearly, with a corner). A part stops computing only after its fade.
+  in silence and a signal through it passes one fade. Into bypass the two fades go the other way: its outputs crossfade
+  to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up first,
+  unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade turns the
+  fade round from its level, its speed turning round over a sixteenth of the fade so the gain's slope stays continuous
+  (the duck turns round from its level too, but linearly, with a corner). A part stops computing only after its fade.
 * **Waking** (ADR-0008 rule 6): a node that has not run for longer than its tail, worked out from its held values when
   it stopped (decision 13), is `reset()` before its first block; `wake: 'reset'` resets it always; otherwise it resumes
   where it froze. A node with no declared tail resumes.
@@ -911,3 +913,61 @@ linear install fade in `fadeBothInputs` keeps the install fade's corners (measur
 −73.8 to −84.2). Timing not measured: no shipped content fades, the steady path is unchanged. Allocation probe 170 rows
 within 1 B/block of HEAD, `alloc/scene/switch` 0. Gate: typecheck; 5437 unit tests; golden 184, the 61 renders exact,
 block mode exact; smoke 278, audio 37; links 163 files. Commit: b7bc486.
+
+Step 3: bypass. The eleven definitions of decision 7 declare `bypass: [{ input: 'in', output: 'out' }]` (gain, filter, comb,
+delay, reverb, EQ, pan, width, ping-pong, *Downmix*, the compressor, its sidechain and `gr` unpaired); the plan's switch
+carries its pairs where the pair's input is wired (`PlanSwitch.bypass`), and `whenInactive` is in neither the wiring
+nor the setups, so a `whenInactive`-only install keeps every node and does not duck. A node set to bypass without pairs
+stays off. The pass (`instrument/switch-bypass.ts`) is one `set` per channel at the same width, the downmix table's
+taps across widths (bit-equal to `downmixInto`: *Pan* mono to both channels at unity, *Downmix* (L+R)/2), and a ring per
+pair for `latencySamples` (allocated at build, fed every block the stage reaches the node, off included, so an install
+to bypass starts warm; restarted from silence after a gap; nodes with a delayed pair kept out of block mode). The
+switch's fade crossfades the paired outputs `g·processed + (1−g)·leftover`, the unpaired ones to silence; the leftover
+(slot `LEFT`, silence to the bypass source) moves over one fade at a `whenInactive` install on an inactive node, with
+the switch fade's turn on a reversal. Pairs are built lazily, only where a bypass can be heard: the shipped content
+builds none. A paired output is running for its readers; an unpaired one is cleared and its bindings hold, through
+`settle()`, the phase a paired output shows its readers worked out in one place (`pairedPhase`): full only once the
+leftover has reached the bypass, away where this copy's pairs passed since its first block (`PASSED`), else the node's
+own. A bypass from the first frame passes its pairs from frame 0. Ducking: a changed inactive node ducks only when
+what it passes changes (`samePass`: the pairs and their inputs' wiring).
+
+The owner's calls, 2026-11-22: **the fade order into and out of bypass** reversed for a node that fades its inputs
+(outputs crossfade first while the input runs, then the inputs fade unheard; out of bypass the other way), so the dry
+signal passes one crossfade (rule 4's literal order dipped it to 0.0003 on a filter at 2 kHz, to 0.25 on a delay at mix
+0.3); ADR-0008 rule 4 and the Design's fade bullet say so. *Pan* bypassed at centre passes mono at unity in both
+channels, 3 dB above its running level, as the table maps it (for `reference/limits.md` at step 11). Latency lines fed
+while off (step 6's dormancy must know such a node reads its input while off). The build heap, +0.96 to +1.18% on the
+flagship over step 2 (now 19 slots per switch), folded into step 10's indexing by offset.
+
+Numbers: click bound on the 110 Hz sine at −20 dBFS (1024-frame onset), into and out of bypass, reversed and chattered,
+for gain, filter, delay, reverb, *Pan*, the compressor and five settings where bypass differs from the processed signal:
+worst −75.9 dBFS (delay at mix 1, every block); resonant settings (review): filter 150 Hz resonance 15 −76.4, delay 3 ms
+feedback 0.9 −83.8, 24 dB 300 Hz resonance 8 −69.8; the leftover's reversal −80.1 to −81.4 (−57.7 before its turn). The
+64-sample test node's cross-correlation peak at 64 bypassed as active; bypassed from the first frame bit for bit the
+active render. The compressor's `gr` silent while bypassed, a binding from it holding 25.992018. Mutations each failing
+their tests: an instant crossfade (19), the leftover jumping, rule 4's literal order, no latency line, the leftover's
+instant reversal, the hold after an install not settled, `samePass` always true, the block-mode exclusion removed.
+
+Reviews and rework: correctness, DSP and performance, no blocker; round 1 the leftover's turn, a binding's hold after
+an install from bypass to off (it held a mid-fade 0.2686), the duck on a bypassed inactive node, tests and the probe's
+latency node; round 2 two blockers (an active node's binding moved by a `whenInactive` install, up to 0.0024 at the
+output; across `newest` an inactive never-run node's binding fell to the stored value instead of holding); round 3,
+allowed by the owner past the two rounds, a blocker from round 2's fix (a new or reused voice off from its first frame
+held the last note's value across `newest`, 0.817 against the stored 0.35) and two shoulds (never-rendered copies
+keeping pairs; a binding blending toward a source still fading up, 0.70956 below both ends), fixed by a fresh senior
+with 26 tests failing before the fix. The smoke spec pinning the filter's menu now starts it with *Bypass* (no UI code
+changed); `switching.test.ts`'s "bypass reads as off" rewritten (a node with pairs passes, one without stays off),
+`switch-plan.test.ts`, `shipped-channels.test.ts` and `nodes.test.ts` follow decision 7.
+
+Left for step 4, from round 3's review (no blocker): `freshSwitches`' skip path resets `PASSED` but not `LEFT_AT`, so a
+voice reused from silence in a split block after a leftover arrived in its last block holds one block before blending
+(0.99767 against 0.99890; one line); that line's `PASSED = 0` has no test (a reused voice through the skip path reads
+0.81047 without it); a copy that played under bypass and went idle keeps its pairs built at every later install until it
+plays (build cost, nothing heard). Nits: `NEXT_BLOCK` (−1) can equal `from` for a voice starting at offset 1 (harmless,
+its `LEFT_AT` is −Infinity); a non-Smi double passed to a call in a block boxes (round 3 regressed the probe to 2.4
+B/block with `Infinity` and fixed it; `firstRead` still passes `Infinity` to `wake` once a note-on, for `gotchas.md`);
+`followBoundary` reads the leftover through `pairedPhase` as every path does. The allocation probe: `scene/switch` 0,
+the new `scene/switch-bypass` (with the latency node) 0.993 B/block in most runs, traced to the probe's own reading
+jitter (the plain switch scene reads 0.434 in some windows at 2844f80 too), not the bypass code; every other row within
+1 B/block of HEAD. Scenes A/B within −3.3 to +2.8% (load 3 to 4). Gate: typecheck; 5509 unit tests; golden 184, the 61
+renders exact, block mode exact; smoke 278, audio 37; links 163 files.

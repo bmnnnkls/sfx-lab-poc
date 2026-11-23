@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+// The registry first (mocked below, with the latent node): the harness's modules build patches as they load.
+import '../../src/core/dsp'
 import { NOISE_BYTES, type SiteReport, bentScene, bentStillScene, forkDifference, formatSites, lateProbeScenes, liveArpScene, measureAllocations, newestScene, probeScenes, routedScene, setsScene, sitesMode, telemetryScene, unisonScene } from '../harness/alloc'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
 import { takeReportAsync } from '../harness/report'
+
+// The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
+vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
 
 /*
  * The engine PI's allocation probe: the bytes each node type and some scenes allocate per 128-frame block in steady state,

@@ -121,6 +121,22 @@ export interface PlanSwitch {
    * hears it, and nothing is summed into a buffer of the node's. Empty: its value is the stored one or a set's.
    */
   readonly bindings: readonly number[]
+  /** Its bypass pairs (ADR-0008 rule 2), on a node whose definition declares any with the input wired; absent on the others. */
+  readonly bypass?: PlanBypass
+}
+
+/**
+ * A node's bypass pairs as the plan has them (ADR-0005 `bypass`, ADR-0008 rule 2): each pair's input buffer (what the node reads at that
+ * port: its single source's, or the sum's) and output buffer, whose widths may differ (*Pan*'s mono in and stereo out, *Downmix*'s), the
+ * downmix table between them (ADR-0006); the delay its `latencySamples` declare (the longest of its instances'); and whether the node is
+ * bypassed while it is inactive (`whenInactive: 'bypass'`). Present wherever the definition declares a pair whose input is wired,
+ * bypassed or not, so an install that changes only `whenInactive` keeps the node and fades from one leftover to the other (I4b
+ * "Installs and switches"). A node set to bypass without one is off.
+ */
+export interface PlanBypass {
+  readonly on: boolean
+  readonly pairs: ReadonlyArray<{ readonly input: number; readonly output: number }>
+  readonly latency: number
 }
 
 export interface PlanNode {
@@ -338,6 +354,8 @@ const blockModeNodes = (patch: Patch, order: readonly string[], crosses: (from: 
     const node = nodesById.get(id)
     const definition = node && findNodeDefinition(node.type)
     if (!definition || definition.blockMode !== true) continue
+    // A node whose bypass is delayed feeds its line every frame it is given (ADR-0008 rule 2, `switch-bypass.ts`): never one frame.
+    if (definition.bypass !== undefined && definition.bypass.length > 0 && definition.latencySamples !== undefined) continue
     let full = false
     for (const connection of patch.connections) {
       if (full) break
@@ -376,6 +394,22 @@ const structuralValues = (definition: NodeDefinition, values: readonly number[])
 
 /** How a sum takes a source of `from` channels into a target of `to`: as it is (the same count, or mono heard in every channel), else the table's downmix. */
 const downmixOf = (from: number, to: number): DownmixMatrix | null => (from === to || from === 1 ? null : downmixMatrix(layoutOf(from), layoutOf(to)))
+
+/**
+ * A switchable node's bypass pairs (`PlanBypass`): each pair the definition declares whose input is wired, by its buffers; none, nothing
+ * (the node is off when inactive, whatever `whenInactive` says).
+ */
+const bypassOf = (definition: NodeDefinition, on: boolean, inputs: readonly number[], outputs: readonly number[], setups: readonly NodeSetup[]): { bypass?: PlanBypass } => {
+  const pairs: Array<{ readonly input: number; readonly output: number }> = []
+  for (const pair of definition.bypass ?? []) {
+    const input = inputs[definition.inputs.findIndex((port) => port.id === pair.input)] ?? -1
+    const output = outputs[definition.outputs.findIndex((port) => port.id === pair.output)] ?? -1
+    if (input >= 0 && output >= 0) pairs.push({ input, output })
+  }
+  if (pairs.length === 0) return {}
+  const latency = Math.max(0, ...setups.map((setup) => Math.round(definition.latencySamples?.(setup) ?? 0)))
+  return { bypass: { on, pairs, latency } }
+}
 
 /**
  * One stage: its nodes in `order`, their buffers in `region`, their channels from `counts` (`channelCounts`). `outputs` holds
@@ -550,7 +584,7 @@ const compileStage = (
       wiring,
       // Worked out once every stage is compiled (`markHeard`).
       heard: false,
-      ...(switchParam < 0 ? {} : { switch: { param: switchParam, value: values[switchParam] as number, bindings: switchBindings } }),
+      ...(switchParam < 0 ? {} : { switch: { param: switchParam, value: values[switchParam] as number, bindings: switchBindings, ...bypassOf(definition, node.whenInactive === 'bypass', inputSlots, outputSlots, setups) } }),
     })
   }
   return { nodes }

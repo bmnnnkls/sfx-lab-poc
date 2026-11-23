@@ -145,6 +145,8 @@ export const panNode: NodeDefinition = {
   outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
   params: PARAMS,
   channels: 'layout',
+  // Bypassed, its input passes through the downmix table to its output's width (ADR-0008 rule 2, ADR-0006; I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   // Its scratch channels: two to three light nodes' work to make (the build harness).
   buildUnits: fixedUnits(3),
   create: () => new Pan(),

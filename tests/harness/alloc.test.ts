@@ -7,6 +7,9 @@ import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
 import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene } from './alloc'
 
+// The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
+vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
+
 /*
  * The probe against code whose allocation is known. The measure file renders the engine; this renders almost nothing
  * (the last test, 60 blocks of two one-track projects). What an array costs in bytes depends on the V8 version (an array of 1 000
@@ -292,6 +295,36 @@ describe('allocation probe', () => {
     expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
     const fork = scene.forkAt(40)
     fork.run(40)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the switch scene with bypass: its filter, pan, compressor, latency node and delay go into bypass and out, the same on a fork', () => {
+    const scene = switchScene(true)
+    expect(scene.id).toBe('scene/switch-bypass')
+    expect(scene.loopBlocks).toBe(40)
+    const internals = (run: SceneRun) => (run as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get('switch') as unknown as {
+      instrument: { running(): { copies: ReadonlyArray<ReadonlyArray<{ byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> }>> }; voiceNotes(): Array<{ slot: number }> }
+      fx: { running: { running(): { stage: { byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> } } } }
+    }
+    const states = (): number[] => {
+      const track = internals(scene)
+      const voice = track.instrument.running().copies[track.instrument.voiceNotes()[0]!.slot]![0]!
+      const fx = track.fx.running.running().stage.byId
+      return [switchState(voice.byId.get('switch_filt')!), switchState(voice.byId.get('switch_pan')!), switchState(fx.get('switch_fx_comp')!), switchState(fx.get('switch_fx_late')!), switchState(fx.get('switch_fx_echo')!)]
+    }
+    // Off by block 19 (the pan's set at block 15 faded over 16 and 17, the latency node's at 13 over 14 to 17 with its inputs); on
+    // again by block 39.
+    scene.run(19)
+    expect(states()).toEqual([3, 3, 3, 3, 3])
+    scene.run(21)
+    expect(states()).toEqual([0, 0, 0, 0, 0])
+    // Bypassed, the voice still sounds: its oscillator through the passed filter and pan, and the passed latency line.
+    scene.run(15)
+    const sound = scene.record(4)
+    expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
+    const fork = scene.forkAt(59)
+    fork.run(40)
+    scene.run(40)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
   })
 

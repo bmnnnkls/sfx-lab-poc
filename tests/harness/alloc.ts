@@ -17,6 +17,7 @@ import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { curvedCases } from './cpu-modulation'
 import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
+import { LATENT_TYPE } from './latent-node'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
 
@@ -1241,26 +1242,51 @@ export const SWITCH_CYCLE = 40
  * cycle of `SWITCH_CYCLE` blocks: the reads at a block's end, the fades of the outputs and of a delay's and a filter's inputs, the skip
  * of a node that is off, a binding that holds and a route that falls to its base, the wake (a filter reset after its tail, a delay
  * resuming), in every voice copy and in an insert graph. Probed after everything, so every earlier row keeps its place.
+ *
+ * With `bypass` (I4b step 3, `scene/switch-bypass`, after it): the filter, the pan and the delay set to bypass, the pan switched too
+ * (its mono input into its stereo output through the downmix table), and a compressor and a node with 64 frames of latency
+ * (`latent-node.ts`, which the files that build this scene add to the registry) before the delay, set to bypass and switched: the
+ * crossfades into and out of bypass (the delay's and the filter's outputs first, then their inputs), the pairs passed while off, the
+ * compressor's `gr` silent, the latency line fed and passed; the LFO, with no pairs, is off as before.
  */
-export const switchScene = (): SceneRun => {
+export const switchScene = (bypass = false): SceneRun => {
   const base = emptyBase()
-  const patch = patchOf(
-    [
-      { id: 'note', type: 'note' },
-      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
-      { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 2 } },
-      { id: 'lfo', type: 'lfo', params: { rate: 3 } },
-      { id: 'pan', type: 'pan' },
-      { id: 'amp', type: 'gain', params: { gain: 0.15 } },
-      { id: 'out', type: 'output' },
-    ],
-    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>pan.in', 'pan.out>amp.in', 'amp.out>out.in', 'lfo.out>pan.param:pan', 'lfo.uni>filt.param:cutoff@0.2'],
-    { prefix: 'switch_' },
+  const bypassed = (patch: Patch, ids: readonly string[]): Patch => (bypass ? { ...patch, nodes: patch.nodes.map((node) => (ids.includes(node.id) ? { ...node, whenInactive: 'bypass' as const } : node)) } : patch)
+  const patch = bypassed(
+    patchOf(
+      [
+        { id: 'note', type: 'note' },
+        { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+        { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 2 } },
+        { id: 'lfo', type: 'lfo', params: { rate: 3 } },
+        { id: 'pan', type: 'pan' },
+        { id: 'amp', type: 'gain', params: { gain: 0.15 } },
+        { id: 'out', type: 'output' },
+      ],
+      ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>pan.in', 'pan.out>amp.in', 'amp.out>out.in', 'lfo.out>pan.param:pan', 'lfo.uni>filt.param:cutoff@0.2'],
+      { prefix: 'switch_' },
+    ),
+    ['switch_filt', 'switch_pan'],
   )
-  const fx = patchOf(
-    [{ id: 'in', type: 'trackIn' }, { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } }, { id: 'out', type: 'trackOut' }],
-    ['in.out>echo.in', 'echo.out>out.in'],
-    { prefix: 'switch_fx_' },
+  const fx = bypassed(
+    bypass
+      ? patchOf(
+          [
+            { id: 'in', type: 'trackIn' },
+            { id: 'comp', type: 'compressor', params: { threshold: -30 } },
+            { id: 'late', type: LATENT_TYPE },
+            { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } },
+            { id: 'out', type: 'trackOut' },
+          ],
+          ['in.out>comp.in', 'comp.out>late.in', 'late.out>echo.in', 'echo.out>out.in'],
+          { prefix: 'switch_fx_' },
+        )
+      : patchOf(
+          [{ id: 'in', type: 'trackIn' }, { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } }, { id: 'out', type: 'trackOut' }],
+          ['in.out>echo.in', 'echo.out>out.in'],
+          { prefix: 'switch_fx_' },
+        ),
+    ['switch_fx_echo', 'switch_fx_comp', 'switch_fx_late'],
   )
   const track = instrumentTrack({ id: 'switch', name: 'Switch', patch, fx, voices: 8, clips: {} }, base.sceneCount)
   const set = (graph: 'patch' | 'fx', nodeId: string, value: number): EngineCommand => ({ type: 'track/setParam', graph, trackId: 'switch', nodeId, paramId: ACTIVE_PARAM, value })
@@ -1271,8 +1297,16 @@ export const switchScene = (): SceneRun => {
   at[30] = set('patch', 'switch_lfo', 1)
   at[5] = set('fx', 'switch_fx_echo', 0)
   at[25] = set('fx', 'switch_fx_echo', 1)
+  if (bypass) {
+    at[15] = set('patch', 'switch_pan', 0)
+    at[35] = set('patch', 'switch_pan', 1)
+    at[12] = set('fx', 'switch_fx_comp', 0)
+    at[32] = set('fx', 'switch_fx_comp', 1)
+    at[13] = set('fx', 'switch_fx_late', 0)
+    at[33] = set('fx', 'switch_fx_late', 1)
+  }
   // The loop is the cycle (at the project's 120 BPM), so every window holds a whole number of them.
-  return new SceneRun('scene/switch', { ...base, tracks: [track] }, 0, [held('switch', 48), held('switch', 52), held('switch', 55)], {
+  return new SceneRun(bypass ? 'scene/switch-bypass' : 'scene/switch', { ...base, tracks: [track] }, 0, [held('switch', 48), held('switch', 52), held('switch', 55)], {
     loopBeats: (SWITCH_CYCLE * BLOCK_SIZE * 2) / SAMPLE_RATE,
     everyBlock: (block) => at[block % SWITCH_CYCLE],
   })
@@ -1733,8 +1767,11 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   // Nodes switched off and on (I4b step 2), after everything, so every row above keeps its place.
   const switching = switchScene()
   rows.push(await measureSceneAllocation(switching))
+  // The same switched into and out of bypass (I4b step 3), after it.
+  const switchingBypass = switchScene(true)
+  rows.push(await measureSceneAllocation(switchingBypass))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

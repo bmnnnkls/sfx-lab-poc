@@ -137,7 +137,12 @@ describe('the shipped graphs', () => {
         switched++
         // The last parameter, stored nowhere in the content (on), wired nowhere: no automation buffer, no table, no latch, no ramp.
         expect(at, `${name} ${node.type}`).toBe(params.length - 1)
-        expect(node.switch, `${name} ${node.id}`).toEqual({ param: at, value: 1, bindings: [] })
+        // Its bypass pairs (I4b step 3) where its definition declares one with the input wired, never bypassed in the content.
+        const definition = findNodeDefinition(node.type)!
+        const pairs = (definition.bypass ?? [])
+          .map((pair) => ({ input: node.inputs[definition.inputs.findIndex((port) => port.id === pair.input)] ?? -1, output: node.outputs[definition.outputs.findIndex((port) => port.id === pair.output)] ?? -1 }))
+          .filter((pair) => pair.input >= 0)
+        expect(node.switch, `${name} ${node.id}`).toEqual({ param: at, value: 1, bindings: [], ...(pairs.length === 0 ? {} : { bypass: { on: false, pairs, latency: 0 } }) })
         expect([node.automation[at], node.values[at], node.smoothMs[at], node.latched[at]], `${name} ${node.id}`).toEqual([-1, 1, 0, 0])
         expect(node.tables.every((table) => table.param !== at), `${name} ${node.id}`).toBe(true)
         expect([node.values.length, node.automation.length], `${name} ${node.id}`).toEqual([params.length, params.length])

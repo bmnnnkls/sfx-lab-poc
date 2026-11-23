@@ -170,6 +170,8 @@ export const delayNode: NodeDefinition = {
   params: PARAMS,
   shared: true,
   channels: 'lift',
+  // Bypassed, its input passes to its output (ADR-0008 rule 2, I4b decision 7).
+  bypass: [{ input: 'in', output: 'out' }],
   tailSeconds: ({ channel }: NodeSetup, values: Float64Array) => delayTailSeconds(timeOf(values, channel), heldValue(values, PARAMS, FEEDBACK)),
   gapSeconds: ({ channel }: NodeSetup, values: Float64Array) => timeOf(values, channel),
   // Its line holds `MAX_DELAY_SECONDS`: six to nine light nodes' work to make at 48 kHz (the build harness).

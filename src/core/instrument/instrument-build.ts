@@ -548,7 +548,8 @@ export class InstrumentBuild extends GraphBuild {
     newest.forEach((boundary, index) => {
       const node = boundary.source < 0 ? -1 : plan.voice.nodes.findIndex((candidate) => candidate.outputs.includes(boundary.source))
       if (node < 0 || plan.voice.nodes[node]?.switch === undefined) return
-      const hold = boundaryHold(index, node)
+      // A paired output of a node that can be bypassed runs while it is bypassed: its shared readers' bindings follow it then.
+      const hold = boundaryHold(index, node, plan.voice.nodes[node]?.switch?.bypass?.pairs.some((pair) => pair.output === boundary.source) === true)
       byTarget.set(boundary.target, hold)
       boundaryHolds.push(hold)
     })

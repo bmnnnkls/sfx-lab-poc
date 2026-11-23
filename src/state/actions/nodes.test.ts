@@ -103,7 +103,10 @@ describe('nodes', () => {
     const effect: Subject = { kind: 'nodes', target: { trackId: lead, graph: 'notes' }, path: [], nodeIds: [transpose.id] }
     runAction('nodes.bypass', effect, fakeContext())
     expect(titles(effect)).toContain('Unbypass')
-    expect(titles(nodes('Lead', ['filter']))).not.toContain('Bypass')
+    // A sound node with bypass pairs offers it too (I4b step 3), and a selection with a node that has none does not.
+    expect(titles(nodes('Lead', ['filter']))).toContain('Bypass')
+    expect(titles(nodes('Lead', ['envelope']))).not.toContain('Bypass')
+    expect(titles(nodes('Lead', ['filter', 'envelope']))).not.toContain('Bypass')
     // Bypass is `whenInactive` with the switch off (ADR-0008 rule 2); unbypass switches it on and keeps the choice.
     const bypassed = () => (project().tracks.find((candidate) => candidate.id === lead) as InstrumentTrack).noteGraph.nodes.find((node) => node.id === transpose.id)!
     expect([bypassed().whenInactive, bypassed().params.active]).toEqual(['bypass', 0])

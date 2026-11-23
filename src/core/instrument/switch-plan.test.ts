@@ -41,13 +41,14 @@ describe('the switch in the plan', () => {
     const param = requireNodeDefinition('gain').params.length - 1
     expect(requireNodeDefinition('gain').params[param]!.id).toBe(ACTIVE_PARAM)
     // The route into it is none (it takes bindings only); the compare node's binding is the switch's, read where it is written.
-    expect(gain.switch).toEqual({ param, value: 0, bindings: [plan.outputs.get(bufferKey('cmp', 'out'))] })
+    // Its bypass pair (I4b step 3): its input's buffer and its output's, not bypassed, no latency.
+    expect(gain.switch).toEqual({ param, value: 0, bindings: [plan.outputs.get(bufferKey('cmp', 'out'))], bypass: { on: false, pairs: [{ input: gain.inputs[0], output: gain.outputs[0] }], latency: 0 } })
     expect(gain.tables).toEqual([])
     expect(gain.automation[param]).toBe(-1)
     expect([gain.values[param], gain.smoothMs[param], gain.latched[param]]).toEqual([0, 0, 0])
     // A source of two channels is bound as it is: nothing is summed into a buffer of the node's for the switch.
     const filter = nodeOf(plan.stage.nodes, 'f')
-    expect(filter.switch).toEqual({ param: requireNodeDefinition('filter').params.length - 1, value: 1, bindings: [plan.outputs.get(bufferKey('in', 'out'))] })
+    expect(filter.switch).toEqual({ param: requireNodeDefinition('filter').params.length - 1, value: 1, bindings: [plan.outputs.get(bufferKey('in', 'out'))], bypass: { on: false, pairs: [{ input: filter.inputs[0], output: filter.outputs[0] }], latency: 0 } })
     expect(plan.buffers[filter.switch!.bindings[0]!]!.channels).toBe(2)
     expect(filter.tables.map((table) => requireNodeDefinition('filter').params[table.param]!.id)).toEqual(['cutoff'])
     expect(filter.sums.every((sum) => !sum.sources.includes(filter.switch!.bindings[0]!) || sum.target === filter.inputs[0])).toBe(true)
