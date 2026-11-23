@@ -3,7 +3,7 @@ import { SourceMap } from 'node:module'
 import { PerformanceObserver } from 'node:perf_hooks'
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type Patch, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, defaultVoiceSettings, diffProject, exampleProjects, findNodeDefinition, ACTIVE_PARAM } from '../../src/core'
+import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationLane, type EngineCommand, type InstrumentTrack, type ModuleDefinition, type Patch, type PatchNode, type Project, type TimelineLanes, Engine, createClip, createDefaultFxGraph, createNote, defaultVoiceSettings, diffProject, exampleProjects, findNodeDefinition, ACTIVE_PARAM } from '../../src/core'
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
@@ -1312,6 +1312,59 @@ export const switchScene = (bypass = false): SceneRun => {
   })
 }
 
+/**
+ * Switching module uses (I4b step 4), after the switch scenes: a held chord on a voice of two uses, a tone (its own note's pitch into a
+ * saw into a filter) switched off and on, and a shade after it (a filter into a gain, its default pair) bypassed and switched; and an
+ * insert graph's use of an echo module (the 64-frame latency node into a delay, `latent-node.ts`) bypassed and switched, every 20 blocks
+ * by `track/setParam` on the uses' flat ids: the boundary's fade in place, the skip of everything inside an off use (what it wrote cleared
+ * once) and its wake, the pairs passed at the boundary and the latency line along the inner path, in every voice copy and in an insert graph.
+ */
+export const useSwitchScene = (): SceneRun => {
+  const base = emptyBase()
+  const module = (id: string, nodes: Parameters<typeof patchOf>[0], wires: string[], input: readonly [string, string] | null, output: readonly [string, string]): ModuleDefinition => ({
+    id,
+    name: id,
+    patch: patchOf(nodes, wires),
+    inputs: input === null ? [] : [{ id: 'in', label: 'In', inner: { node: input[0], port: input[1] } }],
+    outputs: [{ id: 'out', label: 'Out', inner: { node: output[0], port: output[1] } }],
+    knobs: [],
+  })
+  const tone = module('switch_use_tone', [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'filt', type: 'filter', params: { cutoff: 1500, resonance: 1.5 } }], ['note.pitch>osc.param:pitch', 'osc.out>filt.in'], null, ['filt', 'out'])
+  const shade = module('switch_use_shade', [{ id: 'filt', type: 'filter', params: { cutoff: 900 } }, { id: 'amp', type: 'gain', params: { gain: 0.8 } }], ['filt.out>amp.in'], ['filt', 'in'], ['amp', 'out'])
+  const echo = module('switch_use_echo', [{ id: 'late', type: LATENT_TYPE }, { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } }], ['late.out>echo.in'], ['late', 'in'], ['echo', 'out'])
+  const use = (id: string, moduleId: string, whenInactive?: 'bypass'): PatchNode => ({ id, type: 'module', moduleId, x: 0, y: 0, params: {}, ...(whenInactive ? { whenInactive } : {}) })
+  const plain = patchOf([{ id: 'amp', type: 'gain', params: { gain: 0.15 } }, { id: 'out', type: 'output' }], ['amp.out>out.in'], { prefix: 'switch_use_' })
+  const patch: Patch = {
+    nodes: [...plain.nodes, use('switch_use_t', tone.id), use('switch_use_s', shade.id, 'bypass')],
+    connections: [
+      ...plain.connections,
+      { id: 'switch_use_w1', from: { node: 'switch_use_t', port: 'out' }, to: { node: 'switch_use_s', port: 'in' } },
+      { id: 'switch_use_w2', from: { node: 'switch_use_s', port: 'out' }, to: { node: 'switch_use_amp', port: 'in' } },
+    ],
+  }
+  const fxPlain = patchOf([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], [], { prefix: 'switch_use_fx_' })
+  const fx: Patch = {
+    nodes: [...fxPlain.nodes, use('switch_use_fx_e', echo.id, 'bypass')],
+    connections: [
+      { id: 'switch_use_fx_w1', from: { node: 'switch_use_fx_in', port: 'out' }, to: { node: 'switch_use_fx_e', port: 'in' } },
+      { id: 'switch_use_fx_w2', from: { node: 'switch_use_fx_e', port: 'out' }, to: { node: 'switch_use_fx_out', port: 'in' } },
+    ],
+  }
+  const track = instrumentTrack({ id: 'switchUse', name: 'Switch use', patch, fx, voices: 8, clips: {} }, base.sceneCount)
+  const set = (graph: 'patch' | 'fx', nodeId: string, value: number): EngineCommand => ({ type: 'track/setParam', graph, trackId: 'switchUse', nodeId, paramId: ACTIVE_PARAM, value })
+  const at: Array<EngineCommand | undefined> = Array.from({ length: SWITCH_CYCLE }, () => undefined)
+  at[0] = set('patch', 'switch_use_t', 0)
+  at[20] = set('patch', 'switch_use_t', 1)
+  at[10] = set('patch', 'switch_use_s', 0)
+  at[30] = set('patch', 'switch_use_s', 1)
+  at[5] = set('fx', 'switch_use_fx_e', 0)
+  at[25] = set('fx', 'switch_use_fx_e', 1)
+  return new SceneRun('scene/switch-use', { ...base, modules: [tone, shade, echo], tracks: [track] }, 0, [held('switchUse', 48), held('switchUse', 52), held('switchUse', 55)], {
+    loopBeats: (SWITCH_CYCLE * BLOCK_SIZE * 2) / SAMPLE_RATE,
+    everyBlock: (block) => at[block % SWITCH_CYCLE],
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1770,8 +1823,11 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   // The same switched into and out of bypass (I4b step 3), after it.
   const switchingBypass = switchScene(true)
   rows.push(await measureSceneAllocation(switchingBypass))
+  // Module uses switched off, on and bypassed (I4b step 4), after it.
+  const switchingUses = useSwitchScene()
+  rows.push(await measureSceneAllocation(switchingUses))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

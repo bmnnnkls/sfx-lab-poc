@@ -16,7 +16,8 @@ import {
   requireNodeDefinition,
   scaleCurve,
 } from '../dsp'
-import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, audioSources, channelCounts, routeDepth, sendTargets, topologicalOrder } from '../patch'
+import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, type UseScope, audioSources, channelCounts, routeDepth, sendTargets, topologicalOrder } from '../patch'
+import { compileScopes, scopeOrderPatch, scopeReads } from './plan-scopes'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
 
@@ -33,9 +34,10 @@ import { bufferKey, planStages } from './stages'
  * that a wire moves has a table (`PlanTable`: its bindings, its routes, its scale), and a bound one takes no automation; the voice→shared boundaries
  * carry what reaches them, a sum of the voices into an input at the voice output's channels and the newest voice into a parameter
  * socket, downmixed to one channel (`PlanBoundary`); an instrument's voice sum and mix are as wide as its widest sink; a node whose outputs
- * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`). The plan is computed where the
- * engine's commands are built (`diffProject`, from the flattened graph) and posted with the structural command that names the graph
- * (ADR-0010 rule 1); an engine made to compile also compiles a command's flat patch where it applies it (`engine/patch-form.ts`).
+ * only block-rate readers take renders one frame per block (`PlanNode.blockMode`, `blockModeNodes`); the module uses are scopes beside
+ * each stage's nodes (`PlanStage.scopes`, `plan-scopes.ts`). The plan is computed where the engine's commands are built (`diffProject`,
+ * from the flattened graph and its scopes) and posted with the structural command that names the graph (ADR-0010 rule 1); an engine made
+ * to compile also compiles a command's flat patch where it applies it (`engine/patch-form.ts`).
  */
 
 /**
@@ -199,6 +201,121 @@ export interface PlanNode {
 export interface PlanStage {
   /** Nodes in execution order. */
   readonly nodes: readonly PlanNode[]
+  /**
+   * The module uses with nodes in this stage (`PlanScope`, ADR-0008 rules 12 to 18, I4b decision 4), outermost first; absent when it has
+   * none. They are records beside the nodes: with every use active the stage's nodes, buffers and order are the flat patch's.
+   */
+  readonly scopes?: readonly PlanScope[]
+  /**
+   * The sinks inside a use whose input is not theirs alone (`PlanSinkInput`): what the graph's mix reads of each instead of its input, so a
+   * use's fade never touches what another reader reads. Absent with none.
+   */
+  readonly sinkInputs?: readonly PlanSinkInput[]
+}
+
+/**
+ * A sink (an *Output*, a *Track out*) inside a use whose input buffer another node reads too, or a node outside the use writes (I4b
+ * "Module uses as scopes"): the graph's mix reads `buffer` for it (added after every other buffer), which the sink's turn fills with its
+ * input while the uses around it run plainly, faded while one fades, and silence while one is off.
+ */
+export interface PlanSinkInput {
+  readonly node: number
+  readonly buffer: number
+}
+
+/** The buffer the graph's mix reads for the sink `node` of `stage` (`PlanNode.sink`, or its `PlanSinkInput`'s). */
+export const sinkBufferOf = (stage: PlanStage, node: number): number => {
+  const inputs = stage.sinkInputs
+  if (inputs !== undefined) for (const input of inputs) if (input.node === node) return input.buffer
+  return (stage.nodes[node] as PlanNode).sink
+}
+
+/**
+ * The port points on `buffer` in `stage` (`PlanPoint`), as `[scope, point]`, outermost use first: the uses a reader outside all of them
+ * crosses to read it.
+ */
+export const pointsOn = (stage: PlanStage, buffer: number): Array<readonly [number, number]> => {
+  const found: Array<readonly [number, number]> = []
+  stage.scopes?.forEach((scope, s) => scope.points.forEach((point, p) => {
+    if (point.buffer === buffer && point.kind === 'port') found.push([s, p])
+  }))
+  // The scopes are outermost first; a use's id is a prefix of those inside it.
+  return found.sort((a, b) => (stage.scopes?.[a[0]]?.id.split('/').length ?? 0) - (stage.scopes?.[b[0]]?.id.split('/').length ?? 0))
+}
+
+/**
+ * A boundary point (ADR-0008 rule 17): a buffer of this stage that a use's switch treats as a node's switch treats the node's own output,
+ * right after `producer`'s turn, run or skipped: faded in place, cleared once, or a pair passed into it (`scope.ts`). Its kinds:
+ * * `port`: an inner output one or more of the use's output ports expose (ports on one inner output are one point: the definition gives
+ *   them one pairing), read in place by the readers outside the use, in this stage and after it;
+ * * `crossing`: the buffer a pair whose inner path crosses stages crosses on, which the pair is passed into in this stage part (nothing
+ *   is faded there: the next part fades it at its own boundary, as two bypassed nodes in series do);
+ * * `sink`: a sink's input that is the sink's alone, faded and cleared with the use (bypassed, it is off: what leaves the graph from inside
+ *   a use passes nothing).
+ */
+export interface PlanPoint {
+  /** The use's output port (the first of those on this inner output); empty for a crossing's or a sink's. */
+  readonly port: string
+  readonly buffer: number
+  readonly producer: number
+  readonly kind: 'port' | 'crossing' | 'sink'
+  /** A pair passes to it (`PlanScope.bypass.pairs`). */
+  readonly paired: boolean
+  /**
+   * The nodes of this stage that read it from inside the use (members reading the inner output its port exposes, not inside a use within
+   * this one with a point on the same buffer), and the producers of the points whose pairs pass it from inside: while the use fades, they
+   * read the frames from before its fade, swapped in around their turn. Empty for every use of the shipped content.
+   */
+  readonly readers: readonly number[]
+}
+
+/** A bypass pair's part in a stage: its input as this stage reads it (`input`, a buffer), the point it passes to, and its latency there. */
+export interface PlanScopePair {
+  readonly input: number
+  readonly point: number
+  /**
+   * What the pair's part is, the same in the plans before and after an install while it is: the declared pair's ports, what it passes
+   * (its outer sources' `bufferKey`s, or the crossing it is given), and its input's and its output's widths. A kept use keeps a part's latency line by it (`StageBuild.makeScope`),
+   * and an install whose bypassed use's parts change ducks (`install-match.ts`).
+   */
+  readonly key: string
+  /**
+   * The largest sum of `latencySamples` along the inner paths from the pair's input to its output (ADR-0008 rule 16), or this part's share
+   * of it where the pair is passed in several stage parts: the longest inner path to the buffer it crosses on, then the rest.
+   */
+  readonly latency: number
+}
+
+/**
+ * A module use's part in one stage (ADR-0008 rules 12 to 18): its switch (the use's `active`: its stored value and the sources of the
+ * wires into its socket, which the engine reads as it reads a node's), its members here (every node inside it, at any depth), the use
+ * around it here, its boundary points, and its bypass pairs (`whenInactive: 'bypass'` makes them pass: `on`). A use with nodes in
+ * several stages has a part in each, all switched by the same value.
+ */
+export interface PlanScope {
+  /** The use's flat id: its members' ids start with it and a `/`. */
+  readonly id: string
+  readonly value: number
+  readonly bindings: readonly number[]
+  /** The socket wires' sources (`bufferKey`s), for an install: a scope whose wiring is the same keeps its switch's holds. */
+  readonly wiring: string
+  readonly members: readonly number[]
+  /** The use around it, by its index in this stage's scopes; -1 for none. */
+  readonly parent: number
+  readonly points: readonly PlanPoint[]
+  readonly bypass?: { readonly on: boolean; readonly pairs: readonly PlanScopePair[]; readonly sums: readonly PlanSum[] }
+  /**
+   * The output ports of the use's pairs not passed in this graph (`plan-scopes.ts`): the pair's inner path crosses stages on a buffer that
+   * is also exposed with another pairing (unpaired, or paired with another input), which cannot carry the pair (ADR-0008 rules 14 and 17).
+   * Bypassed, the use is off at those outputs. The same in every part of the use; absent with none.
+   */
+  readonly refused?: readonly string[]
+  /**
+   * A node inside the use, in any stage, keeps its input in its state (it declares a tail or a gap, or a latency) and has an audio input
+   * wired: the use's switch takes two fades, as such a node's does (ADR-0008 rules 3 and 4), its boundary's heard and those nodes' inputs'
+   * unheard. The same in every part of the use.
+   */
+  readonly inputFade: boolean
 }
 
 /**
@@ -293,6 +410,11 @@ export interface PlanSettings {
    * shared nodes behind them are at least stereo; 1 (absent) otherwise, every width what the patch makes. An instrument's plan only.
    */
   readonly voiceWidth?: number
+  /**
+   * The patch's module uses (`flattenScopes`, I4b decision 4): compiled into each stage's `scopes`, beside its nodes. Absent, none: every
+   * use plays as its contents, always on.
+   */
+  readonly scopes?: readonly UseScope[]
 }
 
 let blockModeDefault = true
@@ -597,19 +719,21 @@ const compileStage = (
  * reader is a heard node's `active` is heard. Walked back from those nodes; the nodes are the plan's own, made for it, so they are
  * marked in place.
  */
-const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, number> = new Map()): void => {
+const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, number> = new Map(), extra: ReadonlyMap<PlanNode, readonly number[]> = new Map()): void => {
   const nodes = stages.flatMap((stage) => stage.nodes) as Array<PlanNode & { heard: boolean }>
   const producer = new Map<number, number>()
   nodes.forEach((node, index) => {
     for (const buffer of node.outputs) producer.set(buffer, index)
   })
-  // Each node's sources, by index: the producers of every buffer it reads.
+  // Each node's sources, by index: the producers of every buffer it reads, and of the switches of the uses around it (`extra`: the
+  // engine reads a use's switch for the nodes inside it, ADR-0008 rule 13).
   const sources = nodes.map((node) => {
     const read = [
       ...node.inputs.filter((buffer) => buffer >= 0),
       ...node.sums.flatMap((sum) => sum.sources),
       ...node.tables.flatMap((table) => [...table.bindings, ...table.routes.map((route) => route.source)]),
       ...(node.switch?.bindings ?? []),
+      ...(extra.get(node) ?? []),
     ]
     const found = new Set<number>()
     for (const buffer of read) {
@@ -636,7 +760,10 @@ const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, num
  * voice's copies), then the voice stage, laid out once and instantiated per voice. Throws for a cyclic patch, as `planStages` does.
  */
 export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): InstrumentPlan => {
-  const stages = planStages(patch)
+  const useScopes = settings.scopes ?? []
+  // A use's socket wires are edges of the sort from their sources to every node inside the use (I4b "Module uses as scopes"); with none,
+  // the patch itself, so every plan of a patch without one is as it was.
+  const stages = planStages(scopeOrderPatch(patch, useScopes))
   const crosses = (from: string, to: string): boolean => stages.stages.get(from) === 'voice' && stages.stages.get(to) === 'shared'
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, [...stages.globalOrder, ...stages.voiceOrder, ...stages.sharedOrder], crosses) : NO_BLOCK_MODE
   // The voice→shared boundaries carry what reaches them (ADR-0006 rule 4): a wire across one delivers its source's channels, so a
@@ -661,21 +788,36 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   const voice = compileStage(patch, stages.voiceOrder, 'voice', table, voiceOutputs, settings, blockMode, counts)
   const boundary = (kind: PlanBoundary['kind']) => ([key, target]: readonly [string, number]): PlanBoundary => ({ key, kind, source: voiceOutputs.get(key) ?? -1, target })
   const boundaries = [...sums.map(boundary('sum')), ...newest.map(boundary('newest'))]
-  markHeard([global, voice, shared], new Map(boundaries.filter(({ source }) => source >= 0).map(({ source, target }) => [target, source])))
+  const newestTargets = new Map(newest)
+  const scopeExtra = new Map([...scopeReads(global, useScopes, globalOutputs), ...scopeReads(voice, useScopes, voiceOutputs), ...scopeReads(shared, useScopes, sharedOutputs, newestTargets)])
+  markHeard([global, voice, shared], new Map(boundaries.filter(({ source }) => source >= 0).map(({ source, target }) => [target, source])), scopeExtra)
   const sinkChannels = (stage: PlanStage): number => stage.nodes.reduce((widest, node) => (node.sink >= 0 ? Math.max(widest, (table.buffers[node.sink] as PlanBuffer).channels) : widest), 1)
   // A spread unison's voice sum is two channels at least, when the voice has a sink to sum.
   const voiceChannels = voice.nodes.some((node) => node.sink >= 0) ? Math.max(least, sinkChannels(voice)) : sinkChannels(voice)
   const voiceSum = table.add('graph', voiceChannels)
   const mix = table.add('graph', Math.max(voiceChannels, sinkChannels(shared)))
+  // The uses' parts in each stage, after every other buffer: what they add (a pair's sum of several sources, a sink's input of its own)
+  // moves no index of the flat patch's plan.
+  const [globalStage, voiceStage, sharedStage] = compileScopes(
+    [
+      { stage: global, outputs: globalOutputs, region: 'graph' },
+      { stage: voice, outputs: voiceOutputs, region: 'voice' },
+      { stage: shared, outputs: sharedOutputs, region: 'graph', sockets: newestTargets },
+    ],
+    useScopes,
+    patch,
+    table,
+    new Set(boundaries.map(({ source }) => source)),
+  ) as [PlanStage, PlanStage, PlanStage]
 
   return {
     sampleRate: settings.sampleRate,
     buffers: table.buffers,
     graphFrames: table.graphFrames,
     voiceFrames: table.voiceFrames,
-    global,
-    voice,
-    shared,
+    global: globalStage,
+    voice: voiceStage,
+    shared: sharedStage,
     boundaries,
     voiceSum,
     mix,
@@ -709,13 +851,15 @@ const outputChannels = (patch: Patch, counts: ReadonlyMap<string, NodeChannels>,
 export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: number, output = 2): GraphPlan => {
   const table = new BufferTable()
   const outputs = new Map<string, number>()
-  const order = topologicalOrder(patch) ?? []
+  const useScopes = settings.scopes ?? []
+  const order = topologicalOrder(scopeOrderPatch(patch, useScopes)) ?? []
   const blockMode = (settings.blockMode ?? blockModeDefault) ? blockModeNodes(patch, order, () => false) : NO_BLOCK_MODE
   // Every node the stage compiles needs its definition (`requireNodeDefinition`), as `compileStage` does; a cyclic patch compiles none.
   const counts = order.length === 0 ? NO_COUNTS : channelCounts(patch, requireNodeDefinition, { input, output }, settings.samples)
-  const stage = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
-  markHeard([stage])
+  const compiled = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
+  markHeard([compiled], new Map(), scopeReads(compiled, useScopes, outputs))
   const out = table.add('graph', output)
+  const [stage] = compileScopes([{ stage: compiled, outputs, region: 'graph' }], useScopes, patch, table) as [PlanStage]
   return {
     sampleRate: settings.sampleRate,
     buffers: table.buffers,

@@ -4,6 +4,7 @@ import { findNoteNode } from '../notefx'
 import { controlParamKey, moduleControls } from './module-controls'
 import { nodeTitles } from './titles'
 import { MODULE_NODE_TYPE, type ModuleBypassPair, type ModuleDefinition, type ModuleLibrary, type ModulePort } from './module-types'
+import { type ModulePaths, modulePaths } from './module-paths'
 import type { PatchNode } from './types'
 
 /** Which kind of patch a node belongs to: sound (`audio`) or notes (`notes`). */
@@ -154,17 +155,63 @@ export const isBypassPair = (definition: ModuleDefinition, pair: ModuleBypassPai
 }
 
 /**
- * The pairs a use of the module passes while it is bypassed (ADR-0008 rule 14): those its definition declares, else the default pair
- * of a module with exactly one input and one output that are both sound signals or both notes (a control's value is no signal to
- * pass on: VCV's rule, never unrelated signals), else none.
+ * The pairs a module declares, else the default pair of a module with exactly one input and one output that are both sound signals or
+ * both notes (a control's value is no signal to pass on: VCV's rule, never unrelated signals), else none. Before rule 14's two rules.
  */
-export const bypassPairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
+const candidatePairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
   if (definition.bypass !== undefined) return definition.bypass
   if (definition.inputs.length !== 1 || definition.outputs.length !== 1) return []
   const [input] = outsidePorts(definition, definition.inputs, 'inputs', modules)
   const [output] = outsidePorts(definition, definition.outputs, 'outputs', modules)
   const kind = input?.kind ?? 'signal'
   return kind !== 'control' && kind === (output?.kind ?? 'signal') ? [{ input: definition.inputs[0]!.id, output: definition.outputs[0]!.id }] : []
+}
+
+/**
+ * Of `pairs`, those whose output's inner end no other output port shares with another pairing (ADR-0008 rule 14's second rule): ports
+ * on one inner output are both unpaired or both paired with the same inputs, else neither port's pair is given.
+ */
+const onePairingPerOutput = (definition: ModuleDefinition, pairs: readonly ModuleBypassPair[], paths: ModulePaths): readonly ModuleBypassPair[] => {
+  const pairing = (output: string): string => JSON.stringify(pairs.filter((pair) => pair.output === output).map((pair) => pair.input).sort())
+  const byEnd = new Map<string, string>()
+  const refused = new Set<string>()
+  const keys = new Map<string, string>()
+  for (const port of definition.outputs) {
+    const end = paths.end(port.id, 'outputs')
+    if (end === null) continue
+    const key = JSON.stringify([end.node, end.port])
+    keys.set(port.id, key)
+    const own = pairing(port.id)
+    const other = byEnd.get(key)
+    if (other === undefined) byEnd.set(key, own)
+    else if (other !== own) refused.add(key)
+  }
+  return refused.size === 0 ? pairs : pairs.filter((pair) => !refused.has(keys.get(pair.output) ?? ''))
+}
+
+/** The last answer of `bypassPairs` per definition, with the library it was worked out against (both are immutable values). */
+const pairsCache = new WeakMap<ModuleDefinition, { readonly modules: ModuleLibrary; readonly pairs: readonly ModuleBypassPair[] }>()
+
+/**
+ * The pairs a use of the module passes while it is bypassed (ADR-0008 rule 14): those its definition declares, else the default pair
+ * (`candidatePairs`), each given only where both of the rule's conditions hold. **An inner path**: signal wires between the module's
+ * nodes, through the uses inside it, join the input's inner end (a signal input, not a parameter socket) to the node writing the
+ * output; one node that is both counts. **One pairing per inner output**: two output ports with the same inner end are both unpaired or
+ * both paired with the same input, else neither is given. The file keeps what was declared (the sanitizer does not apply these): whether
+ * a pair holds can depend on another module's definition. The shape (`bypassable`), the patcher and `flattenScopes` read this.
+ */
+export const bypassPairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
+  const cached = pairsCache.get(definition)
+  if (cached !== undefined && cached.modules === modules) return cached.pairs
+  const candidates = candidatePairs(definition, modules)
+  let pairs = candidates
+  if (candidates.length > 0) {
+    const paths = modulePaths(definition, modules)
+    const joined = candidates.filter((pair) => paths.joins(pair.input, pair.output))
+    pairs = onePairingPerOutput(definition, joined.length === candidates.length ? candidates : joined, paths)
+  }
+  pairsCache.set(definition, { modules, pairs })
+  return pairs
 }
 
 /** The domain a module works in, from what is inside it. Undefined while it is empty (it fits anywhere). */

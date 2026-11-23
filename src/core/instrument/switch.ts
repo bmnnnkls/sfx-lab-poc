@@ -83,6 +83,7 @@ export const SWITCH_DIRTY = 3
 const DIRTY = SWITCH_DIRTY
 /** The stage's clock (`RunningStage.clock`) when it stopped, −Infinity for "long ago"; and its tail then, in frames. */
 const STOPPED = 4
+export const SWITCH_STOPPED = STOPPED
 const TAIL = 5
 /**
  * Its phase in the block at whose end its state last changed (`markChange`), and the stage's clock at that block's end: the phase its
@@ -195,7 +196,10 @@ export interface Holder {
   holdLast(k: number, at: number): void
 }
 
-/** A binding and its source: the switch of the node writing what it reads, or null for a `newest` boundary's (`BoundaryHold`). */
+/**
+ * A binding and its source: the switch of the node writing what it reads, or null for a `newest` boundary's (`BoundaryHold`), or for a
+ * node without a switch read through the boundary of a use (`scopes`).
+ */
 export interface HoldLink {
   readonly holder: Holder
   readonly k: number
@@ -204,6 +208,13 @@ export interface HoldLink {
   readonly paired: boolean
   /** The reader's stage, set once it is made (`StageBuild.finish`): a first read in its first block is the binding's first too. */
   stage: RunningStage | null
+  /**
+   * The switches of the uses whose boundary the binding reads across (ADR-0008 rule 15: a use's outputs follow rule 5 as a node's do),
+   * outermost first, and for each whether the port is one of its pairs' outputs; null for none. The binding takes the phase of the
+   * outermost one that is not plainly running, else its source's (`chainPhase`).
+   */
+  readonly scopes?: readonly RunningSwitch[] | null
+  readonly scopePaired?: Uint8Array | null
 }
 
 /**
@@ -638,7 +649,43 @@ export const mayPass = (sw: RunningSwitch): boolean => passing(sw) && (sw.spec.b
  * The phase a binding of `link` takes for its source's next block from the source's `phase` for it (ADR-0008 rule 5): a binding of a
  * paired output of a bypassed node follows it, the output running for its readers (`pairedPhase`); any other the phase.
  */
-export const linkPhase = (link: HoldLink, phase: number): number => (link.source === null ? phase : pairedPhase(link.source, link.paired, phase, NEXT_BLOCK))
+export const linkPhase = (link: HoldLink, phase: number): number => {
+  const scopes = link.scopes
+  if (scopes !== undefined && scopes !== null) return chainPhase(link, scopes)
+  return link.source === null ? phase : pairedPhase(link.source, link.paired, phase, NEXT_BLOCK)
+}
+
+/**
+ * The phase a binding read across uses' boundaries takes for the next block (ADR-0008 rules 5 and 15): the outermost use that is not
+ * plainly running decides (what the boundary makes: leaving, off, fading on, or a bypass running for its readers), each running one is
+ * read through, and with every one running the source's own phase decides (full for a node without a switch). Unknown while a use is
+ * still to be read as in a first block: its read settles the binding.
+ */
+const chainPhase = (link: HoldLink, scopes: readonly RunningSwitch[]): number => {
+  for (let s = 0; s < scopes.length; s++) {
+    const sw = scopes[s] as RunningSwitch
+    const now = sw.state[SWITCH_STATE] as number
+    if (now >= FRESH) return PHASE_UNKNOWN
+    if (now === RUNNING) continue
+    return pairedPhase(sw, (link.scopePaired as Uint8Array)[s] === 1, phaseNext(sw), NEXT_BLOCK)
+  }
+  const source = link.source
+  if (source === null) return PHASE_FULL
+  return pairedPhase(source, link.paired, phaseNext(source), NEXT_BLOCK)
+}
+
+/**
+ * The fade curve a binding of `link` goes back to its source on: the outermost use it reads across that is not running (`HoldLink.scopes`,
+ * the one `chainPhase` takes the phase of), else its source's, else (a source without a switch) its innermost use's.
+ */
+export const linkCurve = (link: HoldLink): Float64Array => {
+  const scopes = link.scopes
+  if (scopes !== undefined && scopes !== null && scopes.length > 0) {
+    for (let s = 0; s < scopes.length; s++) if ((scopes[s] as RunningSwitch).state[SWITCH_STATE] !== RUNNING) return (scopes[s] as RunningSwitch).spec.curve
+    if (link.source === null) return (scopes[scopes.length - 1] as RunningSwitch).spec.curve
+  }
+  return (link.source as RunningSwitch).spec.curve
+}
 
 /**
  * `pairedPhase`'s block: the one after the last its node rendered. A clock is never negative (a Smi: a double passed to a call is boxed,
@@ -685,6 +732,40 @@ export const settleRebypassed = (kept: RunningSwitch, made: RunningSwitch): void
     const at = link.stage === null ? 0 : link.stage.context.frames - 1
     settle(link.holder, link.k, phase, CONTINUE, at, null, 0, curve)
   }
+}
+
+/**
+ * `settleRebypassed` for a kept module use (`kept`, the running switch; `made`, the new one sharing its state): each running reader's
+ * binding read across its boundary settled by what the boundary is from the next block, the chain of uses it crosses read with `made`
+ * in `kept`'s place (`chainPhase`). The use's switch is a node's: the same rule. Allocates nothing.
+ */
+export const settleRescoped = (kept: RunningSwitch, made: RunningSwitch): void => {
+  const next = phaseNext(made)
+  if (next === PHASE_UNKNOWN || next === PHASE_FULL) return
+  const links = kept.holders
+  for (let h = 0; h < links.length; h++) {
+    const link = links[h] as HoldLink
+    const scopes = link.scopes
+    if (scopes === undefined || scopes === null) continue
+    const phase = chainPhaseWith(link, scopes, kept, made)
+    if (phase === PHASE_UNKNOWN) continue
+    const at = link.stage === null ? 0 : link.stage.context.frames - 1
+    settle(link.holder, link.k, phase, CONTINUE, at, null, 0, made.spec.curve)
+  }
+}
+
+/** `chainPhase` with `made` read in place of `kept` (an install that changes a kept use's `whenInactive`). */
+const chainPhaseWith = (link: HoldLink, scopes: readonly RunningSwitch[], kept: RunningSwitch, made: RunningSwitch): number => {
+  for (let s = 0; s < scopes.length; s++) {
+    const sw = scopes[s] === kept ? made : (scopes[s] as RunningSwitch)
+    const now = sw.state[SWITCH_STATE] as number
+    if (now >= FRESH) return PHASE_UNKNOWN
+    if (now === RUNNING) continue
+    return pairedPhase(sw, (link.scopePaired as Uint8Array)[s] === 1, phaseNext(sw), NEXT_BLOCK)
+  }
+  const source = link.source
+  if (source === null) return PHASE_FULL
+  return pairedPhase(source, link.paired, phaseNext(source), NEXT_BLOCK)
 }
 
 /**
@@ -745,7 +826,9 @@ const settleReaders = (sw: RunningSwitch, phase: number): void => {
   const curve = sw.spec.curve
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    settle(link.holder, link.k, linkPhase(link, phase), link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, curve)
+    // A binding read across a use's boundary takes the phase of the whole chain (`chainPhase`), its source or a use.
+    const chained = link.scopes !== undefined && link.scopes !== null
+    settle(link.holder, link.k, chained ? linkPhaseNow(link) : linkPhase(link, phase), link.stage !== null && link.stage.fresh ? FIRST : CONTINUE, 0, null, 0, chained ? linkCurve(link) : curve)
   }
 }
 
@@ -759,9 +842,14 @@ export const settleStage = (stage: RunningStage, at: number): void => {
   const links = stage.holds
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, linkPhase(link, phaseNext(sw)), CONTINUE, at, null, 0, sw.spec.curve)
+    settle(link.holder, link.k, linkPhaseNow(link), CONTINUE, at, null, 0, linkCurve(link))
   }
+}
+
+/** The phase a binding of `link` takes for its source's next block, from the states now (`linkPhase`). */
+export const linkPhaseNow = (link: HoldLink): number => {
+  const source = link.source
+  return linkPhase(link, source === null ? PHASE_FULL : phaseNext(source))
 }
 
 /**
@@ -776,8 +864,7 @@ export const restartHolds = (stage: RunningStage): void => {
   const links = stage.holds
   for (let h = 0; h < links.length; h++) {
     const link = links[h] as HoldLink
-    const sw = link.source as RunningSwitch
-    settle(link.holder, link.k, linkPhase(link, phaseNext(sw)), FIRST, 0, null, 0, sw.spec.curve)
+    settle(link.holder, link.k, linkPhaseNow(link), FIRST, 0, null, 0, linkCurve(link))
   }
 }
 
@@ -1134,7 +1221,6 @@ export const fadeInputs = (sw: RunningSwitch, inputs: SwitchInputs, frames: numb
 export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningSwitch, frames: number): void => {
   const state = sw.state
   const total = sw.total
-  const span = sw.span
   const dir = state[SWITCH_STATE] === ENTERING ? 1 : -1
   track(sw, dir, frames)
   const from = outputsFrom(sw)
@@ -1158,23 +1244,34 @@ export const fadeOutputs = (stage: RunningStage, node: RunningNode, sw: RunningS
     state[PAIRED_DIRTY] = 1
     mixPairs(bypass as RunningBypass, frames, stage.clock[0] as number, GAINS, leftGain(sw, frames, (stage.clock[0] as number) + frames), LEFTS)
   } else if (bypass !== null && bypass.latent) feedLines(bypass, frames, stage.clock[0] as number)
+  if (commitFade(sw, (stage.clock[0] as number) + frames)) sw.stopTail(node)
+}
+
+/**
+ * The fade's level and speed after a block (`TRACK`, from `track` or a use's `scopeGains`) put into the switch's state, for a block that
+ * ends at its stage's clock `end`: down, it stops (true: the caller works its tail out; its outputs are cleared at its next block); up,
+ * it runs at full level from the next block, and its readers' stages settle their bindings by that (`notify`). The same for a node's
+ * switch (`fadeOutputs`) and a use's (`scopeCommit`). Allocates nothing.
+ */
+const commitFade = (sw: RunningSwitch, end: number): boolean => {
+  const state = sw.state
+  const now = state[SWITCH_STATE] as number
   const level = TRACK[TRACK_LEVEL] as number
   state[SPEED] = TRACK[TRACK_SPEED] as number
-  const end = (stage.clock[0] as number) + frames
-  if (dir < 0 && level <= 0) {
+  if (now === LEAVING && level <= 0) {
     markChange(sw, end)
     state[SWITCH_LEVEL] = 0
     state[SWITCH_STATE] = OFF
     state[STOPPED] = end
-    sw.stopTail(node)
-    return
+    return true
   }
-  if (dir > 0 && level >= span) {
+  if (now === ENTERING && level >= sw.span) {
     markChange(sw, end)
     state[SWITCH_STATE] = RUNNING
     notify(sw)
   }
   state[SWITCH_LEVEL] = level
+  return false
 }
 
 /**
@@ -1258,8 +1355,9 @@ export const freshSwitches = (stage: RunningStage, reset: boolean): void => {
       const on = (sw.values[sw.param] as number) > 0.5
       if (!on && now === OFF && state[UNRUN] === 1) {
         state[STOPPED] = Number.NEGATIVE_INFINITY
-        // As a first read leaves it: nothing has passed in this note yet.
+        // As a first read leaves it: nothing has passed in this note yet, and a leftover at its plan's choice is there from frame 0.
         state[PASSED] = 0
+        state[LEFT_AT] = Number.NEGATIVE_INFINITY
         // From silence the leftover is its plan's from frame 0, as a first read leaves it (its paired outputs, if they pass, run).
         if (sw.bypass !== null && (state[LEFT] as number) !== (sw.spec.bypass ? sw.spec.total : 0)) state[SWITCH_STATE] = now + FRESH
         continue
@@ -1286,13 +1384,21 @@ export interface BoundaryHold {
   readonly links: HoldLink[]
   /** The voice output is a paired output of the node: running while the node is bypassed (`linkPhase`). */
   readonly paired: boolean
+  /**
+   * The uses whose boundary the voice output is (ADR-0008 rule 15), by their index in the voice stage's scopes, outermost first, and
+   * whether each one's port is paired: the readers hold by the outermost one that is not plainly running, else by the node.
+   */
+  readonly scopes: Int32Array
+  readonly scopePaired: Uint8Array
   slot: number
   starts: number
   phase: number
 }
 
 /** A boundary's hold, settled by nothing yet. */
-export const boundaryHold = (boundary: number, node: number, paired = false): BoundaryHold => ({ boundary, node, links: [], paired, slot: -1, starts: -1, phase: PHASE_UNKNOWN })
+export const boundaryHold = (boundary: number, node: number, paired = false, scopes: Int32Array = NO_SCOPE_CHAIN, scopePaired: Uint8Array = NO_SCOPE_PAIRED): BoundaryHold => ({ boundary, node, links: [], paired, scopes, scopePaired, slot: -1, starts: -1, phase: PHASE_UNKNOWN })
+const NO_SCOPE_CHAIN = new Int32Array(0)
+const NO_SCOPE_PAIRED = new Uint8Array(0)
 
 /**
  * Before the shared stage runs its block of `frames`, after the voices have rendered theirs: a boundary's readers' bindings settled by
@@ -1303,9 +1409,31 @@ export const boundaryHold = (boundary: number, node: number, paired = false): Bo
  * restart is the same one. Nothing changed, nothing to do. Allocates nothing.
  */
 export const followBoundary = (hold: BoundaryHold, stage: RunningStage, frames: number, slot: number, starts: number, last: Float64Array): void => {
-  const sw = (stage.nodes[hold.node] as RunningNode).switch as RunningSwitch
+  const node = (stage.nodes[hold.node] as RunningNode).switch
   const clock = stage.clock[0] as number
-  const phase = pairedPhase(sw, hold.paired, phaseOfBlock(sw, clock, frames), clock - frames)
+  // The outermost use around the output that was not plainly running in that block decides (rule 15); else the node, if it has a switch.
+  let sw: RunningSwitch | null = null
+  let phase = PHASE_FULL
+  const chain = hold.scopes
+  const scopes = stage.scopes
+  if (chain.length > 0 && scopes !== null) {
+    for (let k = 0; k < chain.length; k++) {
+      const use = scopes.switches[chain[k] as number] as RunningSwitch
+      const was = phaseOfBlock(use, clock, frames)
+      if (was === PHASE_FULL) continue
+      sw = use
+      phase = pairedPhase(use, hold.scopePaired[k] === 1, was, clock - frames)
+      break
+    }
+  }
+  if (sw === null && node !== null) {
+    sw = node
+    phase = pairedPhase(node, hold.paired, phaseOfBlock(node, clock, frames), clock - frames)
+  }
+  if (sw === null) {
+    if (chain.length === 0 || scopes === null) return
+    sw = scopes.switches[chain[0] as number] as RunningSwitch
+  }
   const swapped = slot !== hold.slot || starts !== hold.starts
   if (!swapped && phase === hold.phase) return
   hold.slot = slot
@@ -1388,3 +1516,147 @@ export const switchState = (node: RunningNode): number => {
   const sw = node.switch
   return sw === null ? RUNNING : (sw.state[SWITCH_STATE] as number) % FRESH
 }
+
+/*
+ * A module use's switch (ADR-0008 rules 12 to 18, I4b decisions 3 and 4; `scope.ts`): a `RunningSwitch` like a node's, of a stand-in node
+ * with no instances, whose heard fade is at the use's boundary points (decision 3); a use with nodes inside that keep their input in their
+ * state takes two fades, as such a node does (rule 4), the second those nodes' audio inputs', unheard.
+ */
+
+/** `scopeGains`' results, at its `at`: the fade's level and speed after the block, and the leftover's gain (−1: per frame). */
+export const SCOPE_LEVEL = 0
+export const SCOPE_SPEED = 1
+export const SCOPE_LEFT = 2
+/** 1 where its pairs passed at the block's start (`passing`, read before the leftover moved on): the block's boundary passes them. */
+export const SCOPE_PASS = 3
+export const SCOPE_SLOTS = 4
+
+/**
+ * A use's fade for a block of `frames` ending at its stage's clock `end`, worked out once a block (ADR-0008 rule 4, on the same curve and
+ * with the same turn as a node's): while it fades, the gain at each frame into `gains` and the level and speed after the block into `out`;
+ * while its pairs pass, the leftover's gain into `out` (−1, with each frame's in `lefts`), its level moved on as an off node's is
+ * (`leftGain`). Writes no state of the switch's fade: `scopeCommit` moves it. Allocates nothing.
+ */
+export const scopeGains = (sw: RunningSwitch, frames: number, end: number, gains: Float64Array, inGains: Float64Array, lefts: Float64Array, out: Float64Array, at: number): void => {
+  const state = sw.state
+  const now = state[SWITCH_STATE] as number
+  if (now === ENTERING || now === LEAVING) {
+    // `track`'s walk, written out here: called from here it boxed its doubles (179 bytes a block in the probe's `scene/switch-use`).
+    const dir = now === ENTERING ? 1 : -1
+    const span = sw.spec.span
+    const turn = sw.spec.turn
+    let level = state[SWITCH_LEVEL] as number
+    let speed = state[SPEED] as number
+    for (let i = 0; i < frames; i++) {
+      if (speed !== dir) {
+        speed += dir * turn
+        if (speed * dir > 1) speed = dir
+      }
+      level += speed
+      if (level <= 0) {
+        level = 0
+        if (speed < 0) speed = 0
+      } else if (level >= span) {
+        level = span
+        if (speed > 0) speed = 0
+      }
+      LEVELS[i] = level
+    }
+    TRACK[TRACK_LEVEL] = level
+    TRACK[TRACK_SPEED] = speed
+    // The boundary's fade where the outputs' is on the level, and, for a use whose inner nodes fade their inputs, theirs (rule 4's order).
+    gainsAt(sw.spec.curve, outputsFrom(sw), frames)
+    for (let i = 0; i < frames; i++) gains[i] = GAINS[i] as number
+    if (sw.span > sw.total) {
+      gainsAt(sw.spec.curve, inputsFrom(sw), frames)
+      for (let i = 0; i < frames; i++) inGains[i] = GAINS[i] as number
+    }
+    out[at + SCOPE_LEVEL] = TRACK[TRACK_LEVEL] as number
+    out[at + SCOPE_SPEED] = TRACK[TRACK_SPEED] as number
+  }
+  // Whether it passes is read before the leftover moves on, as a node's fade reads it (`fadeOutputs`, `offBlock`): a leftover that reaches
+  // silence in this block passes until it does.
+  if (!passing(sw)) {
+    out[at + SCOPE_LEFT] = 0
+    out[at + SCOPE_PASS] = 0
+    return
+  }
+  out[at + SCOPE_PASS] = 1
+  const left = leftGain(sw, frames, end)
+  out[at + SCOPE_LEFT] = left
+  if (left < 0) for (let i = 0; i < frames; i++) lefts[i] = LEFTS[i] as number
+}
+
+/**
+ * A use's fade moved on after its block (`out` from `scopeGains`), as a node's is after its outputs' fade (`fadeOutputs`): down, it stops
+ * (its stage then skips everything inside it); up, it runs at full level from the next block and its readers' stages settle their
+ * bindings by that. Allocates nothing.
+ */
+export const scopeCommit = (sw: RunningSwitch, out: Float64Array, at: number, end: number): void => {
+  const now = sw.state[SWITCH_STATE] as number
+  if (now !== ENTERING && now !== LEAVING) return
+  TRACK[TRACK_LEVEL] = out[at + SCOPE_LEVEL] as number
+  TRACK[TRACK_SPEED] = out[at + SCOPE_SPEED] as number
+  // A use declares no tail: what is inside it keeps its own (`stopInside`).
+  if (commitFade(sw, end)) sw.state[TAIL] = 0
+}
+
+/** A use's pairs passed in this block (an off use whose leftover is the bypass): a binding of a paired output has read them (`pairedPhase`). */
+export const scopePassed = (sw: RunningSwitch): void => {
+  sw.state[PASSED] = 1
+}
+
+/**
+ * A node inside a use that is off (ADR-0008 rule 13), its own switch fading: nothing of it is heard, so the fade ends where it goes, now
+ * (`end`, its stage's clock): off, it stops as at the end of its fade (its outputs cleared when it is next skipped by its own switch, its
+ * tail worked out); on, it runs at full level. Allocates nothing.
+ */
+export const settleGated = (node: RunningNode, sw: RunningSwitch, end: number): void => {
+  const state = sw.state
+  const now = state[SWITCH_STATE] as number
+  if (now === LEAVING) {
+    markChange(sw, end)
+    state[SWITCH_LEVEL] = 0
+    state[SPEED] = 0
+    state[SWITCH_STATE] = OFF
+    state[STOPPED] = end
+    sw.stopTail(node)
+  } else if (now === ENTERING) {
+    markChange(sw, end)
+    state[SWITCH_LEVEL] = sw.span
+    state[SPEED] = 0
+    state[SWITCH_STATE] = RUNNING
+    notify(sw)
+  }
+}
+
+/**
+ * A node inside a use that stops at the stage's clock `end`, when its own switch runs: the time and its tail, as its own stop would keep
+ * them, so the use's wake resets it when rule 6 asks (`wakeInside`).
+ */
+export const stopInside = (node: RunningNode, end: number): void => {
+  const sw = node.switch
+  if (sw === null || (sw.state[SWITCH_STATE] as number) % FRESH !== RUNNING) return
+  sw.state[STOPPED] = end
+  sw.stopTail(node)
+}
+
+/** `stopInside` for a use off from its first block: what the node holds is from long ago (no −Infinity passed: a double passed to a call is boxed). */
+export const stopInsideLongAgo = (node: RunningNode): void => {
+  const sw = node.switch
+  if (sw === null || (sw.state[SWITCH_STATE] as number) % FRESH !== RUNNING) return
+  sw.state[STOPPED] = Number.NEGATIVE_INFINITY
+  sw.stopTail(node)
+}
+
+/** A node inside a use that wakes at the stage's clock `now`, its own switch running: reset first when rule 6 asks (`wake`). */
+export const wakeInside = (node: RunningNode, now: number): void => {
+  const sw = node.switch
+  if (sw === null || (sw.state[SWITCH_STATE] as number) !== RUNNING) return
+  const state = sw.state
+  if (state[RAN] === 1 && (sw.wakeReset || ((state[TAIL] as number) > 0 && now - (state[STOPPED] as number) > (state[TAIL] as number)))) wakeReset(node)
+}
+
+/** Whether the node's pairs have passed since its last first read (`PASSED`), and the clock its leftover last reached the bypass at (`LEFT_AT`): for the tests. */
+export const switchPassed = (node: RunningNode): number => (node.switch === null ? Number.NaN : (node.switch.state[PASSED] as number))
+export const switchLeftAt = (node: RunningNode): number => (node.switch === null ? Number.NaN : (node.switch.state[LEFT_AT] as number))

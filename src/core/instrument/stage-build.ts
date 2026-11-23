@@ -1,13 +1,14 @@
-import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
+import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } from './executor'
 import type { BuildPart } from './graph-build'
 import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
-import type { PlanNode, PlanStage, PlanSum } from './plan'
+import type { PlanNode, PlanScope, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
-import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkPhase, mayPass, notify, phaseNext, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed } from './switch'
+import { FADE_EXIT, FADE_INNER, FADE_NONE, POINT_CROSSING, POINT_PORT, POINT_SINK, type RunningChain, type RunningPoint, type RunningScopes, type RunningSinkInput, type ScopeSkip, type ScopeSum, flagAll, refresh as refreshScopes, resyncScopes, scratchViews } from './scope'
+import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SCOPE_SLOTS, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkCurve, linkPhaseNow, mayPass, notify, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed, settleRescoped } from './switch'
 import { BypassLine, type BypassPair, RunningBypass } from './switch-bypass'
 import { fadeCurve, fadeTurn } from './switch-fade'
 
@@ -126,6 +127,8 @@ export interface StageKeep {
  * (`matchPlans`, `playsOther`, and the sample a kept node is set to at the install, `StageBuild.adopt`). Made once per build.
  */
 export const playingNow = (plan: PlanStage, stage: RunningStage): PlanStage => ({
+  // Its scopes as they are: an install keeps a use's part by its id (`StageBuild.makeScope`).
+  ...plan,
   nodes: plan.nodes.map((node) => {
     const playing = stage.byId.get(node.id)?.playing
     if (playing === undefined) return node
@@ -450,6 +453,73 @@ export const nodeUnits = (node: PlanNode): number => {
 export const stageUnits = (stage: PlanStage, match: StageMatch | null = null): Int32Array =>
   Int32Array.from(stage.nodes, (node, index) => (match !== null && (match.from[index] as number) >= 0 ? node.setups.length : nodeUnits(node)))
 
+/** The uses a reader crosses to read a buffer (`StageBuild.scopeChain`): their switches, outermost first, and which ports are paired. */
+export interface ScopeChain {
+  readonly scopes: readonly RunningSwitch[]
+  readonly paired: Uint8Array
+}
+
+/** A use's switch spec, once per plan scope (`StageBuild.scopeSpecOf`). */
+const scopeSpecs = new WeakMap<PlanScope, SwitchSpec>()
+
+/** A point's scratch for its readers inside (the frames from before its fade, `RunningPoint.pre`), shared by every copy of the stage. */
+const preViews = new WeakMap<PlanScope, Float32Array[][]>()
+const preViewsOf = (scope: PlanScope, p: number, channels: number): Float32Array[] => {
+  let found = preViews.get(scope)
+  if (found === undefined) {
+    found = []
+    preViews.set(scope, found)
+  }
+  return (found[p] ??= scratchViews(channels))
+}
+
+/** A node that hands what it reads out of the graph as it runs (a *Send*: no output, not an indicator, not a sink): it fades its input. */
+const handsOut = (definition: NodeDefinition): boolean => definition.sideEffects === true && definition.indicator !== true && definition.sink !== true && definition.outputs.length === 0
+
+/** A kept switch's latency line of the pair `key` (`BypassPair.key`), null for none. */
+const keptLine = (kept: RunningSwitch | null, key: string): BypassLine | null => {
+  const pairs = kept?.bypass?.pairs
+  if (pairs === undefined) return null
+  for (const pair of pairs) if (pair.key === key) return pair.line
+  return null
+}
+
+/** Every bypass with a latency line of a stage's switches and its uses' points (`RunningStage.lines`). */
+const linesOf = (switches: readonly RunningNode[], scopes: RunningScopes | null): RunningBypass[] => {
+  const found: RunningBypass[] = []
+  for (const node of switches) {
+    const bypass = node.switch?.bypass ?? null
+    if (bypass !== null && bypass.latent && node.runs.length > 0) found.push(bypass)
+  }
+  if (scopes !== null) for (const chain of scopes.chains) for (const point of chain.points) if (point.bypass !== null && point.latent && !found.includes(point.bypass)) found.push(point.bypass)
+  return found
+}
+
+/** A point's kind as the runtime reads it (`RunningPoint.kind`). */
+const pointKind = (kind: PlanScope['points'][number]['kind']): number => (kind === 'crossing' ? POINT_CROSSING : kind === 'sink' ? POINT_SINK : POINT_PORT)
+
+/** A use's fade's gains and its leftover's for a block, shared by every copy of the stage (each copy works them out in its own run). */
+const scopeScratch = new WeakMap<PlanScope, { readonly gains: Float64Array; readonly inGains: Float64Array; readonly lefts: Float64Array }>()
+const scopeScratchOf = (scope: PlanScope): { readonly gains: Float64Array; readonly inGains: Float64Array; readonly lefts: Float64Array } => {
+  let found = scopeScratch.get(scope)
+  if (found === undefined) {
+    found = { gains: new Float64Array(MAX_BLOCK_FRAMES), inGains: new Float64Array(MAX_BLOCK_FRAMES), lefts: new Float64Array(MAX_BLOCK_FRAMES) }
+    scopeScratch.set(scope, found)
+  }
+  return found
+}
+
+/** A use's stand-in's fixed parts (`StageBuild.makeScope`): `active` its one parameter, bound or not, never a table. */
+const SCOPE_PARAMS: ReadonlyMap<string, number> = new Map([['active', 0]])
+const SCOPE_PARAM_IDS: readonly string[] = ['active']
+const BOUND_ONE = Uint8Array.of(1)
+const FREE_ONE = Uint8Array.of(0)
+const NO_TABLE_ONE = Int16Array.of(-1)
+const SCOPE_LATCHES: ReadonlyArray<ParamLatch | undefined> = [undefined]
+const SCOPE_LATCHED: readonly number[] = [0]
+const NO_RUNS: readonly DspNode[] = []
+const NO_SCOPE_SUMS: readonly ScopeSum[] = []
+
 /** A kept node with something its install moves that is not shared: its latch counts' pending flag, or a rewired node's values. */
 interface Moved {
   readonly node: RunningNode
@@ -527,6 +597,22 @@ export class StageBuild implements BuildPart {
   /** Every switch's state of this copy, one after another (`nextSwitchState`), and how many are made. */
   private switchStates: Float64Array | null = null
   private switchesMade = 0
+  /**
+   * The module uses' parts in this copy (`PlanStage.scopes`, `scope.ts`): each one's stand-in node and switch, made with the build (a
+   * kept one's state, values and lines the running one's), finished with the stage (`finishScopes`). Empty without scopes.
+   */
+  private readonly scopeNodes: RunningNode[] = []
+  private readonly scopePoints: RunningPoint[][] = []
+  /** A kept use whose `whenInactive` the new plan changes: its readers settle again at the install (`adopt`). */
+  private readonly rescoped: Array<{ readonly made: RunningSwitch; readonly kept: RunningSwitch }> = []
+  /** A kept use whose stored `active` the new plan changes: set at the install, as a kept node's value is. */
+  private readonly scopeStored: Array<{ readonly node: RunningNode; readonly value: Float64Array }> = []
+  /** The sums of this copy that read a point of this stage across a use's boundary: left out while it is silent for them (`ScopeSkip`). */
+  private readonly boundarySums: ScopeSkip[] = []
+  /** The points on each buffer of this stage that has any (`PlanPoint`), as `[scope, point]`, innermost use first: the stage's chains. */
+  private readonly chainsOf = new Map<number, Array<readonly [number, number]>>()
+  /** The chain of uses a reader of another stage's buffer crosses (the global stage's, `scopeChain`). */
+  outerScopes: ((reader: string, buffer: number) => ScopeChain | null) | null = null
 
   constructor(
     private readonly plan: PlanStage,
@@ -563,6 +649,300 @@ export class StageBuild implements BuildPart {
     for (let n = 0; n < plan.nodes.length; n++) widest = Math.max(widest, (plan.nodes[n] as PlanNode).inputs.length)
     this.portScratch = new Uint8Array(widest)
     this.changedScratch = new Uint8Array(widest)
+    const scopes = plan.scopes
+    if (scopes !== undefined) {
+      scopes.forEach((scope, s) => scope.points.forEach((point, p) => {
+        const found = this.chainsOf.get(point.buffer) ?? []
+        found.push([s, p])
+        this.chainsOf.set(point.buffer, found)
+      }))
+      const depth = (s: number): number => (scopes[s] as PlanScope).id.split('/').length
+      for (const found of this.chainsOf.values()) found.sort((a, b) => depth(b[0]) - depth(a[0]))
+      const states = new Float64Array(scopes.length * SWITCH_SLOTS)
+      for (let s = 0; s < scopes.length; s++) this.makeScope(scopes[s] as PlanScope, s, states.subarray(s * SWITCH_SLOTS, (s + 1) * SWITCH_SLOTS))
+    }
+  }
+
+  /**
+   * A use's part in this copy (`PlanScope`): its stand-in node, which holds its `active` value at index 0 and its switch (no instances, no
+   * tables), and its points' pairs, made only where a bypass can be heard (as a node's, `bypassOf`). A kept use (the running plan's of the
+   * same id in this stage) shares its state, its value and its lines, and its holds while its socket wires are the same.
+   */
+  private makeScope(scope: PlanScope, s: number, slice: Float64Array): void {
+    const keep = this.keep
+    const runningPlan = keep === null ? null : keep.match.running
+    const at = runningPlan?.scopes?.findIndex((candidate) => candidate.id === scope.id) ?? -1
+    const was = at < 0 ? null : ((runningPlan as PlanStage).scopes as readonly PlanScope[])[at] as PlanScope
+    const from = at < 0 || keep === null || keep.stage.scopes === null ? null : ((keep.stage.scopes.nodes[at] as RunningNode | undefined) ?? null)
+    const kept = from?.switch ?? null
+    const sources = scope.bindings.length === 0 ? NO_SOURCES : scope.bindings.map((buffer) => this.views(buffer))
+    const spec = this.scopeSpecOf(scope, sources)
+    const values = from !== null ? from.values : Float64Array.of(scope.value)
+    const state = kept?.state ?? RunningSwitch.initState(slice, spec.span, 0, scope.value, spec.bypass ? spec.total : 0)
+    // The points' scratch and the pairs passing to each, built where they can be heard.
+    const declared = scope.bypass
+    const build = declared !== undefined && (declared.on || declared.pairs.some((pair) => pair.latency > 0) || (kept !== null && mayPass(kept)))
+    const points: RunningPoint[] = []
+    const all: BypassPair[] = []
+    scope.points.forEach((point, p) => {
+      const views = this.views(point.buffer)
+      const pairs: BypassPair[] = []
+      const sums: ScopeSum[] = []
+      if (build && declared !== undefined) {
+        declared.pairs.forEach((pair) => {
+          if (pair.point !== p) return
+          const input = this.views(pair.input)
+          const matrix = input.length === views.length ? null : downmixMatrix(layoutOf(input.length), layoutOf(views.length))
+          // The kept use's line of the same pair (its ports and what it passes: `PlanScopePair.key`), never one by its place in a list.
+          const old = keptLine(kept, pair.key)
+          const line = pair.latency <= 0 ? null : old !== null && old.latency === pair.latency && old.rings.length === views.length ? old : new BypassLine(pair.latency, views.length)
+          const made = { inputs: input, outputs: views, matrix, line, key: pair.key }
+          pairs.push(made)
+          all.push(made)
+          for (const sum of declared.sums) if (sum.target === pair.input) sums.push({ targets: this.views(sum.target), sources: sum.sources.map((source) => this.views(source)), downmix: sum.downmix ?? sum.sources.map(() => null) })
+        })
+      }
+      const latent = pairs.some((pair) => pair.line !== null)
+      points.push({
+        scope: s,
+        kind: pointKind(point.kind),
+        bypass: pairs.length === 0 ? null : new RunningBypass(pairs, latent),
+        sums: sums.length === 0 ? NO_SCOPE_SUMS : sums,
+        latent,
+        pre: point.readers.length === 0 ? null : preViewsOf(scope, p, views.length),
+        outer: Int32Array.from((this.plan.scopes as readonly PlanScope[]).flatMap((other, o) => (scope.id.startsWith(`${other.id}/`) ? [o] : []))),
+      })
+    })
+    const bypass = all.length === 0 ? null : new RunningBypass(all, all.some((pair) => pair.line !== null))
+    const sameWires = kept !== null && was !== null && was.wiring === scope.wiring && kept.sources.length === scope.bindings.length
+    const sw = new RunningSwitch(spec, values, sources, state, sameWires ? (kept as RunningSwitch).holds : null, NO_OUTPUTS, this.switchEvents, null, bypass, NO_OUTPUTS, NO_BUFFERS)
+    // A kept use whose `whenInactive` changes: its running readers settle again at the install (`settleRescoped`), as a node's do.
+    if (kept !== null && kept.spec.bypass !== spec.bypass) this.rescoped.push({ made: sw, kept })
+    // A kept use that now fades inner inputs too, or no longer does: its level goes onto the new span at the install (`respanSwitch`).
+    if (kept !== null && kept.span !== spec.span) (this.respans ??= []).push({ sw, from: kept.span })
+    if (was !== null && from !== null && storedDiffers(scope.value, was.value)) this.scopeStored.push({ node: from, value: Float64Array.of(scope.value) })
+    const bound = scope.bindings.length > 0
+    const node: RunningNode = {
+      id: scope.id,
+      runs: NO_RUNS,
+      playing: { sampleId: null, trackId: null, tuningId: null },
+      ios: NO_IOS,
+      params: SCOPE_PARAMS,
+      paramIds: SCOPE_PARAM_IDS,
+      bound: bound ? BOUND_ONE : FREE_ONE,
+      tableOf: NO_TABLE_ONE,
+      tables: NO_TABLES,
+      values,
+      buffers: [null],
+      latched: new Uint16Array(1),
+      frame: NO_FRAME,
+      latches: SCOPE_LATCHES,
+      latchPending: false,
+      createdLatched: SCOPE_LATCHED,
+      curves: [null],
+      curveCount: 0,
+      sums: NO_SUMS,
+      blockMode: false,
+      wired: false,
+      frameIos: NO_IOS,
+      frameSources: NO_FRAME_VIEWS,
+      frameInputs: NO_FRAME_VIEWS,
+      frameOutputs: NO_VIEWS,
+      lastFrame: NO_FRAME,
+      lastValues: NO_VALUES,
+      fadeLevel: 0,
+      fadeDir: 0,
+      fadeTotal: 0,
+      fadePorts: NO_PORTS,
+      fadeIos: NO_IOS,
+      fadeSources: NO_VIEWS,
+      fadeTargets: NO_VIEWS,
+      switch: sw,
+      aliasIos: NO_IOS,
+      aliased: 0,
+      blending: 0,
+    }
+    this.scopeNodes.push(node)
+    this.scopePoints.push(points)
+  }
+
+  /** A use's switch spec (`SwitchSpec`), once per plan scope: the 5 ms fade (a use declares none), no input fade, no tail. */
+  private scopeSpecOf(scope: PlanScope, sources: ReadonlyArray<readonly Float32Array[]>): SwitchSpec {
+    let spec = scopeSpecs.get(scope)
+    if (spec === undefined) {
+      const total = Math.max(1, Math.round((SWITCH_FADE_MS / 1000) * this.context.sampleRate))
+      spec = {
+        param: 0,
+        total,
+        // Two fades where nodes inside fade their inputs too (ADR-0008 rules 3 and 4), as such a node's switch takes.
+        span: scope.inputFade ? 2 * total : total,
+        curve: fadeCurve(total),
+        turn: fadeTurn(total),
+        wakeReset: false,
+        tail: { declare: undefined, setups: [], at: new Float64Array(1) },
+        matrices: sources.length === 0 ? NO_MATRICES : sources.map((views) => (views.length > 1 ? downmixMatrix(layoutOf(views.length), layoutOf(1)) : null)),
+        bypass: scope.bypass?.on === true,
+      }
+      scopeSpecs.set(scope, spec)
+    }
+    return spec
+  }
+
+  /**
+   * The uses a reader `reader` (a node's or a use's id) crosses to read `buffer` (ADR-0008 rule 15), outermost first, and whether each
+   * one's point is paired: the points on the buffer here whose use it is outside of, or, for another stage's buffer, that stage's
+   * (`outerScopes`). Null for none.
+   */
+  scopeChain(reader: string, buffer: number): ScopeChain | null {
+    return this.localChain(reader, buffer)?.chain ?? this.outerScopes?.(reader, buffer) ?? null
+  }
+
+  /**
+   * `scopeChain` of a buffer of this stage with points on it: the chain's place among this stage's (`chainsOf`) and the places on it of the
+   * uses crossed, outermost first; null for another stage's buffer or none crossed.
+   */
+  private localChain(reader: string, buffer: number): { readonly chain: ScopeChain; readonly index: number; readonly crossed: Int32Array } | null {
+    const scopes = this.plan.scopes
+    const points = this.chainsOf.get(buffer)
+    if (scopes === undefined || points === undefined) return null
+    // Innermost first: the uses it is outside of, up to the first it is inside (and every one around that).
+    const crossed: number[] = []
+    for (let j = 0; j < points.length; j++) {
+      const id = (scopes[(points[j] as readonly [number, number])[0]] as PlanScope).id
+      if (reader === id || reader.startsWith(`${id}/`)) break
+      crossed.push(j)
+    }
+    if (crossed.length === 0) return null
+    crossed.reverse()
+    let index = 0
+    for (const key of this.chainsOf.keys()) {
+      if (key === buffer) break
+      index++
+    }
+    return {
+      chain: {
+        scopes: crossed.map((j) => (this.scopeNodes[(points[j] as readonly [number, number])[0]] as RunningNode).switch as RunningSwitch),
+        paired: Uint8Array.from(crossed, (j) => {
+          const [at, p] = points[j] as readonly [number, number]
+          const point = (scopes[at] as PlanScope).points[p] as PlanScope['points'][number]
+          return point.paired && point.kind === 'port' ? 1 : 0
+        }),
+      },
+      index,
+      crossed: Int32Array.from(crossed),
+    }
+  }
+
+  /**
+   * The uses' parts finished with the stage (`RunningScopes`): their bindings' holds (their sources' nodes are made now), their chains, and
+   * per node the uses around it, the chains it writes and reads from inside, what it writes, how a use's fade reaches its inputs, a sink's
+   * input of its own, and the flags worked out once. Null without scopes.
+   */
+  private finishScopes(): RunningScopes | null {
+    const plan = this.plan
+    const scopes = plan.scopes
+    if (scopes === undefined) return null
+    const nodes = plan.nodes
+    for (let s = 0; s < scopes.length; s++) {
+      const scope = scopes[s] as PlanScope
+      const sw = (this.scopeNodes[s] as RunningNode).switch as RunningSwitch
+      for (let k = 0; k < scope.bindings.length; k++) this.holdFrom(sw, null, k, scope.bindings[k] as number, scope.id)
+    }
+    const around = nodes.map((_, n) => {
+      const found: number[] = []
+      for (let s = 0; s < scopes.length; s++) if ((scopes[s] as PlanScope).members.includes(n)) found.push(s)
+      return found.length === 0 ? null : Int32Array.from(found)
+    })
+    const entries = [...this.chainsOf.entries()]
+    const chains = entries.map(([buffer, points]): RunningChain => {
+      const first = points[0] as readonly [number, number]
+      const producer = ((scopes[first[0]] as PlanScope).points[first[1]] as PlanScope['points'][number]).producer
+      const levelOf = new Int32Array(scopes.length).fill(-1)
+      points.forEach(([s], j) => {
+        levelOf[s] = j
+      })
+      const running = points.map(([s, p]) => (this.scopePoints[s] as RunningPoint[])[p] as RunningPoint)
+      return {
+        views: this.views(buffer),
+        points: running,
+        producer,
+        producerSwitch: (this.nodes[producer] as RunningNode).switch,
+        around: around[producer] ?? new Int32Array(0),
+        levelOf,
+        state: 0,
+        taken: new Uint8Array(points.length),
+        read: running.some((point) => point.pre !== null),
+      }
+    })
+    const swaps: number[][] = nodes.map(() => [])
+    const chainNodes = entries.map(([, points]) => {
+      const found = new Set<number>([((scopes[(points[0] as readonly [number, number])[0]] as PlanScope).points[(points[0] as readonly [number, number])[1]] as PlanScope['points'][number]).producer])
+      return found
+    })
+    entries.forEach(([, points], c) => {
+      points.forEach(([s, p], level) => {
+        for (const reader of ((scopes[s] as PlanScope).points[p] as PlanScope['points'][number]).readers) {
+          ;(swaps[reader] as number[]).push(c, level)
+          ;(chainNodes[c] as Set<number>).add(reader)
+        }
+      })
+    })
+    const sinkInputs = plan.sinkInputs ?? []
+    const sinks = nodes.map((node, n): RunningSinkInput | null => {
+      const own = sinkInputs.find((input) => input.node === n)
+      return own === undefined ? null : { input: this.views(node.sink), views: this.views(own.buffer) }
+    })
+    const writes = nodes.map((_, n): Float32Array[] | null => {
+      if (around[n] === null) return null
+      const running = this.nodes[n] as RunningNode
+      const views = new Set<Float32Array>()
+      for (const io of running.ios) for (const port of io.outputs) for (const view of port) views.add(view)
+      for (const sum of running.sums) for (const view of sum.targets) views.add(view)
+      const sink = sinks[n]
+      if (sink !== null && sink !== undefined) for (const view of sink.views) views.add(view)
+      return views.size === 0 ? null : [...views]
+    })
+    const fadeKind = Uint8Array.from(nodes, (node, n): number => {
+      if (around[n] === null) return FADE_NONE
+      const sw = (this.nodes[n] as RunningNode).switch
+      if (sw === null) return FADE_NONE
+      if (sw.inputs !== null && handsOut(requireNodeDefinition(node.type))) return FADE_EXIT
+      return sw.inputs !== null || (sw.bypass !== null && sw.bypass.latent) ? FADE_INNER : FADE_NONE
+    })
+    const skips = this.boundarySums
+    const running: RunningScopes = {
+      nodes: this.scopeNodes,
+      switches: this.scopeNodes.map((node) => node.switch as RunningSwitch),
+      members: scopes.map((scope) => scope.members),
+      around,
+      produces: nodes.map((_, n) => {
+        const found: number[] = []
+        chains.forEach((chain, c) => {
+          if (chain.producer === n) found.push(c)
+        })
+        return found.length === 0 ? null : Int32Array.from(found)
+      }),
+      chains,
+      swaps: swaps.map((found) => (found.length === 0 ? null : Int32Array.from(found))),
+      writes,
+      dirty: Uint8Array.from(around, (uses) => (uses === null ? 0 : 1)),
+      fadeKind,
+      sinks,
+      flags: new Uint8Array(nodes.length),
+      gains: scopes.map((scope) => scopeScratchOf(scope).gains),
+      inGains: scopes.map((scope) => scopeScratchOf(scope).inGains),
+      lefts: scopes.map((scope) => scopeScratchOf(scope).lefts),
+      results: new Float64Array(scopes.length * SCOPE_SLOTS),
+      gainsAt: new Float64Array(scopes.length).fill(-1),
+      seen: new Float64Array(scopes.length).fill(-1),
+      work: false,
+      skips,
+      scopeChains: scopes.map((_, s) => Int32Array.from(chains.flatMap((chain, c) => (chain.levelOf[s] as number) >= 0 ? [c] : []))),
+      scopeSkips: scopes.map((_, s) => Int32Array.from(skips.flatMap((entry, k) => (Array.from(entry.crossed).some((level) => ((chains[entry.chain] as RunningChain).points[level] as RunningPoint).scope === s) ? [k] : [])))),
+      chainNodes: chainNodes.map((found) => Int32Array.from(found)),
+      swapped: -1,
+    }
+    return running
   }
 
   /** Every node is made. */
@@ -624,8 +1004,12 @@ export class StageBuild implements BuildPart {
   private makeSum(sum: PlanSum, node: PlanNode, definition: NodeDefinition, ios: readonly NodeIO[], aliasIos: () => readonly NodeIO[]): RunningSum {
     const targets = this.views(sum.target)
     const downmix = downmixOf(sum)
-    const switched = sum.sources.map((source) => this.switchOf(source))
-    const skip = switched.some((sw) => sw !== null) ? new Uint16Array(sum.sources.length + 1) : null
+    // A source read across a use's boundary is read as the boundary leaves it in the buffer (`scope.ts`): its producer's switch does not
+    // leave it out (a bypassed use passes while the node writing its output is off); the uses it crosses do, while it is silent for them
+    // (`ScopeSkip`, here only: a buffer of another stage is read as it is).
+    const chains = sum.sources.map((source) => this.localChain(node.id, source))
+    const switched = sum.sources.map((source, k) => (chains[k] !== null || this.scopeChain(node.id, source) !== null ? null : this.switchOf(source)))
+    const skip = switched.some((sw) => sw !== null) || chains.some((chain) => chain !== null) ? new Uint16Array(sum.sources.length + 1) : null
     // A sink's input is read by the graph's mix too (`PlanNode.sink`), not only by the node: its sum always runs (with one source left
     // it is copied, `sumFrames`; `RunningSum.skip` says what that gives).
     const port = skip === null || sum.sources.length < 2 || sum.target === node.sink ? -1 : node.inputs.indexOf(sum.target)
@@ -643,6 +1027,10 @@ export class StageBuild implements BuildPart {
       alias = new SumAlias(skip, port, aliasIos(), lists)
     }
     if (skip !== null) {
+      for (let k = 0; k < chains.length; k++) {
+        const chain = chains[k]
+        if (chain !== null && chain !== undefined) this.boundarySums.push({ skip, k, alias, chain: chain.index, crossed: chain.crossed })
+      }
       for (let k = 0; k < switched.length; k++) {
         const sw = switched[k]
         if (sw === null || sw === undefined) continue
@@ -666,14 +1054,17 @@ export class StageBuild implements BuildPart {
    * `holder`'s binding `k` reads `buffer`: when the node writing it has a switch (here or in the global stage), or a `newest` boundary's
    * node does, the binding holds while that node is not running (ADR-0008 rule 5), settled by this stage or by the boundary.
    */
-  private holdFrom(holder: Holder, table: RunningTable | null, k: number, buffer: number): void {
+  private holdFrom(holder: Holder, table: RunningTable | null, k: number, buffer: number, reader: string): void {
     const source = this.holdSourceOf(buffer)
-    if (source === null) return
+    // Read across a use's boundary, it holds while that use is not plainly running too (ADR-0008 rule 15).
+    const chain = this.scopeChain(reader, buffer)
+    if (source === null && chain === null) return
     table?.holdable(k, this.switchEvents)
     const switched = source instanceof RunningSwitch ? source : null
-    const link: HoldLink = { holder, k, source: switched, paired: switched !== null && switched.isPaired(buffer), stage: null }
-    if (switched !== null) {
-      switched.addHolder(link, this.switchEvents)
+    const link: HoldLink = { holder, k, source: switched, paired: switched !== null && switched.isPaired(buffer), stage: null, scopes: chain?.scopes ?? null, scopePaired: chain?.paired ?? null }
+    if (switched !== null || chain !== null) {
+      if (switched !== null) switched.addHolder(link, this.switchEvents)
+      if (chain !== null) for (const sw of chain.scopes) sw.addHolder(link, this.switchEvents)
       ;(this.holdLinks ??= []).push(link)
     } else (source as BoundaryHold).links.push(link)
     ;(this.heldBindings ??= []).push({ link, table })
@@ -758,7 +1149,7 @@ export class StageBuild implements BuildPart {
       // A binding whose source can be switched off holds while its source is not running (ADR-0008 rule 5); a wider source's binding
       // reads the node's own downmix of it (a sum), whose source is the one switched.
       const bindings = (node.tables[t] as PlanNode['tables'][number]).bindings
-      for (let k = 0; k < bindings.length; k++) this.holdFrom(table, table, k, readsAt(node, bindings[k] as number)[0] as number)
+      for (let k = 0; k < bindings.length; k++) this.holdFrom(table, table, k, readsAt(node, bindings[k] as number)[0] as number, node.id)
     }
     const runningSwitch = node.switch === undefined ? null : this.makeSwitch(node, definition, values, ios, from, rewired, at)
     // Its own `NodeIO`s for reading an input in place, made only for a node one of whose sums can come down to one source.
@@ -885,7 +1276,7 @@ export class StageBuild implements BuildPart {
     }
     if (runningSwitch !== null) {
       const bindings = (node.switch as NonNullable<PlanNode['switch']>).bindings
-      for (let k = 0; k < bindings.length; k++) this.holdFrom(runningSwitch, null, k, bindings[k] as number)
+      for (let k = 0; k < bindings.length; k++) this.holdFrom(runningSwitch, null, k, bindings[k] as number, node.id)
     }
     if (from === null) {
       if (fade !== null) {
@@ -910,14 +1301,17 @@ export class StageBuild implements BuildPart {
   private makeSwitch(node: PlanNode, definition: NodeDefinition, values: Float64Array, ios: readonly NodeIO[], from: RunningNode | null, rewired: boolean, at: number): RunningSwitch {
     const plan = node.switch as NonNullable<PlanNode['switch']>
     const sources = plan.bindings.length === 0 ? NO_SOURCES : plan.bindings.map((buffer) => this.views(buffer))
-    // A node that keeps its input in its state fades its wired audio inputs too (`SwitchInputs`), on the shared scratch.
+    // A node that keeps its input in its state fades its wired audio inputs too (`SwitchInputs`), on the shared scratch, a fade of their
+    // own; a *Send*, which has no output to fade, fades its input with its outputs' fade (ADR-0008 rule 4: what it sends fades and stops
+    // with the switch).
     let inputs: SwitchInputs | null = null
-    if (keepsInput(definition)) {
+    const keeps = keepsInput(definition)
+    if (keeps || handsOut(definition)) {
       const ports = new Uint8Array(node.inputs.length)
       for (let p = 0; p < ports.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') ports[p] = 1
       if (anyMarked(ports, ports.length)) inputs = switchInputsOf(ios, ports)
     }
-    const spec = this.switchSpecOf(node, definition, inputs !== null, sources)
+    const spec = this.switchSpecOf(node, definition, keeps && inputs !== null, sources)
     const kept = from?.switch ?? null
     const runningPlan = from === null ? null : ((this.keep as StageKeep).match.running.nodes[at] as PlanNode)
     const sameWires = kept !== null && runningPlan !== null && (!rewired || switchWiring(runningPlan) === switchWiring(node)) && kept.sources.length === plan.bindings.length
@@ -925,7 +1319,7 @@ export class StageBuild implements BuildPart {
     const state = kept?.state ?? RunningSwitch.initState(this.nextSwitchState(), spec.span, spec.tail.at[0] as number, node.values[plan.param] as number, spec.bypass ? spec.total : 0)
     // Its outputs, each view once: one instance's by port, as they are; a lifted node's in one list.
     const outputs = ios.length === 1 ? (ios[0] as NodeIO).outputs : [[...new Set(ios.flatMap((io) => io.outputs.flat()))]]
-    const pairs = this.bypassOf(plan, kept)
+    const pairs = this.bypassOf(node, plan, kept)
     let unpaired: ReadonlyArray<readonly Float32Array[]> = outputs
     let pairedBuffers: readonly number[] = NO_BUFFERS
     if (pairs !== null) {
@@ -952,20 +1346,25 @@ export class StageBuild implements BuildPart {
    * widths, and a line per pair when the node declares a latency, made here (a kept node's, of the same latency and width, carried on,
    * as what it holds goes on through the install). Null for a node without pairs.
    */
-  private bypassOf(plan: NonNullable<PlanNode['switch']>, kept: RunningSwitch | null): RunningBypass | null {
+  private bypassOf(node: PlanNode, plan: NonNullable<PlanNode['switch']>, kept: RunningSwitch | null): RunningBypass | null {
     const declared = plan.bypass
     // Only where the pairs can be heard: the plan bypasses the node, a line must be fed whatever its switch says, or the kept node's
     // leftover may still pass (an install that leaves it off fades it out; a copy still to be read as in a first block under a plan that
     // leaves it off takes that plan's leftover there, and passes nothing: `mayPass`). Elsewhere (all the shipped content) nothing is made.
     if (declared === undefined || !(declared.on || declared.latency > 0 || (kept !== null && mayPass(kept)))) return null
     const latency = declared.latency
-    const pairs = declared.pairs.map((pair, p): BypassPair => {
+    const pairs = declared.pairs.map((pair): BypassPair => {
       const inputs = this.views(pair.input)
       const outputs = this.views(pair.output)
       const matrix = inputs.length === outputs.length ? null : downmixMatrix(layoutOf(inputs.length), layoutOf(outputs.length))
-      const was = kept?.bypass?.pairs[p]?.line ?? null
+      // The kept node's line of the same pair (its ports, its input's wiring: what `samePass` compares), never one by its place in the list
+      // of wired pairs. A kept node's widths and latency follow its setup, which keeping it means is the same: a line is replaced only where
+      // the install ducks.
+      const port = node.inputs.indexOf(pair.input)
+      const key = JSON.stringify([port, node.outputs.indexOf(pair.output), node.wiring[port] ?? ''])
+      const was = keptLine(kept, key)
       const line = latency <= 0 ? null : was !== null && was.latency === latency && was.rings.length === outputs.length ? was : new BypassLine(latency, outputs.length)
-      return { inputs, outputs, matrix, line }
+      return { inputs, outputs, matrix, line, key }
     })
     return new RunningBypass(pairs, latency > 0)
   }
@@ -1017,7 +1416,7 @@ export class StageBuild implements BuildPart {
       const { link, table } = held[h] as HeldBinding
       const { holder, k, source } = link
       table?.syncHold(k)
-      if (source !== null && holder.isNew(k)) settle(holder, k, linkPhase(link, phaseNext(source)), FIRST, 0, null, 0, source.spec.curve)
+      if ((source !== null || (link.scopes ?? null) !== null) && holder.isNew(k)) settle(holder, k, linkPhaseNow(link), FIRST, 0, null, 0, linkCurve(link))
       if (holder.mode(k) !== FOLLOW) away++
     }
     this.switchEvents[HOLD_AWAY] = away
@@ -1049,13 +1448,29 @@ export class StageBuild implements BuildPart {
    * bit, so a kept node doesn't move, and a new table's sources render their frame 0). Does nothing for a graph made whole.
    */
   adopt(sampled: ReadonlySet<string>, storedSets: ReadonlySet<string> = NO_KEYS): void {
+    // The uses' states have moved on since the build (shared with the running graph's): the flags follow them.
+    const scopes = this.running.scopes
+    if (scopes !== null) resyncScopes(scopes)
     // A kept node whose `whenInactive` changes: its running readers' bindings of a paired output settled first, from the running graph's
     // last block, before this stage's readers (and those of the stages adopted after it) read their carried holds (`settleRebypassed`).
     const rebypassed = this.rebypassed
     if (rebypassed !== null) for (let r = 0; r < rebypassed.length; r++) settleRebypassed((rebypassed[r] as (typeof rebypassed)[number]).kept, (rebypassed[r] as (typeof rebypassed)[number]).made)
+    // A kept use whose `whenInactive` changes, likewise (its switch is a node's), then told (`notify`) once the new readers carry them.
+    for (const { kept, made } of this.rescoped) settleRescoped(kept, made)
     this.settleHolds()
     const keep = this.keep
     if (keep === null) return
+    for (const { made } of this.rescoped) notify(made)
+    this.rescoped.length = 0
+    // A kept use's stored `active` the new plan changes: set at the install, as a kept node's value is (a set during the build wins).
+    for (const { node, value } of this.scopeStored) if (!storedSets.has(storedKey(node.id, 'active'))) {
+      node.values[0] = value[0] as number
+      const sw = node.switch as RunningSwitch
+      setSwitchStored(sw, value, 0)
+      sw.events[0] = (sw.events[0] as number) + 1
+      sw.events[RESTLESS] = 1
+    }
+    this.scopeStored.length = 0
     const respans = this.respans
     if (respans !== null) for (let r = 0; r < respans.length; r++) respanSwitch((respans[r] as (typeof respans)[number]).sw, (respans[r] as (typeof respans)[number]).from)
     this.respans = null
@@ -1192,7 +1607,10 @@ export class StageBuild implements BuildPart {
     const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
     const byId = new Map<string, RunningNode>()
     for (let n = 0; n < nodes.length; n++) byId.set((nodes[n] as RunningNode).id, nodes[n] as RunningNode)
-    const switches = nodes.filter((node) => node.switch !== null)
+    // A use's stand-in is found by its flat id (a set, a curve, MIDI), and its switch is read with the nodes' (`scope.ts`).
+    const scopes = this.finishScopes()
+    for (const scopeNode of this.scopeNodes) byId.set(scopeNode.id, scopeNode)
+    const switches = [...nodes.filter((node) => node.switch !== null), ...this.scopeNodes]
     this.stage = {
       nodes,
       byId,
@@ -1210,10 +1628,16 @@ export class StageBuild implements BuildPart {
       clock: this.clock,
       deferScan: false,
       holds: this.holdLinks ?? NO_LINKS,
+      scopes,
+      lines: linesOf(switches, scopes),
     }
     // Each binding's reader stage: a source's first read in this stage's first block is the binding's first too (`settle`).
     const links = this.holdLinks ?? NO_LINKS
     for (let h = 0; h < links.length; h++) (links[h] as HoldLink).stage = this.stage
+    if (scopes !== null) {
+      refreshScopes(this.stage, scopes)
+      flagAll(scopes)
+    }
     // A switch may be away from rest from the start when one is bound or stored off (`RESTLESS`): a voice's restart then reads them.
     this.switchEvents[RESTLESS] = switches.some((node) => (node.switch as RunningSwitch).sources.length > 0 || ((node.switch as RunningSwitch).values[(node.switch as RunningSwitch).param] as number) <= 0.5) ? 1 : 0
     return this.stage

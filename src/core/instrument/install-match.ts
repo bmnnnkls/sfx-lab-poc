@@ -1,5 +1,5 @@
 import { type NodeDefinition, type NodeSetup, requireNodeDefinition } from '../dsp'
-import type { PlanBoundary, PlanNode, PlanStage } from './plan'
+import type { PlanBoundary, PlanNode, PlanScope, PlanStage } from './plan'
 
 /*
  * How a new plan is installed over the running one by node identity (ADR-0010 rules 3 and 4; the I4a plan's "Installing by
@@ -103,6 +103,20 @@ const carriedTables = (next: PlanNode, running: PlanNode): Int16Array =>
 /** The node stays off by the plan's values: its switch has no binding and stores off (ADR-0008 rule 1). */
 const offInPlan = (node: PlanNode): boolean => node.switch !== undefined && node.switch.bindings.length === 0 && node.switch.value <= 0.5
 
+/**
+ * Node `index` of `stage` is inside a use that stays off by the plan's values (ADR-0008 rule 13): nothing of it is heard. A use bypassed so
+ * is heard by what it passes: only while its pairs' parts (what each passes, its latency) are the same in `other`, the other plan's stage,
+ * as a node's change ducks only when what it passes changes (`samePass`).
+ */
+const insideOffInPlan = (stage: PlanStage, index: number, other: PlanStage): boolean =>
+  stage.scopes?.some((scope) => scope.bindings.length === 0 && scope.value <= 0.5 && scope.members.includes(index) && (scope.bypass?.on !== true || sameParts(scope, other.scopes?.find((candidate) => candidate.id === scope.id)))) === true
+
+/** A use passes the same in both plans' stages: bypassed in both, its pairs' parts the same (`PlanScopePair.key`, latency). */
+const sameParts = (a: PlanScope, b: PlanScope | undefined): boolean => {
+  const parts = (scope: PlanScope | undefined): string => JSON.stringify(scope?.bypass?.on === true ? scope.bypass.pairs.map((pair) => [pair.key, pair.latency]) : null)
+  return b !== undefined && parts(a) === parts(b)
+}
+
 /** The node, inactive, passes its bypass pairs (ADR-0008 rule 2): only they are heard of it. */
 const passes = (node: PlanNode | undefined): boolean => node?.switch?.bypass?.on === true
 
@@ -113,8 +127,9 @@ const passes = (node: PlanNode | undefined): boolean => node?.switch?.bypass?.on
  * (`matchPlans`), and a new one that passes has no running node here, so it ducks. It is called for every changed node, kept or rebuilt,
  * and decides only for a kept one: for a rebuilt node whose running node passed, a true here keeps it from ducking as a changed node, and
  * it ducks anyway as a removed one (the running node nothing keeps); a rebuilt node that passes only in the new plan reads false, so it
- * ducks. A kept node's type and latency (a function of its setup) are unchanged: neither is compared. A change of what reaches a pair's
- * input is heard at its source, which ducks on its own.
+ * ducks. A kept node's type and latency (a function of its setup) are unchanged: neither is compared, and nor are its pairs' widths (a
+ * port's count follows the node's setup), so a kept node that passes the same keeps every line (`StageBuild.bypassOf`: by its ports and
+ * its input's wiring). A change of what reaches a pair's input is heard at its source, which ducks on its own.
  */
 const samePass = (running: PlanNode | undefined, next: PlanNode): boolean => {
   if (!passes(running) && !passes(next)) return true
@@ -136,7 +151,13 @@ const samePass = (running: PlanNode | undefined, next: PlanNode): boolean => {
  * in the new plan's values is not heard, so it does not duck (I4b "Installs and switches"); a new one counts as off before, a removed one
  * as off after.
  */
-export const matchPlans = (running: readonly PlanStage[], next: readonly PlanStage[], offNow: ((stage: number, index: number) => boolean) | null = null): PlanMatch | null => {
+export const matchPlans = (
+  running: readonly PlanStage[],
+  next: readonly PlanStage[],
+  offNow: ((stage: number, index: number) => boolean) | null = null,
+  /** Which running nodes are inside a use switched off that stays off by its value (`gatedOff`): their changes are not heard either. */
+  insideOffNow: ((stage: number, index: number) => boolean) | null = null,
+): PlanMatch | null => {
   if (running.length !== next.length || !uniqueIds(running) || !uniqueIds(next)) return null
   const kept = new Set<string>()
   let ducks = false
@@ -147,11 +168,16 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
     const from = new Int32Array(stage.nodes.length).fill(-1)
     const rewired = new Uint8Array(stage.nodes.length)
     const offBefore = (index: number): boolean => offNow !== null && offNow(s, index)
+    const insideBefore = (index: number): boolean => insideOffNow !== null && insideOffNow(s, index)
     const tables = stage.nodes.map((node, index): Int16Array | null => {
       const at = byId.get(node.id)
       const old = at === undefined ? undefined : before.nodes[at]
-      // Changed, and heard in one of the plans while switched on in it, or while it passes its pairs and they change (`samePass`).
-      const heardChange = (): boolean => (node.heard || (old?.heard ?? false)) && !(offInPlan(node) && (at === undefined || offBefore(at)) && samePass(old, node))
+      // Changed, and heard in one of the plans while switched on in it, or while it passes its pairs and they change (`samePass`); inside
+      // a use off in both, never heard.
+      const heardChange = (): boolean =>
+        (node.heard || (old?.heard ?? false)) &&
+        !(offInPlan(node) && (at === undefined || offBefore(at)) && samePass(old, node)) &&
+        !(insideOffInPlan(stage, index, before) && (at === undefined || insideBefore(at)))
       if (old === undefined || at === undefined || old.type !== node.type || !sameSetups(old.setups, node.setups)) {
         // New, or rebuilt in place of the running node of its id.
         if (heardChange()) ducks = true
@@ -169,7 +195,7 @@ export const matchPlans = (running: readonly PlanStage[], next: readonly PlanSta
     })
     // Removed, or rebuilt: the running nodes nothing keeps.
     before.nodes.forEach((node, index) => {
-      if (keeps[index] === 0 && node.heard && !(offBefore(index) && !passes(node))) ducks = true
+      if (keeps[index] === 0 && node.heard && !(offBefore(index) && !passes(node)) && !(insideBefore(index) && insideOffInPlan(before, index, stage))) ducks = true
     })
     return { running: before, from, rewired, tables }
   })

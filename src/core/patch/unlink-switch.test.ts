@@ -132,5 +132,18 @@ describe('unlinking a use keeps its switch', () => {
     expect(filter.params.active).toBe(0)
     expect(after.connections.filter((wire) => wire.to.node === filter.id && wire.to.port === 'param:active').map((wire) => wire.from.node)).toEqual(['drive'])
   })
-})
 
+  it('an inner switch bound inside the module that offers bypass takes the use\'s bypass, though not its off nor its wire', () => {
+    const module = sound(true)
+    const after = unlinkModuleUse({ ...wiredUse(module, false), nodes: wiredUse(module, false).nodes.map((node) => (node.id === 'u' ? { ...node, whenInactive: 'bypass' as const } : node)) }, 'u', [module])
+    const gain = after.nodes.find((node) => node.type === 'gain')!
+    // The gain's switch is the toggle's: it keeps that binding alone and no stored off, and is bypassed when the toggle turns it off,
+    // as the use was when it was off.
+    expect(gain.params.active).toBeUndefined()
+    expect(gain.whenInactive).toBe('bypass')
+    expect(after.connections.filter((wire) => wire.to.node === gain.id && wire.to.port === 'param:active')).toHaveLength(1)
+    // The free filter takes all three.
+    const filter = after.nodes.find((node) => node.type === 'filter')!
+    expect([filter.params.active, filter.whenInactive]).toEqual([0, 'bypass'])
+  })
+})

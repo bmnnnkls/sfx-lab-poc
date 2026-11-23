@@ -360,7 +360,9 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   `balanceLeft` and `balanceRight`, and their results boxed: *no-notes* went from 0 to 48 B a block. The sampler's
   `derive` called `midiToFrequency` and `centsToRatio` until `process` grew by the stereo path, and `node/sampler/curve`
   read 64 B a block. What held: a function that fills a caller-owned `Float64Array` (`placeGains`, `balanceGains`), or
-  the arithmetic written out in the loop; `ALLOC_SITES=1` names the site. *(engine PI I3a, steps 1 and 5)*
+  the arithmetic written out in the loop; `ALLOC_SITES=1` names the site. A walk shared by a node's switch and a use's
+  (`track`, called from `scopeGains` too) boxed its doubles from the new caller, 179 B a block in `scene/switch-use`,
+  and a copy of its own did too: written out in the caller, it read 0. *(engine PI I3a, steps 1 and 5; I4b, step 4)*
 * **A probe row can follow V8's tiering, not the code under test.** The *arp* scene read 140.58, 161.77 or 177.32 B a
   block at one commit by its place in the process, and a row lands on whichever tier ran in the window. The cause then
   was a voice's state as an object: `express` on the note-on path was optimised again after one of its fields

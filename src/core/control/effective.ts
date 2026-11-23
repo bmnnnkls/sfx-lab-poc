@@ -1,8 +1,8 @@
 import { projectWithSampleBindings } from '../preset'
-import { MODULE_NODE_TYPE, flattenPatch, setNodeParam } from '../patch'
+import { MODULE_NODE_TYPE, type Patch, flattenPatch, markFlattened, setNodeParam } from '../patch'
 import type { Project } from '../project'
 import { controlGraph, flatControlNodeId, resolveControlTarget } from './resolve'
-import { controlTargetKey, type ControlValue } from './types'
+import { type ControlTarget, controlTargetKey, type ControlValue } from './types'
 import { clampControlValue } from './values'
 
 export interface EffectiveControl extends ControlValue { readonly baseValue: number }
@@ -41,24 +41,36 @@ export const projectWithControlValues = (project: Project, overrides: readonly C
       }
       continue
     }
-    // A use's `active` has no node in the flat patch to hold it: the engine finds a use only from I4b step 4, by its scopes, and a
-    // flattened graph would hide the use's stored switch from the diff (`useSwitches`). Its override reaches the engine directly.
-    if (target.nodeType === MODULE_NODE_TYPE) continue
     const graph = controlGraph(next, target.owner, target.domain)
     if (!graph) continue
-    const patch = setNodeParam(flattenPatch(graph, project.modules), flatControlNodeId(target), target.paramId, clamped)
-    if (target.owner.kind === 'master') next = { ...next, master: { ...next.master, fx: patch } }
-    else if (target.owner.kind === 'group') {
-      const groupId = target.owner.groupId
-      next = { ...next, groups: next.groups?.map((group) => group.id !== groupId || !group.bus ? group : { ...group, bus: { ...group.bus, fx: patch } }) }
-    } else {
-      const trackId = target.owner.trackId
-      next = { ...next, tracks: next.tracks.map((track) => track.id !== trackId ? track : target.domain === 'fx' ? { ...track, fx: patch }
-        : track.kind !== 'instrument' ? track : target.domain === 'patch' ? { ...track, patch } : { ...track, noteGraph: patch }) }
+    // A use's `active` is its scope's value (I4b step 4): held by the use itself at the root of the graph, else (a use inside another, or
+    // a graph flattened already) set on the flat graph's scopes (`markFlattened`).
+    if (target.nodeType === MODULE_NODE_TYPE) {
+      const id = flatControlNodeId(target)
+      const own = graph.nodes.some((node) => node.id === id && node.type === MODULE_NODE_TYPE)
+      const patch = own ? setNodeParam(graph, id, target.paramId, clamped) : { ...flattenPatch(graph, project.modules) }
+      if (!own) markFlattened(patch, graph, new Map([[id, clamped]]))
+      next = withGraph(next, target, patch)
+      continue
     }
+    // A value of a node inside a use is written into the graph flattened, which keeps no use: marked, so its scopes are the graph's.
+    const patch = setNodeParam(flattenPatch(graph, project.modules), flatControlNodeId(target), target.paramId, clamped)
+    markFlattened(patch, graph)
+    next = withGraph(next, target, patch)
   }
   if (next === project) return project
   const { controlValues: _saved, ...projection } = next
   return projection
 }
 
+/** `project` with the graph `target` is in replaced by `patch`. */
+const withGraph = (project: Project, target: Extract<ControlTarget, { kind: 'graph' }>, patch: Patch): Project => {
+  if (target.owner.kind === 'master') return { ...project, master: { ...project.master, fx: patch } }
+  if (target.owner.kind === 'group') {
+    const groupId = target.owner.groupId
+    return { ...project, groups: project.groups?.map((group) => group.id !== groupId || !group.bus ? group : { ...group, bus: { ...group.bus, fx: patch } }) }
+  }
+  const trackId = target.owner.trackId
+  return { ...project, tracks: project.tracks.map((track) => track.id !== trackId ? track : target.domain === 'fx' ? { ...track, fx: patch }
+    : track.kind !== 'instrument' ? track : target.domain === 'patch' ? { ...track, patch } : { ...track, noteGraph: patch }) }
+}

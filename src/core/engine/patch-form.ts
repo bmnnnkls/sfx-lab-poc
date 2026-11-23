@@ -1,5 +1,6 @@
 import { type GraphPlan, type InstrumentPlan, type PlanSettings, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
-import { type Patch, createDefaultMasterGraph, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
+import { ACTIVE_PARAM } from '../dsp'
+import { type Patch, type UseScope, createDefaultMasterGraph, setNodeParam, setNodeSample, withRouteDepth } from '../patch'
 import { DEFAULT_END_LAYOUT, type EndLayout, type InsertOwner, type VoiceSettings, insertWidths } from '../project'
 import type { SampleLookup } from '../sample'
 import type { EngineCommand } from './commands'
@@ -27,7 +28,16 @@ interface Kept {
   patch: Patch | undefined
   /** The insert graph's flat patch with the values and samples set since; undefined when it came as a plan. */
   fx: Patch | undefined
+  /** Each patch's module uses (`UseScope`), their `active` as set since; empty for none. */
+  patchScopes: readonly UseScope[]
+  fxScopes: readonly UseScope[]
 }
+
+const NO_SCOPES: readonly UseScope[] = []
+
+/** `scopes` with use `id`'s `active` set to `value`, or as they are when none has that id. */
+const withActive = (scopes: readonly UseScope[], id: string, value: number): readonly UseScope[] =>
+  scopes.some((scope) => scope.id === id) ? scopes.map((scope) => (scope.id === id ? { ...scope, active: value } : scope)) : scopes
 
 /**
  * Turns the patch form of each structural command into the plan form, and hands every command on (`emit`) in order: a track added
@@ -56,7 +66,7 @@ export class PatchForm {
         break
       case 'track/setPatch':
         if (command.plan === undefined) {
-          this.setPatch(command.trackId, command.patch)
+          this.setPatch(command.trackId, command.patch, command.scopes ?? NO_SCOPES)
           return
         }
         this.planned(command.trackId, command.plan)
@@ -68,6 +78,7 @@ export class PatchForm {
         const kept = this.tracks.get(command.trackId)
         if (command.plan === undefined) {
           const known = this.known(command.type, command.trackId)
+          known.fxScopes = command.scopes ?? NO_SCOPES
           this.emit({ type: 'track/setFx', trackId: command.trackId, plan: this.fxPlan(command.graph, known) })
           known.fx = command.graph
           return
@@ -79,6 +90,7 @@ export class PatchForm {
         if (command.plan === undefined) {
           const known = this.known(command.type, command.trackId)
           known.layout = command.layout
+          known.fxScopes = command.scopes ?? NO_SCOPES
           this.emit({ type: 'track/setLayout', trackId: command.trackId, layout: command.layout, plan: this.fxPlan(command.graph, known) })
           known.fx = command.graph
           return
@@ -92,7 +104,7 @@ export class PatchForm {
       }
       case 'master/setFx':
         if (command.plan === undefined) {
-          this.emit({ type: 'master/setFx', plan: this.graphPlan(command.graph, { kind: 'master' }) })
+          this.emit({ type: 'master/setFx', plan: this.graphPlan(command.graph, { kind: 'master' }, command.scopes ?? NO_SCOPES) })
           return
         }
         break
@@ -119,21 +131,21 @@ export class PatchForm {
     return kept
   }
 
-  private settings(voices?: VoiceSettings): PlanSettings {
-    return { sampleRate: this.sampleRate, ...(this.samples.infos ? { samples: this.samples.infos } : {}), ...(voices ? { voiceWidth: voiceWidthOf(voices) } : {}) }
+  private settings(voices?: VoiceSettings, scopes: readonly UseScope[] = NO_SCOPES): PlanSettings {
+    return { sampleRate: this.sampleRate, ...(this.samples.infos ? { samples: this.samples.infos } : {}), ...(voices ? { voiceWidth: voiceWidthOf(voices) } : {}), ...(scopes.length > 0 ? { scopes } : {}) }
   }
 
-  private instrumentPlan(patch: Patch, voices: VoiceSettings): InstrumentPlan {
-    return compileInstrumentPlan(patch, this.settings(voices))
+  private instrumentPlan(patch: Patch, voices: VoiceSettings, scopes: readonly UseScope[]): InstrumentPlan {
+    return compileInstrumentPlan(patch, this.settings(voices, scopes))
   }
 
-  private graphPlan(graph: Patch, owner: InsertOwner): GraphPlan {
+  private graphPlan(graph: Patch, owner: InsertOwner, scopes: readonly UseScope[]): GraphPlan {
     const { input, output } = insertWidths(owner)
-    return compileGraphPlan(graph, this.settings(), input, output)
+    return compileGraphPlan(graph, this.settings(undefined, scopes), input, output)
   }
 
   private fxPlan(graph: Patch, kept: Kept): GraphPlan {
-    return this.graphPlan(graph, kept.kind === 'instrument' ? { kind: 'instrument', layout: kept.layout, width: kept.width } : { kind: kept.kind, layout: kept.layout })
+    return this.graphPlan(graph, kept.kind === 'instrument' ? { kind: 'instrument', layout: kept.layout, width: kept.width } : { kind: kept.kind, layout: kept.layout }, kept.fxScopes)
   }
 
   /**
@@ -146,20 +158,20 @@ export class PatchForm {
       if (command.plan !== undefined) {
         const width = instrumentWidth(command.plan)
         this.emit(command)
-        this.tracks.set(command.trackId, { kind: 'instrument', layout, voices: command.voices, width, patch: undefined, fx: undefined })
+        this.tracks.set(command.trackId, { kind: 'instrument', layout, voices: command.voices, width, patch: undefined, fx: undefined, patchScopes: NO_SCOPES, fxScopes: NO_SCOPES })
         return
       }
-      const { patch, fx, ...rest } = command
-      const plan = this.instrumentPlan(patch, command.voices)
-      const kept: Kept = { kind: 'instrument', layout, voices: command.voices, width: instrumentWidth(plan), patch, fx }
+      const { patch, fx, patchScopes, fxScopes, ...rest } = command
+      const plan = this.instrumentPlan(patch, command.voices, patchScopes ?? NO_SCOPES)
+      const kept: Kept = { kind: 'instrument', layout, voices: command.voices, width: instrumentWidth(plan), patch, fx, patchScopes: patchScopes ?? NO_SCOPES, fxScopes: fxScopes ?? NO_SCOPES }
       this.emit({ ...rest, plan, fxPlan: this.fxPlan(fx, kept) })
       this.tracks.set(command.trackId, kept)
       return
     }
-    const kept: Kept = { kind: command.kind, layout, voices: null, width: 0, patch: undefined, fx: undefined }
+    const kept: Kept = { kind: command.kind, layout, voices: null, width: 0, patch: undefined, fx: undefined, patchScopes: NO_SCOPES, fxScopes: command.fxPlan === undefined ? (command.fxScopes ?? NO_SCOPES) : NO_SCOPES }
     if (command.fxPlan !== undefined) this.emit(command)
     else {
-      const { fx, ...rest } = command
+      const { fx, fxScopes: _scopes, ...rest } = command
       this.emit({ ...rest, fxPlan: this.fxPlan(fx, kept) } as EngineCommand)
       kept.fx = fx
     }
@@ -167,12 +179,13 @@ export class PatchForm {
   }
 
   /** A patch set on an instrument: its plan, and its insert graph's at the new width when the width changed. */
-  private setPatch(trackId: string, patch: Patch): void {
+  private setPatch(trackId: string, patch: Patch, scopes: readonly UseScope[]): void {
     const kept = this.known('track/setPatch', trackId)
     if (kept.kind !== 'instrument' || !kept.voices) throw new Error(`track/setPatch on ${trackId}: not an instrument track`)
-    const plan = this.instrumentPlan(patch, kept.voices)
+    const plan = this.instrumentPlan(patch, kept.voices, scopes)
     const fxPlan = this.widened(trackId, kept, plan, 'track/setPatch')
     kept.patch = patch
+    kept.patchScopes = scopes
     this.emit({ type: 'track/setPatch', trackId, plan })
     if (fxPlan) this.emit({ type: 'track/setFx', trackId, plan: fxPlan })
   }
@@ -192,7 +205,7 @@ export class PatchForm {
       return false
     }
     if (!kept.patch) throw new Error(`track/setVoices on ${command.trackId}: a change that rebuilds the instrument needs its plan, and its patch came as a plan`)
-    const plan = this.instrumentPlan(kept.patch, command.voices)
+    const plan = this.instrumentPlan(kept.patch, command.voices, kept.patchScopes)
     const fxPlan = this.widened(command.trackId, kept, plan, 'track/setVoices')
     kept.voices = command.voices
     this.emit({ ...command, plan })
@@ -224,6 +237,11 @@ export class PatchForm {
     const instrument = kept.kind === 'instrument'
     if (instrument && graph !== 'fx' && kept.patch && hasNode(kept.patch, nodeId)) kept.patch = setNodeParam(kept.patch, nodeId, paramId, value)
     if ((!instrument || graph !== 'patch') && kept.fx && hasNode(kept.fx, nodeId)) kept.fx = setNodeParam(kept.fx, nodeId, paramId, value)
+    // A use's `active` is its scope's value (`UseScope.active`).
+    if (paramId === ACTIVE_PARAM) {
+      if (instrument && graph !== 'fx') kept.patchScopes = withActive(kept.patchScopes, nodeId, value)
+      if (!instrument || graph !== 'patch') kept.fxScopes = withActive(kept.fxScopes, nodeId, value)
+    }
   }
 
   private keepDepth(trackId: string, wireId: string, depth: number, graph: 'patch' | 'fx'): void {

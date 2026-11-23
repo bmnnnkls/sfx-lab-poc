@@ -1,13 +1,14 @@
 import type { TrackExpression } from '../dsp'
 import type { SampleLookup } from '../sample'
 import type { RunningNode, RunningStage } from './executor'
+import { insideOff } from './scope'
 import { type BoundaryHold, type RunningSwitch, boundaryHold, switchedOff } from './switch'
 import type { Automation } from './automation'
 import { setStageSample } from './executor'
 import { AutomationPart, type BuildPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
 import { type PlanMatch, anyHeard, matchPlans, steadyBuffers } from './install-match'
 import { LaneSum, Lanes, NO_UNISON, type UnisonSettings, sumTaps, sumWidth } from './lanes'
-import type { InstrumentPlan } from './plan'
+import { type InstrumentPlan, pointsOn, sinkBufferOf } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type InstrumentMix, channelPairs, instrumentMix } from './instrument-mix'
 import { StageBuild, followPlaying, playingNow, stageContext, stageUnits, storedKey } from './stage-build'
@@ -88,10 +89,10 @@ export class VoiceRecipe {
     this.sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
     this.newest = plan.boundaries.filter(({ kind }) => kind === 'newest')
     if (lanes.count > 1) {
-      const read = [...plan.voice.nodes.filter((node) => node.sink >= 0).map((node) => node.sink), ...this.sums.map(({ source }) => source).filter((source) => source >= 0)]
+      const read = [...plan.voice.nodes.flatMap((node, n) => (node.sink >= 0 ? [sinkBufferOf(plan.voice, n)] : [])), ...this.sums.map(({ source }) => source).filter((source) => source >= 0)]
       for (const buffer of read) if (!this.sumOf.has(buffer)) this.sumOf.set(buffer, this.summed.add('lanes', sumWidth(lanes, at(buffer).channels)))
     }
-    this.sinkSlots = plan.voice.nodes.filter((node) => node.sink >= 0).map((node) => node.sink)
+    this.sinkSlots = plan.voice.nodes.flatMap((node, n) => (node.sink >= 0 ? [sinkBufferOf(plan.voice, n)] : []))
     const voiceSum = at(plan.voiceSum).channels
     // Each voice-stage sink's channels (or its sum of the lanes') into the voice sum's, sink by sink: per channel the voices' sinks add
     // up in the patch's order.
@@ -525,7 +526,12 @@ export class InstrumentBuild extends GraphBuild {
       const copies = stage === 0 ? [of.global] : stage === 1 ? [of.shared] : of.copies.flatMap((stages) => stages)
       return copies.length > 0 && copies.every((copy) => switchedOff(copy.nodes[index] as RunningNode))
     }
-    const match: PlanMatch | null = running === null ? null : matchPlans(playing(running), stagesOf(plan), offNow(running))
+    // And a running node inside a use switched off by its value, in every copy: a change to it is not heard either.
+    const insideOffNow = (of: RunningInstrument) => (stage: number, index: number): boolean => {
+      const copies = stage === 0 ? [of.global] : stage === 1 ? [of.shared] : of.copies.flatMap((stages) => stages)
+      return copies.length > 0 && copies.every((copy) => insideOff(copy, index))
+    }
+    const match: PlanMatch | null = running === null ? null : matchPlans(playing(running), stagesOf(plan), offNow(running), insideOffNow(running))
     // Each stage over the running one of the same copy, when the plans match.
     const was = running as RunningInstrument
     const keep = (stage: number, at: RunningStage | null) => (match === null || at === null ? null : { match: match.stages[stage]!, stage: at })
@@ -547,14 +553,26 @@ export class InstrumentBuild extends GraphBuild {
     const byTarget = new Map<number, BoundaryHold>()
     newest.forEach((boundary, index) => {
       const node = boundary.source < 0 ? -1 : plan.voice.nodes.findIndex((candidate) => candidate.outputs.includes(boundary.source))
-      if (node < 0 || plan.voice.nodes[node]?.switch === undefined) return
+      // A use's output (a point of the voice stage): its shared readers hold by the uses whose points it is too (ADR-0008 rule 15),
+      // outermost first.
+      const points = boundary.source < 0 ? [] : pointsOn(plan.voice, boundary.source)
+      if (node < 0 || (plan.voice.nodes[node]?.switch === undefined && points.length === 0)) return
       // A paired output of a node that can be bypassed runs while it is bypassed: its shared readers' bindings follow it then.
-      const hold = boundaryHold(index, node, plan.voice.nodes[node]?.switch?.bypass?.pairs.some((pair) => pair.output === boundary.source) === true)
+      const hold = boundaryHold(
+        index,
+        node,
+        plan.voice.nodes[node]?.switch?.bypass?.pairs.some((pair) => pair.output === boundary.source) === true,
+        Int32Array.from(points, ([s]) => s),
+        Uint8Array.from(points, ([s, p]) => (plan.voice.scopes?.[s]?.points[p]?.paired === true ? 1 : 0)),
+      )
       byTarget.set(boundary.target, hold)
       boundaryHolds.push(hold)
     })
     const sharedOuter = (buffer: number): RunningSwitch | BoundaryHold | null => global.switchOf(buffer) ?? byTarget.get(buffer) ?? null
     const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, running === null ? null : was.shared), over, sharedOuter)
+    // A binding of a global buffer read across a use's boundary holds by that use's part in the global stage (ADR-0008 rule 15).
+    const outerScopes = (reader: string, buffer: number) => global.scopeChain(reader, buffer)
+    shared.outerScopes = outerScopes
     // A copy over a running one places its kept nodes' views; a copy the running instrument has none of creates every node (its units
     // worked out once, when a copy needs them).
     const keptUnits = stageUnits(plan.voice, match?.stages[2])
@@ -572,7 +590,9 @@ export class InstrumentBuild extends GraphBuild {
         () =>
           Array.from({ length: lanes }, (_, lane) => {
             const at = match === null ? null : runningCopy(slot, lane)
-            return new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over, outer)
+            const copy = new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over, outer)
+            copy.outerScopes = outerScopes
+            return copy
           }),
         (stages) => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression),
         VOICE_UNITS_PER_LANE * lanes,

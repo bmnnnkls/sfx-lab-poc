@@ -3,7 +3,7 @@ import { projectWithControlValues } from '../control'
 import { ACTIVE_PARAM, ACTIVE_SPEC, findNodeDefinition } from '../dsp'
 import type { EngineCommand, EngineSettings } from '../engine'
 import { type GraphPlan, type InstrumentPlan, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
-import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, engineNoteGraph, flattenPatch, playedChannels, routeDepth, routeTail, useSwitches } from '../patch'
+import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, type ScopedPatch, type UseScope, engineNoteGraph, flattenScopes, playedChannels, routeDepth, routeTail, switchesOf } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
 import { tuningDataOf, tuningTableOf } from '../tuning'
 
@@ -26,10 +26,12 @@ const builtWith = (node: PatchNode, samples: SampleChannels): number[] => {
  * it is switched off (`whenInactive`, ADR-0008 rule 2; its `active` is a value). A route's id is part of it, since `setRouteDepth`
  * finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
  */
-const structureOf = (patch: Patch, samples: SampleChannels): string =>
+const structureOf = (patch: Patch, samples: SampleChannels, scopes: readonly UseScope[] = []): string =>
   JSON.stringify([
     patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, node.tuningId ?? null, node.whenInactive ?? null, ...builtWith(node, samples)]),
     patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
+    // A use's scope as the plan compiles it (I4b decision 4): its `whenInactive`, the wires into its socket and its pairs; its `active` is a value.
+    ...(scopes.length === 0 ? [] : [scopes.map((scope) => [scope.id, scope.whenInactive ?? null, scope.sockets.map((wire) => [wire.from.node, wire.from.port]), scope.bypass.map((pair) => [pair.input, pair.output])])]),
   ])
 
 /**
@@ -45,15 +47,20 @@ interface Sides {
   readonly settings?: EngineSettings
 }
 
+
+
 /** An instrument's plan, compiled for its voices (`voiceWidthOf`) as the engine builds it. */
-const instrumentPlanOf = (flat: Patch, voices: VoiceSettings, samples: SampleChannels, settings: EngineSettings): InstrumentPlan =>
-  compileInstrumentPlan(flat, { sampleRate: settings.sampleRate, samples, voiceWidth: voiceWidthOf(voices) })
+const instrumentPlanOf = (flat: ScopedPatch, voices: VoiceSettings, samples: SampleChannels, settings: EngineSettings): InstrumentPlan =>
+  compileInstrumentPlan(flat.patch, { sampleRate: settings.sampleRate, samples, voiceWidth: voiceWidthOf(voices), ...scopesOf(flat) })
 
 /** An insert graph's plan, compiled for what its owner hands it and its owner's layout (`insertWidths`). */
-const insertPlanOf = (flat: Patch, owner: InsertOwner, samples: SampleChannels, settings: EngineSettings): GraphPlan => {
+const insertPlanOf = (flat: ScopedPatch, owner: InsertOwner, samples: SampleChannels, settings: EngineSettings): GraphPlan => {
   const { input, output } = insertWidths(owner)
-  return compileGraphPlan(flat, { sampleRate: settings.sampleRate, samples }, input, output)
+  return compileGraphPlan(flat.patch, { sampleRate: settings.sampleRate, samples, ...scopesOf(flat) }, input, output)
 }
+
+/** A plan's scopes (`PlanSettings.scopes`), absent with no use: a patch without one compiles as it always did. */
+const scopesOf = (flat: ScopedPatch): { readonly scopes?: readonly UseScope[] } => (flat.scopes.length === 0 ? {} : { scopes: flat.scopes })
 
 /** `make()`, worked out once, the first time it is asked for. */
 const once = <T>(make: () => T): (() => T) => {
@@ -61,13 +68,13 @@ const once = <T>(make: () => T): (() => T) => {
   return () => (made ??= { value: make() }).value
 }
 
-/** The structural command that replaces a graph, given the graph flattened: in the plan form or the patch form. */
-type Replace = (flat: Patch) => EngineCommand
+/** The structural command that replaces a graph, given the graph flattened with its scopes: in the plan form or the patch form. */
+type Replace = (flat: ScopedPatch) => EngineCommand
 
 /**
- * The engine only knows plain nodes, so module uses are expanded first. A knob on a module then reaches the
- * engine as an ordinary parameter change of an inner node, and editing a module's definition updates every
- * track that uses it.
+ * Module uses are expanded first (`flattenScopes`): the engine plays the flat patch, each use a scope beside it (its switch, its boundary
+ * and its pairs, I4b decision 4). A knob on a module then reaches the engine as an ordinary parameter change of an inner node, a use's
+ * `active` as a value on its flat id, and editing a module's definition updates every track that uses it.
  */
 const diffPatch = (
   /** `patch` is the instrument's sound patch, `fx` a track's insert graph, `master` the master bus's. */
@@ -81,12 +88,14 @@ const diffPatch = (
   /** Replace it whatever changed: an insert graph whose instrument's width changed (its plan is compiled for that width). */
   forced = false,
 ): EngineCommand[] => {
-  if (forced) return [replace(flattenPatch(nextPatch, nextModules))]
+  if (forced) return [replace(flattenScopes(nextPatch, nextModules))]
   if (prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
-  const prev = flattenPatch(prevPatch, prevModules)
-  const next = flattenPatch(nextPatch, nextModules)
+  const prevScoped = flattenScopes(prevPatch, prevModules)
+  const nextScoped = flattenScopes(nextPatch, nextModules)
+  const prev = prevScoped.patch
+  const next = nextScoped.patch
   if (prev === next && samplesBefore === samplesAfter) return []
-  if (structureOf(prev, samplesBefore) !== structureOf(next, samplesAfter)) return [replace(next)]
+  if (structureOf(prev, samplesBefore, prevScoped.scopes) !== structureOf(next, samplesAfter, nextScoped.scopes)) return [replace(nextScoped)]
 
   // Same wiring: push only what changed so knobs, pickers and routes' depths work without rebuilding the voice.
   const commands: EngineCommand[] = []
@@ -128,10 +137,10 @@ const diffPatch = (
       )
     }
   }
-  // A use's `active` is a value on its flat id, as a node's is (ADR-0008 rule 12); the flat patch has no use, so its switches come
-  // from the unflattened one. The engine knows no use yet and leaves the set alone (I4b step 4 finds it among the plan's scopes).
-  const switchesBefore = useSwitches(prevPatch, prevModules)
-  for (const [nodeId, value] of useSwitches(nextPatch, nextModules)) {
+  // A use's `active` is a value on its flat id, as a node's is (ADR-0008 rule 12): the engine finds the use among its plan's scopes. A
+  // nested use's, an outer knob's that exposes it included, is its scope's (`UseScope.active`).
+  const switchesBefore = switchesOf(prevScoped.scopes)
+  for (const [nodeId, value] of switchesOf(nextScoped.scopes)) {
     if (switchesBefore.get(nodeId) === value) continue
     commands.push(
       slot === 'master'
@@ -162,7 +171,7 @@ const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides
   const voices = !sameVoiceSettings(prev.voices, next.voices)
   // A change of the count, the lanes or the spread across 0 builds the instrument again, from the patch as it is now.
   const rebuildsVoices = voices && rebuildsInstrument(prev.voices, next.voices)
-  const replace: Replace = (flat) => (settings ? { type: 'track/setPatch', trackId: next.id, plan: plan() } : { type: 'track/setPatch', trackId: next.id, patch: flat })
+  const replace: Replace = (flat) => (settings ? { type: 'track/setPatch', trackId: next.id, plan: plan() } : { type: 'track/setPatch', trackId: next.id, patch: flat.patch, ...scopesOf(flat) })
   const commands = diffPatch('patch', next.id, prev.patch, next.patch, sides, replace)
   const patched = commands.length === 1 && commands[0]?.type === 'track/setPatch'
   if (patched && settings && rebuildsVoices) commands.length = 0
@@ -203,18 +212,18 @@ const ownerOf = (track: Track | BusGroup, width: () => number): InsertOwner => {
 
 /** The command that replaces an insert graph, and the `setLayout` that rebuilds it at a new width: plans in the plan form, flat patches in the patch form. */
 const replaceFx = (trackId: string, sides: Sides, owner: () => InsertOwner): Replace => (flat) =>
-  sides.settings ? { type: 'track/setFx', trackId, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setFx', trackId, graph: flat }
+  sides.settings ? { type: 'track/setFx', trackId, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setFx', trackId, graph: flat.patch, ...scopesOf(flat) }
 
 const setLayout = (trackId: string, layout: EndLayout, fx: Patch, sides: Sides, owner: () => InsertOwner): EngineCommand => {
-  const flat = flattenPatch(fx, sides.after)
-  return sides.settings ? { type: 'track/setLayout', trackId, layout, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setLayout', trackId, layout, graph: flat }
+  const flat = flattenScopes(fx, sides.after)
+  return sides.settings ? { type: 'track/setLayout', trackId, layout, plan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { type: 'track/setLayout', trackId, layout, graph: flat.patch, ...scopesOf(flat) }
 }
 
 const diffTrack = (prev: Track, next: Track, sides: Sides): EngineCommand[] => {
   const { settings } = sides
   // The instrument's plan for the new project, compiled once whoever asks first: the patch's or the voices' command, or the insert
   // graph's plan, which is compiled for its width.
-  const plan = once(() => (next.kind === 'instrument' && settings ? instrumentPlanOf(flattenPatch(next.patch, sides.after), next.voices, sides.samplesAfter, settings) : undefined))
+  const plan = once(() => (next.kind === 'instrument' && settings ? instrumentPlanOf(flattenScopes(next.patch, sides.after), next.voices, sides.samplesAfter, settings) : undefined))
   const owner = () => ownerOf(next, () => instrumentWidth(plan() as InstrumentPlan))
   let rebuilt = false
   let commands: EngineCommand[] = []
@@ -227,7 +236,7 @@ const diffTrack = (prev: Track, next: Track, sides: Sides): EngineCommand[] => {
   // engine compiling the patch form matches it itself).
   const widened =
     rebuilt && !relaid && settings !== undefined && prev.kind === 'instrument' &&
-    instrumentWidth(instrumentPlanOf(flattenPatch(prev.patch, sides.before), prev.voices, sides.samplesBefore, settings)) !== instrumentWidth(plan() as InstrumentPlan)
+    instrumentWidth(instrumentPlanOf(flattenScopes(prev.patch, sides.before), prev.voices, sides.samplesBefore, settings)) !== instrumentWidth(plan() as InstrumentPlan)
   commands.push(...diffPatch('fx', next.id, prev.fx, next.fx, sides, replaceFx(next.id, sides, owner), widened))
   if (prev.kind !== 'return' && next.kind !== 'return' && !sameSends(prev.sends, next.sends)) {
     commands.push({ type: 'track/setSends', trackId: next.id, sends: next.sends })
@@ -256,8 +265,8 @@ const layoutField = (owner: { readonly layout?: EndLayout }) => (endLayoutOf(own
 
 /** An insert graph as `track/add` carries it: its plan (`fxPlan`) in the plan form, its flat patch (`fx`) in the patch form. */
 const insertField = (fx: Patch, owner: () => InsertOwner, sides: Sides): { readonly fx: Patch } | { readonly fxPlan: GraphPlan } => {
-  const flat = flattenPatch(fx, sides.after)
-  return sides.settings ? { fxPlan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { fx: flat }
+  const flat = flattenScopes(fx, sides.after)
+  return sides.settings ? { fxPlan: insertPlanOf(flat, owner(), sides.samplesAfter, sides.settings) } : { fx: flat.patch, ...(flat.scopes.length > 0 ? { fxScopes: flat.scopes } : {}) }
 }
 
 const addBusCommand = (group: BusGroup, route: ChannelRoute, sides: Sides): EngineCommand => ({
@@ -292,7 +301,8 @@ const addTrackCommand = (track: Track, route: ChannelRoute, sides: Sides, tuning
     case 'audio':
       return { type: 'track/add', kind: 'audio', trackId: track.id, ...insertField(track.fx, () => ownerOf(track, () => 0), sides), sends: track.sends, clips: track.clips, ...mix }
     case 'instrument': {
-      const patch = flattenPatch(track.patch, modules)
+      const scoped = flattenScopes(track.patch, modules)
+      const patch = scoped.patch
       const noteGraph = engineNoteGraph(track.noteGraph, modules)
       const rest = {
         sends: track.sends,
@@ -304,10 +314,13 @@ const addTrackCommand = (track: Track, route: ChannelRoute, sides: Sides, tuning
         ...(tuning && { tuning }),
       }
       const settings = sides.settings
-      if (!settings) return { type: 'track/add', kind: 'instrument', trackId: track.id, patch, noteGraph, fx: flattenPatch(track.fx, modules), ...rest }
+      if (!settings) {
+        const fx = flattenScopes(track.fx, modules)
+        return { type: 'track/add', kind: 'instrument', trackId: track.id, patch, noteGraph, fx: fx.patch, ...(scoped.scopes.length > 0 ? { patchScopes: scoped.scopes } : {}), ...(fx.scopes.length > 0 ? { fxScopes: fx.scopes } : {}), ...rest }
+      }
       // The plan form: the insert graph compiled for the instrument's width.
-      const plan = instrumentPlanOf(patch, track.voices, sides.samplesAfter, settings)
-      const fxPlan = insertPlanOf(flattenPatch(track.fx, modules), ownerOf(track, () => instrumentWidth(plan)), sides.samplesAfter, settings)
+      const plan = instrumentPlanOf(scoped, track.voices, sides.samplesAfter, settings)
+      const fxPlan = insertPlanOf(flattenScopes(track.fx, modules), ownerOf(track, () => instrumentWidth(plan)), sides.samplesAfter, settings)
       return { type: 'track/add', kind: 'instrument', trackId: track.id, plan, noteGraph, fxPlan, ...rest }
     }
   }
@@ -389,10 +402,10 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   const samplesChanged = [...listed.keys(), ...samplesAfter.keys()].some((id) => playedChannels(id, listed) !== playedChannels(id, samplesAfter))
   const sides: Sides = { before: prev?.modules ?? [], after: next.modules, samplesBefore: samplesChanged ? listed : samplesAfter, samplesAfter, ...(settings && { settings }) }
   if (prev?.tempo !== next.tempo) commands.push({ type: 'transport/setTempo', bpm: next.tempo })
-  const master: Replace = (flat) => (settings ? { type: 'master/setFx', plan: insertPlanOf(flat, { kind: 'master' }, samplesAfter, settings) } : { type: 'master/setFx', graph: flat })
+  const master: Replace = (flat) => (settings ? { type: 'master/setFx', plan: insertPlanOf(flat, { kind: 'master' }, samplesAfter, settings) } : { type: 'master/setFx', graph: flat.patch, ...scopesOf(flat) })
   commands.push(
     ...(prev === null
-      ? [master(flattenPatch(next.master.fx, next.modules))]
+      ? [master(flattenScopes(next.master.fx, next.modules))]
       : diffPatch('master', '', prev.master.fx, next.master.fx, sides, master)),
   )
   if ((prev?.master.volume ?? 1) !== (next.master.volume ?? 1)) {

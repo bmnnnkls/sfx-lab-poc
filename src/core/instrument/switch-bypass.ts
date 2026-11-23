@@ -45,12 +45,22 @@ export interface BypassPair {
   readonly matrix: DownmixMatrix | null
   /** Null when the node declares no latency. */
   readonly line: BypassLine | null
+  /**
+   * What the pair is, across installs: its ports and its input's wiring (a node's), or its part's identity (`PlanScopePair.key`, a use's).
+   * A kept node or use keeps a pair's line only for the pair with the same key: a line holds what its own input fed it.
+   */
+  readonly key: string
 }
 
 /** A copy of a node's pairs (`PlanBypass`), and the sums of its own that write their inputs, which run while it passes them. */
 export class RunningBypass {
   /** The node's sums whose target is a pair's input: set once the node's sums are made (`StageBuild.step`). */
   sums: readonly RunningSum[] = []
+  /**
+   * While a use around the node fades its inner inputs (`innerInputGains`), set for the node's block: each line takes its whole input at
+   * these gains, so what it keeps comes up and goes down unheard, as a running node's input does (ADR-0008 rule 3). Null otherwise.
+   */
+  inGains: Float64Array | null = null
 
   constructor(
     readonly pairs: readonly BypassPair[],
@@ -67,7 +77,7 @@ const SOURCE = new Float32Array(MAX_BLOCK_FRAMES)
  * downmix (`SOURCE`), through the line when it has one (written at `start`, read `latency` frames back). Does not move the line on
  * (`moveLines`): every channel of a block writes at the same place.
  */
-const sourceOf = (pair: BypassPair, o: number, frames: number): Float32Array => {
+const sourceOf = (pair: BypassPair, o: number, frames: number, inGains: Float64Array | null): Float32Array => {
   const matrix = pair.matrix
   const line = pair.line
   if (matrix === null && line === null) return pair.inputs[o] as Float32Array
@@ -99,7 +109,7 @@ const sourceOf = (pair: BypassPair, o: number, frames: number): Float32Array => 
     let read = write - latency
     if (read < 0) read += size
     for (let i = 0; i < frames; i++) {
-      ring[write] = source[i] as number
+      ring[write] = inGains === null ? (source[i] as number) : (source[i] as number) * (inGains[i] as number)
       source[i] = ring[read] as number
       if (++write === size) write = 0
       if (++read === size) read = 0
@@ -138,7 +148,7 @@ export const feedLines = (bypass: RunningBypass, frames: number, clock: number):
   for (let p = 0; p < pairs.length; p++) {
     const pair = pairs[p] as BypassPair
     if (pair.line === null) continue
-    for (let o = 0; o < pair.outputs.length; o++) sourceOf(pair, o, frames)
+    for (let o = 0; o < pair.outputs.length; o++) sourceOf(pair, o, frames, bypass.inGains)
   }
   moveLines(bypass, frames, clock)
 }
@@ -156,7 +166,7 @@ export const passPairs = (bypass: RunningBypass, frames: number, clock: number, 
     const outputs = pair.outputs
     for (let o = 0; o < outputs.length; o++) {
       const out = outputs[o] as Float32Array
-      const source = sourceOf(pair, o, frames)
+      const source = sourceOf(pair, o, frames, bypass.inGains)
       if (gain === 1) {
         if (source.length === out.length) out.set(source)
         else for (let i = 0; i < frames; i++) out[i] = source[i] as number
@@ -181,7 +191,7 @@ export const mixPairs = (bypass: RunningBypass, frames: number, clock: number, g
     const outputs = pair.outputs
     for (let o = 0; o < outputs.length; o++) {
       const out = outputs[o] as Float32Array
-      const source = sourceOf(pair, o, frames)
+      const source = sourceOf(pair, o, frames, bypass.inGains)
       for (let i = 0; i < frames; i++) {
         const g = gains[i] as number
         if (g >= 1) continue
@@ -199,6 +209,18 @@ export const clearPairs = (bypass: RunningBypass): void => {
   for (let p = 0; p < pairs.length; p++) {
     const outputs = (pairs[p] as BypassPair).outputs
     for (let o = 0; o < outputs.length; o++) (outputs[o] as Float32Array).fill(0)
+  }
+}
+
+/**
+ * Every line of the pairs starts from silence at its next block, as after a gap (`readyLines`): a voice that starts from silence holds
+ * nothing of its last note, whose clock its idle copy did not move on. Allocates nothing.
+ */
+export const restartLines = (bypass: RunningBypass): void => {
+  const pairs = bypass.pairs
+  for (let p = 0; p < pairs.length; p++) {
+    const line = (pairs[p] as BypassPair).line
+    if (line !== null) line.at[1] = Number.NaN
   }
 }
 

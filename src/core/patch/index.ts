@@ -42,7 +42,7 @@ export { type NoteGraphNodeSpec, noteGraphFrom } from './note-graph-builder'
 export { type EngineNoteGraph, type EngineNoteNode, engineNoteGraph } from './bake'
 export { type RandomizeOptions, randomizeParams } from './randomize'
 export { DRAWBAR_MODULE_ID, type ExampleModule, OVERTONE_MODULE_ID, exampleModules, findExampleModule } from './example-modules'
-export { containsModule, expandModuleUse, flattenPatch, modulesUsedBy, unlinkModuleUse, useSwitches } from './flatten'
+export { type ScopedPatch, type UseScope, containsModule, expandModuleUse, flattenPatch, flattenScopes, markFlattened, modulesUsedBy, switchesOf, unlinkModuleUse, useSwitches } from './flatten'
 export {
   type GroupResult,
   createModuleUse,

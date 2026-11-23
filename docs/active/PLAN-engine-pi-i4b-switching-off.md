@@ -276,16 +276,21 @@ reader lists make cheap to revisit but does not change.
   with their fades.
 * **The fade** is a raised cosine over `fadeMs` (5 by default, 0 to 20), so its gain has no corner where it starts or
   ends, at the **outermost switched unit** (decision 3): a node fades its own outputs; a use fades at its boundary
-  outputs while its inner nodes run on to the fade's end, and a node inside it does not fade again. Fading off, the
-  outputs go from the processed signal to what the part leaves behind (silence, or the bypass source); fading on, the
-  node runs from the block's start (after a reset if the wake rule asks) and the outputs come up from what it left. A
-  node that keeps its input in its state (it declares a tail or a gap) and has an audio input wired fades its inputs,
-  then its outputs, switching off, and its outputs, then its inputs, switching on: two fades, so what froze in it ends
-  in silence and a signal through it passes one fade. Into bypass the two fades go the other way: its outputs crossfade
-  to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up first,
-  unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade turns the
-  fade round from its level, its speed turning round over a sixteenth of the fade so the gain's slope stays continuous
-  (the duck turns round from its level too, but linearly, with a corner). A part stops computing only after its fade.
+  outputs while its inner nodes run on to the fade's end, and no node inside it fades its outputs again. Fading off, the
+  outputs go from the processed signal to what the part leaves behind (silence, or the bypass source); fading
+  on, the node runs from the block's start (after a reset if the wake rule asks) and the outputs come up from what it
+  left. A node that keeps its input in its state (it declares a tail or a gap) and has an audio input wired fades its
+  inputs, then its outputs, switching off, and its outputs, then its inputs, switching on: two fades, so what froze in
+  it ends in silence and a signal through it passes one fade. Into bypass the two fades go the other way: its outputs
+  crossfade to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up
+  first, unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade
+  turns the fade round from its level, its speed turning round over a sixteenth of the fade so the gain's slope stays
+  continuous (the duck turns round from its level too, but linearly, with a corner). A part stops computing only after
+  its fade. What is heard fading when a use switches is its boundary; a node inside it that keeps its input in its
+  state and has an audio input wired fades its inputs, unheard, in the order given for a node's switch, so the use
+  takes two fades as that node would. A node that hands what it reads out of the graph as it runs (a *Send*) has no
+  output to fade: it fades its input with the switch's fade, its own or a use's around it, so what it sends fades and
+  stops with the switch.
 * **Waking** (ADR-0008 rule 6): a node that has not run for longer than its tail, worked out from its held values when
   it stopped (decision 13), is `reset()` before its first block; `wake: 'reset'` resets it always; otherwise it resumes
   where it froze. A node with no declared tail resumes.
@@ -329,24 +334,76 @@ reader lists make cheap to revisit but does not change.
   read by the engine (below, "Dormancy") and sorted before the use's inner nodes, by an edge of the sort from the
   source to each of them. No patch has such a wire today, so the order of every existing plan stays. Across stages a
   switch's binding follows a parameter binding's rules (a shared part reads the newest voice's copy).
-* **Boundary points** are records of the plan, not nodes: each use output's inner buffer, its own buffer of the same
-  width, and the readers outside the use. While the use is active its readers read the inner buffer in place (an
-  alias, nothing copied); each outer reader of a boundary point gets a second set of views against the boundary buffer,
-  as I4a's input fades swap `fadeIos`, used while the use fades, is off or is bypassed. The boundary buffer then holds
-  the fade, the silence or the bypass source. The second set covers every view the reader has of the buffer: its `ios`,
-  its sums' sources and its tables' bindings and routes, and the shared stage's where the reader is across the
-  voice→shared boundary. While an install fades a reader's inputs, the fade's scratch views are filled from whichever
-  set is in force.
+* **Boundary points** are records of the plan, not nodes: each inner output a use's output port exposes, with the node
+  writing it and the pairs that pass to it (ports of one use on one inner output are one point: the definition gives
+  them one pairing, below). **A point's buffer always holds what the readers outside the use read.** Right after its
+  producer's turn, run or skipped, each use on it that is not plainly active treats the buffer as a node treats its
+  own output in steps 2 and 3: the fade in place, the crossfade to the bypass source in place, one clear when it stops
+  with silence for its leftover, the pass written into it each block while it is bypassed. Nested uses on one inner
+  output go innermost first, each on what the one inside it left. So every read from outside the use (a reader's
+  inputs, its sums' sources, its tables' bindings and routes, a fade's scratch, a pair's input, the stage's reads at
+  the block's end, the voice sum, the voice→shared boundaries, a voice reading the global stage, the mix) reads the
+  buffer as it is: no second signal, no load before a reader, no buffer added, and a reader's sum leaves out a point
+  that is silent as it leaves out an off node's output. While every use on a point is plainly active nothing is done
+  (a byte per producer of a point and per node inside a use checked). A point has a state per stage copy, what its
+  buffer holds: what its producer wrote, a boundary's frames, or silence. A copy a build made starts as "to be worked
+  out", so an install carries nothing for it.
+* **One switch.** A use's switch is a node's: the same states, the same fade (its gains worked out once a block,
+  applied to a node's outputs or to a use's points, then moved on), the same leftover and its fade at a `whenInactive`
+  install, the same first read, wake and stop. Nothing of a use's state is kept a second time beside its switch.
+* **A reader inside the use** that reads one of its points (a member wired from the inner output the port exposes: a
+  static list per point, empty for every use of the shipped content) is the one exception, and only while the use
+  fades. The frames the buffer held before the use's fade are kept in a scratch of the point and swapped in around
+  that reader's turn (run, or skipped with a latency line to feed), so it reads what its producer wrote and the use
+  fades once, at its boundary. A pair of an inner use that passes from the buffer is such a reader, at the turn of the
+  node whose output it passes to. With nested uses a reader takes the frames from before the fade of the innermost use
+  it is inside of. A read the swap does not cover (the stage's reads at the block's end) takes the faded frames:
+  a node inside whose switch is bound to the point can switch up to a fade and a block early going off, or late coming
+  on, and then takes its own fade, a level difference with no click. In a later stage there is no swap: one signal crosses a stage boundary, the one the outside
+  reads, so a member there that reads the point passes the use's fade twice, for the fade's length.
+* **The inside of an off use is off, by membership.** When a use stops (its fade is down, or it reads off in a first
+  block) every node inside it stops, whatever its own switch says and whether it has one, and every buffer a member
+  writes is cleared once; rule 5 then holds for each reader as for an off node's outputs. A member's latency line (a
+  node inside, bypassed by its own switch) takes the inner input fade on its whole input while the use fades, and is
+  fed silence while the use is off. The use's own pairs' lines are fed while it runs, as a node's.
+* **What leaves the graph from inside a use** is the leaving node's business, not a boundary on a shared buffer. A
+  *Send* fades its input with the switch's fade, its own and each use's around it, through the scratch a node's input
+  fade uses, and sends nothing while it or a use around it is off (a bypassed use too: the *Send* is inside). A sink
+  inside a use gives the mix its input through the fade of each use around it: in place where the buffer is the sink's
+  alone (a member writes it and nothing else reads it), else through a buffer of its own that the mix reads in its
+  place (added after every other; the input copied while the uses run plainly, faded while one fades, silent while one
+  is off), so the other readers of the input read it untouched.
+* **A pair is passed per stage part of its use.** Where the pair's input and the node writing its output are in one
+  stage, the pair is read where its output is written, from the outer sources of the input as that stage's plan has
+  them (one in place; several summed into a buffer of the output's width, the only buffer a pair adds). It adds no wire
+  of the sort: the inner path the definition requires (below) puts the sources before the output's producer. Where the
+  inner path crosses stages (a voice filter into a shared delay), each stage part passes on what it is given: the
+  first passes the input into the buffer the path crosses on, the boundary the flat plan has there carries it over (the
+  voice sum adds the voices' dry signals), and the next passes the boundary's target on, to the output in the last.
+  Where several inner buffers cross, the first in the plan's order on a path from the input to the output carries the
+  pair and the others are silent, as an off use's are. Each part delays by its share of the pair's latency (the longest
+  inner path to the crossing buffer, then the rest), and the parts crossfade together when the use switches, as two
+  bypassed nodes in series do. A crossing buffer that is also a point of the use with another pairing (exposed
+  unpaired, or paired with another input) cannot carry the pair: in that graph the pair is not passed and its output is
+  silent while the use is bypassed (`PlanScope.refused`).
 * **Pairs belong to the definition** (ADR-0008 rule 14): `ModuleDefinition.bypass?: { input, output }[]`, ports of the
   same transport, sanitized against the ports, signed only when present. A module with exactly one audio input and one
-  audio output, or one notes input and one notes output, has that pair by default. The compiler works out each pair's
-  latency as the largest sum of `latencySamples` along the inner paths from the paired input to the output, and delays
-  the bypass by it.
+  audio output, or one notes input and one notes output, has that pair by default. **A pair needs an inner path**:
+  signal wires between the module's nodes, through the uses inside it, from the input's inner end (a signal input, not
+  a parameter socket) to the node writing the output; one node that is both counts. **Ports on one inner output pair
+  alike**: two output ports with the same inner end are both unpaired or both paired with the same inputs, counting
+  the pairs that have a path; where they differ neither port has a pair.
+  `bypassPairs`, the one function the shape, the patcher and `flattenScopes` read, gives a pair, declared or default,
+  only where both hold, so a use offers bypass only where something passes (Low Light's `n_organ`, a pitch input and
+  an audio output, has no pair). The file keeps what was declared: whether a pair holds can depend on another module's
+  definition. The compiler works out each pair's latency as the largest sum of `latencySamples` along the inner paths
+  from the paired input to the output, and delays the bypass by it.
 * **Nesting** (rules 13 and 18). A node runs only if it and every use around it are active; an explicit off overrides
   `sideEffects`, so an indicator inside an off use goes dark. An outer bypass skips everything inside whatever the inner
   switches say; inner uses keep their own switches otherwise.
 * **The bit-for-bit invariant.** With every use active, the plan's nodes, buffers and order are the flat patch's as at
-  I4a, and the render is bit for bit the same.
+  I4a, and the render is bit for bit the same. The buffers a use can add (a pair's sum of several outer sources, a
+  sink's input of its own) come after every other and are added by no use of the shipped content.
 
 ### Note effects and note modules
 
@@ -455,7 +512,8 @@ reader lists make cheap to revisit but does not change.
   off and does not run. A node the install made new reads its switch as in a first block. The masks are recomputed at
   the install, and in the first block after it every part that is not switched off runs.
 * A plan whose only change is a `whenInactive` keeps every node; if the part is active nothing is heard and nothing
-  ducks; if it is inactive, the change fades from the old leftover to the new one over `fadeMs`, like a switch.
+  ducks; if it is inactive, the change fades from the old leftover to the new one over `fadeMs`, like a switch. A use
+  takes it as a node does, during its own fade too: its switch is a node's.
 * A changed node that is inactive, by its own switch or a use's, in the running graph and in the new plan's values does
   not duck the install (it is not heard). Every node is built, inactive or not, so a switch never waits for a build.
 
@@ -522,10 +580,10 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    the first frame; a kept part that is off staying off through an install); a changed node that is inactive not
    ducking. Off only: a `whenInactive` of `bypass` does nothing until step 3. ADR-0008 rules 1 and 4 follow decision 2.
    *Check:* for gain, filter, delay, reverb, *Pan* and the compressor, switching on and off on the 110 Hz sine at
-   −20 dBFS keeps the largest second difference under −60 dBFS; an off node's `process` is not called after its fade (a
-   counter) and its outputs are zeros; a binding from an off LFO holds its last value and a route from it falls to 0
-   over the fade; a reverb off for longer than its tail resets on wake and resumes when off for less; a switch set
-   mid-block is heard from the next block; a node stored off is never run in a new voice, and one whose switch is bound
+   −20 dBFS keeps the largest second difference under −60 dBFS, and for a *Send* the same on its bus (built with step
+   4); an off node's `process` is not called after its fade (a counter) and its outputs are zeros; a binding from an
+   off LFO holds its last value and a route from it falls to 0 over the fade; a reverb off for longer than its tail
+   resets on wake and resumes when off for less; a switch set mid-block is heard from the next block; a node stored off is never run in a new voice, and one whose switch is bound
    to velocity is not run from the voice's first frame when it reads off (counters), the voice's output equal from
    frame 0 to the same patch without the node; a binding from a node off since its voice started reads the stored
    value; a kept node that is off does not run in the block after an install; **the note-on block** in the harness: a
@@ -542,22 +600,44 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    holds; a `whenInactive` edit on an active node installs with no duck and no change in the output, and on an inactive
    one fades between the two leftovers; a node stored bypassed passes its pair from a voice's first frame; golden exact;
    the probe's switch scene with a bypass in it.
-4. **Module scopes.** `flattenScopes`; the scopes and boundary points in the plan, the readers' second views (their
-   `ios`, their sums' sources, their tables' bindings and routes) and the boundary buffers; a use's switch and fade at
-   its boundary; a use's socket wires as readers of their sources and edges of the sort; the definition's pairs and the
-   default pair; the latency along the inner path; nesting (an off use overriding `sideEffects`, an outer bypass
-   overriding inner switches); the engine finding a use by its flat id for `setParam`, automation and MIDI. ADR-0008
-   rule 17 follows decision 4, rule 3 of the fades decision 3.
-   *Check:* every shipped project with its uses active renders bit for bit as at step 3, with the same plan nodes and
-   order as `flattenPatch` gives; two uses of one module switch independently; an outer bypass passes its pair whatever
-   the inner switches say; an indicator in an off use reads nothing and its source stops; a bypassed use with the
-   64-sample node inside is in line with a parallel dry path; a use switched off fades once at its outputs (no second
-   fade inside: the inner nodes' outputs stay unfaded until the fade's end) under the −60 dBFS bound; a use whose
-   `active` is wired from a compare node outside it switches by it, the compare node heard and sorted before the inner
-   nodes; a reader that sums two boundary points and one whose parameter is bound to one both follow the swap; an
-   install that fades a reader's inputs while the use it reads is off, bypassed and in mid-fade stays under the bound;
-   an exposed inner switch on an outer knob switches the inner use; the note-on block of a voice with four uses of a
-   layer module, three of them off, within the floor of the one-use voice's; golden exact.
+4. **Module scopes.** `flattenScopes`; the scopes and boundary points in the plan, a point's buffer holding what the
+   outside reads, written in place after its producer by the one switch nodes and uses share; the swap around a reader
+   inside the use while it fades; the inside of an off use off by membership, its latency lines with it; a *Send*
+   fading its input for its own switch and a use's, a sink inside a use faded in place or through a buffer of its own;
+   a use's socket wires as readers of their sources and edges of the sort; the definition's pairs and the default pair,
+   given only with an inner path and one pairing per inner output (`bypassPairs`); a pair passed per stage part, with
+   the latency along the inner path; nesting (an off use overriding `sideEffects`, an outer bypass overriding inner
+   switches); the engine finding a use by its flat id for `setParam`, automation and MIDI. ADR-0008 rules 13, 14, 16
+   and 17 follow decision 4, rule 3 of the fades decision 3, rule 4 the *Send*.
+   *Check:* every shipped project with its uses active renders bit for bit as at step 3, with the same plan nodes,
+   buffers and order as `flattenPatch` gives, its 20 points all in place with no reader inside and no buffer added; two
+   uses of one module switch independently; an outer bypass passes its pair whatever the inner switches say; an
+   indicator in an off use reads nothing and its source stops; a bypassed use with the 64-sample node inside is in line
+   with a parallel dry path; a use switched off fades once at its outputs (no second fade inside: the inner nodes'
+   outputs stay unfaded until the fade's end) under the −60 dBFS bound; a use whose `active` is wired from a compare
+   node outside it switches by it, the compare node heard and sorted before the inner nodes; a reader that sums two
+   boundary points and one whose parameter is bound to one both read what the boundary leaves in the buffer; an install
+   that fades a reader's inputs while the use it reads is off, bypassed and in mid-fade stays under the bound; a
+   `whenInactive` install on a use during its fade, from bypass to off and from off to bypass, leaving and entering, is
+   as clean as on a node (under −60 dBFS on a gain use and a filter use); an exposed inner switch on an outer knob
+   switches the inner use. **The differential test**: for generated patches each use's boundary is built a second time
+   as explicit switched gains (a gain after each output port, before each *Send* and each sink) switched on the use's
+   schedule, and the two renders agree through the fade and the off period within 1e-6, over the reader's kind (an
+   input, a sum, a binding, a route, a switch binding, a pair's input, a sink, a *Send*), a reader inside or outside
+   the use, nesting of 0 to 2, the same stage or a later one, blocks of 128, 37 and 1, and an install at each quarter of
+   the fade (a member's read in a later stage and a read at the block's end are held to the Design's stated limit
+   instead). A module with two ports on one inner output and different pairing, and one whose pair has no inner path,
+   offer no such pair (`bypassPairs`; `n_organ` offers only *off*), the 272 pinned signatures holding; with a node of
+   its own behind each port, the unpaired port is silent while the use is bypassed. A voice filter into a shared delay
+   in one module, bypassed, passes the voices' summed dry signal, in line with a parallel dry path when a member has
+   latency, under the bound into and out of bypass; with the crossing buffer exposed unpaired the pair is not passed
+   and the port is silent. A reader inside a use that reads its exposed output renders, through the use's fade, as the
+   explicit gains do. A *Send* and a sink inside a use, and inside a nested one, fade and stop with it and send nothing
+   while it is bypassed; a *Send* switched by its own `active` stays under the bound on its bus. Every buffer a member
+   of an off use writes is zeros, a math node's among them; a latency line inside an off use plays silence when the
+   use wakes. The note-on block of a voice with four uses of a layer module, three of them off, no slower than the
+   figures accepted on 2026-11-23 (stored off +0.184 µs over the one-use voice's, off by velocity +0.54 µs); golden
+   exact; the allocation probe's scenes unmoved, its use-switch scene at 0.
 5. **Note effects and note modules.** `NoteProcessor.release` for every processor that holds notes; `active` and
    `whenInactive` read by the note graph as values; step 1's bridge and the spec's `bypassed` gone, out of the note
    graph's `structureOf` and with `whenInactive` in its place in the diff's `behaviourOf`; the bypass table of passed
@@ -644,8 +724,10 @@ track's notes or restarts its graph; what it made is released. A node nothing li
 runs: an unwired oscillator left on the canvas is free, and its modulated values in the property editor stand still.
 Idle effects in returns, group buses, insert graphs and the master sleep after their tail and wake on the next sound; a
 render can differ by what sleep cuts of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter
-in a morph switches at the midpoint by rule, and an automation lane on one steps at its points (the same `hold`, read by the lanes as discrete). The *Bypass* checkbox becomes the header's power control. Nothing in the
-shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes.
+in a morph switches at the midpoint by rule, and an automation lane on one steps at its points (the same `hold`, read by
+the lanes as discrete). A module use offers bypass only where its definition has a pair with an inner path (Low Light's
+Organ, a pitch input and an audio output, offers only *off*). The *Bypass* checkbox becomes the header's power control.
+Nothing in the shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes.
 
 ## Verification
 
@@ -675,8 +757,8 @@ note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5.
 |---|---|---|---|
 | 1 | Where `active` lives | A parameter both registries append to every definition that has a switch (row 25), and a use's shape beside its knobs, stored in `params.active` once it is set and never filled (absent is on), so presets, morphs, automation, MIDI and the commands carry it with no second path and a file, a library record and a signature from before stay valid; the compiler takes it out of the node's tables and automation buffers into a switch the engine reads at block edges, so no node reads it and no index moves; what walks every parameter (*Randomize*, a dropped wire, the harness) skips it. ADR-0008 rule 1 and ADR-0005's line on `active` say so | A field beside `params`: presets, morphs, automation and the tables each need a second path. Or an ordinary parameter all the way down: a 512-byte automation buffer per node and a table the node ignores. Or filled like any parameter: every library record saved before fails the validator |
 | 2 | When a switch takes effect | Read at a block's end, applied from the next block's start (up to 2.7 ms late), the masks and the fade together. Where no block came before (a voice from silence, a stage's first block, a new node) a switch is read as the order reaches its node, and an off part is skipped from the first frame; only dormancy and the routing nodes' live ports wait for the second block. ADR-0008 rules 1, 4 and 10 gain the sentences | Inside the block the value changes in: a reader can read a producer the mask left asleep. Or a first block with every node awake: the wrong velocity layer sounds for a block and is cut, or runs muted, and every note-on costs all the engines |
-| 3 | What fades when a module switches | Its boundary outputs only, the inner nodes running to the fade's end | Every inner node: a chain fades several times over |
-| 4 | Module boundaries in the flat patch | Scopes from a second function (`flattenScopes`) beside the unchanged flat patch, a use's socket wires with them; boundary points as plan records whose outer readers swap to a boundary buffer only while the use is not plainly active. ADR-0008 rule 17 reads so where it says "a pass-through" | Boundary pseudo-nodes in the flat patch: its 31 callers and every signature see them. Or `flattenPatch` returning scopes: 31 callers change for nothing |
+| 3 | What fades when a module switches | Its boundary outputs only, the inner nodes running to the fade's end; an inner node that keeps its input in its state fades its inputs, unheard. ADR-0008 rule 3 says so | Every inner node: a chain fades several times over |
+| 4 | Module boundaries in the flat patch | Scopes from a second function (`flattenScopes`) beside the unchanged flat patch, a use's socket wires with them; boundary points as plan records whose buffer always holds what the outside reads: read in place while the use is plainly active, and faded, cleared or passed into in place after its producer while it is not, a reader inside the use taking the producer's frames by a swap around its turn while the use fades; the inside of an off use off by membership; a pair given only with an inner path and one pairing per inner output (`bypassPairs`), and passed per stage part of the use with its share of the latency. ADR-0008 rules 13, 14, 16 and 17 read so | Boundary pseudo-nodes in the flat patch: its 31 callers and every signature see them. Or `flattenPatch` returning scopes: 31 callers change for nothing |
 | 5 | Dormancy in the global stage | None: its nodes cost one frame a block; an explicit off still applies | Masks there too, across every voice's readers |
 | 6 | A voice's mask with unison | Per lane copy. ADR-0008 rule 10 says "per voice and lane" | One per voice, read by all its lanes: a lane's own position or random value could not switch |
 | 7 | Which nodes declare bypass pairs | Every sound node with one main audio input and output (gain, filter, comb, delay, reverb, EQ, pan, width, ping-pong, *Downmix*) and the compressor's `in`→`out`; a width change through the downmix table; the note effects with one input and one output | Effects only; or no compressor (its sidechain makes a bypass ambiguous to some users) |
@@ -971,3 +1053,102 @@ the new `scene/switch-bypass` (with the latency node) 0.993 B/block in most runs
 jitter (the plain switch scene reads 0.434 in some windows at 2844f80 too), not the bypass code; every other row within
 1 B/block of HEAD. Scenes A/B within −3.3 to +2.8% (load 3 to 4). Gate: typecheck; 5509 unit tests; golden 184, the 61
 renders exact, block mode exact; smoke 278, audio 37; links 163 files. Commit: a42cd28.
+
+Step 4: module scopes, built twice. **The first build** (the "refill") stopped on a rule conflict, which the owner
+answered: a use's inner nodes that keep their input in their state fade their inputs unheard in rule 4's order, the only
+heard fade at the boundary (rule 3). It kept the producer's frames and each boundary's in scratches and loaded the
+buffer before each reader; its note-on figures were accepted after one profiling pass (four uses, three stored off:
++0.146 and +0.184 µs over the one-use voice; off by velocity +0.54 µs). Three review rounds then found 7, 6 and 4
+blockers, most of them in a previous round's fix, and the owner asked for an analysis of the mechanism (Fable 5.2,
+[REPORT-i4b-module-boundaries](REPORT-i4b-module-boundaries.md)): one buffer stood for several signals in a block, so
+every read site needed its own load, and a missed one played unfaded and then cut.
+
+**The owner's answers, 2026-11-23, all as the report recommended:** the boundary in place (the report's 3(c): a use's
+output buffer always holds what the outside reads, faded, cleared or passed into in place after its producer as a node's
+output is); one switch for nodes and uses; the inside of an off use off by membership; a latency line inside a use
+taking the inner input fade on its whole input and silence while off; a *Send* fading its input at node level, which
+also fixes the click its own switch made in step 2 (−23.7 dBFS on the bus); a sink in place or through a buffer of its
+own by one rule; a pair with no inner path not given, Low Light's Organ's default pair with it; a reader inside the use
+taking the producer's frames by a swap around its turn; a cross-stage pair passed per stage part, the refusal the first
+build wrote into ADR-0008 rule 17 gone; two ports on one inner output with different pairing given no pair; the report's
+differential test in the check. The owner then had the coordinator write this into the Design, step 4 and its check,
+step 2's check, decision rows 3 and 4 and ADR-0008 rules 3, 4, 13, 14, 16 and 17, and make the calls the answers left
+open, **for the owner to confirm**: the parts of a cross-stage pair crossfade together, as two bypassed nodes in series
+do, not in order; where several inner buffers cross, the first in the plan's order carries the pair; a crossing buffer
+also exposed with another pairing cannot carry it, so in that graph the pair is not passed (compile time: a module's
+stages depend on the graph it is used in); the swap holds within a stage, and a member in a later stage that reads the
+point passes the fade twice (the voices fade one by one before their sum); a read at the block's end (a switch binding
+inside the use on the use's own point) takes the faded frames, the rebuild's engineer having shown that a second swap
+round those reads makes it exact, which the coordinator left out as one more read site to keep in step; an inner path
+starts at a signal input, never a parameter socket; both pair rules live in `bypassPairs`, which the shape, the patcher
+and `flattenScopes` read, and are not given rather than dropped: the file keeps what was declared (a pair's path can run
+through another module); ports on one inner output pair alike by their sets of inputs, counted after the path rule; the
+*Send* fix built here, with a row in step 2's check.
+
+**The rebuild**, two seniors in parallel (the boundary in the main checkout; `bypassPairs` and the differential test in
+a worktree, as an oracle by someone not building the mechanism), kept `flattenScopes`, the scope records, gating, first
+reads, wake and stop, the inner input fade, the holds across boundaries and the behavioural tests, and removed the
+groups, variants, loads, the restore and publish passes, the reader points and the sink classification. The plan has a
+point per exposed inner output (`port`, a `crossing` for a cross-stage pair's part, a `sink` faded in place), its
+readers inside as a static list, and `compileScopes` lays every stage out at once so a pair can be given its parts
+(`layoutPairs`: the crossing buffer, each part's share of the latency, the refusal). At runtime a chain per buffer runs
+after its producer's turn, run or skipped, innermost use first: the clear, the pass, the fade or the crossfade in place;
+a write by a point marks the producer's switch dirty, so its own clear restores its leftover; a reader inside is served
+by an exchange of the buffer with the point's scratch around its turn, a skipped turn too (an inner use's pair read
+after it). A member of an off use is skipped, its own fade settled, and its outputs, sum targets and sink input cleared
+once by a byte per node, switchless nodes among them. The switch's commit is shared (`commitFade`); the gains' walk is
+written out twice (a shared one boxed its doubles, [gotchas](../dev/gotchas.md)). The first build's worst install click
+(a use set from bypass to off during its fade, −32.9 dBFS) was not the refill's: the pass was read after the leftover
+had moved, so it vanished in the block the leftover reached 0; read before, −90.3 to −92.1.
+
+The differential test (`use-differential.test.ts`): 1440 cells, each a patch with uses against its flat patch with plain
+gains switched in the boundary's place, over the reader's kind, inside and outside, nesting 0 to 2, later stages, blocks
+of 128, 37 and 1, sinks and *Sends*, bypass, and installs at each quarter of a fade; 2.6 s. On the refill 59 cells
+failed (40 an instrument *Output* nested in a use and fed from an outer one, −26.1 dBFS against −87.3; 2 a *Send*'s own
+switch; 3 two ports on one inner output; 14 a `whenInactive` install during the fade); on the rebuild all pass, 31 of
+them as stated limits (the later-stage member, and the 27 block-end cells: equal outside a window of a fade, a block and
+a fade, worst click −81.6 dBFS, the inner node up to about 10 ms late coming on). Only the Organ's default pair goes;
+the 272 signatures hold.
+
+Reviews: DSP no finding but the limit's wording (a use, nested or not, bit for bit the node switched alone for gain, the
+resonant filters, the delay and the reverb; sinks and the cross-stage pair bit for bit their explicit forms; the *Send*
+−90.7 dBFS on its bus, 0 while a use round it is bypassed; `whenInactive` installs at every quarter −78.1 or better);
+docs, wording only, applied; performance no blocker; correctness one blocker, found by the report already and still
+open: a kept use's latency line looked up by its place in a list, so after an install one bypassed output played another
+pair's input for the latency's length (two pairs with latency, which no shipped node has). **Two rework rounds.** The
+first: pairs carry a key (their ports and what the stage part passes) and a kept line is found by it, in a node's
+`bypassOf` too; a pair whose input was rewired starts a silent line; a bypassed off use whose pass changes now ducks the
+install (the use's `samePass`); a voice that starts from silence starts its latency lines from silence, a node's and a
+use's (it replayed the last note's frames, 0.09999 over 64 frames, step 3's lines included), a mono restart keeping
+them; the differential test's "binding inside" cells compared through the wake. The second, from the review of the
+first's delta: a change of width on a bypassed off use's pair path (a gain inside swapped for a *Pan*) replaced the line
+by a silent one with no duck, 64 frames of hard silence; a part's key now carries its input's and its output's width, so
+"passes the same" and "keeps its line" agree and a line is replaced only where the install ducks (a node's follow its
+setup, and a node whose setup changes is rebuilt); and the duck's test for a change off the pair's path was given a
+member that is heard, so it can fail.
+
+Left for step 10, the cost pass (performance review; no row over 10%): the rest-state checks in `runStage` cost about 1%
+on content with uses (presets +0.82% over all 319 rows, up to 5 to 6% on some Low Light voice rows; scenes +0.8% median,
+worst `low-light/7-drop` +3.4%); the tables that are the same for every copy of a plan are built per copy, 4 to 7% live
+heap in content with uses (`low-light/6` +6.6%); a scene with uses builds about 9% slower (`low-light/6`, 25.8 against
+23.5 ms). Left, no blocker: a copy that played under bypass and went idle keeps its pairs built at later installs (from
+step 3); a node's pairs keyed by port and wiring have no test of their own (no definition has two pairs); the oracle
+takes the pairs it builds dry paths for from `bypassPairs`, so pair selection is held by `bypass-pairs.test.ts` alone;
+no differential cell switches two nested levels at once, since rule 5's hold is per direct producer (the reviewers
+rendered those by hand); step 9's text does not yet say the patcher offers only the pairs `bypassPairs` gives or shows a
+pair not passed in a graph (`PlanScope.refused`), and step 11's does not move the report to the archive with the plan:
+both for the owner. Nits kept: the width test's last check (the same install with nothing changed keeps its line)
+asserts no duck but not that the line is kept; a cross-stage pair's parts across a change of width were not exercised;
+`scopeGains` and `chainPhaseWith` are copies of `track` and `chainPhase`, so a change to the turn or to the phase rule
+is made twice. Step 1's leftovers for this step (a use's `whenInactive` in the commands, a nested use's `active` as a
+control value, `useSwitches` flattening once, a bound inner switch taking the use's bypass) and step 3's (`LEFT_AT` on
+`freshSwitches`' skip path, its `PASSED` test) are done.
+
+Numbers: the note-on block, four uses of a layer module with three off, over the one-use voice's: stored off +0.127,
++0.130, +0.144 µs at load 3 (accepted +0.184), off by velocity +0.584, +0.594, +0.573 µs (accepted +0.54); interleaved
+with the refill at load 4.1 to 4.8, six runs each, the rebuild's medians +0.155 and +0.657 against the refill's +0.259
+and +0.669, so the +0.54 was the harness's band on a quiet machine and the rebuild is no slower. Allocation probe 172
+rows, each within 1 B/block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 0.993 or 0 (the
+probe's jitter). Gate: typecheck; 7053 unit tests (the differential test's 1441 among them); golden 184, the 61 renders
+exact, block mode exact; smoke 278, audio 37 (a first smoke run lost 9 specs to the machine stalling mid-run; they pass
+alone and in the second run); links 164 files. Commit: HASH.

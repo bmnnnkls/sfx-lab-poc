@@ -1,10 +1,11 @@
 import type { SampleLookup } from '../sample'
 import type { Automation } from './automation'
 import { type RunningNode, type RunningStage, setStageSample } from './executor'
+import { insideOff } from './scope'
 import { switchedOff } from './switch'
 import { AutomationPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
 import { anyHeard, matchPlans, steadyBuffers } from './install-match'
-import type { GraphPlan } from './plan'
+import { type GraphPlan, sinkBufferOf } from './plan'
 import { BufferPool, type PlanBuffer } from './pool'
 import { StageBuild, inputOnlyBuffers, playingNow, stageContext, stageUnits, storedKey } from './stage-build'
 
@@ -58,7 +59,8 @@ export class FxGraphBuild extends GraphBuild {
     // Matched with the running graph as it plays now: a sample set on it since its plan counts, not the plan's stale field.
     // A running node switched off by its value: a change to it is not heard when the new plan keeps it off (no duck).
     const offNow = running === null ? null : (_stage: number, index: number): boolean => switchedOff(running.stage.nodes[index] as RunningNode)
-    const match = running === null ? null : matchPlans([playingNow(running.plan.stage, running.stage)], [plan.stage], offNow)
+    const insideOffNow = running === null ? null : (_stage: number, index: number): boolean => insideOff(running.stage, index)
+    const match = running === null ? null : matchPlans([playingNow(running.plan.stage, running.stage)], [plan.stage], offNow, insideOffNow)
     const matched = match?.stages[0] ?? null
     const keep = matched === null ? null : { match: matched, stage: (running as RunningGraph).stage }
     // Over a running graph: the signals that go on through the install (`steadyBuffers`; none, replaced whole), against which a kept
@@ -81,7 +83,7 @@ export class FxGraphBuild extends GraphBuild {
       made.views = {
         out: pool.channels(at(plan.out)),
         sanitizeAt: plan.sanitize.flatMap(({ buffer }) => pool.channels(at(buffer))),
-        sinks: plan.stage.nodes.filter((node) => node.sink >= 0).map((node) => pool.channels(at(node.sink))),
+        sinks: plan.stage.nodes.flatMap((node, n) => (node.sink >= 0 ? [pool.channels(at(sinkBufferOf(plan.stage, n)))] : [])),
       }
     })
     // A set kept during the build goes where the graph would put it: its automation, its stage's samples. A kept node took it on the

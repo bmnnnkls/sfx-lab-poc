@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { editControlBase } from '../control'
 import { Engine } from '../engine'
 import { NoteGraph } from '../notefx'
-import { type ModuleDefinition, type Patch, createDefaultFxGraph, createModuleUse, createNode, engineNoteGraph, noteGraphFrom, setNodeParam, setNodePower, setNodeWhenInactive } from '../patch'
+import { type ModuleDefinition, type Patch, createDefaultFxGraph, createModuleUse, createNode, engineNoteGraph, flattenScopes, noteGraphFrom, setNodeParam, setNodePower, setNodeWhenInactive } from '../patch'
 import { NoteEvents } from '../session'
 import { type InstrumentTrack, type Project, createEmptyProject, defaultVoiceSettings, editPatchAt, setTrackPatch } from '../project'
 import { diffProject } from './diff-project'
@@ -76,11 +76,11 @@ describe('the switch in the diff', () => {
     // The inner use's switch stored in the outer definition: every use of the outer module has it.
     const nested = { ...project, modules: project.modules.map((module) => (module.id === 'outer' ? { ...module, patch: setNodeParam(module.patch, 'tone', 'active', 0) } : module)) }
     expect(diffProject(project, nested, false)).toEqual([{ type: 'track/setParam', graph: 'patch', trackId, nodeId: 'a/tone', paramId: 'active', value: 0 }])
-    // A use's `whenInactive` is not in the flat graph, which is all the engine has until I4b step 4.
-    expect(diffProject(project, setTrackPatch(project, trackId, setNodeWhenInactive(patchOf(project), 'u', 'bypass')), false)).toEqual([])
+    // A use's `whenInactive` is in its scope, which the plan compiles (I4b step 4): structural, the graph sent again.
+    expect(diffProject(project, setTrackPatch(project, trackId, setNodeWhenInactive(patchOf(project), 'u', 'bypass')), false).map((command) => command.type)).toEqual(['track/setPatch'])
   })
 
-  it('the engine leaves a set on a use\'s flat id alone (until I4b step 4), and a set of a node\'s switch switches it from the next block', () => {
+  it('the engine leaves a set on an id its graph has no use or node of alone, and a set of a node\'s switch switches it from the next block', () => {
     const render = (commands: (engine: Engine) => void): Float32Array => {
       const engine = new Engine(48000)
       const patch: Patch = noteGraphFrom(
@@ -150,5 +150,87 @@ describe('a note effect\'s bypass, bridged to the note graph until I4b step 5', 
     expect(engineNoteGraph(split, []).nodes.find((node) => node.id === 's')).not.toHaveProperty('bypassed')
     const plain = graph({})
     expect(engineNoteGraph(plain, [])).toBe(plain)
+  })
+})
+
+describe('a use\'s switch reaches the engine on its flat id (I4b step 4)', () => {
+  it('a nested use\'s `active` stored as a control value is a `track/setParam` on its flat id, and a root use\'s too', () => {
+    const { project, trackId } = setup()
+    const owner = { kind: 'track' as const, trackId }
+    const nested = { kind: 'graph' as const, owner, domain: 'patch' as const, path: [{ nodeId: 'a', moduleId: 'outer' }], nodeId: 'tone', nodeType: 'module', paramId: 'active' }
+    const valued = { ...project, controlValues: [{ target: nested, value: 0 }] }
+    expect(diffProject(project, valued, false)).toEqual([{ type: 'track/setParam', graph: 'patch', trackId, nodeId: 'a/tone', paramId: 'active', value: 0 }])
+    const root = { ...nested, path: [], nodeId: 'u' }
+    expect(diffProject(project, { ...project, controlValues: [{ target: root, value: 0 }] }, false)).toEqual([{ type: 'track/setParam', graph: 'patch', trackId, nodeId: 'u', paramId: 'active', value: 0 }])
+    // With a value on a node inside a use too (which flattens the graph), the use's switch still goes as a value, not a new graph.
+    const knob = { kind: 'graph' as const, owner, domain: 'patch' as const, path: [{ nodeId: 'u', moduleId: 'inner' }], nodeId: 'f', nodeType: 'filter', paramId: 'cutoff' }
+    const both = { ...project, controlValues: [{ target: knob, value: 500 }, { target: nested, value: 0 }] }
+    expect(diffProject(project, both, false).map((command) => command.type)).toEqual(['track/setParam', 'track/setParam'])
+  })
+
+  it('an engine of plans switches a use by the command on its flat id: silent after its fade, and back', () => {
+    const tone: ModuleDefinition = {
+      id: 'tone', name: 'Tone', patch: noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'o', type: 'oscillator', params: { waveform: 1 } }], ['note.pitch>o.param:pitch']), inputs: [], outputs: [{ id: 'out', label: 'Out', inner: { node: 'o', port: 'out' } }], knobs: [],
+    }
+    const empty = createEmptyProject()
+    const trackId = empty.tracks[0]!.id
+    const patch: Patch = { nodes: [{ ...createModuleUse(tone, 0, 0), id: 'u' }, { ...createNode('output', 0, 0), id: 'out' }], connections: [{ id: 'w', from: { node: 'u', port: 'out' }, to: { node: 'out', port: 'in' } }] }
+    const project = editPatchAt({ ...empty, modules: [tone] }, { trackId }, () => patch)
+    const engine = new Engine(48000, { strict: true })
+    for (const command of diffProject(null, project, false, { sampleRate: 48000 })) engine.apply(command)
+    engine.apply({ type: 'track/audition', trackId, pitch: 57, velocity: 1 })
+    const left = new Float32Array(128), right = new Float32Array(128)
+    const block = (): number => {
+      engine.render(left, right)
+      return Math.max(...left.map(Math.abs))
+    }
+    for (let b = 0; b < 4; b++) block()
+    expect(block()).toBeGreaterThan(0.01)
+    const off = setTrackPatch(project, trackId, setNodePower(patchOf(project), 'u', 'off'))
+    const commands = diffProject(project, off, false, { sampleRate: 48000 })
+    expect(commands).toEqual([{ type: 'track/setParam', graph: 'patch', trackId, nodeId: 'u', paramId: 'active', value: 0 }])
+    for (const command of commands) engine.apply(command)
+    // Read at this block's end, faded over the next two: silent from then.
+    for (let b = 0; b < 3; b++) block()
+    expect(block()).toBe(0)
+    for (const command of diffProject(off, project, false, { sampleRate: 48000 })) engine.apply(command)
+    for (let b = 0; b < 3; b++) block()
+    expect(block()).toBeGreaterThan(0.01)
+  })
+})
+
+describe('a Send inside a use (I4b step 4)', () => {
+  /** What reaches the master through a return from a Send inside a use of the insert graph, the use switched off at block 20. */
+  const sent = (withPoint: boolean): Float32Array => {
+    const sender: ModuleDefinition = {
+      id: 'sender', name: 'Sender', patch: noteGraphFrom([{ id: 'g', type: 'gain', params: { gain: 1 } }, { id: 's', type: 'send', params: { amount: 1 }, trackId: 'r' }], ['g.out>s.in']),
+      inputs: [{ id: 'in', label: 'In', inner: { node: 'g', port: 'in' } }], outputs: [], knobs: [],
+    }
+    const fx: Patch = { nodes: [{ ...createNode('trackIn', 0, 0), id: 'in' }, { ...createModuleUse(sender, 0, 0), id: 'u' }, { ...createNode('trackOut', 0, 0), id: 'out' }], connections: [{ id: 'w', from: { node: 'in', port: 'out' }, to: { node: 'u', port: 'in' } }] }
+    const scoped = flattenScopes(fx, [sender])
+    const engine = new Engine(48000)
+    const patch = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'o', type: 'oscillator', params: { waveform: 0 } }, { id: 'out', type: 'output' }], ['note.pitch>o.param:pitch', 'o.out>out.in'])
+    engine.apply({ type: 'track/add', kind: 'return', trackId: 'r', fx: noteGraphFrom([{ id: 'in', type: 'returnIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), volume: 1 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch, noteGraph: noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 'n', type: 'noteOut' }], ['c.out>n.in']), fx: scoped.patch, ...(withPoint ? { fxScopes: scoped.scopes } : {}), clips: [], volume: 1, voices: defaultVoiceSettings(2) })
+    engine.apply({ type: 'track/audition', trackId: 't', pitch: 45, velocity: 1 })
+    const out = new Float32Array(60 * 128), right = new Float32Array(128)
+    for (let b = 0; b < 60; b++) {
+      if (b === 20) engine.apply({ type: 'track/setParam', graph: 'fx', trackId: 't', nodeId: 'u', paramId: 'active', value: 0 })
+      engine.render(out.subarray(b * 128, b * 128 + 128), right)
+    }
+    return out
+  }
+  const largest = (out: Float32Array, from: number): number => {
+    let d = 0
+    for (let n = from; n < out.length; n++) d = Math.max(d, Math.abs((out[n] as number) - 2 * (out[n - 1] as number) + (out[n - 2] as number)))
+    return 20 * Math.log10(d)
+  }
+
+  it('what it sends fades out with the use and stops: no step at the fade\'s end', () => {
+    const out = sent(true)
+    // The 110 Hz tone's own second difference is about −61.6 dBFS at full scale; the step the Send left was its level.
+    expect(largest(out, 10 * 128)).toBeLessThan(-60)
+    expect(out.subarray(24 * 128).every((value) => value === 0)).toBe(true)
+    expect(out.subarray(10 * 128, 20 * 128).some((value) => value !== 0)).toBe(true)
   })
 })

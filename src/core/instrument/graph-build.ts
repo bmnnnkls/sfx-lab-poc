@@ -98,6 +98,8 @@ export class AutomationPart implements BuildPart {
     const { plan, running, keep, whole } = this.stages[stage] as AutomatedStage
     const instances = running()
     for (let index = from; index < to; index++) this.automation.addNode(plan.nodes[index]!, index, instances, this.buffers, this.pool, keep ?? null, whole === true)
+    // The stage's uses after its last node (`Automation.addScopes`).
+    if (to === plan.nodes.length) this.automation.addScopes(instances)
   }
 
   /** Every stage's running instances added, the empty ones too, and the automation's lists made: after the last step. */

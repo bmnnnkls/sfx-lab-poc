@@ -1,6 +1,6 @@
-import type { Patch } from '../../src/core'
+import { type ModuleDefinition, type Patch, type PatchNode, flattenScopes } from '../../src/core'
 import { patchOf } from '../../src/core/examples/builder'
-import { type Instrument, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
+import { Instrument, compileInstrumentPlan, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
 import { SampleBank } from '../../src/core/sample'
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
 import { type MeasuredRow, median, spread } from './timing'
@@ -35,6 +35,8 @@ export interface NoteOnCase {
   /** `note-on/<name>`. */
   readonly id: string
   readonly patch: Patch
+  /** The modules its uses play (I4b step 4): compiled with their scopes, as the diff compiles them. Absent: a flat patch. */
+  readonly modules?: readonly ModuleDefinition[]
 }
 
 /**
@@ -60,6 +62,51 @@ export const noteOnVoice = (oscillators: number, off: 'none' | 'stored' | 'veloc
   )
 }
 
+/** A layer module (I4b step 4): the note's pitch into a sine, its output the module's. */
+export const LAYER_MODULE: ModuleDefinition = {
+  id: 'note-on-layer',
+  name: 'Layer',
+  patch: patchOf([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }], ['note.pitch>osc.param:pitch']),
+  inputs: [],
+  outputs: [{ id: 'out', label: 'Out', inner: { node: 'osc', port: 'out' } }],
+  knobs: [],
+}
+
+/**
+ * A voice of `uses` uses of the layer module into the gain the envelope opens, every use but the first switched off as `off` says:
+ * stored off, or by a wire from the note's velocity into the use's socket.
+ */
+export const noteOnUses = (uses: number, off: 'none' | 'stored' | 'velocity'): Patch => {
+  const ids = Array.from({ length: uses }, (_, k) => `layer${k}`)
+  const flat = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.05, sustain: 0.8, release: 0.005 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.25 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.gate>env.gate', 'env.out>amp.cv', 'amp.out>out.in'],
+  )
+  return {
+    nodes: [...flat.nodes, ...ids.map((id, k): PatchNode => ({ id, type: 'module', moduleId: LAYER_MODULE.id, x: 0, y: 0, params: k > 0 && off === 'stored' ? { active: 0 } : {} }))],
+    connections: [
+      ...flat.connections,
+      ...ids.flatMap((id, k) => [
+        { id: `${id}-out`, from: { node: id, port: 'out' }, to: { node: 'amp', port: 'in' } },
+        ...(k > 0 && off === 'velocity' ? [{ id: `${id}-on`, from: { node: 'note', port: 'velocity' }, to: { node: id, port: 'param:active' } }] : []),
+      ]),
+    ],
+  }
+}
+
+/** The module cases (I4b step 4), the one-use voice first (the floor's), then four uses with three stored off and three off by the velocity. */
+export const noteOnUseCases = (): NoteOnCase[] => [
+  { id: 'note-on/one-use', patch: noteOnUses(1, 'none'), modules: [LAYER_MODULE] },
+  { id: 'note-on/four-uses', patch: noteOnUses(4, 'none'), modules: [LAYER_MODULE] },
+  { id: 'note-on/four-uses-three-stored-off', patch: noteOnUses(4, 'stored'), modules: [LAYER_MODULE] },
+  { id: 'note-on/four-uses-three-off-by-velocity', patch: noteOnUses(4, 'velocity'), modules: [LAYER_MODULE] },
+]
+
 /** The cases, the one-oscillator voice first (the floor's), then the four with all on, three stored off, three off by the velocity. */
 export const noteOnCases = (): NoteOnCase[] => [
   { id: 'note-on/one-oscillator', patch: noteOnVoice(1, 'none') },
@@ -73,7 +120,13 @@ export class NoteOnRun {
   readonly instrument: Instrument
 
   constructor(readonly noteOnCase: NoteOnCase) {
-    this.instrument = instrumentFromPatch(noteOnCase.patch, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    const modules = noteOnCase.modules
+    if (modules === undefined) this.instrument = instrumentFromPatch(noteOnCase.patch, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    else {
+      const scoped = flattenScopes(noteOnCase.patch, modules)
+      const plan = compileInstrumentPlan(scoped.patch, { sampleRate: SAMPLE_RATE, voiceWidth: 1, scopes: scoped.scopes })
+      this.instrument = new Instrument(plan, SAMPLE_RATE, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
+    }
   }
 
   /** A note started and the block it starts in, timed together (ms), the note released and rendered until its voice has ended. */

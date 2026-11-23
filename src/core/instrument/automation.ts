@@ -1,4 +1,4 @@
-import { MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
+import { ACTIVE_SPEC, MAX_BLOCK_FRAMES, type ScaleTable, controlScaleAt, requireNodeDefinition, scaleCurve, scaleTable } from '../dsp'
 import { type RunningNode, type RunningStage, copyBoundStored, setBoundStored, setNodeParam } from './executor'
 import type { StageMatch } from './install-match'
 import type { RunningTable } from './param-table'
@@ -155,6 +155,9 @@ const growOnce = <T>(list: T[], item: T): void => {
   if (list[list.length - 1] !== item) list.push(item)
 }
 
+/** A use's `active` on its knob: linear 0 to 1 (it jumps: `smoothMs` 0). */
+const SCOPE_SCALE = scaleTable(scaleCurve(ACTIVE_SPEC), ACTIVE_SPEC.min, ACTIVE_SPEC.max, 0)
+
 /** The buffer of a target that copies nothing, and the lane of one that has none. */
 const NO_BUFFER = new Float32Array(0)
 const NO_LANE = new Float64Array(0)
@@ -215,8 +218,42 @@ export class Automation {
     for (const [plan, running] of stages) {
       this.addStages(running)
       for (let index = 0; index < plan.nodes.length; index++) this.addNode(plan.nodes[index] as PlanNode, index, running, buffers, pool as BufferPool)
+      this.addScopes(running)
     }
     if (!open) this.seal()
+  }
+
+  /**
+   * The switches of the module uses with nodes in a stage (`RunningStage.scopes`), in every instance of it (`running`): one target per use,
+   * by its flat id, whose instances are its stand-ins in every stage it has a part in (ADR-0008 rule 12: a set, a curve and MIDI reach a
+   * use as they reach a node's switch). A bound one takes no set (its stored value kept, as a bound switch's is) and no curve.
+   */
+  addScopes(running: readonly RunningStage[]): void {
+    const scopes = running[0]?.scopes
+    if (scopes === null || scopes === undefined) return
+    const rate = running[0]?.context.sampleRate ?? 0
+    for (let s = 0; s < scopes.nodes.length; s++) {
+      const first = scopes.nodes[s] as RunningNode
+      const instances = running.map((stage) => (stage.scopes as NonNullable<RunningStage['scopes']>).nodes[s] as RunningNode)
+      if ((first.switch?.sources.length ?? 0) > 0) {
+        const bound = this.bound.get(first.id) ?? new Set<string>()
+        bound.add(ACTIVE_SPEC.id)
+        this.bound.set(first.id, bound)
+        if (!this.boundFirst.has(first.id)) this.boundFirst.set(first.id, first)
+        continue
+      }
+      const byParam = this.targets.get(first.id) ?? new Map<string, ParamTarget>()
+      const known = byParam.get(ACTIVE_SPEC.id)
+      if (known !== undefined) {
+        for (const instance of instances) known.nodes.push(instance)
+        continue
+      }
+      const scale = SCOPE_SCALE
+      const target = new ParamTarget(0, NO_BUFFER, true, instances, [], NO_LANE, new LinearRamp(smoothingFrames(0, rate), first.values, 0, scale), -1, null, scale)
+      target.switch = true
+      byParam.set(ACTIVE_SPEC.id, target)
+      this.targets.set(first.id, byParam)
+    }
   }
 
   /** The running instances of a stage, before its nodes. */
@@ -370,6 +407,27 @@ export class Automation {
    */
   joinStage(stage: RunningStage, skip: Uint8Array | null): void {
     this.stages.push(stage)
+    // A use's stand-ins join its target (`addScopes`), taking its value as a node's does; a bound one its stored value.
+    const scopes = stage.scopes
+    if (scopes !== null) {
+      for (let s = 0; s < scopes.nodes.length; s++) {
+        const node = scopes.nodes[s] as RunningNode
+        const sync = skip === null
+        const boundFirst = this.boundFirst.get(node.id)
+        if (sync && boundFirst !== undefined && boundFirst !== node) copyBoundStored(node, boundFirst)
+        const target = this.targets.get(node.id)?.get(ACTIVE_SPEC.id)
+        if (target === undefined) continue
+        const first = target.nodes[0] as RunningNode
+        growOnce(target.nodes, node)
+        if (sync && first !== node) {
+          node.values[0] = first.values[0] as number
+          if (node.curves[0] !== first.curves[0]) {
+            node.curveCount += (first.curves[0] === null ? 0 : 1) - (node.curves[0] === null ? 0 : 1)
+            node.curves[0] = first.curves[0] ?? null
+          }
+        }
+      }
+    }
     const nodes = stage.nodes
     for (let n = 0; n < nodes.length; n++) {
       const node = nodes[n] as RunningNode

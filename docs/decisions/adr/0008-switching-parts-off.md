@@ -64,7 +64,13 @@ on and fed, but by silence (rule 9).
 
    A tri-state on, off, bypass control in the UI sets both: `active` and, when off, the `whenInactive` choice. A wire
    only moves `active`. Note effects use the same two fields; `PatchNode.bypassed` goes.
-3. **Module uses switch like nodes** ("Modules and sub-modules" below).
+3. **Module uses switch like nodes** ("Modules and sub-modules" below). What is heard fading when a use switches is its
+   boundary outputs only, with the fade of rule 4 (a raised cosine over 5 ms, a reversal's slope continuous): the
+   nodes inside it run to the fade's end, then stop, and none of them fades its outputs again. A node inside it that
+   keeps its input in its state and has an audio input wired fades its inputs, unheard, in rule 4's order for the
+   use's switch, so the use takes two fades as that node would and what froze in it ends in silence. A bypassed
+   node's latency line inside the use keeps its input too: it takes that fade on its whole input, and is fed silence
+   while the use is off.
 
 ### No clicks, no stale state
 
@@ -75,7 +81,9 @@ on and fed, but by silence (rule 9).
    inputs, when it switches on, so it takes two fades to switch. Into bypass the two fades go the other way: its outputs
    crossfade to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up
    first, unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade
-   turns the fade round from its level, its slope continuous. The node stops computing only after the fade.
+   turns the fade round from its level, its slope continuous. The node stops computing only after the fade. A node
+   that hands what it reads out of the graph as it runs (a *Send*) has no output to fade: it fades its input, for its
+   own switch and for a module use's around it, so what it sends fades and stops with the switch.
 5. **What a part that isn't running reads**, for an inactive, dormant or sleeping node or module use, decided per wire
    (one output can feed both):
    * audio outputs without a bypass pair are silent;
@@ -137,20 +145,59 @@ Switching them must work exactly like switching a node.
     included in snapshots, presets and morphs. Two uses of one module switch independently.
 13. **Off.** Everything inside the use is inactive, at any depth: a node runs only if it and every module use around
     it are active. An explicit *off* overrides `sideEffects`, so an indicator inside an off module goes dark rather
-    than keeping it awake.
+    than keeping it awake. Membership decides, not the inner node's own switch: a node inside with no switch (math,
+    logic, a control) stops too, and every output a node inside writes follows rule 5.
 14. **Bypass pairs belong to the definition.** `ModuleDefinition.bypass` lists pairs of an input port and an output
     port of the same transport, edited in the module's *Ports & knobs* editor. VCV's rule applies: pair only what the
     module processes, never unrelated signals. A module with exactly one audio input and one audio output (or one
-    notes input and one notes output) gets that pair by default. Without pairs, a use offers only *off*.
+    notes input and one notes output) gets that pair by default. Two rules decide whether a pair, declared or default,
+    exists, and the patcher offers bypass only where one does:
+    * **an inner path**: signal wires between the module's nodes, through the uses inside it, join the input's inner
+      end (a signal input, not a parameter socket) to the node writing the output. A pitch input and an audio output
+      are no pair;
+    * **one pairing per inner output**: two output ports with the same inner end are both unpaired or both paired with
+      the same inputs (counting the pairs that have a path), since one buffer cannot be silent for one reader and carry
+      the bypass for another (rule 5). Where they differ, neither port has a pair.
+
+    Without pairs, a use offers only *off*.
 15. **Outputs of a use that isn't running** follow rule 5, like a node's.
 16. **Bypass latency.** The compiler computes the latency along the inner path from each paired input to its output
-    (sum of `latencySamples`) and delays the bypass path by the same amount, as for a node.
-17. **Flattening keeps the boundaries.** Today `flattenPatch` (`src/core/patch/flatten.ts`) wires outer connections
-    straight to inner nodes and the use disappears (inner ids are already `<use id>/<inner id>`). It will instead keep
-    each use as a **scope**: every flattened node records the chain of uses around it, and each module port becomes a
-    **boundary point**, a pass-through that costs nothing while the use is active (a buffer alias). The plan switches
-    a boundary point to its bypass source when the use is bypassed, with the same 5 ms fade as a node. Dormancy
-    (rules 7–10) sees through scopes.
+    (sum of `latencySamples`) and delays the bypass path by the same amount, as for a node. A pair passed in several
+    stage parts (rule 17) is delayed in each by its share: the longest inner path to the buffer the path crosses on,
+    then the rest.
+17. **Flattening keeps the boundaries.** `flattenPatch` (`src/core/patch/flatten.ts`) wires outer connections straight
+    to inner nodes and the use disappears (inner ids are `<use id>/<inner id>`); it is the flat graph everything else
+    reads. A second function, `flattenScopes`, returns the same flat patch and, beside it, each use as a
+    **scope**: its flat id (the prefix of every node inside it, at any depth), its `active` value and the wires into its
+    socket, its `whenInactive`, its ports' inner ends with the outer sources of its inputs, and its pairs. The plan
+    compiles a use's socket wires as a node's switch bindings: their sources are read by the engine and sorted before
+    every node inside the use.
+    * **Boundary points.** Each inner output a use's output port exposes is a boundary point, a record of the plan,
+      not a node. Its buffer **always holds what the readers outside the use read**. While the use is plainly active
+      (on, and not fading) that is what its producer wrote, read in place (nothing copied, so the plan's nodes,
+      buffers and order are the flat patch's). While it fades, is off or is bypassed, the use's switch treats the
+      buffer right after its producer's turn as a node's switch treats the node's own output: faded in place, cleared
+      once, or the bypass source passed into it, with the same fades as a node's. Nested uses on one inner output go
+      innermost first. No reader outside the use, in this stage or a later one, needs to know the use is there.
+    * **A reader inside the use** that reads one of its points reads what the producer wrote: while the use fades,
+      those frames are kept and swapped in around that reader's turn, so the use fades once, at its boundary (rule 3).
+      The stage's reads at the block's end (a switch's binding) are outside that turn and take the faded frames: a
+      node inside whose switch is bound to the point can switch up to a fade and a block early or late, a level
+      difference with no click. One signal crosses a stage boundary, the one the outside reads: a node inside the use in a later stage that reads
+      the point passes the use's fade twice, for the fade's length.
+    * **What leaves the graph from inside a use** (a *Send*'s input, a sink's) fades and stops with the use at the
+      leaving node (rule 4), never touching what another reader reads of the same buffer.
+    * **A pair is passed per stage part of the use**, from what the flat patch's plan has there already, so a pair
+      moves no node and adds no boundary. Where its inner path stays in one stage, the pair is read where its output is
+      written. Where the path crosses stages (a voice filter into a shared delay), each part passes on what it is
+      given: the first passes the input into the buffer the path crosses on, the boundary the plan has there carries it
+      over (the voice sum adds the voices' dry signals), and the next passes that on. Where several inner buffers
+      cross, the first in the plan's order on a path from the input to the output carries the pair and the others are
+      silent. The parts crossfade together, as two bypassed nodes in series do. A crossing buffer that is also exposed with another pairing cannot carry the
+      pair (rule 14's second rule, met here because a module's stages depend on the graph it is used in): in that
+      graph the pair is not passed, and its output is silent while the use is bypassed.
+
+    Dormancy (rules 7–10) sees through scopes.
 18. **Nesting.** Inner uses keep their own switches. An outer *bypass* skips everything inside, whatever the inner
     switches say. An inner switch can be exposed on the outer module like any knob, so an outer panel can switch an
     inner block.
@@ -187,7 +234,7 @@ Switching them must work exactly like switching a node.
 * Idle returns and silent insert chains stop costing CPU (part of BACKLOG P2). Muted tracks remain P2's own policy
   question, outside the PI.
 * Module model additions: `bypass` pairs on `ModuleDefinition`; `active` and `whenInactive` per use; scopes and
-  boundary points in `flattenPatch`.
+  boundary points beside the flat patch (`flattenScopes`).
 * **Tests:** a disabled branch costs 0 µs (harness); switching on, off and bypass is click-free (measured
   discontinuity); a reverb sleeps after its tail and wakes on input without a click; a selector's unselected branches
   are dormant, and a router's unselected outputs downstream; velocity layers switch per voice with no click, and two

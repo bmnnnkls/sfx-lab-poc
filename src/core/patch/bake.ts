@@ -1,7 +1,7 @@
 import { findNoteNode } from '../notefx'
 import { ACTIVE_PARAM, ACTIVE_SPEC, paramOfPort } from '../dsp'
 import { withoutRoutes } from './edit'
-import { flattenPatch } from './flatten'
+import { flattenScopes } from './flatten'
 import type { ModuleLibrary } from './module-types'
 import { resolveParams } from './resolve'
 import type { Patch, PatchNode } from './types'
@@ -20,7 +20,8 @@ import type { Patch, PatchNode } from './types'
  * the rule in one visible place for the day the baking changes.
  */
 export const engineNoteGraph = (patch: Patch, modules: ModuleLibrary): EngineNoteGraph => {
-  const flat = withoutRoutes(flattenPatch(patch, modules))
+  // A note module's scope is the note graph's from I4b step 5; until then its uses play as their contents.
+  const flat = withoutRoutes(flattenScopes(patch, modules).patch)
   const driven = flat.connections.some((connection) => paramOfPort(connection.to.port) !== undefined)
   const hasHelpers = flat.nodes.some((node) => findNoteNode(node.type) === undefined)
   if (!driven && !hasHelpers) return bridged(flat)

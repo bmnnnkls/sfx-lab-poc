@@ -9,8 +9,9 @@ import {
   latchEvents,
 } from '../dsp'
 import type { RunningTable } from './param-table'
-import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear } from './switch'
-import { clearLines, feedLines } from './switch-bypass'
+import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleGated, settleStage, toClear } from './switch'
+import { type RunningBypass, clearLines, feedLines, restartLines } from './switch-bypass'
+import { NO_SCOPE_FLAGS, type RunningScopes, SCOPE_AFTER, SCOPE_FADE_IN, SCOPE_FIRST, SCOPE_GATE, SCOPE_SWAP, clearGated, fadeInnerInputs, innerInputGains, refresh as refreshScopes, scopeAfter, scopeEnd, scopeStart, scopeFirstReads, swapIn } from './scope'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -61,6 +62,12 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  * no `process`: its pairs' inputs are summed (the sums that write them) and passed to its paired outputs, and its other outputs are
  * cleared once; a node fading into or out of bypass reads its sums whole (no input read in place), as one with a latency line does
  * every block, since its pairs read their inputs' buffers.
+ *
+ * A module use with nodes in the stage (`scope.ts`, ADR-0008 rules 12 to 18) is a switch beside them, read with theirs; while one is not
+ * plainly running a byte per node says what the loop does for it: read the use as in a first block where the order reaches its nodes,
+ * skip a node inside one that is off (what it wrote cleared once), fade the inputs of a node inside one that fades as its rules ask, swap
+ * the frames from before a use's fade into a point a reader inside it reads around its turn, and, after the node writing a use's point,
+ * fade, clear or pass into that buffer in place; at rest the byte is 0 and nothing else is checked.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
@@ -237,6 +244,10 @@ export interface RunningStage {
    * switches are read after the block's last segment, at the block's end (I4b decision 2). Cleared by its owner.
    */
   deferScan: boolean
+  /** Its parts of the module uses with nodes in it (`scope.ts`, ADR-0008 rules 12 to 18), their switches among `switches`; null for none. */
+  readonly scopes: RunningScopes | null
+  /** Every bypass of it with a latency line, its nodes' and its uses' points': a voice that starts from silence starts them from silence. */
+  readonly lines: readonly RunningBypass[]
 }
 
 /**
@@ -272,8 +283,13 @@ export const restartStage = (stage: RunningStage, sounding = false): void => {
   // From silence its switches are read as in a first block (I4b decision 2), and its bindings start as in one; a mono restart's go on
   // at block edges.
   if (!sounding) {
+    // Its lines hold the last note's frames (an idle copy's clock does not move on, so no gap shows): they start from silence.
+    const lines = stage.lines
+    for (let k = 0; k < lines.length; k++) restartLines(lines[k] as RunningBypass)
     if (stage.switches.length > 0) freshSwitches(stage, false)
     if (stage.holds.length > 0) restartHolds(stage)
+    // A use marked to be read as in a first block is read where the order reaches the nodes inside it (`scope.ts`).
+    if (stage.scopes !== null) refreshScopes(stage, stage.scopes)
   }
 }
 
@@ -300,14 +316,10 @@ export const resetStage = (stage: RunningStage): void => {
   stage.fresh = true
   if (stage.fading > 0) settleFades(stage)
   // Its switches are read as in a first block, and nothing a node holds is from before: a bypass's latency line neither.
-  const switches = stage.switches
-  if (switches.length > 0) {
-    freshSwitches(stage, true)
-    for (let n = 0; n < switches.length; n++) {
-      const bypass = ((switches[n] as RunningNode).switch as RunningSwitch).bypass
-      if (bypass !== null && bypass.latent) clearLines(bypass)
-    }
-  }
+  if (stage.switches.length > 0) freshSwitches(stage, true)
+  const lines = stage.lines
+  for (let k = 0; k < lines.length; k++) clearLines(lines[k] as RunningBypass)
+  if (stage.scopes !== null) refreshScopes(stage, stage.scopes)
 }
 
 /**
@@ -367,6 +379,14 @@ const settleOffFade = (stage: RunningStage, node: RunningNode): void => {
  */
 const fadeBothInputs = (stage: RunningStage, node: RunningNode, sw: RunningSwitch, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
   fadeSwitchInputs(sw, inputs, frames)
+  return installOnto(stage, node, inputs, frames)
+}
+
+/**
+ * The install's fade of a node's inputs (ADR-0010 rule 3) onto the scratch a switch's fade filled (`SwitchInputs`: its own, or a use's
+ * around it, `fadeInnerInputs`), on the ports the install fades, and moved on as `fadeInputs` moves it. Returns the views to run with.
+ */
+const installOnto = (stage: RunningStage, node: RunningNode, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
   const total = node.fadeTotal
   const dir = node.fadeDir
   const start = node.fadeLevel
@@ -519,8 +539,31 @@ export const runStage = (stage: RunningStage): void => {
     frameContext.sends = context.sends
     frameContext.taps = context.taps
   }
+  // The module uses with nodes here (`scope.ts`): a byte per node, 0 while every use around it and every point it reads runs plainly.
+  const scopes = stage.scopes
+  const scopeFlags = scopes === null ? NO_SCOPE_FLAGS : scopes.flags
+  // A use fading: its block of the fade worked out before any node reads it.
+  if (scopes !== null && scopes.work && frames > 0) scopeStart(stage, scopes, frames)
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
+    if (scopes !== null) {
+      // The points the node before wrote (run or skipped) and its reads swapped back; then the uses around this one: read in a first block,
+      // off (it is skipped, what it wrote cleared once, its own switch's fade ending unheard, no line fed: a line inside an off use plays
+      // silence when it wakes), or a point it reads from inside a fading use swapped in.
+      if (n > 0 && ((scopeFlags[n - 1] as number) & (SCOPE_AFTER | SCOPE_SWAP)) !== 0) scopeAfter(stage, scopes, n - 1, frames)
+      if ((scopeFlags[n] as number) !== 0) {
+        if (((scopeFlags[n] as number) & SCOPE_FIRST) !== 0 && frames > 0) scopeFirstReads(stage, scopes, n)
+        // Before a skip too: what passes after a skipped node's turn (an inner use's pair) may read a point from inside.
+        if (((scopeFlags[n] as number) & SCOPE_SWAP) !== 0) swapIn(scopes, n, frames)
+        if (((scopeFlags[n] as number) & SCOPE_GATE) !== 0) {
+          const own = node.switch
+          if (own !== null && (own.state[SWITCH_STATE] as number) !== RUNNING && (own.state[SWITCH_STATE] as number) !== OFF && (own.state[SWITCH_STATE] as number) < FRESH) settleGated(node, own, stage.clock[0] as number)
+          clearGated(scopes, n)
+          if (node.fadeDir !== 0) settleOffFade(stage, node)
+          continue
+        }
+      }
+    }
     // A switch: read here in a first block; a node that is off is skipped; one fading renders whole and fades its outputs after.
     const sw = node.switch
     let switched = RUNNING
@@ -543,7 +586,12 @@ export const runStage = (stage: RunningStage): void => {
               const pairSums = bypass.sums
               for (let k = 0; k < pairSums.length; k++) runSum(pairSums[k] as RunningSum, frames)
             }
-            offBlock(stage, sw, frames)
+            // A use around it fading its inner inputs: its line takes its whole input through that fade too (`innerInputGains`).
+            if (bypass.latent && scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0) {
+              bypass.inGains = innerInputGains(scopes, n, frames)
+              offBlock(stage, sw, frames)
+              bypass.inGains = null
+            } else offBlock(stage, sw, frames)
           }
           // An install's fade of its inputs is complete for a node that reads nothing: it holds no install up, and comes to rest.
           if (node.fadeDir !== 0) settleOffFade(stage, node)
@@ -552,13 +600,15 @@ export const runStage = (stage: RunningStage): void => {
       }
     }
     const fades = fading && node.fadeDir !== 0
-    if (oneFrame && node.blockMode && !fades && switched === RUNNING) {
+    // A use around it fading, its inputs fade with it (it keeps its input in its state, or it is a *Send*: `fadeInnerInputs`).
+    const scopeFade = scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0 && sw !== null && sw.inputs !== null
+    if (oneFrame && node.blockMode && !fades && switched === RUNNING && !scopeFade) {
       runOneFrame(node, context, stage.frameContext, frames)
       continue
     }
     // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, or a switch's
     // of a node that keeps its input in its state): its sum does not run.
-    const aliasing = node.aliased > 0 && !fades && (switched === RUNNING || (sw as RunningSwitch).inputs === null) && (sw === null || sw.bypass === null || (switched === RUNNING && !sw.bypass.latent))
+    const aliasing = node.aliased > 0 && !fades && !scopeFade && (switched === RUNNING || (sw as RunningSwitch).inputs === null) && (sw === null || sw.bypass === null || (switched === RUNNING && !sw.bypass.latent))
     const sums = node.sums
     for (let k = 0; k < sums.length; k++) {
       const sum = sums[k] as RunningSum
@@ -579,11 +629,22 @@ export const runStage = (stage: RunningStage): void => {
     // An install's fade of its inputs (ADR-0010 rule 3), or a switch's for a node that keeps its input in its state; the install's first.
     let ios = aliasing ? node.aliasIos : node.ios
     const switchInputs = switched !== RUNNING && frames > 0 ? (sw as RunningSwitch).inputs : null
-    if (fades && frames > 0) ios = switchInputs !== null ? fadeBothInputs(stage, node, sw as RunningSwitch, switchInputs, frames) : fadeInputs(stage, node, frames)
+    if (scopeFade) {
+      // The use's fade of its inputs, after its own switch's (if it fades too) and before an install's.
+      const inner = (sw as RunningSwitch).inputs as SwitchInputs
+      if (switchInputs !== null) fadeSwitchInputs(sw as RunningSwitch, inner, frames)
+      ios = fadeInnerInputs(scopes as RunningScopes, n, inner, switchInputs !== null, frames)
+      if (fades) ios = installOnto(stage, node, inner, frames)
+    } else if (fades && frames > 0) ios = switchInputs !== null ? fadeBothInputs(stage, node, sw as RunningSwitch, switchInputs, frames) : fadeInputs(stage, node, frames)
     else if (switchInputs !== null) ios = fadeSwitchInputs(sw as RunningSwitch, switchInputs, frames)
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
+    // Its line, fed as it runs, takes the inner input fade of a use around it too (`innerInputGains`).
+    const lines = sw === null ? null : sw.bypass
+    const linesFade = lines !== null && lines.latent && scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0
+    if (linesFade) (lines as NonNullable<typeof lines>).inGains = innerInputGains(scopes as RunningScopes, n, frames)
     if (switched !== RUNNING && frames > 0) fadeOutputs(stage, node, sw as RunningSwitch, frames)
-    else if (sw !== null && sw.bypass !== null && sw.bypass.latent) feedLines(sw.bypass, frames, stage.clock[0] as number)
+    else if (lines !== null && lines.latent) feedLines(lines, frames, stage.clock[0] as number)
+    if (linesFade) (lines as NonNullable<typeof lines>).inGains = null
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {
       node.latched.fill(0)
@@ -592,6 +653,11 @@ export const runStage = (stage: RunningStage): void => {
 
     for (let k = 0; k < tables.length; k++) (tables[k] as RunningTable).commit(node.values)
     if (node.curveCount > 0) holdCurveEnds(node, frames)
+  }
+  // The last node's points, then the uses' fades moved on.
+  if (scopes !== null) {
+    if (nodes.length > 0 && ((scopeFlags[nodes.length - 1] as number) & (SCOPE_AFTER | SCOPE_SWAP)) !== 0) scopeAfter(stage, scopes, nodes.length - 1, frames)
+    if (scopes.work && frames > 0) scopeEnd(stage, scopes, frames)
   }
   if (frames > 0) {
     stage.clock[0] = (stage.clock[0] as number) + frames
@@ -602,6 +668,8 @@ export const runStage = (stage: RunningStage): void => {
       // still in its views (ADR-0008 rule 5).
       if (stage.switchEvents[HOLD_EVENTS] !== 0) settleStage(stage, frames - 1)
     }
+    // The flags again if a use's state changed.
+    if (scopes !== null) refreshScopes(stage, scopes)
   }
   stage.fresh = false
   stage.fullRate = false

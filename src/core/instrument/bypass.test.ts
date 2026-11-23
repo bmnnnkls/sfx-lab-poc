@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ACTIVE_PARAM, ACTIVE_SPEC, type NodeDefinition, downmixInto, downmixMatrix, layoutOf } from '../dsp'
 import { type Patch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
-import type { RunningNode } from './executor'
+import { type RunningNode, restartStage } from './executor'
 import { FxGraph } from './fx-graph'
 import { fxGraphBuild } from './fx-graph-build'
 import { instrumentFromPatch } from './from-patch'
@@ -10,7 +10,7 @@ import { Instrument } from './instrument'
 import { instrumentBuild } from './instrument-build'
 import { compileGraphPlan, compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
-import { OFF, RUNNING, switchState } from './switch'
+import { OFF, RUNNING, switchLeftAt, switchPassed, switchState } from './switch'
 import { fadeCurve } from './switch-fade'
 
 /*
@@ -1038,4 +1038,44 @@ describe('a binding of a paired output that has passed nothing, and one whose le
       })
     }
   }
+})
+
+describe('a voice that starts again from silence with its switch off since its first block (`freshSwitches`\' quick path)', () => {
+  /** `x`, a gain stored off, its output into a pan's position; bypassed or not as `whenInactive` says. */
+  const voice = (whenInactive: 'bypass' | 'off'): Patch =>
+    noteGraphFrom(
+      [
+        { id: 'note', type: 'note' },
+        { id: 'm', type: 'lfo', params: { rate: 2 } },
+        { id: 'x', type: 'gain', params: { active: 0 }, ...(whenInactive === 'bypass' ? { whenInactive } : {}) },
+        { id: 'osc', type: 'oscillator', params: { waveform: 0 } },
+        { id: 'p', type: 'pan' },
+        { id: 'out', type: 'output' },
+      ],
+      ['note.pitch>osc.param:pitch', 'm.uni>x.in', 'osc.out>p.in', 'p.out>out.in', 'x.out>p.param:pan'],
+    )
+
+  it('starts from what a first read leaves: nothing passed in this note yet, and the leftover at its plan\'s choice from frame 0', () => {
+    let instrument = instrumentFromPatch(voice('off'), RATE, 1, SAMPLES, undefined, undefined, createNonFiniteCount())
+    instrument.noteOn(60, 0.9)
+    for (let b = 0; b < 4; b++) instrument.render(BLOCK)
+    // An install to bypass: the leftover fades up from silence and arrives (its clock kept), its pairs passing.
+    const plan = compileInstrumentPlan(voice('bypass'), { sampleRate: RATE })
+    const build = instrumentBuild(plan, RATE, 1, SAMPLES, undefined, instrument.running()).finish()
+    const next = new Instrument(plan, RATE, 1, SAMPLES, 120, undefined, createNonFiniteCount(), undefined, build)
+    next.adopt(instrument, build)
+    instrument = next
+    for (let b = 0; b < 6; b++) instrument.render(BLOCK)
+    const copy = instrument.running().copies[0]![0]!
+    const x = copy.byId.get('x')!
+    expect(switchState(x)).toBe(OFF)
+    expect(switchPassed(x)).toBe(1)
+    expect(Number.isFinite(switchLeftAt(x))).toBe(true)
+    // The voice ends and starts again from silence: its switch is not read again (unbound, stored off, off since its first block), so the
+    // start leaves it as a first read would.
+    restartStage(copy, false)
+    expect(switchState(x)).toBe(OFF)
+    expect(switchPassed(x)).toBe(0)
+    expect(switchLeftAt(x)).toBe(Number.NEGATIVE_INFINITY)
+  })
 })

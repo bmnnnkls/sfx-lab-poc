@@ -1,6 +1,6 @@
 import { type Channels, type DownmixMatrix, MAX_BLOCK_FRAMES, downmixMatrix, layoutOf } from '../dsp'
 import type { VoiceRecipe } from './instrument-build'
-import type { InstrumentPlan } from './plan'
+import { type InstrumentPlan, sinkBufferOf } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 
 /**
@@ -72,7 +72,7 @@ const globalReadsOf = (plan: InstrumentPlan): number[] => {
 /** An instrument's mix over `buffers`, the pool of its build, with its voices put together by `recipe`. */
 export const instrumentMix = (plan: InstrumentPlan, buffers: BufferPool, recipe: VoiceRecipe): InstrumentMix => {
   const at = (index: number): PlanBuffer => plan.buffers[index] as PlanBuffer
-  const sinks = (stage: typeof plan.voice) => stage.nodes.filter((node) => node.sink >= 0).map((node) => at(node.sink))
+  const sinks = (stage: typeof plan.voice) => stage.nodes.flatMap((node, n) => (node.sink >= 0 ? [at(sinkBufferOf(stage, n))] : []))
   const sums = plan.boundaries.filter(({ kind }) => kind === 'sum')
   const newest = plan.boundaries.filter(({ kind }) => kind === 'newest')
   const voiceSum = buffers.channels(at(plan.voiceSum))

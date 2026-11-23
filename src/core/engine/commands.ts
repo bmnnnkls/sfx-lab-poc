@@ -3,7 +3,7 @@ import type { ControlValue } from '../control'
 import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { GraphPlan, InstrumentPlan } from '../instrument'
-import type { Patch } from '../patch'
+import type { Patch, UseScope } from '../patch'
 import type { TuningData } from '../tuning'
 import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels, VoiceSettings } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
@@ -32,7 +32,15 @@ export interface EngineSettings {
 
 /** An instrument track's sound patch and insert graph: both flat patches, or both plans. */
 type InstrumentGraphs =
-  | { readonly patch: Patch; readonly fx: Patch; readonly plan?: undefined; readonly fxPlan?: undefined }
+  | {
+      readonly patch: Patch
+      readonly fx: Patch
+      /** Each patch's module uses (`flattenScopes`, I4b decision 4), compiled with it; absent for none. */
+      readonly patchScopes?: readonly UseScope[]
+      readonly fxScopes?: readonly UseScope[]
+      readonly plan?: undefined
+      readonly fxPlan?: undefined
+    }
   | {
       /** The instrument's plan, compiled for the track's voices (`voiceWidthOf`). */
       readonly plan: InstrumentPlan
@@ -43,10 +51,10 @@ type InstrumentGraphs =
     }
 
 /** A track's or a bus's insert graph: its flat patch, or its plan (compiled for what its owner hands it and its owner's layout). */
-type InsertGraph = { readonly fx: Patch; readonly fxPlan?: undefined } | { readonly fxPlan: GraphPlan; readonly fx?: undefined }
+type InsertGraph = { readonly fx: Patch; readonly fxScopes?: readonly UseScope[]; readonly fxPlan?: undefined } | { readonly fxPlan: GraphPlan; readonly fx?: undefined }
 
 /** A graph a command replaces: its flat patch (`graph`), or its plan. */
-type ReplacedGraph = { readonly graph: Patch; readonly plan?: undefined } | { readonly plan: GraphPlan; readonly graph?: undefined }
+type ReplacedGraph = { readonly graph: Patch; readonly scopes?: readonly UseScope[]; readonly plan?: undefined } | { readonly plan: GraphPlan; readonly graph?: undefined }
 
 /** Everything the outside world can ask the engine to do. Plain data, safe to post across threads. */
 export type EngineCommand =
@@ -152,7 +160,7 @@ export type EngineCommand =
   /** Where a track or a bus sums into: a bus (a group's id), or null for the master. */
   | { readonly type: 'track/setOutput'; readonly trackId: string; readonly output: string | null }
   /** The instrument's patch replaced: its flat patch, or its plan compiled for the track's voices. */
-  | ({ readonly type: 'track/setPatch'; readonly trackId: string } & ({ readonly patch: Patch; readonly plan?: undefined } | { readonly plan: InstrumentPlan; readonly patch?: undefined }))
+  | ({ readonly type: 'track/setPatch'; readonly trackId: string } & ({ readonly patch: Patch; readonly scopes?: readonly UseScope[]; readonly plan?: undefined } | { readonly plan: InstrumentPlan; readonly patch?: undefined }))
   /** The insert graph replaced; the command builder sends it again, at the new width, when an edit changes the instrument's width. */
   | ({ readonly type: 'track/setFx'; readonly trackId: string } & ReplacedGraph)
   /** A new layout for a track, a return or a group's bus: its insert graph is built again at the new width, from its graph as the project has it now. */

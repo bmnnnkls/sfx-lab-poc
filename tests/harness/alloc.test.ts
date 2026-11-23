@@ -5,7 +5,7 @@ import { planStages } from '../../src/core/instrument/stages'
 import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -287,6 +287,31 @@ describe('allocation probe', () => {
       return [switchState(voice.byId.get('switch_filt')!), switchState(voice.byId.get('switch_lfo')!), switchState(track.fx.running.running().stage.byId.get('switch_fx_echo')!)]
     }
     // Block 0's set is read at its end and faded over blocks 1 and 2; the delay's set at block 5, the LFO's at 10.
+    scene.run(15)
+    expect(states()).toEqual([3, 3, 3])
+    scene.run(25)
+    expect(states()).toEqual([0, 0, 0])
+    const sound = scene.record(40)
+    expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
+    const fork = scene.forkAt(40)
+    fork.run(40)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the use switch scene: its tone use goes off and on, its shade use and its insert echo into bypass and out, the same on a fork', () => {
+    const scene = useSwitchScene()
+    expect(scene.id).toBe('scene/switch-use')
+    expect(scene.loopBlocks).toBe(40)
+    const internals = (run: SceneRun) => (run as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get('switchUse') as unknown as {
+      instrument: { running(): { copies: ReadonlyArray<ReadonlyArray<{ byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> }>> }; voiceNotes(): Array<{ slot: number }> }
+      fx: { running: { running(): { stage: { byId: ReadonlyMap<string, Parameters<typeof switchState>[0]> } } } }
+    }
+    const states = (): number[] => {
+      const track = internals(scene)
+      const voice = track.instrument.running().copies[track.instrument.voiceNotes()[0]!.slot]![0]!
+      return [switchState(voice.byId.get('switch_use_t')!), switchState(voice.byId.get('switch_use_s')!), switchState(track.fx.running.running().stage.byId.get('switch_use_fx_e')!)]
+    }
+    // The tone off at block 0, the echo at 5, the shade at 10 (each read at its block's end, faded over the next two); on again 20 later.
     scene.run(15)
     expect(states()).toEqual([3, 3, 3])
     scene.run(25)
