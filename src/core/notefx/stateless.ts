@@ -100,4 +100,25 @@ export abstract class MappingProcessor extends SpanProcessor {
   reset(): void {
     this.sounding.clear()
   }
+
+  /** A note-off at the span's start for every note each sounding note turned into, with its child's identity (`NoteProcessor.release`). */
+  release(into: readonly NoteEvents[], span: GraphSpan): void {
+    const out = into[0] as NoteEvents
+    const from = span.from
+    const sounding = this.sounding
+    const width = 1 + MAX_MAPPED
+    for (let entry = 0; entry < sounding.count; entry++) {
+      const kept = sounding.values[entry * width] as number
+      for (let k = 0; k < kept; k++) {
+        const child = out.add(NOTE_OFF)
+        out.beat[child] = from
+        out.pitch[child] = sounding.values[entry * width + 1 + k] as number
+        if (sounding.identified[entry] === 1) {
+          sounding.identityInto(entry, out, child)
+          mixInterval(out, child, k)
+        }
+      }
+    }
+    sounding.clear()
+  }
 }

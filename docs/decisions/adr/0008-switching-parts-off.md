@@ -146,7 +146,8 @@ Switching them must work exactly like switching a node.
 13. **Off.** Everything inside the use is inactive, at any depth: a node runs only if it and every module use around
     it are active. An explicit *off* overrides `sideEffects`, so an indicator inside an off module goes dark rather
     than keeping it awake. Membership decides, not the inner node's own switch: a node inside with no switch (math,
-    logic, a control) stops too, and every output a node inside writes follows rule 5.
+    logic, a control) stops too, and every output a node inside writes follows rule 5. A note module's sources and
+    its sink are the one exception (rule 19).
 14. **Bypass pairs belong to the definition.** `ModuleDefinition.bypass` lists pairs of an input port and an output
     port of the same transport, edited in the module's *Ports & knobs* editor. VCV's rule applies: pair only what the
     module processes, never unrelated signals. A module with exactly one audio input and one audio output (or one
@@ -193,17 +194,30 @@ Switching them must work exactly like switching a node.
       given: the first passes the input into the buffer the path crosses on, the boundary the plan has there carries it
       over (the voice sum adds the voices' dry signals), and the next passes that on. Where several inner buffers
       cross, the first in the plan's order on a path from the input to the output carries the pair and the others are
-      silent. The parts crossfade together, as two bypassed nodes in series do. A crossing buffer that is also exposed with another pairing cannot carry the
-      pair (rule 14's second rule, met here because a module's stages depend on the graph it is used in): in that
-      graph the pair is not passed, and its output is silent while the use is bypassed.
+      silent. The parts crossfade together, as two bypassed nodes in series do. A crossing buffer that is also exposed
+      with another pairing cannot carry the pair (rule 14's second rule, met here because a module's stages depend on
+      the graph it is used in): in that graph the pair is not passed, and its output is silent while the use is
+      bypassed.
 
     Dormancy (rules 7–10) sees through scopes.
 18. **Nesting.** Inner uses keep their own switches. An outer *bypass* skips everything inside, whatever the inner
     switches say. An inner switch can be exposed on the outer module like any knob, so an outer panel can switch an
     inner block.
-19. **Note modules** (note-graph domain) switch the same way. On *off*, the notes the module generated get their
-    note-offs, through the existing scoped cancel, so nothing hangs. On *bypass*, notes pass along the pair, and notes
-    generated inside before the switch still get their note-offs.
+19. **Note effects and note modules** (note-graph domain) switch the same way, with the same two fields. A switch is
+    a value: it keeps every processor and restarts nothing.
+    * On *off*, each note processor **releases** what it made: a note-off at the switch for every note it sounds, its
+      pending notes dropped, so nothing hangs and the track's other notes go on. While off it reads nothing and writes
+      nothing. A note module off releases and stops every note effect inside it.
+    * On *bypass*, after the same release, notes pass along the pair. The part keeps a table of the notes it passed
+      while bypassed and releases them when it switches back on or off, so a note-off its processor would not
+      recognise never strands a note. A key held across the switch is not struck again: it sounds at its next press.
+    * A note graph's sources and its sink have no switch (rule 1): an off source would pass no note-off on, and
+      everything behind it would hang. A module around them does not stop them either (the exception to rules
+      13 and 18), but nothing leaves a module that is not running, off or bypassed, except what its effects release
+      as they stop and, bypassed, its pairs' feed. An output port that a source inside reaches without
+      passing a note effect, and a sink inside the module for every feed that no effect inside the module releases
+      (a source, or a node outside the module), ends the notes it passed when the module stops running, and passes
+      nothing from that feed until the module runs again.
 20. **In the patcher.** A module use's card has the same power control as a node; inside the module editor a banner
     shows when the use being edited is off or bypassed, and the editor shows the bypass pairs and their latency.
 

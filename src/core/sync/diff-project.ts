@@ -154,11 +154,16 @@ const diffPatch = (
 const sameClips = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a === b || (a.length === b.length && a.every((clip, index) => clip === b[index]))
 
-/** What the note graph does, ignoring where its nodes sit on the canvas: `bypassed` as `engineNoteGraph` bridges it until I4b step 5. */
+/**
+ * What the note graph does, ignoring where its nodes sit on the canvas: its values (an effect's `active` among them) and what each part
+ * does while switched off (`whenInactive`), its wiring, and its uses (their switches and their pairs). A change sends the whole graph, and
+ * the note graph tells a value from a rewire itself: a switch keeps every processor (ADR-0008 rule 19).
+ */
 const behaviourOf = (graph: EngineNoteGraph): string =>
   JSON.stringify([
-    graph.nodes.map((node) => [node.id, node.type, node.params, node.trackId ?? null, node.bypassed ?? false]),
+    graph.nodes.map((node) => [node.id, node.type, node.params, node.trackId ?? null, node.whenInactive ?? null]),
     graph.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire)]),
+    ...(graph.uses === undefined ? [] : [graph.uses]),
   ])
 
 /**

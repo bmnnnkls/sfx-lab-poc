@@ -1,8 +1,8 @@
-import { findNoteNode } from '../notefx'
-import { ACTIVE_PARAM, ACTIVE_SPEC, paramOfPort } from '../dsp'
+import { type NoteUseSpec, findNoteNode } from '../notefx'
+import { ACTIVE_PARAM, paramOfPort } from '../dsp'
 import { withoutRoutes } from './edit'
-import { flattenScopes } from './flatten'
-import type { ModuleLibrary } from './module-types'
+import { type UseScope, flattenScopes } from './flatten'
+import { MODULE_NODE_TYPE, type ModuleLibrary } from './module-types'
 import { resolveParams } from './resolve'
 import type { Patch, PatchNode } from './types'
 
@@ -20,48 +20,78 @@ import type { Patch, PatchNode } from './types'
  * the rule in one visible place for the day the baking changes.
  */
 export const engineNoteGraph = (patch: Patch, modules: ModuleLibrary): EngineNoteGraph => {
-  // A note module's scope is the note graph's from I4b step 5; until then its uses play as their contents.
-  const flat = withoutRoutes(flattenScopes(patch, modules).patch)
+  const scoped = flattenScopes(patch, modules)
+  const flat = withoutRoutes(scoped.patch)
+  const graph = baked(flat)
+  const uses = noteUses(flat, graph, scoped.scopes)
+  return uses.length === 0 ? graph : { ...graph, uses }
+}
+
+/** The flat graph's note nodes with the helpers' values baked into them, and its note wires; the same graph when it has no helper. */
+const baked = (flat: Patch): Patch => {
   const driven = flat.connections.some((connection) => paramOfPort(connection.to.port) !== undefined)
   const hasHelpers = flat.nodes.some((node) => findNoteNode(node.type) === undefined)
-  if (!driven && !hasHelpers) return bridged(flat)
+  if (!driven && !hasHelpers) return flat
   const kept = flat.nodes.filter((node) => findNoteNode(node.type) !== undefined)
   const ids = new Set(kept.map((node) => node.id))
-  return bridged({
+  return {
     nodes: kept.map((node) => (driven ? { ...node, params: resolveParams(flat, node.id).values } : node)),
     connections: flat.connections.filter(
       (connection) => ids.has(connection.from.node) && ids.has(connection.to.node) && paramOfPort(connection.to.port) === undefined,
     ),
+  }
+}
+
+/** A note graph as the engine plays it (`engineNoteGraph`): its note nodes and wires, and its module uses as scopes (`NoteUseSpec`). */
+export interface EngineNoteGraph extends Patch {
+  readonly uses?: readonly NoteUseSpec[]
+}
+
+/**
+ * The module uses of a note graph as the note graph plays them (ADR-0008 rules 12 to 19, I4b "Note effects and note modules"): each use
+ * with a note node inside it, its `active` (a socket's binding baked in as a node's is), its `whenInactive`, and each output whose inner end
+ * is a note node with the inner ends of the inputs paired with it (`bypassPairs`, through `flattenScopes`). Outermost first.
+ */
+const noteUses = (flat: Patch, graph: Patch, scopes: readonly UseScope[]): NoteUseSpec[] => {
+  if (scopes.length === 0) return []
+  const ids = new Set(graph.nodes.map((node) => node.id))
+  return scopes.flatMap((scope): NoteUseSpec[] => {
+    const prefix = `${scope.id}/`
+    if (!graph.nodes.some((node) => node.id.startsWith(prefix))) return []
+    const outputs = scope.outputs.flatMap((output) =>
+      ids.has(output.inner.node)
+        ? [
+            {
+              inner: output.inner,
+              paired: scope.bypass.flatMap((pair) =>
+                pair.output === output.port ? scope.inputs.filter((input) => input.port === pair.input && ids.has(input.inner.node)).map((input) => input.inner) : [],
+              ),
+            },
+          ]
+        : [],
+    )
+    return [{ id: scope.id, active: bakedActive(flat, scope), ...(scope.whenInactive === 'bypass' ? { whenInactive: 'bypass' as const } : {}), outputs }]
   })
 }
 
 /**
- * A note node as the engine's note graph takes it until I4b step 5: with the `bypassed` its spec still reads (`NoteGraphSpec`), worked
- * out from `whenInactive` and the baked `active`.
+ * A use's `active` as the note graph plays it: its stored value (or an outer knob's), or what the bindings into its socket give, worked out
+ * as a note node's bound parameter is (`resolveParams`, on the use's flat id with its socket's wires; something that moves keeps the stored
+ * value).
  */
-export type EngineNoteNode = PatchNode & { readonly bypassed?: true }
-
-/** A note graph as the engine plays it (`engineNoteGraph`). */
-export interface EngineNoteGraph extends Patch {
-  readonly nodes: readonly EngineNoteNode[]
+const bakedActive = (flat: Patch, scope: UseScope): number => {
+  if (scope.sockets.length === 0) return scope.active
+  const use: PatchNode = { id: scope.id, type: MODULE_NODE_TYPE, x: 0, y: 0, params: { [ACTIVE_PARAM]: scope.active } }
+  return resolveParams({ nodes: [...flat.nodes, use], connections: [...flat.connections, ...scope.sockets] }, scope.id).values[ACTIVE_PARAM] ?? scope.active
 }
 
 /**
- * The bridge from the switch to the note graph's own `bypassed` (I4b plan, "Note effects and note modules"), until step 5 takes
- * both away: a note effect with one notes input and one notes output (the ones the note graph bypasses) whose `whenInactive` is
- * `bypass` and whose `active`, as baked, is off (not above 0.5) is `bypassed`, so it passes its notes on and a toggle restarts the
- * graph as before. Off without bypass does nothing to a note effect yet. The same graph when no node is bypassed.
+ * A note graph flattened for its note controls (`NoteControlGraph`, the helpers that drive note parameters live): the flat graph
+ * (`flattenPatch`), with each module use's socket wires (`UseScope.sockets`, which the flat graph drops) into its flat id, so a use's
+ * `active` bound to a helper is set live as a note node's bound parameter is (ADR-0008 rule 19). The flat graph itself without a use.
  */
-const bridged = (graph: Patch): EngineNoteGraph => {
-  const bypassed = (node: PatchNode): boolean => {
-    const definition = node.whenInactive === 'bypass' ? findNoteNode(node.type) : undefined
-    return (
-      definition !== undefined &&
-      definition.role === 'effect' &&
-      definition.inputs.length === 1 &&
-      definition.outputs.length === 1 &&
-      !((node.params[ACTIVE_PARAM] ?? ACTIVE_SPEC.default) > 0.5)
-    )
-  }
-  return graph.nodes.some(bypassed) ? { ...graph, nodes: graph.nodes.map((node) => (bypassed(node) ? { ...node, bypassed: true as const } : node)) } : graph
+export const noteControlGraph = (patch: Patch, modules: ModuleLibrary): Patch => {
+  const { patch: flat, scopes } = flattenScopes(patch, modules)
+  const sockets = scopes.flatMap((scope) => scope.sockets)
+  return sockets.length === 0 ? flat : { ...flat, connections: [...flat.connections, ...sockets] }
 }

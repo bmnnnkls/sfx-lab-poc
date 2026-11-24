@@ -1,6 +1,6 @@
 import { controlFromNormalized, controlFromNormalizedAt, projectWithControlValues, resolveControlTarget } from '../control'
 import type { ParamSpec, ScaleValue } from '../dsp'
-import { flattenPatch } from '../patch'
+import { noteControlGraph } from '../patch'
 import { arrangementLoopEnd, type Project } from '../project'
 import { automationOwnerKey } from './edit'
 import type { AutomationLane, AutomationTrack, PlaybackLane, TimelineAutomation } from './types'
@@ -79,7 +79,7 @@ export const compileAutomation = (project: Project): AutomationTrack[] => [
     const slots = track.kind === 'return' ? track.automationSlots ?? [] : track.clips
     const owner = { kind: 'track' as const, trackId: track.id }
     return { trackId: track.id, ...(track.kind === 'return' && { slotOwner: owner }),
-      ...(track.kind === 'instrument' && track.clips.some((clip) => clip?.automation?.some((lane) => lane.target.kind === 'graph' && lane.target.domain === 'notes')) && { noteGraph: flattenPatch((projectWithControlValues(project).tracks.find((t) => t.id === track.id) as typeof track).noteGraph, project.modules) }),
+      ...(track.kind === 'instrument' && track.clips.some((clip) => clip?.automation?.some((lane) => lane.target.kind === 'graph' && lane.target.domain === 'notes')) && { noteGraph: noteControlGraph((projectWithControlValues(project).tracks.find((t) => t.id === track.id) as typeof track).noteGraph, project.modules) }),
       clips: slots.map((clip) => !clip ? null : { id: clip.id, lengthBeats: clip.lengthBeats, lanes: compileLanes(project, clip.automation ?? [], owner) }),
     }
   }),
@@ -113,7 +113,7 @@ export const compileTimelineAutomation = (project: Project): TimelineAutomation 
   const noteGraphs: Record<string, import('../patch').Patch> = {}
   for (const id of noteTracks) {
     const track = effective.tracks.find((candidate) => candidate.id === id)
-    if (track?.kind === 'instrument') noteGraphs[id] = flattenPatch(track.noteGraph, project.modules)
+    if (track?.kind === 'instrument') noteGraphs[id] = noteControlGraph(track.noteGraph, project.modules)
   }
   return { owners, regions, noteGraphs }
 }

@@ -31,6 +31,14 @@ export interface NoteProcessor {
   /** Forget everything (transport stopped, graph rebuilt). The caller silences the instrument itself. Allocates nothing. */
   reset(): void
   /**
+   * Switched off or into bypass (ADR-0008 rule 19, I4b decision 11): a note-off at `span.from` for every note it sounds, added to the
+   * list of the output the note left by (`into`, one per output of the definition, the graph's), with the identity its note-on had
+   * there; its pending notes dropped; the notes it was holding forgotten, so a key held across the switch is not struck again and its
+   * note-off, when it comes, is one the processor does not know (each drops an identified note-off it does not know). Its parameters and
+   * its clock stay. Allocates nothing once the lists have grown to the most a range has needed.
+   */
+  release(into: readonly NoteEvents[], span: GraphSpan): void
+  /**
    * Given no events, it returns none on every output and changes nothing, whatever the range: the graph then skips the
    * call (a stateless effect; not one that plays or releases notes by the clock).
    */

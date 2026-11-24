@@ -411,15 +411,24 @@ reader lists make cheap to revisit but does not change.
   neither, so a switch is a `track/setNoteGraph` whose `sync` keeps every processor (the diff sends the whole spec on a
   value change, as it does now) and ends no note. A switch bound to a helper is live through `NoteControlGraph` as any
   note parameter is.
-* **Off releases what the processor made** (decision 11). `NoteProcessor` gains `release(out, span)`: it writes a
-  note-off at the span's start for every note it sounds and drops its pending notes (the arpeggiator, the echo, the
-  mapping effects, *Range split*). While off it reads nothing and writes nothing. The sources and the sink have no
-  switch (decision 25): an off source would pass no note-off on, and everything behind it would hang.
+* **Off releases what the processor made** (decision 11). `NoteProcessor` gains `release(into, span)`, `into` one list
+  per output: it writes a note-off at the span's start for every note it sounds and drops its pending notes (the
+  arpeggiator, the echo, the mapping effects, *Range split*). While off it reads nothing and writes nothing. The sources
+  and the sink have no switch (decision 25): an off source would pass no note-off on, and everything behind it would
+  hang.
 * **Bypass passes the input on**, after the same release. The node keeps a table of the notes it passed on while
   bypassed, and releases them when it switches back on or off, so a note-off that the processor would not recognise
-  never strands a note. A key held across the switch is not struck again: it sounds again at its next press.
+  never strands a note. A key held across the switch is not struck again: it sounds again at its next press. An effect
+  with more than one output (*Range split*) has no pair, so set to bypass it is off.
 * **Note modules** take their scopes from `engineNoteGraph`: off, every note node inside releases and stops; bypassed,
-  the use's output reads its paired input's feed, after the inner nodes have released.
+  the use's output reads its paired input's feed, after the inner nodes have released. The sources and the sink are a
+  graph's ends and are not stopped by a module around them, but nothing leaves a use that is not running, off or
+  bypassed, except what its effects release as they stop and, bypassed, its pairs' feed. Its exits are its output
+  points and a sink inside it. An output point that a source inside reaches without passing a note effect, and a sink
+  inside for every feed that no effect inside the use releases (a source, or a node outside the use), keeps a table of
+  the notes it passed while the use ran, ends them when the use stops running, and carries nothing from that feed
+  until the use runs again; so a sink inside a use that is not running is silent but for the releases, as a sink
+  inside a sound module is.
 * **Until step 5 the note graph runs as it does today.** From step 1 `engineNoteGraph` sets the spec's `bypassed`
   (`NoteGraphSpec`, `notefx/graph.ts` 14) on a note effect whose `whenInactive` is `bypass` and whose `active`, as
   baked, is 0, and the note graph's `structureOf` and the diff's `behaviourOf` go on reading it. So through steps 1 to
@@ -643,16 +652,17 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    graph's `structureOf` and with `whenInactive` in its place in the diff's `behaviourOf`; the bypass table of passed
    notes; note-module scopes through `engineNoteGraph`; `cancelTrackNotes` no longer reached by a switch. ADR-0008 rule
    19 follows decision 11.
-   *Check:* an arpeggiator, an echo, a chord and a *Range split*, each switched off and into bypass while a chord is
-   held and while its own notes are pending, leave no note sounding at the instrument after the release (`heardNotes`
-   empty, the pool's owners free), and the track's other notes go on; switching back on releases what passed during
-   bypass; an effect switched off and on again under a held key, the key then released, leaves no stray note; a note
-   module off and bypassed, the same; `bypassPairs`' two rules hold for note modules (an inner path along note wires,
-   one pairing per inner output; cases in `bypass-pairs.test.ts`); a switch keeps every processor (no `reset`, no
-   all-off at the output); the note graph's tests pass with their cases unchanged but for the two that pin the old
-   bypass, rewritten on `active` and `whenInactive`: "a bypassed effect lets notes through unchanged"
-   (`notefx/graph.test.ts` 261) and the `bypass` row of the rebuild cases (`engine/held-notes.test.ts` 268), which
-   becomes a switch that rebuilds nothing and ends no note; golden exact; the MIDI and held-notes audio specs.
+   *Check:* an arpeggiator, an echo, a chord and a *Range split*, each switched off and into bypass (a *Range split* set
+   to bypass is off: it has no pair) while a chord is held and while its own notes are pending, leave no note sounding
+   at the instrument after the release (`heardNotes` empty, the pool's owners free), and the track's other notes go on;
+   switching back on releases what passed during bypass; an effect switched off and on again under a held key, the key
+   then released, leaves no stray note; a note module off and bypassed, the same; `bypassPairs`' two rules hold for note
+   modules (an inner path along note wires, one pairing per inner output; cases in `bypass-pairs.test.ts`); a switch
+   keeps every processor (no `reset`, no all-off at the output); the note graph's tests pass with their cases unchanged
+   but for the two that pin the old bypass, rewritten on `active` and `whenInactive`: "a bypassed effect lets notes
+   through unchanged" (`notefx/graph.test.ts` 261) and the `bypass` row of the rebuild cases
+   (`engine/held-notes.test.ts` 268), which becomes a switch that rebuilds nothing and ends no note; golden exact; the
+   MIDI and held-notes audio specs.
 6. **Dormancy.** Reader and feeder lists in the plan, a switch's sources among them; static backward dormancy; the
    backward and forward walks per stage and per copy, across the voice→shared boundary, forward by the inputs that
    carry audio; the global stage left out; recomputing at the edges that need it, and no walk for a plan with nothing
@@ -710,16 +720,18 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
     rows sorted; golden exact; the allocation probe's scenes unmoved.
 11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
-    routing nodes, the power control), `control-and-automation.md` (a use's `active` as a target, booleans holding),
+    routing nodes, the power control; its "No hanging notes" bullet and its line on a node's bypass switch, both untrue
+    since steps 5 and 9), `control-and-automation.md` (a use's `active` as a target, booleans holding),
     `library-and-presets.md` (switches in presets choose engines by value), `dev/common-changes.md` (a node's pairs,
     tail and latency; a routing node; which definitions have a switch), `dev/verification.md` (the 0 µs pairs, the
     note-on blocks, the walk, the switch scenes), `reference/limits.md` (a key held across a note effect's switch sounds
     again at its next press; what sleep cuts of a tail; a module's stated limits from step 4: a pair not passed where
     its crossing buffer is exposed with another pairing, a member in a later stage passing the fade twice, a switch
-    inside bound to the use's own output up to about 10 ms early or late); a check that every ADR sentence a decision
-    row names was edited by its step; `REPORT-i4b-module-boundaries.md` archived with the plan, its findings sorted as a
-    report's are (`doc-workflow.md`); `reference/baselines.md` with the harness after I4b; `render-references.ts
-    --verify` against step 7's set.
+    inside bound to the use's own output up to about 10 ms early or late; a source inside a note module passing nothing
+    through its exits while the module is not running); a check that every ADR sentence a decision row names was edited
+    by its step; `REPORT-i4b-module-boundaries.md` archived with the plan, its findings sorted as a report's are
+    (`doc-workflow.md`); `reference/baselines.md` with the harness after I4b; `render-references.ts --verify` against
+    step 7's set.
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
 
 ## Behavior changes
@@ -727,14 +739,16 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
 Every sound node, modulator, note effect and module use can be switched off, and bypassed where it has pairs, by hand,
 by a preset, a snapshot, automation, MIDI or a wire, and switching fades over 5 ms; a part switched off when a note
 starts is silent from its first frame. *Randomize* never switches a part off. A note effect's switch no longer ends the
-track's notes or restarts its graph; what it made is released. A node nothing listens to costs nothing and no longer
-runs: an unwired oscillator left on the canvas is free, and its modulated values in the property editor stand still.
-Idle effects in returns, group buses, insert graphs and the master sleep after their tail and wake on the next sound; a
-render can differ by what sleep cuts of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter
-in a morph switches at the midpoint by rule, and an automation lane on one steps at its points (the same `hold`, read by
-the lanes as discrete). A module use offers bypass only where its definition has a pair with an inner path (Low Light's
-Organ, a pitch input and an audio output, offers only *off*). The *Bypass* checkbox becomes the header's power control.
-Nothing in the shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes.
+track's notes or restarts its graph; what it made is released, and a key held across the switch sounds again at its next
+press. An echo and a *Range split* no longer pass on a note-off for a note they never passed. A note module that stops
+ends the notes that left it. A node nothing listens to costs nothing and no longer runs: an unwired oscillator left on
+the canvas is free, and its modulated values in the property editor stand still. Idle effects in returns, group buses,
+insert graphs and the master sleep after their tail and wake on the next sound; a render can differ by what sleep cuts
+of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter in a morph switches at the midpoint by
+rule, and an automation lane on one steps at its points (the same `hold`, read by the lanes as discrete). A module use
+offers bypass only where its definition has a pair with an inner path (Low Light's Organ, a pitch input and an audio
+output, offers only *off*). The *Bypass* checkbox becomes the header's power control. Nothing in the shipped content is
+switched; I6's rebuild is where the content starts to use switches and routing nodes.
 
 ## Verification
 
@@ -758,7 +772,8 @@ midpoint; a morph reading a missing `active` entry as on; a binding from a part 
 value; a kept part that is off staying off through an install; a use's socket wires as edges of the sort; a reversed
 fade turning round from its level; the buffers' three states; a `whenInactive`-only install keeping every node; an
 inactive changed node not ducking; every node built whether active or not; a dormant node keeping its latch counts; the
-note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5.
+note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5; a note module's exits ending what a source
+inside passed (found in step 5, for the owner to confirm).
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
@@ -772,7 +787,7 @@ note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5.
 | 8 | The selector's and the router's ports | Eight, fixed; an unwired port costs nothing | Four; or a structural count, which the patcher's ports do not support |
 | 9 | The crossfade defaults | 5 ms for the selector, the router and the switch, 0 to 100 ms; the crossfader has none | 10 ms |
 | 10 | *Audio switch* beside `active` | It stays: it switches a wire's path, and a patch can show it | Dropped as redundant |
-| 11 | A note part's notes when it switches | `NoteProcessor.release` writes the note-offs of what each processor made; a bypassed node keeps a table of what it passed and releases it when it switches back; a held key is not struck again; a switch is a value and keeps every processor; the sources and the sink have no switch (row 25). ADR-0008 rule 19 reads so where it says "the existing scoped cancel" | A cancel by the path's tokens: I4a's identities hash the path one way, and the token is the node's index. Or re-strike held keys on a switch to bypass: every processor would need its held inputs |
+| 11 | A note part's notes when it switches | `NoteProcessor.release` writes the note-offs of what each processor made; a bypassed node keeps a table of what it passed and releases it when it switches back; a held key is not struck again; a switch is a value and keeps every processor; the sources and the sink have no switch (row 25). ADR-0008 rule 19 reads so | A cancel by the path's tokens: I4a's identities hash the path one way, and the token is the node's index. Or re-strike held keys on a switch to bypass: every processor would need its held inputs |
 | 12 | The sleep detector | A scan at the stage's entries (*Track in*, *Return in*, *Group in*, *Master in*, the voice→shared targets), the silent state carried after. ADR-0008 rule 9 names the entries | A scan at every node |
 | 13 | The tail a sleep and a wake read (X20) | From the held values, at the block the input fell silent and again whenever a value of the node changes while it counts; the tail functions allocate nothing. ADR-0005's `tailSeconds` line says "the held ones at runtime" already and gains when they are read | From the stored values, as the bounce reads them: a bound comb at C1 sleeps 6.7 times early. Or worked out once: a reverb whose decay is turned up while it rings out is cut at the old tail |
 | 14 | An output the plan leaves unread (X23) | Marked in `NodeIO.read`; the buffer stays (a shared scratch region), and a node may skip it, the Note node does. ADR-0005's `NodeIO` gains the field | No buffer for it: every node checks for null, and a node that forgets writes into another's buffer |
@@ -1164,3 +1179,84 @@ alone and in the second run); links 164 files. Commit: 88d7943.
 left out), and had steps 9 and 11 gain their sentences (the patcher offering only the pairs `bypassPairs` gives; the
 report archived with the plan; the module's stated limits in `reference/limits.md`) and step 5's check the pair rules
 for note modules.
+
+Step 5: note effects and note modules. `NoteProcessor.release(into, span)`, `into` one list per output (*Range split*
+has two), on every processor: the mapping effects and *Range split* end each note they sound with the identity it went
+out with, the arpeggiator its sounding step (its held chord forgotten, its grid kept), the echo the originals it passed
+and the repeats that have started (a typed `sounding` table; repeats not yet started are dropped), the sources and the
+sink nothing. `bypassed` is gone from `NoteGraphSpec`, from the note graph's `structureOf` and from `engineNoteGraph`
+(step 1's bridge); the spec carries `whenInactive` per node and the uses with a note node inside (`uses`: id, `active`,
+`whenInactive`, each output's inner end with its paired inputs' ends, from `flattenScopes` and `bypassPairs`), and
+`behaviourOf` signs `whenInactive` where `bypassed` was, and the uses. A node is running, off or bypassed, worked out
+only when a switch was set since the last range (the diff's `track/setNoteGraph`, a `track/setParam` on the node or on a
+use's flat id, or live through the note controls); a switch keeps every processor, makes `sync` report nothing
+structural and no longer reaches `cancelTrackNotes`; a use's layout (its outputs and pairs) is structure, its switches
+are not. The release is written at the start of the range in which the graph first sees the switch: the next block by
+command, the frame itself through the note controls at sample cadence. `bypassPairs` needed no change for note modules
+(five note cases in `bypass-pairs.test.ts`).
+
+**A note held across a switch**, as built: to off, the processor releases and forgets what it held; to bypass, the same
+release, then the input passes as on a wire and a typed table records what passed (a note-off passes only for a note in
+the table, or one without an identity); from bypass, everything in the table ends at the range's start; back on, the
+processor knows no held key, so none is struck again, and the key's own note-off is dropped as one for a note it does
+not know. For that the echo and *Range split* now drop an identified note-off for a note they never passed, as the
+mapping effects, the arpeggiator and the merger already did (they passed it on before; no case was found where one
+should pass: a rebuild's all-off, a stop's reset, a loop jump's scoped all-off and a clip note's identity per loop pass
+each clear it first). An effect with two outputs has no pair, so a *Range split* set to bypass is off. Note modules: a
+member is off unless every use round it runs; each output point carries what the members released, then nothing, or,
+bypassed, its paired inputs' feed with a table of its own; nested points go innermost first.
+
+**A case the Design did not cover, decided by the coordinator, for the owner to confirm:** a source inside a note module
+exposed straight on an output port stranded its note when the module went off (rule 13 stops every member; a source has
+no switch and nothing to release). The rule, the twin of step 4's for what leaves a sound module: the sources and the
+sink are a graph's ends and a module does not stop them, but nothing leaves a use that is not running except what its
+effects release as they stop and, bypassed, its pairs' feed. An output point whose producer is a source, and a sink
+inside a use for every feed that no effect inside that use releases (a source, an effect or a boundary outside it),
+keeps a table of what it passed while the use ran, ends it when the use stops running, and passes nothing from that feed
+until the use runs again; tables only at the exits that need one, decided at `sync`. The coordinator first told the
+engineer that a sink inside an off use still delivers what reaches it from outside; two reviewers showed that
+contradicts the rule's own sentence and the sound side, and the rework took it out. ADR-0008 rules 13 and 19 and the
+Design say so. A use's `active` bound to a helper is live through the note controls as a node's is (`noteControlGraph`:
+the flat graph with the scopes' socket wires, which `flattenPatch` drops).
+
+Tests rewritten: the two the check names ("a bypassed effect lets notes through unchanged" on `active` and
+`whenInactive`; the `bypass` row of the rebuild cases, now a test of its own: a switch into bypass rebuilds nothing and
+ends no note but what the switched effect made, a reader's own held note going on) and the three bridge tests of
+`switches.diff.test.ts` that said "until I4b step 5" (the baked node carries `active` 0 and `whenInactive`, no
+`bypassed`; a toggle's `sync` returns false both ways and a change of `whenInactive` alone still sends the graph; a
+*Range split* set to bypass plays nothing). New: `notefx/switching.test.ts`, `engine/note-switching.test.ts`. The
+check's "the pool's owners free" is read from the pool itself in the instrument tests; no `heardNotes` exists at the
+instrument (the name is the preview's), so the graph's tests follow what sounds by identity.
+
+Reviews: no blocker in the code. Correctness: a fuzz of about 30 000 runs over the seven effects, series pairs, mergers
+and nested modules with random keys, switches, cancellations and resets found no hanging note, no doubled note-on and no
+stray note-off; 20 of its 22 mutations caught, the two survivors now tests (a use's layout as structure; a use's socket
+baked by the diff). DSP: a chord switched off is bit for bit the same key released at that frame, on a block edge and
+inside a block; a release's largest second difference is a key-up's (1.96e-3 to 2.07e-3 against 1.87e-3 to 2.20e-3); a
+parallel branch untouched within 3.7e-8; bypass bit for bit the graph without the effect; 36 cases of a switch on the
+frame of a press or a release balanced; 580 800 frames with loops, a seek and a stop with keys held equal to the commit
+before. Performance: the steady path within 2% (3 ns a range on a four-node chain), the probe's rows HEAD's;
+`NoteGraph.reset()` allocated 160 B a call (an empty array and an iterator per node), now 0. Docs: rule 19's exception
+contradicted rule 13, which now names it; the wording, row 11, the *Range split* in the check, three sentences in
+"Behavior changes", step 11's lines. One rework round: the sink rule, `reset()`, the tests; its delta review clean (the fuzz again, with the sink rule in its oracle, over outer and inner uses switching in the same range: no failure, 4200 on the tree before).
+
+Left, recorded: an off node still gathers its input (its merger stays consistent; cost only while off); the note
+controls cost a `flattenScopes` per call on the main thread (3.9 µs against 2.3 for a patch with three note uses); the
+whole spec, `uses` with it, is posted at every switch (`sync` 2.30 µs against 1.75 with three uses, unchanged without);
+a switch and a cancellation in one range leave the release's note-offs after the sink's all-off (ignored: the pool
+matches by identity; the order exists without a switch too); `processorTurn` repeats the running path's code so the hot
+path stays inline. **Found, not this step's:** the audio differs between chunk sizes (by 0.27 to 0.39) when a pitch is
+struck again while its voice still releases; HEAD gives the same figures, and a chord alone and clip note-ons inside a
+block are exact across sizes: for the owner (a BACKLOG item at the landing). Nits from the review of the rework's delta,
+kept: the loop over the outer uses in `sinkExits` never changes its result (a node inside an inner use is inside every
+use round it; the exit's use is always the sink's own), dead code with a comment that describes what cannot happen; no
+test pins that a sink reading an inner use's boundary keeps no table (only the cost would differ), that an exit passes
+nothing at all in the range where its use stops (the reviewer's fuzz catches it, 4292 failures under the mutation, no
+step test does), or that `reset` clears the sinks' exit tables. For step 11's `reference/limits.md`: a key held across a
+switch sounds again at its next press; a source inside a note module passes nothing through its exits while the module
+is not running.
+
+Numbers: allocation probe 172 rows, each HEAD's but for the two that move by run in both trees (`scene/arrangement`
+1.557 or 2.325, `scene/arp` 0 or 1.707); `arp` 0, `live-arp` 0.668, `live-arp-held` 0, `no-notes` 0, the three switch
+scenes 0 (`switch-bypass` 0 or 0.993). Gate: typecheck; 7123 unit tests; golden 184, the 61 renders exact, block mode
+exact; smoke 278, audio 37; links 164 files. Commit: HASH.

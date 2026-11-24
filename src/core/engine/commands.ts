@@ -3,7 +3,7 @@ import type { ControlValue } from '../control'
 import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { GraphPlan, InstrumentPlan } from '../instrument'
-import type { Patch, UseScope } from '../patch'
+import type { EngineNoteGraph, Patch, UseScope } from '../patch'
 import type { TuningData } from '../tuning'
 import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels, VoiceSettings } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
@@ -95,7 +95,7 @@ export type EngineCommand =
       readonly type: 'track/add'
       readonly kind: 'instrument'
       readonly trackId: string
-      readonly noteGraph: Patch
+      readonly noteGraph: EngineNoteGraph
       readonly clips: readonly (Clip | null)[]
       readonly volume: number
       readonly pan?: number
@@ -170,7 +170,7 @@ export type EngineCommand =
   | { readonly type: 'master/setSample'; readonly nodeId: string; readonly sampleId: string | null }
   /** A route's depth in the master graph, by its wire's id: written into its table in place, no rebuild (I2 decision 9). */
   | { readonly type: 'master/setRouteDepth'; readonly wireId: string; readonly depth: number }
-  | { readonly type: 'track/setNoteGraph'; readonly trackId: string; readonly graph: Patch }
+  | { readonly type: 'track/setNoteGraph'; readonly trackId: string; readonly graph: EngineNoteGraph }
   /**
    * The voice settings. A change that rebuilds the instrument (`rebuildsInstrument`: the count, the lanes, the spread across 0) carries
    * its plan, compiled for the new voices; without one, an engine made to compile compiles it from the patch it was given, and a strict

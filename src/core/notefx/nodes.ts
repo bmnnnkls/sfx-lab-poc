@@ -1,6 +1,6 @@
 import type { ParamSpec } from '../dsp'
 import { ParamStore } from './param-store'
-import { ALL_OFF, NO_NOTES, NOTE_ON, NoteEvents, NoteTable } from '../session'
+import { ALL_OFF, NO_NOTES, NOTE_OFF, NOTE_ON, NoteEvents, NoteTable } from '../session'
 import { SpanProcessor } from './span-processor'
 import { type GraphSpan, NOTE_IN, NOTE_OUT, type NoteNodeDefinition } from './types'
 
@@ -11,6 +11,8 @@ export class Passthrough extends SpanProcessor {
     return input
   }
   reset(): void {}
+  /** Holds nothing: a source and the sink have no switch (ADR-0008 rule 19). */
+  release(): void {}
 }
 
 export const CLIP_NOTES_TYPE = 'clipNotes'
@@ -125,6 +127,9 @@ class RangeSplit extends SpanProcessor {
         ;(isInside ? inside : outside).copy(input, row)
       } else if (kind !== ALL_OFF) {
         const found = routed.find(input, row)
+        // A note it never routed: one without an identity goes outside, as it always did; one with an identity it does not know (a key
+        // held across a switch, which it released then) is dropped, so its note-off is never sent twice.
+        if (found < 0 && input.identified[row] === 1) continue
         const branch = found >= 0 ? (routed.values[found + BRANCH] as number) : 1
         if (found >= 0) routed.remove(found)
         ;(branch === 0 ? inside : outside).copy(input, row)
@@ -139,6 +144,20 @@ class RangeSplit extends SpanProcessor {
 
   reset(): void {
     this.routed.clear()
+  }
+
+  /** A note-off at the span's start for every note it routed, on the branch it went to (`NoteProcessor.release`). */
+  release(into: readonly NoteEvents[], span: GraphSpan): void {
+    const from = span.from
+    const routed = this.routed
+    for (let i = 0; i < routed.count; i++) {
+      const out = into[routed.values[i + BRANCH] === 0 ? 0 : 1] as NoteEvents
+      const row = out.add(NOTE_OFF)
+      out.beat[row] = from
+      out.pitch[row] = routed.pitch[i] as number
+      routed.identityInto(i, out, row)
+    }
+    routed.clear()
   }
 }
 

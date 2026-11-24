@@ -9,7 +9,7 @@ import { diffProject } from './diff-project'
 
 /*
  * The switch in the engine's commands (I4b step 1): `whenInactive` is structure, `active` a value on the flat id (a node's and a
- * use's), and a note effect's bypass bridged to the note graph's own `bypassed` by `engineNoteGraph` until step 5.
+ * use's); in the note graph both are values (step 5), which the graph reads itself.
  */
 
 const inner: ModuleDefinition = {
@@ -108,7 +108,7 @@ describe('the switch in the diff', () => {
   })
 })
 
-describe('a note effect\'s bypass, bridged to the note graph until I4b step 5', () => {
+describe('a note effect\'s switch in the note graph, a value (I4b step 5)', () => {
   const graph = (transpose: { readonly active?: number; readonly whenInactive?: 'bypass' }) =>
     noteGraphFrom(
       [{ id: 'c', type: 'clipNotes' }, { id: 't', type: 'transpose', params: { semitones: 7, ...(transpose.active === undefined ? {} : { active: transpose.active }) }, ...(transpose.whenInactive ? { whenInactive: transpose.whenInactive } : {}) }, { id: 'o', type: 'noteOut' }],
@@ -120,16 +120,16 @@ describe('a note effect\'s bypass, bridged to the note graph until I4b step 5', 
     return noteGraph.process(NoteEvents.from([{ beat: 0, kind: 'noteOn', pitch: 60, velocity: 0.8 }]), 0, 4, new Map()).toArray().flatMap((event) => (event.kind === 'noteOn' ? [event.pitch] : []))
   }
 
-  it('bypassed in the patcher, it passes its notes on unchanged; off without bypass, or on, it does what it did', () => {
-    expect(engineNoteGraph(graph({ active: 0, whenInactive: 'bypass' }), []).nodes.find((node) => node.id === 't')!.bypassed).toBe(true)
+  it('bypassed in the patcher, it passes its notes on unchanged; off, nothing; on, it does what it did; the graph carries the switch as it is', () => {
+    const bypassed = engineNoteGraph(graph({ active: 0, whenInactive: 'bypass' }), []).nodes.find((node) => node.id === 't')!
+    expect([bypassed.params.active, bypassed.whenInactive]).toEqual([0, 'bypass'])
+    expect(bypassed).not.toHaveProperty('bypassed')
     expect(pitches(graph({ active: 0, whenInactive: 'bypass' }))).toEqual([60])
-    for (const transpose of [{}, { active: 1, whenInactive: 'bypass' as const }, { active: 0 }]) {
-      expect(engineNoteGraph(graph(transpose), []).nodes.find((node) => node.id === 't')).not.toHaveProperty('bypassed')
-      expect(pitches(graph(transpose))).toEqual([67])
-    }
+    expect(pitches(graph({ active: 0 }))).toEqual([])
+    for (const transpose of [{}, { active: 1, whenInactive: 'bypass' as const }]) expect(pitches(graph(transpose))).toEqual([67])
   })
 
-  it('its toggle is a `track/setNoteGraph` that restarts the graph, as before', () => {
+  it('its toggle is a `track/setNoteGraph` that keeps the graph (a value), into bypass and back, and out of it with its `whenInactive` alone', () => {
     const empty = createEmptyProject()
     const trackId = empty.tracks[0]!.id
     const on = editPatchAt(empty, { trackId, graph: 'notes' }, () => graph({ whenInactive: 'bypass' }))
@@ -139,15 +139,21 @@ describe('a note effect\'s bypass, bridged to the note graph until I4b step 5', 
     const noteGraph = new NoteGraph()
     noteGraph.sync(engineNoteGraph((on.tracks[0] as InstrumentTrack).noteGraph, []))
     const sent = commands[0]!
-    expect(sent.type === 'track/setNoteGraph' && noteGraph.sync(sent.graph)).toBe(true)
-    // Back on: restarted again.
+    expect(sent.type === 'track/setNoteGraph' && noteGraph.sync(sent.graph)).toBe(false)
     const back = diffProject(off, on, false)[0]!
-    expect(back.type === 'track/setNoteGraph' && noteGraph.sync(back.graph)).toBe(true)
+    expect(back.type === 'track/setNoteGraph' && noteGraph.sync(back.graph)).toBe(false)
+    // Off without bypass, from bypass: only `whenInactive` changes, and the graph is sent, as a value.
+    const plainOff = editPatchAt(off, { trackId, graph: 'notes' }, (patch) => setNodePower(patch, 't', 'off'))
+    const toOff = diffProject(off, plainOff, false)
+    expect(toOff.map((command) => command.type)).toEqual(['track/setNoteGraph'])
+    expect(toOff[0]!.type === 'track/setNoteGraph' && noteGraph.sync(toOff[0]!.graph)).toBe(false)
   })
 
-  it('a note effect with two outputs is not bridged (the note graph bypasses only one in, one out), and a switched node outside notes is untouched', () => {
-    const split = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 's', type: 'rangeSplit', params: { active: 0 }, whenInactive: 'bypass' }, { id: 'o', type: 'noteOut' }], ['c.out>s.in', 's.low>o.in'])
-    expect(engineNoteGraph(split, []).nodes.find((node) => node.id === 's')).not.toHaveProperty('bypassed')
+  it('a note effect with two outputs has no pair, so bypass is off there; a graph without a use is the graph itself', () => {
+    const split = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 's', type: 'rangeSplit', params: { active: 0 }, whenInactive: 'bypass' }, { id: 'o', type: 'noteOut' }], ['c.out>s.in', 's.inside>o.in', 's.outside>o.in'])
+    const noteGraph = new NoteGraph()
+    noteGraph.sync(engineNoteGraph(split, []))
+    expect(noteGraph.process(NoteEvents.from([{ beat: 0, kind: 'noteOn', pitch: 60, velocity: 0.8 }]), 0, 4, new Map()).toArray()).toEqual([])
     const plain = graph({})
     expect(engineNoteGraph(plain, [])).toBe(plain)
   })
@@ -232,5 +238,80 @@ describe('a Send inside a use (I4b step 4)', () => {
     expect(largest(out, 10 * 128)).toBeLessThan(-60)
     expect(out.subarray(24 * 128).every((value) => value === 0)).toBe(true)
     expect(out.subarray(10 * 128, 20 * 128).some((value) => value !== 0)).toBe(true)
+  })
+})
+
+describe('a note module\'s switch in the graph the diff sends (I4b step 5)', () => {
+  /** A module of a chord: one notes input and one output, its default pair. */
+  const chordModule: ModuleDefinition = {
+    id: 'chords', name: 'Chords', patch: noteGraphFrom([{ id: 'ch', type: 'chord', params: { chord: 2 } }], []),
+    inputs: [{ id: 'in', label: 'In', inner: { node: 'ch', port: 'in' } }], outputs: [{ id: 'out', label: 'Out', inner: { node: 'ch', port: 'out' } }], knobs: [],
+  }
+  /** The graph `noteGraph` of a project's first track as the diff first sends it (`track/add`). */
+  const sent = (noteGraph: Patch, modules: ModuleDefinition[]) => {
+    const empty = createEmptyProject()
+    const trackId = empty.tracks[0]!.id
+    const project = editPatchAt({ ...empty, modules }, { trackId, graph: 'notes' }, () => noteGraph)
+    const add = diffProject(null, project, false).find((command) => command.type === 'track/add')!
+    if (add.type !== 'track/add' || add.kind !== 'instrument') throw new Error('no instrument added')
+    return add.noteGraph
+  }
+  const pitches = (graph: Patch) => {
+    const noteGraph = new NoteGraph()
+    noteGraph.sync(graph)
+    return noteGraph.process(NoteEvents.from([{ beat: 0, kind: 'noteOn', pitch: 60, velocity: 0.8 }]), 0, 4, new Map()).toArray().flatMap((event) => (event.kind === 'noteOn' ? [event.pitch] : []))
+  }
+  /** Clip notes through a use of `module` to the sink, a helper `helper` wired into the use's switch. */
+  const wired = (helper: { readonly type: string; readonly params?: Record<string, number> }, module: ModuleDefinition = chordModule): Patch => {
+    const plain = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 'h', ...helper }, { id: 'o', type: 'noteOut' }], [])
+    return {
+      nodes: [...plain.nodes, { ...createModuleUse(module, 0, 0), id: 'u' }],
+      connections: [
+        { id: 'w1', from: { node: 'c', port: 'out' }, to: { node: 'u', port: 'in' } },
+        { id: 'w2', from: { node: 'u', port: 'out' }, to: { node: 'o', port: 'in' } },
+        { id: 'w3', from: { node: 'h', port: 'out' }, to: { node: 'u', port: 'param:active' } },
+      ],
+    }
+  }
+
+  it('a use\'s socket bound to a constant helper is baked with no note lane: a control at 0 silences it, at 1 it plays; something that moves keeps the stored value', () => {
+    const off = sent(wired({ type: 'control', params: { value: 0 } }), [chordModule])
+    expect(off.uses?.[0]?.active).toBe(0)
+    expect(pitches(off)).toEqual([])
+    const on = sent(wired({ type: 'control', params: { value: 1 } }), [chordModule])
+    expect(on.uses?.[0]?.active).toBe(1)
+    expect(pitches(on)).toEqual([60, 64, 67])
+    const moving = sent(wired({ type: 'lfo' }), [chordModule])
+    expect(moving.uses?.[0]?.active).toBe(1)
+  })
+
+  it('an inner use\'s and an inner node\'s `active`, exposed as knobs of the outer note module, switch them', () => {
+    // The outer module: a use of the chord module into a transpose an octave up, both switches exposed as knobs.
+    const outer: ModuleDefinition = {
+      id: 'outer',
+      name: 'Outer',
+      patch: {
+        nodes: [{ ...createModuleUse(chordModule, 0, 0), id: 'iu' }, ...noteGraphFrom([{ id: 't', type: 'transpose', params: { semitones: 12 } }], []).nodes],
+        connections: [{ id: 'iw', from: { node: 'iu', port: 'out' }, to: { node: 't', port: 'in' } }],
+      },
+      inputs: [{ id: 'in', label: 'In', inner: { node: 'iu', port: 'in' } }],
+      outputs: [{ id: 'out', label: 'Out', inner: { node: 't', port: 'out' } }],
+      knobs: [{ id: 'iu:active', label: 'Chords', node: 'iu', param: 'active' }, { id: 't:active', label: 'Octave', node: 't', param: 'active' }],
+    }
+    const graph = (params: Record<string, number>): Patch => {
+      const plain = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 'o', type: 'noteOut' }], [])
+      return {
+        nodes: [...plain.nodes, { ...createModuleUse(outer, 0, 0), id: 'u', params }],
+        connections: [{ id: 'w1', from: { node: 'c', port: 'out' }, to: { node: 'u', port: 'in' } }, { id: 'w2', from: { node: 'u', port: 'out' }, to: { node: 'o', port: 'in' } }],
+      }
+    }
+    const modules = [chordModule, outer]
+    expect(pitches(sent(graph({}), modules))).toEqual([72, 76, 79])
+    // The inner use off: nothing reaches the transpose.
+    const innerOff = sent(graph({ 'iu:active': 0 }), modules)
+    expect(innerOff.uses?.find((use) => use.id === 'u/iu')?.active).toBe(0)
+    expect(pitches(innerOff)).toEqual([])
+    // The inner transpose off: nothing leaves.
+    expect(pitches(sent(graph({ 't:active': 0 }), modules))).toEqual([])
   })
 })

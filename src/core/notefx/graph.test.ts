@@ -15,7 +15,7 @@ interface TestNode {
   type: string
   params?: Record<string, number>
   trackId?: string
-  bypassed?: boolean
+  whenInactive?: 'bypass'
 }
 
 /** Builds a graph spec from "a.out>b.in" style wires. */
@@ -25,7 +25,7 @@ const spec = (nodes: TestNode[], wires: string[]): NoteGraphSpec => ({
     type: node.type,
     params: Object.fromEntries((findNoteNode(node.type)?.params ?? []).map((p) => [p.id, node.params?.[p.id] ?? p.default])),
     trackId: node.trackId,
-    bypassed: node.bypassed,
+    ...(node.whenInactive === undefined ? {} : { whenInactive: node.whenInactive }),
   })),
   connections: wires.map((wire) => {
     const [from, to] = wire.split('>') as [string, string]
@@ -260,7 +260,7 @@ describe('editing a running graph', () => {
 
   it('a bypassed effect lets notes through unchanged', () => {
     const graph = new NoteGraph()
-    graph.sync(spec([{ id: 'c', type: 'clipNotes' }, { id: 't', type: 'transpose', params: { semitones: 7 }, bypassed: true }, { id: 'o', type: 'noteOut' }], ['c.out>t.in', 't.out>o.in']))
+    graph.sync(spec([{ id: 'c', type: 'clipNotes' }, { id: 't', type: 'transpose', params: { semitones: 7, active: 0 }, whenInactive: 'bypass' }, { id: 'o', type: 'noteOut' }], ['c.out>t.in', 't.out>o.in']))
     expect(summary(run(graph, [on(0, 60)]))).toEqual(['0:+60'])
   })
 

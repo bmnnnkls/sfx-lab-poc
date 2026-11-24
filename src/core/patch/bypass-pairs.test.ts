@@ -194,6 +194,57 @@ describe('ports on one inner output pair alike', () => {
   })
 })
 
+describe('note modules: the two rules along note wires (I4b step 5)', () => {
+  it('a default pair needs an inner path along note wires, the right way round; one node that is both ends counts', () => {
+    const layer = moduleOf('layer', [{ id: 'ch', type: 'chord' }, { id: 'arp', type: 'arpeggiator' }], ['ch.out>arp.in'], [['in', 'ch', 'in']], [['out', 'arp', 'out']])
+    expect(bypassPairs(layer, [layer])).toEqual([pair('in', 'out')])
+    expect(offers(layer, [layer])).toBe(true)
+    const apart = moduleOf('apart', [{ id: 'ch', type: 'chord' }, { id: 'arp', type: 'arpeggiator' }], [], [['in', 'ch', 'in']], [['out', 'arp', 'out']])
+    expect(bypassPairs(apart, [apart])).toEqual([])
+    expect(offers(apart, [apart])).toBe(false)
+    const backwards = moduleOf('back', [{ id: 'ch', type: 'chord' }, { id: 'arp', type: 'arpeggiator' }], ['arp.out>ch.in'], [['in', 'ch', 'in']], [['out', 'arp', 'out']], [pair('in', 'out')])
+    expect(bypassPairs(backwards, [backwards])).toEqual([])
+    const one = moduleOf('one', [{ id: 'e', type: 'echo' }], [], [['in', 'e', 'in']], [['out', 'e', 'out']])
+    expect(bypassPairs(one, [one])).toEqual([pair('in', 'out')])
+  })
+
+  it('an input at a note node\'s parameter socket is no notes input: no default pair, and a declared one has no path', () => {
+    // A notes input and a socket input: two inputs, so no default pair; the declared pair from the socket is not given.
+    const shifted = moduleOf('shifted', [{ id: 't', type: 'transpose' }], [], [['in', 't', 'in'], ['shift', 't', 'param:semitones']], [['out', 't', 'out']], [pair('shift', 'out')])
+    expect(bypassPairs(shifted, [shifted])).toEqual([])
+    expect(bypassPairs({ ...shifted, bypass: [pair('in', 'out')] }, [shifted])).toEqual([pair('in', 'out')])
+  })
+
+  it('a path through a nested note use counts, and the outputs of a split are two inner outputs, each paired alone', () => {
+    const inner = moduleOf('inner', [{ id: 'arp', type: 'arpeggiator' }], [], [['in', 'arp', 'in']], [['out', 'arp', 'out']])
+    const outer = moduleOf('outer', [{ id: 'ch', type: 'chord' }, { id: 'u', type: 'module', moduleId: 'inner' }], ['ch.out>u.in'], [['in', 'ch', 'in']], [['out', 'u', 'out']])
+    expect(bypassPairs(outer, [inner, outer])).toEqual([pair('in', 'out')])
+    const split = moduleOf('split', [{ id: 's', type: 'rangeSplit' }], [], [['in', 's', 'in']], [['low', 's', 'inside'], ['high', 's', 'outside']], [pair('in', 'low'), pair('in', 'high')])
+    expect(bypassPairs(split, [split])).toEqual([pair('in', 'low'), pair('in', 'high')])
+    // Paired on one only: the other output, another inner output, stays unpaired and the pair holds.
+    const lowOnly = { ...split, bypass: [pair('in', 'low')] }
+    expect(bypassPairs(lowOnly, [lowOnly])).toEqual([pair('in', 'low')])
+  })
+
+  it('ports on one inner output pair alike: two outputs on the arpeggiator\'s, one paired and one not, give neither', () => {
+    const twice = (bypass: ModuleBypassPair[]) =>
+      moduleOf('twice', [{ id: 'ch', type: 'chord' }, { id: 'arp', type: 'arpeggiator' }], ['ch.out>arp.in'], [['in', 'ch', 'in']], [['a', 'arp', 'out'], ['b', 'arp', 'out']], bypass)
+    const one = twice([pair('in', 'a')])
+    expect(bypassPairs(one, [one])).toEqual([])
+    expect(offers(one, [one])).toBe(false)
+    const both = twice([pair('in', 'a'), pair('in', 'b')])
+    expect(bypassPairs(both, [both])).toEqual([pair('in', 'a'), pair('in', 'b')])
+  })
+
+  it('flattenScopes carries a note use\'s pairs as bypassPairs gives them', () => {
+    const layer = moduleOf('layer', [{ id: 'ch', type: 'chord' }, { id: 'arp', type: 'arpeggiator' }], ['ch.out>arp.in'], [['in', 'ch', 'in']], [['out', 'arp', 'out']])
+    const patch: Patch = { nodes: [{ ...createModuleUse(layer, 0, 0), id: 'u' }], connections: [] }
+    const [scope] = flattenScopes(patch, [layer]).scopes
+    expect(scope!.bypass).toEqual([pair('in', 'out')])
+    expect([scope!.inputs[0]!.inner, scope!.outputs[0]!.inner]).toEqual([{ node: 'u/ch', port: 'in' }, { node: 'u/arp', port: 'out' }])
+  })
+})
+
 describe('the file keeps what was declared', () => {
   it('a declared pair with no inner path survives the sanitizer; only bypassPairs leaves it out', () => {
     const apart = moduleOf('apart', [{ id: 'g', type: 'gain' }, { id: 'f', type: 'filter' }], [], [['g:in', 'g', 'in']], [['f:out', 'f', 'out']], [pair('g:in', 'f:out')])

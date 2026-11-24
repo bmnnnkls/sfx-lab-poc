@@ -253,6 +253,23 @@ class Arpeggiator extends SpanProcessor {
     this.stepIndex = 0
     this.hasNextStep = false
   }
+
+  /**
+   * Its steps' notes still sounding end at the span's start (every pending row is a step's note-off, its note-on already handed on), and
+   * the held chord is forgotten, so nothing is struck again until a key is pressed (`NoteProcessor.release`). The grid stays.
+   */
+  release(into: readonly NoteEvents[], span: GraphSpan): void {
+    const out = into[0] as NoteEvents
+    const from = span.from
+    const pending = this.pending.list
+    for (let row = 0; row < pending.count; row++) {
+      const copied = out.copy(pending, row)
+      out.beat[copied] = from
+    }
+    this.pending.clear()
+    this.held.clear()
+    this.stepIndex = 0
+  }
 }
 
 export const arpeggiatorEffect: NoteNodeDefinition = {

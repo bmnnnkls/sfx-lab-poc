@@ -265,16 +265,41 @@ describe('held-note engine input', () => {
 
   // A rebuilding `track/setVoices` no longer ends the notes since I4a's step 4: the count, the lanes and the spread are built by identity
   // (ADR-0010 rule 2), below in "track/setVoices and held notes".
-  it.each(['graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
+  it.each(['graph', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
     const { engine, add } = setup(chain(['echo']))
     const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
     add('b', tap('a')); add('c', tap('b'))
     on(engine, address('a'))
     expect(level(engine)).toBeGreaterThan(oneVoice * 2)
     if (change === 'graph') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: createDefaultNoteGraph() })
-    if (change === 'bypass') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, bypassed: true } : node) } })
     if (change === 'remove') engine.apply({ type: 'track/remove', trackId: 'a' })
     if (change === 'replace') add('a')
+    expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+  })
+
+  // The `bypass` row of the rebuilds above until I4b step 5, when a bypass restarted the graph and ended the notes of the track and of every
+  // track reading it: now a switch is a value (ADR-0008 rule 19), which rebuilds nothing and ends no note but those the switched echo made.
+  it('a switch into bypass rebuilds nothing and ends no note but what the switched effect made, in the track and in its transitive Track notes readers', () => {
+    const { engine, add } = setup(chain(['echo']))
+    // The readers pass what they read straight on (an echo of their own would play its repeats of a's note, as it should), and b plays its
+    // own notes too.
+    const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'o', type: 'noteOut' }], ['t.out>o.in'])
+    const own = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 't', type: 'trackNotes', trackId: 'a', params: { tap: 1 } }, { id: 'o', type: 'noteOut' }], ['c.out>o.in', 't.out>o.in'])
+    add('b', own); add('c', tap('b'))
+    on(engine, address('a'))
+    // A note of the reader's own, which a rebuild of 'a' used to end (b reads a), and c with it.
+    on(engine, address('own'), 72, 'b')
+    expect(level(engine)).toBeCloseTo(Math.tanh(0.1 * 5), 6)
+    const bypassed = { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, params: { ...node.params, active: 0 }, whenInactive: 'bypass' as const } : node) }
+    engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: bypassed })
+    // The echo released the held note it passed on, through a, b and c; the key is not struck again; b's own note goes on, in b and c.
+    expectVoices(engine, 2)
+    off(engine, address('own'), 'b')
+    expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+    // Pressed again, the key passes the bypassed echo and sounds in all three; released, nothing is left.
+    on(engine, address('again'))
+    expectVoices(engine, 3)
+    off(engine, address('again'))
     expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
   })
 

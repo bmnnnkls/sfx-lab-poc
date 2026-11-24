@@ -2,7 +2,7 @@ import { NoteControlGraph } from '../instrument'
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
 import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentBuild, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
-import { type GraphSpan, NoteGraph, type NoteTap, type TapBoard } from '../notefx'
+import { type GraphSpan, NoteGraph, type NoteGraphSpec, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { Patch } from '../patch'
 import { type ArrangementClip, type Clip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, type VoiceSettings, endChannelsOf } from '../project'
@@ -149,7 +149,7 @@ export class TrackRuntime implements PlayableTrack {
    */
   constructor(
     private readonly trackId: string,
-    noteGraph: Patch,
+    noteGraph: NoteGraphSpec,
     clips: readonly (Clip | null)[],
     volume: number,
     private voices: VoiceSettings,
@@ -183,8 +183,8 @@ export class TrackRuntime implements PlayableTrack {
     this.graph.sync(noteGraph)
   }
 
-  /** Replaces the note graph. Knob changes keep running state; structural changes restart it. */
-  setNoteGraph(graph: Patch): boolean {
+  /** Replaces the note graph. Knob changes and switches keep running state; structural changes restart it. */
+  setNoteGraph(graph: NoteGraphSpec): boolean {
     return this.graph.sync(graph)
   }
 

@@ -8,6 +8,7 @@ export abstract class SpanProcessor implements NoteProcessor {
   abstract setParam(id: string, value: number): void
   abstract processIn(input: NoteEvents, span: GraphSpan): NoteEvents
   abstract reset(): void
+  abstract release(into: readonly NoteEvents[], span: GraphSpan): void
 
   process(input: NoteEvents, from: number, to: number, beatOrigin = 0): NoteEvents {
     const span = this.ownSpan

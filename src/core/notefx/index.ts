@@ -1,4 +1,4 @@
-export type { GraphSpan, NoteGraphSpec, NoteTap, TapBoard } from './graph'
+export type { GraphSpan, NoteGraphSpec, NotePortRef, NoteTap, NoteUseSpec, TapBoard } from './graph'
 export { NoteGraph, noteTapSources } from './graph'
 export type { NoteNodeDefinition, NoteNodeRole, NotePortSpec, NoteProcessor } from './types'
 export { NOTE_IN, NOTE_OUT } from './types'
