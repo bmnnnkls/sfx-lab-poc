@@ -1259,4 +1259,4 @@ is not running.
 Numbers: allocation probe 172 rows, each HEAD's but for the two that move by run in both trees (`scene/arrangement`
 1.557 or 2.325, `scene/arp` 0 or 1.707); `arp` 0, `live-arp` 0.668, `live-arp-held` 0, `no-notes` 0, the three switch
 scenes 0 (`switch-bypass` 0 or 0.993). Gate: typecheck; 7123 unit tests; golden 184, the 61 renders exact, block mode
-exact; smoke 278, audio 37; links 164 files. Commit: HASH.
+exact; smoke 278, audio 37; links 164 files. Commit: abf71c0.
