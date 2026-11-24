@@ -643,15 +643,16 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    graph's `structureOf` and with `whenInactive` in its place in the diff's `behaviourOf`; the bypass table of passed
    notes; note-module scopes through `engineNoteGraph`; `cancelTrackNotes` no longer reached by a switch. ADR-0008 rule
    19 follows decision 11.
-   *Check:* an arpeggiator, an echo, a chord and a *Range split*, each switched off and into bypass while a chord is held
-   and while its own notes are pending, leave no note sounding at the instrument after the release (`heardNotes` empty,
-   the pool's owners free), and the track's other notes go on; switching back on releases what passed during bypass;
-   an effect switched off and on again under a held key, the key then released, leaves no stray note; a note module off
-   and bypassed, the same; a switch keeps every processor (no `reset`, no all-off at the output); the note graph's
-   tests pass with their cases unchanged but for the two that pin the old bypass, rewritten on `active` and
-   `whenInactive`: "a bypassed effect lets notes through unchanged" (`notefx/graph.test.ts` 261) and the `bypass` row of
-   the rebuild cases (`engine/held-notes.test.ts` 268), which becomes a switch that rebuilds nothing and ends no note;
-   golden exact; the MIDI and held-notes audio specs.
+   *Check:* an arpeggiator, an echo, a chord and a *Range split*, each switched off and into bypass while a chord is
+   held and while its own notes are pending, leave no note sounding at the instrument after the release (`heardNotes`
+   empty, the pool's owners free), and the track's other notes go on; switching back on releases what passed during
+   bypass; an effect switched off and on again under a held key, the key then released, leaves no stray note; a note
+   module off and bypassed, the same; `bypassPairs`' two rules hold for note modules (an inner path along note wires,
+   one pairing per inner output; cases in `bypass-pairs.test.ts`); a switch keeps every processor (no `reset`, no
+   all-off at the output); the note graph's tests pass with their cases unchanged but for the two that pin the old
+   bypass, rewritten on `active` and `whenInactive`: "a bypassed effect lets notes through unchanged"
+   (`notefx/graph.test.ts` 261) and the `bypass` row of the rebuild cases (`engine/held-notes.test.ts` 268), which
+   becomes a switch that rebuilds nothing and ends no note; golden exact; the MIDI and held-notes audio specs.
 6. **Dormancy.** Reader and feeder lists in the plan, a switch's sources among them; static backward dormancy; the
    backward and forward walks per stage and per copy, across the voice→shared boundary, forward by the inputs that
    carry audio; the global stage left out; recomputing at the edges that need it, and no walk for a plan with nothing
@@ -696,10 +697,13 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    ends); node rows in the harness and the probe; golden exact.
 9. **The patcher.** The power control on every card whose shape has `active`, the right-click bypass, `nodes.power` and
    `nodes.bypass`; the `data-power` looks from the per-node state in the status (decision 24); the module editor's
-   banner and the pairs in *Ports & knobs*; the step 1 tri-state select gone.
+   banner and the pairs in *Ports & knobs*, which, like the power control, offer only the pairs `bypassPairs` gives (a
+   declared pair with no inner path, or whose port shares an inner output with another pairing, is shown as not
+   passing); the step 1 tri-state select gone.
    *Check:* unit tests for the actions and the status's states; a smoke spec: switch a node off, bypass it, turn it on,
    undo each, see the card's `data-power` follow; no power control on a control, a math node or an end of a graph; a
-   dormant node's tooltip; a module's pairs edited and saved; every smoke group.
+   dormant node's tooltip; a module's pairs edited and saved; a use of a module with no pair offers no *Bypass*; every
+   smoke group.
 10. **The cost pass.** `NodeIO.read` and the Note node writing only its read outputs (decision 14); the oscillator's
     lane copies measured; X23's 43 rows profiled against I4a's baseline, each with its cause or "no cause found" in the
     ledger; the routed cutoff's stride left to I5 (decision 22). ADR-0005's `NodeIO` follows decision 14.
@@ -709,10 +713,13 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     routing nodes, the power control), `control-and-automation.md` (a use's `active` as a target, booleans holding),
     `library-and-presets.md` (switches in presets choose engines by value), `dev/common-changes.md` (a node's pairs,
     tail and latency; a routing node; which definitions have a switch), `dev/verification.md` (the 0 µs pairs, the
-    note-on blocks, the walk, the switch scenes), `reference/limits.md` (a key held across a note effect's switch
-    sounds again at its next press; what sleep cuts of a tail); a check that every ADR sentence a decision row names
-    was edited by its step; `reference/baselines.md` with the harness after I4b; `render-references.ts --verify`
-    against step 7's set.
+    note-on blocks, the walk, the switch scenes), `reference/limits.md` (a key held across a note effect's switch sounds
+    again at its next press; what sleep cuts of a tail; a module's stated limits from step 4: a pair not passed where
+    its crossing buffer is exposed with another pairing, a member in a later stage passing the fade twice, a switch
+    inside bound to the use's own output up to about 10 ms early or late); a check that every ADR sentence a decision
+    row names was edited by its step; `REPORT-i4b-module-boundaries.md` archived with the plan, its findings sorted as a
+    report's are (`doc-workflow.md`); `reference/baselines.md` with the harness after I4b; `render-references.ts
+    --verify` against step 7's set.
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
 
 ## Behavior changes
@@ -1152,3 +1159,8 @@ rows, each within 1 B/block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `sc
 probe's jitter). Gate: typecheck; 7053 unit tests (the differential test's 1441 among them); golden 184, the 61 renders
 exact, block mode exact; smoke 278, audio 37 (a first smoke run lost 9 specs to the machine stalling mid-run; they pass
 alone and in the second run); links 164 files. Commit: 88d7943.
+
+**The owner confirmed every call of step 4 on 2026-11-24** (the block-end read stays a stated limit, the second swap
+left out), and had steps 9 and 11 gain their sentences (the patcher offering only the pairs `bypassPairs` gives; the
+report archived with the plan; the module's stated limits in `reference/limits.md`) and step 5's check the pair rules
+for note modules.
