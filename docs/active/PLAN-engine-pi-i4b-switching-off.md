@@ -520,6 +520,14 @@ reader lists make cheap to revisit but does not change.
   buffers' silent state carries it, set by every part that stops and by the entry scans, and a node whose wired audio
   inputs are all silent counts its tail and stops, in every stage and copy. It wakes in the block its input is no
   longer silent, reset and with no fade, as the order reaches it.
+* **The silent state keeps its cause** (the owner's call on 2026-11-28, where rules 8 and 9 met in the one mechanism: a
+  filter whose input is silent while a running LFO moves its cutoff stops under rule 8 and never sleeps under rule 9).
+  A silent buffer is *stopped* (its producer does not run: switched off, inside a use that is not running, dormant, not
+  heard, or stopped by silence whose every cause was stopped) or *quiet* (an entry scan found it under the threshold,
+  or its producer stopped by silence with a quiet buffer among its wired audio inputs: quiet wins over stopped). A node
+  whose wired audio inputs are all silent follows rule 8 where every one is stopped (a table that moves does not keep
+  it awake; it is *dormant*, nothing arrives) and rule 9 where one is quiet (a table that moved in the block keeps it
+  awake; it is *sleeping*). The count, the tail kept current, the stop and the wake are the same for both.
 * **Where** (ADR-0008 rule 9): the entry scans in shared stages and insert graphs. Voices end by themselves after 50 ms below −80 dB,
   as now.
 * **The detector** (decision 12) scans the stage's entries once a block for −100 dBFS (|x| below 1e-5 on every
@@ -536,7 +544,7 @@ reader lists make cheap to revisit but does not change.
 * **Never**: generators, `sideEffects`, a tail of `Infinity`, or a node one of whose tables moved in the block (a
   parameter a moving source modulates; a knob bound and still does not keep it awake; decision 20).
 * **Waking**: at a block whose entry scan finds sound the flags go and the node runs from that block's start, reset
-  first when it slept longer than its tail; no block late, since the scan comes before the stage.
+  first (it stopped only after its tail had passed); no block late, since the scan comes before the stage.
 * **What sleep cuts.** A tail is declared down to −80 dB below its input, so when a node sleeps what is left of its
   ring is at most that: −80 dBFS after a full-scale input, the level a voice already ends at, and lower after anything
   quieter. The −100 dBFS of the detector is the input's threshold, not a bound on the output. The renders move by that
@@ -763,7 +771,10 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    block its input is no longer silent, as the stage's order reaches it and so no block late, reset (its tail has
    passed) and with no input fade, since what arrives starts from silence; rule 4's wake fade stays for a backward
    wake, whose input ran on. A node whose inputs have been silent since its state was last reset waits out no tail.
-   The two "never" rules stand (a read value output, a tail at the cap), with generators and `sideEffects`. Built as
+   The two "never" rules stand (a read value output, a tail at the cap), with generators and `sideEffects`. The silent
+   state keeps its cause, stopped or quiet, quiet winning (the Design's "Sleep"; the owner's call on 2026-11-28): sleep's
+   rule on a table that moved holds only where a quiet buffer is among the silent inputs, so rule 8's filter stops
+   though an LFO moves its cutoff and rule 9's stays awake. ADR-0008 rules 8 and 9 say which silence each reads. Built as
    step 6's rebuild was: the twin's author extends the oracle to silence and sleep in a worktree, without seeing the
    build, and the build must pass it. ADR-0008 rules 4, 8 and 9 say so; rule 9 follows decisions 12 and 20, ADR-0005's
    `tailSeconds` line decision 13.
@@ -888,7 +899,10 @@ reader; no forward dormancy for a node with a read value output, nor for one who
 the owner chose, on the analysis in [REPORT-i4b-dormancy](REPORT-i4b-dormancy.md) (its option C): a node that keeps its
 input in its state wakes from dormancy reset, whatever the absence, its inputs in over one fade, and is no longer
 frozen and resumed; dormancy's state kept with the node, one stop and one wake for every reason, one input gain; the
-walk at an install's adopt, nothing running because an install happened.
+walk at an install's adopt, nothing running because an install happened. On 2026-11-28, before step 7, the owner
+chose for its one mechanism: a silent buffer keeps its cause (stopped, or quiet from an entry scan, quiet winning), so
+rule 8 (row 17) and rule 9 (row 20) each stand where they applied before; the Design's "Waking" bullet for sleep follows
+step 7's text (a node stopped by silence is reset at its wake: its tail passed while it counted).
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
