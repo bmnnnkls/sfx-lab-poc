@@ -20,10 +20,8 @@ import {
   scopeCommit,
   scopeGains,
   scopePassed,
-  stopInside,
-  stopInsideLongAgo,
-  wakeInside,
 } from './switch'
+import { REASON_GATED, hasReason, rearm, setReason, settle } from './suspend'
 import { type RunningBypass, feedLines, mixPairs, passPairs } from './switch-bypass'
 
 /*
@@ -43,16 +41,18 @@ import { type RunningBypass, feedLines, mixPairs, passPairs } from './switch-byp
  * from before the fade are kept in a scratch of the point and swapped in around that reader's turn (`swapIn`, `swapOut`), so the use fades
  * once, at its boundary.
  *
- * **The inside of an off use is off, by membership**: every node inside it is skipped whatever its own switch says and whether it has one,
- * and every buffer it writes is cleared once (`gateNode`); a latency line inside it is not fed, so it plays silence when the use wakes. A
+ * **The inside of an off use is off, by membership**: every node inside it has a reason not to take its turn (`REASON_GATED`, `suspend.ts`),
+ * whatever its own switch says and whether it has one: it is stopped by the one stop every reason shares, every buffer it writes cleared
+ * once, and woken by the one wake when the last use around it runs again; a latency line inside it is not fed, so it plays silence when
+ * the use wakes. A
  * *Send* inside a fading use fades its input with the use's boundary, and a sink inside one is faded in place (a `sink` point) or through
  * an input of its own (`PlanSinkInput`). Nothing allocates in a block.
  */
 
-/** `RunningScopes.flags`: a use around the node is to be read as in a first block; one is off (skip it); its points have work after its
- * turn (or it is a sink with an input of its own); it reads a point from inside a fading use (swap); a use around it fades its inputs. */
+/** `RunningScopes.flags`: a use around the node is to be read as in a first block; its points have work after its turn (or it is a sink
+ * with an input of its own); it reads a point from inside a fading use (swap); a use around it fades its inputs. A node inside a use that
+ * is off is not flagged here: that is a reason in its stage's byte (`REASON_GATED`). */
 export const SCOPE_FIRST = 1
-export const SCOPE_GATE = 2
 export const SCOPE_AFTER = 4
 export const SCOPE_SWAP = 8
 export const SCOPE_FADE_IN = 16
@@ -147,15 +147,11 @@ export interface RunningScopes {
   readonly chains: readonly RunningChain[]
   /** Per node of the stage, its reads from inside a use of a point: pairs of a chain's index and the place on it of its innermost use. */
   readonly swaps: ReadonlyArray<Int32Array | null>
-  /** Per node inside a use, every view it writes (its outputs, its sums' targets, a sink's input of its own): cleared once when it stops. */
-  readonly writes: ReadonlyArray<readonly Float32Array[] | null>
-  /** Per node, 1 while what it wrote may be in those views: set when a use around it stops, cleared by the clear (`gateNode`). */
-  readonly dirty: Uint8Array
   /** Per node, `FADE_NONE`, `FADE_INNER` or `FADE_EXIT`. */
   readonly fadeKind: Uint8Array
   /** Per node, a sink's input of its own (`PlanSinkInput`), null for the others. */
   readonly sinks: ReadonlyArray<RunningSinkInput | null>
-  /** Per node of the stage, `SCOPE_FIRST`, `SCOPE_GATE`, `SCOPE_AFTER`, `SCOPE_SWAP`, `SCOPE_FADE_IN` (`flagNode`). */
+  /** Per node of the stage, `SCOPE_FIRST`, `SCOPE_AFTER`, `SCOPE_SWAP`, `SCOPE_FADE_IN` (`flagNode`). */
   readonly flags: Uint8Array
   /** Per use, its fade's gains, its inner nodes' input fade and its leftover's gains for the block (scratch shared by every copy). */
   readonly gains: readonly Float64Array[]
@@ -284,18 +280,6 @@ export const scopeFirstReads = (stage: RunningStage, scopes: RunningScopes, n: n
   if (passes) scopes.work = true
 }
 
-/**
- * Node `n`, inside a use that is off (ADR-0008 rule 13), skipped: its own switch's fade ends where it goes, unheard (`settleGated` in the
- * executor), and what it wrote is cleared once, so every reader of its outputs reads the silence an off node leaves (rule 5). Allocates
- * nothing.
- */
-export const clearGated = (scopes: RunningScopes, n: number): void => {
-  if (scopes.dirty[n] !== 1) return
-  scopes.dirty[n] = 0
-  const views = scopes.writes[n]
-  if (views !== null && views !== undefined) clear(views)
-}
-
 /** Before node `n`'s turn, a use it reads a point of from inside fading: the frames from before the fade swapped into the point's buffer. */
 export const swapIn = (scopes: RunningScopes, n: number, frames: number): void => {
   swapReads(scopes, n, frames)
@@ -325,7 +309,7 @@ const swapReads = (scopes: RunningScopes, n: number, frames: number): void => {
 export const scopeAfter = (stage: RunningStage, scopes: RunningScopes, n: number, frames: number): void => {
   if (frames > 0) {
     const sink = scopes.sinks[n]
-    if (sink !== null && sink !== undefined && ((scopes.flags[n] as number) & SCOPE_GATE) === 0) sinkInput(scopes, n, sink, frames)
+    if (sink !== null && sink !== undefined && !hasReason(stage, n, REASON_GATED)) sinkInput(scopes, n, sink, frames)
     const produced = scopes.produces[n]
     if (produced !== null && produced !== undefined) for (let k = 0; k < produced.length; k++) chainOps(stage, scopes, scopes.chains[produced[k] as number] as RunningChain, frames)
   }
@@ -360,11 +344,16 @@ const snapshot = (chain: RunningChain, level: number, frames: number): void => {
   }
 }
 
-/** The chain's buffer holds what one of its points wrote: its producer's own switch, if any, clears it when it next skips it. */
-const wrote = (chain: RunningChain): void => {
+/**
+ * The chain's buffer holds what one of its points wrote: its producer's own switch, if any, clears it when it next skips the producer,
+ * and a producer kept from its turn (inside an off use, dormant, not heard) clears it at its next skipped turn (`rearm`), so the points'
+ * next block works on what the producer left, silence, not on their own last block.
+ */
+const wrote = (stage: RunningStage, chain: RunningChain): void => {
   chain.state = WRITTEN
   const sw = chain.producerSwitch
   if (sw !== null) sw.state[SWITCH_DIRTY] = 1
+  rearm(stage, chain.producer)
 }
 
 /**
@@ -412,7 +401,7 @@ const chainOps = (stage: RunningStage, scopes: RunningScopes, chain: RunningChai
         passPairs(bypass, frames, clock, scopes.results[s * SCOPE_SLOTS + SCOPE_LEFT] as number, scopes.lefts[s] as Float64Array)
         bypass.inGains = null
         scopePassed(sw)
-        wrote(chain)
+        wrote(stage, chain)
         continue
       }
       if (point.latent) feedPoint(stage, scopes, point, frames)
@@ -429,7 +418,7 @@ const chainOps = (stage: RunningStage, scopes: RunningScopes, chain: RunningChai
       if (point.latent) bypass.inGains = gainsAround(scopes, point.outer, frames)
       mixPairs(bypass, frames, clock, scopes.gains[s] as Float64Array, scopes.results[s * SCOPE_SLOTS + SCOPE_LEFT] as number, scopes.lefts[s] as Float64Array)
       bypass.inGains = null
-      wrote(chain)
+      wrote(stage, chain)
       continue
     }
     if (point.latent) feedPoint(stage, scopes, point, frames)
@@ -439,15 +428,15 @@ const chainOps = (stage: RunningStage, scopes: RunningScopes, chain: RunningChai
       const view = views[c] as Float32Array
       for (let i = 0; i < frames; i++) view[i] = (view[i] as number) * (gains[i] as number)
     }
-    wrote(chain)
+    wrote(stage, chain)
   }
   // Silent from now on: its producer's work after its turn is done while nothing changes (`chainBusy`).
-  if (!silentBefore && chain.state === SILENT) flagNode(scopes, chain.producer)
+  if (!silentBefore && chain.state === SILENT) flagNode(stage, scopes, chain.producer)
 }
 
 /**
- * After the stage's last node, before its switches are read: each fading use's fade moved on (`scopeCommit`; the uses that stop stopping
- * what is inside them, `stopInside`), and an off one's leftover while it moves after an install.
+ * After the stage's last node, before its switches are read: each fading use's fade moved on (`scopeCommit`; what is inside a use that
+ * stops is stopped once its state is read, `refresh`), and an off one's leftover while it moves after an install.
  */
 export const scopeEnd = (stage: RunningStage, scopes: RunningScopes, frames: number): void => {
   const switches = scopes.switches
@@ -458,17 +447,13 @@ export const scopeEnd = (stage: RunningStage, scopes: RunningScopes, frames: num
     if (state === ENTERING || state === LEAVING) {
       gainsOf(stage, scopes, s, frames)
       scopeCommit(sw, scopes.results, s * SCOPE_SLOTS, end)
-      if (sw.state[SWITCH_STATE] === OFF) {
-        const members = scopes.members[s] as readonly number[]
-        for (let m = 0; m < members.length; m++) stopInside(stage.nodes[members[m] as number] as RunningNode, end)
-      }
     } else if (state === OFF && passing(sw)) gainsOf(stage, scopes, s, frames)
   }
 }
 
 /**
- * The flags of every node, worked out again when a use's state has changed since they were (`seen`): a use that woke wakes what is inside
- * it (rule 6, `wakeInside`), one that stops has what is inside it cleared once (`dirty`). Allocates nothing.
+ * The flags of every node, worked out again when a use's state has changed since they were (`seen`), and what is inside the use settled by
+ * its reasons (`suspend.ts`): stopped where a use around it is off now, woken where none is any more. Allocates nothing.
  */
 export const refresh = (stage: RunningStage, scopes: RunningScopes): void => {
   const switches = scopes.switches
@@ -487,8 +472,10 @@ export const refresh = (stage: RunningStage, scopes: RunningScopes): void => {
 
 /**
  * Use `s`'s state went from `was` to `now`: only marked to be read as in a first block (a voice's restart), the nodes inside it are told
- * (`SCOPE_FIRST`); otherwise a use that woke wakes what is inside it (rule 6, `wakeInside`), one off from a first read counts what is
- * inside it as stopped long ago, one that stops has what is inside it cleared once, and the flags and sums it touches follow.
+ * (`SCOPE_FIRST`); otherwise the flags, the chains and the sums it touches follow, and each node inside it is settled by its reasons
+ * (`settle`): stopped by the one stop where the use is off now, woken by the one wake where no use around it is any more (rule 6, by when it
+ * last ran). A use read off in a first block counts what is inside it as stopped long ago. A stage just made (`was` below 0) only works
+ * its flags out: its nodes are settled where it is made or installed.
  */
 const changeScope = (stage: RunningStage, scopes: RunningScopes, s: number, was: number, now: number): void => {
   const members = scopes.members[s] as readonly number[]
@@ -500,41 +487,38 @@ const changeScope = (stage: RunningStage, scopes: RunningScopes, s: number, was:
     return
   }
   const base = was >= FRESH ? was - FRESH : was
+  // Read as in a first block: no block came before, so what is inside a use read off holds what it held from long ago.
+  const longAgo = was >= FRESH && now === OFF
   // Read as in a first block and found as it was (a voice's restart, off or on again): only the first-read mark of the nodes inside it
-  // goes (what its points' buffers hold, and its readers' sums, are as they were); one off counts what is inside it as stopped long ago.
+  // goes (what its points' buffers hold, and its readers' sums, are as they were).
   if (was >= FRESH && now === base) {
     for (let m = 0; m < members.length; m++) {
       const n = members[m] as number
-      if (now === OFF) stopInsideLongAgo(stage.nodes[n] as RunningNode)
-      // Inside this use alone: its mark goes and its skip is the use's, nothing else of its flags moves; inside others too, worked out.
-      if ((scopes.around[n] as Int32Array).length === 1) scopes.flags[n] = ((scopes.flags[n] as number) & ~(SCOPE_FIRST | SCOPE_GATE)) | (now === OFF ? SCOPE_GATE : 0)
-      else flagNode(scopes, n)
+      // Inside this use alone: its mark goes and its reason is the use's, nothing else of its flags moves; inside others too, worked out.
+      if ((scopes.around[n] as Int32Array).length === 1) {
+        scopes.flags[n] = (scopes.flags[n] as number) & ~SCOPE_FIRST
+        setReason(stage, n, REASON_GATED, now === OFF)
+      } else flagNode(stage, scopes, n)
+      settle(stage, n, longAgo)
     }
     return
-  }
-  // Off, now on its way back (a block's end, or a first read, a voice's from silence included): what is inside it wakes as an off node
-  // wakes, by how long it has been off (`stopInside` kept when).
-  if (base === OFF && now !== OFF && now - FRESH !== OFF) for (let m = 0; m < members.length; m++) wakeInside(stage.nodes[members[m] as number] as RunningNode, stage.clock[0] as number)
-  if (now === OFF) {
-    // Off from a first read: what is inside it holds what it held from before this first block, long ago.
-    if (was >= FRESH) for (let m = 0; m < members.length; m++) stopInsideLongAgo(stage.nodes[members[m] as number] as RunningNode)
-    // Off now where it was not: what is inside it is cleared once, when it is next skipped.
-    if (base !== OFF) for (let m = 0; m < members.length; m++) scopes.dirty[members[m] as number] = 1
   }
   // What its points' buffers hold is to be worked out again.
   const chains = scopes.scopeChains[s] as Int32Array
   for (let k = 0; k < chains.length; k++) (scopes.chains[chains[k] as number] as RunningChain).state = WRITTEN
-  updateScope(scopes, s)
+  updateScope(stage, scopes, s)
+  if (was < 0) return
+  for (let m = 0; m < members.length; m++) settle(stage, members[m] as number, longAgo)
 }
 
 /** Use `s`'s state changed: the flags of the nodes inside it and of its chains' producers and readers, and the sums that cross it. */
-const updateScope = (scopes: RunningScopes, s: number): void => {
+const updateScope = (stage: RunningStage, scopes: RunningScopes, s: number): void => {
   const members = scopes.members[s] as readonly number[]
-  for (let m = 0; m < members.length; m++) flagNode(scopes, members[m] as number)
+  for (let m = 0; m < members.length; m++) flagNode(stage, scopes, members[m] as number)
   const chains = scopes.scopeChains[s] as Int32Array
   for (let k = 0; k < chains.length; k++) {
     const nodes = scopes.chainNodes[chains[k] as number] as Int32Array
-    for (let r = 0; r < nodes.length; r++) flagNode(scopes, nodes[r] as number)
+    for (let r = 0; r < nodes.length; r++) flagNode(stage, scopes, nodes[r] as number)
   }
   const skips = scopes.scopeSkips[s] as Int32Array
   for (let k = 0; k < skips.length; k++) skipSilent(scopes, scopes.skips[skips[k] as number] as ScopeSkip)
@@ -604,22 +588,27 @@ const chainBusy = (scopes: RunningScopes, chain: RunningChain): boolean => {
   return (first.bypass !== null && first.kind !== POINT_SINK && passing(sw)) || chain.state !== SILENT
 }
 
-/** Node `n`'s flags (`RunningScopes.flags`) from the states of the uses around it and of the chains it writes and reads. */
-const flagNode = (scopes: RunningScopes, n: number): void => {
+/**
+ * Node `n`'s flags (`RunningScopes.flags`) from the states of the uses around it and of the chains it writes and reads, and, in its
+ * stage's byte, whether a use around it is off (`REASON_GATED`): only the byte, the node is stopped or woken where its reasons are settled.
+ */
+const flagNode = (stage: RunningStage, scopes: RunningScopes, n: number): void => {
   const switches = scopes.switches
   let f = 0
   const around = scopes.around[n]
   if (around !== null && around !== undefined) {
     const kind = scopes.fadeKind[n] as number
+    let gated = false
     for (let k = 0; k < around.length; k++) {
       const sw = switches[around[k] as number] as RunningSwitch
       const state = sw.state[SWITCH_STATE] as number
       if (state >= FRESH) f |= SCOPE_FIRST
-      else if (state === OFF) f |= SCOPE_GATE
+      else if (state === OFF) gated = true
       else if (state === ENTERING || state === LEAVING) {
         if ((kind === FADE_INNER && sw.span > sw.total) || kind === FADE_EXIT) f |= SCOPE_FADE_IN
       }
     }
+    setReason(stage, n, REASON_GATED, gated)
   }
   const sink = scopes.sinks[n]
   if (sink !== null && sink !== undefined) f |= SCOPE_AFTER
@@ -662,8 +651,9 @@ export const insideOff = (stage: RunningStage, n: number): boolean => {
  * own switch's input fade fills (`SwitchInputs`). A node that keeps its input in its state takes the inner input fade (ADR-0008 rules 3
  * and 4: off, its inputs go down before the boundary does; on, they come up after it; into and out of bypass the other way round), so
  * what freezes in its state ends in silence, unheard; a *Send* takes the boundary's (rule 4: what it hands out of the graph fades and stops
- * with the use). `faded`: the scratch holds this block's inputs already (its own fade, an install's), which this scales. Returns the views
- * it runs with. Allocates nothing.
+ * with the use). `faded`: the scratch holds this block's inputs already, which this scales (the executor's one input-gain path puts them
+ * there first, under the node's own switch's fade where that runs, and each fade in force multiplies its gain in). Returns the views it
+ * runs with. Allocates nothing.
  */
 export const fadeInnerInputs = (scopes: RunningScopes, n: number, inputs: SwitchInputs, faded: boolean, frames: number): readonly NodeIO[] => {
   const around = scopes.around[n] as Int32Array
@@ -729,14 +719,14 @@ const gainsAround = (scopes: RunningScopes, around: Int32Array, frames: number):
 
 /**
  * At an install, a stage copy built over a running one: its uses' states (shared with the running graph's, which moved them on since
- * the build) taken as they are now, and every flag worked out from them, with no wake and no stop (the running graph did those on the
- * same instances). Allocates nothing.
+ * the build) taken as they are now, and every flag and reason worked out from them; the install then settles every node by its reasons
+ * (`dormancy.ts`'s `adoptDormancy`). Allocates nothing.
  */
-export const resyncScopes = (scopes: RunningScopes): void => {
+export const resyncScopes = (stage: RunningStage, scopes: RunningScopes): void => {
   const switches = scopes.switches
   for (let s = 0; s < switches.length; s++) {
     scopes.seen[s] = (switches[s] as RunningSwitch).state[SWITCH_STATE] as number
-    updateScope(scopes, s)
+    updateScope(stage, scopes, s)
   }
   scopes.work = workOf(scopes)
 }
@@ -754,7 +744,7 @@ export const scopeStart = (stage: RunningStage, scopes: RunningScopes, frames: n
 }
 
 /** The flags of every node worked out from the states as they are (a stage just made). Allocates nothing. */
-export const flagAll = (scopes: RunningScopes): void => {
-  for (let n = 0; n < scopes.flags.length; n++) flagNode(scopes, n)
+export const flagAll = (stage: RunningStage, scopes: RunningScopes): void => {
+  for (let n = 0; n < scopes.flags.length; n++) flagNode(stage, scopes, n)
   for (let k = 0; k < scopes.skips.length; k++) skipSilent(scopes, scopes.skips[k] as ScopeSkip)
 }

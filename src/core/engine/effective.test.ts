@@ -31,7 +31,11 @@ const routed = (patch: Patch, from: string, to: string, depth: number): Patch =>
   ),
 })
 
-/** A voice's note frequency bound to a voice Add's `b` (no audio of its own), a tone at the oscillator's own pitch to the output (a bound pitch would be a reported parameter too), a control routed into a shared Gain. */
+/**
+ * A voice's note frequency bound to a voice Add's `b` (no audio of its own, shown on a *Display* so it is heard: a node no sink reads does
+ * not run, ADR-0008 rule 7), a tone at the oscillator's own pitch to the output (a bound pitch would be a reported parameter too), a
+ * control routed into a shared Gain.
+ */
 const instrumentPatch = (): Patch =>
   routed(
     noteGraphFrom(
@@ -44,9 +48,10 @@ const instrumentPatch = (): Patch =>
         { id: 'k', type: 'control', params: { value: 0.25, min: 0, max: 1 } },
         { id: 'd', type: 'delay' },
         { id: 'g', type: 'gain' },
+        { id: 'show', type: 'display' },
         { id: 'out', type: 'output' },
       ],
-      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>g.in', 'g.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b', 'k.out>g.param:gain'],
+      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>d.in', 'd.out>g.in', 'g.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b', 'k.out>g.param:gain', 'probe.out>show.in'],
     ),
     'k.out',
     'g.param:gain',

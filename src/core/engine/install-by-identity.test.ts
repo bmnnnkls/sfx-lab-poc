@@ -1437,12 +1437,12 @@ describe('what a kept node plays, and an install nobody hears', () => {
     expect([sliced.building.lastInstalls, fxGraph(sliced) !== before]).toEqual([1, true])
   })
 
-  it('an install nobody hears that changes a kept delay’s input waits, with no budget, for the input to fade down, and fades it up after', () => {
+  it('an install nobody hears that changes the input of a kept delay nobody hears: the delay does not run (ADR-0008 rule 7), so its input is down at once and the install comes at the next edge; heard later, it takes its input in with no step', () => {
     const engine = asideTrack(false)
     const first = fxGraph(engine)
     const running = dly(engine)
     engine.apply(setFx(aside(true, false)))
-    // Not installed in the command: the running delay's input fades down over the 5 ms first; the output is not ducked.
+    // Not installed in the command: the running delay's input is to fade down first; the output is not ducked.
     expect(fxGraph(engine)).toBe(first)
     expect(running.fadeDir).toBe(-1)
     let blocks = 0
@@ -1451,10 +1451,19 @@ describe('what a kept node plays, and an install nobody hears', () => {
       blocks++
       expect(duckOf(engine).idle).toBe(true)
     }
-    // 240 frames down end in the second block; the install is at the next edge, before the third renders.
-    expect(blocks).toBe(3)
+    // No sink reads the delay, so it does not run: its fade down is settled at its first skipped block, and the install is at the next
+    // edge, before the second renders. The new delay, not heard either, does not run: its fade up is settled too.
+    expect(blocks).toBe(2)
     expect(running.fadeLevel).toBe(0)
-    expect([dly(engine).fadeDir, dly(engine).fadeLevel]).toEqual([1, BLOCK])
+    expect([dly(engine).fadeDir, dly(engine).fadeLevel]).toEqual([0, dly(engine).fadeTotal])
+    // What the fade guarded: the delay heard at a later install (its output wired) wakes as from dormancy, its input in over the wake's
+    // fade (ADR-0008 rule 4), so no step enters its line to be replayed (the 110 Hz sine at −20 dBFS: no second difference above −60 dBFS, its echoes and feedback included).
+    render(engine, 20)
+    engine.apply(setFx(aside(true, true)))
+    const heard = render(engine, Math.ceil((2 * RATE) / BLOCK))
+    let largest = 0
+    for (let i = 2; i < heard.length; i++) largest = Math.max(largest, Math.abs((heard[i] as number) - 2 * (heard[i - 1] as number) + (heard[i - 2] as number)))
+    expect(20 * Math.log10(largest)).toBeLessThan(-60)
   })
 
   it('a build nobody hears, dropped while a kept delay’s input fades down, brings the input back up', () => {

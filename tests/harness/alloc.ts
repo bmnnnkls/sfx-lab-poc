@@ -1365,6 +1365,74 @@ export const useSwitchScene = (): SceneRun => {
   })
 }
 
+/**
+ * Dormancy (I4b step 6), after the switch scenes: the paths they leave out. A clip note every beat at velocities that alternate between two
+ * layers (an oscillator into a filter each, both switched by a compare on the note's velocity, an LFO moving each filter's cutoff with no
+ * switch of its own), on a voice of two unison lanes over a held chord: a note-on whose voice starts from silence walks at its first block's
+ * end (its switches are bound, `RESTLESS`), the other layer's LFO dormant from the second block; a voice reused after its last note had
+ * parts dormant (`restartDormancy`). An unwired LFO in the voice (not heard: skipped from its creation). And an insert graph where a reverb
+ * fed by the track is read only by a gain switched every 25 blocks (`DORMANCY_CYCLE`): the reverb stops at once and wakes reset, its input
+ * in over the wake fade (`suspend.ts`'s `WAKING`), the gain's own fades walk where they begin and end; and a filter after an oscillator switched every 25
+ * blocks, which stops forward once its tail has passed (a walk at the count's end, `deadline`) and wakes when the oscillator comes on.
+ * Probed after everything, so every earlier row keeps its place.
+ */
+/** The dormancy scene's switch cycle, in blocks: a whole number of them in the scene's loop (4 beats at 120 BPM, 750 blocks). */
+export const DORMANCY_CYCLE = 50
+
+export const dormancyScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'cA', type: 'compare' },
+      { id: 'cB', type: 'compare', params: { a: 0.5 } },
+      { id: 'oscA', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'oscB', type: 'oscillator', params: { waveform: 2 } },
+      { id: 'fA', type: 'filter', params: { cutoff: 1500 } },
+      { id: 'fB', type: 'filter', params: { cutoff: 900 } },
+      { id: 'lA', type: 'lfo', params: { rate: 3 } },
+      { id: 'lB', type: 'lfo', params: { rate: 5 } },
+      { id: 'loose', type: 'lfo' },
+      { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.1, sustain: 0.7, release: 0.05 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.velocity>cA.a', 'note.velocity>cB.param:b', 'note.pitch>oscA.param:pitch', 'note.pitch>oscB.param:pitch', 'oscA.out>fA.in', 'oscB.out>fB.in',
+      'fA.out>amp.in', 'fB.out>amp.in', 'lA.out>fA.param:cutoff@0.1', 'lB.out>fB.param:cutoff@0.1', 'cA.out>oscA.param:active', 'cA.out>fA.param:active',
+      'cB.out>oscB.param:active', 'cB.out>fB.param:active', 'note.gate>env.gate', 'env.out>amp.cv', 'amp.out>out.in',
+    ],
+    { prefix: 'dormancy_' },
+  )
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'rev', type: 'reverb' },
+      { id: 'g', type: 'gain', params: { gain: 0.3 } },
+      { id: 'osc', type: 'oscillator', params: { waveform: 0, pitch: 57 } },
+      { id: 'f', type: 'filter', params: { cutoff: 300, resonance: 4 } },
+      { id: 'fg', type: 'gain', params: { gain: 0.05 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>out.in', 'in.out>rev.in', 'rev.out>g.in', 'g.out>out.in', 'osc.out>f.in', 'f.out>fg.in', 'fg.out>out.in'],
+    { prefix: 'dormancy_fx_' },
+  )
+  const notes = [0, 1, 2, 3].map((beat) => ({ ...createNote(60 + 2 * beat, beat, 0.5, beat % 2 === 0 ? 0.8 : 0.3), id: `dormancy-${beat}` }))
+  const clip = { ...createClip('dormancy', SESSION_LOOP_BEATS, notes), id: 'dormancy-clip' }
+  const voices = { ...defaultVoiceSettings(8), unison: { lanes: 2, detune: 12, spread: 0.5, blend: 1 } }
+  const track = instrumentTrack({ id: 'dormancy', name: 'Dormancy', patch, fx, voices, clips: { 0: clip } }, base.sceneCount)
+  const set = (nodeId: string, value: number): EngineCommand => ({ type: 'track/setParam', graph: 'fx', trackId: 'dormancy', nodeId, paramId: ACTIVE_PARAM, value })
+  const at: Array<EngineCommand | undefined> = Array.from({ length: DORMANCY_CYCLE }, () => undefined)
+  at[0] = set('dormancy_fx_g', 0)
+  at[25] = set('dormancy_fx_g', 1)
+  at[12] = set('dormancy_fx_osc', 0)
+  at[37] = set('dormancy_fx_osc', 1)
+  return new SceneRun('scene/dormancy', { ...base, tracks: [track] }, 0, [held('dormancy', 48), held('dormancy', 52)], {
+    loopBeats: SESSION_LOOP_BEATS,
+    everyBlock: (block) => at[block % DORMANCY_CYCLE],
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -1826,8 +1894,11 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   // Module uses switched off, on and bypassed (I4b step 4), after it.
   const switchingUses = useSwitchScene()
   rows.push(await measureSceneAllocation(switchingUses))
+  // Dormancy's walks, fades and skips the switch scenes leave out (I4b step 6), after it.
+  const dormant = dormancyScene()
+  rows.push(await measureSceneAllocation(dormant))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

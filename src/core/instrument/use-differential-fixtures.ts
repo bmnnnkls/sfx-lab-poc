@@ -2,9 +2,10 @@ import { ACTIVE_PARAM } from '../dsp'
 import { type ModuleBypassPair, type ModuleDefinition, type ModulePort, type Patch, type PatchConnection, type PatchNode, type PortRef, flattenPatch, flattenScopes, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { FxGraph } from './fx-graph'
+import type { RunningStage } from './executor'
 import { fxGraphBuild } from './fx-graph-build'
 import { Instrument } from './instrument'
-import { compileGraphPlan, compileInstrumentPlan } from './plan'
+import { type PlanStage, compileGraphPlan, compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
 
 /*
@@ -381,7 +382,21 @@ export const blocksOf = (cell: Pick<Cell, 'frames' | 'total' | 'events'>): numbe
 /** The frame the fade of a switch set before the block at `frame` starts at: the end of that block. */
 export const fadeStart = (frames: number, frame: number): number => frame + frames
 
+/** A stage copy that runs on a side, with its plan and a name: what `renderWatched` hands its observer. */
+export interface WatchedStage {
+  readonly stage: RunningStage
+  readonly plan: PlanStage
+  readonly name: string
+}
+
+/** Called around each block of a watched render: the stages that run it (new ones after an install), the block's first frame and its end. */
+export interface CellObserver {
+  before(stages: readonly WatchedStage[], at: number, end: number): void
+  after(stages: readonly WatchedStage[], at: number, end: number): void
+}
+
 interface Side {
+  stages(): readonly WatchedStage[]
   set(node: string, param: string, value: number): void
   run(frames: number, block: number, sends: { add: (track: string, source: ReadonlyArray<Float32Array>, amount: number, n: number, offset?: number) => void }): Float32Array
   switchUse(use: string, value: number): void
@@ -422,6 +437,10 @@ class FxSide implements Side {
     private readonly oracle: Oracle | null,
   ) {
     this.graph = new FxGraph(planOf(current), RATE, SAMPLES, 120, createNonFiniteCount())
+  }
+
+  stages(): readonly WatchedStage[] {
+    return [{ stage: this.graph.running().stage, plan: this.graph.plan.stage, name: 'fx' }]
   }
 
   set(node: string, param: string, value: number): void {
@@ -481,6 +500,14 @@ class InstrumentSide implements Side {
     this.instrument.noteOn(45, 1)
   }
 
+  stages(): readonly WatchedStage[] {
+    const running = this.instrument.running()
+    return [
+      { stage: running.shared, plan: running.plan.shared, name: 'shared' },
+      ...running.copies.flatMap((stages, slot) => stages.map((stage, lane) => ({ stage, plan: running.plan.voice, name: `voice ${slot}/${lane}` }))),
+    ]
+  }
+
   set(node: string, param: string, value: number): void {
     this.instrument.setParam(node, param, value)
   }
@@ -508,7 +535,7 @@ class InstrumentSide implements Side {
   }
 }
 
-const render = (cell: Cell, side: Side, isOracle: boolean): Render => {
+const render = (cell: Cell, side: Side, isOracle: boolean, observer?: CellObserver): Render => {
   const out = new Float32Array(cell.total)
   const bus = new Float32Array(cell.total)
   const edges = blocksOf(cell)
@@ -533,8 +560,10 @@ const render = (cell: Cell, side: Side, isOracle: boolean): Render => {
       if (event.kind === 'install' && event.down === at) side.installDown(event.wire)
       if (event.kind === 'install' && event.frame === at) side.installAdopt()
     }
+    observer?.before(side.stages(), at, end)
     const left = side.run(end - at, at, sends)
     out.set(left.subarray(0, end - at), at)
+    observer?.after(side.stages(), at, end)
   }
   return { out, bus }
 }
@@ -565,6 +594,17 @@ export const renderCell = (cell: Cell): { readonly u: Render; readonly g: Render
   const g = render(cell, new InstrumentSide(planG, oracle), true)
   const still = render(quiet, new InstrumentSide(planG, oracle), true)
   return { u, g, still, oracle, nested }
+}
+
+/** U alone, rendered as `renderCell` renders it, its stages handed to `observer` around each block (the dormancy differential's walks). */
+export const renderWatched = (cell: Cell, observer: CellObserver): Render => {
+  const nested = cell.nested ?? nest(cell.flat)
+  if (cell.graph === 'fx') {
+    const custom = cell.nested
+    const planU = (graph: FlatGraph) => fxPlan(custom !== undefined && graph === cell.flat ? custom : nest(graph))
+    return render(cell, new FxSide(cell.flat, planU, null), false, observer)
+  }
+  return render(cell, new InstrumentSide(instrumentPlan(nested), null), false, observer)
 }
 
 /** The largest |G − G with nothing switched| over the output and the bus: what the cell's switch does. */

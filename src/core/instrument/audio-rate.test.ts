@@ -7,6 +7,7 @@ import { Automation } from './automation'
 import { type RunningNode, type RunningStage, instantiateStage, restartStage, runStage, setStageParam, stageContext } from './executor'
 import { RunningTable } from './param-table'
 import { compileGraphPlan } from './plan'
+import { heardPatch } from './fixtures/heard'
 import { BufferPool } from './pool'
 import { createNonFiniteCount } from './sanitize'
 
@@ -27,9 +28,12 @@ const wire = (id: string, from: string, to: string, route?: { readonly depth: nu
   return { id, from: { node: fromNode, port: fromPort }, to: { node: toNode, port: toPort.join('.') }, ...(route ? { role: 'route' as const, ...route } : {}) }
 }
 
-/** A graph's stage whose `Track in` nodes read `signal`: `run(signal)` runs one block of its length. */
+/**
+ * A graph's stage whose `Track in` nodes read `signal`: `run(signal)` runs one block of its length. Every output nothing reads goes to a
+ * sink (`heardPatch`): a node no sink reads does not run (ADR-0008 rule 7).
+ */
 const driven = (patch: Patch) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE })
+  const plan = compileGraphPlan(heardPatch(patch), { sampleRate: RATE })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const stage: RunningStage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   const automation = new Automation([[plan.stage, [stage]]], plan.buffers, pool)

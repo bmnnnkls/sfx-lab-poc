@@ -24,7 +24,9 @@ When I4b is done:
   `fadeMs`). A part switched off when a voice starts is silent, and is not run, from the voice's first frame. A part
   that is not running costs nothing: it outputs silence on audio and 0 on a route, and holds its last
   value on a binding (ADR-0008 rule 5). A bypassed node passes each declared pair from input to output, delayed by its
-  `latencySamples`. A node that wakes after an absence longer than its tail is `reset()` first.
+  `latencySamples`. A node that wakes after an absence longer than its tail is `reset()` first; a node that
+  keeps its input in its state and has an audio input wired is reset at every wake from dormancy, its inputs in over
+  one fade.
 * A module use is a scope: switched off, everything inside is inactive at any depth; bypassed, its definition's pairs
   (or the default pair) pass from its inputs to its outputs, delayed by the latency along the inner path. Two uses of
   one module switch independently, and an outer bypass overrides inner switches. A use's `active` is a control target.
@@ -32,7 +34,7 @@ When I4b is done:
   graph, and what a switched note part generated gets its note-offs.
 * The engine skips what is not needed: backward (nothing running listens), forward (nothing arrives, the tail has
   passed), per stage and per voice copy, recomputed in the worklet from the plan's reader and feeder lists when a switch
-  or a choice changes. A node no sink and no `sideEffects` node reads does not run.
+  or a choice changes. A node that no sink, no `sideEffects` node and no switch of a heard part reads does not run.
 * Effects in shared and insert stages sleep once their input has been silent (below −100 dBFS) for longer than the tail
   their held values declare, and wake at the first block whose input is not silent; silence travels as a flag on
   buffers.
@@ -270,7 +272,8 @@ reader lists make cheap to revisit but does not change.
   one that reads bypass passes its pairs from frame 0. So the wrong velocity layer is never heard and never run, and
   a note-on costs the layers that sound.
 * **The states the engine works out take one block.** Dormancy and the routing nodes' live ports need a block's values,
-  so in such a first block every part that is not switched off runs, and the masks apply from the second. A routing
+  so in such a first block every part that is not switched off runs (but a node no sink reads, which never does),
+  and the masks apply from the second. A routing
   node reads its choice from frame 0 itself, so a branch it does not select runs for one block and is not heard.
 * A voice that starts again while it sounds (a mono note change) is no first block: its switches go on at block edges,
   with their fades.
@@ -293,14 +296,15 @@ reader lists make cheap to revisit but does not change.
   stops with the switch.
 * **Waking** (ADR-0008 rule 6): a node that has not run for longer than its tail, worked out from its held values when
   it stopped (decision 13), is `reset()` before its first block; `wake: 'reset'` resets it always; otherwise it resumes
-  where it froze. A node with no declared tail resumes.
+  where it froze. A node with no declared tail resumes. (A wake from dormancy: see "Dormancy".)
 
 ### What a part that is not running leaves behind
 
 * Each output buffer has a state per stage copy, kept beside the pool: **running**, **leaving** (its producer is fading
   off) or **silent** (cleared once, all zeros). A part that stops clears its outputs once and marks them silent; a node
   that runs marks its outputs running; nothing else writes them while they are silent.
-* Readers follow ADR-0008 rule 5 by that state: an audio input reads the buffer (silence); a **route** reads the buffer
+* A running reader follows ADR-0008 rule 5 by that state (a reader that is not running reads nothing, and follows its
+  source again when both wake): an audio input reads the buffer (silence); a **route** reads the buffer
   (0, so the target falls to its base, and a ramp to 0 during the fade); a **binding** holds the value its table read
   last before the producer began leaving, and goes back to the source over one fade, on the fade's curve, once the
   source runs at full level. A binding that has read nothing of its source (a part off from its voice's first frame, a
@@ -439,37 +443,75 @@ reader lists make cheap to revisit but does not change.
 ### Dormancy
 
 * **Reader and feeder lists in the plan** (ADR-0010 rule 1's static part): per node, in compact typed arrays, the nodes
-  that read any of its outputs (inputs, sums, a table's bindings and routes, across the voice→shared boundaries) and the
-  nodes that feed each of its input ports; and per boundary point its readers. Compiled on the main thread with the
-  plan.
+  that read any of its outputs (inputs, sums, a table's bindings and routes, across the voice→shared boundaries) and,
+  for a node that can go forward dormant, the nodes that feed each of its audio inputs. A boundary point has no list of
+  its own: its buffer is its producer's output, so its readers are its producer's, and each feed of a reader outside a
+  use carries the uses it crosses. Compiled on the main thread with the plan.
 * **A switch reads its sources.** `active` is out of the node's tables, which is where `markHeard` and the lists find a
   parameter's sources, so the compiler adds a switch's bindings to both. That reader is the engine: it runs while the
   scopes around the switched part run, whether the part itself is on, off or dormant. A compare node that feeds only
   an `active` socket is heard and stays awake while the part it switches is off, or the part could never come back.
 * **Static backward dormancy** (decision 18): a node that is not `heard` (no path to a sink, a `sideEffects` node or a
-  switch of a heard part in the plan) does not run, from its creation on. An unwired oscillator on the canvas costs
+  switch of a heard part in the plan) does not run, from its creation on, in every stage, the global one included
+  (decision 5 leaves the global stage out of the walks, not of this). An unwired oscillator on the canvas costs
   nothing; its watched values stand still.
-* **Backward** (rule 7): a node is dormant when every reader is off, dormant or bypassed around it (a bypassed reader
-  still needs the inputs of its pairs), and it is not `sideEffects`. A route counts as a reader.
-* **Forward** (rule 8, decision 17): a node with at least one wired audio input, not a `generator`, whose every wired
-  audio input is fed only by parts that are not running (or by a routing node's unselected output) goes dormant once
-  its tail from its held values has passed (kept current as sleep's is, below). An audio input is a port that
+* **Backward** (rule 7): a node is dormant when every reader is off, dormant or bypassed around it, and it is not
+  `sideEffects`. A reader that is not running still counts where it reads the node: a bypassed reader needs the inputs
+  of its pairs, and an off one feeds its latency line from them. A route counts as a reader.
+* **Forward** (rule 8, decision 17): a node with a switch and at least one wired audio input, neither a `generator`
+  nor `sideEffects`, whose every wired audio input is fed only by parts that are not running (or by a routing node's
+  unselected output) goes dormant once its tail from its held values has passed (worked out once, when its feeders
+  stop; step 7 keeps it current as sleep's is, below). An audio input is a port that
   `carries: 'audio'`: every wire of a sound graph is `kind: 'audio'`, and a wire into a parameter socket, a gate, a
   trigger or a pitch input does not count, or a filter whose cutoff a running LFO moves would never stop after its
   oscillator did. That LFO then goes backward dormant. A node fed only by values (a control, math, logic) does not go
   forward dormant: it costs a frame a block in block mode, and a held value where its inputs changed would mislead.
+  Nor does a node with an output that carries a value and has a reader (the follower, the level meter, the pitch
+  detector, a compressor whose `gr` is wired): what it gives at rest need not be 0 nor reached when the audio has died
+  away, and its cleared output would move its readers (a gate made of a meter would open by itself). Nor does a node
+  whose tail reaches the 30 s cap (a long delay with high feedback): the capped figure is not its tail, and stopping at
+  it would cut echoes that still sound. A node that was never fed still waits its tail out (the other velocity
+  layer's switchless filter in a voice from silence runs 58 blocks): step 7's silent buffers are what can tell, and
+  step 10 takes the case.
+* **A node that keeps its input in its state wakes from dormancy empty** (the owner's call on
+  [REPORT-i4b-dormancy](REPORT-i4b-dormancy.md), option C). It stops at once when it goes dormant, with no fade out;
+  when it wakes it is `reset()`, whatever the absence, and takes its audio inputs in over one fade on the switch's
+  curve, so nothing enters it as a step and nothing it held comes back displaced in time. A voice's start from silence is
+  a first block and has no fade: a node that was dormant in the last block the voice rendered is reset there, by the
+  one wake, any absence counted, and takes its input as a new voice's does (a fade there softened a pluck's attack by
+  9 dB in its first 2 ms wherever the voice's last note had left the layer dormant; a voice restarted while it sounds
+  is no such start). Every wake in a first block counts the absence as longer than any tail, a use read on there as a
+  node's own switch read on there: the voice's clock stands still while it is idle, so the time since its last note
+  says nothing. What that leaves: a free-running oscillator straight into a comb or a filter reset at the start
+  enters it at its running phase, a tick the engine also has where such a node is switched by its own `active` (BACKLOG
+  X29). Against the render without the walks, what the node held is missing after such a wake
+  (a tail not yet built again); a loop that cancels itself in its steady state can be louder until it has filled
+  (measured up to 9.5 dB for one loop time on a delay at mix 0.5). A node with a
+  tail and no audio input (the envelope) keeps the wake rule as it is. The freeze and resume stay for the switch.
+* **One state, one stop, one wake, one input gain.** A node's dormancy (whether it is dormant, its wake fade's level,
+  its forward count's start) is kept where its switch's state is, in what an install shares with a kept node; a node
+  with no switch has nothing to keep. One byte per node holds the reasons it does not take its turn (inside a use that
+  is not running, dormant, not heard; asleep from step 7), tested once in `runStage`. Every reason stops a node through
+  one function, which settles a fade of its own in flight, clears its outputs once and records when it last ran only if
+  it ran since its last stop, and wakes it through one, when the last reason goes, which judges the wake rule once.
+  A node's input gain is one product: every fade in force (an install's, a use's, the switch's, a wake's) multiplies
+  in, and no pair of fades has a case of its own.
 * **Per stage and per copy** (decision 6): a state byte per node per stage and, in the voice stage, per voice and lane
   copy, so a lane's own position or random value can switch. Dormancy runs in the voice, shared and insert stages and
   backward across the voice→shared boundary (a voice node read only by a shared node that is not running is dormant in
-  every copy). The global stage's nodes run unless switched off themselves (decision 5).
+  every copy). The global stage's nodes run unless switched off themselves or unheard (decision 5 leaves the global
+  stage out of the walks).
 * **Recomputed** by a walk over the lists, backward then forward, at block edges where a switch, a routing node's live
-  ports or a forward tail changed, and at a voice's second block. The walk allocates nothing; at rest a stage checks
-  one counter. A plan with no switch binding, no routing node and no unheard node has one mask that never changes, and
-  walks nothing at a note-on: that is every plan of the shipped content, so its baseline says nothing of the walk. The
-  harness times the walk itself (step 6): expected at a few microseconds for one voice's lanes of the flagship
-  reference.
+  ports changed or a forward tail ended, at an install's adopt, and at a voice's second block. The walk
+  allocates nothing; at rest a stage checks one counter. A plan with no switch binding, no routing node and no part stored off has one
+  mask that never changes, and walks nothing at a note-on (a voice with a part stored off walks once at each note-on):
+  that is every plan of the shipped content, whose one unheard
+  node (Glass Rain's Mallet's unwired *Starts low*, in the global stage) is skipped from its creation, so its baseline
+  says nothing of the walk. The harness times the walk itself (step 6): expected at a few microseconds for one voice's
+  lanes of the flagship reference.
 * **`runStage`** skips a node whose state is not running at the top of its loop (`executor.ts` 369): no sums, no
-  tables, no `process`. A dormant node is frozen; it keeps its latch counts for when it wakes.
+  tables, no `process`. A dormant node does not run; it keeps its latch counts for when it wakes (a node that
+  keeps its input in its state is reset then).
 
 ### Sleep
 
@@ -517,9 +559,12 @@ reader lists make cheap to revisit but does not change.
 ### Installs and switches
 
 * `active` values and the switch states are values: an install carries them for kept nodes as I4a carries values
-  (decision 281), and a kept node keeps its state byte, its fade and its silent count: a kept part that is off stays
-  off and does not run. A node the install made new reads its switch as in a first block. The masks are recomputed at
-  the install, and in the first block after it every part that is not switched off runs.
+  (decision 281), and a kept node keeps its state (its switch's, and with it its dormancy, its wake fade and its counts), its byte
+  of reasons derived again at the adopt: a kept part that is off stays off and does not run. A kept node the new plan does not hear stops by the one stop every reason shares. A node the install made new reads its switch as in a first block. The masks are recomputed by
+  the ordinary walk at the adopt, from the kept nodes' states and the new plan's lists: a kept part that is dormant
+  stays dormant through an install and nothing runs because an install happened; a voice that starts from silence
+  afterwards starts as it would with no install. The walk at the adopt runs for the copies that sound; an install does
+  nothing for a copy whose voice is idle, which is settled at its next start from silence.
 * A plan whose only change is a `whenInactive` keeps every node; if the part is active nothing is heard and nothing
   ducks; if it is inactive, the change fades from the old leftover to the new one over `fadeMs`, like a switch. A use
   takes it as a node does, during its own fade too: its switch is a node's.
@@ -668,21 +713,40 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    carry audio; the global stage left out; recomputing at the edges that need it, and no walk for a plan with nothing
    to switch. The harness: pairs of reference patches, one with a branch switched off or made dormant (by an off
    reader, by an unwired output, by a selector stand-in made of `active` bindings) and one without the branch, built on
-   `cpu-modulation.ts`'s node in a graph; and the walk itself. ADR-0008 rules 7, 8 and 10 follow decisions 6, 17 and
-   18.
-   *Check:* **0 µs**: each pair's two patches within the harness's floor (two runs, the difference under the noise the
-   harness reports for the pair's lighter patch); velocity layers by `active` bound to velocity: two held voices on
+   `cpu-modulation.ts`'s node in a graph; and the walk itself. Found while building: static dormancy in every stage,
+   the global stage left out of the walks only; a node that keeps its input in its state waking from dormancy reset,
+   its inputs in over one fade; dormancy's state with the node, one stop and one wake for every reason, one input
+   gain; a hold kept only for a running reader; no forward dormancy for a node with a
+   read value output, nor for one whose tail reaches the cap; a voice-stage pair in the harness beside the insert
+   graph's. ADR-0008 rules 7, 8 and 10
+   follow decisions 6, 17 and 18, rule 10 decision 5 too, rule 4 the wake's input fade and the one input gain, rule 6
+   the wake from dormancy (reset, whatever the absence) and the one stop and wake, rule 5 the running reader;
+   ADR-0005's `tailSeconds` and `generator` lines and ADR-0010 rule 1 name forward dormancy and the lists.
+   *Check:* **0 µs**: each pair's two patches within the harness's floor (two runs; the median of the paired
+   differences, heavier less lighter, trial by trial and interleaved, no more than their spread); velocity layers by `active` bound to velocity: two held voices on
    different layers each run only their own branch from their first frame (counters per copy), the output equal to the
    same notes with the other branch removed and with no click (the second difference under −60 dBFS); a filter after a
    switched-off oscillator stops after its tail though a running LFO moves its cutoff, the LFO dormant after it, and
-   is reset when it wakes past the tail; a compare node that feeds only a switch stays awake while the part it switches
+   is reset when it wakes, whatever the absence; a compare node that feeds only a switch stays awake while the part it switches
    is off; an indicator keeps its source awake; a node read only by a route into an off node is dormant; an unwired
-   oscillator's `process` is never called; **the walk**: on the flagship reference at 32 × 4, with a switch toggled every
+   oscillator's `process` is never called; a delay read only by an off gain while its source runs on wakes reset, its
+   input in over one fade, with no step, whatever its own switch, a use around it or an install does meanwhile (the
+   second difference under −60 dBFS at the node's own input and at the output); **the twin**: a render with the walks
+   off in which the test itself skips, resets and fades each node at its boundary on the schedule the rules give
+   equals the walked render within 1e-6 through every wake and install, over generated graphs, the schedule checked
+   by a walk of the test's own over the patch; a follower, a level meter and a pitch detector after a switched-off oscillator go on running, their
+   readers bit for bit the render without the walks, a compressor whose `gr` is read the same; a delay whose tail
+   reaches the cap is not stopped; an install leaves a node the new
+   plan does not hear stopped, and a voice that starts from silence after it starts as with no install; every cell of step 4's differential test renders with the walks on
+   as without them, bit for bit up to the first wake of a part that keeps state, no reader reading a dormant
+   producer's frames and no dormant node run; **the walk**: on the flagship reference at 32 × 4, with a switch toggled every
    block and with a chord's note-ons, the time of one voice's walk in the baselines, and for the owner if it is above
    10 µs; a plan of the shipped content walks nothing at a note-on (a counter); golden exact; scenes and presets
    against I4a's baseline (the skip's cost).
 7. **Sleep and the tails from held values.** The entry scans; the silent state carried downstream; the silent count and
-   the tail from the held values, kept current while the node counts (X20's first half: `nodeTailSeconds` reads the
+   the tail from the held values, kept current while the node counts, forward dormancy's too, which step 6 works out
+   once when the feeders stop; sleep as the reason step 6's byte of reasons reserves, its silent count in the switch
+   state beside the stop time (X20's first half: `nodeTailSeconds` reads the
    node's running values, so a bound comb at C1 declares its own tail); the tail functions allocating nothing (the
    reverb's rewritten); the never-list; the wake with its reset; `DspNode.silent` out of the contract (decision 26).
    ADR-0008 rule 9 follows decisions 12 and 20, ADR-0005's `tailSeconds` line decision 13.
@@ -697,7 +761,8 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    the references retaken into `docs/measurements/engine-pi-i4b/`; the allocation probe's scenes unmoved, with a new
    scene whose return sleeps and wakes every bar and one that turns a knob of an effect while it counts.
 8. **The routing nodes.** The four nodes, their docs and previews, `live` and its block of delay (a lifted node's read
-   from its first instance), the 50 ms rule; a velocity-layer and an engine-slot example in the tests (not in the
+   from its first instance), masking the ports step 6's feeder lists carry (and step 6's rest check at an install, `atRest`, which reads
+   switches and reasons only, learning the live ports), the 50 ms rule; a velocity-layer and an engine-slot example in the tests (not in the
    shipped content, which I6 rebuilds).
    *Check:* each node's unselected branches are dormant (backward for the selector and the crossfader at its ends,
    forward for the router's and the switch's outputs) by counters; a choice change crossfades under the −60 dBFS bound,
@@ -716,7 +781,10 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    smoke group.
 10. **The cost pass.** `NodeIO.read` and the Note node writing only its read outputs (decision 14); the oscillator's
     lane copies measured; X23's 43 rows profiled against I4a's baseline, each with its cause or "no cause found" in the
-    ledger; the routed cutoff's stride left to I5 (decision 22). ADR-0005's `NodeIO` follows decision 14.
+    ledger; the routed cutoff's stride left to I5 (decision 22); what steps 2 to 6 left it in the ledger (the switch
+    state by offset, the rest-state checks, the tables per copy, a dormant producer's zeros summed across the
+    voice→shared boundary and the voice pair's cost on the flagship (step 6's harness), unheard nodes in the stage's loop, a node never fed waiting its tail out, the walk of every
+    copy at a shared switch). ADR-0005's `NodeIO` follows decision 14.
     *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
     rows sorted; golden exact; the allocation probe's scenes unmoved.
 11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
@@ -724,12 +792,27 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     since steps 5 and 9), `control-and-automation.md` (a use's `active` as a target, booleans holding),
     `library-and-presets.md` (switches in presets choose engines by value), `dev/common-changes.md` (a node's pairs,
     tail and latency; a routing node; which definitions have a switch), `dev/verification.md` (the 0 µs pairs, the
-    note-on blocks, the walk, the switch scenes), `reference/limits.md` (a key held across a note effect's switch sounds
+    note-on blocks, the walk, the switch scenes and `scene/dormancy`, the scene counts, the dormancy twin as an
+    oracle), `dev/gotchas.md` (a node's `reset()` runs at every wake from dormancy, so it must not allocate: the reverb
+    tank's did, a `for…of` over its arrays), `reference/limits.md` (a key held across a note effect's switch sounds
     again at its next press; what sleep cuts of a tail; a module's stated limits from step 4: a pair not passed where
     its crossing buffer is exposed with another pairing, a member in a later stage passing the fade twice, a switch
     inside bound to the use's own output up to about 10 ms early or late; a source inside a note module passing nothing
-    through its exits while the module is not running); a check that every ADR sentence a decision row names was edited
-    by its step; `REPORT-i4b-module-boundaries.md` archived with the plan, its findings sorted as a report's are
+    through its exits while the module is not running; step 6's: the first block running every part not switched off,
+    an effect that was dormant waking empty (at a voice's next start from silence too, with no fade there: a
+    free-running oscillator into it ticks, BACKLOG X29), a woken node's wired parameters
+    starting from their sources' frame 0, a latency line starting from silence at a wake, a binding whose source is
+    switched off while its reader is dormant holding 0 at the reader's wake, a use read on in a voice's first block
+    waking its members by the clock, a compressor that was dormant resuming with its gain reduction frozen and
+    swelling back (it declares no tail), a free-running LFO or oscillator resuming at its frozen phase (a tempo-synced
+    LFO out of phase with the transport afterwards; with BACKLOG's note on synced rates for I5), an envelope that was
+    dormant hearing a note-off late, a voice whose boundary outputs are dormant ending earlier so voice allocation can
+    differ, a reset loop up to 9.5 dB louder until it has filled, a delay or a reverb in the shared stage whose reader is
+    switched by a voice's velocity waking a block late with its input faded (the echo's onset missing for about 130
+    frames), a route from a meter that is not running reading
+    0 dB, no forward dormancy for a
+    node with a read value output or a tail at the cap, a node never fed waiting its tail out); a check that every ADR sentence a decision row names was edited
+    by its step; `REPORT-i4b-module-boundaries.md` and `REPORT-i4b-dormancy.md` archived with the plan, its findings sorted as a report's are
     (`doc-workflow.md`); `reference/baselines.md` with the harness after I4b; `render-references.ts --verify` against
     step 7's set.
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
@@ -742,7 +825,9 @@ starts is silent from its first frame. *Randomize* never switches a part off. A 
 track's notes or restarts its graph; what it made is released, and a key held across the switch sounds again at its next
 press. An echo and a *Range split* no longer pass on a note-off for a note they never passed. A note module that stops
 ends the notes that left it. A node nothing listens to costs nothing and no longer runs: an unwired oscillator left on
-the canvas is free, and its modulated values in the property editor stand still. Idle effects in returns, group buses,
+the canvas is free, and its modulated values in the property editor stand still. An effect that nothing running listened to (read only
+by switched-off parts, or fed only from them) comes back empty when it is heard again: a delay or a reverb does not
+return with the echoes it would have kept, and builds its tail again from the wake. Idle effects in returns, group buses,
 insert graphs and the master sleep after their tail and wake on the next sound; a render can differ by what sleep cuts
 of a tail, at most −80 dBFS, the level a tail is declared to. A boolean parameter in a morph switches at the midpoint by
 rule, and an automation lane on one steps at its points (the same `hold`, read by the lanes as discrete). A module use
@@ -766,22 +851,28 @@ switched; I6's rebuild is where the content starts to use switches and routing n
 
 ## Decisions to sign off
 
-Signed off on 2026-11-22, every row as recommended. Rows 1, 2, 3, 4, 6, 11, 12, 13, 14, 17, 18, 19, 20, 25 and 26 each change a sentence of an ADR, named in the row
+Signed off on 2026-11-22, every row as recommended. Rows 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 17, 18, 19, 20, 25 and 26 each change a sentence of an ADR, named in the row
 and edited in place by the step that builds it. Written into the Design without a row: booleans holding at a morph's
 midpoint; a morph reading a missing `active` entry as on; a binding from a part that has not run reading the stored
 value; a kept part that is off staying off through an install; a use's socket wires as edges of the sort; a reversed
 fade turning round from its level; the buffers' three states; a `whenInactive`-only install keeping every node; an
 inactive changed node not ducking; every node built whether active or not; a dormant node keeping its latch counts; the
 note graph's `bypassed` bridged by `engineNoteGraph` from step 1 to step 5; a note module's exits ending what a source
-inside passed (found in step 5, for the owner to confirm).
+inside passed (found in step 5, for the owner to confirm); from step 6, the owner having left the calls to the
+coordinator on 2026-11-25: a node no sink reads skipped in the global stage too; a hold kept only for a running
+reader; no forward dormancy for a node with a read value output, nor for one whose tail reaches the cap. On 2026-11-28
+the owner chose, on the analysis in [REPORT-i4b-dormancy](REPORT-i4b-dormancy.md) (its option C): a node that keeps its
+input in its state wakes from dormancy reset, whatever the absence, its inputs in over one fade, and is no longer
+frozen and resumed; dormancy's state kept with the node, one stop and one wake for every reason, one input gain; the
+walk at an install's adopt, nothing running because an install happened.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | Where `active` lives | A parameter both registries append to every definition that has a switch (row 25), and a use's shape beside its knobs, stored in `params.active` once it is set and never filled (absent is on), so presets, morphs, automation, MIDI and the commands carry it with no second path and a file, a library record and a signature from before stay valid; the compiler takes it out of the node's tables and automation buffers into a switch the engine reads at block edges, so no node reads it and no index moves; what walks every parameter (*Randomize*, a dropped wire, the harness) skips it. ADR-0008 rule 1 and ADR-0005's line on `active` say so | A field beside `params`: presets, morphs, automation and the tables each need a second path. Or an ordinary parameter all the way down: a 512-byte automation buffer per node and a table the node ignores. Or filled like any parameter: every library record saved before fails the validator |
-| 2 | When a switch takes effect | Read at a block's end, applied from the next block's start (up to 2.7 ms late), the masks and the fade together. Where no block came before (a voice from silence, a stage's first block, a new node) a switch is read as the order reaches its node, and an off part is skipped from the first frame; only dormancy and the routing nodes' live ports wait for the second block. ADR-0008 rules 1, 4 and 10 gain the sentences | Inside the block the value changes in: a reader can read a producer the mask left asleep. Or a first block with every node awake: the wrong velocity layer sounds for a block and is cut, or runs muted, and every note-on costs all the engines |
+| 2 | When a switch takes effect | Read at a block's end, applied from the next block's start (up to 2.7 ms late), the masks and the fade together. Where no block came before (a voice from silence, a stage's first block, a new node) a switch is read as the order reaches its node, and an off part is skipped from the first frame; only the walks and the routing nodes' live ports wait for the second block. ADR-0008 rules 1, 4 and 10 gain the sentences | Inside the block the value changes in: a reader can read a producer the mask left asleep. Or a first block with every node awake: the wrong velocity layer sounds for a block and is cut, or runs muted, and every note-on costs all the engines |
 | 3 | What fades when a module switches | Its boundary outputs only, the inner nodes running to the fade's end; an inner node that keeps its input in its state fades its inputs, unheard. ADR-0008 rule 3 says so | Every inner node: a chain fades several times over |
 | 4 | Module boundaries in the flat patch | Scopes from a second function (`flattenScopes`) beside the unchanged flat patch, a use's socket wires with them; boundary points as plan records whose buffer always holds what the outside reads: read in place while the use is plainly active, and faded, cleared or passed into in place after its producer while it is not, a reader inside the use taking the producer's frames by a swap around its turn while the use fades; the inside of an off use off by membership; a pair given only with an inner path and one pairing per inner output (`bypassPairs`), and passed per stage part of the use with its share of the latency. ADR-0008 rules 13, 14, 16 and 17 read so | Boundary pseudo-nodes in the flat patch: its 31 callers and every signature see them. Or `flattenPatch` returning scopes: 31 callers change for nothing |
-| 5 | Dormancy in the global stage | None: its nodes cost one frame a block; an explicit off still applies | Masks there too, across every voice's readers |
+| 5 | Dormancy in the global stage | None for the walks: its nodes cost one frame a block; an explicit off still applies, and a node no sink reads is skipped from its creation (row 18). ADR-0008 rule 10 says so | Masks there too, across every voice's readers |
 | 6 | A voice's mask with unison | Per lane copy. ADR-0008 rule 10 says "per voice and lane" | One per voice, read by all its lanes: a lane's own position or random value could not switch |
 | 7 | Which nodes declare bypass pairs | Every sound node with one main audio input and output (gain, filter, comb, delay, reverb, EQ, pan, width, ping-pong, *Downmix*) and the compressor's `in`→`out`; a width change through the downmix table; the note effects with one input and one output | Effects only; or no compressor (its sidechain makes a bypass ambiguous to some users) |
 | 8 | The selector's and the router's ports | Eight, fixed; an unwired port costs nothing | Four; or a structural count, which the patcher's ports do not support |
@@ -1260,3 +1351,250 @@ Numbers: allocation probe 172 rows, each HEAD's but for the two that move by run
 1.557 or 2.325, `scene/arp` 0 or 1.707); `arp` 0, `live-arp` 0.668, `live-arp-held` 0, `no-notes` 0, the three switch
 scenes 0 (`switch-bypass` 0 or 0.993). Gate: typecheck; 7123 unit tests; golden 184, the 61 renders exact, block mode
 exact; smoke 278, audio 37; links 164 files. Commit: abf71c0.
+
+**The first build of step 6, set aside on 2026-11-28 and not committed** (this entry is the record of a build
+that is not in the tree; the step is not done until an entry that starts "Step 6" names its commit). After two rework rounds each review still found
+blockers, and the owner's standing rule for a mechanism whose fixes keep producing faults brought a Fable 5.2 analysis,
+[REPORT-i4b-dormancy](REPORT-i4b-dormancy.md): seven further faults predicted from the code all reproduce on this build
+(a patcher edit that rewires a dormant delay's input clicks at −20.3 dBFS at its next wake; a delay an install stops
+hearing and hears again, −35.8; a delay dormant past its tail whose use goes off and on plays 1.1 s old echoes). Its
+causes: dormancy's state kept beside the switch's and translated by cases at every install; one stop-time record with
+eight writers; a frozen node needing a second, two-way fade with "held" feeders. The owner chose the rebuild
+(the report's option C) on 2026-11-28, on the coordinator's recommendation: the plan's lists and the walk's conditions
+stay; the runtime half is rebuilt on the Design's "wakes from dormancy empty" and "one state, one stop, one wake, one
+input gain" bullets, with the report's twin as the oracle; ADR-0008 rules 4, 6 and 10 say so. Everything below describes the set-aside build. Only its rules on value outputs, the capped tail, static dormancy and
+the hold for a running reader carry into the rebuild. Its mechanism (`installDormancy`, the fade into dormancy, the
+held node, the byte of four states), its tests, numbers, stated limits and "Left" items are not the tree's; the
+rebuild's are in steps 7, 8, 10 and 11 and in the ledger entry for step 6.
+
+The first build: the plan carries, per stage, the reader and feeder lists as typed arrays (`instrument/plan-dormancy.ts`,
+`PlanStage.dormancy`): per node its flags (not heard, `sideEffects`, may go forward dormant) and its readers with how each
+reads (an input, a sum, a binding, a route, a pair's input, the engine for a node's or a use's switch, a use's pair, a
+shared reader of a voice node), and for a node that can go forward dormant the feeders of its audio inputs with the uses
+each feed crosses and the ports (the ports for step 8's `live`). A boundary point has no list: its buffer is its
+producer's output. Nothing is compiled where nothing can be dormant. At runtime (`instrument/dormancy.ts`) a byte per
+node per stage copy, voice × lane included, says run, dormant, fading out or fading in; `stage.skips` stays null while
+every byte is "run", so the rest path is one null check a node. **Static**: a node not `heard` never runs, in every
+stage, the global one included (the coordinator's reading of decisions 5 and 18, taken into the Design and row 5).
+**The walk** starts from what would run and only takes away, backward then forward, until nothing changes, so a loop of
+reasons cannot leave a needed branch asleep; a node fading by its own switch or still to be read as in a first block is
+never taken away. It runs at the block's end after every switch read, the shared stage before its voices (backward
+across the boundary reads the shared result), where a switch went off, came on or began or ended a fade, a forward tail
+ended, a dormancy input fade ended, the shared stage walked or a global switch moved, and at the end of a voice's first
+block where something may be dormant; the global stage is never walked. A first block (a voice from silence, a reset,
+the block after an install) runs every part not switched off but the unheard ones. A dormant node goes through the
+switch's mechanism: skipped as an off one, its outputs cleared once, its readers' sums leaving it out, rule 5's holds
+through `settle()`, rule 6's reset from the stop time and the tail taken at the stop. What keeps a node awake: a
+bypassed reader its pairs' inputs, an off node with a latency line while it feeds it, a switch's sources and a use's
+socket sources while the uses around the switched part run. Forward dormancy counts the tail from the held values at
+the block the feeders stopped; keeping it current is step 7's (the count's start and the tail are kept for it).
+
+**Rules the first build added (set aside where the rebuild says otherwise), the owner having left the calls to the coordinator on 2026-11-25 ("do what's required or
+recommended"), each for the owner to confirm at the landing:**
+
+* **A node that keeps its input in its state fades its inputs out before it goes dormant and in when it wakes**, on the
+  switch's own tracker (`trackAt`, shared, not copied; a speed per node beside the dormancy level), a reader back
+  mid-way turning the fade round with a continuous slope, the node's own switch multiplying with it. Without it a delay
+  that went dormant while its source ran on replayed the junction one delay time later (−23.7 dBFS; −69 with the
+  fades). What still goes round in a feedback loop resumes where it froze (rule 6). ADR-0008 rules 4 and 10.
+* **A hold is kept only for a running reader** (rule 5's lead-in); a reader that is not running follows its source
+  again when both wake.
+* **No forward dormancy for a node with a value output that has a reader** (the follower, the level meter, the pitch
+  detector, a compressor whose `gr` is wired), compiled from the ports and the readers: a cleared value output is not
+  the node's value at rest (a dormant meter read 0 dB, and a gate made of it opened by itself 2.78 s after its source
+  stopped; the pitch detector fell to 0 Hz against its doc; `gr` held 34.8 dB or jumped). The tails the first rework
+  gave the follower and the meter were taken out again with it; the two nodes are HEAD's. ADR-0008 rule 8.
+* **No forward dormancy for a node whose tail reaches the 30 s cap**: a delay at 2 s, feedback 0.95 (208 s) was cut at
+  30 s with its echoes at −6.7 dBFS. ADR-0008 rule 8, ADR-0005's `tailSeconds` row (sleep the same, step 7).
+* **Installs**: a kept node the new plan does not hear takes the new plan's byte and is stopped where it ran, so its
+  absence counts from the install; a kept node unheard before and heard now fades its audio inputs in; any byte the
+  install moves marks the copy walked, so a voice from silence starts as with no install.
+
+**Existing tests changed** (each named to the owner before): `install-by-identity.test.ts`' "an install nobody hears…"
+asserted that an unheard delay runs its input fade (3 blocks); it never runs now, so 2 blocks and a settled fade, the
+heard-later case kept in it (−67.7 dBFS). `use-differential.test.ts` renders with `setDormancyDefault('static')`: the
+oracle tests the boundary, and an oscillator before an off use freezes a fade later in the use than in the
+explicit-gain twin; `dormancy-differential.test.ts` holds the walks over all 1440 of its cells. Ten files had a fixture
+made heard with no assertion touched (`executor`, `curve-edges`, `latch`, `param-table`, `ramp`, `audio-rate`,
+`channels-per-wire`, `smoothing`, and the two `effective` tests: a *Track out*, a *Display* or `fixtures/heard.ts`).
+
+**Found**: the shipped content has one unheard node, Glass Rain's Mallet's unwired *Starts low* multiply
+(`n_mallet/flatten`, in the global stage of *bells*, *drops* and *arp*), now skipped; golden exact.
+
+**Reviews and rework.** Correctness, DSP, performance and docs on the first build, then two rework rounds, each with a
+correctness and a DSP review of its delta. Round 1, six blockers, each reproduced by the coordinator: the dormancy fade
+turning round with a corner (−57.8 dBFS, now −82.1); the capped tail; the dormant meter and the pitch detector; a kept
+dormant node the new plan does not hear running for good (30 of 30 blocks); an idle voice's next attack faded in after
+an install (0.878 in block 0); and, found by the generated graphs once they had filters, delays, reverbs and bypass, a
+reverb read only by a held delay sent to fade in from 0 without having faded out (−15.5 dBFS; a held node read again
+now turns round only if it had begun fading out). Round 1 also built a "fed since reset" byte so that a node never
+fed waits out no tail; both delta reviews found it wrong for a feeder bypassed from its first block (echoes cut,
+−20.7 dBFS; −1.1 after an install), and **round 2 took it out whole**: the other velocity layer's switchless filter
+runs its 58 blocks again, for step 10 on step 7's silent buffers. Round 2 also fixed a delay inside a use off longer
+than its tail, unheard by one install and heard by the next, not being reset (0.1 of echo out of silence), and closed
+the mutations that survived (the cap in one place, the speed carried by an install, `wake` with no clock, a voice value
+output read only by the shared stage); the differential test leaves unheard nodes out of "away" (6470 of 7200 blocks
+compared bit for bit where 2632 were) and bounds a wake against the same window of the walk-less render.
+
+**Stated limits (set aside)**: a voice sounding at an install runs its dormant parts in
+that block, so their state moves on (an oscillator's phase by a block; −22.5 and −15.3 dBFS against no install, second
+difference −88.4 and −78.0, no click); a stateful node dormant at a voice's end is reset at the next start from
+silence, where the walk-less render resumes its state; a route from a switched-off or backward-dormant level meter
+reads 0, which is 0 dB (so since step 2); the first block runs every part not switched off; a node with a read value
+output or a capped tail never goes forward dormant, and neither does a node that was never fed until its tail is out.
+
+**Left (set aside).** For step 7: the forward tail kept current; sleep reading the same two "never" rules. For step 8: `feedPort`
+and `feedOutput` are compiled and unread. For step 9: the per-node state in the status. For step 10: about 4 to 6 ns
+per statically skipped node a block (the unwired pair, over its floor in three of eight runs by under 6 ns), unheard
+nodes left out of the stage's loop; the voice→shared boundary summing a dormant producer's zeros (about two thirds of
+the voice pair's +5 to +18 µs) and about 24 ns per skipped voice node-copy; every sounding copy walking when a shared
+or global switch moves (0.65 ms on the 80-node voice at 32 × 4, twice a toggle); six arrays per copy where two would
+do, and all of them for a plan with only unheard nodes; the build +0.2 to 0.35 ms an instrument, heap +2.1%, the posted
+plan's typed arrays 344 to 634 B on the flagship, clone +2.7 to 5%; switch slots 19 to 20; `firstRead`'s allocation on
+the note-on path (`scene/dormancy`, about 2 B a block, its site not found; the `Infinity` it passed is gone); the
+never-fed node; a bypass leftover that runs down after an install raising no walk (CPU only). Nits kept:
+`setDormancyDefault` and `dormancyWalks` are in the barrel and the counter counts on the audio thread; a plan with a
+part stored off walks once at each note-on (the Design says so now).
+
+Numbers (set aside): the 0 µs pairs, heavier above lighter in µs a block with the lighter's floor, the coordinator's last run at
+load 4.9: switched off +0.005 (0.079), off reader −0.003 (0.036), unwired +0.017 (0.057), selector by `active`
+bindings −0.005 (0.358), the voice pair on the flagship at 8 × 4 +5.0 and, with no boundary crossed, +4.5 (6.8); one
+voice's walk on the flagship at 32 × 4 2.8 µs, 3.6 with *Level* off and the rest dormant (under the 10 µs bar);
+toggled every third block +16 µs a block for 8 voices × 4 lanes; a chord's note-ons +10 µs in 831. Velocity layers:
+the own layer 20 of 20 blocks, the other 0, its LFO 1; the output the two one-layer instruments summed, bit for bit;
+second difference −64.6 dBFS. The dormancy fade over 504 patterns worst −78.4 dBFS; the reviewer's about 8000 renders
+of single nodes and chains worst −74.7; the switch's own fades bit for bit HEAD over 918 renders. Shipped content: 0
+walks at a note-on. Scenes against HEAD in one session, interleaved: +0.2% median (8 runs a side; +2.2% in a loaded
+first batch), HEAD against HEAD −0.03%; presets +0.4% median, largest +3.2%, none over 10%. Against I4a's baseline the
+tree and HEAD both read about +8% at this week's load (2 to 6): the exit criterion's comparison waits for a quiet
+machine. Allocation probe 173 rows, each within 1 B a block of HEAD but the rows that move by run (`scene/steal`),
+`scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 0.869, `scene/dormancy` 2.2. Mutations: 21 on the first
+build, 17 on the rework, each failing a test.
+
+Step 6: dormancy, built twice. The first build is recorded above and was set aside; this is the rebuild the owner chose on
+2026-11-28 ([REPORT-i4b-dormancy](REPORT-i4b-dormancy.md), option C), by a fresh senior on Fable 5.2, with the oracle
+written in parallel in a worktree by a second senior who did not see the rebuild. **Kept from the first build**: the
+plan's lists (`instrument/plan-dormancy.ts`: per node its flags and its readers with how each reads, the feeders of a
+forward node's audio inputs with the uses each crosses, and now `outside`, whether a stage reads another's), the walk's
+conditions (backward then forward to a fixed point, a node whose own switch fades never taken away), its triggers and
+order (the block's end after the switch reads, shared before voices, the global stage static only), static dormancy in
+every stage, rule 5 through `settle()` with a hold only for a running reader, no forward dormancy for a node with a read
+value output or a tail at the cap, the harness and the probe's scene, the ten fixture-only test edits, the rewritten
+`install-by-identity` case and `use-differential.test.ts` rendering with the walks off. **Rebuilt**, on the report's four
+rules:
+
+* **State with the node.** Whether a node is dormant, its wake fade's frames left, its forward count's start and "the
+  reasons that have held since it last ran" are slots of the switch's state (`AWAY`, `HALT`, `SINCE`, `WAKE`, `QUIET`:
+  24 slots a switch), which an install shares with a kept node. Per copy only derived bytes remain. An install runs the
+  ordinary walk at the adopt for the copies that sound, with no branch on what a node was; an idle copy is left
+  `unsettled` and put right by its next start; a copy at rest whose read stages are at rest is not walked.
+* **One byte of reasons, one stop, one wake** (`instrument/suspend.ts`): inside a use that is not running, dormant, not
+  heard, and a bit kept for step 7's sleep, tested once in `runStage`. `haltSwitch` ends an own fade in flight, clears the
+  outputs once and records when the node last ran only if it ran since; `resumeSwitch` judges the wake once when the
+  last reason goes. Step 4's use gate goes through the same two (`stopInside`, `wakeInside`, `settleGated`, `clearGated`
+  and the first build's four dormancy twins are gone), and a producer kept from its turn clears again after a use's
+  chain wrote into its buffer (`rearm`).
+* **One input gain.** Under any fade a node's sources go to the scratch once and every fade in force (an install's, a
+  use's, the switch's, the wake's) multiplies in; a latency line's gains the same way.
+* **A node that keeps its input in its state wakes from dormancy reset**, its audio inputs in over one fade on the
+  switch's curve from the wake block's first frame, its wired parameters fresh. It stops at once; there is no fade out,
+  no held node, no turn. A node with a tail and no audio input keeps rule 6; for the wake a node with a latency counts
+  as keeping its input. A voice's start from silence is a first block: a node dormant in the last block the copy
+  rendered is reset there with no fade, by one start path (`startFromSilence`) that runs whether or not the copy walked,
+  was adopted or was left idle through an install.
+
+**The twin** (`dormancy-twin.test.ts`, `dormancy-twin-fixtures.ts`): 1023 generated cells, each rendered a second time
+with dormancy off while the test itself skips, resets and fades every node on a schedule it predicts from the patch's
+wires and the switches' states alone; the two renders agree within 1e-6 through every wake and install, and the
+schedule matches the `process` counters. It failed 677 of its first 987 cells on the first build and all seven faults
+the report predicted; its own eight mutations each move its output or its counters. It does not generate bypassed
+uses, latency lines, sends or sinks inside uses, latched parameters or a binding from a source that can go forward
+dormant: `dormancy.test.ts` (87 tests), `dormancy-wake.test.ts` (25) and `dormancy-start.test.ts` (13) hold those, the
+report's N1 to N7 and blocker 8 among them, each failing on the first build.
+
+**Calls the coordinator made under the owner's delegation, for the owner to confirm at the landing.** (1) A voice's
+start has no fade. The coordinator first had a rule-4 node's input faded there (the first DSP review measured a tick of
+−9.5 dBFS where a free-running oscillator enters a comb reset at the start); the next review measured the cost (with the
+envelope before the node, a reused voice's attack 9.4 dB down in its first 2 ms against a new voice, 28 dB on a
+resonant filter), and the fade came out again: a first block has no fade (rule 1), a reused voice starts as a new one
+but for a free-running source's phase, and the tick, which HEAD has where such a node is switched by its own `active`,
+is BACKLOG X29. (2) Two places where step 4's use gate now follows rule 6 and HEAD did not, both audible and now pinned:
+a member whose switch was fading on when its use stopped resumes its line when the use is back inside the tail (HEAD
+reset it), and a member switched off and on while its use is off is reset past its tail (HEAD replayed echoes 100
+blocks old). (3) `reverb-tank.ts`' `reset()` rewritten by index (it allocated, and a wake now resets it), outside the
+step's named files, sound-neutral by review. (4) The compressor stays without a tail (a tail would change its switch's
+fades), so it resumes its gain reduction.
+
+**Reviews and rework.** Correctness, DSP, performance and docs on the rebuild: correctness no blocker (2400 fuzzed cells
+of overlapping reasons with installs clean, where the same fuzz flags 10 of the first build's; the stop time written in
+one place; no install cases), performance none, DSP two (a forward-dormant node writing a bypassed use's output looped
+its own last block, −32.4 dBFS and a buzz at −32.8 where silence belongs; the voice-start tick). Round 1 fixed those and
+the shoulds (a stale `HALT` after an install that removes a use; the adopt walking every built copy, 2.3 to 2.66 ms on
+the audio thread for the 80-node voice at 32 × 4 against 1.0 at HEAD, now 1.04 to 1.08; the walk for another stage's
+sake only where the plan reads it; a latency line's wake fade, −40.5 dBFS to −91.1; three unpinned behaviours; the
+harness's voice pair as paired differences). Its delta reviews found three blockers, all in the start path: the
+softened attack above, a voice started twice before its first render, and an idle copy keeping its forward count
+through an install (a filter dormant at block 0 where block 18 is right, −32.5 dBFS apart). Round 2 put one start path
+in their place and took the fade out; the twin gained the cells that were missing.
+Round 2's delta reviews: DSP none (attacks equal a new voice's, rings not cut, installs inaudible, the 648 use cells bit
+for bit HEAD); correctness two, both a wake fade started in a voice's first block by a path the one start path did not
+cover (a node dormant and then gated by a use keeping its dormancy mark through the start; an install between a note-on
+and the voice's first block). **A third round, which the owner allowed on 2026-11-28** with a scope cut as the fallback
+(nodes that keep their input never dormant in the voice stage), put the rule where a wake fade is made and nowhere else:
+the stage's clock carries the clock of its last start from silence (`CLOCK_START`), `resumeSwitch` sets no wake fade and
+counts any absence while the two are equal, and the start strips every dormancy mark that does not hold now from the
+node's own state (`startSwitch`); `settle` lost its any-absence argument, so no caller can forget it. The twin gained the
+two shapes and works a voice's start out without an engine flag.
+Its review found no blocker and no fault in the start path. (5), with the calls above for the owner to confirm: in a
+voice's first block every wake counts the absence as longer than any tail, so a use read on there resets its members
+that declare a tail as a node's own switch read on there already did (a comb at feedback 0.995 inside a use that was
+off at the last note's end rang on at 21.97 at HEAD, and starts empty now); pinned by a test.
+
+**Stated limits** (for `reference/limits.md` at step 11, which lists them): a dormant effect wakes empty and builds its
+tail again (a reverb read again after 100 ms is silent for its first 50 ms; a loop that cancels itself can be up to
+9.5 dB louder for one loop time); a woken node's wired parameters start from their sources' frame 0; the tick of
+BACKLOG X29 (worst −9.5 dBFS, a step 4.5 ms into the note, the first 10 ms peaking 4.4 dB over a new voice's;
+identical frames at HEAD for the own-switch case); a compressor resumes its gain reduction and swells back over about
+300 ms; a free-running LFO or oscillator resumes at its frozen phase, a tempo-synced LFO out of phase with the
+transport; an envelope that was dormant hears a note-off late; a voice whose boundary outputs are dormant ends earlier,
+so voice allocation can differ from the walk-less render; a delay or reverb in the shared stage whose reader is
+switched by a voice's velocity wakes a block late with its input faded; a binding whose source is switched off while
+its reader is dormant holds 0 at the reader's wake; a kept switchless node dormant before an install and running after
+ramps its tables for a block; a use's bypass keeps its input's sources awake whether or not its output is read; a
+node never fed waits its tail out (58 blocks for the other velocity layer's switchless filter); no forward dormancy
+with a read value output or a tail at the cap; a route from a meter that is not running reads 0 dB.
+
+**Left.** For step 7: the forward tail kept current; `REASON_ASLEEP` and the silent count in the switch state; sleep
+reading the two "never" rules; whether forward dormancy moves onto the buffers' silent states (the report's section
+5.5). For step 8: `feedPort` and `feedOutput` compiled and unread; `atRest` learning the live ports; the 50 ms timer
+in the switch state. For step 9: the per-node state in the status. For step 10: the voice pair (a dormant branch on
+the flagship at 8 × 4 about +9 to +15 µs on 385, two thirds the voice→shared boundary summing its zeros, the rest 31
+to 35 ns per skipped node-copy, a sink copying its one live source where `SumAlias` would read it in place; the
+branch running costs about +120); about 4 ns per statically skipped node; the build at 32 × 4 +15 to +19% (the other
+shapes +1 to +7%), heap +2.1%, the posted plan's typed arrays 344 to 634 B on the flagship, clone +3 to 5%; the
+note-on allocation in `scene/dormancy` (about 2.1 B a block, sites `RunningTable.evaluate`, `valueAt`, `denormAt` at
+a voice's first block, HEAD's own). No blocker, kept: `AWAY` (a reader's hold mark) is not stripped at a start while
+the node stays gated (not audible in the reviewer's two tries); the wake fade inside a use's own two fades has no
+audible part, so a mark carried to a mid-note wake is caught by state only; a dormant-then-gated node whose use is
+read on in the first block is reset twice (harmless); a latency line's gains lack an install's fade (no shipped node
+has a latency); `setDormancyDefault` and `dormancyWalks` are in the barrel; two equivalent mutations survive in
+`restartDormancy` and one in `atRest`; found and not this step's: a use read off in a voice's first block whose member
+has a bound switch is not reset when the use comes on later (HEAD's); a shared-stage reader whose `active` is bound to
+a voice's velocity fades in at each note (HEAD's).
+
+Numbers, the coordinator's runs on the final tree unless said: 7383 unit tests; the twin 0 failing of 1083 cells and
+42 pairs; golden 184, the 61 renders exact, block mode exact; smoke 278, audio 37; links 165 files; the switch's own
+fades identical to HEAD in 918 renders, a use's in 648 cells (the DSP review). The 0 µs pairs, heavier less lighter in
+µs a block with the floor: switched off −0.006 (0.013), off reader −0.013 (0.024), unwired +0.015 (0.018), selector by
+`active` bindings +0.025 (0.222), the voice pair +14.7 (16.5; outside its floor in the engineer's runs at +13.4 to
++15.6, for step 10). One voice's walk on the flagship at 32 × 4: 2.5 µs, 2.9 with *Level* off (the bar is 10); toggled
+every third block the walk is cheaper than static by the branch it stops (363 against 400 µs a block); a chord's
+note-ons +0.3%. Velocity layers: the own layer 20 of 20 blocks, the other 0, its switchless LFO 1; bit for bit the
+two one-layer instruments summed. The wake over 504 patterns × 7 node types × 3 block sizes: worst −80.1 dBFS at the
+output, −90.7 at the node's input; the report's N1 to N7 −90.7 or better where the first build read −20.3 to −35.8.
+An install's adopt on the audio thread for the 80-node voice at 32 × 4: 1.04 to 1.14 ms against HEAD's 1.0 (2.3 to
+2.66 before round 1's fix). Scenes against HEAD interleaved +0.3% median, presets +0.76%, none over +4.3% (the
+performance review, on the rebuild before its rework); against I4a's baseline both trees read about +8% at this
+week's load, so the exit criterion's comparison waits for a quiet machine. Allocation probe 173 rows within 1 B a
+block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 1.06 (HEAD 0.99), `scene/dormancy` 2.2.
+Mutations: 56 on the rebuild, 41, 22 and 13 on its three rounds, the survivors named above.

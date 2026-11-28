@@ -17,7 +17,8 @@ export class NoteControlGraph {
     const nodes = patch.nodes.filter((node) => findNodeDefinition(node.type)?.global === true)
     const ids = new Set(nodes.map((node) => node.id))
     const helpers = { nodes, connections: patch.connections.filter((wire) => ids.has(wire.to.node) && ids.has(wire.from.node)) }
-    const plan = compileGraphPlan(helpers, { sampleRate })
+    // Nothing dormant: the note graph reads the helpers' outputs from outside the plan (`feeds`), which no sink of it does.
+    const plan = compileGraphPlan(helpers, { sampleRate, dormancy: 'off' })
     const buffers = new BufferPool(plan.graphFrames, 0, 0)
     // One frame per call, no note, no tempo of its own (the default).
     const context = stageContext(sampleRate, NO_SAMPLES)

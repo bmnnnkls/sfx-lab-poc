@@ -5,14 +5,18 @@ import { SampleBank } from '../sample'
 import { Automation } from './automation'
 import { type RunningNode, type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
 import { compileGraphPlan } from './plan'
+import { heardPatch } from './fixtures/heard'
 import { BufferPool } from './pool'
 
 const RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
 
-/** A graph's stage, run one block at a time: `node(id)` is a running node, whose `values` and `buffers` the test reads. */
+/**
+ * A graph's stage, run one block at a time: `node(id)` is a running node, whose `values` and `buffers` the test reads. Every output nothing
+ * reads goes to a sink (`heardPatch`): a node no sink reads does not run (ADR-0008 rule 7).
+ */
 const running = (patch: Patch, frames = FRAMES) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE })
+  const plan = compileGraphPlan(heardPatch(patch), { sampleRate: RATE })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const stage: RunningStage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   stage.context.frames = frames

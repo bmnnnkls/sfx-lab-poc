@@ -27,9 +27,10 @@ const running = (patch: Patch) => {
 const nodeOf = (stage: RunningStage, id: string) => stage.byId.get(id)!
 
 describe('the parameter frame', () => {
+  // The gains and the pan reach a *Track out*, so a sink hears them (a node no sink reads does not run, ADR-0008 rule 7).
   const patch = noteGraphFrom(
-    [{ id: 'c', type: 'control', params: { value: 0.25 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'h', type: 'gain' }, { id: 'q', type: 'pan' }],
-    ['c.out>g.param:gain', 'l.out>h.param:gain', 'l.out>q.param:pan'],
+    [{ id: 'c', type: 'control', params: { value: 0.25 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'h', type: 'gain' }, { id: 'q', type: 'pan' }, { id: 'out', type: 'trackOut' }],
+    ['c.out>g.param:gain', 'l.out>h.param:gain', 'l.out>q.param:pan', 'g.out>out.in', 'h.out>out.in', 'q.out>out.in'],
   )
 
   it('holds the stored value, or a bound socket’s last frame; a bound parameter ignores the stored one', () => {

@@ -280,7 +280,7 @@ const automationRing = (from: number, to: number): readonly Float64Array[] =>
  * `Track in` → the node → `Track out`, or the node → `Track out` for one without an input; or nothing between them. The sampler
  * plays the node runner's sample (`harnessSamples`) in *loop* mode, its gate held by a *Constant* at 1, so it sounds every block.
  */
-const graphOf = (type: string | null): Patch => {
+export const graphOf = (type: string | null): Patch => {
   if (type === null) return noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'])
   if (type === 'sampler') {
     const graph = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'g', type: 'constant' }, { id: 'n', type, params: { mode: 2 } }, { id: 'out', type: 'trackOut' }], ['g.out>n.gate', 'n.out>out.in'])

@@ -17,6 +17,7 @@ import {
   scaleCurve,
 } from '../dsp'
 import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, type UseScope, audioSources, channelCounts, routeDepth, sendTargets, topologicalOrder } from '../patch'
+import { type DormancyMode, type PlanDormancy, compileDormancy, dormancyModeOf, switchesIn } from './plan-dormancy'
 import { compileScopes, scopeOrderPatch, scopeReads } from './plan-scopes'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
@@ -211,6 +212,11 @@ export interface PlanStage {
    * use's fade never touches what another reader reads. Absent with none.
    */
   readonly sinkInputs?: readonly PlanSinkInput[]
+  /**
+   * Its reader and feeder lists and its unheard nodes (`plan-dormancy.ts`, ADR-0008 rules 7, 8 and 10): what the worklet's walk reads to
+   * skip what need not run (`dormancy.ts`). Absent where nothing is ever dormant.
+   */
+  readonly dormancy?: PlanDormancy
 }
 
 /**
@@ -415,6 +421,12 @@ export interface PlanSettings {
    * use plays as its contents, always on.
    */
   readonly scopes?: readonly UseScope[]
+  /**
+   * Dormancy (`plan-dormancy.ts`): `walk` (absent: the process's default, `setDormancyDefault`), `static` (only the nodes no sink reads
+   * are skipped: the tests and the harness that render the same content with the walks and without), or `off` (nothing skipped: a note
+   * graph's helpers, whose outputs the note graph reads from outside the plan).
+   */
+  readonly dormancy?: DormancyMode
 }
 
 let blockModeDefault = true
@@ -754,6 +766,12 @@ const markHeard = (stages: readonly PlanStage[], across: ReadonlyMap<number, num
   }
 }
 
+/** `stage` with its dormancy (`compileDormancy`), or as it is where nothing in it is ever dormant. */
+const withDormancy = (stage: PlanStage, context: Parameters<typeof compileDormancy>[1]): PlanStage => {
+  const dormancy = compileDormancy(stage, context)
+  return dormancy === undefined ? stage : { ...stage, dormancy }
+}
+
 /**
  * An instrument's plan: the global stage first (its buffers are what the other two read, shared by all voices), then the
  * shared stage, fed by the global buffers and the boundaries' targets (its inputs the sums, its parameter sockets the newest
@@ -809,15 +827,23 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
     table,
     new Set(boundaries.map(({ source }) => source)),
   ) as [PlanStage, PlanStage, PlanStage]
+  // Dormancy (ADR-0008 rules 7, 8 and 10): the global stage only skips what no sink reads (decision 5); the shared stage walks, reading
+  // the global stage's switches; each voice copy walks, reading the shared stage's readers of the boundaries and the global switches.
+  const mode = dormancyModeOf(settings.dormancy)
+  const globalSwitches = switchesIn(globalStage)
+  const sharedSwitches = switchesIn(sharedStage)
+  const globalPlan = withDormancy(globalStage, { mode, staticOnly: true, changes: false })
+  const sharedPlan = withDormancy(sharedStage, { mode, global: globalStage, changes: sharedSwitches || globalSwitches })
+  const voicePlan = withDormancy(voiceStage, { mode, global: globalStage, shared: sharedStage, boundaries, changes: switchesIn(voiceStage) || sharedSwitches || globalSwitches })
 
   return {
     sampleRate: settings.sampleRate,
     buffers: table.buffers,
     graphFrames: table.graphFrames,
     voiceFrames: table.voiceFrames,
-    global: globalStage,
-    voice: voiceStage,
-    shared: sharedStage,
+    global: globalPlan,
+    voice: voicePlan,
+    shared: sharedPlan,
     boundaries,
     voiceSum,
     mix,
@@ -859,7 +885,8 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: n
   const compiled = compileStage(patch, order, 'graph', table, outputs, settings, blockMode, counts)
   markHeard([compiled], new Map(), scopeReads(compiled, useScopes, outputs))
   const out = table.add('graph', output)
-  const [stage] = compileScopes([{ stage: compiled, outputs, region: 'graph' }], useScopes, patch, table) as [PlanStage]
+  const [scoped] = compileScopes([{ stage: compiled, outputs, region: 'graph' }], useScopes, patch, table) as [PlanStage]
+  const stage = withDormancy(scoped, { mode: dormancyModeOf(settings.dormancy), changes: switchesIn(scoped) })
   return {
     sampleRate: settings.sampleRate,
     buffers: table.buffers,

@@ -457,6 +457,14 @@ Things that shipped without the check their plan asked for.
   the set, bound or not, and the engine differs from a whole build until the next set. It predates I4b (found in I4b step 2's
   review, `switching-stored.test.ts` pins that bound and unbound agree). First check whether the app's sync can send that
   sequence; if it can, compare against the live value instead.
+- **X29 A node reset at a voice's start ticks behind a free-running oscillator.** An oscillator keeps its phase from note to
+  note (it restarts only when its voice is reset by a steal). Where a comb or a resonant filter straight behind it is reset at
+  a voice's start from silence (it was switched off by its own `active` at the voice's last note, as at I4a, or was dormant
+  then, I4b step 6), the oscillator's running frame enters the empty node as a step and returns one period later: a second
+  difference of −9.5 dBFS on a comb at feedback 0.95, where a new voice reads −46.0. A fade on the node's input there was
+  tried in I4b step 6 and taken out: it softened the attack of every such note by 9 dB in its first 2 ms where the envelope
+  comes before the node. Candidates: a retrigger option on the oscillator; a declick of a few frames on a reset node's input
+  only where its first frame is not silent. Not reached by the shipped content, whose layers are not switched.
 
 ## Effects and audio editing
 

@@ -5,6 +5,7 @@ import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { type RunningNode, instantiateStage, restartStage, runStage, setStageParam, setStageRouteDepth, stageContext } from './executor'
 import { compileGraphPlan } from './plan'
+import { heardPatch } from './fixtures/heard'
 import { BufferPool } from './pool'
 import { createNonFiniteCount } from './sanitize'
 
@@ -26,9 +27,12 @@ const wire = (id: string, from: string, to: string, route?: { readonly depth: nu
   return { id, from: { node: fromNode, port: fromPort }, to: { node: toNode, port: toPort.join('.') }, ...(route ? { role: 'route' as const, ...route } : {}) }
 }
 
-/** A stage over a graph whose `Track in` (`k`) is a source the test writes: `run(signal)` runs one block of `signal`. */
+/**
+ * A stage over a graph whose `Track in` (`k`) is a source the test writes: `run(signal)` runs one block of `signal`. Every output nothing
+ * reads goes to a sink (`heardPatch`): a node no sink reads does not run (ADR-0008 rule 7).
+ */
 const driven = (patch: Patch) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE })
+  const plan = compileGraphPlan(heardPatch(patch), { sampleRate: RATE })
   const stage = instantiateStage(plan.stage, plan.buffers, new BufferPool(plan.graphFrames, 0, 0), stageContext(RATE, new SampleBank()))
   return {
     stage,

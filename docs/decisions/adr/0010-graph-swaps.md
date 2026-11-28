@@ -38,7 +38,8 @@ masks without re-instantiating (ADR-0008).
    worklet's engine refuses it. The worklet never runs a topological sort or stage planning for a node graph (an
    instrument, an insert graph, the master). A note graph is the exception: its order and its helpers' plan
    (`NoteGraph.sync`, `NoteControlGraph`) are still worked out in the worklet. Per-voice dormancy masks
-   and the re-plans for `active` and routing choices are bit-mask walks over the plan, done in the worklet (ADR-0008).
+   and the re-plans for `active` and routing choices are walks over the plan's reader and feeder lists, done in the
+   worklet (ADR-0008).
 2. **Instantiate in slices.** The worklet builds the new instances across several render quanta, within a budget of
    work per quantum, calibrated to 0.3 ms, while the old plan keeps playing. Work is counted in units: a node instance
    placed is one, and a node whose `create` is heavy declares more (`buildUnits`, ADR-0005). Everything else a build does

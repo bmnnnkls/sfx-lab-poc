@@ -112,7 +112,11 @@ describe('effective values of an instrument', () => {
 const hz = (pitch: number): number => Math.fround(440 * 2 ** ((pitch - 69) / 12))
 
 describe('the newest voice', () => {
-  /** A tone (at the oscillator's own pitch: a bound pitch would be a reported parameter too) through an envelope to the output, and a voice Add whose `b` is bound to the note's frequency (no audio of its own). */
+  /**
+   * A tone (at the oscillator's own pitch: a bound pitch would be a reported parameter too) through an envelope to the output, and a voice
+   * Add whose `b` is bound to the note's frequency (no audio of its own), shown on a *Display* so it is heard (a node no sink reads does not
+   * run, ADR-0008 rule 7).
+   */
   const patch = (): Patch =>
     noteGraphFrom(
       [
@@ -121,9 +125,10 @@ describe('the newest voice', () => {
         { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.01, sustain: 1, release: 0.02 } },
         { id: 'amp', type: 'gain' },
         { id: 'probe', type: 'add' },
+        { id: 'show', type: 'display' },
         { id: 'out', type: 'output' },
       ],
-      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b'],
+      ['note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in', 'note.gate>probe.a', 'note.frequency>probe.param:b', 'probe.out>show.in'],
     )
 
   /** What the report reads after rendering `blocks` blocks. */

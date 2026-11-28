@@ -1,6 +1,7 @@
 import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
+import { NO_DEADLINE, adoptDormancy, makeDormancy, markUnheard } from './dormancy'
 import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } from './executor'
 import type { BuildPart } from './graph-build'
 import { type StageMatch, keepsInput, readsAt } from './install-match'
@@ -8,7 +9,8 @@ import { RunningTable } from './param-table'
 import type { PlanNode, PlanScope, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 import { FADE_EXIT, FADE_INNER, FADE_NONE, POINT_CROSSING, POINT_PORT, POINT_SINK, type RunningChain, type RunningPoint, type RunningScopes, type RunningSinkInput, type ScopeSkip, type ScopeSum, flagAll, refresh as refreshScopes, resyncScopes, scratchViews } from './scope'
-import { type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SCOPE_SLOTS, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkCurve, linkPhaseNow, mayPass, notify, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed, settleRescoped } from './switch'
+import { NO_REASONS, settleAll } from './suspend'
+import { CLOCK_START, type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SCOPE_SLOTS, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkCurve, linkPhaseNow, mayPass, notify, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed, settleRescoped } from './switch'
 import { BypassLine, type BypassPair, RunningBypass } from './switch-bypass'
 import { fadeCurve, fadeTurn } from './switch-fade'
 
@@ -280,6 +282,18 @@ const NO_KEYS: ReadonlySet<string> = new Set<string>()
 /** A stage's bindings that hold when it has none, and a build's: never written. */
 const NO_LINKS: readonly HoldLink[] = []
 const NO_HELD: readonly HeldBinding[] = []
+
+/**
+ * A stage copy's clock (`RunningStage.clock`): the frames it has rendered, no forward count to end (`dormancy.ts`'s deadline), and
+ * the clock at its last start from silence (`switch.ts`'s `CLOCK_START`). A stage just made has rendered nothing: its next block is a
+ * first block. One made over a running copy takes that copy's clock and its start at the install (`adopt`), so it is in its first
+ * block exactly when that copy is.
+ */
+const stageClock = (): Float64Array => {
+  const clock = new Float64Array(3)
+  clock[1] = NO_DEADLINE
+  return clock
+}
 
 /** A stage's bound switches when it has none: never written. */
 const NO_SWITCH_NODES: readonly RunningNode[] = []
@@ -580,7 +594,7 @@ export class StageBuild implements BuildPart {
   private holdLinks: HoldLink[] | null = null
   /** The stage's `switchEvents` (`switch.ts`), shared by its switches and its bindings that hold; and its clock. */
   private readonly switchEvents = new Int32Array(SWITCH_EVENTS)
-  private readonly clock = new Float64Array(1)
+  private readonly clock = stageClock()
   /**
    * Its kept bound parameters (a table carried on, or a bound switch) whose stored value the new plan changes, and that value: taken at
    * the install unless the parameter was set while the build was pending (ADR-0008 rule 5's stored value follows the rules an unbound
@@ -835,8 +849,8 @@ export class StageBuild implements BuildPart {
 
   /**
    * The uses' parts finished with the stage (`RunningScopes`): their bindings' holds (their sources' nodes are made now), their chains, and
-   * per node the uses around it, the chains it writes and reads from inside, what it writes, how a use's fade reaches its inputs, a sink's
-   * input of its own, and the flags worked out once. Null without scopes.
+   * per node the uses around it, the chains it writes and reads from inside, how a use's fade reaches its inputs, a sink's input of its
+   * own, and the flags worked out once. Null without scopes.
    */
   private finishScopes(): RunningScopes | null {
     const plan = this.plan
@@ -892,16 +906,6 @@ export class StageBuild implements BuildPart {
       const own = sinkInputs.find((input) => input.node === n)
       return own === undefined ? null : { input: this.views(node.sink), views: this.views(own.buffer) }
     })
-    const writes = nodes.map((_, n): Float32Array[] | null => {
-      if (around[n] === null) return null
-      const running = this.nodes[n] as RunningNode
-      const views = new Set<Float32Array>()
-      for (const io of running.ios) for (const port of io.outputs) for (const view of port) views.add(view)
-      for (const sum of running.sums) for (const view of sum.targets) views.add(view)
-      const sink = sinks[n]
-      if (sink !== null && sink !== undefined) for (const view of sink.views) views.add(view)
-      return views.size === 0 ? null : [...views]
-    })
     const fadeKind = Uint8Array.from(nodes, (node, n): number => {
       if (around[n] === null) return FADE_NONE
       const sw = (this.nodes[n] as RunningNode).switch
@@ -924,8 +928,6 @@ export class StageBuild implements BuildPart {
       }),
       chains,
       swaps: swaps.map((found) => (found.length === 0 ? null : Int32Array.from(found))),
-      writes,
-      dirty: Uint8Array.from(around, (uses) => (uses === null ? 0 : 1)),
       fadeKind,
       sinks,
       flags: new Uint8Array(nodes.length),
@@ -1305,11 +1307,18 @@ export class StageBuild implements BuildPart {
     // own; a *Send*, which has no output to fade, fades its input with its outputs' fade (ADR-0008 rule 4: what it sends fades and stops
     // with the switch).
     let inputs: SwitchInputs | null = null
+    // A node with a latency and no tail has the scratch for a wake from dormancy alone (`RunningSwitch.wakeInputs`): its switch's own
+    // fades and an install's go by what its definition keeps.
+    let wakeInputs: SwitchInputs | null = null
     const keeps = keepsInput(definition)
-    if (keeps || handsOut(definition)) {
+    const latent = !keeps && definition.latencySamples !== undefined
+    if (keeps || latent || handsOut(definition)) {
       const ports = new Uint8Array(node.inputs.length)
       for (let p = 0; p < ports.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') ports[p] = 1
-      if (anyMarked(ports, ports.length)) inputs = switchInputsOf(ios, ports)
+      if (anyMarked(ports, ports.length)) {
+        if (latent && !handsOut(definition)) wakeInputs = switchInputsOf(ios, ports)
+        else inputs = switchInputsOf(ios, ports)
+      }
     }
     const spec = this.switchSpecOf(node, definition, keeps && inputs !== null, sources)
     const kept = from?.switch ?? null
@@ -1328,7 +1337,7 @@ export class StageBuild implements BuildPart {
       unpaired = left.length === 0 ? NO_OUTPUTS : left
       pairedBuffers = pairedBuffersOf(plan)
     }
-    const made = new RunningSwitch(spec, values, sources, state, kept !== null && sameWires ? kept.holds : null, outputs, this.switchEvents, inputs, pairs, unpaired, pairedBuffers)
+    const made = new RunningSwitch(spec, values, sources, state, kept !== null && sameWires ? kept.holds : null, outputs, this.switchEvents, inputs, pairs, unpaired, pairedBuffers, wakeInputs)
     // A kept node whose `whenInactive` changes: its readers of a paired output settle again at the install (`rebypassed`).
     if (kept !== null && kept.spec.bypass !== spec.bypass) (this.rebypassed ??= []).push({ made, kept })
     // A kept bound switch whose stored value the new plan changes takes it at the install (`setSwitchStored`), by the same rule.
@@ -1450,7 +1459,7 @@ export class StageBuild implements BuildPart {
   adopt(sampled: ReadonlySet<string>, storedSets: ReadonlySet<string> = NO_KEYS): void {
     // The uses' states have moved on since the build (shared with the running graph's): the flags follow them.
     const scopes = this.running.scopes
-    if (scopes !== null) resyncScopes(scopes)
+    if (scopes !== null) resyncScopes(this.running, scopes)
     // A kept node whose `whenInactive` changes: its running readers' bindings of a paired output settled first, from the running graph's
     // last block, before this stage's readers (and those of the stages adopted after it) read their carried holds (`settleRebypassed`).
     const rebypassed = this.rebypassed
@@ -1509,7 +1518,22 @@ export class StageBuild implements BuildPart {
     stage.fullRate = true
     // The switches go on as the kept nodes' shared states say, absences counted on the running stage's clock; read at the first block's end.
     stage.clock[0] = keep.stage.clock[0] as number
+    stage.clock[CLOCK_START] = keep.stage.clock[CLOCK_START] as number
     recountSwitches(stage)
+  }
+
+  /**
+   * After `adopt`, once the stages this one reads are adopted (an instrument's global stage, and for a voice copy its shared stage,
+   * `across`, walked first): which of its nodes do not take their turn, from the new plan, the uses' states and the ordinary walk over
+   * the kept nodes' states (`dormancy.ts`'s `adoptDormancy`), each node stopped or woken by the one stop and the one wake. A kept part
+   * that is dormant stays dormant through the install, and nothing runs because an install happened (I4b "Installs and switches"). Not
+   * called for a copy whose voice does not sound: that voice's next start from silence puts its nodes back, before it renders
+   * (`suspend.ts`'s `startFromSilence`), so the install does no work for it. Nor is a copy walked that is at rest while the stages it reads
+   * are (`still`). Does nothing for a graph made whole: its nodes are settled where its stage is made.
+   */
+  adoptDormancy(across: RunningStage | null, global: RunningStage | null, still = true): void {
+    const keep = this.keep
+    if (keep !== null) adoptDormancy(this.running, keep.stage, across, global, keep.match.from, still)
   }
 
   /** The fade's length in frames: the duck's (`INSTALL_FADE_SECONDS`). */
@@ -1611,6 +1635,7 @@ export class StageBuild implements BuildPart {
     const scopes = this.finishScopes()
     for (const scopeNode of this.scopeNodes) byId.set(scopeNode.id, scopeNode)
     const switches = [...nodes.filter((node) => node.switch !== null), ...this.scopeNodes]
+    const dormancy = makeDormancy(this.plan.dormancy)
     this.stage = {
       nodes,
       byId,
@@ -1630,14 +1655,26 @@ export class StageBuild implements BuildPart {
       holds: this.holdLinks ?? NO_LINKS,
       scopes,
       lines: linesOf(switches, scopes),
+      dormancy,
+      // A byte per node where something can keep one from its turn (a use, dormancy), or could in the graph an install keeps its nodes
+      // from (what they carry is settled at the install): `suspend.ts`.
+      reasons: scopes !== null || dormancy !== null || this.keep !== null ? new Uint8Array(nodes.length) : NO_REASONS,
+      marked: 0,
+      skips: null,
+      // Over a running graph its kept nodes carry what the running copy left on them: put back at its next start from silence.
+      unsettled: this.keep !== null,
     }
     // Each binding's reader stage: a source's first read in this stage's first block is the binding's first too (`settle`).
     const links = this.holdLinks ?? NO_LINKS
     for (let h = 0; h < links.length; h++) (links[h] as HoldLink).stage = this.stage
+    // The nodes its plan does not hear, and those inside a use that is off, have their reasons from the start (`suspend.ts`). A graph
+    // made whole stops them here; one built over a running graph shares its kept nodes' state with it, and settles at the install.
+    markUnheard(this.stage)
     if (scopes !== null) {
       refreshScopes(this.stage, scopes)
-      flagAll(scopes)
+      flagAll(this.stage, scopes)
     }
+    if (this.keep === null && this.stage.marked > 0) settleAll(this.stage)
     // A switch may be away from rest from the start when one is bound or stored off (`RESTLESS`): a voice's restart then reads them.
     this.switchEvents[RESTLESS] = switches.some((node) => (node.switch as RunningSwitch).sources.length > 0 || ((node.switch as RunningSwitch).values[(node.switch as RunningSwitch).param] as number) <= 0.5) ? 1 : 0
     return this.stage

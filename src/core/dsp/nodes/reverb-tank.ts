@@ -141,10 +141,15 @@ export class ReverbTank {
     for (const allpass of this.allpasses) scrubNonFinite(allpass)
   }
 
-  /** Silent again, as made. */
+  /**
+   * Silent again, as made. By index, with no iterator: a reset runs on the audio thread (a stolen voice, a wake past a tail, every wake
+   * from dormancy, ADR-0008 rule 4) and allocates nothing (ADR-0005 rule 1).
+   */
   reset(): void {
-    for (const comb of this.combs) comb.fill(0)
-    for (const allpass of this.allpasses) allpass.fill(0)
+    const combs = this.combs
+    for (let c = 0; c < combs.length; c++) (combs[c] as Float32Array).fill(0)
+    const allpasses = this.allpasses
+    for (let a = 0; a < allpasses.length; a++) (allpasses[a] as Float32Array).fill(0)
     this.combIndex.fill(0)
     this.combStore.fill(0)
     this.allpassIndex.fill(0)

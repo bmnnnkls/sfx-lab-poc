@@ -332,9 +332,10 @@ describe('a value set from outside', () => {
 
 describe('what jumps', () => {
   it('an option (a filter’s mode), a stepped count (a selector’s index) and a latched parameter (a switch’s on, counted as before) take the value at once', () => {
+    // The selector and the switch each shown on a *Display*, so they are heard (a node no sink reads does not run, ADR-0008 rule 7).
     const graph = graphOf({
-      nodes: [node('k', 'trackIn'), node('f', 'filter', { mode: 0 }), node('s', 'selector', { index: 0, count: 8 }), node('w', 'switch', { on: 0 }), node('out', 'trackOut')],
-      connections: [wire('a', 'k.out', 'f.in'), wire('o', 'f.out', 'out.in')],
+      nodes: [node('k', 'trackIn'), node('f', 'filter', { mode: 0 }), node('s', 'selector', { index: 0, count: 8 }), node('w', 'switch', { on: 0 }), node('out', 'trackOut'), node('ds', 'display'), node('dw', 'display')],
+      connections: [wire('a', 'k.out', 'f.in'), wire('o', 'f.out', 'out.in'), wire('vs', 's.out', 'ds.in'), wire('vw', 'w.out', 'dw.in')],
     })
     graph.block()
     graph.automation.setParam('f', 'mode', 2)

@@ -1,6 +1,7 @@
 import {
   type DownmixMatrix,
   type DspNode,
+  MAX_BLOCK_FRAMES,
   MAX_LATCHED,
   type NodeIO,
   type ParamFrame,
@@ -8,10 +9,12 @@ import {
   type ProcessContext,
   latchEvents,
 } from '../dsp'
+import { type RunningDormancy, restartDormancy } from './dormancy'
 import type { RunningTable } from './param-table'
-import { EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleGated, settleStage, toClear } from './switch'
+import { CLOCK_START, EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, copyInputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, gainInputs, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear, wakeGains, wakeOver } from './switch'
 import { type RunningBypass, clearLines, feedLines, restartLines } from './switch-bypass'
-import { NO_SCOPE_FLAGS, type RunningScopes, SCOPE_AFTER, SCOPE_FADE_IN, SCOPE_FIRST, SCOPE_GATE, SCOPE_SWAP, clearGated, fadeInnerInputs, innerInputGains, refresh as refreshScopes, scopeAfter, scopeEnd, scopeStart, scopeFirstReads, swapIn } from './scope'
+import { NO_SCOPE_FLAGS, type RunningScopes, SCOPE_AFTER, SCOPE_FADE_IN, SCOPE_FIRST, SCOPE_SWAP, fadeInnerInputs, innerInputGains, refresh as refreshScopes, scopeAfter, scopeEnd, scopeStart, scopeFirstReads, swapIn } from './scope'
+import { REASONS, SKIP_WORK, skippedTurn, startFromSilence, woken } from './suspend'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -63,11 +66,20 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  * cleared once; a node fading into or out of bypass reads its sums whole (no input read in place), as one with a latency line does
  * every block, since its pairs read their inputs' buffers.
  *
+ * A node that has a reason not to take its turn (`suspend.ts`: it is inside a use that is not running, the walk at a block's end found it
+ * dormant, or its plan does not hear it; ADR-0008 rules 7, 8, 10 and 13) is skipped at the top of the loop by one test of its byte, after
+ * the uses' work for the node before it: no sums, no tables, no `process`, what it wrote cleared at the first block it is skipped; while
+ * no byte is set, the stage checks one reference per node.
+ *
+ * A node's audio inputs under a fade (an install's, a use's around it, its own switch's, a wake's from dormancy: ADR-0008 rule 4) are
+ * read from one scratch: the sources are put there once and every fade in force multiplies its gain in, so the gains are one product
+ * whatever fades meet.
+ *
  * A module use with nodes in the stage (`scope.ts`, ADR-0008 rules 12 to 18) is a switch beside them, read with theirs; while one is not
  * plainly running a byte per node says what the loop does for it: read the use as in a first block where the order reaches its nodes,
- * skip a node inside one that is off (what it wrote cleared once), fade the inputs of a node inside one that fades as its rules ask, swap
- * the frames from before a use's fade into a point a reader inside it reads around its turn, and, after the node writing a use's point,
- * fade, clear or pass into that buffer in place; at rest the byte is 0 and nothing else is checked.
+ * fade the inputs of a node inside one that fades as its rules ask, swap the frames from before a use's fade into a point a reader inside
+ * it reads around its turn, and, after the node writing a use's point, fade, clear or pass into that buffer in place; at rest the byte is
+ * 0 and nothing else is checked.
  *
  * A parameter that declares a latch (ADR-0005 `latch`, `dsp/latch.ts`) also counts the sets made from outside between two
  * blocks (`setStageParam`, `setNodeParam`), starting from what the patch stores (`PlanNode.latched`); the node sees the count
@@ -237,7 +249,11 @@ export interface RunningStage {
    * starts from silence (`restartHolds`). A `newest` boundary's are the instrument's (`followBoundary`).
    */
   readonly holds: readonly HoldLink[]
-  /** The frames it has rendered (element 0), which a switch's absence is counted in (ADR-0008 rule 6). */
+  /**
+   * The frames it has rendered (element 0), which a switch's absence is counted in (ADR-0008 rule 6); where its dormancy next has a
+   * forward count to end (element 1, `dormancy.ts`); and the clock at its last start from silence (`switch.ts`'s `CLOCK_START`): while
+   * the two are the same its next block is its first block from silence.
+   */
   readonly clock: Float64Array
   /**
    * Set by its owner for the next run: a segment that is not its block's last (a block its instrument splits at its own events), so its
@@ -248,6 +264,27 @@ export interface RunningStage {
   readonly scopes: RunningScopes | null
   /** Every bypass of it with a latency line, its nodes' and its uses' points': a voice that starts from silence starts them from silence. */
   readonly lines: readonly RunningBypass[]
+  /**
+   * Its dormancy (`dormancy.ts`, ADR-0008 rules 7, 8 and 10): the nodes not heard, and what the walk at a block's end reads; null where
+   * nothing of it is ever dormant (`PlanStage.dormancy`).
+   */
+  readonly dormancy: RunningDormancy | null
+  /**
+   * Per node, why it does not take its turn (`suspend.ts`: inside a use that is not running, dormant, not heard), and whether its inputs
+   * are under a wake fade; empty for a stage in which nothing can be either. `marked` counts the bytes that are set.
+   */
+  readonly reasons: Uint8Array
+  marked: number
+  /** `reasons` while one is set, null otherwise: the only thing `runStage` checks then. */
+  skips: Uint8Array | null
+  /**
+   * Its nodes' states may hold what a start from silence puts back and its bytes do not show (a forward count, a wake fade, a reason
+   * from the copy an install made it over): it was made over a running graph, or a walk has run on it, since it last started from
+   * silence (`suspend.ts`'s `startFromSilence`, which runs where this is set; nothing else leaves a start anything to put back). Only
+   * a voice's copies start from silence: on an instrument's shared and global stages and on an insert graph nothing reads this or
+   * clears it, but an install before the stage's first block (`dormancy.ts`'s `adoptDormancy`).
+   */
+  unsettled: boolean
 }
 
 /**
@@ -283,6 +320,13 @@ export const restartStage = (stage: RunningStage, sounding = false): void => {
   // From silence its switches are read as in a first block (I4b decision 2), and its bindings start as in one; a mono restart's go on
   // at block edges.
   if (!sounding) {
+    // Nothing sounds, and its next block is a first block: every part that is heard and not switched off runs in it, with no fade.
+    // What was dormant is woken (a node that keeps its input reset: ADR-0008 rule 4), what an install left on its nodes is settled, by
+    // one path whatever the copy did since its last start; the masks apply from the second block (rule 10). The clock's start is
+    // what tells every wake, until a frame is rendered, that the block is a first block (`switch.ts`'s `firstBlock`).
+    stage.clock[CLOCK_START] = stage.clock[0] as number
+    if (stage.unsettled) startFromSilence(stage)
+    if (stage.dormancy !== null) restartDormancy(stage)
     // Its lines hold the last note's frames (an idle copy's clock does not move on, so no gap shows): they start from silence.
     const lines = stage.lines
     for (let k = 0; k < lines.length; k++) restartLines(lines[k] as RunningBypass)
@@ -315,6 +359,7 @@ export const resetStage = (stage: RunningStage): void => {
   }
   stage.fresh = true
   if (stage.fading > 0) settleFades(stage)
+  // What was dormant stays so until the voice next starts from silence (`restartStage`), which wakes it as from dormancy.
   // Its switches are read as in a first block, and nothing a node holds is from before: a bypass's latency line neither.
   if (stage.switches.length > 0) freshSwitches(stage, true)
   const lines = stage.lines
@@ -372,19 +417,9 @@ const settleOffFade = (stage: RunningStage, node: RunningNode): void => {
 }
 
 /**
- * A node that keeps its input in its state, with an install fading its inputs (`fadeInputs`) and its switch fading them too
- * (`switch.ts`'s `fadeInputs`), in the same block: each audio input into the switch's scratch through both gains, the install's on the
- * ports it fades, so the input still reaches 0 before the node stops and no step enters its state. The install's fade moves on as
- * `fadeInputs` moves it; the switch's level moves on after the node has run (`fadeOutputs`). Returns the views the node runs with.
- */
-const fadeBothInputs = (stage: RunningStage, node: RunningNode, sw: RunningSwitch, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
-  fadeSwitchInputs(sw, inputs, frames)
-  return installOnto(stage, node, inputs, frames)
-}
-
-/**
- * The install's fade of a node's inputs (ADR-0010 rule 3) onto the scratch a switch's fade filled (`SwitchInputs`: its own, or a use's
- * around it, `fadeInnerInputs`), on the ports the install fades, and moved on as `fadeInputs` moves it. Returns the views to run with.
+ * The install's fade of a node's inputs (ADR-0010 rule 3) onto the scratch its inputs under a fade are read from (`SwitchInputs`: filled
+ * with the sources, under its own switch's fade and a use's around it where those are in force), on the ports the install fades, and
+ * moved on as `fadeInputs` moves it. Returns the views to run with.
  */
 const installOnto = (stage: RunningStage, node: RunningNode, inputs: SwitchInputs, frames: number): readonly NodeIO[] => {
   const total = node.fadeTotal
@@ -417,6 +452,24 @@ const installOnto = (stage: RunningStage, node: RunningNode, inputs: SwitchInput
   }
   node.fadeLevel = level
   return inputs.ios
+}
+
+/**
+ * The product of a use's inner input gains and a wake fade's for one block (`lineGains`): shared by every stage, filled just before it is
+ * read. Correct only because each node fills it and reads it (its lines fed) within its own turn: nothing may keep it across another's.
+ */
+const LINE_GAINS = new Float64Array(MAX_BLOCK_FRAMES)
+
+/**
+ * The gains node `n`'s latency lines take their whole input at for the block (`RunningBypass.inGains`): the inner input fade of the uses
+ * around it that fade (`flags`' `SCOPE_FADE_IN`) and its wake fade (`wake`, from `wakeGains`), multiplied; null with neither. One product,
+ * as on a running node's inputs. Allocates nothing.
+ */
+const lineGains = (scopes: RunningScopes | null, flags: number, n: number, wake: Float64Array | null, frames: number): Float64Array | null => {
+  const inner = scopes !== null && (flags & SCOPE_FADE_IN) !== 0 ? innerInputGains(scopes, n, frames) : null
+  if (wake === null || inner === null) return wake ?? inner
+  for (let i = 0; i < frames; i++) LINE_GAINS[i] = (inner[i] as number) * (wake[i] as number)
+  return LINE_GAINS
 }
 
 /**
@@ -544,24 +597,36 @@ export const runStage = (stage: RunningStage): void => {
   const scopeFlags = scopes === null ? NO_SCOPE_FLAGS : scopes.flags
   // A use fading: its block of the fade worked out before any node reads it.
   if (scopes !== null && scopes.work && frames > 0) scopeStart(stage, scopes, frames)
+  // The nodes with a reason not to take their turn, or under a wake fade (`suspend.ts`): null while there is none.
+  let skips = stage.skips
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
     if (scopes !== null) {
-      // The points the node before wrote (run or skipped) and its reads swapped back; then the uses around this one: read in a first block,
-      // off (it is skipped, what it wrote cleared once, its own switch's fade ending unheard, no line fed: a line inside an off use plays
-      // silence when it wakes), or a point it reads from inside a fading use swapped in.
+      // The points the node before wrote (run or skipped) and its reads swapped back; then the uses around this one: read in a first block
+      // (which may stop this node, or wake it), or a point it reads from inside a fading use swapped in.
       if (n > 0 && ((scopeFlags[n - 1] as number) & (SCOPE_AFTER | SCOPE_SWAP)) !== 0) scopeAfter(stage, scopes, n - 1, frames)
       if ((scopeFlags[n] as number) !== 0) {
-        if (((scopeFlags[n] as number) & SCOPE_FIRST) !== 0 && frames > 0) scopeFirstReads(stage, scopes, n)
+        if (((scopeFlags[n] as number) & SCOPE_FIRST) !== 0 && frames > 0) {
+          scopeFirstReads(stage, scopes, n)
+          skips = stage.skips
+        }
         // Before a skip too: what passes after a skipped node's turn (an inner use's pair) may read a point from inside.
         if (((scopeFlags[n] as number) & SCOPE_SWAP) !== 0) swapIn(scopes, n, frames)
-        if (((scopeFlags[n] as number) & SCOPE_GATE) !== 0) {
-          const own = node.switch
-          if (own !== null && (own.state[SWITCH_STATE] as number) !== RUNNING && (own.state[SWITCH_STATE] as number) !== OFF && (own.state[SWITCH_STATE] as number) < FRESH) settleGated(node, own, stage.clock[0] as number)
-          clearGated(scopes, n)
+      }
+    }
+    // The one test: a node with a reason not to take its turn (inside a use that is off, dormant, not heard) is skipped, what it wrote
+    // cleared at the first block it is, no line fed (a line inside an off use plays silence when it wakes); one woken from dormancy that
+    // keeps its input in its state runs with its inputs under the wake fade.
+    let wakes = false
+    if (skips !== null) {
+      const why = skips[n] as number
+      if (why !== 0) {
+        if ((why & REASONS) !== 0) {
+          if ((why & SKIP_WORK) !== 0) skippedTurn(stage, n, node)
           if (node.fadeDir !== 0) settleOffFade(stage, node)
           continue
         }
+        wakes = frames > 0
       }
     }
     // A switch: read here in a first block; a node that is off is skipped; one fading renders whole and fades its outputs after.
@@ -586,11 +651,13 @@ export const runStage = (stage: RunningStage): void => {
               const pairSums = bypass.sums
               for (let k = 0; k < pairSums.length; k++) runSum(pairSums[k] as RunningSum, frames)
             }
-            // A use around it fading its inner inputs: its line takes its whole input through that fade too (`innerInputGains`).
-            if (bypass.latent && scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0) {
-              bypass.inGains = innerInputGains(scopes, n, frames)
+            // Its line takes its whole input through every fade in force on what feeds it (ADR-0008 rule 3: a line keeps its input):
+            // a use's around it fading its inner inputs, and its own wake from dormancy, which left the line unfed.
+            if (bypass.latent && frames > 0 && (wakes || (scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0))) {
+              bypass.inGains = lineGains(scopes, scopeFlags[n] as number, n, wakes ? wakeGains(sw, frames) : null, frames)
               offBlock(stage, sw, frames)
               bypass.inGains = null
+              if (wakes && wakeOver(sw)) woken(stage, n)
             } else offBlock(stage, sw, frames)
           }
           // An install's fade of its inputs is complete for a node that reads nothing: it holds no install up, and comes to rest.
@@ -602,13 +669,13 @@ export const runStage = (stage: RunningStage): void => {
     const fades = fading && node.fadeDir !== 0
     // A use around it fading, its inputs fade with it (it keeps its input in its state, or it is a *Send*: `fadeInnerInputs`).
     const scopeFade = scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0 && sw !== null && sw.inputs !== null
-    if (oneFrame && node.blockMode && !fades && switched === RUNNING && !scopeFade) {
+    if (oneFrame && node.blockMode && !fades && switched === RUNNING && !scopeFade && !wakes) {
       runOneFrame(node, context, stage.frameContext, frames)
       continue
     }
-    // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, or a switch's
-    // of a node that keeps its input in its state): its sum does not run.
-    const aliasing = node.aliased > 0 && !fades && !scopeFade && (switched === RUNNING || (sw as RunningSwitch).inputs === null) && (sw === null || sw.bypass === null || (switched === RUNNING && !sw.bypass.latent))
+    // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, a use's, a wake's,
+    // or a switch's of a node that keeps its input in its state): its sum does not run.
+    const aliasing = node.aliased > 0 && !fades && !scopeFade && !wakes && (switched === RUNNING || (sw as RunningSwitch).inputs === null) && (sw === null || sw.bypass === null || (switched === RUNNING && !sw.bypass.latent))
     const sums = node.sums
     for (let k = 0; k < sums.length; k++) {
       const sum = sums[k] as RunningSum
@@ -626,25 +693,31 @@ export const runStage = (stage: RunningStage): void => {
     }
 
     const runs = node.runs
-    // An install's fade of its inputs (ADR-0010 rule 3), or a switch's for a node that keeps its input in its state; the install's first.
+    // Its audio inputs under a fade (ADR-0008 rule 4): one scratch, the sources put there once (by its own switch's fade where that
+    // runs, else as they are), and every other fade in force multiplying its gain in: a use's around it, an install's (ADR-0010 rule 3),
+    // a wake's from dormancy. No pair of fades has a case of its own.
     let ios = aliasing ? node.aliasIos : node.ios
-    const switchInputs = switched !== RUNNING && frames > 0 ? (sw as RunningSwitch).inputs : null
-    if (scopeFade) {
-      // The use's fade of its inputs, after its own switch's (if it fades too) and before an install's.
-      const inner = (sw as RunningSwitch).inputs as SwitchInputs
-      if (switchInputs !== null) fadeSwitchInputs(sw as RunningSwitch, inner, frames)
-      ios = fadeInnerInputs(scopes as RunningScopes, n, inner, switchInputs !== null, frames)
-      if (fades) ios = installOnto(stage, node, inner, frames)
-    } else if (fades && frames > 0) ios = switchInputs !== null ? fadeBothInputs(stage, node, sw as RunningSwitch, switchInputs, frames) : fadeInputs(stage, node, frames)
-    else if (switchInputs !== null) ios = fadeSwitchInputs(sw as RunningSwitch, switchInputs, frames)
+    // The wake fade's block of gains, worked out once: for its inputs and for what feeds its latency lines.
+    const wake = wakes ? wakeGains(sw as RunningSwitch, frames) : null
+    if (frames > 0) {
+      // Its scratch: its own, or, under a wake fade, the one a node with a latency and no tail has for that alone.
+      const inputs = sw === null ? null : (sw.inputs ?? (wake !== null ? sw.wakeInputs : null))
+      if (inputs !== null && (switched !== RUNNING || scopeFade || fades || wake !== null)) {
+        ios = switched !== RUNNING && (sw as RunningSwitch).inputs !== null ? fadeSwitchInputs(sw as RunningSwitch, inputs, frames) : copyInputs(inputs, frames)
+        if (scopeFade) fadeInnerInputs(scopes as RunningScopes, n, inputs, true, frames)
+        if (fades) installOnto(stage, node, inputs, frames)
+        if (wake !== null) gainInputs(inputs, wake, frames)
+      } else if (fades) ios = fadeInputs(stage, node, frames)
+    }
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
-    // Its line, fed as it runs, takes the inner input fade of a use around it too (`innerInputGains`).
+    // Its line, fed as it runs, takes every fade in force on what feeds it too: a use's inner input fade around it, its wake's.
     const lines = sw === null ? null : sw.bypass
-    const linesFade = lines !== null && lines.latent && scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0
-    if (linesFade) (lines as NonNullable<typeof lines>).inGains = innerInputGains(scopes as RunningScopes, n, frames)
+    const linesFade = lines !== null && lines.latent && frames > 0 && (wake !== null || (scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0))
+    if (linesFade) (lines as NonNullable<typeof lines>).inGains = lineGains(scopes, scopeFlags[n] as number, n, wake, frames)
     if (switched !== RUNNING && frames > 0) fadeOutputs(stage, node, sw as RunningSwitch, frames)
     else if (lines !== null && lines.latent) feedLines(lines, frames, stage.clock[0] as number)
     if (linesFade) (lines as NonNullable<typeof lines>).inGains = null
+    if (wake !== null && wakeOver(sw as RunningSwitch)) woken(stage, n)
     // Every instance has seen the latch counts: they were for this block only.
     if (node.latchPending) {
       node.latched.fill(0)

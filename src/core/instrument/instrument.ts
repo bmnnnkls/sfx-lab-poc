@@ -5,6 +5,7 @@ import type { EffectiveDomain } from '../patch'
 import type { SampleLookup } from '../sample'
 import { Automation } from './automation'
 import { type EffectiveSource, fillNoVoice, readStageEffective, stageEffectiveKeys } from './effective'
+import { walkCopy, walkShared } from './dormancy'
 import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
 import { type InstrumentBuild, type InstrumentVoices, type RunningInstrument, instrumentBuild, poolVoices, voicesOf } from './instrument-build'
 import { type Lanes, type UnisonSettings, laneCount } from './lanes'
@@ -595,7 +596,26 @@ export class Instrument implements EffectiveSource {
     const after = this.sanitizeMix
     for (let p = 0; p < after.length; p++) replaced += sanitizeFrames(after[p] as Float32Array, frames)
     this.nonFinite.frames += replaced
+    if (frames > 0) this.walk()
     return mix
+  }
+
+  /**
+   * At the block's end, every stage rendered and its switches read (I4b decision 2): the dormancy walks that are due (`dormancy.ts`), the
+   * shared stage's first, then each sounding voice's copies', applied from the next block's start. The global stage only skips what no
+   * sink reads (decision 5). At rest, a check of a counter per stage copy. Allocates nothing.
+   */
+  private walk(): void {
+    const global = this.global
+    const shared = this.shared
+    const across = walkShared(global, shared)
+    const voices = this.voices
+    for (let v = 0; v < voices.length; v++) {
+      const voice = voices[v] as Voice
+      if (!voice.active) continue
+      const stages = voice.laneStages
+      for (let lane = 0; lane < stages.length; lane++) walkCopy(stages[lane] as RunningStage, shared, global, across)
+    }
   }
 }
 

@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { AudioTrackRuntime } from '../../src/core/engine/audio-track-runtime'
 import { TrackRuntime } from '../../src/core/engine/track-runtime'
 import { planStages } from '../../src/core/instrument/stages'
+import { dormancyOf } from '../../src/core/instrument/dormancy'
+import type { RunningStage } from '../../src/core/instrument/executor'
 import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -295,6 +297,38 @@ describe('allocation probe', () => {
     expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
     const fork = scene.forkAt(40)
     fork.run(40)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the dormancy scene: the other layer\'s LFO dormant per voice, the insert reverb and the filter after the switched oscillator dormant and back, the same on a fork', () => {
+    const scene = dormancyScene()
+    expect(scene.id).toBe('scene/dormancy')
+    expect(scene.loopBlocks % DORMANCY_CYCLE).toBe(0)
+    const internals = (run: SceneRun) => (run as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get('dormancy') as unknown as {
+      instrument: { running(): { copies: ReadonlyArray<ReadonlyArray<RunningStage>> }; voiceNotes(): Array<{ slot: number }> }
+      fx: { running: { running(): { stage: RunningStage } } }
+    }
+    const fxState = (id: string): string => {
+      const stage = internals(scene).fx.running.running().stage
+      return dormancyOf(stage, stage.nodes.findIndex((node) => node.id === id))
+    }
+    // The gain off at block 0 (faded over 1 and 2), the reverb fading its input out over the next two, dormant then; on again at 25. The
+    // oscillator off at 12 (faded over 13 and 14): the filter after it counts its tail (about 15 blocks), fades its input out, and stops.
+    scene.run(10)
+    expect(fxState('dormancy_fx_rev')).toBe('dormant')
+    scene.run(25)
+    expect([fxState('dormancy_fx_rev'), fxState('dormancy_fx_f')]).toEqual(['running', 'dormant'])
+    // The held chord's voices (velocity 0.8: layer A): layer B's LFO dormant in every lane, the unwired LFO not heard.
+    const track = internals(scene)
+    const voice = track.instrument.running().copies[track.instrument.voiceNotes()[0]!.slot]!
+    for (const lane of voice) {
+      expect(dormancyOf(lane, lane.nodes.findIndex((node) => node.id === 'dormancy_lB'))).toBe('dormant')
+      expect(dormancyOf(lane, lane.nodes.findIndex((node) => node.id === 'dormancy_loose'))).toBe('unheard')
+    }
+    const sound = scene.record(65)
+    expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
+    const fork = scene.forkAt(50)
+    fork.run(50)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
   })
 

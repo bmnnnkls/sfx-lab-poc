@@ -4,6 +4,7 @@ import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { type RunningSum, instantiateStage, runStage, stageContext, sumFrames } from './executor'
 import { type PlanNode, compileGraphPlan } from './plan'
+import { heardPatch } from './fixtures/heard'
 import { BufferPool, type PlanBuffer } from './pool'
 import { bufferKey } from './stages'
 
@@ -106,9 +107,12 @@ const wire = (from: string, to: string): PatchConnection => {
   return { id: `w${wires++}`, from: { node: fromNode, port: fromPort }, to: { node: toNode, port: toPort } }
 }
 
-/** A graph's plan, instantiated: run a block, read any buffer's channel. */
+/**
+ * A graph's plan, instantiated: run a block, read any buffer's channel. Every output nothing reads goes to a sink (`heardPatch`): a node no
+ * sink reads does not run (ADR-0008 rule 7).
+ */
 const running = (patch: Patch, blockMode?: boolean) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE, ...(blockMode === undefined ? {} : { blockMode }) })
+  const plan = compileGraphPlan(heardPatch(patch), { sampleRate: RATE, ...(blockMode === undefined ? {} : { blockMode }) })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))
   stage.context.frames = FRAMES

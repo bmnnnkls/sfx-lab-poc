@@ -3,6 +3,7 @@ import type { EffectiveDomain } from '../patch'
 import type { SampleLookup } from '../sample'
 import type { Automation } from './automation'
 import { type EffectiveSource, readStageEffective, stageEffectiveKeys } from './effective'
+import { walkGraph } from './dormancy'
 import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
 import { type FxGraphBuild, type RunningGraph, fxGraphBuild } from './fx-graph-build'
 import type { GraphPlan } from './plan'
@@ -86,6 +87,8 @@ export class FxGraph implements EffectiveSource {
    */
   adopt(running: FxGraph, build: FxGraphBuild): void {
     build.stage.adopt(build.sampled, build.storedSets)
+    // The ordinary dormancy walk, at the adopt: what the kept nodes' states and the new plan's lists give holds from the first block.
+    build.stage.adoptDormancy(null, null)
     this.automation.adopt(running.automation)
   }
 
@@ -173,6 +176,8 @@ export class FxGraph implements EffectiveSource {
     let replaced = 0
     for (let p = 0; p < points.length; p++) replaced += sanitizeFrames(points[p] as Float32Array, frames)
     this.nonFinite.frames += replaced
+    // At the block's end, its switches read: the dormancy walk, where due (`dormancy.ts`), applied from the next block's start.
+    if (frames > 0) walkGraph(this.stage)
     return this.out
   }
 }

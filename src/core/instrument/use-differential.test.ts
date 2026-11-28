@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { setDormancyDefault } from './plan-dormancy'
 import {
   BLOCK,
   type Cell,
@@ -39,7 +40,15 @@ import {
  * figure.
  *
  * A failing cell is a defect at the boundary, not the oracle's (the control family checks the oracle on committed code); none is skipped.
+ *
+ * Rendered with the dormancy walks off (`setDormancyDefault('static')`, the default put back after the file's tests): the oracle tests the
+ * boundary, not the walks. With them a source outside the use whose every reader is inside the off use, or behind G's off gains, stops too
+ * (ADR-0008 rule 7), and an oscillator before an off use that takes two fades (a node inside keeps its input) freezes a fade later in U than
+ * in its explicit-gain twin G, so it wakes at another phase. `dormancy-differential.test.ts` holds the walks over the same cells.
  */
+
+beforeAll(() => setDormancyDefault('static'))
+afterAll(() => setDormancyDefault('walk'))
 
 const TOLERANCE = 1e-6
 /** The click bound of `module-scopes.test.ts`: the largest second difference on the 110 Hz sine at −20 dBFS. */

@@ -4,6 +4,7 @@ import type { RunningNode, RunningStage } from './executor'
 import { insideOff } from './scope'
 import { type BoundaryHold, type RunningSwitch, boundaryHold, switchedOff } from './switch'
 import type { Automation } from './automation'
+import { atRest } from './dormancy'
 import { setStageSample } from './executor'
 import { AutomationPart, type BuildPart, CallPart, GraphBuild, INSTANCES_PER_UNIT, openAutomation, setUnits } from './graph-build'
 import { type PlanMatch, anyHeard, matchPlans, steadyBuffers } from './install-match'
@@ -732,7 +733,13 @@ export class InstrumentBuild extends GraphBuild {
   private joinSlot(slot: SlotBuild): void {
     const attached = this.attached
     const stages = slot.stages
-    if (attached !== null) for (let lane = 0; lane < stages.length; lane++) (stages[lane] as StageBuild).adopt(this.sampled, this.storedSets)
+    if (attached !== null) {
+      for (let lane = 0; lane < stages.length; lane++) {
+        const stage = stages[lane] as StageBuild
+        // Built after the install, its voice does not sound: its next start from silence settles its nodes (`RunningStage.unsettled`).
+        stage.adopt(this.sampled, this.storedSets)
+      }
+    }
     const first = this.slots.first as SlotBuild
     for (let lane = 0; lane < stages.length; lane++) followPlaying((stages[lane] as StageBuild).running, (first.stages[lane] as StageBuild).running)
     for (let lane = 0; lane < stages.length; lane++) {
@@ -749,6 +756,21 @@ export class InstrumentBuild extends GraphBuild {
     this.global.adopt(sampled, storedSets)
     this.shared.adopt(sampled, storedSets)
     for (const stage of this.builtStages()) stage.adopt(sampled, storedSets)
+    // The ordinary dormancy walks, at the adopt (`StageBuild.adoptDormancy`): the global stage's reasons, the shared stage's walk, then
+    // each built copy's whose voice sounds, which reads the shared stage's. A voice that does not sound is settled at its next start
+    // from silence, before it renders: the install walks nothing for it.
+    const global = this.global.running
+    const shared = this.shared.running
+    this.global.adoptDormancy(null, null)
+    const globalStill = atRest(global)
+    this.shared.adoptDormancy(null, global, globalStill)
+    const still = globalStill && atRest(shared)
+    const over = this.over
+    if (over === null) return
+    for (const slot of this.slots.slots) {
+      if (!slot.joined || over.voice(slot.slot)?.active !== true) continue
+      for (const stage of slot.stages) stage.adoptDormancy(shared, global, still)
+    }
   }
 
   /**

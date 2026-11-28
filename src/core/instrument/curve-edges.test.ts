@@ -18,10 +18,11 @@ const FRAMES = MAX_BLOCK_FRAMES
 
 /**
  * A control (a node that holds the last finite value it was given) with a curve on its value. Block mode off: the tests read
- * every frame the node renders into an output nothing reads, which block mode would render as one frame (ADR-0005).
+ * every frame the node renders into an output nothing reads, which block mode would render as one frame (ADR-0005). It reaches a
+ * *Track out*, so a sink hears it (a node no sink reads does not run, ADR-0008 rule 7).
  */
 const running = () => {
-  const patch = noteGraphFrom([{ id: 'k', type: 'control', params: { value: 0.5 } }], [])
+  const patch = noteGraphFrom([{ id: 'k', type: 'control', params: { value: 0.5 } }, { id: 'out', type: 'trackOut' }], ['k.out>out.in'])
   const plan = compileGraphPlan(patch, { sampleRate: RATE, blockMode: false })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const stage = instantiateStage(plan.stage, plan.buffers, pool, stageContext(RATE, new SampleBank()))

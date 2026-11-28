@@ -70,7 +70,9 @@ on and fed, but by silence (rule 9).
    keeps its input in its state and has an audio input wired fades its inputs, unheard, in rule 4's order for the
    use's switch, so the use takes two fades as that node would and what froze in it ends in silence. A bypassed
    node's latency line inside the use keeps its input too: it takes that fade on its whole input, and is fed silence
-   while the use is off.
+   while the use is off. A latency line takes a wake's fade (rule 4) the same way, whether or not its node declares a
+   tail; for a wake from dormancy a node that declares a latency counts as keeping its input where the stop
+   found it running.
 
 ### No clicks, no stale state
 
@@ -82,41 +84,77 @@ on and fed, but by silence (rule 9).
    crossfade to the bypass first while its input runs, then its inputs fade, unheard; out of bypass its inputs come up
    first, unheard, then its outputs crossfade back, so the dry signal passes one crossfade. A switch reversed mid-fade
    turns the fade round from its level, its slope continuous. The node stops computing only after the fade. A node
-   that hands what it reads out of the graph as it runs (a *Send*) has no output to fade: it fades its input, for its
-   own switch and for a module use's around it, so what it sends fades and stops with the switch.
-5. **What a part that isn't running reads**, for an inactive, dormant or sleeping node or module use, decided per wire
-   (one output can feed both):
+   that keeps its input in its state and has an audio input wired, waking from dormancy (rules 7 and 8), is reset
+   (rule 6) and takes its inputs in over one fade, so nothing enters it as a step. A voice's start from silence
+   is a first block (rule 1) and has no fade, whatever wakes a node in it (the start, a module use read on, an
+   install before the voice's first block): a node that was dormant when the voice last rendered is reset there and
+   takes its input as a new voice's does, and nothing of its dormancy is carried past the start. Every wake in a
+   first block counts the absence as longer than any tail: a module use read on there resets its members that declare
+   a tail, as a node's own switch read on there does. Every fade in force on a node's
+   inputs (an install's, a module use's, its switch's, a wake's) multiplies in: the gains are one product. A node that hands what it reads out of the graph as it runs (a *Send*) has no output
+   to fade: it fades its input, for its own switch and for a module use's around it, so what it sends fades and stops
+   with the switch.
+5. **What a running reader reads of a part that isn't running** (an inactive, dormant or sleeping node or module use),
+   decided per wire (one output can feed both); a reader that is itself not running reads nothing, and follows its
+   source again when both wake:
    * audio outputs without a bypass pair are silent;
    * on a modulation **route** they read 0, so the target falls back to its base (ADR-0004 adds nothing);
    * on a **binding** they hold their last value, so a parameter never jumps because its source stopped; a binding
      that has read nothing of its source holds the stored value while the source is not at full level.
 6. **Waking.** A node that declares a tail and wakes after not running for longer than its `tailSeconds` calls
    `reset()` first, so it never replays stale audio. Otherwise it resumes where it froze, as a node with no declared
-   tail does. A node may declare `wake: 'reset'` to always reset.
+   tail does. A node may declare `wake: 'reset'` to always reset. A node that keeps its input in its state and has an
+   audio input wired is reset when it wakes from dormancy (rules 7 and 8), whatever the absence: the engine stopped it
+   because nobody listened, its input ran on meanwhile, and what it held would come back displaced in time. It takes its
+   wired parameters from their sources' frame 0 in the block it wakes in, as in a first block. If its own switch is
+   off when the dormancy ends, it is reset then, if dormancy had stopped it while it ran, and the fade waits for its
+   switch. The freeze is for the switch, where the user asked for it. Whatever the reason a part is not running (its switch, a module use
+   around it, dormancy, a plan that does not hear it, sleep), the engine records once when it last ran, and judges
+   the wake once, when the last reason goes.
 
 ### The engine skips what isn't needed, in both directions
 
-7. **Backward dormancy: nothing active listens.** A node is dormant when **all** its consumers are inactive (off, or
-   bypassed around it) or dormant, and it has no `sideEffects` (indicators, sends, taps, *Track audio* sources). A
-   modulation route counts as a consumer.
-8. **Forward dormancy: nothing arrives.** A node is dormant when every input is fed only by inactive or dormant nodes
-   (or a routing node's unselected output), it is not a `generator`, and its tail has elapsed since its input went
-   silent. A filter after a switched-off oscillator therefore stops too.
+7. **Backward dormancy: nothing running listens.** A node that no sink reads (no path to a sink, to a `sideEffects`
+   node or to the switch of a part that is heard) is dormant from its creation, in every stage: an unwired oscillator
+   costs nothing. Any other node is dormant when **all** its consumers are inactive (off, or bypassed around it) or
+   dormant, and it has no `sideEffects` (indicators, sends, taps, *Track audio* sources). An inactive consumer still
+   counts where it reads the node: a bypassed node reads its pairs' inputs, and an off one feeds its latency line from
+   them. A modulation route counts as a consumer, and so does the engine reading a switch's binding, for as long as the
+   uses around the switched part run, whatever the part's own state: a compare node that only switches a part stays
+   awake while the part is off, so the part can come back.
+8. **Forward dormancy: nothing arrives.** A node that has a switch (rule 1) and is neither a `generator` nor
+   `sideEffects`, with at least one wired audio input (a port that `carries: 'audio'`), is dormant when every wired
+   audio input is fed only by inactive or dormant nodes (or a routing node's unselected output) and its tail, from the
+   values it held when they stopped, has elapsed since. A
+   wire into a parameter socket, a gate, a trigger or a pitch input does not count, so a filter after a switched-off
+   oscillator stops too, though a running LFO moves its cutoff (the LFO, which nothing running then reads, goes dormant
+   after it). A node fed only by values (a control, math, logic) does not go forward dormant: it costs a frame a block,
+   and a value held where its inputs changed would mislead. Nor does a node with an output that carries a value and
+   has a reader (the analysis nodes, a compressor whose gain reduction is wired): what it gives at rest need not be 0
+   (a level meter's floor, a pitch detector's last pitch) and need not be reached when the audio has died away, and a
+   cleared output would move its readers. Nor does a node whose tail reaches the cap of ADR-0005's `tailSeconds`: that
+   tail is not known to have ended.
 9. **Runtime sleep: silence arrives.** In shared and insert stages, a node that is not a generator, has a finite tail,
    and has had silent input (below −100 dBFS) for longer than its tail sleeps until a block whose input isn't silent.
    Silence propagates as a flag on buffers, so downstream nodes don't scan. Never: generators, infinite tails,
    `sideEffects`, or nodes whose parameters a running source modulates.
-10. **Dormancy is computed per plan and per voice.**
-    * The plan (ADR-0005, ADR-0010) holds a skip mask per stage, recomputed when an `active` value or a routing node's
-      choice changes. That is a re-plan over the existing instances, never a rebuild.
-    * **Each voice has its own mask.** Values in the voice stage (a selector driven by velocity, note number, the
-      per-voice random or a per-voice envelope) switch branches **per voice**: velocity layers, key splits inside one
-      instrument.
+10. **Dormancy is computed per plan, per voice and per lane.**
+    * The plan (ADR-0005, ADR-0010) holds the readers and feeders of every node, and the nodes no sink reads; each stage
+      copy holds a skip mask, recomputed when an `active` value or a routing node's choice changes or a forward tail
+      ends. That is a re-plan over the existing instances, never a rebuild. A node's dormancy is kept with the node, as
+      its switch's state is, so an install (ADR-0010) carries it: the walk runs at the install, a kept part that is
+      dormant stays dormant through it, and no part runs because an install happened. The voice, shared and insert stages walk, a voice node read only by a shared node
+      that is not running being dormant in every voice; the global stage's nodes run unless switched off, or read by
+      no sink.
+    * **Each voice, and each unison lane of it, has its own mask.** Values in the voice stage (a selector driven by
+      velocity, note number, the per-voice random, a lane's position or a per-voice envelope) switch branches **per
+      voice and lane**: velocity layers, key splits inside one instrument.
     * A voice's mask is recomputed at note-on, and applied from the voice's second block, and at block edges where one
-      of its routing values changed: a bit-mask walk over the stage's nodes, a few microseconds.
+      of its routing values changed: a walk over the plan's lists, a few microseconds.
     * A first block (rule 1) skips what is switched off from its first frame, but the masks need a block's values:
-      there every part that is not switched off runs, and the masks apply from the second block. Only dormancy and
-      the routing nodes' live ports wait for the second block (a routing node reads its choice from frame 0).
+      there every part that is not switched off runs, except a node no sink reads (rule 7), and the masks apply from
+      the second block. Only the walks and the routing nodes' live ports wait for the second block (a routing node
+      reads its choice from frame 0).
 
 ### Routing nodes express the choice; the engine does the rest
 
@@ -256,7 +294,10 @@ Switching them must work exactly like switching a node.
   parallel dry path; an off module's binding sources hold their value, and its route sources fall to 0; a note module
   switched off or bypassed while notes sound leaves none hanging; two uses of one module switch independently, and an
   outer bypass overrides inner switches; a flattened render of a patch with modules equals the same patch grouped (the
-  existing test), with every use active; an indicator keeps its source awake.
+  existing test), with every use active; an indicator keeps its source awake; a node no sink reads never runs; a delay read only by a switched-off gain, its
+  source running on, wakes empty and without a click, whatever its own switch, a module use around it or an install
+  does meanwhile; a kept dormant part stays dormant through an install; the render equals one in which the test itself
+  skips, resets and fades each node by these rules.
 
 ## Related
 

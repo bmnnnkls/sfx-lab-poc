@@ -10,6 +10,7 @@ export { TRACK_AUDIO_TYPE } from './nodes/track-audio.node'
 export { DOWNMIX_TYPE, downmixLayout } from './nodes/downmix.node'
 export { type NodeDocs, documented } from './document'
 export { ACTIVE_PARAM, ACTIVE_SPEC, defaultValues, switchable, withActive } from './active'
+export { MAX_TAIL_SECONDS } from './nodes/tail'
 export { DEFAULT_TEMPO, NODE_CATEGORIES, type NodeCategory, tempoOf } from './types'
 export type {
   ChannelPolicy,

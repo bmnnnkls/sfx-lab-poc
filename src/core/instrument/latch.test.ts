@@ -56,7 +56,10 @@ const RATE = 48000
 const FRAMES = MAX_BLOCK_FRAMES
 const silence = new Float32Array(FRAMES)
 
-/** Block mode off: the tests read every frame a node renders into an output nothing reads, which block mode would render as one frame (ADR-0005). */
+/**
+ * Block mode off: the tests read every frame a node renders, which block mode would render as one frame where only a block-rate reader
+ * takes it (ADR-0005). Each graph's node reaches a *Track out*, so a sink hears it (a node no sink reads does not run, ADR-0008 rule 7).
+ */
 const running = (patch: Patch) => {
   const plan = compileGraphPlan(patch, { sampleRate: RATE, blockMode: false })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
@@ -74,7 +77,7 @@ const block = (graph: FxGraph) => Array.from(graph.process([silence], FRAMES)[0]
 
 describe('the rise latch, on the Switch', () => {
   it('the switch declares a rise latch on its state and no other', () => {
-    const { stage } = running(noteGraphFrom([{ id: 'sw', type: 'switch' }], []))
+    const { stage } = running(noteGraphFrom([{ id: 'sw', type: 'switch' }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']))
     expect(nodeOf(stage, 'sw').latches).toEqual(['rise', undefined, undefined, undefined, undefined])
   })
 
@@ -105,7 +108,7 @@ describe('the rise latch, on the Switch', () => {
   })
 
   it('counts each press between two blocks, shows the count for exactly one block, and saturates', () => {
-    const { stage } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode: 2 } }], []))
+    const { stage } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode: 2 } }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']))
     const node = nodeOf(stage, 'sw')
     for (const value of [1, 0, 1, 0.3, 0.9, 1]) setStageParam(stage, 'sw', 'on', value)
     expect(node.latched[0]).toBe(3)
@@ -127,7 +130,7 @@ describe('the rise latch, on the Switch', () => {
       [2, Array.from({ length: FRAMES }, () => 0)],
       [0, Array.from(rising, (v) => v)],
     ] as const) {
-      const { stage, automation } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode, pulse: 0.5 } }], []))
+      const { stage, automation } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode, pulse: 0.5 } }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']))
       automation.set('sw', 'on', rising)
       runStage(stage)
       expect(nodeOf(stage, 'sw').latched[0]).toBe(0)
@@ -172,7 +175,7 @@ describe('the rise latch, on the Switch', () => {
   })
 
   it('a press is timed by the last frame of a pulse under a curve in the block before', () => {
-    const { stage, automation } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode: 2, pulse: 0.5 } }], []))
+    const { stage, automation } = running(noteGraphFrom([{ id: 'sw', type: 'switch', params: { mode: 2, pulse: 0.5 } }, { id: 'out', type: 'trackOut' }], ['sw.out>out.in']))
     const out = stage.nodes[0]!.ios[0]!.outputs[0]![0]!
     automation.set('sw', 'pulse', Float64Array.from({ length: FRAMES }, (_, i) => (i === FRAMES - 1 ? 0.001 : 0.3)))
     runStage(stage)
@@ -183,8 +186,14 @@ describe('the rise latch, on the Switch', () => {
   })
 })
 
-/** A patch of one probe (`noteGraphFrom` checks types against the registry, which the probe is not in). */
-const probePatch = (params: Record<string, number>): Patch => ({ nodes: [{ id: 'p', type: 'latchProbe', x: 0, y: 0, params }], connections: [] })
+/**
+ * A patch of one probe (`noteGraphFrom` checks types against the registry, which the probe is not in), into a *Track out* so a sink hears
+ * it (a node no sink reads does not run, ADR-0008 rule 7).
+ */
+const probePatch = (params: Record<string, number>): Patch => ({
+  nodes: [{ id: 'p', type: 'latchProbe', x: 0, y: 0, params }, { id: 'out', type: 'trackOut', x: 0, y: 0, params: {} }],
+  connections: [{ id: 'p-out', from: { node: 'p', port: 'out' }, to: { node: 'out', port: 'in' } }],
+})
 
 describe('the set latch, on a seeded probe', () => {
   const patch = probePatch({ seed: 7 })
