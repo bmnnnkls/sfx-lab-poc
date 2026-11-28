@@ -515,7 +515,12 @@ reader lists make cheap to revisit but does not change.
 
 ### Sleep
 
-* **Where** (ADR-0008 rule 9): in shared stages and insert graphs. Voices end by themselves after 50 ms below −80 dB,
+* **Sleep and forward dormancy are one mechanism** (step 7; until it lands, step 6's feeder lists and forward count
+  do the forward half as "Dormancy" describes). "Nothing arrives, and the tail has passed" is one statement: the
+  buffers' silent state carries it, set by every part that stops and by the entry scans, and a node whose wired audio
+  inputs are all silent counts its tail and stops, in every stage and copy. It wakes in the block its input is no
+  longer silent, reset and with no fade, as the order reaches it.
+* **Where** (ADR-0008 rule 9): the entry scans in shared stages and insert graphs. Voices end by themselves after 50 ms below −80 dB,
   as now.
 * **The detector** (decision 12) scans the stage's entries once a block for −100 dBFS (|x| below 1e-5 on every
   channel): *Track in*, *Return in*, *Group in*, *Master in* and the voice→shared boundaries' targets. Silence then
@@ -749,8 +754,26 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    state beside the stop time (X20's first half: `nodeTailSeconds` reads the
    node's running values, so a bound comb at C1 declares its own tail); the tail functions allocating nothing (the
    reverb's rewritten); the never-list; the wake with its reset; `DspNode.silent` out of the contract (decision 26).
-   ADR-0008 rule 9 follows decisions 12 and 20, ADR-0005's `tailSeconds` line decision 13.
-   *Check:* a reverb return sleeps after its input stops and its tail passes (its `process` not called, its cost the
+   **One mechanism for "nothing arrives"** (the owner left the call to the coordinator on 2026-11-28;
+   [REPORT-i4b-dormancy](REPORT-i4b-dormancy.md) section 5.5): forward dormancy moves onto the buffers' silent state.
+   A part that stops for any reason marks its outputs silent, the entry scans mark theirs, and a node whose wired audio
+   inputs are all silent counts its tail and stops, in every stage and copy (the scans in shared and insert stages
+   only; a voice's silence comes from its parts that stop). Step 6's feeder lists, their crossings, the forward count
+   and the walk's forward pass go; the walk keeps its backward half and the reader lists. Such a node wakes in the
+   block its input is no longer silent, as the stage's order reaches it and so no block late, reset (its tail has
+   passed) and with no input fade, since what arrives starts from silence; rule 4's wake fade stays for a backward
+   wake, whose input ran on. A node whose inputs have been silent since its state was last reset waits out no tail.
+   The two "never" rules stand (a read value output, a tail at the cap), with generators and `sideEffects`. Built as
+   step 6's rebuild was: the twin's author extends the oracle to silence and sleep in a worktree, without seeing the
+   build, and the build must pass it. ADR-0008 rules 4, 8 and 9 say so; rule 9 follows decisions 12 and 20, ADR-0005's
+   `tailSeconds` line decision 13.
+   *Check:* the twin passes with forward dormancy by silence and with sleep, its schedule predicting both from the
+   patch, the switches and the entries' levels; step 6's forward cases hold on the one mechanism (the filter after a
+   switched-off oscillator stops after its tail though a running LFO moves its cutoff, the two "never" rules, a
+   bypassed feeder's pass keeping its reader awake), and a filter woken by its oscillator coming back takes the
+   oscillator's fade alone (equal to the render without the walks within −80 dBFS from the wake); the other velocity
+   layer's switchless filter in a voice from silence runs one block, not its tail; `plan-dormancy.ts` holds no
+   feeder list; a reverb return sleeps after its input stops and its tail passes (its `process` not called, its cost the
    empty return's within the floor), and wakes on the next note without a click (the second difference under −60 dBFS,
    the first block after the wake equal to the render without sleep within −80 dBFS); a delay in an insert graph sleeps
    only after its gap and feedback tail; a reverb whose decay is turned up from 1 s to 10 s half a second into its
@@ -761,8 +784,9 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    the references retaken into `docs/measurements/engine-pi-i4b/`; the allocation probe's scenes unmoved, with a new
    scene whose return sleeps and wakes every bar and one that turns a knob of an effect while it counts.
 8. **The routing nodes.** The four nodes, their docs and previews, `live` and its block of delay (a lifted node's read
-   from its first instance), masking the ports step 6's feeder lists carry (and step 6's rest check at an install, `atRest`, which reads
-   switches and reasons only, learning the live ports), the 50 ms rule; a velocity-layer and an engine-slot example in the tests (not in the
+   from its first instance), a router's and a switch's unselected outputs marked silent (step 7's one mechanism), a selector's and a
+   crossfader's unread inputs not counted as reads (the reader lists gaining the input port; step 6's rest check at an
+   install, `atRest`, which reads switches and reasons only, learning the live ports), the 50 ms rule; a velocity-layer and an engine-slot example in the tests (not in the
    shipped content, which I6 rebuilds).
    *Check:* each node's unselected branches are dormant (backward for the selector and the crossfader at its ends,
    forward for the router's and the switch's outputs) by counters; a choice change crossfades under the −60 dBFS bound,
@@ -783,7 +807,7 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     lane copies measured; X23's 43 rows profiled against I4a's baseline, each with its cause or "no cause found" in the
     ledger; the routed cutoff's stride left to I5 (decision 22); what steps 2 to 6 left it in the ledger (the switch
     state by offset, the rest-state checks, the tables per copy, a dormant producer's zeros summed across the
-    voice→shared boundary and the voice pair's cost on the flagship (step 6's harness), unheard nodes in the stage's loop, a node never fed waiting its tail out, the walk of every
+    voice→shared boundary and the voice pair's cost on the flagship (step 6's harness), unheard nodes in the stage's loop, the walk of every
     copy at a shared switch). ADR-0005's `NodeIO` follows decision 14.
     *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
     rows sorted; golden exact; the allocation probe's scenes unmoved.
@@ -1598,3 +1622,18 @@ performance review, on the rebuild before its rework); against I4a's baseline bo
 week's load, so the exit criterion's comparison waits for a quiet machine. Allocation probe 173 rows within 1 B a
 block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 1.06 (HEAD 0.99), `scene/dormancy` 2.2.
 Mutations: 56 on the rebuild, 41, 22 and 13 on its three rounds, the survivors named above. Commit: 5f4adc7.
+
+After step 6, 2026-11-28. **The comparison with I4a that waited for a quiet machine** (load 2.0 to 2.4): against I4a's
+recorded baseline the tree reads scenes and presets about +10%, but I4a's own code (`git archive e86b154`) run now reads
++6.9% (scenes) and +7.1% (presets) against its own record, so the machine has moved since the baseline was taken, not
+the engine. Timed in one session, interleaved (I4a, tree, tree, I4a; `engine-cpu` and `engine-presets`): the tree
+against I4a's code, scenes +2.4% median, the largest `low-light/6-build` +7.0%; presets +2.5% median over 319 rows, the
+largest `factory/drums/clap/per-voice` +7.6%; no row over 10% (the exit criterion's bound); the two runs of each tree
+within 0.7% of each other on the median. Step 11's comparison is taken the same way, both codes in one session, since
+the stored figures no longer fit the machine. **Step 7's open question** (the report's section 5.5), which the owner
+left to the coordinator: forward dormancy moves onto the buffers' silent state in step 7, one mechanism with sleep;
+step 7's text, its check, the Design's "Sleep" and steps 8 and 10 say so. Why: one statement kept in two mechanisms is
+what the report found under every fault of step 6's first build; the silent state answers by construction what step 6
+had to leave (a node never fed waiting its tail out, a forward wake fading twice, a wake a block late), and it makes
+step 8's router a matter of marking an output silent. Its cost: step 7 takes out step 6's forward half (the feeder
+lists, the forward count, the walk's forward pass) and the twin's schedule changes with it.
