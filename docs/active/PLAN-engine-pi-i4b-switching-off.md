@@ -1597,4 +1597,4 @@ An install's adopt on the audio thread for the 80-node voice at 32 × 4: 1.04 to
 performance review, on the rebuild before its rework); against I4a's baseline both trees read about +8% at this
 week's load, so the exit criterion's comparison waits for a quiet machine. Allocation probe 173 rows within 1 B a
 block of HEAD, `scene/switch` 0, `scene/switch-use` 0, `scene/switch-bypass` 1.06 (HEAD 0.99), `scene/dormancy` 2.2.
-Mutations: 56 on the rebuild, 41, 22 and 13 on its three rounds, the survivors named above.
+Mutations: 56 on the rebuild, 41, 22 and 13 on its three rounds, the survivors named above. Commit: 5f4adc7.
