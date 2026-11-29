@@ -16,6 +16,38 @@ Read by the `implement-plans` skill (`.claude/skills/implement-plans/SKILL.md`) 
 * A junior step that fails its check twice after rework goes to the senior with the full history. A senior step that
   fails three times stops the run: the plan or an ADR is wrong.
 
+## Models
+
+The owner's rule (2026-11-29): Fable is for planning sessions and for analysis or guidance where Opus struggles, not
+for implementing or testing.
+
+* The coordinator (`implement-plans`) runs in an Opus session, as the skill says.
+* Engineers and reviewers run on the model their definition names (`.claude/agents/*.md`). The coordinator never
+  passes `model: "fable"` to an engineer or a reviewer.
+* Fable is passed only for: writing or completing a plan, the analysis of a mechanism whose rework keeps producing
+  blockers (`REPORT-i4b-module-boundaries`, `REPORT-i4b-dormancy`), and guidance the owner asks for. Its output is a
+  report; an Opus senior builds from it.
+
+## Context
+
+* One engineer per step part. Resume it for the step's rework while its context is moderate; spawn a fresh one with a
+  handover (the diff, the last report, the open items) when the context is large or the step is done. A fresh engineer
+  per step by default.
+* A brief quotes the step, the Design paragraphs and the ADR rules it needs, and names the ledger entries to read. It
+  does not say "read the plan in full": the ledger is the coordinator's record, not the engineer's reading.
+
+## Who runs which checks
+
+Each check runs once, by the role that owns it. The final standard does not change; only who runs a check and how often.
+
+| Role | While working | Once, before reporting |
+|---|---|---|
+| Engineer | `npm run typecheck`; the test files it touches (`npx vitest run <files>`) | `npm test`; `npm run golden`; the step's own check; a measurement only where the step's check names one, one run (the probe for the rows the step touches; a CPU pair the check names), no A/B batches against HEAD |
+| Coordinator (the gate) | — | `npm run typecheck`, `npm test`, the link check, the step's check as written; smoke and audio specs by `verification.md`'s map, once per step after the last rework, not per round |
+| `review-performance` | — | the harness A/B against the commit before and the allocation probe: the only role that times scenes and presets |
+| Other reviewers | focused renders and the test files that hold their claims | no full suites |
+| Rework round | the delta's tests | `npm test` once; the reviewers on the delta only |
+
 ## Reviewers by what the step touched
 
 | Paths changed | Reviewers |

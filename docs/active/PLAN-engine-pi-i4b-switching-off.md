@@ -528,6 +528,18 @@ reader lists make cheap to revisit but does not change.
   whose wired audio inputs are all silent follows rule 8 where every one is stopped (a table that moves does not keep
   it awake; it is *dormant*, nothing arrives) and rule 9 where one is quiet (a table that moved in the block keeps it
   awake; it is *sleeping*). The count, the tail kept current, the stop and the wake are the same for both.
+* **A part stopped by silence keeps listening on everything it reads** (the owner's call on 2026-11-29). For the
+  backward walk it is a reader like a running one, at its audio inputs (or what feeds it would stop too, and nothing
+  could wake it) and at its parameters, `cv`, gate and pitch: nothing upstream is stopped because of it, so the LFO or
+  envelope it reads is running in the block it wakes in. Stopped with it, a modulator came back a block after the
+  wake, and an amplifier with its envelope on `cv` played a block of silence and stepped in. No walk follows a stop or
+  a wake by silence. What it costs: a modulator read only by such a part runs on (step 10 measures it; a look-ahead
+  that wakes the modulators first was the alternative, a second place deciding what wakes).
+* **The count stands for ringing out**, so it starts again after an absence for another reason (the node's own switch,
+  a use, backward dormancy): a node that froze rang nothing out meanwhile.
+* **The wake's fade follows backward dormancy**: a node that keeps its input takes rule 4's input fade when backward
+  dormancy kept it from its turn in the block before the wake (its input may have run on, and a feeder that was
+  dormant with it resumes mid-signal), and none when only silence held it then.
 * **Where** (ADR-0008 rule 9): the entry scans in shared stages and insert graphs. Voices end by themselves after 50 ms below −80 dB,
   as now.
 * **The detector** (decision 12) scans the stage's entries once a block for −100 dBFS (|x| below 1e-5 on every
@@ -774,7 +786,9 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
    The two "never" rules stand (a read value output, a tail at the cap), with generators and `sideEffects`. The silent
    state keeps its cause, stopped or quiet, quiet winning (the Design's "Sleep"; the owner's call on 2026-11-28): sleep's
    rule on a table that moved holds only where a quiet buffer is among the silent inputs, so rule 8's filter stops
-   though an LFO moves its cutoff and rule 9's stays awake. ADR-0008 rules 8 and 9 say which silence each reads. Built as
+   though an LFO moves its cutoff and rule 9's stays awake. ADR-0008 rules 8 and 9 say which silence each reads. A part
+   stopped by silence keeps listening on everything it reads (the owner's call on 2026-11-29): the LFO behind the
+   stopped filter runs on, and no walk follows a stop or a wake by silence; ADR-0008 rules 7 and 8 say so. Built as
    step 6's rebuild was: the twin's author extends the oracle to silence and sleep in a worktree, without seeing the
    build, and the build must pass it. ADR-0008 rules 4, 8 and 9 say so; rule 9 follows decisions 12 and 20, ADR-0005's
    `tailSeconds` line decision 13.
@@ -902,7 +916,10 @@ frozen and resumed; dormancy's state kept with the node, one stop and one wake f
 walk at an install's adopt, nothing running because an install happened. On 2026-11-28, before step 7, the owner
 chose for its one mechanism: a silent buffer keeps its cause (stopped, or quiet from an entry scan, quiet winning), so
 rule 8 (row 17) and rule 9 (row 20) each stand where they applied before; the Design's "Waking" bullet for sleep follows
-step 7's text (a node stopped by silence is reset at its wake: its tail passed while it counted).
+step 7's text (a node stopped by silence is reset at its wake: its tail passed while it counted). On 2026-11-29,
+while step 7 was built, the owner chose: a part stopped by silence keeps listening on everything it reads, so its
+modulators run on and are there when it wakes (over a look-ahead that would wake them first); ADR-0008 rules 7 and 8
+say so, rule 8 losing "the LFO … goes dormant after it".
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
