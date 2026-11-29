@@ -30,9 +30,15 @@ for implementing or testing.
 
 ## Context
 
-* One engineer per step part. Resume it for the step's rework while its context is moderate; spawn a fresh one with a
-  handover (the diff, the last report, the open items) when the context is large or the step is done. A fresh engineer
-  per step by default.
+* One engineer per step part. Resume it for the step's rework while its context is under about 300k tokens (the
+  `subagent_tokens` of its last notification); past that, after a usage-limit stop, or when the step is done, spawn a
+  fresh one with a handover (the diff, the last report condensed, the open items). A fresh engineer per step by
+  default. (Step 7: two resumed engineers reached 965k and 560k; their fresh replacements finished at 275k and 297k.)
+* A report to the coordinator stays under about 800 words plus its tables of numbers: what changed, the real output,
+  the open questions. Long traces, logs and per-cell lists go to a file in the scratchpad, named in the report. The
+  reports are what fills the coordinator's context.
+* The coordinator starts a fresh session after each committed step once its own context is past half (the skill's
+  rule); the ledger resumes it.
 * A brief quotes the step, the Design paragraphs and the ADR rules it needs, and names the ledger entries to read. It
   does not say "read the plan in full": the ledger is the coordinator's record, not the engineer's reading.
 
