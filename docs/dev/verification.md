@@ -306,7 +306,7 @@ A render of the shipped content, stored as audio, answers "did the sound change?
 is 61 renders (both examples' scenes, the demo project's, the Starters' tracks and the Factory's items), described in the
 first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after a
 listening check of the renders that changed: the manifest, the fingerprints and the list of what changed are in
-[measurements/engine-pi-i4a](../measurements/engine-pi-i4a/changed-renders.md) (`references.json`, `fingerprints/`;
+[measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md) (`references.json`, `fingerprints/`;
 `MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder). The set the engine work started from stays in
 git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
 `npm run golden` is `GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it

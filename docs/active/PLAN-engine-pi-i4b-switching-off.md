@@ -1679,3 +1679,32 @@ what the report found under every fault of step 6's first build; the silent stat
 had to leave (a node never fed waiting its tail out, a forward wake fading twice, a wake a block late), and it makes
 step 8's router a matter of marking an output silent. Its cost: step 7 takes out step 6's forward half (the feeder
 lists, the forward count, the walk's forward pass) and the twin's schedule changes with it.
+
+Step 7: sleep and the tails from held values, forward dormancy on the buffers' silent state. Built in parallel: the mechanism
+in the main checkout (`instrument/silence.ts`), the twin extended to silence and sleep in a worktree by engineers who did not
+see it (1508 cells; it passes). The two step-7 Fable engineers hit their limit mid-round and were replaced by fresh Opus seniors
+(the owner's model rule, `dev/agent-assignments.md`). **The owner's calls while building**, all written into the Design's
+"Sleep": silence keeps its cause, stopped or quiet; a part stopped by silence keeps listening on everything it reads; the count
+starts again after another absence; the wake's fade follows backward dormancy; the deadline from the count's start and the
+longest tail; verify before stopping (a node stops only if its last counted turn's output was under −80 dBFS), after three
+review rounds each found a corner where a filter's tail estimate was short; nothing stops in the block after an install (a
+narrow fourth round, allowed with "commit whatever its review finds"). Reviews: four on the build, then correctness and DSP on
+each round; blockers fixed: a shortened tail cutting (−7.8 dBFS), a sleeping node never waking after an install, a reused
+voice keeping "fed", per-block declarations and allocation, the filter and EQ tails from the peak (cuts from −44 to under
+−80), a shared tail cache across voices, a gain-0 shortcut of the coordinator's (+44 dBFS), the guard reading zeroed buffers
+after an install (−64.4); one engine-side departure from the twin found and fixed (an audio-rate table "moved" by a 1e-14
+recomputation). **Stated limits** (for step 11): an amplifying node with no tail (a gain) fed a quiet input stops at once;
+input under −100 dBFS arriving while a node is stopped is dropped; a sleeping node's watched values stand still; silence does
+not pass a switchless node; a global producer's wake seen a block early (counters only); a node never fed in a chain behind an
+off part waits its own tail (only the first stops in block 2). **Left for step 10**: the sleeping return +0.11 µs a block
+over the empty one (the entry scan; an `Int32Array` scan measured −0.034 µs); the declarations' returned double boxing
+(`scene/sleep-knob` 7.95 B a block; a `Float64Array` out-slot is a contract change for the owner, with X24); `7-drop` 5.1 B a
+block from late tier-up in the probe's windows (0 on a second measurement); the probe's warm-up rule; a use's fade scaling a
+member's output before the guard reads it (unverified); no install-over-guard case in an instrument's shared or voice stage;
+a zero-frame block after an adopt clearing the mark; the modulators running on behind sleeping parts; the highpass at low Q
+declaring up to 15× its ring; `fullRate` carrying two meanings. Numbers: 7438 unit tests; typecheck; links 165 files; golden
+six renders beyond 1e-6 against I4a, all under −104 dBFS ([changed-renders](../measurements/engine-pi-i4b/changed-renders.md)),
+then retaken into `docs/measurements/engine-pi-i4b/` at 3b943a0 (golden 184 exact against it); smoke 278, audio 37; scenes and
+presets against 44222dd, no row over +10% (worst scene `low-light/7-drop` +5.4%, presets +4.1%; `demo/4` −29.6%,
+`low-light/arp/idle` −13.6%); allocation probe 175 rows, `scene/sleep` 0, `scene/switch` 0, `scene/switch-use` 0. The
+check's "the empty return's cost within the floor" does not hold (+0.11 µs, the scan): for the owner. Commit: 3b943a0.
