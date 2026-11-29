@@ -2,12 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { type ModuleDefinition, type Patch, type PatchConnection, type PatchNode, flattenScopes } from '../patch'
 import { type PlanStage, compileGraphPlan, compileInstrumentPlan } from './plan'
 import {
-  FEED_OUTSIDE,
-  FEED_PAIRED,
   NODE_FORWARD,
   NODE_SIDE,
   NODE_UNHEARD,
-  OUTSIDE_GLOBAL,
   OUTSIDE_SHARED,
   type PlanDormancy,
   READ_ACROSS,
@@ -22,7 +19,9 @@ import {
 } from './plan-dormancy'
 
 /*
- * The plan's reader and feeder lists (I4b step 6, "Dormancy"): compiled with the plan, per stage, in typed arrays; what the walk reads.
+ * The plan's reader lists and flags (I4b steps 6 and 7, "Dormancy" and "Sleep"): compiled with the plan, per stage, in typed arrays; what
+ * the walk reads, and which nodes may stop when nothing arrives. No feeder list: what arrives is the silent state of the buffers a node's
+ * audio inputs read, which the running stage reads (`silence.ts`).
  */
 
 const RATE = 48000
@@ -54,25 +53,10 @@ const readersOf = (stage: PlanStage, id: string, shared?: PlanStage): Array<read
   return found.sort((a, b) => (a[0] < b[0] ? -1 : 1))
 }
 
-/** Node `id`'s feeders: `[feeder id or 'outside' or 'global:<id>', its input port, flags, the uses crossed]`. */
-const feedersOf = (stage: PlanStage, id: string, global?: PlanStage): Array<readonly [string, number, number, string]> => {
-  const plan = stage.dormancy as PlanDormancy
-  const n = indexOf(stage, id)
-  const found: Array<readonly [string, number, number, string]> = []
-  for (let e = plan.feedStart[n] as number; e < (plan.feedStart[n + 1] as number); e++) {
-    const feeder = plan.feeder[e] as number
-    const name = feeder === FEED_OUTSIDE ? 'outside' : feeder < 0 ? `global:${(global as PlanStage).nodes[-1 - feeder]?.id}` : (stage.nodes[feeder] as PlanStage['nodes'][number]).id
-    const crossed: string[] = []
-    for (let c = plan.crossStart[e] as number; c < (plan.crossStart[e + 1] as number); c++) crossed.push(`${(stage.scopes as NonNullable<PlanStage['scopes']>)[plan.cross[c] as number]?.id}${plan.crossPaired[c] === 1 ? '+' : ''}`)
-    found.push([name, plan.feedPort[e] as number, plan.feedHow[e] as number, crossed.join(',')])
-  }
-  return found
-}
-
 const flagsOf = (stage: PlanStage, id: string): number => (stage.dormancy as PlanDormancy).flags[indexOf(stage, id)] as number
 
 describe('the flags', () => {
-  it('a node not heard, a `sideEffects` node, and a node that may go forward dormant (a switch, an audio input wired, no output read that carries a value, not a generator)', () => {
+  it('a node not heard, a `sideEffects` node, and a node that may stop when nothing arrives (a switch, an audio input wired, no output read that carries a value, not a generator)', () => {
     const patch: Patch = {
       nodes: [node('in', 'trackIn'), node('osc', 'oscillator'), node('g', 'gain'), node('lv', 'level'), node('show', 'display'), node('loose', 'lfo'), node('m', 'add'), node('c1', 'compressor'), node('c2', 'compressor'), node('cg', 'gain'), node('out', 'trackOut')],
       connections: [
@@ -187,7 +171,7 @@ describe('the readers', () => {
 })
 
 describe('what a stage reads of another (`outside`)', () => {
-  it('a voice stage a shared node reads; a voice node a global node feeds at an audio input; neither: nothing in the other stages can change what runs in it', () => {
+  it('a voice stage a shared node reads; any other: nothing in the other stages changes what its walk finds (a global node into an audio input is read as that buffer\'s silent state, with no walk)', () => {
     const voice = (extra: PatchNode[], more: PatchConnection[]): Patch => ({
       nodes: [node('note', 'note'), node('osc', 'oscillator'), node('g', 'gain'), node('out', 'output'), ...extra],
       connections: [wire('note.pitch', 'osc.param:pitch'), wire('osc.out', 'g.in'), ...more],
@@ -199,9 +183,9 @@ describe('what a stage reads of another (`outside`)', () => {
     // A global Random on a parameter: a value, not a feed.
     const routed = compileInstrumentPlan(voice([node('r', 'random')], [wire('g.out', 'out.in'), wire('r.out', 'g.param:gain', 0.1)]), { sampleRate: RATE })
     expect((routed.voice.dormancy as PlanDormancy).outside).toBe(0)
-    // The same Random into the gain's audio input: a feeder in the global stage.
+    // The same Random into the gain's audio input: the gain reads that buffer's silent state itself, as its order reaches it.
     const fed = compileInstrumentPlan(voice([node('r', 'random')], [wire('g.out', 'out.in'), wire('r.out', 'g.in')]), { sampleRate: RATE })
-    expect((fed.voice.dormancy as PlanDormancy).outside).toBe(OUTSIDE_GLOBAL)
+    expect((fed.voice.dormancy as PlanDormancy).outside).toBe(0)
     // A shared delay reads the voice's gain.
     const shared = compileInstrumentPlan(voice([node('d', 'delay')], [wire('g.out', 'd.in'), wire('d.out', 'out.in')]), { sampleRate: RATE })
     expect((shared.voice.dormancy as PlanDormancy).outside).toBe(OUTSIDE_SHARED)
@@ -209,49 +193,44 @@ describe('what a stage reads of another (`outside`)', () => {
   })
 })
 
-describe('the feeders', () => {
-  it('only what an input that carries audio reads: a node, a paired output, a global node, a voice→shared boundary', () => {
+describe('no feeder list (I4b step 7: forward dormancy by the buffers\' silent state)', () => {
+  it('a walking plan holds its flags, its reader lists, its uses\' parents and what it reads of another stage, and nothing else', () => {
     const patch: Patch = {
       nodes: [node('note', 'note'), node('k', 'control'), node('osc', 'oscillator'), node('p', 'pan', {}, { whenInactive: 'bypass' }), node('g', 'gain'), node('d', 'delay'), node('out', 'output'), node('outShared', 'output')],
+      connections: [wire('note.pitch', 'osc.param:pitch'), wire('osc.out', 'p.in'), wire('p.out', 'g.in'), wire('k.out', 'g.in'), wire('k.out', 'g.cv'), wire('g.out', 'out.in'), wire('g.out', 'd.in'), wire('d.out', 'outShared.in')],
+    }
+    const plan = compileInstrumentPlan(patch, { sampleRate: RATE })
+    for (const stage of [plan.voice, plan.shared]) {
+      expect((stage.dormancy as PlanDormancy).walks).toBe(true)
+      expect(Object.keys(stage.dormancy as PlanDormancy).sort()).toEqual(['flags', 'how', 'outside', 'readStart', 'reader', 'useParent', 'walks'])
+    }
+    // Who may stop when nothing arrives is a flag: the gain (a pan's paired output and a global control at its audio input), the
+    // shared delay (a `sum` boundary at its input); a generator never.
+    expect(flagsOf(plan.voice, 'g') & NODE_FORWARD).toBe(NODE_FORWARD)
+    expect(flagsOf(plan.shared, 'd') & NODE_FORWARD).toBe(NODE_FORWARD)
+    expect(flagsOf(plan.voice, 'osc') & NODE_FORWARD).toBe(0)
+  })
+
+  it('a node that may stop by silence carries no mark for what it reads besides its audio: stopped so, it still reads all of it (ADR-0008 rule 7), and a read at a parameter is a read like one at an audio input', () => {
+    const patch: Patch = {
+      nodes: [
+        node('note', 'note'), node('k', 'control'), node('osc', 'oscillator'), node('l', 'lfo'), node('env', 'envelope'),
+        node('routed', 'filter'), node('bound', 'gain'), node('cv', 'gain'), node('plain', 'gain'), node('knob', 'gain'),
+        node('d', 'delay'), node('after', 'gain'), node('out', 'output'), node('outShared', 'output'),
+      ],
       connections: [
-        wire('note.pitch', 'osc.param:pitch'),
-        wire('osc.out', 'p.in'),
-        wire('p.out', 'g.in'),
-        wire('k.out', 'g.in'),
-        wire('k.out', 'g.cv'),
-        wire('g.out', 'out.in'),
-        wire('g.out', 'd.in'),
-        wire('d.out', 'outShared.in'),
+        wire('note.pitch', 'osc.param:pitch'), wire('note.gate', 'env.gate'),
+        wire('osc.out', 'routed.in'), wire('l.out', 'routed.param:cutoff', 0.2), wire('routed.out', 'bound.in'), wire('l.uni', 'bound.param:gain'),
+        wire('bound.out', 'cv.in'), wire('l.uni', 'cv.cv'), wire('cv.out', 'plain.in'), wire('plain.out', 'knob.in'), wire('k.out', 'knob.param:gain'), wire('knob.out', 'out.in'),
+        wire('knob.out', 'd.in'), wire('d.out', 'after.in'), wire('env.out', 'after.param:gain'), wire('after.out', 'outShared.in'),
       ],
     }
     const plan = compileInstrumentPlan(patch, { sampleRate: RATE })
-    // The gain: the pan at its audio input (a paired output), the global control there too; its cv carries a value and does not count.
-    expect(feedersOf(plan.voice, 'g', plan.global)).toEqual([['p', 0, FEED_PAIRED, ''], ['global:k', 0, 0, '']])
-    expect(feedersOf(plan.shared, 'd', plan.global)).toEqual([['outside', 0, 0, '']])
-    // A generator has none: it never goes forward dormant.
-    expect(feedersOf(plan.voice, 'osc', plan.global)).toEqual([])
-  })
-
-  it('a reader outside a use crosses its port point, outermost first, paired where the use passes its pair there', () => {
-    const inner: ModuleDefinition = {
-      id: 'pd-inner',
-      name: 'Inner',
-      patch: { nodes: [node('osc', 'oscillator')], connections: [] },
-      inputs: [],
-      outputs: [{ id: 'out', label: 'Out', inner: { node: 'osc', port: 'out' } }],
-      knobs: [],
-    }
-    const outer: ModuleDefinition = {
-      id: 'pd-outer',
-      name: 'Outer',
-      patch: { nodes: [node('v', 'module', {}, { moduleId: inner.id })], connections: [] },
-      inputs: [],
-      outputs: [{ id: 'out', label: 'Out', inner: { node: 'v', port: 'out' } }],
-      knobs: [],
-    }
-    const patch: Patch = { nodes: [node('u', 'module', {}, { moduleId: outer.id }), node('f', 'filter'), node('out', 'trackOut')], connections: [wire('u.out', 'f.in'), wire('f.out', 'out.in')] }
-    const scoped = flattenScopes(patch, [inner, outer])
-    const stage = compileGraphPlan(scoped.patch, { sampleRate: RATE, scopes: scoped.scopes }).stage
-    expect(feedersOf(stage, 'f')).toEqual([['u/v/osc', 0, 0, 'u,u/v']])
+    // Each may stop by silence, and the flag says that alone, whatever modulates it.
+    for (const id of ['routed', 'bound', 'cv', 'plain', 'knob']) expect(flagsOf(plan.voice, id)).toBe(NODE_FORWARD)
+    for (const id of ['d', 'after']) expect(flagsOf(plan.shared, id)).toBe(NODE_FORWARD)
+    // The LFO's reads at the filter's cutoff, the gain's parameter and the gain's `cv` are plain reads; so is the envelope's across.
+    expect(readersOf(plan.voice, 'l', plan.shared)).toEqual([['bound', READ_RUN, 0], ['cv', READ_RUN, 0], ['routed', READ_RUN, 0]])
+    expect(readersOf(plan.voice, 'env', plan.shared)).toEqual([['after', READ_RUN, READ_ACROSS]])
   })
 })

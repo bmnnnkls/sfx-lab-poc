@@ -213,8 +213,8 @@ export interface PlanStage {
    */
   readonly sinkInputs?: readonly PlanSinkInput[]
   /**
-   * Its reader and feeder lists and its unheard nodes (`plan-dormancy.ts`, ADR-0008 rules 7, 8 and 10): what the worklet's walk reads to
-   * skip what need not run (`dormancy.ts`). Absent where nothing is ever dormant.
+   * Its reader lists, its unheard nodes and the nodes that may stop when nothing arrives (`plan-dormancy.ts`, ADR-0008 rules 7 to 10):
+   * what the worklet reads to skip what need not run (`dormancy.ts`, `silence.ts`). Absent where nothing is ever dormant.
    */
   readonly dormancy?: PlanDormancy
 }
@@ -827,8 +827,8 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
     table,
     new Set(boundaries.map(({ source }) => source)),
   ) as [PlanStage, PlanStage, PlanStage]
-  // Dormancy (ADR-0008 rules 7, 8 and 10): the global stage only skips what no sink reads (decision 5); the shared stage walks, reading
-  // the global stage's switches; each voice copy walks, reading the shared stage's readers of the boundaries and the global switches.
+  // Dormancy (ADR-0008 rules 7 to 10): the global stage only skips what no sink reads (decision 5); the shared stage walks; each voice
+  // copy walks, reading the shared stage's readers of the boundaries.
   const mode = dormancyModeOf(settings.dormancy)
   const globalSwitches = switchesIn(globalStage)
   const sharedSwitches = switchesIn(sharedStage)

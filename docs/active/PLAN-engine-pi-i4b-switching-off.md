@@ -537,6 +537,17 @@ reader lists make cheap to revisit but does not change.
   that wakes the modulators first was the alternative, a second place deciding what wakes).
 * **The count stands for ringing out**, so it starts again after an absence for another reason (the node's own switch,
   a use, backward dormancy): a node that froze rang nothing out meanwhile.
+* **The count's deadline** (the owner's calls on 2026-11-29, settled in step 7's rework): the deadline is the count's start
+  plus the longest tail the node's values have given since (worked out at the start and after each turn whose held
+  values changed), so a tail turned down never cuts what is still sounding and a moving table cannot hold a node awake
+  under rule 8. Under a quiet cause a turn in which a table moved keeps the node awake with no tail worked out, and the
+  count starts again at the first turn that ends with its tables still. An audio-rate table moved where it handed the
+  node a buffer, a block-rate one where its held value changed. A voice's start from silence clears what every node was
+  fed: the voice ended below −80 dB.
+* **Verify before stopping** (the owner's call on 2026-11-29, after three rounds of estimates found short): a node past
+  its deadline whose last turn was a counted one stops only if that turn's output was under −80 dBFS on every frame of
+  every output, else it runs on and asks again; a wrong tail can only delay a stop. Nothing stops by silence in a first
+  block, nor in the block after an install (whose kept nodes hold new, zeroed buffers there).
 * **The wake's fade follows backward dormancy**: a node that keeps its input takes rule 4's input fade when backward
   dormancy kept it from its turn in the block before the wake (its input may have run on, and a feeder that was
   dormant with it resumes mid-signal), and none when only silence held it then.

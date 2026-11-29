@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { findNodeDefinition } from '../dsp'
 import { findExampleProject, loadFactoryModule } from '../examples'
 import { type Patch, noteGraphFrom } from '../patch'
 import { type Project, addTrack, createClip, createDemoProject, createEmptyProject, createNote, createTrack, setClipAt } from '../project'
@@ -39,6 +40,18 @@ describe('the declared tails and gaps the bounce reads', () => {
       expect(nodeTailSeconds(node(type), RATE), type).toBe(0)
       expect(nodeGapSeconds(node(type), RATE), type).toBe(0)
     }
+  })
+
+
+  it('reads them at the values a running node holds where it is given them: a comb bound to the note playing C1 declares the tail of C1 (BACKLOG X20)', () => {
+    const comb = node('comb', { feedback: 0.9, pitch: 60 })
+    const stored = nodeTailSeconds(comb, RATE, 1)
+    // The comb's parameters by index as its running node holds them: its pitch where the binding left it, C1.
+    const held = Float64Array.from(findNodeDefinition('comb')!.params, (spec) => (spec.id === 'pitch' ? 24 : ((comb.params as Record<string, number>)[spec.id] ?? spec.default)))
+    const atC1 = nodeTailSeconds(comb, RATE, 1, held)
+    // Three octaves down the loop is eight times as long, and its first return with it: 7.9 times the tail (6.7 at a feedback nearer 1).
+    expect(atC1 / stored).toBeGreaterThan(6.7)
+    expect(atC1 / stored).toBeLessThan(8.1)
   })
 
   it('a lifted node declares its widest channel’s: a Reverb’s and a Delay’s Spread lengthen the later channels (two unless told)', () => {

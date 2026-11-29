@@ -10,6 +10,7 @@ import { type RunningStage, runStage, setStageSample, stageReadouts } from './ex
 import { type InstrumentBuild, type InstrumentVoices, type RunningInstrument, instrumentBuild, poolVoices, voicesOf } from './instrument-build'
 import { type Lanes, type UnisonSettings, laneCount } from './lanes'
 import type { InstrumentPlan, PlanBoundary } from './plan'
+import { scanEntry } from './silence'
 import { type BoundaryHold, followBoundary } from './switch'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable, setTuneTable } from './tune-table'
@@ -71,6 +72,8 @@ export class Instrument implements EffectiveSource {
   private readonly crossTargets: readonly Float32Array[]
   /** Every channel of every `sum` boundary's target, emptied before the voices add into them. */
   private readonly crossChannels: readonly Float32Array[]
+  /** Each `sum` boundary's target, its channels in a list: the shared stage's entries, scanned for silence before it runs. */
+  private readonly entryChannels: ReadonlyArray<readonly Float32Array[]>
   /** The `newest` boundaries' targets, one channel each, in the plan's order; each voice's own buffers are `Voice.newestSources`. */
   private readonly newestTargets: readonly Float32Array[]
   /** Each `newest` target in a list of its own, as `downmixInto` writes it. */
@@ -173,6 +176,7 @@ export class Instrument implements EffectiveSource {
     this.voiceTargets = mix.voiceTargets
     this.crossTargets = mix.crossTargets
     this.crossChannels = mix.crossChannels
+    this.entryChannels = mix.entryChannels
     this.newestTargets = mix.newestTargets
     this.newestLists = mix.newestLists
     this.newestMatrices = mix.newestMatrices
@@ -574,6 +578,13 @@ export class Instrument implements EffectiveSource {
     const shared = this.shared.context
     shared.frames = frames
     shared.tempo = this.tempo
+    // The shared stage's entries, the `sum` boundaries' targets as the voices and the sanitizing left them, scanned for silence once a
+    // block before its nodes run (ADR-0008 rule 9): a shared effect whose input is quiet counts its tail, and sleeps.
+    const silence = this.shared.silence
+    if (silence !== null && frames > 0) {
+      const entries = this.entryChannels
+      for (let e = 0; e < entries.length; e++) scanEntry(silence, e, entries[e] as readonly Float32Array[], frames)
+    }
     runStage(this.shared)
     if (holds.length > 0 && frames > 0) {
       const targets = this.newestTargets
@@ -614,7 +625,7 @@ export class Instrument implements EffectiveSource {
       const voice = voices[v] as Voice
       if (!voice.active) continue
       const stages = voice.laneStages
-      for (let lane = 0; lane < stages.length; lane++) walkCopy(stages[lane] as RunningStage, shared, global, across)
+      for (let lane = 0; lane < stages.length; lane++) walkCopy(stages[lane] as RunningStage, shared, across)
     }
   }
 }

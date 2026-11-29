@@ -31,6 +31,11 @@ import { type MeasuredRow, measuredRow, median, timeInterleaved } from './timing
  * The figure is the median of those differences; the floor is their spread (largest less smallest), in µs. A pair is within the floor
  * when the heavy patch costs no more than that above the light one (one that measures faster is within it).
  *
+ * **The sleeping return** (I4b step 7, ADR-0008 rule 9): a return's graph, *Return in* into a reverb into *Track out*, at two channels,
+ * given noise for a while and then silence until the reverb sleeps (its tail passed), against the empty return (*Return in* into *Track
+ * out*), both timed on silence, as paired differences (`dormancy/sleeping-return/with-reverb` and `/empty`). What is left above the empty
+ * return is the entry scan (every frame of both channels read once a block, while the reverb listens) and the sleeping reverb's check of it.
+ *
  * **The voice-stage pair.** The flagship reference voice (`patches.ts`) at 8 voices × 4 lanes, a chord of eight held, with a branch
  * (an oscillator on the note's pitch, an LFO on a filter's cutoff, in the voice; a reverb and a gain, in the shared stage, to an output of
  * its own) made dormant by its gain stored off, against the flagship alone (`dormancy/voice-off-reader/with-branch` and `/without`); and,
@@ -171,6 +176,61 @@ export const measureDormancyPairs = (pairs: readonly DormancyPair[] = dormancyPa
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// The sleeping return
+
+/** A return's graph: *Return in* to *Track out*, through a reverb (`reverb`) or straight. */
+export const returnPatch = (reverb: boolean): Patch => ({
+  nodes: [node('in', 'returnIn'), ...(reverb ? [node('rev', 'reverb', { mix: 1 })] : []), node('out', 'trackOut')],
+  connections: reverb ? [wire('r1', 'in.out', 'rev.in'), wire('r2', 'rev.out', 'out.in')] : [wire('r1', 'in.out', 'out.in')],
+})
+
+/** The blocks of noise a sleeping-return case is given before its silence, and the blocks of silence before it is timed (past the reverb's tail, 3.2 s). */
+export const RETURN_SOUND_BLOCKS = 200
+export const RETURN_SILENT_BLOCKS = 1600
+
+/** A return's graph of `patch` at two channels: `sound(blocks)` plays noise into it, `run(blocks)`, the timed part, silence. */
+export class ReturnCase {
+  private slot = 0
+  readonly graph: FxGraph
+  private readonly noise = ringFor('noise', MAX_BLOCK_FRAMES).map((block): Channels => [block, block])
+  private readonly silence: Channels = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
+
+  constructor(readonly id: string, patch: Patch) {
+    this.graph = fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount(), 2, 2)
+  }
+
+  sound(blocks: number): void {
+    for (let block = 0; block < blocks; block++) {
+      this.graph.process(this.noise[this.slot] as Channels, BLOCK_SIZE)
+      this.slot = this.slot === RING_BLOCKS - 1 ? 0 : this.slot + 1
+    }
+  }
+
+  run(blocks: number): void {
+    const { graph, silence } = this
+    for (let block = 0; block < blocks; block++) graph.process(silence, BLOCK_SIZE)
+  }
+}
+
+/** The sleeping return against the empty one (see the header): both given noise, then silence until the reverb sleeps, then timed. */
+export const measureSleepingReturn = (): DormancyRow[] => {
+  const cases = [new ReturnCase('dormancy/sleeping-return/with-reverb', returnPatch(true)), new ReturnCase('dormancy/sleeping-return/empty', returnPatch(false))]
+  for (const each of cases) {
+    each.sound(RETURN_SOUND_BLOCKS)
+    each.run(RETURN_SILENT_BLOCKS)
+    each.run(WARM_UP_BLOCKS)
+  }
+  const blocks = cases.map((each) => {
+    const start = performance.now()
+    each.run(TRIAL_BLOCKS)
+    return trialBlocks(performance.now() - start, TRIAL_BLOCKS)
+  })
+  const times = timeInterleaved(cases.map((each, index) => () => each.run(blocks[index] as number)), DORMANCY_TRIALS)
+  const rows = cases.map((each, index) => measuredRow(each.id, 'us/block', times[index] as number[], blocks[index] as number, 1000))
+  return [paired(rows[0] as MeasuredRow, rows[1] as MeasuredRow), rows[1] as MeasuredRow]
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // The voice-stage pair
 
 export const VOICE_PAIR_VOICES = 8
@@ -280,7 +340,7 @@ const timeVoiceWalks = (instrument: Instrument, count: number): number => {
     for (let lane = 0; lane < lanes.length; lane++) {
       const copy = lanes[lane] as RunningStage
       copy.switchEvents[WALK] = 1
-      walkDormancy(copy, running.shared, running.global)
+      walkDormancy(copy, running.shared)
     }
   }
   return performance.now() - start

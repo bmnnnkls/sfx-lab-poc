@@ -11,10 +11,11 @@ import {
 } from '../dsp'
 import { type RunningDormancy, restartDormancy } from './dormancy'
 import type { RunningTable } from './param-table'
-import { CLOCK_START, EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, copyInputs, fadeInputs as fadeSwitchInputs, fadeOutputs, firstRead, freshSwitches, gainInputs, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear, wakeGains, wakeOver } from './switch'
+import { CLOCK_FRAMES, LISTEN_COUNTS, LISTEN_QUIET, LISTEN_STOPS, type Listening, type StageSilence, counted, listen, listening, movedTables, stirs, watchTables } from './silence'
+import { CLOCK_START, EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, copyInputs, emptied, fadeInputs as fadeSwitchInputs, fadeOutputs, firstBlock, firstRead, freshSwitches, gainInputs, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear, wakeGains, wakeOver } from './switch'
 import { type RunningBypass, clearLines, feedLines, restartLines } from './switch-bypass'
 import { NO_SCOPE_FLAGS, type RunningScopes, SCOPE_AFTER, SCOPE_FADE_IN, SCOPE_FIRST, SCOPE_SWAP, fadeInnerInputs, innerInputGains, refresh as refreshScopes, scopeAfter, scopeEnd, scopeStart, scopeFirstReads, swapIn } from './scope'
-import { REASONS, SKIP_WORK, skippedTurn, startFromSilence, woken } from './suspend'
+import { REASONS, REASON_ASLEEP, SKIP_WORK, skippedTurn, startFromSilence, woken } from './suspend'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -67,9 +68,12 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  * every block, since its pairs read their inputs' buffers.
  *
  * A node that has a reason not to take its turn (`suspend.ts`: it is inside a use that is not running, the walk at a block's end found it
- * dormant, or its plan does not hear it; ADR-0008 rules 7, 8, 10 and 13) is skipped at the top of the loop by one test of its byte, after
- * the uses' work for the node before it: no sums, no tables, no `process`, what it wrote cleared at the first block it is skipped; while
- * no byte is set, the stage checks one reference per node.
+ * dormant, its plan does not hear it, or silence has stopped it; ADR-0008 rules 7 to 10 and 13) is skipped at the top of the loop by one
+ * test of its byte, after the uses' work for the node before it: no sums, no tables, no `process`, what it wrote cleared at the first
+ * block it is skipped; while no byte is set, the stage checks one reference per node. A node that may stop when nothing arrives at its
+ * audio inputs (rules 8 and 9, `silence.ts`) reads those buffers' silent state as the loop reaches it, while something the stage reads
+ * may be silent (one check a block otherwise): it counts its tail and stops there, and one that silence has stopped wakes there, in the
+ * block an input of it is no longer silent.
  *
  * A node's audio inputs under a fade (an install's, a use's around it, its own switch's, a wake's from dormancy: ADR-0008 rule 4) are
  * read from one scratch: the sources are put there once and every fade in force multiplies its gain in, so the gains are one product
@@ -204,6 +208,11 @@ export interface RunningNode {
   aliased: number
   /** How many of its tables' bindings go back from a held value to their source now (`RunningTable.blend`), each block before they run. */
   blending: number
+  /**
+   * For a node that may stop when nothing arrives (ADR-0008 rules 8 and 9): where the silent state of each buffer its wired audio inputs
+   * read is (`silence.ts`); null for the others, and in a stage that does not walk.
+   */
+  readonly listens: Listening | null
 }
 
 /** Where `setStageRouteDepth` finds a route: its table and its place there. */
@@ -250,9 +259,10 @@ export interface RunningStage {
    */
   readonly holds: readonly HoldLink[]
   /**
-   * The frames it has rendered (element 0), which a switch's absence is counted in (ADR-0008 rule 6); where its dormancy next has a
-   * forward count to end (element 1, `dormancy.ts`); and the clock at its last start from silence (`switch.ts`'s `CLOCK_START`): while
-   * the two are the same its next block is its first block from silence.
+   * The frames it has rendered (element 0), which a switch's absence and a silent count are counted in (ADR-0008 rules 6, 8 and 9); the
+   * clock at the first frame of the last block in which nothing it reads was silent (`silence.ts`'s `CLOCK_CLOSED`); the clock at its
+   * last start from silence (`switch.ts`'s `CLOCK_START`): while that and element 0 are the same its next block is its first block
+   * from silence; and the frames of the block before (`CLOCK_FRAMES`).
    */
   readonly clock: Float64Array
   /**
@@ -265,22 +275,27 @@ export interface RunningStage {
   /** Every bypass of it with a latency line, its nodes' and its uses' points': a voice that starts from silence starts them from silence. */
   readonly lines: readonly RunningBypass[]
   /**
-   * Its dormancy (`dormancy.ts`, ADR-0008 rules 7, 8 and 10): the nodes not heard, and what the walk at a block's end reads; null where
+   * Its dormancy (`dormancy.ts`, ADR-0008 rules 7 and 10): the nodes not heard, and what the walk at a block's end reads; null where
    * nothing of it is ever dormant (`PlanStage.dormancy`).
    */
   readonly dormancy: RunningDormancy | null
   /**
-   * Per node, why it does not take its turn (`suspend.ts`: inside a use that is not running, dormant, not heard), and whether its inputs
-   * are under a wake fade; empty for a stage in which nothing can be either. `marked` counts the bytes that are set.
+   * Its part in the silence rule (`silence.ts`, ADR-0008 rules 8 and 9): its entries' scans and the stage it reads besides its own; null
+   * where no node of it can stop by silence (none qualifies, or its plan does not walk).
+   */
+  readonly silence: StageSilence | null
+  /**
+   * Per node, why it does not take its turn (`suspend.ts`: inside a use that is not running, dormant, not heard, stopped by silence), and
+   * whether its inputs are under a wake fade; empty for a stage in which nothing can be either. `marked` counts the bytes that are set.
    */
   readonly reasons: Uint8Array
   marked: number
   /** `reasons` while one is set, null otherwise: the only thing `runStage` checks then. */
   skips: Uint8Array | null
   /**
-   * Its nodes' states may hold what a start from silence puts back and its bytes do not show (a forward count, a wake fade, a reason
-   * from the copy an install made it over): it was made over a running graph, or a walk has run on it, since it last started from
-   * silence (`suspend.ts`'s `startFromSilence`, which runs where this is set; nothing else leaves a start anything to put back). Only
+   * Its nodes' states may hold what a start from silence puts back and its bytes do not show (a silent count, a wake fade, a reason
+   * from the copy an install made it over): it was made over a running graph, or a walk has run on it, or a silent count has begun in
+   * it, since it last started from silence (`suspend.ts`'s `startFromSilence`, which runs where this is set; nothing else leaves a start anything to put back). Only
    * a voice's copies start from silence: on an instrument's shared and global stages and on an insert graph nothing reads this or
    * clears it, but an install before the stage's first block (`dormancy.ts`'s `adoptDormancy`).
    */
@@ -348,6 +363,8 @@ export const resetStage = (stage: RunningStage): void => {
     const node = nodes[n] as RunningNode
     const runs = node.runs
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).reset()
+    // It holds nothing from here on, until it is fed (ADR-0008 rules 8 and 9: a node never fed since its reset waits out no tail).
+    if (node.switch !== null) emptied(node.switch, stage.clock)
     // On top of any set from outside since the last block, which every voice is still to see.
     const created = node.createdLatched
     const latched = node.latched
@@ -597,6 +614,16 @@ export const runStage = (stage: RunningStage): void => {
   const scopeFlags = scopes === null ? NO_SCOPE_FLAGS : scopes.flags
   // A use fading: its block of the fade worked out before any node reads it.
   if (scopes !== null && scopes.work && frames > 0) scopeStart(stage, scopes, frames)
+  // Nothing arrives (ADR-0008 rules 8 and 9, `silence.ts`): whether something this stage reads may be silent in this block (one check;
+  // while nothing is, no node reads its inputs' state), and whether the block is the stage's first from silence, which runs every part,
+  // or the first after an install's adopt, in which nothing stops by silence either: the adopt marks the copy `fullRate` for it
+  // (`StageBuild.adopt`; the only other owner that sets it, an instrument while a voice starts, sets it on the global stage, which has no
+  // node that listens). Its views are new and empty there, so a kept node's last turn can't be read: it counts, and asks at the next.
+  const silence = stage.silence
+  const hush = silence !== null && frames > 0 && listening(stage, silence)
+  const starts = hush && (stage.fullRate || firstBlock(stage.clock))
+  // Where a buffer of the stage can be quiet, a node that may sleep notes each block whether one of its tables moved (rule 9).
+  const quietens = silence !== null && silence.quietens && frames > 0
   // The nodes with a reason not to take their turn, or under a wake fade (`suspend.ts`): null while there is none.
   let skips = stage.skips
   for (let n = 0; n < nodes.length; n++) {
@@ -619,19 +646,29 @@ export const runStage = (stage: RunningStage): void => {
     // keeps its input in its state runs with its inputs under the wake fade.
     let wakes = false
     if (skips !== null) {
-      const why = skips[n] as number
+      let why = skips[n] as number
       if (why !== 0) {
+        // Silence alone keeps it from its turn: it wakes here, as the order reaches it, where an input of it is no longer silent (what
+        // feeds it ran before it in this block), so no block late. What it reads ran on meanwhile: a part stopped by silence still
+        // listens on everything it reads (ADR-0008 rule 7), so no walk follows its stop or its wake.
+        if ((why & REASONS) === REASON_ASLEEP && frames > 0 && stirs(stage, n, node)) {
+          skips = stage.skips
+          why = skips === null ? 0 : (skips[n] as number)
+        }
         if ((why & REASONS) !== 0) {
           if ((why & SKIP_WORK) !== 0) skippedTurn(stage, n, node)
           if (node.fadeDir !== 0) settleOffFade(stage, node)
           continue
         }
-        wakes = frames > 0
+        wakes = why !== 0 && frames > 0
       }
     }
     // A switch: read here in a first block; a node that is off is skipped; one fading renders whole and fades its outputs after.
     const sw = node.switch
     let switched = RUNNING
+    // Its first block (its stage's from silence, the copy's first after an install's adopt, or its own, its switch just read as in one):
+    // every part runs in it (rule 10), and nothing stops by silence (rules 8 and 9).
+    let first = starts
     if (sw !== null) {
       switched = sw.state[SWITCH_STATE] as number
       if (switched !== RUNNING) {
@@ -639,6 +676,7 @@ export const runStage = (stage: RunningStage): void => {
           if (frames > 0) {
             firstRead(stage, node, sw)
             switched = sw.state[SWITCH_STATE] as number
+            first = true
           } else switched = RUNNING
         }
         if (switched === OFF) {
@@ -666,11 +704,25 @@ export const runStage = (stage: RunningStage): void => {
         }
       }
     }
+    // Nothing arrives at its audio inputs (rules 8 and 9): it counts its tail, and stops here once that has passed (`silence.ts`).
+    let counts = false
+    let quietly = false
+    if (hush && node.listens !== null) {
+      const heard = listen(stage, n, node, sw as RunningSwitch, node.listens, first)
+      if (heard === LISTEN_STOPS) {
+        if (node.fadeDir !== 0) settleOffFade(stage, node)
+        skips = stage.skips
+        continue
+      }
+      counts = heard === LISTEN_COUNTS || heard === LISTEN_QUIET
+      quietly = heard === LISTEN_QUIET
+    }
     const fades = fading && node.fadeDir !== 0
     // A use around it fading, its inputs fade with it (it keeps its input in its state, or it is a *Send*: `fadeInnerInputs`).
     const scopeFade = scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0 && frames > 0 && sw !== null && sw.inputs !== null
     if (oneFrame && node.blockMode && !fades && switched === RUNNING && !scopeFade && !wakes) {
       runOneFrame(node, context, stage.frameContext, frames)
+      if (counts) counted(node, sw as RunningSwitch, stage.clock, quietly)
       continue
     }
     // An input whose sum has one source left is read in place (`SumAlias`) unless a fade reads its sum (an install's, a use's, a wake's,
@@ -685,12 +737,15 @@ export const runStage = (stage: RunningStage): void => {
     // Bindings going back from a held value to their source (rule 5), their sources run and summed by now.
     if (node.blending > 0) blendTables(node, frames)
     const tables = node.tables
+    const watched = quietens && node.listens !== null && tables.length > 0
+    if (watched) watchTables(node)
     for (let k = 0; k < tables.length; k++) {
       const table = tables[k] as RunningTable
       // The base frame by frame: a curve, or the ramp of a set from outside (`Automation`), or neither. A table an install made new
       // ramps from its sources' frame 0, as in a first block.
       table.run(node.values, node.buffers, table.curve ? node.curves[table.param] ?? table.ramp : null, frames, fresh || table.fresh)
     }
+    if (watched) movedTables(node, sw as RunningSwitch)
 
     const runs = node.runs
     // Its audio inputs under a fade (ADR-0008 rule 4): one scratch, the sources put there once (by its own switch's fade where that
@@ -726,6 +781,8 @@ export const runStage = (stage: RunningStage): void => {
 
     for (let k = 0; k < tables.length; k++) (tables[k] as RunningTable).commit(node.values)
     if (node.curveCount > 0) holdCurveEnds(node, frames)
+    // While its silent count runs, its tail is kept current: from the values it holds after this block (I4b decision 13).
+    if (counts) counted(node, sw as RunningSwitch, stage.clock, quietly)
   }
   // The last node's points, then the uses' fades moved on.
   if (scopes !== null) {
@@ -734,6 +791,7 @@ export const runStage = (stage: RunningStage): void => {
   }
   if (frames > 0) {
     stage.clock[0] = (stage.clock[0] as number) + frames
+    stage.clock[CLOCK_FRAMES] = frames
     if (!stage.deferScan) {
       // The switches read at the block's end (I4b decision 2): every bound one, the others when a set or a curve reached one.
       if (stage.boundSwitches > 0 || (stage.switchEvents[EVENTS] as number) > 0) scanSwitches(stage, frames)

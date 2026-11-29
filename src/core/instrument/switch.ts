@@ -54,11 +54,13 @@ import { type RunningBypass, clearPairs, feedLines, mixPairs, passPairs } from '
  * node with no declared tail does. A voice that starts from silence counts what an off node holds from before as from long ago.
  *
  * **Kept from its turn** (rule 6's last sentences; `suspend.ts`): a node may also not run because a use around it is off, because it is
- * dormant, or because its plan does not hear it. Whatever the reason, one stop records when it last ran (`haltSwitch`: only if it ran
- * since its last stop) and one wake judges the absence, when the last reason goes (`resumeSwitch`). What that needs is in the state below
- * (`HALT`, `SINCE`, `WAKE`, `QUIET`, `AWAY`), with the switch's own: an install shares it with a kept node and translates nothing. A node
- * that keeps its input in its state, woken from dormancy, is reset whatever the absence and takes its inputs in over one fade (rule 4,
- * `wakeGains`); the freeze and the resume are for the switch, and for a use.
+ * dormant, because its plan does not hear it, or because nothing arrives at its audio inputs and its tail has passed (`silence.ts`).
+ * Whatever the reason, one stop records when it last ran (`haltSwitch`: only if it ran since its last stop) and one wake judges the
+ * absence, when the last reason goes (`resumeSwitch`). What that needs is in the state below (`HALT`, `SINCE`, `WAKE`, `QUIET`, `HUSH`,
+ * `EMPTY`, `AWAY`), with the switch's own: an install shares it with a kept node and translates nothing. A node that keeps its input in
+ * its state, woken from dormancy, is reset whatever the absence and takes its inputs in over one fade (rule 4, `wakeGains`); woken where
+ * silence had stopped it, it is reset and takes no fade, since what arrives starts from silence; the freeze and the resume are for the
+ * switch, and for a use.
  *
  * **Bypass** (ADR-0008 rule 2, I4b step 3): a node whose definition declares bypass pairs (`switch-bypass.ts`) leaves on each paired
  * output, while it is inactive, the pair's input (delayed by its latency, through the downmix table where the widths differ) when it is
@@ -92,7 +94,7 @@ const DIRTY = SWITCH_DIRTY
 const STOPPED = 4
 export const SWITCH_STOPPED = STOPPED
 const TAIL = 5
-/** Its tail in frames as last worked out (rule 6, and a forward count's, `dormancy.ts`), read in place (a double returned from a call is boxed). */
+/** Its tail in frames as last worked out (rule 6, and the silent count's, `silence.ts`), read in place (a double returned from a call is boxed). */
 export const SWITCH_TAIL = TAIL
 /**
  * Its phase in the block at whose end its state last changed (`markChange`), and the stage's clock at that block's end: the phase its
@@ -143,8 +145,8 @@ const PASSED = 17
  */
 const LEFT_AT = 18
 /**
- * 1 while the node does not take its turn (`suspend.ts`), its own switch running, and a reader that runs reads it (a node dormant forward,
- * ADR-0008 rule 8): its readers' bindings hold as an off node's do (rule 5, `phaseNext`, `heldPhase`). Read only while the switch runs: an
+ * 1 while the node does not take its turn (`suspend.ts`), its own switch running, and a reader that runs reads it (a node stopped
+ * where nothing arrives, ADR-0008 rules 8 and 9): its readers' bindings hold as an off node's do (rule 5, `phaseNext`, `heldPhase`). Read only while the switch runs: an
  * off node's phase is its own.
  */
 const AWAY = 19
@@ -159,10 +161,13 @@ const HALT = 20
 const HALT_CUT = 16
 /** In `HALT`: the reasons that are dormancy's (`suspend.ts`'s `REASON_DORMANT`, `REASON_UNHEARD`), after which rule 4's wake applies. */
 const HALT_DORMANCY = 2 | 4
+/** In `HALT`: silence stopped it (`suspend.ts`'s `REASON_ASLEEP`): its tail had passed, so what it holds is reset at its wake (rules 8 and 9). */
+const HALT_SILENCE = 8
 /**
  * In `HALT`: a reason that holds now under which nothing of the node is ever heard, whatever its own switch does (it is inside a use that
  * is off, `suspend.ts`'s `REASON_GATED`, or its plan does not hear it, `REASON_UNHEARD`): a fade its switch begins ends at once
- * (`scanSwitches`). A node that is only dormant wakes for its switch's fade instead.
+ * (`scanSwitches`). A node that is only dormant, or that silence has stopped, wakes for its switch's fade instead (what arrives within
+ * the fade is then heard through it, as in the render without walks).
  */
 const HALT_SHUT = 32
 const SHUTTING = 1 | 4
@@ -188,12 +193,54 @@ const SINCE = 21
  * state is reset and takes its inputs in over one fade), 0 at rest; it moves while the node runs (`wakeGains`).
  */
 const WAKE = 22
-/** The stage's clock its forward count began at (rule 8: what feeds its audio inputs stopped), −1 for none; read in place (`dormancy.ts`). */
+/**
+ * The silent count (rules 8 and 9, `silence.ts`): the stage's clock at the first frame of the first block in which its wired audio inputs
+ * were all silent, −1 while one is not, or none is counted; `QUIET_PAUSED` while a table that moves keeps it awake under a quiet input
+ * (its tail is not worked out then, and the count starts again at the first turn that ends with its tables still). Beside the stop
+ * time, in what an install shares.
+ */
 const QUIET = 23
 export const SWITCH_QUIET = QUIET
+export const QUIET_PAUSED = -2
 /** `WAKE`'s slot, for the tests: the frames left of a wake fade. */
 export const SWITCH_WAKE = WAKE
-const SLOTS = 24
+/**
+ * While silence keeps the node from its turn (`suspend.ts`'s `REASON_ASLEEP`), which silence: `SILENT_STOPPED`, every buffer its audio
+ * inputs read was a stopped part's (it is dormant: rule 8), or `SILENT_QUIET`, one was quiet (it sleeps: rule 9). 0 otherwise. What it
+ * leaves on its own outputs is silent with that cause.
+ */
+const HUSH = 24
+export const SWITCH_HUSH = HUSH
+/**
+ * Whether its inputs have been silent since its state was last reset (it has nothing to ring out, and waits out no tail): `EMPTY_FED`
+ * once an audio input of it was not silent in a block it ran; else the stage's clock at that reset (it is fed too by any block since in
+ * which nothing its stage reads was silent, `silence.ts`'s `CLOCK_CLOSED`); `EMPTY_BUILT` from its build to its first block.
+ */
+const EMPTY = 25
+export const SWITCH_EMPTY = EMPTY
+export const EMPTY_FED = -1
+export const EMPTY_BUILT = -2
+/**
+ * 1 where one of its tables moved in the block it last ran (one at audio rate handed the node a buffer; one at block rate left the
+ * parameter on another value than the block began on): what keeps it awake under a quiet buffer (ADR-0008 rule 9, decision 20). Written every block it runs, in a
+ * stage with entries (`silence.ts`'s `watchTables`); 0 elsewhere, where no buffer is quiet.
+ */
+const MOVED = 26
+export const SWITCH_MOVED = MOVED
+/**
+ * While its silent count runs (`QUIET` ≥ 0), the stage's clock before which it still takes its turn (ADR-0008 rule 8, the deadline):
+ * the count's start plus the longest tail its values have given since (worked out at the start and after each turn). A longer tail
+ * moves it out; a shorter one never brings it in, since a ring decays at least as fast as the slowest tail its values gave it since
+ * the start. Read in place (`silence.ts`).
+ */
+const DEADLINE = 27
+export const SWITCH_DEADLINE = DEADLINE
+const SLOTS = 28
+
+/** A buffer's silent state (ADR-0008 rules 8 and 9, I4b "Sleep"): running, or silent with its cause, quiet winning where both meet. */
+export const SILENT_NOT = 0
+export const SILENT_STOPPED = 1
+export const SILENT_QUIET = 2
 
 /**
  * `RunningStage.switchEvents`' slots: sets and curves since the last read; 1 while a switch may be away from rest; 1 once a source of
@@ -283,9 +330,9 @@ export interface HoldLink {
 }
 
 /**
- * What a switch's tail is worked out from (`stopTail`): its declaration, the setups of the node's instances, and the last values it was
- * worked out at with that tail in frames at slot 0 (a stop with the same values works nothing out again). One per plan node, shared by
- * every copy of it.
+ * What a switch's tail is worked out from (`stopTail`): its declaration, the setups of the node's instances, and its tail in frames at
+ * slot 0 at the plan's values after it. One per plan node, shared by every copy of it and never written after its build: each copy's
+ * switch starts its own cache from it (`RunningSwitch.tailAt`).
  */
 export interface SwitchTail {
   readonly declare: ((setup: NodeSetup, values: Float64Array) => number) | undefined
@@ -333,6 +380,8 @@ const NO_INDEX: number[] = []
 const NO_SKIPS: Uint16Array[] = []
 const NO_ALIASES: Array<SumAlias | null> = []
 const NO_HOLDS = new Float64Array(0)
+/** The tail cache of a switch whose node declares no tail: never read. */
+const NO_TAIL_AT = new Float64Array(0)
 const NO_BUFFERS: readonly number[] = []
 const NO_PAIRED: number[] = []
 
@@ -395,6 +444,12 @@ export class RunningSwitch implements Holder {
   private links: SwitchLinks | null = null
   /** Its own bindings' holds (`Holder`), `HOLD_SLOTS` each. Shared with a kept node whose switch is wired as before. */
   readonly holds: Float64Array
+  /**
+   * This copy's tail cache (`stopTail`): its tail in frames at slot 0, worked out at the values after it. Its own, so copies that count at
+   * different values (two voices at different notes) never find each other's values there; made from the plan node's (`SwitchTail.at`,
+   * the plan's values) where the switch is made, a kept node's too, since the plan node's setups may be new.
+   */
+  readonly tailAt: Float64Array
 
   constructor(
     readonly spec: SwitchSpec,
@@ -426,6 +481,7 @@ export class RunningSwitch implements Holder {
     readonly wakeInputs: SwitchInputs | null = null,
   ) {
     this.holds = holds ?? newHolds(sources.length)
+    this.tailAt = spec.tail.declare === undefined ? NO_TAIL_AT : Float64Array.from(spec.tail.at)
   }
 
   /** `buffer` is one of its paired outputs (`pairedBuffers`). */
@@ -496,6 +552,7 @@ export class RunningSwitch implements Holder {
     state[CHANGED] = Number.NEGATIVE_INFINITY
     state[SINCE] = Number.NEGATIVE_INFINITY
     state[QUIET] = -1
+    state[EMPTY] = EMPTY_BUILT
     return state
   }
 
@@ -564,19 +621,20 @@ export class RunningSwitch implements Holder {
   }
 
   /**
-   * Its tail, in frames, at its stop (ADR-0005 `tailSeconds`, I4b decision 13), into `state`: from the values it holds. A parameter a wire
-   * moves (`node`'s tables) counts at the value it holds when it held still through this block (a binding from a knob or a control: the
-   * bound value, not the stored one), and at the value the tail was last worked out at while it moves (an LFO on it): working the tail
-   * out boxes its result (a declaration returns a number), so a moving value would allocate at every stop; I4b step 7 keeps the tail
-   * current while it moves.
-   * Worked out again only when those differ from the last values it was worked out at (the cache its plan node's copies share), which is
-   * after a set: a switch toggled with its values still, or only modulated, calls nothing, so the stop allocates nothing; after a set the
-   * declaration (which makes nothing) runs once, and its result can box (ADR-0005 rule 1's "a derive after a set"). A lifted node's tail
-   * is its instances' longest.
+   * Its tail, in frames (ADR-0005 `tailSeconds`, I4b decision 13), into `state`: from the values it holds. Called where it stops, and,
+   * while its silent count runs, after every block it runs (`silence.ts`: the tail is kept current, so the count goes on against the
+   * newest). After its block (its tables committed) each parameter is read as it stands, a bound or a routed one at the value its table
+   * left it on. Inside its block (the end of its own switch's fade, `fadeOutputs`) a parameter a wire moves counts at the value it holds
+   * when it held still through the block (a binding from a knob or a control: the bound value, not the stored one), and at the value the
+   * tail was last worked out at while it moves.
+   * Worked out again only when those differ from the last values this copy's tail was worked out at (`tailAt`, its own): a switch
+   * toggled, or a count running, with its values still calls nothing, whatever another copy's values. Where they differ (after a set, under a curve, while a wire
+   * moves one) the declaration, which makes nothing, runs once per instance, and the number it returns can box (ADR-0005 rule 1's "a
+   * derive after a set"; a call's result is a heap number unless the call is inlined). A lifted node's tail is its instances' longest.
    */
   stopTail(node: RunningNode): void {
     const tail = this.spec.tail
-    const at = tail.at
+    const at = this.tailAt
     const values = this.values
     const state = this.state
     const declare = tail.declare
@@ -589,9 +647,11 @@ export class RunningSwitch implements Holder {
     const tableOf = node.tableOf
     const tables = node.tables
     let same = true
+    const active = this.spec.param
     for (let p = 0; p < values.length; p++) {
       const table = tableOf[p] as number
-      let value = values[p] as number
+      // Its own switch's value is no part of what it declares: a tail worked out while it is on stands where it stops, switched off.
+      let value = p === active ? (at[p + 1] as number) : (values[p] as number)
       if (table >= 0) {
         // Its table's value at this block's end against the value at its start (not committed yet): still, the value it holds.
         const end = (tables[table] as RunningTable).state[TABLE_TARGET] as number
@@ -862,6 +922,17 @@ const markChange = (sw: RunningSwitch, end: number): void => {
   state[CHANGED] = end
 }
 
+/**
+ * `markChange` at its stage's clock now (`clock[0]`), read here: where the caller is not inlined (a walk, a stop or a wake by silence,
+ * which run now and then) a double handed to a call is a heap number.
+ */
+const markChangeNow = (sw: RunningSwitch, clock: Float64Array): void => {
+  const state = sw.state
+  if (state[CHANGED] === clock[0]) return
+  state[BEFORE] = phaseNext(sw)
+  state[CHANGED] = clock[0] as number
+}
+
 /** Its phase for the next block changed: each stage its readers are in settles them at its block's end (`settleStage`). */
 export const notify = (sw: RunningSwitch): void => {
   const notified = sw.notified
@@ -1059,17 +1130,29 @@ export const skipSources = (sw: RunningSwitch, left: boolean, which = ALL): void
 }
 
 /** Back to its just-created state before it runs again (rule 6), its tables ramping from their sources' frame 0 as a new node's do. */
-const wakeReset = (node: RunningNode): void => {
-  const runs = node.runs
-  for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).reset()
+const wakeReset = (node: RunningNode, clock: Float64Array): void => {
+  resetRuns(node, clock)
   const tables = node.tables
   for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).fresh = true
 }
 
-/** Every instance back to its just-created state (ADR-0005 `reset`). */
-const resetRuns = (node: RunningNode): void => {
+/**
+ * Every instance back to its just-created state (ADR-0005 `reset`), at its stage's clock (`clock[0]`): it holds nothing from now, until
+ * an audio input of it is not silent in a block it runs (`EMPTY`).
+ */
+const resetRuns = (node: RunningNode, clock: Float64Array): void => {
   const runs = node.runs
   for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).reset()
+  const sw = node.switch
+  if (sw !== null) sw.state[EMPTY] = clock[0] as number
+}
+
+/**
+ * A node's instances were reset where no wake did it (a stolen voice's stage, `resetStage`): it holds nothing from its stage's clock
+ * (`clock[0]`) on (`EMPTY`). Allocates nothing.
+ */
+export const emptied = (sw: RunningSwitch, clock: Float64Array): void => {
+  sw.state[EMPTY] = clock[0] as number
 }
 
 /**
@@ -1082,12 +1165,14 @@ const resetRuns = (node: RunningNode): void => {
 const wake = (node: RunningNode, sw: RunningSwitch, clock: Float64Array, longAgo: boolean): void => {
   const state = sw.state
   const tail = state[TAIL] as number
-  if (state[HALT] === 0 && state[RAN] === 1 && (sw.wakeReset || (tail > 0 && (longAgo || (clock[0] as number) - (state[STOPPED] as number) > tail)))) wakeReset(node)
+  if (state[HALT] === 0 && state[RAN] === 1 && (sw.wakeReset || (tail > 0 && (longAgo || (clock[0] as number) - (state[STOPPED] as number) > tail)))) wakeReset(node, clock)
   state[RAN] = 1
   state[DIRTY] = 1
   if (sw.bypass !== null) state[PAIRED_DIRTY] = 1
   state[UNRUN] = 0
   state[SINCE] = clock[0] as number
+  // It was frozen while it was off, not ringing out: a silent count starts again where its inputs are next all silent.
+  state[QUIET] = -1
 }
 
 /** The leftover at its plan's choice at once (a first block, or a fade starting from rest, where nothing of it is heard). */
@@ -1190,6 +1275,8 @@ export const firstRead = (stage: RunningStage, node: RunningNode, sw: RunningSwi
   const state = sw.state
   const was = (state[SWITCH_STATE] as number) - FRESH
   state[SWITCH_STATE] = was
+  // Its first block since it was built: it holds nothing from here on, until it is fed (`EMPTY`).
+  if (state[EMPTY] === EMPTY_BUILT) state[EMPTY] = stage.clock[0] as number
   let on = readSwitch(node, sw, 0, true)
   if (on < 0) on = (sw.values[sw.param] as number) > 0.5 ? 1 : 0
   settleLeft(sw)
@@ -1715,8 +1802,8 @@ export const switchPassed = (node: RunningNode): number => (node.switch === null
 export const switchLeftAt = (node: RunningNode): number => (node.switch === null ? Number.NaN : (node.switch.state[LEFT_AT] as number))
 
 /*
- * A node that does not take its turn (`suspend.ts`): inside a use that is not running (ADR-0008 rule 13), dormant (rules 7 and 8), not
- * heard by its plan, later asleep (rule 9). Whatever the reason, the engine records once when the node last ran and judges the absence
+ * A node that does not take its turn (`suspend.ts`): inside a use that is not running (ADR-0008 rule 13), dormant (rule 7), not
+ * heard by its plan, stopped by silence (rules 8 and 9). Whatever the reason, the engine records once when the node last ran and judges the absence
  * once, when the last reason goes (rule 6): `haltSwitch` and `resumeSwitch`, the halves of the one stop and the one wake that are in the
  * node's own state, which an install shares with a kept node.
  */
@@ -1791,15 +1878,18 @@ export const RESUMED_DORMANT = 1
 
 /**
  * The one wake, in the node's state: the last reason that kept it from its turn is gone at its stage's clock (`clock[0]`), and the absence
- * is judged once (rule 6). A node that keeps its input in its state with an audio input wired, kept from its turn by dormancy (rules 7 and
- * 8, a plan that did not hear it), is reset whatever the absence and takes its inputs in over one fade (rule 4, `wakeGains`): the engine
- * stopped it at once, its input ran on, and what it held would come back displaced in time. Its switch off when the dormancy ends, that
- * holds only where dormancy stopped it while it ran (`HALT_CUT`): the fade waits for its switch. A latency line (rule 3: it keeps its
- * input too) was not fed while its node was dormant and starts from silence: what feeds it takes the same fade; and a node that declares
- * a latency and no tail counts, for this wake, as keeping its input (`wakeInputs`: it would replay the frames it froze). Any other node is reset
- * when it declares a tail and did not run for longer than it (`longAgo`, a voice that starts from silence, counts any absence), or
- * declares `wake: 'reset'`; else it resumes where it froze. A node whose own switch is off stays off: its switch wakes it. Returns
- * `RESUMED_DORMANT` or 0.
+ * is judged once (rule 6). A node that keeps its input in its state with an audio input wired, kept from its turn by dormancy (rule 7, a
+ * plan that did not hear it), is reset whatever the absence and takes its inputs in over one fade (rule 4, `wakeGains`): the engine
+ * stopped it at once, its input ran on, and what it held would come back displaced in time. One that silence had stopped (rules 8 and 9,
+ * `HALT_SILENCE`) is reset too, its tail having passed while it counted, and takes no fade for that: what arrives starts from silence
+ * (a dormancy since, not yet followed by a block in which its inputs were found silent, still asks for the fade: `silentStill`). Its
+ * switch off when the last reason goes, the reset holds only where the stop found it running (`HALT_CUT`): the fade waits for its switch.
+ * A latency line (rule 3: it keeps its input too) was not fed while its node was dormant and starts from silence: what feeds it takes
+ * the same fade; and a node that declares a latency and no tail counts, for this wake, as keeping its input (`wakeInputs`: it would
+ * replay the frames it froze). Any other node is reset when it declares a tail and did not run for longer than it (a first block counts
+ * any absence), or declares `wake: 'reset'`; else it resumes where it froze. A node whose own switch is off stays off: its switch wakes
+ * it. Whatever kept it, the time it did not run is no silent count: one starts again where its inputs are next all silent. Returns
+ * `RESUMED_DORMANT` (after dormancy or silence: its wired parameters start from their sources' frame 0) or 0.
  *
  * In its stage's first block from silence (`firstBlock`, read from the clock: the start itself, a use read on in that block, an
  * install's adopt before it renders) no wake fade is made, here, the only place one is, and any absence counts as longer than a tail:
@@ -1810,35 +1900,37 @@ export const resumeSwitch = (node: RunningNode, sw: RunningSwitch, clock: Float6
   const was = state[HALT] as number
   if (was === 0) return 0
   state[HALT] = 0
+  state[QUIET] = -1
   const first = firstBlock(clock)
   // One fade's length, or none in a first block: the only values a wake sets `WAKE` to.
   const fade = first ? 0 : sw.total
   const own = state[SWITCH_STATE] as number
   // Its readers' bindings held while a running reader read it (`heldPhase`): they go back to it over one fade.
   if (state[AWAY] === 1) {
-    if (own === RUNNING) markChange(sw, clock[0] as number)
+    if (own === RUNNING) markChangeNow(sw, clock)
     state[AWAY] = 0
     if (own === RUNNING) notify(sw)
   }
   const dormant = (was & HALT_DORMANCY) !== 0
+  const silenced = (was & HALT_SILENCE) !== 0
   const keeps = keepsAtWake(sw, was)
   const lined = sw.bypass !== null && sw.bypass.latent
   if (own % FRESH === OFF) {
-    if (!dormant) return 0
+    if (!dormant && !silenced) return 0
     if (keeps && (was & HALT_CUT) !== 0) {
-      if (state[RAN] === 1) resetRuns(node)
-      state[WAKE] = fade
-    } else if (lined) state[WAKE] = fade
+      if (state[RAN] === 1) resetRuns(node, clock)
+      if (dormant) state[WAKE] = fade
+    } else if (lined && dormant) state[WAKE] = fade
     return 0
   }
-  const empties = dormant && keeps
+  const empties = (dormant || silenced) && keeps
   // A switch still to be read as in a first block is woken by that read; what dormancy cut is reset here.
   if (own >= FRESH) {
-    if (empties && state[RAN] === 1) resetRuns(node)
+    if (empties && state[RAN] === 1) resetRuns(node, clock)
   } else {
     const tail = state[TAIL] as number
     if (state[RAN] === 1 && (empties || sw.wakeReset || (tail > 0 && (first || (clock[0] as number) - (state[STOPPED] as number) > tail)))) {
-      wakeReset(node)
+      wakeReset(node, clock)
     }
     state[RAN] = 1
     state[DIRTY] = 1
@@ -1848,8 +1940,52 @@ export const resumeSwitch = (node: RunningNode, sw: RunningSwitch, clock: Float6
   }
   // A wake fade a stop interrupted (a use that went off over it) goes on from where it is; one after dormancy starts. (A node with a
   // latency line keeps its input, by its tail or by `wakeInputs`: its line takes this fade too.)
-  if (empties) state[WAKE] = fade
-  return dormant ? RESUMED_DORMANT : 0
+  if (dormant && keeps) state[WAKE] = fade
+  return dormant || silenced ? RESUMED_DORMANT : 0
+}
+
+/*
+ * Silence in the node's state (ADR-0008 rules 8 and 9, `silence.ts`): what the stop by silence and its wake write beside the one stop
+ * and the one wake (`haltSwitch`, `resumeSwitch`), which do the rest.
+ */
+
+/**
+ * Silence stops the node at its stage's clock (`clock[0]`), before its turn in the block that starts there: which silence (`cause`,
+ * `SILENT_STOPPED` or `SILENT_QUIET`); no wake fade is left (its inputs are silent: nothing it would fade); and its readers' bindings,
+ * which read after it in this block, hold what they read at the last frame of the block before (frame `last`, a small integer),
+ * still in their views (rule 5), before what it wrote is cleared. Then the one stop (`suspend.ts`). Allocates nothing.
+ */
+export const hushSwitch = (sw: RunningSwitch, cause: number, clock: Float64Array, last: number): void => {
+  const state = sw.state
+  state[HUSH] = cause
+  state[WAKE] = 0
+  if (state[AWAY] === 1) return
+  markChangeNow(sw, clock)
+  state[AWAY] = 1
+  const links = sw.holders
+  if (links.length === 0) return
+  const curve = sw.spec.curve
+  for (let h = 0; h < links.length; h++) {
+    const link = links[h] as HoldLink
+    settle(link.holder, link.k, linkPhase(link, PHASE_AWAY), CONTINUE, last, null, 0, curve)
+  }
+}
+
+/** Silence no longer keeps the node from its turn (an input of it is not silent, or its stage starts from silence): `HUSH` goes. */
+export const unhushSwitch = (sw: RunningSwitch): void => {
+  sw.state[HUSH] = 0
+}
+
+/**
+ * Silence keeps the node from its turn and its inputs were found silent again in this block, with `cause` (`SILENT_STOPPED` or
+ * `SILENT_QUIET`): which silence it is follows its inputs block by block (`HUSH`); and whatever dormancy it went through since silence
+ * stopped it, what next arrives starts from silence, so its wake takes no fade (`resumeSwitch`). Allocates nothing.
+ */
+export const silentStill = (sw: RunningSwitch, cause: number): void => {
+  const state = sw.state
+  state[HUSH] = cause
+  const halt = state[HALT] as number
+  if ((halt & HALT_DORMANCY) !== 0) state[HALT] = halt & ~HALT_DORMANCY
 }
 
 /**
@@ -1871,7 +2007,7 @@ export const clearedSwitch = (sw: RunningSwitch): void => {
 export const heldPhase = (sw: RunningSwitch, clock: Float64Array, away: boolean): void => {
   const state = sw.state
   if (state[SWITCH_STATE] !== RUNNING || (state[AWAY] === 1) === away) return
-  markChange(sw, clock[0] as number)
+  markChangeNow(sw, clock)
   state[AWAY] = away ? 1 : 0
   notify(sw)
 }
@@ -1925,23 +2061,27 @@ export const switchesAtRest = (nodes: readonly RunningNode[]): boolean => {
 
 /**
  * Its stage starts from silence (`suspend.ts`'s `startFromSilence`), after the node is settled: no wake fade is left (one in flight
- * when the last block ended, one that waited for the switch), no forward count runs (`QUIET`), and no dormancy from before the start is
- * left in its state. Allocates nothing.
+ * when the last block ended, one that waited for the switch), no silent count runs (`QUIET`) and silence keeps it from nothing
+ * (`HUSH`), and no dormancy or silence from before the start is left in its state. Allocates nothing.
  */
-export const startSwitch = (node: RunningNode, sw: RunningSwitch, why: number): void => {
+export const startSwitch = (node: RunningNode, sw: RunningSwitch, why: number, clock: Float64Array): void => {
   const state = sw.state
   const halt = state[HALT] as number
   // Still kept from its turn by another reason (a use that is off: with none left the wake has cleared `HALT`), it carries a dormancy
-  // that does not hold now (`why`: the reasons that do): it was dormant at some time since it stopped, or not heard by a plan since
-  // replaced. The start consumes that mark: the node is reset now, as the wake resets a node that was dormant in the last block
-  // rendered, and the reason left ends later by its own rule, with no wake from dormancy.
-  const stale = halt & HALT_DORMANCY & ~why
+  // that does not hold now (`why`: the reasons that do): it was dormant, or stopped by silence, at some time since it stopped, or not
+  // heard by a plan since replaced. The start consumes that mark: the node is reset now, as the wake resets a node that was dormant in
+  // the last block rendered, and the reason left ends later by its own rule, with no wake from dormancy.
+  const stale = halt & (HALT_DORMANCY | HALT_SILENCE) & ~why
   if (stale !== 0) {
-    if (state[RAN] === 1 && (keepsAtWake(sw, halt) || sw.wakeReset || (state[TAIL] as number) > 0)) wakeReset(node)
+    if (state[RAN] === 1 && (keepsAtWake(sw, halt) || sw.wakeReset || (state[TAIL] as number) > 0)) wakeReset(node, clock)
     state[HALT] = halt & ~stale
   }
   state[WAKE] = 0
   state[QUIET] = -1
+  state[HUSH] = 0
+  state[MOVED] = 0
+  // The voice ended below −80 dB: nothing is left to ring out, so what fed the node before the start does not count (`EMPTY`).
+  state[EMPTY] = clock[0] as number
 }
 
 /** A wake fade is in flight, or waits for the node's switch (`WAKE`): what an install reads to go on with it. */
@@ -1961,6 +2101,15 @@ export const copyInputs = (inputs: SwitchInputs, frames: number): readonly NodeI
   }
   return inputs.ios
 }
+
+/** The node's own switch is fading, on or off: it runs to its fade's end, whatever else would stop it (dormancy, silence). */
+export const fadingNow = (sw: RunningSwitch): boolean => {
+  const state = sw.state[SWITCH_STATE] as number
+  return state === ENTERING || state === LEAVING
+}
+
+/** Which silence keeps the node from its turn (`HUSH`): 0, `SILENT_STOPPED` or `SILENT_QUIET`. */
+export const hushOf = (sw: RunningSwitch): number => sw.state[HUSH] as number
 
 /** Whether a reader that runs reads the dormant node, by its switch's mark (for the tests). */
 export const switchDormant = (node: RunningNode): boolean => node.switch !== null && node.switch.state[AWAY] === 1

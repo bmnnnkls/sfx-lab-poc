@@ -571,6 +571,13 @@ export class InstrumentBuild extends GraphBuild {
     })
     const sharedOuter = (buffer: number): RunningSwitch | BoundaryHold | null => global.switchOf(buffer) ?? byTarget.get(buffer) ?? null
     const shared = new StageBuild(plan.shared, plan.buffers, pool, context(), stageUnits(plan.shared, match?.stages[1]), -1, 0, keep(1, running === null ? null : was.shared), over, sharedOuter)
+    // The silent state of the buffers a shared or a voice node's audio inputs read (ADR-0008 rules 8 and 9, `silence.ts`): a global
+    // node's is that node's, in the global stage; a `sum` boundary's target is an entry of the shared stage, scanned before it runs
+    // (`Instrument.renderShared`), in the order of the plan's `sum` boundaries (`InstrumentMix.entryChannels`).
+    const sumTargets = plan.boundaries.filter((boundary) => boundary.kind === 'sum').map((boundary) => boundary.target)
+    shared.upstream = global
+    shared.entryOf = (buffer) => sumTargets.indexOf(buffer)
+    shared.entryCount = sumTargets.length
     // A binding of a global buffer read across a use's boundary holds by that use's part in the global stage (ADR-0008 rule 15).
     const outerScopes = (reader: string, buffer: number) => global.scopeChain(reader, buffer)
     shared.outerScopes = outerScopes
@@ -593,6 +600,8 @@ export class InstrumentBuild extends GraphBuild {
             const at = match === null ? null : runningCopy(slot, lane)
             const copy = new StageBuild(plan.voice, plan.buffers, pool, context(), at === null ? newUnits() : keptUnits, slot, lane, keep(2, at), over, outer)
             copy.outerScopes = outerScopes
+            copy.upstream = global
+            copy.across = shared
             return copy
           }),
         (stages) => recipe.voice(slot, stages.map((stage) => stage.running), pool, sampleRate, expression),
@@ -761,15 +770,15 @@ export class InstrumentBuild extends GraphBuild {
     // from silence, before it renders: the install walks nothing for it.
     const global = this.global.running
     const shared = this.shared.running
-    this.global.adoptDormancy(null, null)
+    this.global.adoptDormancy(null)
     const globalStill = atRest(global)
-    this.shared.adoptDormancy(null, global, globalStill)
+    this.shared.adoptDormancy(null, globalStill)
     const still = globalStill && atRest(shared)
     const over = this.over
     if (over === null) return
     for (const slot of this.slots.slots) {
       if (!slot.joined || over.voice(slot.slot)?.active !== true) continue
-      for (const stage of slot.stages) stage.adoptDormancy(shared, global, still)
+      for (const stage of slot.stages) stage.adoptDormancy(shared, still)
     }
   }
 

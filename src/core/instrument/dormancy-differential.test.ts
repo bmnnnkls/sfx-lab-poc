@@ -9,8 +9,7 @@ import { Instrument } from './instrument'
 import { type PlanStage, compileGraphPlan, compileInstrumentPlan } from './plan'
 import { type DormancyMode, setDormancyDefault } from './plan-dormancy'
 import { createNonFiniteCount } from './sanitize'
-import { REASON_DORMANT, REASON_UNHEARD, hasReason } from './suspend'
-import { SWITCH_QUIET } from './switch'
+import { REASON_ASLEEP, REASON_DORMANT, REASON_UNHEARD, hasReason } from './suspend'
 import {
   type Cell,
   type WatchedStage,
@@ -31,7 +30,9 @@ import {
  * The walks against the same renders without them (I4b step 6): the plan compiled with dynamic dormancy (`walk`) and with only the unheard
  * nodes skipped (`static`), the same switches set at the same block edges.
  *
- * (a) What is heard is the same, bit for bit, up to the block in which a part that keeps state wakes from dormancy (an oscillator's or an
+ * (a) What is heard is the same, bit for bit, up to the block in which silence first stops a part (I4b step 7: what an entry under
+ *     −100 dBFS still carried, and what a part's tail still held, is cut from there, the two renders within −80 dBFS of each other), and
+ *     within that bound up to the block in which a part that keeps state wakes from dormancy (an oscillator's or an
  *     LFO's phase stood still while it slept, a delay or a filter wakes empty: ADR-0008 rule 4), or a node whose readers' bindings held
  *     while it slept wakes (rule 5: they go back to it over one fade, where the render without walks follows it at once; a binding's hold
  *     is state too), or a node with a parameter a wire moves wakes (its table starts from its sources' frame 0, as in a first block,
@@ -40,7 +41,8 @@ import {
  *     to say (`dormancy-twin.test.ts`), not this comparison's.
  * (b) A reader that runs never reads a dormant producer's stale frames: in a block where a reader runs and a node it reads at an input, a
  *     sum, a binding or a route is dormant, that node's outputs are silent (cleared: rule 5).
- * (c) A node dormant in a block does not run in it.
+ * (c) A node dormant in a block does not run in it; one that silence keeps from its turn through a block (stopped by it before the block
+ *     and after it) does not either. Silence stops and wakes a node as the stage's order reaches it, inside the block.
  *
  * Over the module-use cells of the step-4 differential (`use-differential-fixtures.ts`: readers of every kind, nesting, sinks and *Sends*,
  * bypass, installs during a fade, readers in a later stage of an instrument, the stated limits): those whose parts are all stateless held to
@@ -66,8 +68,6 @@ const rngOf = (seed: number): (() => number) => {
   }
 }
 
-const sameBits = (a: Float32Array, b: Float32Array): boolean => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength))
-
 /** The click bound: the largest second difference on the 110 Hz sine at −20 dBFS (`module-scopes.test.ts`). */
 const CLICK = -60
 
@@ -78,18 +78,35 @@ describe('the module-use cells, walked and not', () => {
   const families = [controlCells, readerCells, exitCells, switchlessCells, bypassCells, installCells]
   const cells = families.flatMap((cells) => cells()).filter((cell) => cell.graph === 'fx' && cell.flat.nodes.every((node) => STATELESS.has(node.type)))
 
-  it(`renders bit for bit the same with the walks as without them, over the ${cells.length} insert-graph cells with stateless parts`, () => {
+  it(`renders the same with the walks and sleep as without them, bit for bit wherever either is above −80 dBFS, over the ${cells.length} insert-graph cells with stateless parts`, () => {
     expect(cells.length).toBeGreaterThan(500)
     const failures: string[] = []
+    let cutFrames = 0
+    let frames = 0
     for (const cell of cells) {
       setDormancyDefault('static')
       const plain = renderCell(cell).u
-      setDormancyDefault('walk')
-      const walked = renderCell(cell).u
-      if (!sameBits(plain.out, walked.out) || !sameBits(plain.bus, walked.bus)) failures.push(cell.name)
+      const walked = watchCell(cell, 'walk')
+      // Bit for bit in every block in which silence keeps no part from its turn; in a block in which it does (an entry under −100 dBFS:
+      // with blocks of one frame, the sine's first frames and its zero crossings), within −80 dBFS: what sleep cuts. Up to the wake of a
+      // part a reader's binding held meanwhile (rule 5: it goes back over a fade, where the render without sleep follows at once),
+      // or of a part with a parameter a wire moves (its table starts from its sources' frame 0), which only a cell with a binding, a
+      // route or a bound switch has.
+      const end = walked.wokeAt
+      if (end < cell.total && !/^(binding|route|switch)/.test(cell.name)) failures.push(`${cell.name}: a wake at ${end}`)
+      for (const [name, a, b] of [['out', plain.out, walked.out], ['bus', plain.bus, walked.bus]] as const) {
+        const at = a.subarray(0, end).findIndex((value, i) => !(walked.cut[i] === 1 ? Math.abs(value - (b[i] as number)) < 1e-4 : Object.is(value, b[i])))
+        if (at >= 0) failures.push(`${cell.name}: ${name} frame ${at}: ${a[at]} against ${b[at]}`)
+      }
+      for (let i = 0; i < end; i++) if (!Object.is(plain.out[i], walked.out[i])) cutFrames++
+      frames += end
     }
     expect(failures).toEqual([])
-  }, 60_000)
+    if (process.env.DIFF_REPORT === '1') process.stdout.write(`stateless cells: ${cutFrames} frames of ${frames} differ (what sleep cuts)\n`)
+    // Not vacuous: nearly every frame is the same bit for bit, and nearly every frame is compared.
+    expect(cutFrames).toBeLessThan(frames / 200)
+    expect(frames).toBeGreaterThan((cells.length * 4096 * 9) / 10)
+  }, 120_000)
 
   it('every cell, stateful parts and instruments included: the same up to a stateful wake, no stale read, no dormant node run', () => {
     const all = [controlCells, readerCells, exitCells, switchlessCells, stageCells, bypassCells, installCells, limitCells].flatMap((cells) => cells())
@@ -131,7 +148,7 @@ describe('the module-use cells, walked and not', () => {
 })
 
 /** A cell's U rendered with its stages watched: (b) and (c) checked in every block, and the first frame after a stateful wake. */
-const watchCell = (cell: Cell, mode: DormancyMode): Walked & { readonly bus: Float32Array } => {
+const watchCell = (cell: Cell, mode: DormancyMode): Walked & { readonly bus: Float32Array; readonly cut: Uint8Array } => {
   setDormancyDefault(mode)
   const watches = new Map<RunningStage, Watch>()
   let current: Watch[] = []
@@ -150,6 +167,9 @@ const watchCell = (cell: Cell, mode: DormancyMode): Walked & { readonly bus: Flo
   let tailAt = cell.total
   let dormant = 0
   let block = 0
+  let start = 0
+  // Per frame, 1 in a block in which silence keeps a part from its turn (before the block or after it).
+  const cut = new Uint8Array(cell.total)
   const rendered = renderWatched(cell, {
     before(stages) {
       current = stages.map(watchOf)
@@ -159,13 +179,16 @@ const watchCell = (cell: Cell, mode: DormancyMode): Walked & { readonly bus: Flo
       for (const watch of current) {
         const seen = watch.check(block, problems)
         dormant += seen.dormant
-        if (seen.woke && wokeAt === cell.total) wokeAt = end
-        if (seen.tailed && tailAt === cell.total) tailAt = end
+        if (seen.woke && wokeAt === cell.total) wokeAt = seen.inside ? start : end
+        // Silence stops a part inside the block: what it cuts is cut from the block's first frame.
+        if (seen.tailed && tailAt === cell.total) tailAt = start
+        if (seen.silenced) cut.fill(1, start, end)
       }
       block++
+      start = end
     },
   })
-  return { out: rendered.out, bus: rendered.bus, wokeAt, tailAt, problems, dormant }
+  return { out: rendered.out, bus: rendered.bus, wokeAt, tailAt, problems, dormant, cut }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -393,7 +416,7 @@ const readsOfStage = (stage: PlanStage): number[][] => {
 interface Walked {
   readonly out: Float32Array
   readonly wokeAt: number
-  /** The first block after a part with state went forward dormant: from there its tail (under −80 dB) is cut. */
+  /** The first block in which silence stopped a part: from there what it cuts (a tail, a quiet entry: under −80 dB) is cut. */
   readonly tailAt: number
   readonly problems: string[]
   readonly dormant: number
@@ -404,6 +427,7 @@ class Watch {
   private readonly counts: Array<() => number>
   private before: number[] = []
   private dormantBefore: Uint8Array
+  private silencedBefore: Uint8Array
   private wasDormant: Uint8Array
   private heldBy: Uint8Array
   readonly reads: number[][]
@@ -420,6 +444,7 @@ class Watch {
     })
     this.reads = readsOfStage(plan)
     this.dormantBefore = new Uint8Array(stage.nodes.length)
+    this.silencedBefore = new Uint8Array(stage.nodes.length)
     this.wasDormant = new Uint8Array(stage.nodes.length)
     this.heldBy = new Uint8Array(stage.nodes.length)
     this.binds = bindsOfStage(plan)
@@ -430,12 +455,17 @@ class Watch {
     return this.stage.reasons.length > 0 && hasReason(this.stage, n, REASON_DORMANT | REASON_UNHEARD)
   }
 
+  /** Silence keeps it from its turn (ADR-0008 rules 8 and 9): stopped, and woken, inside a block, as the stage's order reaches it. */
+  private silencedNow(n: number): boolean {
+    return this.stage.reasons.length > 0 && hasReason(this.stage, n, REASON_ASLEEP)
+  }
+
   /**
-   * Away from its plain run: dormant (what it holds no longer follows what reaches it). A node the plan does not hear is skipped without
-   * the walks too, so it is never away from that render.
+   * Away from its plain run: dormant, or stopped by silence (what it holds no longer follows what reaches it). A node the plan does not
+   * hear is skipped without the walks too, so it is never away from that render.
    */
   private awayNow(n: number): boolean {
-    return this.stage.reasons.length > 0 && hasReason(this.stage, n, REASON_DORMANT)
+    return this.stage.reasons.length > 0 && hasReason(this.stage, n, REASON_DORMANT | REASON_ASLEEP)
   }
 
   /**
@@ -459,11 +489,14 @@ class Watch {
 
   start(): void {
     this.before = this.counts.map((count) => count())
-    for (let n = 0; n < this.stage.nodes.length; n++) this.dormantBefore[n] = this.dormantNow(n) ? 1 : 0
+    for (let n = 0; n < this.stage.nodes.length; n++) {
+      this.dormantBefore[n] = this.dormantNow(n) ? 1 : 0
+      this.silencedBefore[n] = this.silencedNow(n) ? 1 : 0
+    }
   }
 
   /** After a block: (c) no dormant node ran; (b) a reader that ran read no dormant node's frames but silence; and whether a part with state woke. */
-  check(block: number, problems: string[]): { readonly woke: boolean; readonly dormant: number; readonly tailed: boolean; readonly away: boolean } {
+  check(block: number, problems: string[]): { readonly woke: boolean; readonly inside: boolean; readonly dormant: number; readonly tailed: boolean; readonly silenced: boolean; readonly away: boolean } {
     const ran = this.counts.map((count, n) => count() > (this.before[n] as number))
     // A dormant node a reader that ran read by a binding in this block: that binding held.
     this.stage.nodes.forEach((_, r) => {
@@ -471,37 +504,52 @@ class Watch {
       for (const p of this.binds[r] as number[]) if (this.dormantBefore[p] === 1) this.heldBy[p] = 1
     })
     let woke = false
+    // It woke at its turn in this very block (silence's wake: what such a node reads ran on meanwhile): the renders part from the
+    // block's first frame, not from the next block's.
+    let inside = false
     let tailed = false
+    let silenced = false
     let away = false
     let dormant = 0
     this.stage.nodes.forEach((each, n) => {
-      if (this.dormantBefore[n] === 1) {
+      // Kept from its turn through the block: before it and after it. (One kept before it that ran was woken at its turn in it, by
+      // sound; what it reads ran on meanwhile, ADR-0008 rule 7. One the plan does not hear never runs.)
+      const kept = this.dormantBefore[n] === 1 || this.silencedBefore[n] === 1
+      if (kept && (this.dormantNow(n) || this.silencedNow(n))) {
         dormant++
-        if (ran[n]) problems.push(`${this.name} block ${block}: ${each.id} dormant and run`)
+        if (ran[n]) problems.push(`${this.name} block ${block}: ${each.id} kept from its turn through the block and run`)
       }
+      if (kept && !ran[n] && !(this.dormantNow(n) || this.silencedNow(n)) && this.silencedBefore[n] === 1 && this.dormantBefore[n] === 0 && each.switch !== null && each.switch.state[0] === 0) problems.push(`${this.name} block ${block}: ${each.id} woken by sound and not run`)
+      // Silence stops a node before its turn: stopped in this block, it did not run in it.
+      if (this.silencedBefore[n] === 0 && this.silencedNow(n) && ran[n]) problems.push(`${this.name} block ${block}: ${each.id} stopped by silence and run`)
+      if (this.silencedBefore[n] === 1 || this.silencedNow(n)) silenced = true
       // A part with state back from dormancy, or turned round in its fade out: what it froze or faded is heard from here. And a node a
       // reader that ran read by a binding while it slept (rule 5: the binding held, and goes back to it over a fade where the walk-less
       // render follows it at once). Which nodes were away is read from the engine's bytes (`RunningStage.reasons`, the walk's own result);
       // what checks those bytes is (c), from the instances' `process` calls, and the bit-for-bit comparison up to the cut.
       const now = this.awayNow(n)
       const type = (this.plan.nodes[n] as PlanStage['nodes'][number]).type
-      if (this.wasDormant[n] === 1 && !now && (!STATELESS.has(type) || this.heldBy[n] === 1 || this.wired(n))) woke = true
+      if (this.wasDormant[n] === 1 && !now && (!STATELESS.has(type) || this.heldBy[n] === 1 || this.wired(n))) {
+        woke = true
+        if (ran[n]) inside = true
+      }
       if (this.wasDormant[n] === 0 && now && !STATELESS.has(type)) away = true
-      // A part with state away by its forward count (its tail, under −80 dB, cut from here: ADR-0008 rule 8).
-      if (now && !STATELESS.has(type) && each.switch !== null && (each.switch.state[SWITCH_QUIET] as number) >= 0) tailed = true
+      // A part silence has stopped (what its tail still held, or what its quiet entry still carried, is cut from this block, under
+      // −80 dB: ADR-0008 rules 8 and 9).
+      if (this.silencedNow(n)) tailed = true
       if (!now) this.heldBy[n] = 0
       this.wasDormant[n] = now ? 1 : 0
     })
     this.stage.nodes.forEach((each, r) => {
       if (!ran[r]) return
       for (const p of this.reads[r] as number[]) {
-        if (this.dormantBefore[p] !== 1) continue
+        if (!((this.dormantBefore[p] === 1 || this.silencedBefore[p] === 1) && (this.dormantNow(p) || this.silencedNow(p)))) continue
         const producer = this.stage.nodes[p] as RunningStage['nodes'][number]
         const silent = producer.ios.every((io) => io.outputs.every((views) => views.every((view) => view.every((value) => value === 0))))
         if (!silent) problems.push(`${this.name} block ${block}: ${each.id} read dormant ${producer.id}'s frames`)
       }
     })
-    return { woke, dormant, tailed, away }
+    return { woke, inside, dormant, tailed, silenced, away }
   }
 }
 
@@ -542,8 +590,8 @@ const renderGraph = (gen: Gen, frames: number, blocks: number, mode: DormancyMod
     out.set((fx.process([input], frames)[0] as Float32Array).subarray(0, frames), block * frames)
     const seen = watch.check(block, problems)
     dormant += seen.dormant
-    if (seen.woke && wokeAt === blocks) wokeAt = block + 1
-    if (seen.tailed && tailAt === blocks) tailAt = block + 1
+    if (seen.woke && wokeAt === blocks) wokeAt = seen.inside ? block : block + 1
+    if (seen.tailed && tailAt === blocks) tailAt = block
   }
   return { out, wokeAt, tailAt, problems, dormant }
 }
@@ -570,8 +618,8 @@ const renderInstrument = (gen: Gen, frames: number, blocks: number, mode: Dorman
     for (const watch of watches) {
       const seen = watch.check(block, problems)
       dormant += seen.dormant
-      if (seen.woke && wokeAt === blocks) wokeAt = block + 1
-      if (seen.tailed && tailAt === blocks) tailAt = block + 1
+      if (seen.woke && wokeAt === blocks) wokeAt = seen.inside ? block : block + 1
+      if (seen.tailed && tailAt === blocks) tailAt = block
       }
   }
   return { out, wokeAt, tailAt, problems, dormant }

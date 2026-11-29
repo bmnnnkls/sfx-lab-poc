@@ -8,6 +8,7 @@ import { type RunningStage, runStage, setStageSample, stageReadouts } from './ex
 import { type FxGraphBuild, type RunningGraph, fxGraphBuild } from './fx-graph-build'
 import type { GraphPlan } from './plan'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
+import { scanEntry } from './silence'
 
 /**
  * A track's insert graph, running, made from its plan (`compileGraphPlan`, compiled where its command is built, ADR-0010 rule 1;
@@ -88,7 +89,7 @@ export class FxGraph implements EffectiveSource {
   adopt(running: FxGraph, build: FxGraphBuild): void {
     build.stage.adopt(build.sampled, build.storedSets)
     // The ordinary dormancy walk, at the adopt: what the kept nodes' states and the new plan's lists give holds from the first block.
-    build.stage.adoptDormancy(null, null)
+    build.stage.adoptDormancy(null)
     this.automation.adopt(running.automation)
   }
 
@@ -157,6 +158,10 @@ export class FxGraph implements EffectiveSource {
     context.taps = boards?.taps
     context.tempo = this.tempo
     this.automation.run(frames)
+    // The graph's entry, what its owner hands it, scanned for silence once a block before its nodes run (ADR-0008 rule 9): an effect
+    // whose input is quiet counts its tail, and sleeps. Only where a node of the graph can.
+    const silence = this.stage.silence
+    if (silence !== null && frames > 0) scanEntry(silence, 0, input, frames)
     runStage(this.stage)
 
     const { out, sinks } = this

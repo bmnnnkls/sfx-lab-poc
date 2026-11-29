@@ -7,7 +7,7 @@ import type { RunningStage } from '../../src/core/instrument/executor'
 import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -330,6 +330,39 @@ describe('allocation probe', () => {
     const fork = scene.forkAt(50)
     fork.run(50)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the sleep scenes: the return, the insert echo and the shared stage stop between the notes and wake at the next, every loop, the same on a fork', () => {
+    for (const knob of [false, true]) {
+      const scene = sleepScene(knob)
+      expect(scene.id).toBe(knob ? 'scene/sleep-knob' : 'scene/sleep')
+      expect(scene.loopBlocks).toBe(1500)
+      const id = knob ? 'sleepKnob' : 'sleep'
+      const prefix = knob ? 'sleepk_' : 'sleep_'
+      const stageOf = (trackId: string): RunningStage => ((scene as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get(trackId) as unknown as { fx: { running: { running(): { stage: RunningStage } } } }).fx.running.running().stage
+      const state = (trackId: string, node: string): string => {
+        const stage = stageOf(trackId)
+        return dormancyOf(stage, stage.nodes.findIndex((each) => each.id === node))
+      }
+      const seen = (): string[] => [state(`${id}Ret`, `${prefix}ret_rev`), state(`${id}Ret`, `${prefix}ret_wet`), state(id, `${prefix}fx_echo`), state(id, `${prefix}fx_lfo`)]
+      // The note sounds from the loop's start: 40 blocks in, the echo and the return's reverb run, the knob and the LFO behind them too.
+      scene.run(40)
+      expect(seen()).toEqual(['running', 'running', 'running', 'running'])
+      // Late in the loop every tail has passed: they sleep, and what only they read runs on (a part stopped by silence still reads it:
+      // ADR-0008 rule 7).
+      scene.run(1400)
+      expect(seen()).toEqual(['sleeping', 'running', 'sleeping', 'running'])
+      // The filter whose cutoff the LFO routes (`scene/sleep` only) stays awake under the quiet input: a table moves every block.
+      if (!knob) expect(state(id, `${prefix}fx_shade`)).toBe('running')
+      // The next loop's note wakes them again.
+      scene.run(100)
+      expect(seen()).toEqual(['running', 'running', 'running', 'running'])
+      const sound = scene.record(100)
+      expect(sound.reduce((most, value) => Math.max(most, Math.abs(value)), 0)).toBeGreaterThan(0.001)
+      const fork = scene.forkAt(1500)
+      fork.run(140)
+      expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+    }
   })
 
   it('plays the use switch scene: its tone use goes off and on, its shade use and its insert echo into bypass and out, the same on a fork', () => {

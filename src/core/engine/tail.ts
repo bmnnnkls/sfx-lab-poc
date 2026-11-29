@@ -4,6 +4,9 @@ import type { Patch, PatchNode } from '../patch'
 /*
  * What the bounce reads of the nodes' declarations (ADR-0005 `gapSeconds` and `tailSeconds`), in one place. The
  * definitions declare them at a node's parameter values; a type that declares none has none: a node that only passes its input on, a module use (whose inner nodes are in the project's module patches).
+ * The values are the stored ones, as a bounce knows them; a caller that has a running node's values (every parameter by index, a bound
+ * or a routed one where its table left it) passes those (`held`), as the engine's switch does for its own count and wake (ADR-0005
+ * `tailSeconds`: the held ones at runtime, BACKLOG X20's first half), so a comb bound to the note playing C1 declares the tail of C1.
  *
  * The bounce only asks whether any node declares a gap: gaps add up through nodes in series (two delays of 2 s echo at
  * 4 s), so a project with one renders its whole tail budget, as before (`hasDelay`). A gap is a delay's or a ping-pong's time,
@@ -24,14 +27,16 @@ export const DECLARED_CHANNELS = 2
  * parameters; one channel and `mono`, as a lifted instance sees) and its stored values (by the definition's parameter order,
  * the default where it stores none): for a `lift` node the longest over the instances of `channels` channels, each set up with
  * its `channel`. 0 for a type without the declaration or unknown to the registry, and for a declaration that is not a
- * positive number.
+ * positive number. With `held` (the values a running node of the type holds, every parameter by index), at those in place of the
+ * stored ones; the setup's structural parameters stay the stored.
  */
-const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinition) => Declared | undefined, channels: number): number => {
+const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, pick: (definition: NodeDefinition) => Declared | undefined, channels: number, held?: Float64Array): number => {
   const definition = findNodeDefinition(node.type)
   const declaration = definition && pick(definition)
   if (!definition || !declaration) return 0
-  const values = Float64Array.from(definition.params, (spec) => node.params[spec.id] ?? spec.default)
-  const structural = Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (values[index] as number) : 0))
+  const stored = Float64Array.from(definition.params, (spec) => node.params[spec.id] ?? spec.default)
+  const values = held === undefined ? stored : Float64Array.from(definition.params, (_, index) => held[index] ?? (stored[index] as number))
+  const structural = Float64Array.from(definition.params, (spec, index) => (spec.structural === true ? (stored[index] as number) : 0))
   // A count that is not a finite number is the default; one past the cap is the cap.
   const count = Number.isFinite(channels) ? Math.min(MAX_CHANNELS, Math.max(1, Math.floor(channels))) : DECLARED_CHANNELS
   const instances = (definition.channels ?? 'lift') === 'lift' ? count : 1
@@ -45,10 +50,10 @@ const declared = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, 
 
 /**
  * How long a node keeps sounding after its input stops, in seconds, at its stored values (see `declared`), over `channels`
- * channels (`DECLARED_CHANNELS` when the caller doesn't know them).
+ * channels (`DECLARED_CHANNELS` when the caller doesn't know them); with `held`, at the values a running node of it holds.
  */
-export const nodeTailSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, channels = DECLARED_CHANNELS): number =>
-  declared(node, sampleRate, (definition) => definition.tailSeconds, channels)
+export const nodeTailSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, channels = DECLARED_CHANNELS, held?: Float64Array): number =>
+  declared(node, sampleRate, (definition) => definition.tailSeconds, channels, held)
 
 /** The longest silence a node can leave after its input stops before it sounds again, in seconds, at its stored values, over `channels` channels. */
 export const nodeGapSeconds = (node: Pick<PatchNode, 'type' | 'params'>, sampleRate: number, channels = DECLARED_CHANNELS): number =>

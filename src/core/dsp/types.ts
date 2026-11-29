@@ -220,8 +220,6 @@ export interface DspNode {
   process(ctx: ProcessContext, io: NodeIO, params: ParamFrame): void
   /** Back to the just-created state, without reallocating: voice steal and reuse, transport reset, wake (ADR-0008). */
   reset(): void
-  /** This block's outputs are known silent, so downstream may skip (ADR-0008). */
-  readonly silent?: boolean
   /** Only for nodes with `usesSample`: choose which library sample to play. */
   setSample?(sampleId: string | null): void
   /** Only for nodes with `usesTuning`: choose which of the project's tuning files the node maps through (set when the graph is built). */

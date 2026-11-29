@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BLOCK_SIZE, SAMPLE_RATE } from '../harness/cpu'
-import { DORMANCY_TRIALS, VOICE_PAIR_LANES, VOICE_PAIR_VOICES, WALK_LANES, WALK_VOICES, measureDormancyPairs, measureVoicePair, measureWalk } from '../harness/cpu-dormancy'
+import { DORMANCY_TRIALS, VOICE_PAIR_LANES, VOICE_PAIR_VOICES, WALK_LANES, WALK_VOICES, measureDormancyPairs, measureSleepingReturn, measureVoicePair, measureWalk } from '../harness/cpu-dormancy'
 import { takeReport } from '../harness/report'
 
 /*
@@ -19,6 +19,11 @@ describe.runIf(process.env.MEASURE)('dormancy measure', () => {
   it('prints the 0 µs pairs', () => {
     const rows = takeReport('dormancy', SAMPLE_RATE, BLOCK_SIZE, () => measureDormancyPairs(), { trials: DORMANCY_TRIALS })
     expect(rows.length).toBe(8)
+  }, 600_000)
+
+  it('prints the sleeping return against the empty return (I4b step 7)', () => {
+    const rows = takeReport('sleeping-return', SAMPLE_RATE, BLOCK_SIZE, () => measureSleepingReturn(), { trials: DORMANCY_TRIALS })
+    expect(rows.length).toBe(2)
   }, 600_000)
 
   it('prints the voice-stage pair at 8 × 4', () => {

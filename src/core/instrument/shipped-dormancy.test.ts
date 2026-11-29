@@ -8,8 +8,9 @@ import type { PlanStage } from './plan'
 import { NODE_UNHEARD } from './plan-dormancy'
 
 /*
- * The shipped content and dormancy (I4b step 6, "Dormancy"): nothing of it is switched off, so a walk never runs: the content plays, a
- * note-on included, exactly as it did (golden exact), and its cost says nothing of the walk. Its plans hold one kind of node no sink reads,
+ * The shipped content and dormancy (I4b steps 6 and 7, "Dormancy" and "Sleep"): nothing of it is switched off, so a walk never runs, at
+ * a note-on or between, and its cost says nothing of the walk. Its effects sleep while their input is silent and wake on the next note
+ * (step 7), with no walk either: a part stopped by silence still reads its modulators (ADR-0008 rule 7). Its plans hold one kind of node no sink reads,
  * skipped from its creation: Glass Rain's Mallet module's *Starts low* multiply, which no wire reaches or leaves, in the global stage of each
  * track that uses the module.
  */

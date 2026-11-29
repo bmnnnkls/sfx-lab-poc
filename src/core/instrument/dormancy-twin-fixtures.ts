@@ -14,27 +14,37 @@ import { ENTERING, FRESH, LEAVING, OFF, SWITCH_STATE, passing } from './switch'
 import { type CellNode, type FlatGraph, type Nested, nest } from './use-differential-fixtures'
 
 /*
- * The twin of I4b step 6 (REPORT-i4b-dormancy section 6, option C; ADR-0008 rules 4 to 8 and 10; the I4b Design's "Dormancy", "When a switch
- * takes effect", "Installs and switches"): an oracle for dormancy that states the rules at the one place they are simple, each node's own
- * boundary, and shares no code with the mechanism under test.
+ * The twin of I4b steps 6 and 7 (REPORT-i4b-dormancy section 6, option C; ADR-0008 rules 4 to 10; the I4b Design's "Dormancy", "Sleep",
+ * "When a switch takes effect", "What a part that is not running leaves behind", "Installs and switches"): an oracle for dormancy and for
+ * the stop by silence (forward dormancy and sleep, one mechanism from step 7) that states the rules at the one place they are simple, each
+ * node's own boundary, and shares no code with the mechanism under test.
  *
- * For a cell (a patch, its versions an install adopts, a schedule of sets, notes and installs, a block length):
+ * For a cell (a patch, its versions an install adopts, a schedule of sets, curves, notes and installs, a block length, and for an insert
+ * graph the input it is fed):
  *
  * * **The walked render**: the engine as it is, compiled with the walks (`dormancy: 'walk'`). Every instance's `process` is counted per
  *   block, and after every block (after an adopt, where one comes) each switch's state is read through what `switch.ts` exports (`passing`,
- *   `SWITCH_STATE` and its states), each use's as its stand-in's, each stage copy's clock, and the values of the nodes that may go forward
- *   dormant (`Snap`).
- * * **The schedule** (`predict`): a walk of this file's own, over the patch's wires and the node definitions' ports (`Structure`, from
- *   `flattenScopes`: never the plan's reader or feeder lists), reads those states block by block and says which node copies are dormant in
- *   each block (`Schedule`). The walked run's counters must agree with it exactly (`compareSchedule`).
- * * **The twin render**: the same cell compiled with `dormancy: 'off'` (nothing skipped by the engine, not even what no sink reads), in
- *   which this file wraps every instance's `process` and `reset` and every parameter table's `run`, `commit` and `blend` (`Twin`). In a
- *   block the schedule says a node copy is dormant, its tables and `process` do not run and its outputs are zeros; at the block it takes its
- *   turn again having been dormant since its last, it is reset where the rule says and its audio inputs come in over one fade.
+ *   `SWITCH_STATE` and its states), each use's as its stand-in's, and each stage copy's clock (`Snap`).
+ * * **The schedule** (`Schedule`), in two halves. *Backward* (`backwardBlock`): a walk of this file's own, over the patch's wires and the
+ *   node definitions' ports (`Structure`, from `flattenScopes`: never the plan's lists), reads the walked run's switch states block by
+ *   block and says which node copies no running reader reads. *By silence* (`silenceTurn`): as the stage's order reaches a node in the
+ *   twin's own render, the state of each buffer it reads (running, or silent and why: stopped or quiet) is worked out from what its
+ *   producer did in that block and from the entries' levels (the input the cell feeds an insert graph; a voice→shared boundary's frames as
+ *   the twin's own voices wrote them), and the node's count against its tail, from the definition's `tailSeconds` at the values the
+ *   twin's node holds, says whether it takes its turn. The walked run's counters must agree with the whole schedule exactly
+ *   (`compareSchedule`).
+ * * **The twin render**: the same cell compiled with `dormancy: 'off'` (nothing skipped by the engine, not even what no sink reads, no
+ *   scan), in which this file wraps every instance's `process` and `reset` and every parameter table's `run`, `commit` and `blend`
+ *   (`twinRender`). In a block the schedule says a node copy does not take its turn, its tables and `process` do not run and its outputs
+ *   are zeros; at the block it takes its turn again it is reset where the rule says, its tables start from their sources' frame 0, and
+ *   after a backward dormancy its audio inputs come in over one fade.
  * * **The comparison**: the twin's outputs against the walked one's, within 1e-6 in every block (`compareAudio`).
  *
- * The rules the schedule and the twin follow are stated where they are used (`predict`, `Twin`); the readings the documents leave open are
- * listed at `READINGS`.
+ * The backward half is settled for a block before it runs; the half by silence is settled inside the block, in the stage's order, so the
+ * schedule is made while the twin renders (`oracle`); `renderTwin` renders a schedule already made, for the twin's own mutations.
+ *
+ * The rules the schedule and the twin follow are stated where they are used (`backwardBlock`, `silenceTurn`, `twinRender`); the readings
+ * the documents leave open are listed at `READINGS`.
  */
 
 export const RATE = 48000
@@ -45,37 +55,136 @@ const ONSET = 1024
 export const sine = (n: number): number => Math.fround(0.1 * Math.sin((2 * Math.PI * 110 * n) / RATE) * (n >= ONSET ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * n) / ONSET)))
 
 /**
- * The readings this oracle takes where the documents leave a timing or a case open (each in the report too):
+ * The readings this oracle takes where the documents leave a timing or a case open (each in the report too). "Block f" is the block whose
+ * first frame is at the stage copy's clock f; "its turn" is the node's sums, tables and `process` in a block.
  *
- * 1. A node whose own switch fades is never dormant: it runs to its fade's end, woken for it if it was dormant (the plan's walk
- *    condition, which option C keeps: "a node fading by its own switch ... is never taken away"). A use's fade around it does not keep it
- *    awake: that fade is at the use's boundary. The rules do not say more; the alternative (dormant at once, the fade settled) would need
- *    the twin to settle a switch of the engine's.
- * 2. Dormancy is a reason only while the node's own switch and the uses around it would let it run ("dormant: on but idle", ADR-0008's
- *    three words). A node that keeps its input wakes reset and with the wake fade when dormancy was a reason at any block since it last
- *    took its turn, whatever reason went last (its switch, a use, its readers); otherwise its wake is the switch's (rule 6 as it stands,
- *    the same engine code on both sides).
+ * 1. A node whose own switch fades (entering or leaving) is never taken away by the backward walk and is not stopped by silence: it runs
+ *    to its fade's end, woken for it if it was dormant (the plan's walk condition, which option C keeps). A use's fade around it does not
+ *    keep it awake: that fade is at the use's boundary. The count of rule 12 runs on meanwhile. The alternative (stopped at once, the
+ *    fade settled) would need the twin to settle a switch of the engine's.
+ * 2. Dormancy and the stop by silence are reasons only while the node's own switch and the uses around it would let it run ("dormant: on
+ *    but idle"). A wake is judged once, at the block w the node next takes its turn (the coordinator's rulings of 2026-11-28 on the fade):
+ *    * **The reset.** A node that keeps its input and has an audio input wired is reset if backward dormancy or silence kept it from a
+ *      turn at any block since its last one, whatever else held and whatever went last. Any other node: rule 6 as it stands where
+ *      backward dormancy held (`wake: 'reset'`, or a tail and an absence longer than it), reading 17 where only silence did.
+ *    * **The fade.** Such a node takes rule 4's input fade, from block w's first frame, when backward dormancy kept it from its turn in
+ *      block w − 1 (it was reached there, its switch and its uses letting it run, and no running reader read it), whatever its inputs'
+ *      buffers were in that block: its input may have run on, and a feeder that was dormant with it resumes mid-signal. It has no fade
+ *      when only silence kept it from its turn in block w − 1, though backward dormancy held at a block before: what arrives then
+ *      starts from silence. So a wake by silence alone has none; nor has a wake in a block its own switch or a use brings it back in
+ *      after dormancy has ended (that fade is the switch's).
  * 3. The wake fade's gain at the k-th frame from the wake block's frame 0 is (1 − cos(π·(k + 1)/F))/2, F the node's `fadeMs` in frames
  *    (at least 1): the switch's own fade moves its level before it reads the gain, so its first frame is one frame into the fade.
  * 4. A voice that starts from silence (a copy that renders after a block it did not) has a first block, and a first block has no fade
- *    (ADR-0008 rule 1): it runs every part not switched off. A node dormant in the last block the copy rendered (in the schedule, whatever
- *    else held it then: a use's gate, its own switch) is reset there, with no fade: one that keeps its input and has an audio input wired
- *    always, any other by rule 6 as it stands with any absence counted (a tail, or `wake: 'reset'`); nothing carries "was dormant" past the
- *    start, so a later wake of such a node by its use or its switch is that reason's (rule 6 against its stop), with no dormancy wake. A fresh voice's state, but for the phase of a free-running source; the tick a free-running oscillator
- *    makes straight into a reset comb or filter is a stated limit, which the twin does not hide. A voice started twice before it renders
- *    starts once (it is one first block); a stolen voice's part dormant when its fade ended counts as dormant at that copy's next start;
- *    a forward count starts again at the voice's start. (The owner's final rule, 2026-11-28, after a DSP review measured the fade it
- *    briefly had: a reused voice's attack softened against a fresh voice's.)
- * 5. Forward dormancy does not cross the voice→shared boundary: a shared node's feeders in the voices count as feeding (the Design names
- *    only backward across it).
+ *    (ADR-0008 rule 1): it runs every part not switched off. A node that did not take its turn in the last block the copy rendered by
+ *    dormancy or by silence (in the schedule, whatever else held it then: a use's gate, its own switch) is reset there, with no fade: one
+ *    that keeps its input and has an audio input wired always, any other by rule 6 as it stands with any absence counted (a tail, or
+ *    `wake: 'reset'`); nothing carries "was dormant" or "was stopped by silence" past the start, so a later wake of such a node by its
+ *    use or its switch is that reason's. A voice started twice before it renders starts once; a stolen voice's part dormant when its
+ *    fade ended counts as dormant at that copy's next start. A count of rule 12 does not run through the start: it starts again at the
+ *    start's first block if the inputs are silent there, and "a table moved in its last turn" is forgotten. Every node of the copy is
+ *    no longer fed there (reading 13), reset or not: the voice ended below −80 dB, so nothing is left to ring out, and a node fed in the
+ *    last note (the other velocity layer's switchless filter, still counting when the voice ended) runs the first block and no other.
+ *    (The owner's rule of 2026-11-28 for dormancy, taken for silence as it stands.)
+ * 5. A voice→shared boundary's target is an entry (decision 12): a shared node's wire from a voice node is quiet in a block the scan finds
+ *    the target quiet, and running in any other, whatever the voice producers' own states (a voice whose every part is stopped, or no
+ *    voice at all, leaves a quiet target, never a stopped one: rule 9, not rule 8, in the shared stage). The twin reads the target's
+ *    frames at its reader's own unfaded input views, in its own render (the voices written, the sanitizing done, before the shared
+ *    stage's nodes), so only a boundary that is its reader's port's one source is generated. A `newest` boundary into an audio input is
+ *    not generated.
  * 6. A node an install made new is read as in a first block: it runs in the install's first block and counts as a reader there.
- * 7. An install's fade of the inputs of a node that does not take its turn comes to rest (as for an off node, `settleOffFade`'s rule).
+ * 7. An install's fade of the inputs of a node that does not take its turn (dormant, or stopped by silence) comes to rest (as for an off
+ *    node, `settleOffFade`'s rule).
  * 8. A use's bypass (its pairs passed while it is off) is not generated: whether its pass reads its input's outer sources while nothing
- *    reads its output is not stated.
- * 9. A binding (a table's or a switch's) whose source can go forward dormant is not generated: rule 5's hold and blend back are the
- *    switch's (step 2), and the twin, at the node's boundary, does not model a reader's binding.
+ *    reads its output is not stated; nor which state its paired output has before the twin can see the use's pass.
+ * 9. A binding whose source can stop while its reader runs is not generated (a binding from a node that can stop by silence): rule 5's
+ *    hold and blend back are the switch's (step 2), and the twin, at the node's boundary, does not model a reader's binding. A modulator
+ *    only a node that can stop by silence reads never stops for it (reading 10), so it is generated on a binding as on a route or a `cv`
+ *    input.
+ * 10. **The backward walk and a node stopped by silence** (the owner's rule of 2026-11-29). Such a node keeps listening on everything it
+ *    reads: for the walk it is a reader like a running one, at its audio inputs and at its parameters (a binding, a route, a `cv`, gate
+ *    or pitch input) alike. Nothing upstream goes dormant because of it, so an LFO or an envelope only it reads runs on while it is
+ *    stopped, an entry node (*Track in*) whose only reader sleeps runs on, a feeder that is itself stopped by silence is not made
+ *    dormant as well, and a voice node read through a boundary by a sleeping shared node runs on in every copy. No walk follows a stop
+ *    or a wake by silence: the walk reads the switches and the uses alone.
+ * 11. **First blocks.** In a copy's first block (the render's first, a voice's from silence) and in the block a node is made new by an
+ *    install (and, for the nodes it keeps, reading 24), nothing is stopped by silence (ADR-0008 rule 10: every part not switched off
+ *    runs there). The buffers' states, the count and "fed" (reading 13) are kept there as in any block: a count can start in a first
+ *    block, and the first stop is in the second.
+ * 12. **The count, block-exact, against a deadline.** As the order reaches N in block f: if every wired audio input is silent and no
+ *    count runs, the count starts at s = f. Its deadline is D = s + T_max, T_max the longest tail over the count: T at its start, and
+ *    after any turn whose held values changed (a set, a curve or a table alike; each parameter's value at that turn's last frame; its
+ *    switch's own `active` excluded), the larger of T_max and T from the values then. A longer tail moves D out, a shorter one never
+ *    pulls it in, and D is always measured from s. N takes its turn while f < D, and past D while reading 23's check finds its last
+ *    turn loud. T is the node's `tailSeconds` in frames, rounded up, the longest over its channels' instances, the gap not added (a
+ *    delay's tail already holds its first return), from the values N holds;
+ *    at or over the cap (`MAX_TAIL_SECONDS`, read from the current values) it never stops. A node with no `tailSeconds` has T = 0: its
+ *    first all-silent block is the first it does not run. The count is cleared in a block one input is not silent, at a voice's start
+ *    (reading 4), in a block the node is kept from its turn by another reason (its own switch, a use, backward dormancy: the owner's rule
+ *    of 2026-11-29), and under a quiet cause by a turn in which a table moved (reading 14); it starts again at the node's next all-silent
+ *    turn. Frozen time rings nothing out: a delay whose input stopped, then switched off for less than its tail (so its switch does not
+ *    reset it) and on again, resumes its line and rings it out in full from its first turn back. An install keeps a kept node's count.
+ * 23. **Verify before stopping** (the owner's rule of 2026-11-29; numbered last, read beside 12). As the order reaches N in a block f in
+ *    which it would stop at its deadline (reading 12: fed, f ≥ D), it stops only if its last turn was a counted one (taken inside the
+ *    running count, so with every wired audio input silent) and that turn's output was under −80 dBFS: |x| < 1e-4 at every frame of
+ *    every channel of every output it writes (`STOP_CHECK`), read from the twin's own render as its `process` left them, never from the
+ *    engine's. Otherwise it takes its turn in f and asks again at its next. A node with no counted turn behind it stops as reading 12
+ *    says: never fed (reading 13), a tail of 0, or a deadline already passed in the count's first block. A node silence has stopped
+ *    stays stopped (reading 15): the check is asked only of one still taking its turns.
+ * 24. **The block after an install's adopt** (the owner's rule of 2026-11-29; numbered last, read beside 11, which it extends from a
+ *    node an install made new to the nodes it keeps). In the first block an install's version renders in, nothing stops by silence in
+ *    that stage copy: a node that counts only counts there (its count starts there if none runs, and a running one is not restarted,
+ *    only not ended); its deadline, reading 23's check and the stop are asked again from the next block. A node silence had stopped
+ *    before stays stopped. (The engine hands the kept nodes new, zeroed buffers at the adopt: read as quiet, they let the check stop a
+ *    filter still ringing at −64.4 dBFS.)
+ * 13. **Never fed.** N is "fed" from a turn in which one of its wired audio inputs is not silent, until its state is next reset (when it
+ *    is built, and whenever `reset()` is called on an instance of it: a wake's, a voice's start, the switch's own rule 6, a stolen
+ *    voice's reset) or its copy next starts from silence (reading 4), reset there or not. Not fed, N stops in the first block (not a
+ *    first block, reading 11) all its inputs are silent, whatever T below the cap. A tail at the cap never stops, fed or not; under a
+ *    quiet cause a table that moved keeps a node that was never fed awake too.
+ * 14. **"A table moved in its last turn"**: in that turn one of N's tables of a parameter declared at audio rate handed the node a
+ *    buffer for the block, pinned at its range's end or not (the engine hands one wherever a source moves in the block), or one of a
+ *    block-rate parameter left a held value after the turn that differs from the one before it (a jump at a wake's start from frame 0
+ *    included). An audio-rate table that hands no buffer has not moved, whatever its value did (no such step is generated). A bound
+ *    knob held still, a set or a curve on a parameter with no table, a `cv` input: none is a table that moves. Under a quiet cause
+ *    (rule 9) a turn in which a table moved keeps N awake for its next turn and no tail is worked out for it: the count is cleared, and
+ *    at the first turn after that ends with its tables still the count starts again, s = that block, D = s + T(the values after that
+ *    turn). Under rule 8 a moving table moves T_max (reading 12) but not s. A set or a curve on a parameter that also has a table is
+ *    not generated (decision 20 does not say whether its ramp is a table that moved).
+ * 15. **The cause, carried.** A buffer's state is read in each block from what its producer did in that block: written by a producer that
+ *    took its turn, running (leaving included; a switchless math node's output too); a producer that is off, inside a use that is off,
+ *    dormant or not heard, stopped; a producer stopped by silence, quiet if one of its own wired audio inputs is quiet in this block,
+ *    else stopped. An input that sums several wires is silent when all are, and quiet when one is. A node off and passing its bypass
+ *    pairs (first read included): its paired outputs running whatever its input, its other outputs stopped. Once stopped by silence, N
+ *    stays stopped until one of its wired audio inputs is not silent: the moving-table rule is asked only of a node still taking its
+ *    turns.
+ * 16. **The scan.** An insert graph's entry node's output (*Track in*, *Return in*, *Group in*, *Master in*) is quiet in a block in which
+ *    |x| < 1e-5 at every frame of the block on every channel the graph is fed (the float32 frames, strictly below), running in any other
+ *    in which the entry node takes its turn, and stopped where it does not (backward dormant). A scan is per block, with no memory.
+ * 17. **The wake by silence.** At the first block, as the order reaches N, one of its wired audio inputs is not silent: N takes its turn in
+ *    that block; `reset()` first if its definition declares a tail, a gap or `wake: 'reset'`, whatever the absence, or only a latency and
+ *    the stop found it running (it took its turn in the block before the stop); but never an instance that has not run since it was
+ *    made or last reset. No input fade; every table of it runs from its sources' frame 0 as in a first block (so does every node woken
+ *    from backward dormancy); the count is cleared and N is fed.
+ * 18. A node that keeps its input, coming out of backward dormancy into a block in which all its inputs are silent, is reset by that wake
+ *    and so was never fed since (reading 13): it does not take its turn in that block. Its wake is taken at the block it next does
+ *    (reading 2): reset, with no fade, since only silence kept it from its turn in the block before.
+ * 19. A producer in another stage that is not across a voice→shared boundary (a global node read by a voice or a shared node): running
+ *    where it takes its turn, stopped where it does not, but for its wake, which such a reader sees one block early: the global stage's
+ *    block end, where its switch is read, comes before theirs. In a block the global producer does not take its turn in and its switch
+ *    as the next block takes it lets it run, its buffer reads running, so the reader takes one turn on zeros there (counters +1, the
+ *    sound the same). The global stage itself has no walk, no scan and no stop by silence.
+ * 20. A latency line is not generated (no shipped node declares one: reading 17's latency clause is unchecked), nor a node with two
+ *    sources of which one is a boundary, nor a node that declares a tail whose own switch or use is toggled while silence has it
+ *    stopped (reading 1 covers a gain). Toggled while it counts, it is generated (reading 12).
+ * 21. A node that does not take its turn takes nothing of a curve on one of its parameters: it holds the value of its last turn until it
+ *    next runs (`runStage`'s skip leaves its values alone; the twin puts back what the engine's loop wrote after its skipped turn). The
+ *    cells end a curve by clearing it, where a lane hands its value back with a set.
+ * 22. In a first block a node all of whose inputs are silent takes its turn (reading 11), so what it writes is running (R2) and the node
+ *    after it is fed by it: after a part that is off from a voice's first frame, the first node stops in the second block (never fed)
+ *    and each node behind it waits its own tail out from there.
  */
-export const READINGS = 9
+export const READINGS = 24
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // What a node type declares
@@ -84,7 +193,7 @@ export const READINGS = 9
 export interface Facts {
   readonly def: NodeDefinition
   readonly hasSwitch: boolean
-  /** Its input ports of kind audio that carry audio (not a parameter socket): the ones forward dormancy and the wake fade read. */
+  /** Its input ports of kind audio that carry audio (not a parameter socket): the ones the stop by silence and the wake fade read. */
   readonly audioIns: ReadonlySet<string>
   /** Each input port's index in `NodeIO.inputs`, by id. */
   readonly inputIndex: ReadonlyMap<string, number>
@@ -92,6 +201,8 @@ export interface Facts {
   readonly valueOuts: ReadonlySet<string>
   /** It keeps its input in its state: it declares a tail or a gap (ADR-0008 rule 4). */
   readonly keepsInput: boolean
+  /** An insert graph's entry: no input, an audio output, only in an insert graph (*Track in*, *Return in*, *Group in*, *Master in*). */
+  readonly entry: boolean
   readonly pairs: ReadonlyArray<{ readonly input: string; readonly output: string }>
   /** One fade of its switch, in frames. */
   readonly fadeFrames: number
@@ -110,6 +221,7 @@ export const factsOf = (type: string): Facts => {
       inputIndex: new Map(def.inputs.map((port, k) => [port.id, k])),
       valueOuts: new Set(def.outputs.filter((port) => port.carries !== 'audio').map((port) => port.id)),
       keepsInput: def.tailSeconds !== undefined || def.gapSeconds !== undefined,
+      entry: def.insertOnly === true && def.inputs.length === 0 && def.outputs.some((port) => port.carries === 'audio'),
       pairs: def.bypass ?? [],
       fadeFrames: Math.max(1, Math.round(((def.fadeMs ?? 5) * RATE) / 1000)),
     }
@@ -163,14 +275,14 @@ export interface Structure {
   readonly whenBypass: ReadonlySet<string>
   /** The wires out of each node (its readers). */
   readonly readers: ReadonlyMap<string, readonly Wire[]>
-  /** The wires into each node's audio inputs (its feeders, for forward dormancy). */
+  /** The wires into each node's audio inputs (its feeders: the buffers the stop by silence reads). */
   readonly feeders: ReadonlyMap<string, readonly Wire[]>
   /** The uses around each node, and around each use (strictly), by flat id. */
   readonly around: ReadonlyMap<string, readonly string[]>
   readonly uses: readonly UseScope[]
   readonly heard: ReadonlySet<string>
-  /** The static half of rule 8: a switch, neither a generator nor `sideEffects`, a wired audio input, no value output with a reader. */
-  readonly forwardStatic: ReadonlySet<string>
+  /** Who can stop by silence (R1's static half): a switch, neither a generator nor `sideEffects`, a wired audio input, no value output with a reader. */
+  readonly canStop: ReadonlySet<string>
 }
 
 /** The uses whose id is a prefix of `id` (`u/` of `u/x`), outermost first. */
@@ -212,7 +324,7 @@ export const structureOf = (nested: Nested, stageOf: ReadonlyMap<string, StageKi
       }
     }
   }
-  const forwardStatic = new Set(
+  const canStop = new Set(
     ids.filter((id) => {
       const facts = factsOf(type.get(id) as string)
       if (!facts.hasSwitch || facts.def.generator === true || facts.def.sideEffects === true) return false
@@ -220,7 +332,7 @@ export const structureOf = (nested: Nested, stageOf: ReadonlyMap<string, StageKi
       return !(readers.get(id) as Wire[]).some((wire) => facts.valueOuts.has(wire.fromPort))
     }),
   )
-  return { ids, type, stage: stageOf, whenBypass, readers, feeders, around, uses: scoped.scopes, heard, forwardStatic }
+  return { ids, type, stage: stageOf, whenBypass, readers, feeders, around, uses: scoped.scopes, heard, canStop }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -233,6 +345,8 @@ export type TwinEvent =
    * `afterEvents` (an instrument), adopted after the block's own events, before it renders: between a note-on and its voice's first render.
    */
   | { readonly block: number; readonly kind: 'install'; readonly version: number; readonly afterEvents?: boolean }
+  /** A curve on a parameter over blocks `block` to `until` (not included), from `from` to `to`, a line; the value holds where it ends. */
+  | { readonly block: number; readonly kind: 'curve'; readonly until: number; readonly node: string; readonly param: string; readonly from: number; readonly to: number }
   | { readonly block: number; readonly kind: 'noteOn'; readonly pitch: number; readonly velocity: number }
   | { readonly block: number; readonly kind: 'noteOff'; readonly pitch: number }
 
@@ -246,6 +360,8 @@ export interface TwinCell {
   readonly blocks: number
   readonly events: readonly TwinEvent[]
   readonly voices?: { readonly count: number; readonly lanes: number; readonly mode?: 'poly' | 'mono' }
+  /** What an insert graph is fed, by frame (`sine` when absent): the level of its entry. */
+  readonly input?: (n: number) => number
   /** What the cell is made to reach (its kinds, for the coverage count). */
   readonly kinds: readonly string[]
   /**
@@ -271,6 +387,8 @@ interface Host {
   copies(): readonly Copy[]
   run(frames: number, at: number): readonly Float32Array[]
   set(node: string, param: string, value: number): void
+  curve(node: string, param: string, values: Float64Array): void
+  clearCurves(): void
   noteOn(pitch: number, velocity: number): void
   noteOff(pitch: number): void
   installDown(version: number): void
@@ -306,12 +424,21 @@ class FxHost implements Host {
   }
 
   run(frames: number, at: number): readonly Float32Array[] {
-    for (let i = 0; i < frames; i++) this.input[i] = sine(at + i)
+    const input = this.cell.input ?? sine
+    for (let i = 0; i < frames; i++) this.input[i] = input(at + i)
     return this.graph.process([this.input.subarray(0, frames)], frames)
   }
 
   set(node: string, param: string, value: number): void {
     this.graph.setParam(node, param, value)
+  }
+
+  curve(node: string, param: string, values: Float64Array): void {
+    this.graph.setAutomationCurve(node, param, values)
+  }
+
+  clearCurves(): void {
+    this.graph.clearAutomation()
   }
 
   noteOn(): void {
@@ -381,6 +508,14 @@ class InstrumentHost implements Host {
     this.instrument.setParam(node, param, value)
   }
 
+  curve(node: string, param: string, values: Float64Array): void {
+    this.instrument.setAutomationCurve(node, param, values)
+  }
+
+  clearCurves(): void {
+    this.instrument.clearAutomation()
+  }
+
   noteOn(pitch: number, velocity: number): void {
     this.instrument.noteOn(pitch, velocity)
   }
@@ -445,7 +580,7 @@ export interface CopySnap {
   readonly called: ReadonlyMap<string, boolean>
   readonly switches: ReadonlyMap<string, SwitchSeen>
   readonly uses: ReadonlyMap<string, SwitchSeen>
-  /** The forward candidates' values (for their tail), as they hold them now. */
+  /** The values of the nodes that can stop by silence or keep their input, as they hold them now (diagnostics: the schedule reads the twin's). */
   readonly values: ReadonlyMap<string, Float64Array>
   readonly channels: ReadonlyMap<string, number>
   /** The copy's clock at the block's first frame. */
@@ -494,7 +629,7 @@ const snapOf = (copy: Copy, ran: ReturnType<typeof ranOf> | undefined, structure
   for (const node of stage.nodes) {
     const s = seen(node)
     if (s !== null) switches.set(node.id, s)
-    if (structure.forwardStatic.has(node.id) || factsOf(structure.type.get(node.id) ?? 'gain').keepsInput) {
+    if (structure.canStop.has(node.id) || factsOf(structure.type.get(node.id) ?? 'gain').keepsInput) {
       values.set(node.id, Float64Array.from(node.values))
       channels.set(node.id, node.runs.length)
     }
@@ -547,6 +682,16 @@ const render = (cell: TwinCell, mode: DormancyMode, watcher?: Watcher): Rendered
       if (event.kind === 'noteOn') host.noteOn(event.pitch, event.velocity)
       if (event.kind === 'noteOff') host.noteOff(event.pitch)
     }
+    // The curves in force over this block, each handed its frames of it; cleared once at the block the last one ends.
+    const curves = cell.events.filter((event) => event.kind === 'curve')
+    if (curves.some((event) => event.kind === 'curve' && b >= event.block && b <= event.until)) {
+      host.clearCurves()
+      for (const event of curves) {
+        if (event.kind !== 'curve' || b < event.block || b >= event.until) continue
+        const span = (event.until - event.block) * cell.frames
+        host.curve(event.node, event.param, Float64Array.from({ length: cell.frames }, (_, i) => event.from + ((event.to - event.from) * ((b - event.block) * cell.frames + i + 1)) / span))
+      }
+    }
     // An install adopted before block b + 1 ducks over this block; one adopted after this block's events, before it renders, lands now.
     for (const event of cell.events) if (event.kind === 'install' && event.afterEvents !== true && event.block === b + 1) host.installDown(event.version)
     for (const event of cell.events) {
@@ -588,28 +733,29 @@ const render = (cell: TwinCell, mode: DormancyMode, watcher?: Watcher): Rendered
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// The schedule (the walk of this file)
+// The schedule
 
-/** Per block, per copy key, the node copies dormant in it (static and walked), and which of them a walk took away (not unheard). */
+/** Why a silent buffer is silent (the Design's "Sleep"; R2): its producer does not run, or an entry scan found it quiet; quiet wins. */
+export type Cause = 'stopped' | 'quiet'
+
+/** Per block, per copy key, the node copies that do not take their turn though their switch and their uses would let them. */
 export interface Schedule {
+  /** Every one of them: not heard, backward dormant, or stopped by silence. */
   readonly dormant: ReadonlyArray<ReadonlyMap<string, ReadonlySet<string>>>
-  /** Per block, per copy key, the forward-dormant ones (diagnostics and coverage). */
-  readonly forward: ReadonlyArray<ReadonlyMap<string, ReadonlySet<string>>>
+  /** The ones no sink hears and the ones the backward walk took away. */
+  readonly backward: ReadonlyArray<ReadonlyMap<string, ReadonlySet<string>>>
+  /** The ones stopped by silence alone (not in `backward`), each with the cause its own outputs carry in that block. */
+  readonly silent: ReadonlyArray<ReadonlyMap<string, ReadonlyMap<string, Cause>>>
 }
 
-interface ForwardCount {
-  /** The copy clock at the end of the last block a feeder fed in. */
-  fedEnd: number
-  /** The values after that block (the tail is worked out from them). */
-  values: Float64Array | undefined
-  channels: number
-  /** The tail at `fedEnd`, in frames, once worked out. */
-  tail: number | undefined
-}
+const order = (key: string): number => (key === 'global' ? 0 : key === 'shared' ? 1 : key === 'fx' ? 1 : 2)
+const kindOfKey = (key: string): StageKind => (key === 'fx' ? 'fx' : key === 'global' ? 'global' : key === 'shared' ? 'shared' : 'voice')
+
+type View = ReturnType<typeof viewOf>
 
 /**
- * The walk (ADR-0008 rules 7, 8 and 10; the Design's "Dormancy"; the brief's sentences on timing), for every block from the states the
- * walked render showed after the block before:
+ * The backward walk for block `b` (ADR-0008 rules 7 and 10; the Design's "Dormancy"), from the states the walked render showed after the
+ * block before and from which node copies silence has stopped by then (`asleep`):
  *
  * * Static: a node no sink, `sideEffects` node or switch of a heard part reads (`Structure.heard`) is dormant in every block and stage.
  * * A node takes its turn by its switch (no switch, or running or fading either way) and its uses (none around it off); it passes when it
@@ -617,10 +763,8 @@ interface ForwardCount {
  * * Backward: dormant when no wire out of it is read. A wire into an input, a sum, a binding or a route is read while its reader is heard,
  *   not dormant and takes its turn, or passes and the wire is into a pair's input; a switch's binding while the uses around the switched
  *   node run (not off), and a use's socket while the uses around the use do, whatever the switched part's own state. A voice node read by a
- *   shared node is read in every copy while the shared node reads.
- * * Forward: a node of `Structure.forwardStatic` is dormant when none of its audio inputs' feeders feeds (dormant, or neither taking its
- *   turn nor passing a fed pair; reading 5 across stages) and the time since the end of the last block one fed is at least its tail, from
- *   its values after that block, under the cap.
+ *   shared node is read in every copy while the shared node reads. A reader stopped by silence reads as a running one, at its audio inputs
+ *   and its parameters alike (reading 10): the walk reads the switches and the uses, never the stops by silence.
  * * Never dormant: a sink or a `sideEffects` node, a node to be read as in a first block (or inside a use to be read so) or made new by
  *   the install before the block, a node whose own switch fades (reading 1).
  * * The walk starts from nothing taken away and takes away until nothing changes; the shared stage before its voices.
@@ -629,94 +773,43 @@ interface ForwardCount {
  *   from their states (reading 6 for the new ones).
  * * The global stage has only the static ones.
  */
-export const predict = (cell: TwinCell, walked: Rendered): Schedule => {
-  const dormant: Array<Map<string, Set<string>>> = []
-  const forwardOut: Array<Map<string, Set<string>>> = []
-  const counts = new Map<string, ForwardCount>()
-  for (let b = 0; b < cell.blocks; b++) {
-    const structure = walked.structures[walked.versions[b] as number] as Structure
-    const snaps = walked.snaps[b] as ReadonlyMap<string, CopySnap>
-    const next = walked.snaps[b + 1]
-    const blockDormant = new Map<string, Set<string>>()
-    const blockForward = new Map<string, Set<string>>()
-    const keys = [...snaps.keys()].sort((a, c) => order(a) - order(c))
-    for (const key of keys) {
-      const snap = snaps.get(key) as CopySnap
-      const kind: StageKind = key === 'fx' ? 'fx' : key === 'global' ? 'global' : key === 'shared' ? 'shared' : 'voice'
-      const ids = structure.ids.filter((id) => (structure.stage.get(id) ?? 'fx') === kind)
-      const D = new Set(ids.filter((id) => !structure.heard.has(id)))
-      const F = new Set<string>()
-      blockDormant.set(key, D)
-      blockForward.set(key, F)
-      if (kind === 'global') continue
-      // The copy's first block: it renders now and did not in the block before (a voice from silence: slots are stable, a steal starts its
-      // note in an idle spare), or the render's first block. A switch at rest is not marked for a first read at a voice's restart
-      // (`freshSwitches`), so the marks cannot tell.
-      const first = snap.rendered && (b === 0 || walked.snaps[b - 1]?.get(key)?.rendered !== true)
-      const countOfNode = (id: string): ForwardCount => {
-        const k = `${key}|${id}`
-        let count = counts.get(k)
-        if (count === undefined) {
-          count = { fedEnd: snap.clock, values: undefined, channels: 1, tail: undefined }
-          counts.set(k, count)
-        }
-        return count
-      }
-      // A copy's first block, or a node an install made new: its count starts there (a node never fed waits its tail from its start).
-      for (const id of ids) if (first || snap.made.has(`${key}|${id}`)) counts.delete(`${key}|${id}`)
-      for (const id of ids) countOfNode(id)
-      if (!first) {
-        const view = viewOf(structure, snap, key, blockDormant, snaps)
-        for (let changed = true; changed; ) {
-          changed = false
-          for (const id of ids) {
-            if (D.has(id) || !view.mayBeDormant(id)) continue
-            let away = view.unread(id)
-            if (!away && structure.forwardStatic.has(id) && view.unfed(id)) {
-              const count = countOfNode(id)
-              if (count.tail === undefined) {
-                const values = count.values ?? snap.values.get(id)
-                count.tail = values === undefined ? 0 : tailFramesOf(structure.type.get(id) as string, values, count.channels)
-              }
-              if (snap.clock - count.fedEnd >= count.tail) {
-                away = true
-                F.add(id)
-              }
-            }
-            if (away) {
-              D.add(id)
-              changed = true
-            }
-          }
-        }
-      }
-      // After the block: which forward candidates were fed in it (its feeders' last running frame), and their values then.
-      if (snap.rendered) {
-        const view = viewOf(structure, snap, key, blockDormant, snaps)
-        const later = next?.get(key) ?? snap
-        for (const id of ids) {
-          if (!structure.forwardStatic.has(id)) continue
-          if (!view.unfed(id)) {
-            const count = countOfNode(id)
-            count.fedEnd = snap.clock + cell.frames
-            count.values = later.values.get(id) ?? snap.values.get(id)
-            count.channels = later.channels.get(id) ?? snap.channels.get(id) ?? 1
-            count.tail = undefined
-          }
-        }
+const backwardBlock = (walked: Rendered, b: number, asleep: (key: string, id: string) => boolean): { readonly dormant: Map<string, Set<string>>; readonly views: Map<string, View>; readonly first: Set<string> } => {
+  const structure = walked.structures[walked.versions[b] as number] as Structure
+  const snaps = walked.snaps[b] as ReadonlyMap<string, CopySnap>
+  const dormant = new Map<string, Set<string>>()
+  const views = new Map<string, View>()
+  const first = new Set<string>()
+  const keys = [...snaps.keys()].sort((a, c) => order(a) - order(c))
+  for (const key of keys) {
+    const snap = snaps.get(key) as CopySnap
+    const kind = kindOfKey(key)
+    const ids = structure.ids.filter((id) => (structure.stage.get(id) ?? 'fx') === kind)
+    const D = new Set(ids.filter((id) => !structure.heard.has(id)))
+    dormant.set(key, D)
+    const view = viewOf(structure, snap, key, dormant, snaps, asleep)
+    views.set(key, view)
+    if (kind === 'global') continue
+    // The copy's first block: it renders now and did not in the block before (a voice from silence: slots are stable, a steal starts its
+    // note in an idle spare), or the render's first block. A switch at rest is not marked for a first read at a voice's restart
+    // (`freshSwitches`), so the marks cannot tell.
+    if (snap.rendered && (b === 0 || walked.snaps[b - 1]?.get(key)?.rendered !== true)) {
+      first.add(key)
+      continue
+    }
+    for (let changed = true; changed; ) {
+      changed = false
+      for (const id of ids) {
+        if (D.has(id) || !view.mayBeDormant(id) || !view.unread(id)) continue
+        D.add(id)
+        changed = true
       }
     }
-    dormant.push(blockDormant)
-    forwardOut.push(blockForward)
   }
-  return { dormant, forward: forwardOut }
+  return { dormant, views, first }
 }
 
-const order = (key: string): number => (key === 'global' ? 0 : key === 'shared' ? 1 : key === 'fx' ? 1 : 2)
-
 /** The walk's questions about one copy in one block, from the states before it. */
-const viewOf = (structure: Structure, snap: CopySnap, key: string, dormant: ReadonlyMap<string, ReadonlySet<string>>, snaps: ReadonlyMap<string, CopySnap>) => {
-  const kindOfKey = (k: string): StageKind => (k === 'fx' ? 'fx' : k === 'global' ? 'global' : k === 'shared' ? 'shared' : 'voice')
+const viewOf = (structure: Structure, snap: CopySnap, key: string, dormant: ReadonlyMap<string, ReadonlySet<string>>, snaps: ReadonlyMap<string, CopySnap>, asleep: (key: string, id: string) => boolean) => {
   const ownKind = kindOfKey(key)
   const copyOf = (id: string): string => {
     const kind = structure.stage.get(id) ?? 'fx'
@@ -746,7 +839,6 @@ const viewOf = (structure: Structure, snap: CopySnap, key: string, dormant: Read
   }
   const isDormant = (id: string): boolean => dormant.get(copyOf(id))?.has(id) === true
   const pairInputs = (id: string): Set<string> => new Set(factsOf(structure.type.get(id) as string).pairs.map((pair) => pair.input))
-  const pairOutputs = (id: string): Set<string> => new Set(factsOf(structure.type.get(id) as string).pairs.map((pair) => pair.output))
   const reads = (wire: Wire): boolean => {
     if (wire.kind === 'switch') return structure.heard.has(wire.to) && !gated(wire.to)
     if (wire.kind === 'socket') {
@@ -756,24 +848,18 @@ const viewOf = (structure: Structure, snap: CopySnap, key: string, dormant: Read
     }
     const r = wire.to
     if (!structure.heard.has(r) || isDormant(r)) return false
+    // A reader stopped by silence reads as a running one (reading 10); `asleep` names one only for step 6's one walk and for reading 10
+    // as it stood (`TwinModel.oneWalk`, `TwinModel.sleeperReadsOnlyAudio`), under which it waits for its wired audio inputs alone.
+    if (asleep(copyOf(r), r) && !(wire.kind === 'input' && factsOf(structure.type.get(r) as string).audioIns.has(wire.toPort))) return false
     if (turns(r)) return true
     return passes(r) && wire.kind === 'input' && pairInputs(r).has(wire.toPort)
-  }
-  const feeds = (wire: Wire): boolean => {
-    const f = wire.from
-    if ((structure.stage.get(f) ?? 'fx') !== (structure.stage.get(wire.to) ?? 'fx')) return true
-    if (isDormant(f)) return false
-    if (turns(f)) return true
-    if (!passes(f) || !pairOutputs(f).has(wire.fromPort)) return false
-    const inputs = pairInputs(f)
-    return (structure.feeders.get(f) ?? []).some((into) => inputs.has(into.toPort) && feeds(into))
   }
   return {
     turns,
     passes,
     /**
-     * A walk may take it away: heard, neither a sink nor `sideEffects`, not to be read as in a first block nor made new (nor inside a use to
-     * be read so), not fading by its own switch (reading 1).
+     * A walk, or silence, may take it away: heard, neither a sink nor `sideEffects`, not to be read as in a first block nor made new (nor
+     * inside a use to be read so), not fading by its own switch (reading 1).
      */
     mayBeDormant: (id: string): boolean => {
       const def = factsOf(structure.type.get(id) as string).def
@@ -783,7 +869,6 @@ const viewOf = (structure: Structure, snap: CopySnap, key: string, dormant: Read
       return !(sw !== undefined && (sw.state === ENTERING || sw.state === LEAVING))
     },
     unread: (id: string): boolean => !(structure.readers.get(id) ?? []).some(reads),
-    unfed: (id: string): boolean => !(structure.feeders.get(id) ?? []).some(feeds),
   }
 }
 
@@ -802,16 +887,106 @@ export interface TwinModel {
   readonly fadeBefore?: boolean
   /** A voice's start from silence fades what it resets (the reading reversed on 2026-11-28): for the twin's own check only. */
   readonly firstFade?: boolean
-  /** Each dormant stretch starts a block early, or a block late; each wake a block early, or a block late. */
-  readonly shift?: 'startEarly' | 'startLate' | 'wakeEarly' | 'wakeLate'
+  /** A wake by silence fades its inputs in, as a backward wake does (step 6's forward wake). */
+  readonly silentFade?: boolean
+  /**
+   * A node that keeps its input fades its inputs in at every wake after backward dormancy held at any block since its last turn, though
+   * only silence kept it from its turn just before (step 6's rule, and this file's reading 2 as first written).
+   */
+  readonly fadeAfterBackward?: boolean
+  /**
+   * The fade by the buffers' states: only where one of the node's wired audio inputs was not silent in the block before the wake (the
+   * ruling this file followed for one round: a feeder that was dormant with the node leaves a stopped buffer there and resumes
+   * mid-signal, so a step enters the reset node). Only where the schedule is made: it reads every node's inputs after each block.
+   */
+  readonly fadeByBuffers?: boolean
+  /** A woken node's tables ramp from the values it held when it stopped, not from their sources' frame 0. */
+  readonly staleTables?: boolean
+  /** Each dormant stretch starts a block early, or a block late; each wake a block early, or a block late; each wake by silence a block late. */
+  readonly shift?: 'startEarly' | 'startLate' | 'wakeEarly' | 'wakeLate' | 'silentWakeLate'
+  /** The cause ignored: every silent input read as this one (the schedule's rule; only where the schedule is made). */
+  readonly cause?: Cause
+  /** The tail worked out once, when the count starts (step 6's forward count). */
+  readonly tailOnce?: boolean
+  /** A node never fed waits its tail out (step 6's). */
+  readonly neverFedWaits?: boolean
+  /** The scan's threshold (1e-5); 0: no scan finds anything quiet (no sleep). */
+  readonly threshold?: number
+  /**
+   * Step 6's one walk: what only a node's parameters read stops in the block silence stops the node, and is back in the block it wakes,
+   * where reading 10 keeps it running throughout (and reading 10 as it stood, `sleeperReadsOnlyAudio`, had the walk at that block's end
+   * take it away and bring it back a block after). Only to sort a tree's failures
+   * into the rules step 7 changes (`STEP_SIX`); the walk then asks before a block what `silenceTurn` will say in it (`willSleep`).
+   */
+  readonly oneWalk?: boolean
+  /** No count starts in a copy's first block (step 6 counted from the walk at that block's end; reading 11 starts it in the first). */
+  readonly countAfterFirst?: boolean
+  /**
+   * Reading 10 as it stood before the owner's rule of 2026-11-29: a node stopped by silence reads only the wires into its wired audio
+   * inputs, so what only its parameters read goes dormant from the block after the stop and comes back from the block after the wake.
+   */
+  readonly sleeperReadsOnlyAudio?: boolean
+  /** Reading 12's last clause as it stood: a block the node is kept from its turn by another reason neither stops nor restarts the count. */
+  readonly countThroughAbsence?: boolean
+  /** A global producer's wake read by a voice or shared reader in the block the producer runs again, not one block early (reading 19). */
+  readonly globalWakeOnTime?: boolean
+  /** Reading 12's end as it stood: the node takes its turn while f − s < T, T from its current values, so a shortened tail cuts the count. */
+  readonly shortenedCuts?: boolean
+  /** The deadline measured from the change: after a turn whose held values changed, D = max(D, f + frames + T_new) (a moving table then never lets a node with a tail stop). */
+  readonly deadlineFromChange?: boolean
+  /** "Fed" kept across a voice's start from silence (readings 4 and 13 as they stood): a node fed in the last note waits its tail out. */
+  readonly fedThroughStart?: boolean
+  /** Step 6's (`STEP_SIX` only): a count that would start again while the node's own switch fades starts at the first block after the fade. */
+  readonly countAfterOwnFade?: boolean
+  /** Step 6's (`STEP_SIX` only): a global producer's buffer reads running to a voice or shared reader whatever the producer does. */
+  readonly globalNeverStops?: boolean
+  /** Reading 23 taken back (step 6's): a node stops at its deadline whatever its last turn wrote. */
+  readonly noVerify?: boolean
+  /**
+   * Reading 24 taken back: a kept node may stop by silence in the block after an install's adopt, reading 23's check reading its own last
+   * turn (`'own'`) or, as the engine did, the new zeroed buffers the adopt handed it (`'zeroed'`: the check finds them quiet).
+   */
+  readonly stopAtInstall?: 'own' | 'zeroed'
 }
+
+/** The rules of step 6 where step 7 changes them, each a model: with all of them the twin is step 6's (no sleep, no scan). */
+export const STEP_SIX: ReadonlyArray<readonly [string, TwinModel]> = [
+  ['no sleep: no entry scan, so nothing is quiet', { threshold: 0 }],
+  ['a node never fed waits its tail out', { neverFedWaits: true }],
+  ['the count against a tail worked out once', { tailOnce: true }],
+  ['a wake by silence with a fade of its own', { silentFade: true }],
+  ['a fade at every wake after backward dormancy at any block since the last turn', { fadeAfterBackward: true }],
+  ['what only its parameters read stops and returns in the same block as the node (one walk)', { oneWalk: true }],
+  ['a count that would start in a first block starts in the second', { countAfterFirst: true }],
+  ['a count that would start again while its own switch fades starts after the fade', { countAfterOwnFade: true }],
+  ['a global producer never stops its readers (no forward crossing from the global stage)', { globalNeverStops: true }],
+  ['a stop at the deadline with no check of the last turn\'s output', { noVerify: true }],
+  ['a kept node stopping by silence in the block after an install\'s adopt', { stopAtInstall: 'own' }],
+]
+
+/** The scan's threshold: −100 dBFS (decision 12). */
+export const QUIET = 1e-5
+
+/** The check before a stop at the deadline: the last counted turn's output under −80 dBFS on every frame (reading 23). */
+export const STOP_CHECK = 1e-4
 
 /** What the twin did in a render: its engine calls (`would`) per block per copy, and what happened at its wakes. */
 export interface TwinRun {
   readonly rendered: Rendered
-  /** Per block, per copy, the nodes the engine called (`process` reached the wrapper). */
+  /** Per block, per copy, the nodes the engine called (`process` or a table reached the wrapper). */
   readonly would: ReadonlyArray<ReadonlyMap<string, ReadonlySet<string>>>
   readonly wakes: readonly TwinWake[]
+  /** Each check of reading 23, where the schedule is made: a node past its deadline with a counted turn behind it. */
+  readonly checks: readonly TwinCheck[]
+}
+
+/** Reading 23's check in block `block`: the largest |x| its last (counted) turn wrote, and whether it stopped (under `STOP_CHECK`). */
+export interface TwinCheck {
+  readonly block: number
+  readonly key: string
+  readonly id: string
+  readonly peak: number
+  readonly stopped: boolean
 }
 
 export interface TwinWake {
@@ -823,18 +998,61 @@ export interface TwinWake {
   readonly fade: boolean
   /** It woke at a copy's first block from silence, having been dormant at its last note's end (reading 4: reset, no fade). */
   readonly first: boolean
+  /**
+   * Only silence had stopped it (reading 17's wake); else backward dormancy was a reason since its last turn (reading 2). At a copy's
+   * first block: silence alone kept it from its turn in the last block the copy rendered.
+   */
+  readonly silent: boolean
+  /**
+   * For a node that keeps its input, reset at a wake with no fade of the twin's: the largest |x| at the wake block's first frame on its
+   * wired audio inputs as its `process` was handed them (what enters its empty state there: near 0, since what arrives starts from
+   * silence; a step otherwise).
+   */
+  step?: number
 }
 
 interface Book {
   /** The copy clock at the end of the last block it took its turn in (−Infinity: never). */
   lastEnd: number
-  /** Dormancy was a reason at a block since it last took its turn (reading 2). */
-  dormantSince: boolean
+  /** Backward dormancy, or silence, kept it from a turn at a block since it last took one (reading 2). */
+  backwardSince: boolean
+  silentSince: boolean
   /** The copy clock at the wake fade's first frame, or null. */
   fadeFrom: number | null
-  /** The block it was last called in, and whether it is dormant there. */
+  /** The block it was last reached in, and whether it takes no turn there. */
   calledIn: number
   dormantNow: boolean
+  /** The block it last took its turn in, and the one it woke in (its tables run from frame 0 there). */
+  ranIn: number
+  wokeIn: number
+  /** The last block backward dormancy kept it from its turn in. */
+  backwardIn: number
+  /** Its wake in this block, where it is reset with no fade (`TwinWake.step`). */
+  unfaded: TwinWake | null
+  /** One of its wired audio inputs was not silent at a turn since its state was last reset (reading 13). */
+  fed: boolean
+  /** The copy clock at the first frame of the block its inputs fell silent in, or null: no count runs (reading 12). */
+  count: number | null
+  /** The tail from the values it holds now, in frames (the cap is read from it). */
+  tail: number
+  /** The count's deadline, s + the longest tail over the count: it takes its turn while its block starts before it (reading 12). */
+  deadline: number
+  /** The longest tail over the count, in frames. */
+  tailMax: number
+  /** Its last turn was taken with every wired audio input silent and a quiet one among them (reading 14's restart). */
+  quietTurn: boolean
+  /** The values its deadline was last worked out from. */
+  valuesAt: Float64Array | null
+  /** Silence stopped it and no input has been other than silent since (reading 15). */
+  asleep: boolean
+  /** One of its tables moved in its last turn (reading 14). */
+  moved: boolean
+  /** Its `process` ran since its instances were made or last reset (reading 17: no reset of one that has not). */
+  ranSinceReset: boolean
+  /** It took its turn in the block before silence last stopped it (reading 17: a node that declares only a latency). */
+  stopFoundRunning: boolean
+  /** The largest |x| (NaN if any) its last turn's `process` left on its outputs, every instance's (reading 23). */
+  peak: number
 }
 
 interface Slot {
@@ -866,69 +1084,300 @@ export const shifted = (schedule: Schedule, shift: TwinModel['shift']): Schedule
         if (shift === 'startLate') for (const id of set) if (!p.has(id)) out.delete(id)
         if (shift === 'wakeEarly') for (const id of set) if (!n.has(id)) out.delete(id)
         if (shift === 'wakeLate') for (const id of p) if (!set.has(id)) out.add(id)
+        if (shift === 'silentWakeLate') for (const id of schedule.silent[b - 1]?.get(key)?.keys() ?? []) if (!set.has(id)) out.add(id)
         return [key, out] as const
       }),
     )
   })
 }
 
+/** Whether every frame of the block on every view of input `port` of the node's instances is under the scan's threshold. */
+const quietInput = (node: RunningNode, port: number, frames: number, threshold: number): boolean => {
+  for (const io of node.ios) {
+    for (const view of io.inputs[port] ?? []) for (let i = 0; i < frames; i++) if (!(Math.abs(view[i] as number) < threshold)) return false
+  }
+  return true
+}
+
 /**
- * The twin render: `cell` compiled with no dormancy at all (`'off'`), each node copy taking or skipping its turn by `schedule`:
+ * The twin render: `cell` compiled with no dormancy at all (`'off'`), each node copy taking or skipping its turn by a schedule: the one
+ * given (`source.schedule`, with the model's shift), or the one it makes as it renders (`source.walked`: the backward half from the walked
+ * run's switch states before each block, `backwardBlock`; the half by silence as the order reaches each node, `silenceTurn`).
  *
- * * In a block it is dormant: its tables do not run, `process` is not called, its outputs are zeros; an install's fade of its inputs comes
- *   to rest (reading 7).
- * * At the first block it takes its turn having been dormant since it last did (reading 2): a node that keeps its input and has an audio
- *   input wired is `reset()` and its audio inputs are scaled by the wake fade (reading 3), on top of whatever the engine already applies
- *   (an install's fade, a use's, its switch's: one product); any other node is reset by rule 6 as it stands (`wake: 'reset'`, or a tail
- *   from its held values and an absence longer than it).
- * * At a copy's first block from silence (reading 4), every node the schedule had dormant in the last block the copy rendered is reset,
- *   with no fade, whatever else held it (a use's gate, its own switch): a node that keeps its input and has an audio input wired always,
- *   any other by rule 6 (a tail, or `wake: 'reset'`). Found at the first call into the copy, not from an engine flag.
+ * * In a block a node does not take its turn: its tables do not run, `process` is not called, its outputs are zeros; an install's fade
+ *   of its inputs comes to rest (reading 7).
+ * * At the first block it takes its turn having been kept from one by backward dormancy or by silence since it last did (reading 2): a
+ *   node that keeps its input and has an audio input wired is `reset()`; where backward dormancy kept it from its turn in the block
+ *   before, its audio inputs are scaled by the wake fade (reading 3), on top of whatever the engine already applies (an install's fade,
+ *   a use's, its switch's: one product), and where only silence did it has no fade. Any other node is reset by rule 6 as it stands after
+ *   backward dormancy (`wake: 'reset'`, or a tail from its held values and an absence longer than it), and after silence alone where it
+ *   declares `wake: 'reset'`, or only a latency and the stop found it running; after silence alone no instance that has not run since it
+ *   was made or last reset is reset (reading 17). At either wake its tables run from their sources' frame 0.
+ * * At a copy's first block from silence (reading 4), every node the schedule kept from its turn in the last block the copy rendered is
+ *   reset, with no fade, whatever else held it (a use's gate, its own switch): a node that keeps its input and has an audio input wired
+ *   always, any other by rule 6 (a tail, or `wake: 'reset'`). Found at the first call into the copy, not from an engine flag.
  *
  * Its limits: a dormant node's latch counts are cleared after its skipped turn (the engine's loop does it whether `process` ran), where the
  * rule keeps them for its wake (no latched parameter is generated); a reader's binding of a node that is not running is the engine's on
  * both sides (reading 9).
  */
-export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel = {}, after?: (block: number, copies: readonly Copy[]) => void): TwinRun => {
-  const plan = shifted(schedule, model.shift)
+const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { readonly walked: Rendered }, model: TwinModel = {}, after?: (block: number, copies: readonly Copy[]) => void): { readonly run: TwinRun; readonly schedule: Schedule } => {
+  const given = 'schedule' in source ? source.schedule : null
+  const walked = 'walked' in source ? source.walked : null
+  if (given === null && model.shift !== undefined) throw new Error('a shift moves a schedule already made')
+  if (given !== null && model.fadeByBuffers === true) throw new Error('the fade by the buffers\' states is read where the schedule is made')
+  // The schedule: the given one's (shifted), or filled block by block.
+  const dormant: Array<ReadonlyMap<string, Set<string>>> = given === null ? [] : (shifted(given, model.shift) as Array<ReadonlyMap<string, Set<string>>>)
+  const backward: Array<ReadonlyMap<string, ReadonlySet<string>>> = given === null ? [] : [...given.backward]
+  const silent: Array<ReadonlyMap<string, Map<string, Cause>>> = given === null ? [] : (given.silent as Array<ReadonlyMap<string, Map<string, Cause>>>)
+  /** `TwinModel.fadeByBuffers` only: per block, the node copies one of whose wired audio inputs was not silent in it, reached or not. */
+  const liveIn: Array<ReadonlyMap<string, ReadonlySet<string>>> = []
+  /** The node copies off and passing their bypass pairs as this block takes them (a switch still to be read in it is not known yet). */
+  const passingBefore = new Set<string>()
+  const threshold = model.threshold ?? QUIET
   const slots = new WeakMap<DspNode, Slot>()
+  const slotAt = new Map<string, Slot>()
   const tables = new WeakMap<RunningTable, Slot>()
   const books = new Map<string, Book>()
   const would: Array<Map<string, Set<string>>> = []
   const wakes: TwinWake[] = []
+  const checks: TwinCheck[] = []
   let block = -1
   let structure: Structure | null = null
+  /** The walk's views of the block's copies (where the schedule is made). */
+  let views = new Map<string, View>()
+  /** What each node copy reached so far in this block did: took its turn, or why not. */
+  const did = new Map<string, 'ran' | 'backward' | Cause>()
+  /** The slots that took their turn in this block. */
+  let ran: Slot[] = []
+  /** The entry scan of an insert graph's input for this block. */
+  let entryQuiet = false
+  /** This block is the first an install's version renders in (reading 24). */
+  let installFirst = false
+  /** Per copy, the block of its last start from silence. */
+  const startedIn = new Map<string, number>()
+  /** Per copy, its clock before this block (it rendered the block where the clock moved). */
+  const clockBefore = new Map<string, number>()
   const structures = cell.versions.map((nested, v) => structureOf(nested, structureKinds(cell, v)))
   const bookOf = (slot: Slot): Book => {
     const k = `${slot.key}|${slot.id}`
     let book = books.get(k)
     if (book === undefined) {
-      book = { lastEnd: Number.NEGATIVE_INFINITY, dormantSince: false, fadeFrom: null, calledIn: -1, dormantNow: false }
+      book = { lastEnd: Number.NEGATIVE_INFINITY, backwardSince: false, silentSince: false, fadeFrom: null, calledIn: -1, dormantNow: false, ranIn: -1, wokeIn: -1, backwardIn: -2, unfaded: null, fed: false, count: null, tail: 0, deadline: 0, tailMax: 0, quietTurn: false, valuesAt: null, asleep: false, moved: false, ranSinceReset: false, stopFoundRunning: false, peak: 0 }
       books.set(k, book)
     }
     return book
   }
-  const isDormant = (slot: Slot): boolean => plan[block]?.get(slot.key)?.has(slot.id) === true
+  const originalReset = new WeakMap<DspNode, () => void>()
   const resetAll = (slot: Slot): void => {
     for (const run of slot.node.runs) (originalReset.get(run) as () => void).call(run)
+    bookOf(slot).fed = false
+    bookOf(slot).ranSinceReset = false
   }
-  const originalReset = new WeakMap<DspNode, () => void>()
   const scratch = new WeakMap<NodeIO, NodeIO>()
+  const tailOf = (slot: Slot): number => tailFramesOf(slot.type, slot.node.values, slot.node.runs.length)
 
-  /** Per copy, the block it was last seen rendering in (a call into it), and the block its start step last ran in. */
+  /**
+   * Why `slot` takes no turn in this block by the given schedule: backward, by silence, or (a block a shift added) as the stretch beside
+   * it; null where it takes its turn.
+   */
+  const givenAway = (slot: Slot): 'backward' | 'silent' | null => {
+    if (dormant[block]?.get(slot.key)?.has(slot.id) !== true) return null
+    if (backward[block]?.get(slot.key)?.has(slot.id) === true) return 'backward'
+    if (silent[block]?.get(slot.key)?.has(slot.id) === true) return 'silent'
+    for (const b of [block - 1, block + 1]) if (silent[b]?.get(slot.key)?.has(slot.id) === true) return 'silent'
+    return 'backward'
+  }
+
+  /**
+   * The state in this block of the buffer `wire` brings to `slot` (reading 15): running, or silent with its cause. Asked as the order
+   * reaches `slot`, or (`after`) once the block has run, of any node: a producer not reached is then read by the switch states the block
+   * took, and a boundary summed with another source by the sum.
+   */
+  const stateOf = (slot: Slot, wire: Wire, after = false): 'running' | Cause => {
+    const st = structure as Structure
+    const from = st.stage.get(wire.from) ?? 'fx'
+    const own = kindOfKey(slot.key)
+    const frames = slot.stage.context.frames
+    if (from === 'voice' && own === 'shared') {
+      // A voice→shared boundary's target: an entry, scanned (reading 5).
+      if (!after && (st.feeders.get(slot.id) ?? []).filter((other) => other.toPort === wire.toPort).length !== 1) throw new Error(`${cell.name}: a boundary summed with another source at ${slot.id}.${wire.toPort} is not generated`)
+      return quietInput(slot.node, factsOf(slot.type).inputIndex.get(wire.toPort) as number, frames, threshold) ? 'quiet' : 'running'
+    }
+    if (from === 'global' && own !== 'global' && model.globalNeverStops === true) return 'running'
+    const key = from === own ? slot.key : from
+    const what = did.get(`${key}|${wire.from}`)
+    const facts = factsOf(st.type.get(wire.from) as string)
+    if (what === 'ran') return facts.entry && entryQuiet ? 'quiet' : 'running'
+    if (what !== undefined) return what === 'backward' ? 'stopped' : what
+    // A global producer not reached in this block whose switch, as the next block takes it, lets it run: its wake is seen by a voice or
+    // shared reader one block early (reading 19), so the reader takes one turn on its zeros.
+    if (from === 'global' && own !== 'global' && !after && walked !== null && model.globalWakeOnTime !== true) {
+      const next = walked.snaps[block + 1]?.get('global')
+      if (next !== undefined && st.heard.has(wire.from) && turnsFrom(st, next, wire.from)) return 'running'
+    }
+    // Not reached: its switch is off, or a use around it is. Off and passing, its paired outputs carry its pairs' inputs.
+    if (after) return passingBefore.has(`${key}|${wire.from}`) && facts.pairs.some((pair) => pair.output === wire.fromPort) ? 'running' : 'stopped'
+    const stage = key === slot.key ? slot.stage : null
+    const producer = stage?.byId.get(wire.from)
+    const sw = producer === undefined ? null : seen(producer)
+    const gated = (st.around.get(wire.from) ?? []).some((use) => {
+      const scope = stage?.scopes?.nodes.find((each) => each.id === use)
+      const state = scope === undefined ? null : seen(scope)
+      return state !== null && !state.fresh && state.state === OFF
+    })
+    if (sw !== null && !gated && !sw.fresh && sw.state === OFF && sw.pass && facts.pairs.some((pair) => pair.output === wire.fromPort)) return 'running'
+    return 'stopped'
+  }
+
+  /**
+   * The stop by silence (R1 to R3; readings 11 to 18), as the order reaches `slot` in a block at clock `start` that backward dormancy
+   * leaves it its turn in: whether silence keeps it from that turn, and whether one of its inputs is other than silent.
+   *
+   * * Who: a node of `Structure.canStop`, in the voice, shared and insert stages.
+   * * One wired audio input not silent: it takes its turn, the count is cleared, and it is no longer stopped.
+   * * All silent: the count starts here if none runs, against the tail of the values it holds. Already stopped, it stays so. Else it takes
+   *   its turn while its block starts before the count's deadline (reading 12) and it has been fed since its last reset, and past the
+   *   deadline while its last turn inside the count wrote |x| ≥ 1e-4 somewhere (reading 23); under a quiet
+   *   cause also if a table of it moved in its last turn; always at a tail at the cap, in a first block, new from an install, or while
+   *   its own switch fades.
+   */
+  const silenceTurn = (slot: Slot, book: Book, start: number): { readonly stopped: boolean; readonly live: boolean } => {
+    const st = structure as Structure
+    book.quietTurn = false
+    if (kindOfKey(slot.key) === 'global' || !st.canStop.has(slot.id)) return { stopped: false, live: false }
+    let live = false
+    let quiet = false
+    for (const wire of st.feeders.get(slot.id) ?? []) {
+      const state = stateOf(slot, wire)
+      if (state === 'running') live = true
+      if (state === 'quiet') quiet = true
+    }
+    if (live) {
+      book.count = null
+      book.asleep = false
+      return { stopped: false, live: true }
+    }
+    const cause: Cause = model.cause ?? (quiet ? 'quiet' : 'stopped')
+    const stop = (): { readonly stopped: boolean; readonly live: boolean } => {
+      if (!book.asleep) book.stopFoundRunning = book.ranIn === block - 1
+      book.asleep = true
+      ;(silent[block] as ReadonlyMap<string, Map<string, Cause>>).get(slot.key)?.set(slot.id, cause)
+      ;(dormant[block] as ReadonlyMap<string, Set<string>>).get(slot.key)?.add(slot.id)
+      did.set(`${slot.key}|${slot.id}`, cause)
+      return { stopped: true, live: false }
+    }
+    const awake = { stopped: false, live: false }
+    if (book.count === null) {
+      if (model.countAfterFirst === true && startedIn.get(slot.key) === block) return awake
+      if (model.countAfterOwnFade === true) {
+        const sw = walked?.snaps[block]?.get(slot.key)?.switches.get(slot.id)
+        if (sw !== undefined && !sw.fresh && (sw.state === ENTERING || sw.state === LEAVING)) {
+          book.asleep = false
+          return awake
+        }
+      }
+      book.count = start
+      book.tail = tailOf(slot)
+      book.tailMax = book.tail
+      book.deadline = start + book.tail
+      book.valuesAt = Float64Array.from(slot.node.values)
+    }
+    // A first block, a node new from an install, a node whose own switch fades (readings 1 and 11): its turn, woken for it if silence had
+    // stopped it.
+    if (startedIn.get(slot.key) === block || views.get(slot.key)?.mayBeDormant(slot.id) !== true) {
+      book.asleep = false
+      return awake
+    }
+    if (book.asleep) return stop()
+    if (!(book.tail < Number.POSITIVE_INFINITY)) return awake
+    // Under a quiet cause a table that moved in its last turn keeps it awake, and no tail is worked out for it: the count starts again
+    // at the first turn after that ends with its tables still (reading 14, worked out after that turn).
+    if (cause === 'quiet') book.quietTurn = true
+    if (cause === 'quiet' && book.moved) {
+      book.count = null
+      return awake
+    }
+    // The block after an install's adopt: it only counts; the deadline, the check and the stop are asked from the next (reading 24).
+    if (installFirst && model.stopAtInstall === undefined) return awake
+    // A node that keeps its input, coming out of backward dormancy, is reset by that wake: not fed since (reading 18).
+    const facts = factsOf(slot.type)
+    const fed = (book.fed && !(book.backwardSince && facts.keepsInput && slot.wired)) || model.neverFedWaits === true
+    if (fed && (model.shortenedCuts === true ? start - book.count < book.tail : start < book.deadline)) return awake
+    // Past the deadline, with a counted turn behind it (one taken inside this count): it stops only if that turn wrote under −80 dBFS on
+    // every frame of every output (reading 23); else it takes this turn and asks again at its next.
+    if (fed && model.noVerify !== true && countedTurn(book)) {
+      const peak = installFirst && model.stopAtInstall === 'zeroed' ? 0 : book.peak
+      const loud = !(peak < STOP_CHECK)
+      checks.push({ block, key: slot.key, id: slot.id, peak, stopped: !loud })
+      if (loud) return awake
+    }
+    return stop()
+  }
+
+  /** Its last turn was taken inside the running count (in a block at or after the count's start), so with every wired audio input silent. */
+  const countedTurn = (book: Book): boolean => book.count !== null && book.lastEnd > book.count
+
+  /**
+   * What `silenceTurn` will say of node copy `k` in the coming block, asked before it of a walk made for it (`TwinModel.oneWalk` only):
+   * the same rules from what is known then (the switches' states, the walk, the books; a boundary's level as it last was).
+   */
+  const willSleep = (k: string, walk: ReturnType<typeof backwardBlock>, asked: Set<string>): boolean => {
+    const st = structure as Structure
+    const slot = slotAt.get(k)
+    if (slot === undefined || kindOfKey(slot.key) === 'global' || !st.canStop.has(slot.id) || asked.has(k)) return false
+    asked.add(k)
+    const book = bookOf(slot)
+    const own = kindOfKey(slot.key)
+    const view = walk.views.get(slot.key)
+    const willRun = (key: string, id: string): boolean => walk.dormant.get(key)?.has(id) !== true && walk.views.get(key)?.turns(id) === true && !willSleep(`${key}|${id}`, walk, asked)
+    let live = false
+    let quiet = false
+    for (const wire of st.feeders.get(slot.id) ?? []) {
+      const from = st.stage.get(wire.from) ?? 'fx'
+      const facts = factsOf(st.type.get(wire.from) as string)
+      if (from === 'voice' && own === 'shared') {
+        // A boundary's level in the coming block is not known before it: as it was when the node was last reached.
+        if (threshold === 0 || book.count === null) live = true
+        else quiet = true
+        continue
+      }
+      const key = from === own ? slot.key : from
+      if (willRun(key, wire.from)) {
+        if (facts.entry && entryQuiet) quiet = true
+        else live = true
+      } else if (walk.views.get(key)?.passes(wire.from) === true && facts.pairs.some((pair) => pair.output === wire.fromPort)) live = true
+      else if (slotAt.has(`${key}|${wire.from}`) && bookOf(slotAt.get(`${key}|${wire.from}`) as Slot).asleep && walk.dormant.get(key)?.has(wire.from) !== true) quiet = quiet || [...(silent[block - 1]?.get(key)?.entries() ?? [])].some(([id, cause]) => id === wire.from && cause === 'quiet')
+    }
+    if (live || walk.first.has(slot.key) || view?.mayBeDormant(slot.id) !== true) return false
+    if (book.asleep) return true
+    const start = slot.stage.clock[0] as number
+    const tail = book.count === null ? tailOf(slot) : book.tail
+    if (!(tail < Number.POSITIVE_INFINITY)) return false
+    if ((model.cause ?? (quiet ? 'quiet' : 'stopped')) === 'quiet' && book.moved) return false
+    if (installFirst && model.stopAtInstall === undefined) return false
+    const facts = factsOf(slot.type)
+    const fed = (book.fed && !(book.backwardSince && facts.keepsInput && slot.wired)) || model.neverFedWaits === true
+    if (fed && start - (book.count ?? start) < tail) return false
+    return !(fed && model.noVerify !== true && countedTurn(book) && !((installFirst && model.stopAtInstall === 'zeroed' ? 0 : book.peak) < STOP_CHECK))
+  }
+
+  /** Per copy, the block it was last seen rendering in (a call into it). */
   const lastRendered = new Map<string, number>()
   /**
    * A copy's start from silence (reading 4), at the first call into it in a block it renders after a block it did not (the render's
-   * first block included): a first block, no fade. Every node the schedule had dormant in the last block the copy rendered is reset,
-   * whatever else held it (a use's gate, its own switch): one that keeps its input and has an audio input wired always, any other by
-   * rule 6 with any absence counted (a tail, or `wake: 'reset'`). Nothing carries "was dormant" past the start.
+   * first block included): a first block, no fade. Every node the schedule kept from its turn in the last block the copy rendered is
+   * reset, whatever else held it (a use's gate, its own switch): one that keeps its input and has an audio input wired always, any other
+   * by rule 6 with any absence counted (a tail, or `wake: 'reset'`). Nothing carries "was dormant" past the start, and no count runs
+   * through it.
    */
   const startCopy = (slot: Slot): void => {
     const last = lastRendered.get(slot.key)
     if (last === block) return
     lastRendered.set(slot.key, block)
     if (last !== undefined && last === block - 1) return
-    const away = last === undefined ? undefined : plan[last]?.get(slot.key)
+    startedIn.set(slot.key, block)
+    const away = last === undefined ? undefined : dormant[last]?.get(slot.key)
     const start = slot.stage.clock[0] as number
     for (const node of slot.stage.nodes) {
       const other = slots.get(node.runs[0] as DspNode)
@@ -941,55 +1390,128 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
         const tail = tailFramesOf(other.type, node.values, node.runs.length)
         const reset = (facts.keepsInput && other.wired) || facts.def.wake === 'reset' || tail > 0
         if (reset && !model.noReset) resetAll(other)
-        wakes.push({ block, key: other.key, id: other.id, type: other.type, reset, fade: false, first: true })
+        wakes.push({ block, key: other.key, id: other.id, type: other.type, reset, fade: false, first: true, silent: silent[last as number]?.get(slot.key)?.has(other.id) === true })
       }
-      book.dormantSince = false
+      book.backwardSince = false
+      book.silentSince = false
+      book.asleep = false
+      book.count = null
+      book.moved = false
+      if (model.fedThroughStart !== true) book.fed = false
       book.lastEnd = start
     }
   }
 
-  const turn = (slot: Slot, frames: number): Book => {
+  /** `slot` reached in this block (its first table, or its first instance's `process`): its turn settled once, and its wake made. */
+  const turn = (slot: Slot): Book => {
     startCopy(slot)
     const book = bookOf(slot)
     if (book.calledIn === block) return book
     book.calledIn = block
     ;(would[block] as Map<string, Set<string>>).get(slot.key)?.add(slot.id) ?? (would[block] as Map<string, Set<string>>).set(slot.key, new Set([slot.id]))
     const start = slot.stage.clock[0] as number
-    if (isDormant(slot)) {
+    const frames = slot.stage.context.frames
+    let away: 'backward' | 'silent' | null
+    let live = false
+    if (given !== null) away = givenAway(slot)
+    else if (backward[block]?.get(slot.key)?.has(slot.id) === true) {
+      away = 'backward'
+      did.set(`${slot.key}|${slot.id}`, 'backward')
+    } else {
+      const silence = silenceTurn(slot, book, start)
+      away = silence.stopped ? 'silent' : null
+      live = silence.live
+      if (away === null) did.set(`${slot.key}|${slot.id}`, 'ran')
+    }
+    if (away !== null) {
       book.dormantNow = true
-      book.dormantSince = true
+      if (away === 'backward') {
+        book.backwardSince = true
+        book.backwardIn = block
+        // Kept from its turn by another reason than silence: the count is cleared (reading 12).
+        if (model.countThroughAbsence !== true) book.count = null
+      } else book.silentSince = true
       return book
     }
     book.dormantNow = false
-    if (book.dormantSince && book.lastEnd !== start) {
+    book.unfaded = null
+    book.peak = 0
+    if ((book.backwardSince || book.silentSince) && book.lastEnd !== start) {
       const facts = factsOf(slot.type)
       const keeps = facts.keepsInput && slot.wired
+      // The reset (reading 2): owed to a node that keeps its input whichever of the two held since its last turn; any other by rule 6
+      // as it stands after backward dormancy. After silence alone (reading 17): a node that keeps its input or declares `wake: 'reset'`,
+      // one that declares only a latency where the stop found it running, and never an instance that has not run since it was made or
+      // last reset.
       let reset = false
-      if (keeps) reset = true
+      if (!book.backwardSince) reset = book.ranSinceReset && (keeps || facts.def.wake === 'reset' || (facts.def.latencySamples !== undefined && book.stopFoundRunning))
+      else if (keeps) reset = true
       else {
-        const tail = tailFramesOf(slot.type, slot.node.values, slot.node.runs.length)
+        const tail = tailOf(slot)
         reset = facts.def.wake === 'reset' || (tail > 0 && start - book.lastEnd > tail)
       }
+      // The fade (reading 2): rule 4's, where backward dormancy kept it from its turn in the block before. Where only silence did, what
+      // arrives starts from silence.
+      const ranOn = liveIn[block - 1]?.get(slot.key)?.has(slot.id) === true
+      let fade = keeps && (model.fadeAfterBackward === true ? book.backwardSince : model.fadeByBuffers === true ? ranOn : book.backwardIn === block - 1)
+      if (fade && !model.noFade) book.fadeFrom = model.fadeLate ? start + frames : start
+      if (!fade && model.silentFade === true && keeps && !book.backwardSince) {
+        fade = true
+        book.fadeFrom = start
+      }
       if (reset && !model.noReset) resetAll(slot)
-      if (keeps && !model.noFade) book.fadeFrom = model.fadeLate ? start + frames : start
-      wakes.push({ block, key: slot.key, id: slot.id, type: slot.type, reset, fade: keeps, first: false })
+      if (!model.staleTables) book.wokeIn = block
+      const wake: TwinWake = { block, key: slot.key, id: slot.id, type: slot.type, reset, fade, first: false, silent: !book.backwardSince }
+      if (keeps && reset && !fade) book.unfaded = wake
+      wakes.push(wake)
     }
-    book.dormantSince = false
+    if (live) book.fed = true
+    book.backwardSince = false
+    book.silentSince = false
+    book.moved = false
+    book.ranIn = block
     book.lastEnd = start + frames
+    ran.push(slot)
     return book
   }
 
   const wrapProcess = (run: DspNode): void => {
     if (originalReset.has(run)) return
-    originalReset.set(run, run.reset)
+    const reset = run.reset
+    originalReset.set(run, reset)
+    // A reset the engine makes (its switch's rule 6, a stolen voice's): what the node held is gone (reading 13).
+    run.reset = function (this: DspNode) {
+      const slot = slots.get(run)
+      if (slot !== undefined) {
+        bookOf(slot).fed = false
+        bookOf(slot).ranSinceReset = false
+      }
+      return reset.call(this)
+    }
     const original = run.process
     run.process = function (this: DspNode, context: ProcessContext, io: NodeIO, frame: ParamFrame) {
       const slot = slots.get(run) as Slot
-      const frames = slot.stage.context.frames
-      const book = turn(slot, frames)
+      const book = turn(slot)
       if (book.dormantNow) {
         for (const views of io.outputs) for (const view of views) view.fill(0)
+        // It takes nothing of a curve on a parameter of its own (reading 21): what it holds now is put back after the block.
+        if (slot.node.curveCount > 0 && !skipped.has(slot)) skipped.set(slot, Float64Array.from(slot.node.values))
+        // An install's fade of its inputs, which the engine moved on before this call, comes to rest (reading 7).
+        const node = slot.node
+        if (node.fadeDir !== 0) {
+          if (node.fadeDir < 0) node.fadeLevel = 0
+          else {
+            node.fadeLevel = node.fadeTotal
+            node.fadeDir = 0
+            slot.stage.fading--
+          }
+        }
         return
+      }
+      book.ranSinceReset = true
+      if (book.unfaded !== null && book.unfaded.block === block && context.frames > 0) {
+        const facts = factsOf(slot.type)
+        for (const [port, k] of facts.inputIndex) if (facts.audioIns.has(port)) for (const view of io.inputs[k] ?? []) book.unfaded.step = Math.max(book.unfaded.step ?? 0, Math.abs(view[0] as number))
       }
       const total = factsOf(slot.type).fadeFrames
       const start = slot.stage.clock[0] as number
@@ -1010,13 +1532,34 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
             for (let i = 0; i < context.frames; i++) target[i] = (view[i] as number) * wakeGain(start + i - (book.fadeFrom as number), total, model.fadeBefore)
           })
         }
-        return original.call(this, context, faded, frame)
+        original.call(this, context, faded, frame)
+        book.peak = peakOf(io, context.frames, book.peak)
+        return
       }
       if (book.fadeFrom !== null && start - book.fadeFrom >= total) book.fadeFrom = null
-      return original.call(this, context, io, frame)
+      original.call(this, context, io, frame)
+      book.peak = peakOf(io, context.frames, book.peak)
     }
   }
 
+  /** The largest |x| over `io`'s outputs' first `frames` frames and `peak` (NaN if any frame is not a number): what reading 23 reads. */
+  const peakOf = (io: NodeIO, frames: number, peak: number): number => {
+    let most = peak
+    for (const views of io.outputs) {
+      for (const view of views ?? []) {
+        for (let i = 0; i < frames; i++) {
+          const x = Math.abs(view[i] as number)
+          if (!(x <= most)) most = x
+        }
+      }
+    }
+    return most
+  }
+
+  /** The values of each node under a curve that took no turn in this block, as it held them when it was reached. */
+  const skipped = new Map<Slot, Float64Array>()
+  /** The value each table's parameter held before its `run` in this block (reading 14). */
+  const heldBefore = new WeakMap<RunningTable, number>()
   const wrapTable = (table: RunningTable, slot: Slot): void => {
     if (tables.has(table)) {
       tables.set(table, slot)
@@ -1026,20 +1569,29 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
     const run = table.run
     const commit = table.commit
     const blend = table.blend
-    const away = (): boolean => {
-      const s = tables.get(table) as Slot
-      return isDormant(s)
-    }
+    const bookNow = (): Book => turn(tables.get(table) as Slot)
+    /** Its parameter is declared at audio rate: it moved where it handed the node a buffer; at block rate, where its held value changed (reading 14). */
+    const audioRate = (): boolean => factsOf((tables.get(table) as Slot).type).def.params[table.param]?.rate === 'audio'
     table.run = function (this: RunningTable, ...args: Parameters<RunningTable['run']>) {
-      if (away()) return
-      return run.apply(this, args)
+      const book = bookNow()
+      if (book.dormantNow) return
+      const [values, buffers] = args
+      heldBefore.set(table, values[table.param] as number)
+      // At a wake, from its sources' frame 0, as in a first block (readings 2 and 17).
+      if (book.wokeIn === block) args[4] = true
+      run.apply(this, args)
+      if (audioRate() && buffers[table.param] !== null && buffers[table.param] !== undefined) book.moved = true
     }
     table.commit = function (this: RunningTable, ...args: Parameters<RunningTable['commit']>) {
-      if (away()) return
-      return commit.apply(this, args)
+      const book = bookNow()
+      if (book.dormantNow) return
+      commit.apply(this, args)
+      const before = heldBefore.get(table)
+      const now = args[0][table.param] as number
+      if (!audioRate() && before !== undefined && now !== before && !(now !== now && before !== before)) book.moved = true
     }
     table.blend = function (this: RunningTable, ...args: Parameters<RunningTable['blend']>) {
-      if (away()) return
+      if (bookNow().dormantNow) return
       return blend.apply(this, args)
     }
   }
@@ -1052,6 +1604,7 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
         const slot: Slot = { key: copy.key, id: node.id, type, node, stage: copy.stage, wired }
         // Instances not seen before (the cell's start, or a node an install made new): a book of their own.
         if (node.runs.length > 0 && !originalReset.has(node.runs[0] as DspNode)) books.delete(`${copy.key}|${node.id}`)
+        slotAt.set(`${copy.key}|${node.id}`, slot)
         for (const run of node.runs) {
           wrapProcess(run)
           slots.set(run, slot)
@@ -1062,21 +1615,128 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
   }
 
   const rendered = render(cell, 'off', {
-    after,
+    after(b, copies) {
+      // A node that took no turn holds what it held: the engine's loop left a curve's last frame in its values after the skipped turn.
+      for (const [slot, values] of skipped) {
+        const { curves, tableOf } = slot.node
+        for (let p = 0; p < curves.length; p++) if (curves[p] !== null && (tableOf[p] as number) < 0) slot.node.values[p] = values[p] as number
+      }
+      skipped.clear()
+      // `TwinModel.fadeByBuffers`: whose inputs were not all silent in this block, every node of a copy that rendered it, reached or not.
+      if (model.fadeByBuffers === true) {
+        const now = new Map<string, Set<string>>()
+        for (const copy of copies) {
+          if (lastRendered.get(copy.key) !== b) continue
+          const set = new Set<string>()
+          for (const node of copy.stage.nodes) {
+            const slot = slotAt.get(`${copy.key}|${node.id}`)
+            if (slot !== undefined && slot.node === node && (structure?.feeders.get(node.id) ?? []).some((wire) => stateOf(slot, wire, true) === 'running')) set.add(node.id)
+          }
+          now.set(copy.key, set)
+        }
+        liveIn.push(now)
+      }
+      // A node its switch or a use kept from its turn in a block its copy rendered (the engine did not reach it): its count is cleared
+      // (reading 12), and starts again at its next all-silent turn.
+      if (model.countThroughAbsence !== true) {
+        for (const copy of copies) {
+          if ((copy.stage.clock[0] as number) === clockBefore.get(copy.key)) continue
+          for (const node of copy.stage.nodes) {
+            const book = books.get(`${copy.key}|${node.id}`)
+            if (book !== undefined && book.calledIn !== b) book.count = null
+          }
+        }
+      }
+      // The count after each turn (readings 12 and 14).
+      for (const slot of ran) {
+        const book = bookOf(slot)
+        // Under a quiet cause: a turn in which a table moved keeps no count; the first one after it that ends with its tables still
+        // starts it again, s = that block, from the values it holds then.
+        if (book.quietTurn && book.moved) {
+          book.count = null
+          continue
+        }
+        if (book.quietTurn && book.count === null) {
+          book.count = book.lastEnd - slot.stage.context.frames
+          book.tail = tailOf(slot)
+          book.tailMax = book.tail
+          book.deadline = book.count + book.tail
+          book.valuesAt = Float64Array.from(slot.node.values)
+          continue
+        }
+        if (book.count === null || model.tailOnce === true) continue
+        book.tail = tailOf(slot)
+        // A turn whose held values changed (a set, a curve, a table; its switch's `active` is no value its tail reads): the longest tail
+        // over the count grows, and the deadline with it, from the count's start; a shorter tail never pulls it in.
+        const values = slot.node.values
+        const params = factsOf(slot.type).def.params
+        if (book.valuesAt !== null && values.some((value, p) => params[p]?.id !== ACTIVE_PARAM && !Object.is(value, (book.valuesAt as Float64Array)[p]))) {
+          book.valuesAt = Float64Array.from(values)
+          if (model.deadlineFromChange === true) book.deadline = Math.max(book.deadline, book.lastEnd + book.tail)
+          else {
+            book.tailMax = Math.max(book.tailMax, book.tail)
+            book.deadline = book.count + book.tailMax
+          }
+        }
+      }
+      after?.(b, copies)
+    },
     before(b, copies) {
       block = b
       would.push(new Map())
+      did.clear()
+      ran = []
       // The structure in force: the version adopted before this block.
       let version = 0
       for (const event of cell.events) if (event.kind === 'install' && event.block <= b) version = event.version
       structure = structures[version] as Structure
+      installFirst = cell.events.some((event) => event.kind === 'install' && event.block === b)
       refresh(copies)
+      clockBefore.clear()
+      for (const copy of copies) clockBefore.set(copy.key, copy.stage.clock[0] as number)
+      passingBefore.clear()
+      for (const copy of copies) {
+        const off = (use: string): boolean => {
+          const scope = copy.stage.scopes?.nodes.find((each) => each.id === use)
+          const state = scope === undefined ? null : seen(scope)
+          return state !== null && !state.fresh && state.state === OFF
+        }
+        for (const node of copy.stage.nodes) {
+          const sw = seen(node)
+          if (sw !== null && !sw.fresh && sw.state === OFF && sw.pass && !(structure.around.get(node.id) ?? []).some(off)) passingBefore.add(`${copy.key}|${node.id}`)
+        }
+      }
+      if (walked !== null) {
+        // The backward half for this block, from the walked run's states and what silence has stopped by now; the half by silence is
+        // added as the block's nodes are reached.
+        if (cell.graph === 'fx') {
+          const input = cell.input ?? sine
+          entryQuiet = true
+          for (let i = 0; i < cell.frames && entryQuiet; i++) if (!(Math.abs(Math.fround(input(b * cell.frames + i))) < threshold)) entryQuiet = false
+        }
+        // A node stopped by silence reads as a running one (reading 10): no sleeper enters the walk, which reads the switches alone.
+        let walk = backwardBlock(walked, b, model.sleeperReadsOnlyAudio === true ? (key, id) => books.get(`${key}|${id}`)?.asleep === true : () => false)
+        // Step 6's one walk (`TwinModel.oneWalk`): the walk again with what silence will stop in this block, until the two agree.
+        for (let round = 0; model.oneWalk === true && round < 8; round++) {
+          const now = walk
+          const sleepers = new Set([...slotAt.keys()].filter((k) => willSleep(k, now, new Set())))
+          const next = backwardBlock(walked, b, (key, id) => sleepers.has(`${key}|${id}`))
+          const same = [...next.dormant].every(([key, set]) => set.size === now.dormant.get(key)?.size)
+          walk = next
+          if (same) break
+        }
+        views = walk.views
+        backward.push(walk.dormant)
+        dormant.push(new Map([...walk.dormant].map(([key, set]) => [key, new Set(set)])))
+        silent.push(new Map([...walk.dormant.keys()].map((key) => [key, new Map<string, Cause>()])))
+      }
       for (const copy of copies) {
         for (const node of copy.stage.nodes) {
           const slot = slots.get(node.runs[0] as DspNode)
           if (slot === undefined) continue
-          // An install's fade of the inputs of a node that does not take its turn comes to rest (reading 7).
-          if (isDormant(slot) && node.fadeDir !== 0) {
+          // An install's fade of the inputs of a node that does not take its turn comes to rest (reading 7); for one silence stops in
+          // this block, where its turn is skipped (`wrapProcess`).
+          if (dormant[b]?.get(slot.key)?.has(slot.id) === true && node.fadeDir !== 0) {
             if (node.fadeDir < 0) node.fadeLevel = 0
             else {
               node.fadeLevel = node.fadeTotal
@@ -1088,8 +1748,14 @@ export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel 
       }
     },
   })
-  return { rendered, would, wakes }
+  return { run: { rendered, would, wakes, checks }, schedule: { dormant, backward, silent } }
 }
+
+/** The twin of `cell` on a schedule already made (`oracle`'s), under `model`: for the twin's own mutations and the hand-built checks. */
+export const renderTwin = (cell: TwinCell, schedule: Schedule, model: TwinModel = {}, after?: (block: number, copies: readonly Copy[]) => void): TwinRun => twinRender(cell, { schedule }, model, after).run
+
+/** The schedule of `cell` and its twin render, made together from the walked run's switch states (`twinRender`). */
+export const oracle = (cell: TwinCell, walked: Rendered, model: TwinModel = {}): { readonly run: TwinRun; readonly schedule: Schedule } => twinRender(cell, { walked }, model)
 
 const kindsCache = new WeakMap<Nested, ReadonlyMap<string, StageKind>>()
 const structureKinds = (cell: TwinCell, version: number): ReadonlyMap<string, StageKind> => {
@@ -1234,33 +1900,62 @@ export const holds = (verdict: Verdict, tolerance = 1e-6): boolean => verdict.au
 
 export const judge = (cell: TwinCell, model: TwinModel = {}): Verdict => {
   const walked = renderWalked(cell)
-  const schedule = predict(cell, walked)
-  const twin = renderTwin(cell, schedule, model)
+  // The schedule and the twin are made together; a shift moves the schedule made and renders the twin again on it.
+  const { shift, ...rules } = model
+  const made = oracle(cell, walked, rules)
+  const schedule = made.schedule
+  const twin = shift === undefined ? made.run : renderTwin(cell, schedule, model)
   const audio = compareAudio(walked.out, twin.rendered.out, cell.frames)
   const { engine, model: reading, switches, ranges } = compareSchedule(cell, walked, schedule, twin)
   return { cell, walked, schedule, twin, audio, engine, model: reading, switches, ranges }
 }
 
-/** What a verdict reached: dormant node-blocks, and wakes by what woke (a node that keeps its input, reset, faded, at an install). */
-export const reachOf = (verdict: Verdict): { readonly dormant: number; readonly keptWakes: number; readonly otherWakes: number; readonly firstWakes: number; readonly forward: number; readonly installWakes: number } => {
+/**
+ * Why a cell fails on a tree that is still step 6's: the fewest of step 6's rules (`STEP_SIX`) the twin must take back for the cell to
+ * hold there, by name; `null` where it fails with all of them taken back too (a fault of the twin, of the tree, or an open reading).
+ */
+export const stepSixRules = (cell: TwinCell): readonly string[] | null => {
+  const merged = (rules: ReadonlyArray<readonly [string, TwinModel]>): TwinModel => Object.assign({}, ...rules.map(([, model]) => model)) as TwinModel
+  let rules = [...STEP_SIX]
+  if (!holds(judge(cell, merged(rules)))) return null
+  for (const rule of STEP_SIX) {
+    const without = rules.filter((each) => each !== rule)
+    if (holds(judge(cell, merged(without)))) rules = without
+  }
+  return rules.map(([name]) => name)
+}
+
+/** What a verdict reached: dormant node-blocks (those by silence among them), and wakes by what woke (a node that keeps its input, reset, faded, by silence, at an install). */
+export const reachOf = (verdict: Verdict): { readonly dormant: number; readonly keptWakes: number; readonly fadedWakes: number; readonly otherWakes: number; readonly firstWakes: number; readonly silent: number; readonly quiet: number; readonly silentWakes: number; readonly silentResets: number; readonly installWakes: number } => {
   let dormant = 0
-  let forward = 0
+  let silent = 0
+  let quiet = 0
   const everHeard = new Set(verdict.walked.structures.flatMap((structure) => [...structure.heard]))
   verdict.schedule.dormant.forEach((block, b) => {
     for (const [key, set] of block) {
       const rendered = verdict.walked.snaps[b]?.get(key)?.rendered === true
       if (rendered) for (const id of set) if (everHeard.has(id)) dormant++
     }
-    for (const set of verdict.schedule.forward[b]?.values() ?? []) forward += set.size
+    for (const causes of verdict.schedule.silent[b]?.values() ?? []) {
+      silent += causes.size
+      for (const cause of causes.values()) if (cause === 'quiet') quiet++
+    }
   })
   const installs = new Set(verdict.cell.events.filter((event) => event.kind === 'install').map((event) => event.block))
-  const keptWakes = verdict.twin.wakes.filter((wake) => wake.fade && !wake.first).length
+  // A node that keeps its input (an audio input of its own), reset at a wake after backward dormancy; and those of them that take the
+  // wake fade: backward dormancy held in the block before (reading 2).
+  const kept = (wake: TwinWake): boolean => !wake.first && !wake.silent && wake.reset && factsOf(wake.type).keepsInput && factsOf(wake.type).audioIns.size > 0
+  const keptWakes = verdict.twin.wakes.filter(kept).length
   return {
     dormant,
-    forward,
+    silent,
+    quiet,
     keptWakes,
-    otherWakes: verdict.twin.wakes.filter((wake) => !wake.fade && !wake.first).length,
+    fadedWakes: verdict.twin.wakes.filter((wake) => kept(wake) && wake.fade).length,
+    otherWakes: verdict.twin.wakes.filter((wake) => !kept(wake) && !wake.first).length,
     firstWakes: verdict.twin.wakes.filter((wake) => wake.first).length,
+    silentWakes: verdict.twin.wakes.filter((wake) => wake.silent && !wake.first).length,
+    silentResets: verdict.twin.wakes.filter((wake) => wake.silent && !wake.first && wake.reset).length,
     installWakes: verdict.twin.wakes.filter((wake) => installs.has(wake.block)).length,
   }
 }
@@ -1268,7 +1963,7 @@ export const reachOf = (verdict: Verdict): { readonly dormant: number; readonly 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The cells
 
-const node = (id: string, type: string, params?: Record<string, number>, whenInactive?: 'bypass'): CellNode => ({ id, type, ...(params === undefined ? {} : { params }), ...(whenInactive === undefined ? {} : { whenInactive }) })
+export const node = (id: string, type: string, params?: Record<string, number>, whenInactive?: 'bypass'): CellNode => ({ id, type, ...(params === undefined ? {} : { params }), ...(whenInactive === undefined ? {} : { whenInactive }) })
 
 /** The parts that keep their input in their state (and the compressor, which keeps an envelope and declares no tail). */
 export const STATEFUL: ReadonlyArray<readonly [string, string, Record<string, number>]> = [
@@ -1288,9 +1983,9 @@ export const STATEFUL: ReadonlyArray<readonly [string, string, Record<string, nu
 const GAIN: (typeof STATEFUL)[number] = ['a gain', 'gain', { gain: 0.8 }]
 
 /** Block `t` of 128 frames as a block of `frames` (the first at or after it). */
-const at = (t: number, frames: number): number => Math.ceil((t * 128) / frames)
+export const at = (t: number, frames: number): number => Math.ceil((t * 128) / frames)
 
-const setAt = (block: number, id: string, value: number, param = ACTIVE_PARAM): TwinEvent => ({ block, kind: 'set', node: id, param, value })
+export const setAt = (block: number, id: string, value: number, param = ACTIVE_PARAM): TwinEvent => ({ block, kind: 'set', node: id, param, value })
 
 /** One fade of 5 ms, in blocks of `frames`, rounded up. */
 const fadeBlocks = (frames: number): number => Math.ceil(240 / frames)
@@ -1797,10 +2492,11 @@ export const doubleStartCells = (frames: number): TwinCell[] => {
 }
 
 /**
- * An install over an idle voice whose kept filter had a forward count running: a filter (a tail of about 110 blocks) after an oscillator
- * stored off, never fed, so it counts from its voice's start; the note short, the voice idle before the count ends; an install of the same
- * patch, of the patch with a loose node, or none; the next note, the oscillator switched on 80 blocks into it (inside a count from the new
- * note, past one carried from the last). Each install must render as none (`sameAs`).
+ * An install over an idle voice with a filter that was never fed: a filter (a tail of about 110 blocks) after an oscillator stored off; the
+ * note short; an install of the same patch, of the patch with a loose node, or none; the next note, the oscillator switched on 80 blocks
+ * into it. Under step 6 the filter counted its tail from its voice's start and the cells held that an install over the idle voice kept
+ * no count; from step 7 it is stopped from each note's second block (reading 13) and wakes when the oscillator comes on. Each install
+ * must render as none (`sameAs`).
  */
 export const idleInstallCells = (frames: number): TwinCell[] => {
   const cells: TwinCell[] = []

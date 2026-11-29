@@ -155,32 +155,44 @@ describe('a voice that starts from silence after an install starts as with no in
     expect(sameBits(installed, plain)).toBe(true)
   }
 
-  it('an idle copy with a forward count running: the count starts again at the note, not at the last note\'s clock (the review\'s filter, dormant at block 18 with no install and at block 0 with one)', () => {
-    // A stored-off oscillator into a resonant filter: nothing feeds the filter, so its forward count runs from each note's start.
+  it('an idle copy with a silent count running: the count starts again at the note, not at the last note\'s clock (a filter that still counts when its voice ends stops its tail after the next note\'s start, with an install as with none)', () => {
+    // A quiet oscillator, stored off, into a resonant filter whose tail (0.88 s) outlasts its voice: switched on for the first note and
+    // off again, the filter is fed and counts its tail from there, and the voice ends (its ring under −80 dBFS for 50 ms) while it still
+    // counts. (Never fed since its reset, a part waits out no tail: it stops in the voice's second block, whatever count it had.)
     const patch = (): Patch =>
       noteGraphFrom(
-        [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0, [ACTIVE_PARAM]: 0 } }, { id: 'd', type: 'filter', params: { cutoff: 60, resonance: 0.95 } }, { id: 'out', type: 'output' }],
-        ['note.pitch>osc.param:pitch', 'osc.out>d.in', 'd.out>out.in'],
+        [
+          { id: 'note', type: 'note' },
+          { id: 'osc', type: 'oscillator', params: { waveform: 0, [ACTIVE_PARAM]: 0 } },
+          { id: 'amp', type: 'gain', params: { gain: 0.003 } },
+          { id: 'd', type: 'filter', params: { cutoff: 40, resonance: 12 } },
+          { id: 'out', type: 'output' },
+        ],
+        ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>d.in', 'd.out>out.in'],
       )
     const first = (instrument: Instrument): void => {
+      instrument.setParam('osc', ACTIVE_PARAM, 1)
       instrument.noteOn(57, 0.8)
       renderOf(instrument, 30)
+      instrument.setParam('osc', ACTIVE_PARAM, 0)
       instrument.noteOff(57)
       untilIdle(instrument)
+      expect(stateOf(copiesOf(instrument)[0]!, 'd')).toBe('running')
     }
-    // Where the filter goes dormant in the next note: its tail from the note's start, with an install as with none; not at once, as
-    // a count kept from the last note would end.
+    // Where the filter stops in the next note: its tail from the note's second block (in the first every part runs, the gain before it
+    // too, so its input is silent from the second), with an install as with none; not in its second block, as a count kept from the
+    // last note would end (the idle voice's clock stood still).
     const dormantAt: number[] = []
     bothWays(patch, 1, first, (instrument) => {
       instrument.noteOn(57, 0.8)
       let found = -1
-      const out = renderOf(instrument, 60, (b) => {
+      const out = renderOf(instrument, 450, (b) => {
         if (found < 0 && b > 0 && stateOf(copiesOf(instrument)[0]!, 'd') === 'dormant') found = b - 1
       })
       dormantAt.push(found)
       return out
     })
-    expect(dormantAt[0]).toBeGreaterThan(10)
+    expect(dormantAt[0]).toBeGreaterThan(300)
     expect(dormantAt[1]).toBe(dormantAt[0])
     // And what is heard: the oscillator on before the note's block 8, while the filter must still be running to take it in.
     expectSame(

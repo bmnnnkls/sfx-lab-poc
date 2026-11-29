@@ -1,8 +1,8 @@
 import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquadInto, designRingSeconds } from './biquad'
+import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, RING, RING_BOOST, RING_SECONDS, RING_SECTIONS, designBiquadInto, designRing } from './biquad'
 import { HeldParams } from './held-params'
-import { cappedTail, heldValue } from './tail'
+import { MAX_TAIL_SECONDS, heldIn, limitsOf } from './tail'
 
 /** All gains at 0 leave the sound untouched; the shelves sit at RBJ's S = 1 (Q 0.707). */
 const SHELF_Q = 0.707
@@ -167,17 +167,52 @@ class Eq implements DspNode {
   }
 }
 
+/** Its parameters' ranges and defaults as numbers, for its tail declaration (`heldIn`). */
+const LIMITS = limitsOf(PARAMS)
+/** `MAX_TAIL_SECONDS`, module-local (an imported constant on the audio thread can stay a heap number). */
+const CAP = MAX_TAIL_SECONDS
+
 /**
  * How long the EQ rings after its input stops (ADR-0005 `tailSeconds`), at the settings in `values`: the three bands in
- * series, each until 80 dB down, added up. Gains of 0 make a band an exact passthrough, but its poles still ring; the sum
- * stays well under a second, the mid band's peak at Q 10 and 200 Hz the longest.
+ * series, each until 80 dB below the input from its own peak (`designRing`: the bell's top at its frequency counted, whatever its poles),
+ * added up. Each band counts from the louder of its gain now and its gain's top, +18 dB, at the poles it has now: a band turned down,
+ * to 0 included, still rings out what a louder gain stored. The sum stays well under a second, the mid band's peak at Q 10 and 200 Hz
+ * the longest.
  */
+/** Each band's gain's largest boost (its range's top, +18 dB): a band's ring is counted from what that could have stored. */
+const LOW_BOOST = (PARAMS[LOW_GAIN] as ParamSpec).max
+const MID_BOOST = (PARAMS[MID_GAIN] as ParamSpec).max
+const HIGH_BOOST = (PARAMS[HIGH_GAIN] as ParamSpec).max
+
 const eqTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number => {
-  // No closure and no object: a switch calls this on the audio thread when it stops the EQ (I4b).
-  const low = designRingSeconds(LOW_SHELF, heldValue(values, PARAMS, LOW_FREQ), SHELF_Q, sampleRate, heldValue(values, PARAMS, LOW_GAIN))
-  const mid = designRingSeconds(PEAK, heldValue(values, PARAMS, MID_FREQ), heldValue(values, PARAMS, MID_Q), sampleRate, heldValue(values, PARAMS, MID_GAIN))
-  const high = designRingSeconds(HIGH_SHELF, heldValue(values, PARAMS, HIGH_FREQ), SHELF_Q, sampleRate, heldValue(values, PARAMS, HIGH_GAIN))
-  return cappedTail(low + mid + high)
+  // Through scratch (`RING`), making nothing and passing no double through a call: a switch calls this on the audio thread (I4b).
+  RING[DESIGN_RATE] = sampleRate
+  RING[RING_SECTIONS] = 1
+  RING[DESIGN_MODE] = LOW_SHELF
+  RING[DESIGN_CUTOFF] = heldIn(values, LIMITS, LOW_FREQ)
+  RING[DESIGN_Q] = SHELF_Q
+  RING[DESIGN_GAIN] = heldIn(values, LIMITS, LOW_GAIN)
+  RING[RING_BOOST] = LOW_BOOST
+  designRing()
+  let seconds = RING[RING_SECONDS] as number
+  RING[DESIGN_MODE] = PEAK
+  RING[DESIGN_CUTOFF] = heldIn(values, LIMITS, MID_FREQ)
+  RING[DESIGN_Q] = heldIn(values, LIMITS, MID_Q)
+  RING[DESIGN_GAIN] = heldIn(values, LIMITS, MID_GAIN)
+  RING[RING_BOOST] = MID_BOOST
+  designRing()
+  seconds += RING[RING_SECONDS] as number
+  RING[DESIGN_MODE] = HIGH_SHELF
+  RING[DESIGN_CUTOFF] = heldIn(values, LIMITS, HIGH_FREQ)
+  RING[DESIGN_Q] = SHELF_Q
+  RING[DESIGN_GAIN] = heldIn(values, LIMITS, HIGH_GAIN)
+  RING[RING_BOOST] = HIGH_BOOST
+  designRing()
+  seconds += RING[RING_SECONDS] as number
+  // Capped by statements, not a ternary with a constant arm (which keeps a heap number).
+  if (!(seconds < CAP)) seconds = CAP
+  if (!(seconds > 0)) seconds = 0
+  return seconds
 }
 
 export const eqNode: NodeDefinition = {

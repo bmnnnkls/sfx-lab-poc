@@ -1,7 +1,7 @@
 import { MAX_BLOCK_FRAMES } from '../block'
 import type { ParamSpec } from '../types'
 import { scrubNonFinite } from './guard'
-import { cappedTail, feedbackTailSeconds, heldValue } from './tail'
+import { MAX_TAIL_SECONDS, TAIL_LEVEL, cappedTail, feedbackTailSeconds, heldValue } from './tail'
 
 export const MAX_PREDELAY_SECONDS = 0.1
 
@@ -164,10 +164,54 @@ export class ReverbTank {
  * about +25 dB at the largest Size), so the tail falls that much further.
  */
 export const reverbTailSeconds = (sampleRate: number, values: Float64Array, spread = 0): number => {
+  // Written out, with no call that hands a double back and no array: the engine calls this on the audio thread, where the reverb stops
+  // and after every block of its silent count in which one of its values moved (I4b decision 13), and a double returned from a call
+  // that is not inlined is a heap number. The arithmetic is `heldValue`'s, `feedbackTailSeconds`' and `tunedSeconds`', in their order
+  // (`reverb-tank.test.ts` holds it equal to them, bit for bit).
+  const sizeSpec = REVERB_PARAMS[SIZE] as ParamSpec
+  const mixSpec = REVERB_PARAMS[MIX] as ParamSpec
+  const predelaySpec = REVERB_PARAMS[PREDELAY] as ParamSpec
+  const sizeGiven = values[SIZE]
+  const mixGiven = values[MIX]
+  const predelayGiven = values[PREDELAY]
+  const size = sizeGiven !== undefined && sizeGiven - sizeGiven === 0 ? Math.max(sizeSpec.min, Math.min(sizeSpec.max, sizeGiven)) : sizeSpec.default
+  const mix = mixGiven !== undefined && mixGiven - mixGiven === 0 ? Math.max(mixSpec.min, Math.min(mixSpec.max, mixGiven)) : mixSpec.default
+  const predelay = predelayGiven !== undefined && predelayGiven - predelayGiven === 0 ? Math.max(predelaySpec.min, Math.min(predelaySpec.max, predelayGiven)) : predelaySpec.default
+  const feedback = FEEDBACK_FLOOR + size * FEEDBACK_SPAN
+  const level = (INPUT_GAIN * COMB_TUNING.length * WET_GAIN * mix) / (1 - feedback)
+  // How far a line's ring has to fall, from as loud as the tank gets for an input at 1 down to −80 dB of it.
+  const fall = TAIL_LEVEL / Math.max(level, TAIL_LEVEL)
+  // The slowest comb: its loop at the feedback, as many rounds as that fall takes after its first return. No tail is negative, so
+  // the longest starts at 0.
+  const g = Math.abs(feedback)
+  let combs = 0
+  if (!(g < 1)) combs = MAX_TAIL_SECONDS
+  else {
+    const rounds = g === 0 ? 0 : Math.log(fall) / Math.log(g)
+    for (let c = 0; c < COMB_TUNING.length; c++) {
+      const loop = Math.max(1, Math.round((((COMB_TUNING[c] as number) + spread) * sampleRate) / REFERENCE_RATE)) / sampleRate
+      const tail = Math.min(MAX_TAIL_SECONDS, Math.max(0, loop * (1 + rounds)))
+      if (tail > combs) combs = tail
+    }
+  }
+  // The allpasses in series, each at its own feedback: added up.
+  const turns = Math.log(fall) / Math.log(Math.abs(ALLPASS_FEEDBACK))
+  let allpasses = 0
+  for (let a = 0; a < ALLPASS_TUNING.length; a++) {
+    const loop = Math.max(1, Math.round((((ALLPASS_TUNING[a] as number) + spread) * sampleRate) / REFERENCE_RATE)) / sampleRate
+    allpasses += Math.min(MAX_TAIL_SECONDS, Math.max(0, loop * (1 + turns)))
+  }
+  return Math.min(MAX_TAIL_SECONDS, Math.max(0, predelay / 1000 + combs + allpasses))
+}
+
+/**
+ * `reverbTailSeconds` through the shared helpers, as it was written before the engine called it on the audio thread: what the test
+ * holds the written-out arithmetic equal to.
+ */
+export const reverbTailByHelpers = (sampleRate: number, values: Float64Array, spread = 0): number => {
   const feedback = reverbFeedback(heldValue(values, REVERB_PARAMS, SIZE))
   const mix = heldValue(values, REVERB_PARAMS, MIX)
   const level = (INPUT_GAIN * COMB_TUNING.length * WET_GAIN * mix) / (1 - feedback)
-  // Loops, no closure and no array: a switch calls this on the audio thread when it stops the reverb (I4b).
   let combs = Number.NEGATIVE_INFINITY
   for (let c = 0; c < COMB_TUNING.length; c++) {
     const tail = feedbackTailSeconds(tunedSeconds(COMB_TUNING[c] as number, spread, sampleRate), feedback, level)

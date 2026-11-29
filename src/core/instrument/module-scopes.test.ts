@@ -1174,7 +1174,13 @@ describe('review round 2: what reads a buffer written outside a use, and what fe
         if (at(block, 80)) fx.setParam('u', ACTIVE_PARAM, 1)
       }, frames)
       expect(worst(out, 2 * BLOCK), `blocks of ${frames}`).toBeLessThan(bound(play(fxOf(through('pre'), [pre]), blocks, undefined, frames)))
-      for (let n = 86 * BLOCK; n < 100 * BLOCK; n++) expect(out[n]).toBe(sine(n - LATENCY))
+      // (With blocks of one frame the sine's zero crossings are blocks under −100 dBFS, in which the gain before the line sleeps: the
+      // line is fed silence for that frame, I4b step 7.)
+      for (let n = 86 * BLOCK; n < 100 * BLOCK; n++) {
+        // At a frame whose input was under −100 dBFS, the sine's frame or the silence the sleeping gain left; at any other, the sine.
+        if (frames === 1 && Math.abs(sine(n - LATENCY)) < 1e-5) expect(out[n] === sine(n - LATENCY) || out[n] === 0, `frame ${n}`).toBe(true)
+        else expect(out[n]).toBe(sine(n - LATENCY))
+      }
     }
   })
 

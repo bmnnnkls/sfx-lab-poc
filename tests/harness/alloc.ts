@@ -1373,7 +1373,7 @@ export const useSwitchScene = (): SceneRun => {
  * parts dormant (`restartDormancy`). An unwired LFO in the voice (not heard: skipped from its creation). And an insert graph where a reverb
  * fed by the track is read only by a gain switched every 25 blocks (`DORMANCY_CYCLE`): the reverb stops at once and wakes reset, its input
  * in over the wake fade (`suspend.ts`'s `WAKING`), the gain's own fades walk where they begin and end; and a filter after an oscillator switched every 25
- * blocks, which stops forward once its tail has passed (a walk at the count's end, `deadline`) and wakes when the oscillator comes on.
+ * blocks, which stops by silence at its turn once its tail has passed (no walk) and wakes at its turn when the oscillator comes on.
  * Probed after everything, so every earlier row keeps its place.
  */
 /** The dormancy scene's switch cycle, in blocks: a whole number of them in the scene's loop (4 beats at 120 BPM, 750 blocks). */
@@ -1430,6 +1430,83 @@ export const dormancyScene = (): SceneRun => {
   return new SceneRun('scene/dormancy', { ...base, tracks: [track] }, 0, [held('dormancy', 48), held('dormancy', 52)], {
     loopBeats: SESSION_LOOP_BEATS,
     everyBlock: (block) => at[block % DORMANCY_CYCLE],
+  })
+}
+
+/** The sleep scenes' loop in beats (4 s at 120 BPM, 1500 blocks): a note at its start, then silence for the rest of it. */
+export const SLEEP_LOOP_BEATS = 8
+/** The blocks of the sleep scenes' loop in which `scene/sleep-knob` turns the return's reverb: while it counts its tail. */
+export const SLEEP_KNOB_FROM = 200
+export const SLEEP_KNOB_TO = 440
+
+/**
+ * Sleep (I4b step 7, ADR-0008 rule 9), after the dormancy scene: a pluck every two bars (a clip note at the loop's start, a short
+ * envelope), its track's insert an echo (a delay: its gap and its feedback tail) and a gain an LFO routes (and, in `scene/sleep`, a
+ * filter whose cutoff the LFO routes: awake under the quiet input, counting, its tail not declared each block), sent to a return whose graph
+ * is a reverb (a short room, its mix bound to a knob) into a gain. Between the notes every one of them stops: the entry scans each
+ * block, the silent counts and the tails from the held values, the stops (what each wrote cleared; the knob and the LFO behind them
+ * run on, read still by the parts stopped by silence, ADR-0008 rule 7, so no walk), and at the next note the wakes at each node's turn
+ * (reset), in an insert graph, a return and the instrument's shared stage. The return sleeps and wakes every loop.
+ *
+ * With `knob` (`scene/sleep-knob`, after it): the return's reverb's size set every fourth block of `SLEEP_KNOB_FROM` to `SLEEP_KNOB_TO`
+ * of the loop, while the reverb counts its tail, the same command objects every loop: each set ramps over 10 ms, so its tail is worked
+ * out again after each of those blocks (the declaration, which makes nothing; the number it returns is a heap number unless the call
+ * is inlined, 16 bytes a call per instance: ADR-0005 rule 1's derive after a set).
+ */
+export const sleepScene = (knob = false): SceneRun => {
+  const base = emptyBase()
+  const prefix = knob ? 'sleepk_' : 'sleep_'
+  const id = knob ? 'sleepKnob' : 'sleep'
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'env', type: 'envelope', params: { attack: 0.002, decay: 0.08, sustain: 0, release: 0.05 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'tone', type: 'filter', params: { cutoff: 2000 } },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>tone.in', 'tone.out>out.in'],
+    { prefix },
+  )
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'echo', type: 'delay', params: { time: 0.12, feedback: 0.3, mix: 0.4 } },
+      { id: 'lfo', type: 'lfo', params: { rate: 3 } },
+      { id: 'trem', type: 'gain', params: { gain: 0.8 } },
+      // `scene/sleep` only: a filter whose cutoff the LFO routes, which stays awake under the quiet input and counts (a table moves every
+      // block), its tail never declared again while it does.
+      ...(knob ? [] : [{ id: 'shade', type: 'filter', params: { cutoff: 3000, resonance: 2 } }]),
+      { id: 'out', type: 'trackOut' },
+    ],
+    knob ? ['in.out>echo.in', 'echo.out>trem.in', 'trem.out>out.in', 'lfo.uni>trem.cv'] : ['in.out>echo.in', 'echo.out>trem.in', 'trem.out>shade.in', 'shade.out>out.in', 'lfo.uni>trem.cv', 'lfo.out>shade.param:cutoff@0.2'],
+    { prefix: `${prefix}fx_` },
+  )
+  const hall = patchOf(
+    [
+      { id: 'in', type: 'returnIn' },
+      { id: 'wet', type: 'control', params: { value: 1 } },
+      { id: 'rev', type: 'reverb', params: { size: 0, mix: 1 } },
+      { id: 'level', type: 'gain', params: { gain: 0.7 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>rev.in', 'wet.out>rev.param:mix', 'rev.out>level.in', 'level.out>out.in'],
+    { prefix: `${prefix}ret_` },
+  )
+  const clip = { ...createClip(id, SLEEP_LOOP_BEATS, [{ ...createNote(57, 0, 0.25, 0.8), id: `${id}-note` }]), id: `${id}-clip` }
+  const track = { ...instrumentTrack({ id, name: 'Sleep', patch, fx, voices: 4, sends: { [`${id}Ret`]: 0.5 }, clips: { 0: clip } }, base.sceneCount) }
+  const ret = returnOf({ id: `${id}Ret`, name: 'Return', fx: hall })
+  const blocks = (SLEEP_LOOP_BEATS * 60 * SAMPLE_RATE) / (120 * BLOCK_SIZE)
+  const sets: Array<EngineCommand | undefined> = Array.from({ length: blocks }, () => undefined)
+  if (knob) {
+    for (let block = SLEEP_KNOB_FROM; block < SLEEP_KNOB_TO; block += 4) {
+      sets[block] = { type: 'track/setParam', graph: 'fx', trackId: `${id}Ret`, nodeId: `${prefix}ret_rev`, paramId: 'size', value: ((block - SLEEP_KNOB_FROM) / 4) % 2 === 0 ? 0.25 : 0.05 }
+    }
+  }
+  return new SceneRun(knob ? 'scene/sleep-knob' : 'scene/sleep', { ...base, tracks: [track, ret] }, 0, [], {
+    loopBeats: SLEEP_LOOP_BEATS,
+    ...(knob ? { everyBlock: (block: number) => sets[block % blocks] } : {}),
   })
 }
 
@@ -1897,8 +1974,14 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   // Dormancy's walks, fades and skips the switch scenes leave out (I4b step 6), after it.
   const dormant = dormancyScene()
   rows.push(await measureSceneAllocation(dormant))
+  // Sleep: effects that stop when their input is silent and wake at the next note (I4b step 7), after it; then the same with a knob of
+  // the return's reverb turned while it counts its tail.
+  const sleeping = sleepScene()
+  rows.push(await measureSceneAllocation(sleeping))
+  const sleepingKnob = sleepScene(true)
+  rows.push(await measureSceneAllocation(sleepingKnob))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

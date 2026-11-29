@@ -1,8 +1,8 @@
 import { MODULATION_BLOCK, SILENT_BLOCK, stretchEnd } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
-import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, designBiquadInto, designRingSeconds } from './biquad'
+import { A1, A2, B0, B1, B2, DESIGN_CUTOFF, DESIGN_GAIN, DESIGN_MODE, DESIGN_Q, DESIGN_RATE, FILTER_MODES, RING, RING_BOOST, RING_SECONDS, RING_SECTIONS, designBiquadInto, designRing } from './biquad'
 import { HeldParams } from './held-params'
-import { cappedTail, heldValue } from './tail'
+import { MAX_TAIL_SECONDS, heldIn, limitsOf } from './tail'
 import { FREQUENCY, NO_VOICE, PITCH } from '../voice-facts'
 
 const PARAMS: readonly ParamSpec[] = [
@@ -235,18 +235,40 @@ class Filter implements DspNode {
 /** How far down key tracking can move the cutoff, per unit of Key track: from middle C to the lowest note (MIDI 0), 5 octaves. */
 const KEY_TRACK_OCTAVES_DOWN = KEY_TRACK_CENTRE / 12
 
+/** Its parameters' ranges and defaults as numbers, for its tail declaration (`heldIn`). */
+const LIMITS = limitsOf(PARAMS)
+/** `MAX_TAIL_SECONDS`, module-local (an imported constant on the audio thread can stay a heap number). */
+const CAP = MAX_TAIL_SECONDS
+
 /**
  * How long the filter rings after its input stops (ADR-0005 `tailSeconds`), at the settings in `values`: its slowest pole
- * at the lowest cutoff those settings reach, until 80 dB down (two poles in a row at 24 dB ring longer than one). Key tracking
+ * at the lowest cutoff those settings reach, until 80 dB below the input from its resonant peak (`designRing`; two poles in a row at 24 dB
+ * ring longer than one, and count both sections' peak). Key tracking
  * lowers the cutoff by up to 5 octaves times Key track, for the lowest note, which the declaration can't see, so it takes the
- * lowest. A route on the cutoff can take it lower than the value given (the stored one, as `nodeTailSeconds` passes it), as a
- * binding moves a comb's pitch: no caller reads the declaration at runtime yet (I4).
+ * lowest. A peak or a shelf counts its ring from the louder of its gain now and the gain's top, +24 dB, at the poles it has now
+ * (`designRing`): what an earlier, louder gain stored still rings out after the gain is turned down, to 0 included.
+ * The engine passes the values the node holds, a routed or a bound cutoff where its table left it (I4b decision 13);
+ * `nodeTailSeconds` passes the stored ones unless it is given the held.
  */
+/** The gain's largest boost (its range's top, +24 dB): a peak's or a shelf's ring is counted from what that could have stored. */
+const GAIN_BOOST = (PARAMS[GAIN] as ParamSpec).max
+
 const filterTailSeconds = ({ sampleRate }: NodeSetup, values: Float64Array): number => {
-  const octavesDown = KEY_TRACK_OCTAVES_DOWN * heldValue(values, PARAMS, KEY_TRACK)
-  const lowest = heldValue(values, PARAMS, CUTOFF) * 2 ** -octavesDown
-  // Through scratch, making nothing: a switch calls this on the audio thread when it stops the filter (I4b).
-  return cappedTail(designRingSeconds(Math.round(heldValue(values, PARAMS, MODE)), lowest, heldValue(values, PARAMS, RESONANCE), sampleRate, heldValue(values, PARAMS, GAIN), Math.round(heldValue(values, PARAMS, SLOPE)) === 1 ? 2 : 1))
+  const octavesDown = KEY_TRACK_OCTAVES_DOWN * heldIn(values, LIMITS, KEY_TRACK)
+  // Through scratch (`RING`), making nothing and passing no double through a call: a switch calls this on the audio thread (I4b).
+  RING[DESIGN_CUTOFF] = heldIn(values, LIMITS, CUTOFF) * 2 ** -octavesDown
+  RING[DESIGN_Q] = heldIn(values, LIMITS, RESONANCE)
+  RING[DESIGN_RATE] = sampleRate
+  RING[DESIGN_GAIN] = heldIn(values, LIMITS, GAIN)
+  RING[RING_BOOST] = GAIN_BOOST
+  RING[DESIGN_MODE] = Math.round(heldIn(values, LIMITS, MODE))
+  RING[RING_SECTIONS] = Math.round(heldIn(values, LIMITS, SLOPE)) === 1 ? 2 : 1
+  designRing()
+  let seconds = RING[RING_SECONDS] as number
+  // Capped by statements, not a ternary with a constant arm (which keeps a heap number).
+  if (!(seconds < CAP)) seconds = CAP
+  if (!(seconds > 0)) seconds = 0
+  return seconds
 }
 
 export const filterNode: NodeDefinition = {

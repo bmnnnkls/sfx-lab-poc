@@ -1,21 +1,23 @@
 import type { RunningNode, RunningStage, RunningSum } from './executor'
 import type { RunningTable } from './param-table'
-import { RESUMED_DORMANT, clearedSwitch, haltSwitch, halted, resumeSwitch, startSwitch, waking } from './switch'
+import { RESUMED_DORMANT, clearedSwitch, haltSwitch, halted, hushOf, resumeSwitch, startSwitch, unhushSwitch, waking } from './switch'
 
 /*
  * A node that does not take its turn (ADR-0008 rules 5 to 10 and 13, I4b "Dormancy": one state, one stop, one wake).
  *
  * **One byte per node per stage copy** (`RunningStage.reasons`) holds the reasons the node does not take its turn: it is inside a use that
- * is not running (`REASON_GATED`, rule 13, set by `scope.ts` from the uses' switches), dormant (`REASON_DORMANT`, rules 7 and 8, set by the
- * walk, `dormancy.ts`), or not heard by its plan (`REASON_UNHEARD`, rule 7's static part, the plan's); a bit is left for sleep (rule 9, I4b
- * step 7). `runStage` tests the byte once, at the top of its loop: with a reason in it the node is skipped (`skippedTurn`). The byte is
- * derived: a build makes it from the plan, the uses' states and the walk, and nothing of it is carried from one copy to another.
+ * is not running (`REASON_GATED`, rule 13, set by `scope.ts` from the uses' switches), dormant (`REASON_DORMANT`, rule 7, set by the
+ * walk, `dormancy.ts`), not heard by its plan (`REASON_UNHEARD`, rule 7's static part, the plan's), or stopped by silence
+ * (`REASON_ASLEEP`, rules 8 and 9, set as the stage's order reaches it, `silence.ts`: nothing arrives at its audio inputs and its tail
+ * has passed; which silence, a stopped part's or a quiet entry's, is in its own state). `runStage` tests the byte once, at the top of
+ * its loop: with a reason in it the node is skipped (`skippedTurn`). The byte is derived: a build makes it from the plan, the uses'
+ * states, the walk and the nodes' own states, and nothing of it is carried from one copy to another.
  *
  * **One stop and one wake** serve every reason. `settle` is called where a node's reasons changed: with a reason and not yet stopped, the
  * node is stopped (a fade of its own switch in flight ends where it goes, what it wrote is cleared once at its next turn, and when it
  * last ran is recorded only if it ran since its last stop: `switch.ts`'s `haltSwitch`); with none left, it is woken (rule 6 judged once,
  * `resumeSwitch`). What must outlive an install is in the node's own state, where its switch's is (`switch.ts`: why it stopped, when it
- * last ran, its wake fade, its forward count), which an install shares with a kept node: so an install only derives the bytes again and
+ * last ran, its wake fade, its silent count and which silence stopped it), which an install shares with a kept node: so an install only derives the bytes again and
  * settles every node (`dormancy.ts`'s `adoptDormancy`), with no case for what a node was. A node with no switch has nothing to keep. A
  * stage that starts from silence puts all of it back by one path (`startFromSilence`).
  *
@@ -29,7 +31,10 @@ import { RESUMED_DORMANT, clearedSwitch, haltSwitch, halted, resumeSwitch, start
 export const REASON_GATED = 1
 export const REASON_DORMANT = 2
 export const REASON_UNHEARD = 4
-/** Asleep (ADR-0008 rule 9): I4b step 7's. */
+/**
+ * Stopped by silence (ADR-0008 rules 8 and 9, `silence.ts`): its wired audio inputs are all silent and its tail has passed. Under
+ * stopped inputs it is dormant (nothing arrives), under a quiet one it sleeps: which, its own state says (`switch.ts`'s `HUSH`).
+ */
 export const REASON_ASLEEP = 8
 /** Every reason: a byte with one of them skips the node. */
 export const REASONS = REASON_GATED | REASON_DORMANT | REASON_UNHEARD | REASON_ASLEEP
@@ -163,6 +168,26 @@ export const rearm = (stage: RunningStage, n: number): void => {
   if ((byte & STOPPED) !== 0) stage.reasons[n] = byte | CLEAR
 }
 
+/**
+ * At an install, before its walk: whether silence keeps a node from its turn is in the node's own state (`switch.ts`'s `HUSH`), which a
+ * kept node brings with it, so its bit in this copy follows it, where the new plan lets it stop by silence (it listens: `listens`). One
+ * the new plan does not (a value output of it now read, a stage left with no listener) loses its silence here, and the install's
+ * settling wakes it by the one wake, reset as a wake by silence is. Only the bytes and that mark: the install settles every node.
+ * Allocates nothing.
+ */
+export const markSilenced = (stage: RunningStage): void => {
+  const reasons = stage.reasons
+  const nodes = stage.nodes
+  for (let n = 0; n < reasons.length; n++) {
+    const node = nodes[n] as RunningNode
+    const sw = node.switch
+    if (sw === null) continue
+    const hushed = hushOf(sw) !== 0
+    if (hushed && node.listens === null) unhushSwitch(sw)
+    setReason(stage, n, REASON_ASLEEP, hushed && node.listens !== null)
+  }
+}
+
 /** Node `n`'s wake fade has ended (`switch.ts`'s `wakeOver`): it runs plainly. */
 export const woken = (stage: RunningStage, n: number): void => {
   put(stage, n, (stage.reasons[n] as number) & ~WAKING)
@@ -173,14 +198,15 @@ export const woken = (stage: RunningStage, n: number): void => {
  * and not switched off runs, with no fade. One path, whatever the copy did since it last started (it walked or not, an install settled
  * it, left it alone or made it), and running it again before a block is rendered changes nothing:
  *
- * - no node is dormant: the reason goes (the unheard and the nodes inside an off use keep theirs);
+ * - no node is dormant, and silence keeps none from its turn: those reasons go (the unheard and the nodes inside an off use keep
+ *   theirs);
  * - every node is settled by the reasons left: one that was dormant in the last block the copy rendered, or that the copy an install
  *   made this one over kept from its turn for a reason this copy does not have, is woken by the one wake, which in a first block makes
  *   no fade and counts any absence (`switch.ts`'s `firstBlock`: rule 6; one that keeps its input in its state is reset, rule 4). What
  *   was reset starts as a new voice's does, but for the phase of a source that runs free;
  * - every dormancy mark from before the start is consumed, in the byte and in the node's own state, whether or not another reason
  *   still holds: such a node is reset here (`startSwitch`), and the reason left ends later by its own rule;
- * - no wake fade is left from before, and no forward count runs (`startSwitch`).
+ * - no wake fade is left from before, and no silent count runs (`startSwitch`).
  *
  * `dormancy.ts`'s `restartDormancy` puts the walk's own counts back. Allocates nothing.
  */
@@ -189,10 +215,10 @@ export const startFromSilence = (stage: RunningStage): void => {
   const nodes = stage.nodes
   for (let n = 0; n < reasons.length; n++) {
     const byte = reasons[n] as number
-    if ((byte & REASON_DORMANT) !== 0) put(stage, n, byte & ~REASON_DORMANT)
+    if ((byte & (REASON_DORMANT | REASON_ASLEEP)) !== 0) put(stage, n, byte & ~(REASON_DORMANT | REASON_ASLEEP))
     settle(stage, n, false)
     const node = nodes[n] as RunningNode
-    if (node.switch !== null) startSwitch(node, node.switch, (reasons[n] as number) & REASONS)
+    if (node.switch !== null) startSwitch(node, node.switch, (reasons[n] as number) & REASONS, stage.clock)
     // No fade, and no "was dormant" from before the start: a node still kept from its turn by a use keeps that reason alone. (One its
     // plan does not hear keeps `DOZED` with that reason: it is the dormancy that still holds.)
     const now = reasons[n] as number
@@ -203,8 +229,8 @@ export const startFromSilence = (stage: RunningStage): void => {
 }
 
 /**
- * Every node of a stage settled by its byte, at an install (the bytes derived again from the new plan, the uses' states and the walk)
- * or where a stage is made: a kept node that did not take its turn and still does not stays as it was (its state says so), one the new
+ * Every node of a stage settled by its byte, at an install (the bytes derived again from the new plan, the uses' states, the walk and,
+ * for silence, the node's own state) or where a stage is made: a kept node that did not take its turn and still does not stays as it was (its state says so), one the new
  * plan stops is stopped, one it frees is woken, and a wake fade in flight goes on. No case for what a node was. Allocates nothing.
  */
 export const settleAll = (stage: RunningStage): void => {

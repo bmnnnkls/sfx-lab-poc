@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ACTIVE_PARAM, ACTIVE_SPEC, type DspNode, LANE, type NodeDefinition } from '../dsp'
+import { ACTIVE_PARAM, ACTIVE_SPEC, type DspNode, LANE, type NodeDefinition, defaultNodeSetup, requireNodeDefinition } from '../dsp'
 import { type ModuleDefinition, type Patch, type PatchNode, flattenScopes, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
 import { dormancyOf, dormancyWalks } from './dormancy'
@@ -17,9 +17,11 @@ import { LEAVING, OFF, RUNNING, SWITCH_STATE, SWITCH_TAIL, switchDormant } from 
 
 /*
  * Dormancy (ADR-0008 rules 5 to 8 and 10, I4b step 6's check): a node no sink reads never runs; a node nothing running reads stops
- * (backward), a node nothing running feeds at an audio input stops once its tail has passed (forward), each in every stage copy on its own;
- * what a dormant node leaves is what an off node leaves. It stops at once; a node that keeps its input in its state wakes reset, its
- * inputs in over one fade (rule 4), any other by rule 6. What a wake must sound like, block by block, is `dormancy-twin.test.ts`'s; the
+ * (backward), a node whose audio inputs read only buffers of parts that do not run stops once its tail has passed (forward: by the
+ * buffers' silent state, as the stage's order reaches it, I4b step 7; sleep, the same rule under a quiet entry, is `sleep.test.ts`'s),
+ * each in every stage copy on its own; what a dormant node leaves is what an off node leaves. It stops at once; a node that keeps its
+ * input in its state wakes reset, its inputs in over one fade where nothing running read it (rule 4), with none where nothing arrived,
+ * any other by rule 6. What a wake must sound like, block by block, is `dormancy-twin.test.ts`'s; the
  * faults the first build of the step had are `dormancy-wake.test.ts`'s.
  */
 
@@ -121,9 +123,24 @@ const spyOn = (node: RunningNode): { readonly calls: () => number; readonly rese
 
 const stageOf = (fx: FxGraph): RunningStage => fx.running().stage
 const sameBits = (a: Float32Array, b: Float32Array): boolean => a.length === b.length && a.every((value, i) => Object.is(value, b[i]))
+/**
+ * The same bit for bit but at the frames whose input (`input`, frame by frame) is under −100 dBFS, and there within what that input
+ * carried: what sleep cuts where a block of the entry is quiet, which with blocks of one frame the sine's zero crossings are (I4b step
+ * 7, decision 23).
+ */
+const sameButSleep = (a: Float32Array, b: Float32Array, input: Float32Array): boolean => {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (Object.is(a[i], b[i])) continue
+    // Only a frame whose input is under −100 dBFS (a block of one frame there is quiet, and a node with no tail sleeps through it), and
+    // by no more than that input carried.
+    if (!(Math.abs(input[i] as number) < 1e-5) || !(Math.abs((a[i] as number) - (b[i] as number)) < 1e-5)) return false
+  }
+  return true
+}
 const nodeOf = (stage: RunningStage, id: string): RunningNode => stage.byId.get(id) as RunningNode
 const indexOf = (stage: RunningStage, id: string): number => stage.nodes.findIndex((node) => node.id === id)
-const stateOf = (stage: RunningStage, id: string): 'unheard' | 'dormant' | 'running' => dormancyOf(stage, indexOf(stage, id))
+const stateOf = (stage: RunningStage, id: string): 'unheard' | 'dormant' | 'sleeping' | 'running' => dormancyOf(stage, indexOf(stage, id))
 
 /** Block `block` of the 110 Hz sine at −20 dBFS. */
 const sineBlock = (block: number, frames = BLOCK): Float32Array => {
@@ -327,27 +344,51 @@ describe('forward: nothing running feeds it at an audio input, its tail passed (
   /** The filter's tail as the switch worked it out, in frames. */
   const tailOf = (stage: RunningStage): number => (nodeOf(stage, 'f').switch as NonNullable<RunningNode['switch']>).state[SWITCH_TAIL] as number
 
-  it('a filter after a switched-off oscillator stops after its tail though a running LFO moves its cutoff, the LFO with it; its output and the route are 0', () => {
+  it('a filter after a switched-off oscillator stops after its tail though a running LFO moves its cutoff: by the longest tail its values gave since the count began; the LFO runs on (it still reads it); its output is 0', () => {
     const fx = fxOf(filtered())
     const stage = stageOf(fx)
     const [filter, lfo] = ['f', 'l'].map((id) => spyOn(nodeOf(stage, id)))
     play(fx, 10)
     fx.setParam('osc', ACTIVE_PARAM, 0)
-    // Read at block 10's end, faded over 240 frames, off at block 12's end: the filter's count begins there, against its tail then.
+    // Read at block 10's end, faded over 240 frames, off at block 12's end: from block 13 the oscillator's output is silent (cleared as it
+    // is first skipped), and the filter's count begins there.
     play(fx, 3, undefined, 10)
-    const tail = tailOf(stage)
-    expect(tail).toBeGreaterThan(5 * BLOCK)
     expect(stateOf(stage, 'f')).toBe('running')
-    play(fx, 60, undefined, 13)
+    // The tail is worked out where the count begins and again after every block it runs, from the cutoff the LFO has brought it to. Its
+    // deadline is the count's start plus the longest of those (a shorter tail never brings it in): it runs a block while that block's
+    // first frame is before the deadline as it stands, and stops, at its turn, in the first block where it is not.
+    const definition = requireNodeDefinition('filter')
+    const declared = (): number => Math.ceil((definition.tailSeconds as NonNullable<NodeDefinition['tailSeconds']>)(defaultNodeSetup(definition, RATE), nodeOf(stage, 'f').values) * RATE)
+    const tails: number[] = []
+    let longest = 0
+    let stopped = -1
+    const walks = dormancyWalks()
+    for (let block = 13; block < 80 && stopped < 0; block++) {
+      const due = block > 13 && block * BLOCK >= 13 * BLOCK + longest
+      play(fx, 1, undefined, block)
+      if (stateOf(stage, 'f') === 'dormant') stopped = block
+      else {
+        // What it ran this block against: its declaration at the values it holds now.
+        expect(tailOf(stage), `block ${block}`).toBe(declared())
+        tails.push(tailOf(stage))
+        longest = Math.max(longest, tailOf(stage))
+      }
+      expect(stopped === block, `block ${block}`).toBe(due)
+    }
+    expect(stopped).toBeGreaterThan(13 + 5)
+    // The LFO moved the tail; the longest it gave set the stop, later than the tail it ended on.
+    expect(new Set(tails).size).toBeGreaterThan(5)
+    expect(longest).toBeGreaterThan(tails[tails.length - 1] as number)
+    play(fx, 20, undefined, stopped + 1)
     expect(stateOf(stage, 'f')).toBe('dormant')
-    expect(stateOf(stage, 'l')).toBe('dormant')
-    // It runs the blocks until its tail has passed since block 13's start, then stops at once, with no fade (it wakes reset: rule 4);
-    // the LFO stops with it (nothing else reads it).
-    const ran = Math.ceil((13 * BLOCK + tail) / BLOCK)
-    expect(filter!.calls()).toBe(ran)
-    expect(lfo!.calls()).toBe(ran)
+    // It ran every block before the one it stopped in, and stopped at once, with no fade (it wakes reset). The filter, stopped by
+    // silence, still reads the LFO (ADR-0008 rule 7, the owner's call on 2026-11-29): the LFO runs every block, and no walk followed.
+    expect(stateOf(stage, 'l')).toBe('running')
+    expect(filter!.calls()).toBe(stopped)
+    expect(lfo!.calls()).toBe(stopped + 21)
+    expect(dormancyWalks()).toBe(walks)
     expect(nodeOf(stage, 'f').ios[0]!.outputs[0]!.every((view) => view.every((value) => value === 0))).toBe(true)
-    expect(nodeOf(stage, 'l').ios[0]!.outputs[0]!.every((view) => view.every((value) => value === 0))).toBe(true)
+    expect(nodeOf(stage, 'l').ios[0]!.outputs[0]!.some((view) => view.some((value) => value !== 0))).toBe(true)
     expect(switchDormant(nodeOf(stage, 'f'))).toBe(true)
   })
 
@@ -506,7 +547,7 @@ describe('forward: nothing running feeds it at an audio input, its tail passed (
     expect(panAt()).not.toBe(held)
   })
 
-  it('a gain whose audio input an off oscillator feeds stops at once though a running LFO moves its cv; a math node fed only by an off LFO does not stop', () => {
+  it('a gain whose audio input an off oscillator feeds stops at once though a running LFO moves its cv, and the LFO runs on; a math node fed only by an off LFO does not stop', () => {
     const fx = fxOf(
       graphOf(
         [
@@ -528,13 +569,17 @@ describe('forward: nothing running feeds it at an audio input, its tail passed (
     fx.setParam('osc', ACTIVE_PARAM, 0)
     fx.setParam('l2', ACTIVE_PARAM, 0)
     play(fx, 3, undefined, 5)
-    // Off at block 7's end (its fade over blocks 6 and 7): the gain, which has no tail, stops there, its cv's LFO running (a wire into a
-    // value input does not count), and then dormant with it (nothing else reads it).
+    // Off at block 7's end (its fade over blocks 6 and 7): from block 8 its output is silent, and the gain, which has no tail, stops at
+    // its turn in that block, its cv's LFO running (a wire into a value input does not count). The gain, stopped by silence, still reads
+    // the LFO (rule 7): the LFO runs on, every block.
+    expect(gain!.calls()).toBe(8)
+    play(fx, 1, undefined, 8)
     expect(gain!.calls()).toBe(8)
     expect(stateOf(stage, 'g')).toBe('dormant')
-    play(fx, 10, undefined, 8)
+    play(fx, 9, undefined, 9)
     expect(gain!.calls()).toBe(8)
-    expect(lfo!.calls()).toBe(8)
+    expect(lfo!.calls()).toBe(18)
+    expect(stateOf(stage, 'l')).toBe('running')
     expect(math!.calls()).toBe(18)
     expect(stateOf(stage, 'm')).toBe('running')
   })
@@ -726,7 +771,7 @@ describe('per voice and lane (rule 10, decision 6)', () => {
     })
   })
 
-  it('a voice walks for a global switch only where a global node feeds one of its audio inputs: a Random on a parameter causes no walk, one into an audio input stops and wakes what it feeds', () => {
+  it('a global switch causes no walk in a voice: a Random on a parameter changes nothing there, one into an audio input stops what it feeds by its silence, and wakes it', () => {
     const patch = (feed: boolean): Patch =>
       graphOf(
         [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'r', type: 'random' }, { id: 'g', type: 'gain' }, { id: 'side', type: 'gain' }, { id: 'd', type: 'delay' }, { id: 'out', type: 'output' }],
@@ -742,8 +787,9 @@ describe('per voice and lane (rule 10, decision 6)', () => {
       const before = dormancyWalks()
       instrument.setParam('r', ACTIVE_PARAM, 0)
       renderOf(instrument, 10)
-      // The Random's switch is read, fades and stops: the global stage's switch moved twice. Fed by it, each voice walks at each; else none.
-      expect(dormancyWalks() - before, `feed ${feed}`).toBe(feed ? 4 : 0)
+      // The Random's switch is read, fades and stops. Its output silent, the gain it feeds stops as the voice's order reaches it (it has
+      // no tail), in each voice; nothing only that gain reads is left to find, so no walk runs, fed by it or not.
+      expect(dormancyWalks() - before, `feed ${feed}`).toBe(0)
       for (const copy of copies) expect(stateOf(copy, 'side'), `feed ${feed}`).toBe(feed ? 'dormant' : 'running')
       instrument.setParam('r', ACTIVE_PARAM, 1)
       renderOf(instrument, 5)
@@ -1362,12 +1408,15 @@ describe('installs (I4b "Installs and switches")', () => {
       let before = dormancyWalks()
       const rested = reinstall(instrument, voice())
       expect(dormancyWalks() - before).toBe(0)
-      // `g` off: the voice's oscillator and filter are dormant in the one copy that sounds. The install walks that copy, and no other.
+      // `g` off: the voice's oscillator and filter are dormant in the one copy that sounds, and the shared delay and the gain after it,
+      // fed nothing but that voice, sleep. The install walks that copy and the shared stage (neither is at rest), and no other copy.
       rested.setParam('g', ACTIVE_PARAM, 0)
       renderOf(rested, 10)
+      expect(stateOf(rested.running().shared, 'd')).toBe('sleeping')
       before = dormancyWalks()
       const next = reinstall(rested, voice())
-      expect(dormancyWalks() - before).toBe(1)
+      expect(dormancyWalks() - before).toBe(2)
+      expect(stateOf(next.running().shared, 'd')).toBe('sleeping')
       const slot = next.voiceNotes()[0]!.slot
       expect(stateOf(next.running().copies[slot]![0]!, 'f')).toBe('dormant')
       // At rest again (a new instrument, no switch touched), an install that makes a node of the voice new walks the copy that sounds:
@@ -1688,7 +1737,7 @@ describe('beside the twin: uses that pass or leave the graph, latency lines, lat
   })
 
   /** `total` frames of the sine (its 1024-frame onset) through `fx` in blocks of `frames`, the sets `[frame, node, value]` made before the block their frame falls in. */
-  const playFrames = (fx: FxGraph, total: number, frames: number, sets: ReadonlyArray<readonly [number, string, number]>): { out: Float32Array; wet: Float32Array } => {
+  const playFrames = (fx: FxGraph, total: number, frames: number, sets: ReadonlyArray<readonly [number, string, number]>): { out: Float32Array; wet: Float32Array; dry: Float32Array } => {
     const dry = Float32Array.from({ length: total }, (_, n) => 0.1 * Math.sin((2 * Math.PI * 110 * n) / RATE) * (n >= 1024 ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * n) / 1024)))
     const out = new Float32Array(total)
     let next = 0
@@ -1700,7 +1749,7 @@ describe('beside the twin: uses that pass or leave the graph, latency lines, lat
       }
       out.set((fx.process([dry.subarray(start, start + count)], count)[0] as Float32Array).subarray(0, count), start)
     }
-    return { out, wet: Float32Array.from(out, (value, n) => value - (dry[n] as number)) }
+    return { out, wet: Float32Array.from(out, (value, n) => value - (dry[n] as number)), dry }
   }
   /** The sine dry to the output (`dry`), and through a use `u`, bypassed when off, of a module `x` → `g` (its `in` and `out`). */
   const through = (x: { type: string; params?: Record<string, number> }, dry: boolean): { patch: Patch; module: ModuleDefinition } => {
@@ -1717,11 +1766,12 @@ describe('beside the twin: uses that pass or leave the graph, latency lines, lat
         for (const d of [0, 64, 128, 200, 256, 300, 400, 480, 520]) {
           const { patch, module } = through(x, true)
           const sets = [[5120, 'u/x', 0], [5120 + d, 'u', 0], [9000, 'u/x', 1], [9000 + d, 'u', 1]] as const
-          const [walk, plain] = (['walk', 'static'] as const).map((mode) => playFrames(graphIn(patch, mode, [module]), 100 * BLOCK, frames, sets)) as [{ out: Float32Array; wet: Float32Array }, { out: Float32Array; wet: Float32Array }]
+          const [walk, plain] = (['walk', 'static'] as const).map((mode) => playFrames(graphIn(patch, mode, [module]), 100 * BLOCK, frames, sets)) as [{ out: Float32Array; wet: Float32Array; dry: Float32Array }, { out: Float32Array; wet: Float32Array; dry: Float32Array }]
           const label = `${x.type}, blocks of ${frames}, the use ${d} frames after its node`
           expect(secondDifference(walk.wet, 39 * BLOCK), label).toBeLessThan(-60)
           // A gain keeps nothing: the two renders are the same. (A delay inside wakes empty: the twin's to compare.)
-          if (x.type === 'gain') expect(sameBits(walk.out, plain.out), label).toBe(true)
+          // (With blocks of one frame the sine's zero crossings are blocks under −100 dBFS: what sleep cuts there, under −80 dBFS.)
+          if (x.type === 'gain') expect(frames === 1 ? sameButSleep(walk.out, plain.out, walk.dry) : sameBits(walk.out, plain.out), label).toBe(true)
         }
       }
     }
@@ -1731,11 +1781,12 @@ describe('beside the twin: uses that pass or leave the graph, latency lines, lat
     for (const frames of [128, 37, 1]) {
       const { patch, module } = through({ type: 'gain' }, false)
       const sets = [[5120, 'u/x', 0], [5248, 'u', 0], [12000, 'u', 1]] as const
-      const [walk, plain] = (['walk', 'static'] as const).map((mode) => playFrames(graphIn(patch, mode, [module]), 200 * BLOCK, frames, sets).out) as [Float32Array, Float32Array]
+      const [walked, still] = (['walk', 'static'] as const).map((mode) => playFrames(graphIn(patch, mode, [module]), 200 * BLOCK, frames, sets)) as [{ out: Float32Array; wet: Float32Array; dry: Float32Array }, { out: Float32Array; wet: Float32Array; dry: Float32Array }]
+      const [walk, plain] = [walked.out, still.out]
       // While it passes, the sine; back on with `u/x` off, silence (the stale block looped at −32.8 dBFS rms).
       expect(Math.max(...walk.subarray(6000, 11000).map(Math.abs)), `blocks of ${frames}`).toBeGreaterThan(0.09)
       expect(walk.subarray(13000).every((value) => value === 0), `blocks of ${frames}`).toBe(true)
-      expect(sameBits(walk, plain), `blocks of ${frames}`).toBe(true)
+      expect(frames === 1 ? sameButSleep(walk, plain, walked.dry) : sameBits(walk, plain), `blocks of ${frames}`).toBe(true)
     }
   })
 

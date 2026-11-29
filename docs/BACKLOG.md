@@ -383,12 +383,12 @@ Things that shipped without the check their plan asked for.
     or a panel kind); an outside change arriving while the Spread slider is dragged can leave it showing its draft
     until it loses focus (Chromium fires no `change` when a drag ends where it started), and the draft resets after
     paint, not during render.
-- **X20 The tails a node declares are worked out from stored values.** The filter's tail is declared from its stored
-  cutoff and key tracking, the comb's from its stored `pitch + transpose`, and `nodeTailSeconds` passes stored values,
-  so a tail is short under a route on the cutoff or a pitch bound to `Note.pitch` (6.7 times short for a bound comb
-  playing C1). Nothing reads a tail at runtime yet (the bounce asks only whether a gap is declared, and the install's duck is a
-  fixed 5 ms); I4b's sleep and wake do (ADR-0008). Due: I4b. A routed cutoff is also worked out for 128 frames where the filter reads 8 (a sampling stride; about 3 µs a
-  block); decide it with the filter's per-frame read. Due: I4b.
+- **X20 A routed cutoff is worked out for 128 frames where the filter reads 8** (a sampling stride; about 3 µs a
+  block); decide it with the filter's per-frame read. Due: I5 (I4b decision 22). Its first half, the tails a node
+  declares worked out from stored values, is done (I4b step 7): the engine's switch reads a node's tail from the
+  values the node holds, where it stops and while its silent count runs, so a comb bound to `Note.pitch` playing C1
+  declares the tail of C1 (7.9 times the stored C4's at feedback 0.9), and `nodeTailSeconds` takes held values where a
+  caller has them. The bounce still asks only whether a gap is declared, at the stored values.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
   * lanes: with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
     shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at

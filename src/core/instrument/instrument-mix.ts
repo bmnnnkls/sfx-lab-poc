@@ -22,6 +22,11 @@ export interface InstrumentMix {
   readonly crossTargets: readonly Float32Array[]
   /** Every channel of every `sum` boundary's target, emptied before the voices add into them. */
   readonly crossChannels: readonly Float32Array[]
+  /**
+   * Each `sum` boundary's target, its channels in a list, in the plan's order: the shared stage's entries, which the instrument scans
+   * for silence before that stage runs (ADR-0008 rule 9, `silence.ts`).
+   */
+  readonly entryChannels: ReadonlyArray<readonly Float32Array[]>
   /** The `newest` boundaries' targets, one channel each, in the plan's order; each voice's own buffers are `Voice.newestSources`. */
   readonly newestTargets: readonly Float32Array[]
   /** Each `newest` target in a list of its own, as `downmixInto` writes it. */
@@ -91,6 +96,7 @@ export const instrumentMix = (plan: InstrumentPlan, buffers: BufferPool, recipe:
     voiceTargets: outputPairs.map(({ target }) => voiceSum[target] as Float32Array),
     crossTargets: crossPairs.map(({ boundary, to }) => (crossTargets[boundary] as Float32Array[])[to] as Float32Array),
     crossChannels: crossTargets.flat(),
+    entryChannels: crossTargets,
     newestTargets,
     newestLists: newestTargets.map((target) => [target]),
     newestMatrices: newest.map(({ source }) => (source < 0 || at(source).channels === 1 ? null : downmixMatrix(layoutOf(at(source).channels), 'mono'))),

@@ -115,11 +115,31 @@ describe('telemetry in the engine status', () => {
     expect(fxGain).toBeCloseTo(2 * (0.5 + 0.5 * 0.5), 6)
   })
 
+  it('while the insert sleeps (its input silent: ADR-0008 rule 9), its watched value stands still as a knob that drives it turns, and follows again once a note wakes it: a stated limit', () => {
+    const engine = setup()
+    engine.apply({ type: 'engine/watchParams', owner: 't' })
+    const set = (value: number) => engine.apply({ type: 'track/setParam', trackId: 't', graph: 'fx', nodeId: 'k', paramId: 'value', value })
+    const gain = (): number => snapshot(engine)!.values[2] as number
+    // No note: the insert's gain has no tail and sleeps from its second block.
+    render(engine, 10)
+    const asleep = gain()
+    set(0.8)
+    render(engine, 10)
+    expect(gain()).toBe(asleep)
+    // A note wakes it: the value the formula gives for the knob as it stands now.
+    noteOn(engine, 'a', 69)
+    render(engine, 6)
+    expect(gain()).toBeCloseTo(2 * (0.5 + 0.5 * 0.8), 6)
+  })
+
   it('follows a moving source from block to block, to the value the formula gives once a set has ramped', () => {
     const engine = setup()
     engine.apply({ type: 'engine/watchParams', owner: 't' })
     const set = (value: number) => engine.apply({ type: 'track/setParam', trackId: 't', graph: 'fx', nodeId: 'k', paramId: 'value', value })
     const gain = (): number => snapshot(engine)!.values[2] as number
+    // A note sounds: an insert whose input is silent sleeps (ADR-0008 rule 9), and what a sleeping node's parameters were last worked
+    // out at stands still, as an unheard node's does.
+    noteOn(engine, 'a', 69)
     set(0.2)
     render(engine, 6) // the set ramps over 10 ms: 480 frames
     expect(gain()).toBeCloseTo(2 * (0.5 + 0.5 * 0.2), 6)
@@ -138,6 +158,8 @@ describe('telemetry in the engine status', () => {
     const routeId = fx.connections.find((wire) => wire.role === 'route')!.id
     addTrack(engine, 't', instrumentPatch(), fx)
     engine.apply({ type: 'engine/watchParams', owner: 't' })
+    // A note sounds, so the insert graph is awake and its parameters follow their sources (a sleeping node's stand still).
+    noteOn(engine, 'a', 69)
     render(engine)
     const first = snapshot(engine)!
     expect(first.keys).toBeDefined()

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DspNode } from '../../src/core/dsp'
 import { dormancyWalks } from '../../src/core/instrument'
-import { PairCase, VOICE_BRANCH, VoicePairCase, dormancyPairs, paired, soundingCopies, voicePairPatch, walkInstrument } from './cpu-dormancy'
+import { dormancyOf } from '../../src/core/instrument/dormancy'
+import { PairCase, RETURN_SILENT_BLOCKS, RETURN_SOUND_BLOCKS, ReturnCase, VOICE_BRANCH, VoicePairCase, dormancyPairs, paired, returnPatch, soundingCopies, voicePairPatch, walkInstrument } from './cpu-dormancy'
 
 /*
  * The dormancy harness's cases do what their rows say (`cpu-dormancy.ts`): in each pair the branch never runs once the heavy graph has run
@@ -34,6 +35,26 @@ describe('the dormancy pairs', () => {
       expect(spies.map((spy) => spy.mock.calls.length)).toEqual(late)
     })
   }
+})
+
+describe('the sleeping return', () => {
+  it('given noise and then silence, its reverb sleeps before the timed part and never runs in it; the empty return has nothing that listens', () => {
+    const heavy = new ReturnCase('with-reverb', returnPatch(true))
+    const light = new ReturnCase('empty', returnPatch(false))
+    const stage = heavy.graph.running().stage
+    const reverb = stage.byId.get('rev')!
+    const spies = (reverb.runs as DspNode[]).map((run) => vi.spyOn(run, 'process'))
+    heavy.sound(RETURN_SOUND_BLOCKS)
+    expect(spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0)).toBe(RETURN_SOUND_BLOCKS * spies.length)
+    heavy.run(RETURN_SILENT_BLOCKS)
+    expect(dormancyOf(stage, stage.nodes.indexOf(reverb))).toBe('sleeping')
+    const ran = spies.map((spy) => spy.mock.calls.length)
+    heavy.run(300)
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual(ran)
+    // The empty return scans nothing: no node of it can stop by silence.
+    expect(light.graph.running().stage.silence).toBeNull()
+    expect(stage.silence).not.toBeNull()
+  })
 })
 
 describe('the voice-stage pair', () => {

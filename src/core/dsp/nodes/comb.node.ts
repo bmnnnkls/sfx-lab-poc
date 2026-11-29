@@ -164,8 +164,8 @@ class Comb implements DspNode {
 
 /**
  * How often the comb's loop comes round at the settings in `values`: one period of Pitch plus Transpose, held as the node holds
- * it. Its only caller, `nodeTailSeconds`, passes the stored values, so a comb bound to the note declares the stored pitch's tail
- * until a runtime caller passes the values it holds (ADR-0005 `tailSeconds`; I4).
+ * it. The engine passes the values the node holds (ADR-0005 `tailSeconds`: a comb bound to the note playing C1 declares C1's tail);
+ * `nodeTailSeconds` passes the stored ones unless it is given the held.
  */
 const combPeriod = (values: Float64Array): number =>
   1 / Math.min(MAX_FREQUENCY, Math.max(MIN_FREQUENCY, 440 * 2 ** ((heldValue(values, PARAMS, PITCH) + heldValue(values, PARAMS, TRANSPOSE) - 69) / 12)))

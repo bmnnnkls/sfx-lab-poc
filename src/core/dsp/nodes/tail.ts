@@ -26,6 +26,32 @@ export const heldValue = (values: Float64Array, specs: readonly ParamSpec[], ind
   return value !== undefined && Number.isFinite(value) ? clamp(value, spec.min, spec.max) : spec.default
 }
 
+/** Each parameter's range and default, three numbers apiece (min, max, default), for `heldIn`: made once, where a node type is defined. */
+export const limitsOf = (specs: readonly ParamSpec[]): Float64Array => {
+  const limits = new Float64Array(3 * specs.length)
+  specs.forEach((spec, p) => {
+    limits[3 * p] = spec.min
+    limits[3 * p + 1] = spec.max
+    limits[3 * p + 2] = spec.default
+  })
+  return limits
+}
+
+/**
+ * `heldValue` from `limitsOf`'s numbers: for a declaration that runs on the audio thread (I4b), where reading a range from the parameter
+ * specs (objects of several shapes) gives each number as a new heap number.
+ */
+export const heldIn = (values: Float64Array, limits: Float64Array, index: number): number => {
+  if (index >= values.length) return limits[3 * index + 2] as number
+  const value = values[index] as number
+  if (!(value - value === 0)) return limits[3 * index + 2] as number
+  const min = limits[3 * index] as number
+  if (value < min) return min
+  const max = limits[3 * index + 1] as number
+  if (value > max) return max
+  return value
+}
+
 /**
  * The tail of a feedback loop that comes round every `loopSeconds` with a gain of at most `gain` per round (|gain| < 1):
  * the first return after one round, and as many more rounds as it takes to fall to −80 dB of the input. `level` is how loud

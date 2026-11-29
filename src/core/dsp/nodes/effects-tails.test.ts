@@ -84,6 +84,10 @@ const driver = (type: string, params: Readonly<Record<string, number>>, channel 
       ;(frame.buffers as Array<Float32Array | null>)[p] = buffer
       if (buffer) frame.values[p] = buffer[0] as number
     },
+    /** Sets parameter `id` to `value` from the next block on, as a set from outside reaches the node. */
+    set(id: string, value: number): void {
+      frame.values[definition.params.findIndex((spec) => spec.id === id)] = value
+    },
     /** Renders the next block; returns the loudest output frame of it (NaN if one was not finite). */
     block(input: Excitation, cv: Excitation = () => 0): number {
       definition.inputs.forEach((port, p) => {
@@ -125,6 +129,32 @@ const ringsFor = (type: string, params: Readonly<Record<string, number>>, excita
   }
   return { ringsFor: ((last + 1 - playBlocks) * MAX_BLOCK_FRAMES) / RATE, peak }
 }
+
+/**
+ * Plays `excitation` (its peak 1) for `playSeconds`, then silence; the loudest output frame from the declared tail after the input
+ * stopped on, frame by frame (no block's rounding), against the input's peak. Rendered for half a second past the tail. With `from`, it
+ * starts at those settings and takes `params` `before` blocks before the input stops (the tail declared at `params`).
+ */
+const residueAt = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, playSeconds: number, from?: Readonly<Record<string, number>>, before = 0): number => {
+  const run = driver(type, from ?? params)
+  const playBlocks = Math.ceil((playSeconds * RATE) / MAX_BLOCK_FRAMES)
+  const stop = playBlocks * MAX_BLOCK_FRAMES
+  const end = stop + Math.ceil(tailAt(type, params) * RATE)
+  const totalBlocks = Math.ceil((end + 0.5 * RATE) / MAX_BLOCK_FRAMES)
+  let residue = 0
+  for (let b = 0; b < totalBlocks; b++) {
+    if (from !== undefined && b === playBlocks - before) for (const [id, value] of Object.entries(params)) run.set(id, value)
+    run.block(b < playBlocks ? excitation : silence)
+    for (let i = 0; i < MAX_BLOCK_FRAMES; i++) {
+      if (b * MAX_BLOCK_FRAMES + i < end) continue
+      for (const channel of run.audioOut) residue = Math.max(residue, Math.abs(channel[i] as number))
+    }
+  }
+  return residue
+}
+
+/** A full-scale constant (a step, whose end rings a filter's slowest pole hardest). */
+const constant: Excitation = () => 1
 
 /** That the render rings for at most the declared tail (to the block), and is not silence (so the check measured something). */
 const expectWithinTail = (type: string, params: Readonly<Record<string, number>>, excitation: Excitation, reference: 'input' | 'loudest', playSeconds = 0.25, channel = 0): number => {
@@ -226,11 +256,47 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expect(expectWithinTail('filter', { mode: 4, cutoff: 20, resonance: 20, gain: 24, slope: 1 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
   })
 
+  it('filter: a bell whose poles are real (Q under 1/(2A)) counts its gain at its frequency; an all-pass counts twice its input; a bell or a shelf turned down, to 0 included, rings out what its gain\'s top could have stored', () => {
+    // At +24 dB a bell's poles are real below Q 0.126: its top at 20 Hz never shows at DC, at Nyquist or at a pole's angle. A step into it
+    // has fallen 80 dB below the input by the declared tail, frame by frame (it was −40.7 dB with the bell's top left out).
+    expect(residueAt('filter', { mode: 4, cutoff: 20, resonance: 0.1, gain: 24, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    // An all-pass is 1 − 2·(a band-pass of peak 1): it rings from twice its input.
+    expect(residueAt('filter', { mode: 7, cutoff: 20, resonance: 0.707, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    expect(residueAt('filter', { mode: 7, cutoff: 20, resonance: 20 }, sine(20), 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    // At a gain of 0 a bell or a shelf hands on what arrives, but its state can still hold what a louder gain stored a moment before,
+    // ringing at the poles it has now: it counts from the gain's top, +24 dB (it declared 0 s before the owner's call of 2026-11-29). A
+    // gain turned from +24 dB to 0, to +0.5 dB or to −24 dB a few blocks before the input stops has fallen 80 dB below the input by the
+    // tail it declares then (cut at −1.2 dBFS from a −20 dBFS input, and −62.3 dBFS, before).
+    for (const mode of [4, 5, 6]) {
+      expect(tailAt('filter', { mode, cutoff: 20, resonance: 20, gain: 0 }), `mode ${mode}`).toBeGreaterThan(0)
+      expect(tailAt('filter', { mode, cutoff: 1000, resonance: 0.1, gain: 0, slope: 1 }), `mode ${mode}`).toBeGreaterThan(0)
+    }
+    for (const gain of [0, 0.5, -24]) {
+      for (const before of [3, 5, 8]) {
+        expect(residueAt('filter', { mode: 4, cutoff: 200, resonance: 20, gain }, sine(200), 2, { mode: 4, cutoff: 200, resonance: 20, gain: 24 }, before), `gain ${gain}, ${before} blocks`).toBeLessThanOrEqual(TAIL_LEVEL)
+      }
+      expect(residueAt('filter', { mode: 5, cutoff: 20, resonance: 0.707, gain }, constant, 2, { mode: 5, cutoff: 20, resonance: 0.707, gain: 24 }, 4)).toBeLessThanOrEqual(TAIL_LEVEL)
+    }
+  })
+
   it('eq: its three bands added up, under a second; no gap', () => {
     expect(gapAt('eq')).toBe(0)
     expect(tailAt('eq', { midFreq: 200, midQ: 10, midGain: 18 })).toBeLessThan(1)
     expectWithinTail('eq', { midFreq: 200, midQ: 10, midGain: 18 }, sine(200), 'loudest')
     expectWithinTail('eq', { lowFreq: 20, lowGain: 18, midFreq: 200, midQ: 10, midGain: -18, highFreq: 20000, highGain: -18 }, noise(), 'loudest')
+  })
+
+  it('eq: a band turned down, to 0 included, rings out what its gain\'s top could have stored; the mid band\'s bell counts its top where its poles are real', () => {
+    // Flat, each band still declares the ring its state could hold from +18 dB (0 s before the owner's call of 2026-11-29).
+    expect(tailAt('eq', { lowGain: 0, midGain: 0, highGain: 0 })).toBeGreaterThan(0)
+    expect(tailAt('eq', { lowGain: 0, midGain: 0, highGain: 0 })).toBeLessThan(0.1)
+    // The mid band at 200 Hz, Q 10, from +18 dB to 0 a few blocks before the input stops (cut at −10.1 dBFS from −20 dBFS before).
+    for (const before of [3, 6, 10]) {
+      expect(residueAt('eq', { lowGain: 0, midFreq: 200, midQ: 10, midGain: 0, highGain: 0 }, sine(200), 1, { lowGain: 0, midFreq: 200, midQ: 10, midGain: 18, highGain: 0 }, before), `${before} blocks`).toBeLessThanOrEqual(TAIL_LEVEL)
+    }
+    // The mid band alone, at Q 0.1 and +18 dB (real poles): it declared 28.4 ms against a 29.2 ms ring with its top left out.
+    const mid = { lowGain: 0, midFreq: 200, midQ: 0.1, midGain: 18, highGain: 0 }
+    expect(residueAt('eq', mid, constant, 1)).toBeLessThanOrEqual(TAIL_LEVEL)
   })
 
   it('compressor, gain, pan, width and downmix declare no tail and no gap, and are silent as soon as their input is', () => {
