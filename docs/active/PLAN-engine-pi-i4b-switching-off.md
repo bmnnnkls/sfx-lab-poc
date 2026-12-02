@@ -1769,4 +1769,4 @@ against 3b943a0; smoke 278, audio 37; links 166 files. Performance (on the build
 `glass-rain/ticks/pattern` +3.9%); per node, µs a block mono: gain 0.122, selector with one live input 0.088, router
 0.099, crossfader 0.127, switch 0.078. Allocation probe 192 rows: the 16 routing rows and `scene/routing` 0 but the
 two `curve` rows above; `scene/dormancy` 2.90 at HEAD and here (step 6's 2.2 was stale); the other moved scene rows
-moved between runs of one code (V8's tiering).
+moved between runs of one code (V8's tiering). Commit: 03905a9.
