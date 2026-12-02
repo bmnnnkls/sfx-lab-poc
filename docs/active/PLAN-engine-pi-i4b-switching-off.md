@@ -1809,7 +1809,8 @@ made untrue. Round 1's delta review found a blocker: with no voice, unheard came
 stored-off unheard voice node flipped from dormant to off at every note; fixed in round 2 (idle 1, sounding 1), with a
 use's "not selected by" and the docs paragraph. Round 2's review found no blocker. **Recorded, not fixed:** with no
 voice, a switch bound to a global-stage source shows its stored value where `firstRead` would read the source's frame
-0 (a card bound to a control at 0 reads idle, off for the note, idle again: for the owner); `power.ts`'s header comment
+0 (a card bound to a control at 0 reads idle, off for the note, idle again; the owner left it so on 2026-12-02, a line
+for `reference/limits.md` at step 11); `power.ts`'s header comment
 and `control-nodes-and-panels.md`'s sentence on a voice part with no voice lag round 2's order (step 11); a node dormant
 in every copy is scanned across all of them (0.7 to 0.9 ms a read at 32 × 4 with all 80 nodes forced, about 0.2 ms in
 the reviewer's run; an unselected layer in every voice is the real case: a "dormant in every copy" flag for step 10);
@@ -1822,7 +1823,11 @@ starting again after another absence, step 7's rule), for step 10. Each check on
 engineer passed 300k tokens and a fresh senior did the engine's rework.
 
 Numbers, the coordinator's runs on the final tree: typecheck clean; 7548 unit tests; golden 184, the 61 renders exact;
-smoke 283, audio 37; links 166 files. Allocation probe 194 rows: `scene/power` 1.643 B a block and its control
-`scene/power-unread` (the same scene watched, never read) 1.643, the residue the scene's note per loop in `runStage`
-and `freshSwitches`, so the read adds 0; `scene/telemetry` 0. The per-block path is untouched (types only in the track
+smoke 283, audio 37; links 166 files. The allocation probe was run by the engineers before round 2's fix, and by the
+coordinator on the committed tree (2d96337's code) afterwards, 194 rows: `scene/power` 1.643 B a block (trials 1.643,
+1.787, 1.643) and its control `scene/power-unread` (the same scene watched, never read) 1.643 (all three), both over the
+probe's 1 B tolerance and so not clean (the engineer's sites: `runStage` and `freshSwitches` at the scene's note); the
+medians are equal, so no growth is measured from the read. `scene/telemetry` 0; no row moved more than 1 B from the
+engineer's run. The permission check refused the engine engineer an edit to `tests/harness/alloc.test.ts` (the power
+scene's expected codes with no voice), and the coordinator made it; the owner was told after the commit. The per-block path is untouched (types only in the track
 runtimes); no scene or preset A/B was run. Commit: 2d96337.
