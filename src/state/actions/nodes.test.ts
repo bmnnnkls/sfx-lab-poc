@@ -28,7 +28,7 @@ beforeEach(() => {
 
 describe('nodes', () => {
   it('offers what applies to the nodes', () => {
-    expect(titles(nodes('Bass', ['filter', 'envelope']))).toEqual(['Group into module', 'Copy', 'Cut', 'Duplicate', 'Delete'])
+    expect(titles(nodes('Bass', ['filter', 'envelope']))).toEqual(['Switch off', 'Group into module', 'Copy', 'Cut', 'Duplicate', 'Delete'])
     // A graph's ends can be deleted, as with ×, but not copied.
     expect(titles(nodes('Bass', ['trackIn'], 'fx'))).toEqual(['Group into module', 'Delete'])
   })
@@ -70,9 +70,11 @@ describe('nodes', () => {
     runAction('nodes.group', nodes('Bass', ['filter', 'envelope']), fakeContext())
     const use = track('Bass').patch.nodes.find((node) => node.type === 'module')!
     const subject: Subject = { kind: 'nodes', target: { trackId: bass }, path: [], nodeIds: [use.id] }
-    expect(titles(subject)).toEqual(['Open module', 'Group into module', 'Unlink', 'Copy', 'Cut', 'Duplicate', 'Delete'])
+    expect(titles(subject)).toEqual(['Open module', 'Switch off', 'Group into module', 'Unlink', 'Copy', 'Cut', 'Duplicate', 'Delete'])
     runAction('nodes.open-module', subject, fakeContext())
     expect(useGraphViewStore.getState().paths[`${bass}:patch`]).toEqual([use.moduleId])
+    // The use it was opened from is kept, for the banner and the parts' states.
+    expect(useGraphViewStore.getState().uses[`${bass}:patch`]).toEqual([use.id])
     // A module can't be pasted into itself.
     runAction('nodes.copy', subject, fakeContext())
     expect(enabled(canvas('Bass', undefined, [use.moduleId!]), 'canvas.paste')).toBe(false)
@@ -113,6 +115,76 @@ describe('nodes', () => {
     runAction('nodes.bypass', effect, fakeContext())
     expect([bypassed().whenInactive, bypassed().params.active]).toEqual(['bypass', 1])
     expect(titles(effect)).toContain('Bypass')
+  })
+})
+
+describe('the power action', () => {
+  const stored = (name: string, type: string) => track(name).patch.nodes.find((node) => node.type === type)!
+  const targets = (name: string, types: readonly string[]) => nodes(name, types)
+
+  it('is offered where every selected node has an active switch, not on a control, a math node or an end of a graph', () => {
+    expect(titles(targets('Lead', ['filter']))).toContain('Switch off')
+    expect(titles(targets('Lead', ['filter', 'envelope']))).toContain('Switch off')
+    expect(titles(targets('Lead', ['output']))).not.toContain('Switch off')
+    const knob = createNode('control', 0, 0)
+    const math = createNode('add', 0, 0)
+    const lead = track('Lead').id
+    useProjectStore.getState().resetProject(editPatchAt(project(), { trackId: lead }, (patch) => addNode(addNode(patch, knob), math)))
+    for (const node of [knob, math]) {
+      const subject: Subject = { kind: 'nodes', target: { trackId: lead }, path: [], nodeIds: [node.id] }
+      expect(titles(subject)).not.toContain('Switch off')
+      expect(titles(subject)).not.toContain('Switch on')
+    }
+  })
+
+  it('switches the selection off, then on, and each step is one undo', () => {
+    const subject = targets('Lead', ['filter'])
+    runAction('nodes.power', subject, fakeContext())
+    expect(stored('Lead', 'filter').params.active).toBe(0)
+    expect(titles(subject)).toContain('Switch on')
+    runAction('nodes.power', subject, fakeContext())
+    expect(stored('Lead', 'filter').params.active).toBe(1)
+    useProjectStore.getState().undo()
+    expect(stored('Lead', 'filter').params.active).toBe(0)
+    useProjectStore.getState().undo()
+    expect(stored('Lead', 'filter').params.active).toBeUndefined()
+  })
+
+  it('switches a bypassed node on, and a mixed selection off', () => {
+    const subject = targets('Lead', ['filter', 'envelope'])
+    runAction('nodes.bypass', targets('Lead', ['filter']), fakeContext())
+    expect(stored('Lead', 'filter').whenInactive).toBe('bypass')
+    runAction('nodes.power', targets('Lead', ['filter']), fakeContext())
+    expect(stored('Lead', 'filter').params.active).toBe(1)
+    runAction('nodes.power', subject, fakeContext())
+    expect([stored('Lead', 'filter').params.active, stored('Lead', 'envelope').params.active]).toEqual([0, 0])
+  })
+})
+
+describe('a wire on a part\'s active socket', () => {
+  const lfo = createNode('lfo', 0, 0)
+  const wired = () => {
+    const lead = track('Lead').id
+    useProjectStore.getState().resetProject(editPatchAt(project(), { trackId: lead }, (patch) => connect(addNode(patch, lfo), { node: lfo.id, port: 'out' }, { node: idOf('Lead', 'filter'), port: 'param:active' })))
+  }
+  const filter = () => track('Lead').patch.nodes.find((node) => node.type === 'filter')!
+
+  it('takes the power action away, so the stored switch is not edited under it', () => {
+    wired()
+    expect(titles(nodes('Lead', ['filter']))).not.toContain('Switch off')
+    expect(titles(nodes('Lead', ['filter', 'envelope']))).not.toContain('Switch off')
+    expect(enabled(nodes('Lead', ['filter']), 'nodes.power')).toBeUndefined()
+  })
+
+  it('makes bypass set and clear only whenInactive, and says so', () => {
+    wired()
+    const subject = nodes('Lead', ['filter'])
+    expect(titles(subject)).toContain('Bypass when off')
+    runAction('nodes.bypass', subject, fakeContext())
+    expect([filter().whenInactive, filter().params.active]).toEqual(['bypass', undefined])
+    expect(titles(subject)).toContain('Stop bypassing when off')
+    runAction('nodes.bypass', subject, fakeContext())
+    expect([filter().whenInactive, filter().params.active]).toEqual([undefined, undefined])
   })
 })
 

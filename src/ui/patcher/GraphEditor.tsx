@@ -34,7 +34,7 @@ import {
   sourceMeaning,
   wiringDomain,
 } from '@core'
-import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
+import { type Subject, canvasKey, flatUseId, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useControlGesture } from '../controls/use-control-gesture'
 import { PanelView } from '../panel/PanelView'
@@ -123,6 +123,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   // module use's *Open module* sets it too.
   const graphId = graphKey(ownerId, graph)
   const path = useGraphViewStore((state) => state.paths[graphId]) ?? TOP_LEVEL
+  const uses = useGraphViewStore((state) => state.uses[graphId]) ?? TOP_LEVEL
   const [picked, setSelected] = useState<ReadonlySet<string>>(new Set())
   const interfaceOpen = useGraphViewStore((state) => state.moduleInterface)
   // In a narrow editor the property editor and the module's interface are a drawer over the canvas.
@@ -141,8 +142,22 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const known = livePath(path, (id) => modules.some((module) => module.id === id))
   const definition = modules.find((module) => module.id === known.at(-1))
   const target: PatchTarget = definition ? { moduleId: definition.id } : ownerTarget
+  // The graph the open module's use is in: the owner's own graph one level in, else the module above.
+  const hostDefinition = known.length > 1 ? modules.find((module) => module.id === known.at(-2)) : undefined
+  const host = hostDefinition ? hostDefinition.patch : track ? graphOf(track, graph) : group ? group.bus.fx : masterFx
+  // The uses the open levels were entered through name the parts in the engine's flat graph (`<use>/<use>/<part>`): the host's by the
+  // levels above the open one, the open module's by all of them. Where one is not known (a path set without it) the status can't be read.
+  const depth = known.length
+  const hostUse = depth <= 1 ? '' : flatUseId(uses, depth - 1)
+  const openUse = depth === 0 ? '' : flatUseId(uses, depth)
+  const hostPrefix = hostUse === undefined ? undefined : hostUse === '' ? '' : `${hostUse}/`
+  const openPrefix = openUse === undefined ? undefined : openUse === '' ? '' : `${openUse}/`
+  const hostWatched = useMemo(() => (depth > 0 && graph !== 'notes' && hostPrefix !== undefined ? { owner: ownerId, domain: graph, prefix: hostPrefix } : undefined), [depth, graph, ownerId, hostPrefix])
   const patch = definition ? definition.patch : track ? graphOf(track, graph) : group ? group.bus.fx : masterFx
   const scope = definition ? definition.id : `${ownerId}:${graph}`
+  // Where the status speaks for the cards: the owner's own graphs, not the inside of a module (its parts' ids need the use's path) nor a note graph.
+  const inModule = definition !== undefined
+  const watched = useMemo(() => (graph === 'notes' || (inModule && openPrefix === undefined) ? undefined : { owner: ownerId, domain: graph, prefix: openPrefix ?? '' }), [inModule, graph, ownerId, openPrefix])
   // The width of every wire, from the counts the engine compiles with (the owner's layout, what it hands the graph, the samples' channels).
   // Inside a module there is none: a module is one definition used in many places, each handing it something else, so what reaches
   // its inputs is not known there and its wires are drawn by their ports' declared counts alone, with no downmix marks. A note graph's
@@ -319,7 +334,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
           </nav>
         )}
         {definition && (
-          <ModuleBar definition={definition} interfaceOpen={interfaceOpen} />
+          <ModuleBar definition={definition} interfaceOpen={interfaceOpen} host={host} watched={hostWatched} opened={uses[depth - 1] || undefined} />
         )}
         <div className={styles.toolbar}>
           {!definition && <strong>{title}</strong>}
@@ -446,6 +461,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             showSockets={showSockets}
             widths={widths}
             routes={domainOf(patch, modules) !== 'notes'}
+            watched={watched}
             readoutTrack={readoutTrack}
             onSelectionChange={setSelected}
             onSetNodeParams={(id, changes) => {

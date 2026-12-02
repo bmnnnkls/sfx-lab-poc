@@ -7,6 +7,7 @@ import { walkGraph } from './dormancy'
 import { type RunningStage, runStage, setStageSample, stageReadouts } from './executor'
 import { type FxGraphBuild, type RunningGraph, fxGraphBuild } from './fx-graph-build'
 import type { GraphPlan } from './plan'
+import { GraphPower, NO_VOICES, type PowerSource } from './power'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { scanEntry } from './silence'
 
@@ -19,7 +20,7 @@ import { scanEntry } from './silence'
  * instrument it keeps one copy of every node (no voices), so reverb tails and filter state carry on from block to
  * block, and a knob change keeps them.
  */
-export class FxGraph implements EffectiveSource {
+export class FxGraph implements EffectiveSource, PowerSource {
   private readonly stage: RunningStage
   private readonly automation: Automation
   /** The graph's output channels (the owner's layout), in the list `process` returns. */
@@ -144,6 +145,28 @@ export class FxGraph implements EffectiveSource {
   /** The parameters a wire moves, as the last block left them (`effective.ts`). */
   readEffective(into: Float32Array, offset: number): number {
     return readStageEffective(this.stage, into, offset)
+  }
+
+  /** The layout of the parts' power states (`power.ts`) and the stage as it reads it, worked out at the first `powerKeys` (or read). */
+  private power: GraphPower | null = null
+  private powerStages: readonly RunningStage[] = []
+
+  private powerLayout(): GraphPower {
+    if (this.power === null) {
+      this.powerStages = [this.stage]
+      this.power = new GraphPower(this.powerStages, null)
+    }
+    return this.power
+  }
+
+  /** The keys of the parts' power states: the nodes, then the module uses (`power.ts`). */
+  powerKeys(domain: EffectiveDomain, into: string[]): void {
+    this.powerLayout().keys([this.stage], null, domain, into)
+  }
+
+  /** The parts' power states after the last block (`power.ts`). Allocates nothing once the keys are known. */
+  readPower(into: Uint8Array, offset: number): number {
+    return this.powerLayout().read(this.powerStages, NO_VOICES, -1, into, offset)
   }
 
   /**

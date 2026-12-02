@@ -3,7 +3,7 @@ import { Icon } from '../shared/icon'
 import type { MenuEntry } from '../shared/menu'
 import { ActionMenu, ContextMenu, useActionContext } from '../shared/menu'
 import { InPlaceRename } from '../shared/RenameField'
-import { type NodeShape, type PatchNode, type PortRef, controlKindFor } from '@core'
+import { ACTIVE_PARAM, type NodeShape, type PatchNode, type PortRef, controlKindFor, nodePower } from '@core'
 import { nodeTooltip, portTooltip } from '../shared/tooltip/tooltip-text'
 import { HEADER_HEIGHT, MODULE_FOOTER_HEIGHT, NODE_WIDTH, PORT_ROW_HEIGHT, PREVIEW_AREA_HEIGHT, liveWidgetHeight } from './geometry'
 import styles from './Patcher.module.css'
@@ -12,6 +12,9 @@ import { IndicatorFace } from '../shared/indicators/IndicatorFace'
 import { NodePreview } from './previews/NodePreview'
 import type { Preview } from './previews'
 import { useNodeDrag } from './use-node-drag'
+import { type PowerLook, choiceParam } from './power-look'
+import { RoutingChoice, type Watched } from './RoutingChoice'
+import type { IconName } from '../shared/icon'
 
 interface NodeViewProps {
   zoom: number
@@ -23,6 +26,10 @@ interface NodeViewProps {
   driven: ReadonlyMap<string, string>
   /** Whether its sockets can take a route (not in a note graph, nor inside a note module): their tooltips say what a wire does there. */
   routes: boolean
+  /** What the card shows of the part's state (`data-power`, and what its tooltip says): from the engine's status where it has one, else the stored power. */
+  look: PowerLook
+  /** Where the status speaks for this card: the owner watched and the graph (absent inside a module and in a note graph). */
+  watched?: Watched
   /** A picture of what the node does with its settings, when it has one (`previews/`); `moving` when a moving signal drives a setting. */
   picture?: { preview: Preview; moving: boolean }
   /** Sets values on the node: a control's widget on the card writes its own value, as it does on the panel and in the property editor. */
@@ -61,6 +68,8 @@ export const NodeView = ({
   zoom,
   shape,
   title,
+  look,
+  watched,
   driven,
   routes,
   picture,
@@ -85,6 +94,19 @@ export const NodeView = ({
   const context = useActionContext()
   // The card's own buttons act on it alone, whatever else is selected.
   const own: Subject = { ...subject, nodeIds: [node.id] }
+  // A part with an `active` switch has the power control (ADR-0008 rule 1); a wire on its socket moves it, and the control then only shows.
+  const switchable = shape.params.some((spec) => spec.id === ACTIVE_PARAM)
+  const switched = driven.get(ACTIVE_PARAM)
+  const stored = nodePower(node)
+  const powerEntries: MenuEntry[] = [
+    { label: stored === 'on' ? 'Switch off' : 'Switch on', onSelect: () => runAction('nodes.power', own, context) },
+    ...(shape.bypassable ? [{ label: stored === 'bypass' ? 'Unbypass' : 'Bypass', onSelect: () => runAction('nodes.bypass', own, context) }] : []),
+  ]
+  const powerIcon: IconName = look.power === 'bypass' ? 'bypass' : look.power === 'dormant' ? 'dormant' : look.power === 'sleeping' ? 'sleep' : 'power'
+  const powerTip =
+    switched !== undefined
+      ? `Switched by ${switched || 'a wire'}.${look.tip ? ` ${look.tip}` : ''}`
+      : look.tip ?? (look.power === 'off' ? 'Off. Click to switch on.' : look.power === 'bypass' ? 'Bypassed: passes its input on. Click to switch on.' : 'On. Click to switch off; right-click for more.')
 
   return (
     <ActionMenu subject={subject}>
@@ -94,6 +116,7 @@ export const NodeView = ({
       data-testid={`node-${node.id}`}
       data-node={node.id}
       data-selected={selected}
+      data-power={look.power}
       onPointerDown={(event) => {
         // A press on the body selects the card too, but never one on a port, button or the header (which also drags).
         if (event.target instanceof Element && !event.target.closest('[data-port], button, [data-header]')) onSelect(event.shiftKey || event.ctrlKey || event.metaKey)
@@ -103,13 +126,18 @@ export const NodeView = ({
         className={styles.nodeHeader}
         style={{ height: HEADER_HEIGHT }}
         data-header
+        // What dormant or asleep means for this card, on every card that has it, with or without a power control (rule 21).
+        data-tooltip={look.tip}
         {...drag}
         onPointerDown={(event) => {
+          // A press in the power control's menu (a portal, whose events bubble through React to here) is no press on the header: capturing
+          // the pointer for a drag would take the menu item's click from it.
+          if (event.target instanceof Node && !event.currentTarget.contains(event.target)) return
           onSelect(event.shiftKey || event.ctrlKey || event.metaKey)
           drag.onPointerDown(event)
         }}
       >
-        <span className={styles.nodeTitle} data-tooltip={nodeTooltip(shape) || undefined}>
+        <span className={styles.nodeTitle} data-tooltip={[look.tip, nodeTooltip(shape)].filter(Boolean).join(' ') || undefined}>
           <InPlaceRename subject={own} name={node.name ?? title} label={`Name of ${title}`}>
             {title}
           </InPlaceRename>
@@ -125,6 +153,23 @@ export const NodeView = ({
             </em>
           )}
         </span>
+        {switchable && (
+          <ContextMenu entries={switched === undefined ? powerEntries : []}>
+            <button
+              className={styles.cardPower}
+              data-testid={`power-${node.id}`}
+              data-state={look.power ?? 'on'}
+              aria-pressed={look.power !== 'off' && look.power !== 'bypass'}
+              aria-label={`Power of ${title}`}
+              data-tooltip={powerTip}
+              disabled={switched !== undefined}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => runAction('nodes.power', own, context)}
+            >
+              <Icon name={powerIcon} size={14} />
+            </button>
+          </ContextMenu>
+        )}
         {sockets && (
           <button
             className={styles.cardSockets}
@@ -194,6 +239,7 @@ export const NodeView = ({
         })}
       </div>
 
+      {choiceParam(node) !== undefined && <RoutingChoice node={node} shape={shape} watched={watched} />}
       {picture && <NodePreview preview={picture.preview} moving={picture.moving} />}
       {(() => {
         const control = controlKindFor(node, shape.panelKind)

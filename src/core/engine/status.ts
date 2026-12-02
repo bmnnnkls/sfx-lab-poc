@@ -1,6 +1,7 @@
 import type { ControlValue } from '../control'
 import type { LauncherStatus } from '../session'
 import type { EffectiveStatus } from './effective-report'
+import type { PowerStatus } from './power-report'
 import type { PlaybackMode } from './playable-track'
 
 export interface CountInStatus {
@@ -63,6 +64,8 @@ export interface EngineStatus {
    * worklet's post does.
    */
   readonly effective?: EffectiveStatus
+  /** While an owner is watched (`engine/watchParams`): each of its parts' power state (I4b decision 24). Absent while nothing is watched. */
+  readonly power?: PowerStatus
   readonly tracks: Readonly<Record<string, LauncherStatus>>
   /** The sample being auditioned and the frame it has reached; absent while nothing is. */
   readonly preview?: PreviewStatus

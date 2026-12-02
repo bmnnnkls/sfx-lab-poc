@@ -1,4 +1,4 @@
-import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, takesRoutesAt, nodePower, setNodePower, setNodeSample } from '@core'
+import { type PatchNode, type PatchTarget, type TrackGraph, addNode, containsModule, controlKindFor, copyNodes, createNode, describeNode, MAX_PATCH_NODES, MODULE_NODE_TYPE, patchAt, pasteNodes, removeNode, takesRoutesAt, nodePower, setNodePower, setNodeSample, setNodeWhenInactive, ACTIVE_PARAM, paramPortId } from '@core'
 import { graphKey, useGraphViewStore } from '../graph-view-store'
 import { useProjectStore } from '../project-store'
 import { nodeClipboard } from './clipboards'
@@ -28,6 +28,11 @@ export const graphKeyOf = (subject: GraphSubject): string => graphKey('trackId' 
 const patchOf = (subject: GraphSubject) => patchAt(project(), editTargetOf(subject))
 const nodesOf = (subject: NodesSubject): readonly PatchNode[] => patchOf(subject)?.nodes.filter((node) => subject.nodeIds.includes(node.id)) ?? []
 const single = (subject: NodesSubject) => (subject.nodeIds.length === 1 ? nodesOf(subject)[0] : undefined)
+/** Whether a wire is on the node's `active` socket (a binding or a route): the wire moves its switch. */
+const activeWired = (subject: GraphSubject, node: PatchNode): boolean =>
+  patchOf(subject)?.connections.some((wire) => wire.to.node === node.id && wire.to.port === paramPortId(ACTIVE_PARAM)) === true
+/** Bypassed as the action reads it: `whenInactive` where a wire moves the switch, else the stored power. */
+const isBypassed = (subject: GraphSubject, node: PatchNode): boolean => (activeWired(subject, node) ? node.whenInactive === 'bypass' : nodePower(node) === 'bypass')
 const shapeOf = (node: PatchNode) => describeNode(node, project().modules)
 const edit = (subject: GraphSubject, change: Parameters<ReturnType<typeof useProjectStore.getState>['editPatch']>[1]) =>
   useProjectStore.getState().editPatch(editTargetOf(subject), change)
@@ -72,7 +77,12 @@ export const nodeActions: readonly Action<NodesSubject>[] = [
     title: 'Open module',
     group: 'open',
     applies: (subject) => !!single(subject)?.moduleId,
-    run: (subject) => useGraphViewStore.getState().setPath(graphKeyOf(subject), [...subject.path, single(subject)!.moduleId!]),
+    run: (subject) => {
+      const key = graphKeyOf(subject)
+      const store = useGraphViewStore.getState()
+      const entered = subject.path.map((_, level) => store.uses[key]?.[level] ?? '')
+      store.setPath(key, [...subject.path, single(subject)!.moduleId!], [...entered, single(subject)!.id])
+    },
   },
   // A control's name is what its panel shows.
   renameAction('nodes', (subject) => {
@@ -80,15 +90,37 @@ export const nodeActions: readonly Action<NodesSubject>[] = [
     const shape = node && shapeOf(node)
     return !!node && !!shape && !!controlKindFor(node, shape.panelKind)
   }),
-  // Bypass sets `whenInactive` and turns `active` off; unbypass turns it on (ADR-0008 rule 2). Offered where the shape has pairs.
+  // The power control's action (ADR-0008 rule 21): off when any selected part is on, else on. Offered where every selected node has `active`
+  // and no wire is on its socket: a wire moves `active` (rule 2), so a stored value under it would be edited for nothing.
+  {
+    id: 'nodes.power',
+    title: (subject) => (nodesOf(subject).every((node) => nodePower(node) !== 'on') ? 'Switch on' : 'Switch off'),
+    group: 'edit',
+    applies: (subject) => nodesOf(subject).length > 0 && nodesOf(subject).every((node) => shapeOf(node)?.params.some((spec) => spec.id === ACTIVE_PARAM) && !activeWired(subject, node)),
+    run: (subject) => {
+      const power = nodesOf(subject).every((node) => nodePower(node) !== 'on') ? 'on' : 'off'
+      edit(subject, (patch) => subject.nodeIds.reduce((next, id) => setNodePower(next, id, power), patch))
+    },
+  },
+  // Bypass sets `whenInactive` and turns `active` off; unbypass turns it on (ADR-0008 rule 2). Offered where the shape has pairs. Under a
+  // wire on the socket "a wire only moves `active`": the action then sets or clears `whenInactive` alone, the choice for when the wire switches off.
   {
     id: 'nodes.bypass',
-    title: (subject) => (nodesOf(subject).every((node) => nodePower(node) === 'bypass') ? 'Unbypass' : 'Bypass'),
+    title: (subject) => {
+      const wired = nodesOf(subject).some((node) => activeWired(subject, node))
+      const bypassed = nodesOf(subject).every((node) => isBypassed(subject, node))
+      return wired ? (bypassed ? 'Stop bypassing when off' : 'Bypass when off') : bypassed ? 'Unbypass' : 'Bypass'
+    },
     group: 'edit',
     applies: (subject) => nodesOf(subject).length > 0 && nodesOf(subject).every((node) => shapeOf(node)?.bypassable),
     run: (subject) => {
-      const power = nodesOf(subject).every((node) => nodePower(node) === 'bypass') ? 'on' : 'bypass'
-      edit(subject, (patch) => subject.nodeIds.reduce((next, id) => setNodePower(next, id, power), patch))
+      const bypass = !nodesOf(subject).every((node) => isBypassed(subject, node))
+      edit(subject, (patch) =>
+        nodesOf(subject).reduce(
+          (next, node) => (activeWired(subject, node) ? setNodeWhenInactive(next, node.id, bypass ? 'bypass' : undefined) : setNodePower(next, node.id, bypass ? 'bypass' : 'on')),
+          patch,
+        ),
+      )
     },
   },
   {

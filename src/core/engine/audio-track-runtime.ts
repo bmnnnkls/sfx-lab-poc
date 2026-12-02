@@ -1,5 +1,5 @@
 import { type Channels, type SendSink, type SignalTaps } from '../dsp'
-import { type EffectiveSource, type GraphPlan, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
+import { type WatchedGraph, type GraphPlan, MAX_BLOCK_FRAMES, type NonFiniteCount } from '../instrument'
 import { type ArrangementClip, type AudioClip, DEFAULT_END_LAYOUT, type EndLayout, type SendLevels, endChannelsOf } from '../project'
 import { type SampleLookup, frameCount } from '../sample'
 import { AudioClipLauncher, type AudioEvent, type LauncherStatus } from '../session'
@@ -117,7 +117,7 @@ export class AudioTrackRuntime implements PlayableTrack, ScheduledTarget {
     return null
   }
 
-  effectiveFx(): EffectiveSource {
+  effectiveFx(): WatchedGraph {
     return this.fx.effective()
   }
 

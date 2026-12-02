@@ -106,6 +106,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   after ▶ has no beat yet and is dropped, so browser tests wait for the take to record (the slot's `data-recording`,
   or the arrangement's red outline) before they play. *(MIDI recording part 3)*
 
+* **A menu in a portal still bubbles its pointer events to the header it sits in.** React events follow the component tree, not the
+  DOM: a press on an item of the power control's menu (rendered in a portal from inside a card's draggable header) reached the
+  header's `onPointerDown`, which captured the pointer for a drag and took the item's click, so the menu stayed open and did
+  nothing. A handler on a draggable element ignores events whose target is outside its own DOM (`NodeView.tsx`'s header). *(I4b step 9)*
 * **Wheel and mouse events report whole pixels** in Chromium (pointer events keep the fraction). A canvas at a
   fractional offset zooms up to 1 px off the cursor. `PatchCanvas` zooms at the last pointer position. *(round 2)*
 * **Chromium on macOS fires `contextmenu` for the Menu key, not for Shift+F10.** `ContextMenu` handles Shift+F10

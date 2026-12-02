@@ -9,7 +9,6 @@ import {
   resolveSampleTarget,
   editSampleBinding,
   type SampleTarget,
-  ACTIVE_PARAM,
   CONTROL_DISPLAYS,
   CONTROL_SIZES,
   type ControlSize,
@@ -28,9 +27,6 @@ import {
   panelItems,
   resizePanelControl,
   setPanelShow,
-  type NodePower,
-  nodePower,
-  setNodePower,
   setNodeLocked,
   setNodeDisplay,
   setNodeName,
@@ -197,17 +193,6 @@ const NodeProperties = ({ node, patch, modules, scope, domain, routesIgnoredInNo
                   {count}
                 </option>
               ))}
-            </select>
-          </label>
-        )}
-        {/* The switch until the header's power control (I4b step 9): on, off, and bypass where the node has pairs (ADR-0008 rule 2). */}
-        {shape.params.some((spec) => spec.id === ACTIVE_PARAM) && (
-          <label data-tooltip="On, off, or bypassed: off, the part stops and is silent; bypassed, it passes its input on.">
-            Power
-            <select aria-label="Power" value={nodePower(node)} onChange={(event) => edit((current) => setNodePower(current, node.id, event.target.value as NodePower))}>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-              {(shape.bypassable || nodePower(node) === 'bypass') && <option value="bypass">Bypass</option>}
             </select>
           </label>
         )}

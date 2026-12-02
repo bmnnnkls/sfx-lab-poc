@@ -1,4 +1,4 @@
-import type { EffectiveSource, GraphPlan } from '../instrument'
+import type { WatchedGraph, GraphPlan } from '../instrument'
 import type { TapBoard } from '../notefx'
 import type { ArrangementClip, EndLayout, SendLevels } from '../project'
 import type { LauncherStatus } from '../session'
@@ -120,10 +120,10 @@ export interface PlayableTrack {
   setSample(nodeId: string, sampleId: string | null): void
   /** What the indicators in the track's patch and insert graph show right now, by node id (empty when there are none). */
   readouts(): Readonly<Record<string, number>>
-  /** The instrument's patch, whose effective values `engine/watchParams` reports; null for a track without an instrument. */
-  effectivePatch(): EffectiveSource | null
-  /** The insert graph, whose effective values are reported too. */
-  effectiveFx(): EffectiveSource
+  /** The instrument's patch, whose effective values and power states `engine/watchParams` reports; null for a track without an instrument. */
+  effectivePatch(): WatchedGraph | null
+  /** The insert graph, whose effective values and power states are reported too. */
+  effectiveFx(): WatchedGraph
   /** The send knobs: how much of the track, after its fader, goes to each return track. A level set from outside ramps (`SendKnobs`). */
   setSends(sends: SendLevels): void
   /** Whether the track's send knobs are these returns, in this order, so `setSends` changes their levels in place. */

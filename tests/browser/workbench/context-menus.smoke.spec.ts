@@ -268,7 +268,7 @@ test("nodes copy into another track's instrument, and the canvas adds nodes wher
   const before = await cards.count()
   const filter = instrument.locator('[data-node]', { hasText: 'Filter' }).first()
   await filter.locator('[data-header]').click({ button: 'right' })
-  expect(await menuEntries(page)).toEqual(['Bypass', 'Group into module', '—', 'Copy', 'Cut', 'Duplicate', '—', 'Delete'])
+  expect(await menuEntries(page)).toEqual(['Switch off', 'Bypass', 'Group into module', '—', 'Copy', 'Cut', 'Duplicate', '—', 'Delete'])
   await page.getByRole('menuitem', { name: 'Copy', exact: true }).click()
 
   const viewport = instrument.getByTestId('graph-viewport')

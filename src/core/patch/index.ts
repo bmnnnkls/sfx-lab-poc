@@ -16,7 +16,7 @@ export { nodeTitles } from './titles'
 export { resolveParams } from './resolve'
 export { boundParams } from './bound-params'
 export { DRAWN_ROUTE_DEPTH, type DrawOptions, drawWire, drawnRole, isControlSource, isPitchIntoPitch, setRoutePolarity, routesIgnoredInNotes, setWireRole, sourceMeaning, sourcePolarity, wiringDomain } from './draw-wire'
-export { type EffectiveDomain, effectiveParamKey } from './effective-key'
+export { type EffectiveDomain, effectiveParamKey, powerNodeKey } from './effective-key'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
   MODULE_NODE_TYPE,
@@ -29,6 +29,7 @@ export {
   exposedPortId,
 } from './module-types'
 export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, bypassPairs, describeNode, findModule, isBypassPair, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
+export { type BypassRow, addBypassPair, bypassRows, removeBypassPair } from './bypass-edit'
 export { type ChannelEnds, type NodeChannels, type SampleChannels, channelCounts, channelOverride, followsChannels, playedChannels } from './channel-counts'
 export { type WireWidth, patchOutputChannels, wireWidths } from './wire-widths'
 export { createDefaultNoteGraph } from './default-note-graph'

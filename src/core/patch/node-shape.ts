@@ -158,7 +158,7 @@ export const isBypassPair = (definition: ModuleDefinition, pair: ModuleBypassPai
  * The pairs a module declares, else the default pair of a module with exactly one input and one output that are both sound signals or
  * both notes (a control's value is no signal to pass on: VCV's rule, never unrelated signals), else none. Before rule 14's two rules.
  */
-const candidatePairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
+export const candidatePairs = (definition: ModuleDefinition, modules: ModuleLibrary): readonly ModuleBypassPair[] => {
   if (definition.bypass !== undefined) return definition.bypass
   if (definition.inputs.length !== 1 || definition.outputs.length !== 1) return []
   const [input] = outsidePorts(definition, definition.inputs, 'inputs', modules)

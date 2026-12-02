@@ -7,3 +7,6 @@ export type EffectiveDomain = 'patch' | 'fx'
  * and a view works it out from a control target (`effectiveKeyOf`); both are this function.
  */
 export const effectiveParamKey = (domain: EffectiveDomain, nodeId: string, paramId: string): string => JSON.stringify([domain, nodeId, paramId])
+
+/** The key a part's power state is reported under (`EngineStatus.power`): the graph and the node's or module use's id in the flattened graph. */
+export const powerNodeKey = (domain: EffectiveDomain, nodeId: string): string => JSON.stringify([domain, nodeId])

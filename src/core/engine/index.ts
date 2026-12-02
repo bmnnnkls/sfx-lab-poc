@@ -5,6 +5,7 @@ export type { CountInStart, EngineCommand, EngineSettings } from './commands'
 export { PatchForm } from './patch-form'
 export type { CountInStatus, EngineStatus, PreviewStatus } from './status'
 export type { EffectiveStatus } from './effective-report'
+export { POWER_BYPASS, POWER_IDLE, POWER_OFF, POWER_RUNNING, POWER_SLEEPING, POWER_UNFED, POWER_UNHEARD, POWER_UNREAD, type PowerCode, type PowerStatus } from './power-report'
 export { ArrangementPlayer, ArrangementNotes, ArrangementAudio } from './arrangement-player'
 export { heardNotes, type HeardNote } from './heard-notes'
 export {

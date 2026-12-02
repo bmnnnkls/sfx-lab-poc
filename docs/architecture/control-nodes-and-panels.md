@@ -315,6 +315,19 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   report allocates nothing per parameter and the status carries `values.length × 4` bytes more; the worklet's post copies it. Nothing is in the status while nothing is
   watched. `state/status-store` keeps the reading by key (`effectiveValueOf`; a NaN is no value), and `EffectiveValue` shows *Modulated: x* in the parameter's
   format beside the property editor's and the panel's controls, apart from any override or read value.
+* **Power states of the watched owner's parts** (`engine/power-report.ts`, `instrument/power.ts`; ADR-0008 rule 21, I4b decision 24). Beside
+  `effective`, while an owner is watched, `EngineStatus.power` is `{ owner, revision, keys?, codes }`: one `Uint8Array`, a byte for each node of its
+  graphs (the instrument's patch in the order global, shared, voice stage, then the insert graph) and each module use, by flat id (`powerNodeKey`:
+  the graph and the id, as JSON), with the same revision rule as `effective`. The codes (`POWER_*`): running, off, bypass (by the part's own switch,
+  then the uses around it outermost first; during a fade the state it fades to), not heard,
+  dormant because nothing listens, dormant because nothing arrives, asleep, and idle (a voice-stage part while no voice sounds). A part reads, first
+  to last: its own switch, the uses around it, then not heard, dormant, stopped by silence, else running; with no voice, a voice-stage part reads the
+  same, and idle where nothing else applies (a part not heard by its plan reads so with no voice, but its own switch and the uses around it come first).
+  A voice-stage node reads the newest voice where it is off, bypassed, running or not heard there, else running if any lane of any sounding voice runs
+  it, else the newest voice's cause. A module use reads its switch where off or bypassed (in the newest voice, else its part in the shared or global
+  stage); where on, its members: running if one runs, else not heard if every one is, else with the unheard left out, dormant-unread before asleep
+  before dormant-unfed before idle. Members off or bypassed are left out, and only members with a switch count (all, if none has one), so a use whose
+  members are all dormant or asleep is hatched or shows the moon as they do. Read only: nothing renders otherwise for it.
 * **Example modules** (`patch/example-modules.ts`; the picker's last category, *Examples*). Modules that ship with the app: *Overtone oscillator*
   (eight sine partials at 1x to 8x the pitch, level 1/k, one level knob each) and *Drawbar organ* (nine drawbars at the footages 16', 5 1/3', 8',
   4', 2 2/3', 2', 1 3/5', 1 1/3', 1', registered 16' / 5 1/3' / 8'), both built by one `additive` builder from a list of partials: a pitch
@@ -463,7 +476,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   aside (`role=complementary`, "Properties") beside the canvas in the graph view of every graph, for the **selected** node: nothing
   selected, a hint; several, the count. For one: its kind and **Name** (an empty field hints the default title; applied on Enter or
   leaving the field, since a name is trimmed and a keystroke edit would eat a trailing space; Escape reverts), the **Channels**
-  select (Auto, 1, 2; `hasChannelOverride` says which nodes have it), the **Power** select on a node or module use with an `active` switch (on, off, and bypass where it has bypass pairs; until the header's power control, I4b step 9), the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
+  select (Auto, 1, 2; `hasChannelOverride` says which nodes have it), (no row for `active` or the power: the card's power control in its header stands for them, ADR-0008 rule 21), the sample or track picker, for a control **Unit** and **Display** (an XY pad: **X
   unit** and **Y unit**), then **one row per parameter**: label, a number field, a slider, the unit, reset, and a choice for an enum.
   A row says what it is in its tooltip; the **number field** keeps half-typed text as typed, applies every complete number as it is
   typed and holds it inside the parameter's range (`clampToSpec`; leaving the field shows the stored value); the slider only where

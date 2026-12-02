@@ -1770,3 +1770,59 @@ against 3b943a0; smoke 278, audio 37; links 166 files. Performance (on the build
 0.099, crossfader 0.127, switch 0.078. Allocation probe 192 rows: the 16 routing rows and `scene/routing` 0 but the
 two `curve` rows above; `scene/dormancy` 2.90 at HEAD and here (step 6's 2.2 was stale); the other moved scene rows
 moved between runs of one code (V8's tiering). Commit: 03905a9.
+
+Step 9: the patcher. Built in two parts in parallel, joined by the status type the coordinator wrote into both briefs
+(`POWER_*`, `PowerStatus`, `powerNodeKey`): the engine's per-node state by a senior in the main checkout, the patcher by
+a junior in a worktree, merged by hand. **The per-node state** (decision 24): `EngineStatus.power`, present whenever
+`effective` is, one code per flat id of the watched owner's nodes and uses in `patch` and `fx` (running, off, bypass,
+unheard, unread, unfed, sleeping, idle), read on the render thread beside `EffectiveReport` (`PowerReport`, `GraphPower`
+in `instrument/power.ts`; a layout built once per graph object, nothing allocated between revisions). Read only: a
+watched render is bit for bit an unwatched one through steals, fades reversed mid-way, a selector moved, uses switched
+and an install. The order in a copy: the part's own switch (where its fade goes), the uses around it outermost first,
+then unheard, dormant, stopped by silence (unfed where every cause is stopped, sleeping where one is quiet, step 7's
+`SWITCH_HUSH`). A voice node: with no voice, the same order on the template's switches at rest, then unheard, else idle;
+with voices, the newest voice's off, bypass or running, else running if any copy runs it, else the newest's cause
+(unheard returns at once). A use that is on reads its members (all unheard: unheard; else unread, sleeping, unfed,
+idle; members off or bypassed by their own switch left out; only members with a switch count). `modulePairLatency`
+compiles a one-use insert graph to give *Ports & knobs* a pair's latency. **The patcher**: the power control in the
+header of every card whose shape has `active`, uses included (a click toggles; right-click or long press offers
+*Switch on/off* and *Bypass* where `bypassable`); with the socket wired it shows the state, is disabled and its tooltip
+names the source; `nodes.power` (not offered under a wire) and `nodes.bypass` (under a wire it sets only
+`whenInactive`, rule 2); `data-power` from the status, the stored power where there is none (idle, a note graph, no
+watch); the cause tooltip on every dormant or sleeping card's header ("nothing listens", "nothing arrives", "not
+selected by *X*" where a running routing node reads or feeds it, through the shown graph for a use); a routing node's
+card shows its choice; the module editor's banner and its members' looks by their flat ids, from a session-only record
+of the use each level was entered through (`GraphViewStore.uses`, nothing persisted); *Ports & knobs* lists the pairs
+(the default marked, add and remove of one transport, a declared pair `bypassPairs` does not give shown as not passing,
+each pair's latency); the step 1 *Power* select gone. The smoke spec `pulse/power.smoke.spec.ts`; the context-menu
+spec's and `nodes.test.ts`'s pinned menu lists gain *Switch off*. Docs: `control-nodes-and-panels.md` (the power states,
+the select), `workbench.md` (the Nodes menu), `gotchas.md` (a menu in a portal inside a draggable header: React bubbles
+its pointer events to the header, which must ignore targets outside its own DOM; it took the *Bypass* click),
+`verification.md` (the *Power* probe scenes).
+
+**Reviews and rework.** Four reviews on the build, no blocker; shoulds fixed in round 1: a use whose members were all
+dormant read running; an unheard voice part read idle with no voice; the voice scan on unheard (647 µs a read at 32 × 4
+on `voice80Patch` with every copy forced unheard, now 2.4; normal 3.5 in the engineer's run, 0.62 in the reviewer's);
+the curve's first frame for a switch not yet read; no cause tooltip on dormant cards without a power control;
+`nodes.power` under a wire; no pair latency (rule 20); the banner missing with two uses of a module; the docs the step
+made untrue. Round 1's delta review found a blocker: with no voice, unheard came before the part's own switch, so a
+stored-off unheard voice node flipped from dormant to off at every note; fixed in round 2 (idle 1, sounding 1), with a
+use's "not selected by" and the docs paragraph. Round 2's review found no blocker. **Recorded, not fixed:** with no
+voice, a switch bound to a global-stage source shows its stored value where `firstRead` would read the source's frame
+0 (a card bound to a control at 0 reads idle, off for the note, idle again: for the owner); `power.ts`'s header comment
+and `control-nodes-and-panels.md`'s sentence on a voice part with no voice lag round 2's order (step 11); a node dormant
+in every copy is scanned across all of them (0.7 to 0.9 ms a read at 32 × 4 with all 80 nodes forced, about 0.2 ms in
+the reviewer's run; an unselected layer in every voice is the real case: a "dormant in every copy" flag for step 10);
+`GraphPower`'s layout built on the render thread at the first read after a watch or a swap (as `EffectiveReport`'s);
+`modulePairLatency` asks nodes at quality `normal` and one channel, and the UI shows it at 48 kHz (no sample-rate source
+in `state`); `setPath` keeps a deeper level's use id when a level above changes (no caller does so); members inside
+the module editor's looks are not asserted in the spec. From the DSP review, before this step: switching off a filter
+that is asleep wakes the reverb behind it inside a use for about 1.5 s before it stops again as unfed (the count
+starting again after another absence, step 7's rule), for step 10. Each check once by its role; the step's first
+engineer passed 300k tokens and a fresh senior did the engine's rework.
+
+Numbers, the coordinator's runs on the final tree: typecheck clean; 7548 unit tests; golden 184, the 61 renders exact;
+smoke 283, audio 37; links 166 files. Allocation probe 194 rows: `scene/power` 1.643 B a block and its control
+`scene/power-unread` (the same scene watched, never read) 1.643, the residue the scene's note per loop in `runStage`
+and `freshSwitches`, so the read adds 0; `scene/telemetry` 0. The per-block path is untouched (types only in the track
+runtimes); no scene or preset A/B was run.

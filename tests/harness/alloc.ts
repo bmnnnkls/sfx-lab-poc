@@ -1590,6 +1590,80 @@ export const sleepScene = (knob = false): SceneRun => {
   })
 }
 
+/** The power scene's owner: the track whose parts' power states the engine reports. */
+export const POWER_OWNER = 'power'
+
+/**
+ * The per-node power states in the status (I4b step 9, decision 24), after the routing scene: a watched instrument (`engine/watchParams`)
+ * whose engine reads its effective values and its parts' power states after every block, more often than the worklet's 30 a second
+ * (`Engine.power()`, the status's `power` part). A pluck every two bars, as the sleep scenes play it, on a patch with a filter stored off
+ * (`power_mute`), an LFO whose only reader is that filter's cutoff (a dormant branch), an oscillator wired to nothing (not heard) and a
+ * module use stored off and bypassed (a filter into a gain) in the voice stage; its insert graph an echo into a reverb, which sleep once
+ * the note's tail has passed. So the report reads every code: the voice stage's from the newest voice and every sounding copy while the
+ * note sounds, idle after; the uses' switches; the insert's sleeping and running parts. The report is the same record every block and
+ * its codes are written in place: must read 0 between revisions (the keys are worked out again only when the owner or a graph changes,
+ * `engine/power.test.ts`). Without `reads` (`scene/power-unread`, after it): the same scene, watched and never read, what the scene's
+ * notes and parts allocate without the report.
+ */
+export const powerScene = (reads = true): SceneRun => {
+  const base = emptyBase()
+  const shade: ModuleDefinition = {
+    id: 'power_shade',
+    name: 'power_shade',
+    patch: patchOf([{ id: 'filt', type: 'filter', params: { cutoff: 900 } }, { id: 'amp', type: 'gain', params: { gain: 0.8 } }], ['filt.out>amp.in']),
+    inputs: [{ id: 'in', label: 'In', inner: { node: 'filt', port: 'in' } }],
+    outputs: [{ id: 'out', label: 'Out', inner: { node: 'amp', port: 'out' } }],
+    knobs: [],
+  }
+  const plain = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'env', type: 'envelope', params: { attack: 0.002, decay: 0.08, sustain: 0, release: 0.05 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'tone', type: 'filter', params: { cutoff: 2000 } },
+      { id: 'mute', type: 'filter', params: { cutoff: 1200, [ACTIVE_PARAM]: 0 } },
+      { id: 'wob', type: 'lfo', params: { rate: 2 } },
+      { id: 'lone', type: 'oscillator' },
+      { id: 'out', type: 'output' },
+    ],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'tone.out>out.in', 'amp.out>mute.in', 'mute.out>out.in', 'wob.out>mute.param:cutoff@0.2'],
+    { prefix: 'power_' },
+  )
+  const patch: Patch = {
+    nodes: [...plain.nodes, { id: 'power_s', type: 'module', moduleId: shade.id, x: 0, y: 0, params: { [ACTIVE_PARAM]: 0 }, whenInactive: 'bypass' }],
+    connections: [
+      ...plain.connections,
+      { id: 'power_w1', from: { node: 'power_amp', port: 'out' }, to: { node: 'power_s', port: 'in' } },
+      { id: 'power_w2', from: { node: 'power_s', port: 'out' }, to: { node: 'power_tone', port: 'in' } },
+    ],
+  }
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'echo', type: 'delay', params: { time: 0.12, feedback: 0.3, mix: 0.4 } },
+      { id: 'rev', type: 'reverb', params: { size: 0, mix: 0.5 } },
+      { id: 'out', type: 'trackOut' },
+    ],
+    ['in.out>echo.in', 'echo.out>rev.in', 'rev.out>out.in'],
+    { prefix: 'power_fx_' },
+  )
+  const clip = { ...createClip(POWER_OWNER, SLEEP_LOOP_BEATS, [{ ...createNote(57, 0, 0.25, 0.8), id: 'power-note' }]), id: 'power-clip' }
+  const track = instrumentTrack({ id: POWER_OWNER, name: 'Power', patch, fx, voices: 4, clips: { 0: clip } }, base.sceneCount)
+  const watch: EngineCommand = { type: 'engine/watchParams', owner: POWER_OWNER }
+  return new SceneRun(reads ? 'scene/power' : 'scene/power-unread', { ...base, modules: [shade], tracks: [track] }, 0, [watch], {
+    loopBeats: SLEEP_LOOP_BEATS,
+    ...(reads
+      ? {
+          afterBlock: (engine: Engine) => {
+            engine.effective()
+            engine.power()
+          },
+        }
+      : {}),
+  })
+}
+
 const SCENE_NOTE =
   "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
 
@@ -2067,8 +2141,13 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(...routingRows)
   const routing = routingScene()
   rows.push(await measureSceneAllocation(routing))
+  // The per-node power states read with the effective values after every block (I4b step 9), after everything, so every row above keeps its place.
+  const power = powerScene()
+  rows.push(await measureSceneAllocation(power))
+  const powerUnread = powerScene(false)
+  rows.push(await measureSceneAllocation(powerUnread))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
     const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes]
     for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase

@@ -31,7 +31,7 @@ export const rowsOf = (
   driven: ReadonlyMap<string, string>,
   wires: ReadonlyMap<string, readonly WireRow[]> = new Map(),
 ): readonly PropertyRow[] =>
-  // `active` has no row: the power control stands for it (until I4b step 9, the editor's On / Off / Bypass select).
+  // `active` has no row: the power control stands for it (the header's power control, I4b step 9).
   shape.params.filter((param) => param.id !== ACTIVE_PARAM).map((param) => {
     const spec = resolveSpec(node, param)
     return {

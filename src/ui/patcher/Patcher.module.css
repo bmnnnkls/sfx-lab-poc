@@ -163,6 +163,72 @@
   border-color: var(--play);
 }
 
+/*
+ * A card's power control (ADR-0008 rule 21): the state's icon, in the state's colour where the card has one (`data-power`), in the
+ * header ahead of the Sockets toggle, which then no longer takes the free space itself.
+ */
+.cardPower {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  margin-right: 2px;
+  padding: 0 4px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--power-colour);
+}
+
+/* A part with no state to show has the control in the dim text colour; `data-power` sets the state's own (base.css). */
+.node:not([data-power]) {
+  --power-colour: var(--text-dim);
+}
+
+.cardPower + .cardSockets {
+  margin-left: 0;
+}
+
+/* A part a wire switches shows the state but takes no click, as a driven parameter does. */
+.cardPower:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* A routing node's choice, under its ports. */
+.choice {
+  padding: 0 10px 6px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* Inside a module's editor: the use being edited is off or bypassed. */
+.moduleBanner {
+  flex: 1 0 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--panel);
+}
+
+.pairList {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.pairRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pairRow[data-passing='false'] {
+  color: var(--text-dim);
+}
+
 .ports {
   padding: 6px 0;
 }

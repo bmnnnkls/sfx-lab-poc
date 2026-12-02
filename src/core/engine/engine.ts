@@ -10,6 +10,7 @@ import { AudioBoard } from './audio-board'
 import { AudioTaps } from './audio-taps'
 import { AudioTrackRuntime } from './audio-track-runtime'
 import { EffectiveReport, type EffectiveStatus } from './effective-report'
+import { PowerReport, type PowerStatus } from './power-report'
 import type { CountInStart, EngineCommand } from './commands'
 import { PatchForm, defaultMasterPlan } from './patch-form'
 import { type BuildCounters, GraphBuilds } from './graph-builds'
@@ -226,6 +227,7 @@ export class Engine {
   /** The owner whose modulated parameters the status reports (`engine/watchParams`): a track's or a bus's id, or `master`; null for none. */
   private watched: string | null = null
   private readonly effectiveReport = new EffectiveReport()
+  private readonly powerReport = new PowerReport()
 
   /** What compiles the patch form of the structural commands into plans; null for a strict engine, which refuses it. */
   private readonly patchForm: PatchForm | null
@@ -333,7 +335,10 @@ export class Engine {
       case 'automation/overrides': this.automation.setOverrides(command.values, command.revision); break
       case 'engine/watchParams':
         this.watched = command.owner
-        if (command.owner === null) this.effectiveReport.clear()
+        if (command.owner === null) {
+          this.effectiveReport.clear()
+          this.powerReport.clear()
+        }
         break
       case 'track/noteOn':
         this.instrument(command.trackId)?.noteOn(command.note, command.pitch, command.velocity)
@@ -707,6 +712,19 @@ export class Engine {
     return track === undefined ? undefined : this.effectiveReport.read(watched, track.effectivePatch(), track.effectiveFx())
   }
 
+  /**
+   * The power state of each part of the watched owner's graphs as the last block left them (`engine/watchParams`, I4b decision 24),
+   * or undefined while nothing is watched or the owner is gone. Read only: it changes nothing the engine renders. Allocates nothing
+   * once the owner's graphs are known (see `PowerReport`); the record is the same object every call.
+   */
+  power(): PowerStatus | undefined {
+    const watched = this.watched
+    if (watched === null) return undefined
+    if (watched === 'master') return this.powerReport.read(watched, null, this.master.effective())
+    const track = this.tracks.get(watched)
+    return track === undefined ? undefined : this.powerReport.read(watched, track.effectivePatch(), track.effectiveFx())
+  }
+
   /** Snapshot for display. Reading it also resets the output-level peak. */
   status(): EngineStatus {
     const tracks: Record<string, LauncherStatus> = {}
@@ -725,7 +743,8 @@ export class Engine {
     const preview = this.preview.position()
     const countIn = this.countInStatus()
     const effective = this.effective()
-    return { ...(countIn && { countIn }), ...(effective && { effective }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, nonFinite: this.nonFinite.frames, readouts, tracks, ...(preview && { preview }) }
+    const power = effective && this.power()
+    return { ...(countIn && { countIn }), ...(effective && { effective }), ...(power && { power }), tempo: this.transport.tempo, masterAutomation: this.automation.slotStatus({ kind: 'master' }), automationOverrides: this.automation.overrideValues(), automationOverrideRevision: this.automation.overrideRevision, automation: this.automation.readouts(), playing: this.transport.playing, mode: this.playbackMode, beat: this.transport.positionBeats, run: this.run, lap: this.lap, peak, peaks, nonFinite: this.nonFinite.frames, readouts, tracks, ...(preview && { preview }) }
   }
 
   /** Structural edits cancel the affected track and every transitive note reader, without touching unrelated tracks. */

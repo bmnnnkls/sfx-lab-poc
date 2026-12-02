@@ -5,9 +5,10 @@ import { planStages } from '../../src/core/instrument/stages'
 import { dormancyOf } from '../../src/core/instrument/dormancy'
 import type { RunningStage } from '../../src/core/instrument/executor'
 import { switchState } from '../../src/core/instrument/switch'
-import { effectiveParamKey } from '../../src/core/patch'
+import { effectiveParamKey, powerNodeKey } from '../../src/core/patch'
+import { POWER_BYPASS, POWER_IDLE, POWER_OFF, POWER_RUNNING, POWER_SLEEPING, POWER_UNHEARD, POWER_UNREAD, type PowerStatus } from '../../src/core/engine/power-report'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene, ROUTING_CYCLE, isRoutingCase, routingScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene, ROUTING_CYCLE, isRoutingCase, routingScene, POWER_OWNER, powerScene } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -329,6 +330,42 @@ describe('allocation probe', () => {
     expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
     const fork = scene.forkAt(50)
     fork.run(50)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the power scene: every code of the watched owner, read after each block, one revision; the same on a fork', () => {
+    const scene = powerScene()
+    expect(scene.id).toBe('scene/power')
+    expect(scene.loopBlocks).toBe(1500)
+    const engine = (scene as unknown as { engine: Engine }).engine
+    // The scene reads the report after every block, so the keys went with its first read: they are the report's own, kept for the revision.
+    const keys = (): readonly string[] => (engine as unknown as { powerReport: { keys: readonly string[] } }).powerReport.keys
+    const codes = (domain: 'patch' | 'fx', ids: readonly string[]): number[] => {
+      const report = engine.power() as PowerStatus
+      return ids.map((id) => {
+        const at = keys().indexOf(powerNodeKey(domain, id))
+        expect(at).toBeGreaterThanOrEqual(0)
+        return report.codes[at] as number
+      })
+    }
+    const voice = ['power_osc', 'power_mute', 'power_wob', 'power_lone', 'power_s', 'power_s/filt', 'power_s/amp']
+    // The note sounds from the loop's start: the pluck runs, the filter stored off is off, the LFO only it reads dormant, the oscillator
+    // wired to nothing not heard, the use and its members bypassed; the insert's echo and reverb run.
+    scene.run(20)
+    const revision = (engine.power() as PowerStatus).revision
+    expect(engine.status().power?.owner).toBe(POWER_OWNER)
+    expect(codes('patch', voice)).toEqual([POWER_RUNNING, POWER_OFF, POWER_UNREAD, POWER_UNHEARD, POWER_BYPASS, POWER_BYPASS, POWER_BYPASS])
+    expect(codes('fx', ['power_fx_echo', 'power_fx_rev'])).toEqual([POWER_RUNNING, POWER_RUNNING])
+    // Late in the loop the voice has ended and every tail has passed: the voice stage idle, the insert asleep.
+    scene.run(1400)
+    expect(codes('patch', voice)).toEqual([POWER_IDLE, POWER_OFF, POWER_IDLE, POWER_UNHEARD, POWER_BYPASS, POWER_BYPASS, POWER_BYPASS])
+    expect(codes('fx', ['power_fx_echo', 'power_fx_rev'])).toEqual([POWER_SLEEPING, POWER_SLEEPING])
+    // The next loop's note: all as at the start, and the keys were sent once.
+    scene.run(100)
+    expect(codes('patch', voice)).toEqual([POWER_RUNNING, POWER_OFF, POWER_UNREAD, POWER_UNHEARD, POWER_BYPASS, POWER_BYPASS, POWER_BYPASS])
+    expect((engine.power() as PowerStatus).revision).toBe(revision)
+    const fork = scene.forkAt(1500)
+    fork.run(20)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
   })
 

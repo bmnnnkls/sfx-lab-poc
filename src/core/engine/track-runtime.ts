@@ -1,7 +1,7 @@
 import { NoteControlGraph } from '../instrument'
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps, type TrackExpression } from '../dsp'
 import { BEND_RANGE, type ExpressionControl, clampBendRange, createTrackExpression, expressionKey, expressionRange, restTrackExpression } from '../midi'
-import { type EffectiveSource, type GraphPlan, Instrument, type InstrumentBuild, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
+import { type WatchedGraph, type GraphPlan, Instrument, type InstrumentBuild, type InstrumentPlan, type NonFiniteCount, VoiceRun, instrumentBuild, rebuildsInstrument } from '../instrument'
 import { type GraphSpan, NoteGraph, type NoteGraphSpec, type NoteTap, type TapBoard } from '../notefx'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import type { Patch } from '../patch'
@@ -574,7 +574,7 @@ export class TrackRuntime implements PlayableTrack {
     return this.instrument
   }
 
-  effectiveFx(): EffectiveSource {
+  effectiveFx(): WatchedGraph {
     return this.fx.effective()
   }
 

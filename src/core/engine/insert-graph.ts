@@ -1,13 +1,13 @@
 import { type Channels, DEFAULT_TEMPO, type SendSink, type SignalTaps } from '../dsp'
-import { type EffectiveSource, FxGraph, type FxGraphBuild, type GraphPlan, type NonFiniteCount, fxGraphBuild } from '../instrument'
+import { type WatchedGraph, FxGraph, type FxGraphBuild, type GraphPlan, type NonFiniteCount, fxGraphBuild } from '../instrument'
 import type { SampleLookup } from '../sample'
 import { Duck } from './duck'
 import type { GraphBuilds } from './graph-builds'
 import { KeptSets } from './kept-sets'
 import { PendingGraph } from './pending-graph'
 
-/** What a graph with nothing running reports: no parameter. */
-export const NO_EFFECTIVE: EffectiveSource = { effectiveKeys: () => {}, readEffective: (_into, offset) => offset }
+/** What a graph with nothing running reports: no parameter, no part. */
+export const NO_EFFECTIVE: WatchedGraph = { effectiveKeys: () => {}, readEffective: (_into, offset) => offset, powerKeys: () => {}, readPower: (_into, offset) => offset }
 
 const NO_READOUTS: Readonly<Record<string, number>> = Object.freeze({})
 
@@ -184,8 +184,8 @@ export class InsertGraph {
     return this.graph === null ? NO_READOUTS : this.graph.readouts()
   }
 
-  /** The running graph, whose effective values `engine/watchParams` reports; one with nothing while none runs. */
-  effective(): EffectiveSource {
+  /** The running graph, whose effective values and power states `engine/watchParams` reports; one with nothing while none runs. */
+  effective(): WatchedGraph {
     return this.graph ?? NO_EFFECTIVE
   }
 

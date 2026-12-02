@@ -5,6 +5,7 @@ import { createDemoProject, createEmptyProject } from '../project'
 import { flattenScopes } from './flatten'
 import { createModuleUse } from './group-module'
 import type { ModuleBypassPair, ModuleDefinition, ModuleLibrary } from './module-types'
+import { addBypassPair, bypassRows, removeBypassPair } from './bypass-edit'
 import { bypassPairs, describeNode } from './node-shape'
 import { noteGraphFrom } from './note-graph-builder'
 import type { Patch } from './types'
@@ -311,5 +312,48 @@ describe('the shipped modules', () => {
     walk(factory.createStarters(), 'starters')
     walk(factory.createFactoryCatalog(), 'factory')
     expect(found).toEqual([])
+  })
+})
+
+describe('editing a module\'s bypass pairs', () => {
+  const two = () => moduleOf('two', [{ id: 'g', type: 'gain' }, { id: 'f', type: 'filter' }], ['g.out>f.in'], [['in', 'g', 'in'], ['side', 'f', 'in']], [['out', 'f', 'out'], ['tap', 'g', 'out']])
+
+  it('lists the default pair of a module with one input and one output, as the default', () => {
+    const one = moduleOf('one', [{ id: 'g', type: 'gain' }], [], [['in', 'g', 'in']], [['out', 'g', 'out']])
+    expect(bypassRows(one, [one])).toEqual([{ pair: pair('in', 'out'), isDefault: true, passing: true }])
+  })
+
+  it('lists a declared pair with no inner path as not passing', () => {
+    const apart = moduleOf('apart', [{ id: 'g', type: 'gain' }, { id: 'f', type: 'filter' }], [], [['in', 'g', 'in']], [['out', 'f', 'out']], [pair('in', 'out')])
+    expect(bypassRows(apart, [apart])).toEqual([{ pair: pair('in', 'out'), isDefault: false, passing: false }])
+  })
+
+  it('adds a pair of the same transport once, and writes it to the definition', () => {
+    const base = two()
+    expect(bypassRows(base, [base])).toEqual([])
+    const added = addBypassPair(base, pair('in', 'out'), [base])
+    expect(added.bypass).toEqual([pair('in', 'out')])
+    expect(addBypassPair(added, pair('in', 'out'), [added])).toBe(added)
+    expect(addBypassPair(base, pair('in', 'nope'), [base])).toBe(base)
+    expect(offers(added, [added])).toBe(true)
+  })
+
+  it('removes a pair, and removing the default declares none, so no default comes back', () => {
+    const one = moduleOf('one', [{ id: 'g', type: 'gain' }], [], [['in', 'g', 'in']], [['out', 'g', 'out']])
+    expect(offers(one, [one])).toBe(true)
+    const removed = removeBypassPair(one, pair('in', 'out'), [one])
+    expect(removed.bypass).toEqual([])
+    expect(offers(removed, [removed])).toBe(false)
+    expect(removeBypassPair(removed, pair('in', 'out'), [removed])).toBe(removed)
+    const added = addBypassPair(removed, pair('in', 'out'), [removed])
+    expect(offers(added, [added])).toBe(true)
+  })
+
+  it('survives the file: a declared empty list is kept, so the default stays away', () => {
+    const one = moduleOf('one', [{ id: 'g', type: 'gain' }], [], [['g:in', 'g', 'in']], [['g:out', 'g', 'out']])
+    const removed = removeBypassPair(one, pair('g:in', 'g:out'), [one])
+    const loaded = parseProject(serializeProject({ ...createEmptyProject(), modules: [removed] }))
+    if (!loaded.ok) throw new Error(loaded.error)
+    expect(loaded.project.modules[0]!.bypass).toEqual([])
   })
 })

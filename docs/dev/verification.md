@@ -273,6 +273,12 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   out again, once, when the owner or a graph changes (`engine/effective.test.ts`). A whole `status()` allocates its own records (the
   tracks, peaks and readouts) whether anything is watched or not, and about 25 bytes more a report with an owner watched (the
   spread that adds `effective` to the status), however many parameters are reported; the probe doesn't read `status()`. It runs after *newest*.
+* *Power* (I4b step 9) is *telemetry*'s read of the parts' power states (`Engine.power()`, the status's `power` part), after every block
+  with the effective values, on a watched instrument whose patch has a filter stored off, an LFO only it reads (dormant), an oscillator
+  wired to nothing (not heard) and a module use bypassed, and whose insert graph's echo and reverb sleep between its plucks: the voice
+  stage read from every sounding copy, then idle. The record and its codes are reused between revisions: it must read 0. Its companion
+  row, `scene/power-unread`, is the same scene watched and never read: the baseline the *power* row is read against (what the watch
+  and the scene cost without the read). The two run last of all, *power* first.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event; it reads a byte or two a block
   (its band depends on the order of the rows, V8's tiering: BACKLOG X24). The same arpeggiator holding nothing is in *no-notes*.
 * *Bent* is a held chord and a clip note every beat under a keyboard's wheel, pressure and CC 74 moving every

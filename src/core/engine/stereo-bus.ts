@@ -1,5 +1,5 @@
 import { type Channels, MAX_BLOCK_FRAMES, type SendSink, type SignalTaps } from '../dsp'
-import type { EffectiveSource, GraphPlan, NonFiniteCount } from '../instrument'
+import type { WatchedGraph, GraphPlan, NonFiniteCount } from '../instrument'
 import { DEFAULT_END_LAYOUT, type EndLayout, endChannelsOf } from '../project'
 import type { SampleLookup } from '../sample'
 import type { LauncherStatus } from '../session'
@@ -52,7 +52,7 @@ export abstract class StereoBus implements PlayableTrack {
     return null
   }
 
-  effectiveFx(): EffectiveSource {
+  effectiveFx(): WatchedGraph {
     return this.fx.effective()
   }
 

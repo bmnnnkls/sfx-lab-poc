@@ -7,7 +7,7 @@ export {
 } from './project-store'
 export { useSelectionStore } from './selection-store'
 export { sameItems, useProjectSelect } from './project-select'
-export { canvasKey, graphKey, livePath, useGraphViewStore, type GraphViewport } from './graph-view-store'
+export { canvasKey, flatUseId, graphKey, livePath, useGraphViewStore, type GraphViewport } from './graph-view-store'
 export {
   useLayoutStore,
   groupIn,
@@ -20,7 +20,7 @@ export {
   type LayoutSnapshot,
 } from './layout-store'
 export * from './navigation'
-export { type EffectiveReading, effectiveValueOf, nextEffective, useStatusStore } from './status-store'
+export { type EffectiveReading, type PowerReading, effectiveValueOf, nextEffective, nextPower, powerCodeOf, useStatusStore } from './status-store'
 export { useWatchParams, useWatchStore, watchOwner, watchedOwner } from './watched-params'
 export {
   usePersistenceStore,

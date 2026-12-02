@@ -12,6 +12,7 @@ import { type Lanes, type UnisonSettings, laneCount } from './lanes'
 import type { InstrumentPlan, PlanBoundary } from './plan'
 import { scanEntry } from './silence'
 import { type BoundaryHold, followBoundary } from './switch'
+import { GraphPower, type PowerSource } from './power'
 import { type NonFiniteCount, sanitizeFrames } from './sanitize'
 import { createTuneTable, setTuneTable } from './tune-table'
 import { Voice } from './voice'
@@ -43,7 +44,7 @@ export interface InstrumentSettings extends PoolSettings {
  * (ADR-0010 rule 2, I4a decision 11): its other voices are built after, into it (`place`), and until a voice is built the pool does not
  * hand it out (`VoicePool.built`).
  */
-export class Instrument implements EffectiveSource {
+export class Instrument implements EffectiveSource, PowerSource {
   private readonly pool: VoicePool<Voice>
   /**
    * The voices, the pool's: `voiceCount` of them and `SPARE_VOICES` more. A slot whose voice is not built yet holds an empty voice
@@ -437,6 +438,33 @@ export class Instrument implements EffectiveSource {
     const voices = this.voices
     if (newest >= 0) return (voices[newest] as Voice).readEffective(into, at)
     return fillNoVoice(into, at, this.template.effectiveCount())
+  }
+
+  /** The layout of the parts' power states (`power.ts`), worked out at the first `powerKeys` (or read). */
+  private power: GraphPower | null = null
+  /** The global and shared stages, as the power states read them. */
+  private powerStages: readonly RunningStage[] | null = null
+
+  private powerLayout(): GraphPower {
+    if (this.power === null) {
+      this.powerStages = [this.global, this.shared]
+      this.power = new GraphPower(this.powerStages, this.template.laneStages[0] ?? null)
+    }
+    return this.power
+  }
+
+  /** The keys of the parts' power states: the global stage's nodes, the shared stage's, the voice stage's, then the module uses (`power.ts`). */
+  powerKeys(domain: EffectiveDomain, into: string[]): void {
+    this.powerLayout().keys([this.global, this.shared], this.template.laneStages[0] ?? null, domain, into)
+  }
+
+  /**
+   * The parts' power states after the last block (`power.ts`); the voice stage's by the newest sounding voice and every sounding copy
+   * (I4b decision 24), `PART_IDLE` while none sounds. Allocates nothing once the keys are known.
+   */
+  readPower(into: Uint8Array, offset: number): number {
+    const power = this.powerLayout()
+    return power.read(this.powerStages as readonly RunningStage[], this.voices, this.pool.newest(), into, offset)
   }
 
   /**
