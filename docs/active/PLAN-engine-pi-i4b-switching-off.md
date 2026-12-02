@@ -1825,4 +1825,4 @@ Numbers, the coordinator's runs on the final tree: typecheck clean; 7548 unit te
 smoke 283, audio 37; links 166 files. Allocation probe 194 rows: `scene/power` 1.643 B a block and its control
 `scene/power-unread` (the same scene watched, never read) 1.643, the residue the scene's note per loop in `runStage`
 and `freshSwitches`, so the read adds 0; `scene/telemetry` 0. The per-block path is untouched (types only in the track
-runtimes); no scene or preset A/B was run.
+runtimes); no scene or preset A/B was run. Commit: 2d96337.
