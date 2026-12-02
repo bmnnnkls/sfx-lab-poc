@@ -582,10 +582,14 @@ reader lists make cheap to revisit but does not change.
   preview (decisions 8, 9 and 10). Their choice is a block parameter and can be bound, routed (the index rounds),
   automated or set per voice.
 * **How a routing node tells the engine its choice** (decision 19): the instance exposes `live`, a bit mask of the
-  ports it reads (the selector, the crossfader) or writes (the router, the switch) this block, read at the block's end
-  with the switches. A node whose choice moved starts its crossfade one block later and reports both ports live from
-  the block the change arrived, so the branch it fades to has run a block when the fade begins. An unwired port costs
-  nothing. A lifted node's instances make the same choice in every channel; the engine reads the first one's `live`.
+  input ports it reads and the output ports it writes this block, read at the block's end with the switches (in the
+  block's last call, where an instrument splits a block at its note events). A node whose choice moved starts its
+  crossfade one block later and reports both ports live from the block the change arrived, so the branch it fades to
+  is running from the fade's first frame. An unwired port costs nothing. A lifted node's instances make the same
+  choice in every channel; the engine reads the first one's `live`.
+* **A routing node never stops by silence** (the owner's call on 2026-12-02): stopped, it could not read its choice,
+  and what it chooses would never wake. Silence passes through it instead: an output it writes is as silent as the
+  inputs it reads now. `NodeDefinition.routing` marks it at plan time.
 * **`DspNode.silent` goes** (decision 26). No node sets it and nothing here reads it: silence is a state of the
   buffers, set by the entry scans and by the parts that stop.
 * **The 50 ms rule**: a routing node whose choice has not held for 50 ms reports every wired port live, so CPU does not
@@ -930,7 +934,10 @@ rule 8 (row 17) and rule 9 (row 20) each stand where they applied before; the De
 step 7's text (a node stopped by silence is reset at its wake: its tail passed while it counted). On 2026-11-29,
 while step 7 was built, the owner chose: a part stopped by silence keeps listening on everything it reads, so its
 modulators run on and are there when it wakes (over a look-ahead that would wake them first); ADR-0008 rules 7 and 8
-say so, rule 8 losing "the LFO … goes dormant after it".
+say so, rule 8 losing "the LFO … goes dormant after it". On 2026-12-02, while step 8 was built, the owner chose: a
+routing node never stops by silence and silence passes through it by the ports it reads now (`NodeDefinition.routing`
+in ADR-0005); the 50 ms rule as written, every change of a choice keeping every wired port live until it has held
+50 ms.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
@@ -1708,3 +1715,58 @@ then retaken into `docs/measurements/engine-pi-i4b/` at 3b943a0 (golden 184 exac
 presets against 44222dd, no row over +10% (worst scene `low-light/7-drop` +5.4%, presets +4.1%; `demo/4` −29.6%,
 `low-light/arp/idle` −13.6%); allocation probe 175 rows, `scene/sleep` 0, `scene/switch` 0, `scene/switch-use` 0. The
 check's "the empty return's cost within the floor" does not hold (+0.11 µs, the scan): for the owner. Commit: 3b943a0.
+
+Step 8: the routing nodes. *Audio selector*, *Audio router*, *Crossfader* and *Audio switch* (`audioSelector`,
+`audioRouter`, `crossfader`, `audioSwitch`; `dsp/nodes/routing.ts` holds their ids, gain tables and the `Choice`
+state), lifted, in *Routing*, switchable, appended last to the registry, with docs and previews (`previews/routing.ts`).
+Ports `in`, `in2` … `in8` and `out`, `out2` … `out8` (ADR-0003), labelled from 0 like the index; the fade parameter is
+`fade` (ms). **The contract:** `DspNode.live` (a bit per input, `1 << p`, and per output, `1 << (16 + o)`; always a
+small integer), `NodeDefinition.routing` (marks a routing node at plan time), `ProcessContext.midBlock` (true for a call
+that is a segment of a block but not its last). **How it runs:** `runStage` reads the first instance's `live` after its
+turn into the stage's routing state, and a changed mask makes a walk due; the reader lists carry the reader's input
+port, and `readsNow` drops a read at a port the mask leaves out; a router's or switch's unwritten output counts as
+stopped in `silentNow`, cleared once; the switch off reports no input either, so its upstream goes backward dormant;
+`atRest` and `restsOver` check the live ports (`routesAtRest`); a voice's start from silence resets the routing nodes
+(`restartRouting`), and an install's adopt refreshes every kept node's mask before its rest check and walk
+(`refreshRouting`). A choice is read in the block's last call only, pending in the block it arrives in, its fade from
+the next block's start, so the branch it fades to is woken at that block's end and runs from the fade's first frame
+(the coordinator's reading of the check's "having run a block", which is what the Design's mechanism gives; ADR-0008
+rule 11 and the Design say so); a move during a fade waits for its end. The fades of the selector, router and switch
+are the switch fade's raised cosine (the coordinator's call); the crossfader is sin/cos equal power and hears its
+position a block late through a 128-frame raised-cosine ramp counted across calls, a read mid-ramp carrying its slope,
+its gains mirrored past the ends where that overshoots. **The owner's calls while building** (2026-12-02; the Design
+and the decisions' lead-in): a routing node never stops by silence, and silence passes through it by the ports it reads
+now (rule 8 alone would stop a selector whose chosen input fell silent, and the branch it moved to would never wake);
+the 50 ms rule as written (every move keeps every wired port live until the choice has held 50 ms, about 19 blocks; the
+timer lives in the node). ADR-0005 (`live`, `routing`, `midBlock`, "Blocks and events": a value read at a block's end is
+read in its last call) and ADR-0008 rules 8 and 11 follow decision 19 and the owner's calls. Velocity-layer and
+engine-slot examples are in `instrument/routing.test.ts` only.
+
+**Reviews and rework.** Four reviews on the build; blockers: a click where an instrument splits a block at its own
+note events (a choice taken mid-block faded in a branch still dormant: selector −36.5 dBFS, crossfader −20.8; now as
+the whole block, bit for bit, −69.6 and −67.3), and a kept node's mask stale at an install (−12.0 dBFS; now −77.1).
+Shoulds fixed: the crossfader's ramp followed the call size (−20.0 dBFS at calls of 1), then a straight ramp left a
+corner on a full jump (−58.2); now −84.3 at its worst phase at calls of 128, 37 and 1. A test that could not fail
+(the left branch's dormancy) rewritten; ADR wording. Round 2's carried-slope ramp brought a third blocker (a ramp
+overshooting below 0 read as a first block, a 0.28 gain step at calls of 37), fixed in a narrow third round the owner
+allowed with a fallback named (the straight ramp, its corner a stated limit), not needed: a `started` flag, −79.5 dBFS.
+The step's engineer reached about 646k tokens and handed over; a fresh senior did the three rounds. **Recorded, not
+fixed:** the crossfader's ramp makes a ripple at the block rate under modulation (375 Hz, −87.4 / −69.0 / −50.1 dBFS
+for LFOs at 2, 10 and 30 Hz on 0.5 inputs, against −98.8 / −70.9 / −51.9 for the straight ramp; masked, no click); a
+carried ramp overshoots up to about 0.08 past an end (the other input in at about −18 dB inverted, equal power kept);
+the crossfader's `lift !== 0` live clause decides nothing (the 50 ms rule covers it); the `ended` bit keeps a left port
+live one block more; no routing node declares bypass pairs (decision 7 lists none), so bypass is off for them; a fade
+time of 0 is a hard cut; `audioSelector/curve` and `audioRouter/curve` at 0.085 B a block (no site found). **Stated
+limits** (for step 11): the 50 ms rule wakes every wired branch, and for the router every output's readers, for about
+19 blocks after any move; an audio switch's downstream wakes a block after it turns on, when the signal arrives; a
+routing node in the global stage makes nothing dormant (decision 5); one switched back on by its own `active` resumes
+its old choice and then crossfades; a binding from a router's output reads its zeros, not a hold; `verification.md`'s
+probe section and `common-changes.md` do not name the routing rows and fields yet.
+
+Numbers, the coordinator's runs on the final tree: typecheck clean; 7482 unit tests; golden 184, the 61 renders exact
+against 3b943a0; smoke 278, audio 37; links 166 files. Performance (on the build, against 8278930, interleaved, load
+1.9 to 3.8): scenes +0.3% in sum (median +0.6%, worst `glass-rain/2-rain` +2.9%), presets +0.5% (worst
+`glass-rain/ticks/pattern` +3.9%); per node, µs a block mono: gain 0.122, selector with one live input 0.088, router
+0.099, crossfader 0.127, switch 0.078. Allocation probe 192 rows: the 16 routing rows and `scene/routing` 0 but the
+two `curve` rows above; `scene/dormancy` 2.90 at HEAD and here (step 6's 2.2 was stale); the other moved scene rows
+moved between runs of one code (V8's tiering).

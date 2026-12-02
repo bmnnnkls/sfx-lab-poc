@@ -802,4 +802,45 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     outputs: { out: 'The sound in the chosen layout: stereo into mono is left and right added and halved.' },
     params: { layout: 'What it comes out as: mono or stereo. Changing it rebuilds the graph.' },
   },
+  audioSelector: {
+    category: 'Routing',
+    description: 'Plays one of eight sounds, the one its input number chooses, and crossfades when the choice moves. The sounds it does not play cost nothing.',
+    keywords: ['switch', 'select', 'choose', 'layer', 'engine', 'velocity layer', 'multiplexer', 'mux', 'slot'],
+    inputs: Object.fromEntries(Array.from({ length: 8 }, (_, k) => [k === 0 ? 'in' : `in${k + 1}`, `Sound ${k}, heard while Input is ${k}. What only feeds it stops while it is not chosen.`])),
+    outputs: { out: 'The chosen sound, crossfaded to the next one when the choice moves.' },
+    params: {
+      index: 'Which input to play, from 0 to 7. Bind it to a selector, a velocity or a key to switch layers or engines per note.',
+      fade: 'How long the crossfade lasts when the choice moves, in ms. It starts a block after the move, once the new sound runs.',
+    },
+  },
+  audioRouter: {
+    category: 'Routing',
+    description: 'Sends its sound to one of eight outputs, the one its output number chooses, and crossfades when the choice moves. The others are silent.',
+    keywords: ['switch', 'route', 'demultiplexer', 'demux', 'split', 'send to', 'choose'],
+    inputs: { in: 'The sound to send on.' },
+    outputs: Object.fromEntries(Array.from({ length: 8 }, (_, k) => [k === 0 ? 'out' : `out${k + 1}`, `The sound while Output is ${k}, else silence. What it feeds stops once its tail has passed.`])),
+    params: {
+      index: 'Which output gets the sound, from 0 to 7.',
+      fade: 'How long the crossfade lasts when the choice moves, in ms. It starts a block after the move.',
+    },
+  },
+  crossfader: {
+    category: 'Routing',
+    description: 'Blends two sounds by position, keeping their power even (unlike the Mix math node). At either end the other sound costs nothing.',
+    keywords: ['blend', 'mix', 'fade', 'morph', 'equal power', 'dj', 'balance'],
+    inputs: { in: 'Sound A, heard alone at position 0.', in2: 'Sound B, heard alone at position 1.' },
+    outputs: { out: 'The blend: A alone at 0, B alone at 1, each 3 dB down halfway.' },
+    params: { position: 'Where the blend is, from A (0) to B (1). A move is heard one block later, so the sound it brings in has started.' },
+  },
+  audioSwitch: {
+    category: 'Routing',
+    description: 'Lets its sound through or not, with a short fade. Off, what feeds only it and what it feeds stop costing anything.',
+    keywords: ['gate', 'mute', 'on off', 'toggle', 'path', 'kill'],
+    inputs: { in: 'The sound to let through.' },
+    outputs: { out: 'The sound while on, silence while off.' },
+    params: {
+      on: 'On lets the sound through, off stops it. A wire at 0.5 or above is on.',
+      fade: 'How long it takes to fade in or out, in ms. Switched on, it starts a block later, once what feeds it runs.',
+    },
+  },
 }

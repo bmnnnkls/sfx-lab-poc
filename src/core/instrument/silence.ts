@@ -1,4 +1,4 @@
-import { MAX_TAIL_SECONDS } from '../dsp'
+import { LIVE_INPUTS, MAX_TAIL_SECONDS } from '../dsp'
 import type { RunningNode, RunningStage } from './executor'
 import { type RunningTable, TABLE_TARGET } from './param-table'
 import { REASONS, REASON_ASLEEP, SKIP_WORK, setReason, settle, skippedTurn } from './suspend'
@@ -32,7 +32,9 @@ import {
  *   the node first skips, when what it wrote is cleared (`suspend.ts`'s `skippedTurn`, a switch's `clearOutputs`), until it runs again:
  *   its byte of reasons and its switch say so, and nothing is copied from them. The cause is *stopped*, or *quiet* where silence stopped
  *   the node under a quiet buffer (`switch.ts`'s `HUSH`). A paired output of a bypassed node, and a use's point its boundary passes
- *   into, run for their readers. An entry of the stage is *quiet* in a block whose frames are all under −100 dBFS on every channel
+ *   into, run for their readers. An output a routing node does not write now (`DspNode.live`: the router's other outputs, the audio
+ *   switch's while it is off) is *stopped* (rule 8), and one it writes is as silent as the inputs it reads now: silence passes through it,
+ *   by its own `Listening` (`through`), while it runs and reads its choice. An entry of the stage is *quiet* in a block whose frames are all under −100 dBFS on every channel
  *   (`scanEntry`, once a block before the stage's nodes, in an insert graph and an instrument's shared stage): the graph's input, for
  *   *Track in*, *Return in*, *Group in* and *Master in*, and each `sum` boundary's target. Anything else a running node writes is
  *   running. A source that sums several is silent when all are, quiet when one is quiet.
@@ -97,6 +99,17 @@ export interface Listening {
   /** Per source, the entry scan's byte (`StageSilence.entries`, and its place there); `NO_BYTE` and 0 for a buffer that is no entry. */
   readonly scans: readonly Uint8Array[]
   readonly scanAt: Int32Array
+  /**
+   * Per source written by a routing node (ADR-0008 rule 11): its stage's masks (`RunningRouting.lives`) and its place there, and the bit
+   * of the output the buffer is (`1 << (LIVE_INPUTS + o)`), 0 for a source no routing node writes; and the routing node's own `Listening`
+   * over its audio inputs, which silence passes through (null for none).
+   */
+  readonly lives: readonly Int32Array[]
+  readonly liveAt: Int32Array
+  readonly outBits: Int32Array
+  readonly through: ReadonlyArray<Listening | null>
+  /** Per source, the input port it reaches: a routing node's own `Listening` reads only the ports its mask has. */
+  readonly ports: Int32Array
 }
 
 /** A stage copy's part in the silence rule (`RunningStage.silence`): null where no node of it can stop by it. */
@@ -207,7 +220,9 @@ export const scanEntry = (silence: StageSilence, entry: number, channels: readon
  */
 export const listening = (stage: RunningStage, silence: StageSilence): boolean => {
   const upstream = silence.upstream
-  if (keeps(stage) || stage.switchEvents[RESTLESS] !== 0 || silence.quiet > 0 || (upstream !== null && (keeps(upstream) || upstream.switchEvents[RESTLESS] !== 0))) return true
+  // A routing node leaves an output it does not write silent while it runs: with one here or upstream, the stage always listens.
+  if (keeps(stage) || stage.switchEvents[RESTLESS] !== 0 || silence.quiet > 0 || stage.routing !== null) return true
+  if (upstream !== null && (keeps(upstream) || upstream.switchEvents[RESTLESS] !== 0 || upstream.routing !== null)) return true
   stage.clock[CLOCK_CLOSED] = stage.clock[0] as number
   return false
 }
@@ -224,17 +239,25 @@ export const keeps = (stage: RunningStage): boolean => {
 /**
  * The silent state of what `listens` reads, now: `SILENT_NOT` where one buffer is running; else `SILENT_QUIET` where one is quiet,
  * else `SILENT_STOPPED`. A producer's output is silent once the producer is kept from its turn and what it wrote is cleared (not while
- * a use's boundary writes into it), or once it is off and cleared, a paired output only while its pairs do not pass. Allocates nothing.
+ * a use's boundary writes into it), or once it is off and cleared, a paired output only while its pairs do not pass. A routing node's
+ * output is stopped where its mask leaves it out, and else as silent as what it reads now (its own `Listening`, read with its mask:
+ * `live`, −1 for every source). Allocates nothing.
  */
-export const silentNow = (listens: Listening): number => {
+export const silentNow = (listens: Listening, live = -1): number => {
   const at = listens.at
   const bytes = listens.bytes
   const switches = listens.switches
   const paired = listens.paired
   const scans = listens.scans
   const scanAt = listens.scanAt
+  const outBits = listens.outBits
   let cause = SILENT_STOPPED
   for (let k = 0; k < at.length; k++) {
+    // A routing node's own sources: only the inputs its mask reads now.
+    if (live >= 0) {
+      const port = listens.ports[k] as number
+      if (port >= 0 && port < LIVE_INPUTS && (live & (1 << port)) === 0) continue
+    }
     // Its producer first: one kept from its turn, what it wrote cleared, leaves a stopped output (an entry node that is dormant too), or
     // a quiet one where silence stopped it under a quiet buffer; one switched off and cleared, a stopped one.
     const byte = (bytes[k] as Uint8Array)[at[k] as number] as number
@@ -245,6 +268,20 @@ export const silentNow = (listens: Listening): number => {
       continue
     }
     if (sw !== null && leftOut(sw, paired[k] === 1)) continue
+    // A routing node that takes its turn: an output it does not write is stopped, one it writes as silent as what it reads now. (One kept
+    // from its turn whose buffer a use's boundary wrote into is past here only for that: what the boundary wrote runs.)
+    const bit = outBits[k] as number
+    if (bit !== 0 && (byte & REASONS) === 0) {
+      const mask = (listens.lives[k] as Int32Array)[listens.liveAt[k] as number] as number
+      if ((mask & bit) === 0) continue
+      const inner = listens.through[k] as Listening | null
+      if (inner !== null) {
+        const through = silentNow(inner, mask)
+        if (through === SILENT_NOT) return SILENT_NOT
+        if (through === SILENT_QUIET) cause = SILENT_QUIET
+        continue
+      }
+    }
     // Then, for an entry (the node that hands the graph's input on runs; a boundary's target no node writes), its scan.
     if ((scans[k] as Uint8Array)[scanAt[k] as number] !== 0) {
       cause = SILENT_QUIET

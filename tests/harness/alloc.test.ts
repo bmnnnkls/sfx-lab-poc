@@ -7,7 +7,7 @@ import type { RunningStage } from '../../src/core/instrument/executor'
 import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey } from '../../src/core/patch'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene, ROUTING_CYCLE, isRoutingCase, routingScene } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -330,6 +330,47 @@ describe('allocation probe', () => {
     const fork = scene.forkAt(50)
     fork.run(50)
     expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+  })
+
+  it('plays the routing scene: each voice runs only the layer its velocity chooses, the router\'s, the switch\'s and the crossfader\'s other branches stop and come back, the same on a fork', () => {
+    const scene = routingScene()
+    expect(scene.id).toBe('scene/routing')
+    expect(scene.loopBlocks % ROUTING_CYCLE).toBe(0)
+    const internals = (run: SceneRun) => (run as unknown as { engine: { tracks: Map<string, TrackRuntime> } }).engine.tracks.get('routing') as unknown as {
+      instrument: { running(): { copies: ReadonlyArray<ReadonlyArray<RunningStage>> }; voiceNotes(): Array<{ slot: number }> }
+      fx: { running: { running(): { stage: RunningStage } } }
+    }
+    const fxState = (id: string): string => {
+      const stage = internals(scene).fx.running.running().stage
+      return dormancyOf(stage, stage.nodes.findIndex((node) => node.id === id))
+    }
+    // Block 0: the router to its second output, read as the scene's first block takes it (its first output's reverb never fed, so
+    // stopped from the second block, its filter running); at 10 the crossfader to B (its oscillator wakes at that block's end).
+    scene.run(20)
+    expect([fxState('routing_fx_rev'), fxState('routing_fx_f'), fxState('routing_fx_osc'), fxState('routing_fx_d')]).toEqual(['dormant', 'running', 'running', 'running'])
+    // At 30 the switch off: once its fade and its 50 ms are over (block 49), the delay after it counts its tail (69 ms: 10 ms repeats
+    // at feedback 0.2, down to −80 dB) and stops.
+    scene.run(60)
+    expect(fxState('routing_fx_d')).toBe('dormant')
+    // At 75 the router back to its first output: the reverb wakes as the move arrives; the filter it left stops once that has held.
+    scene.run(20)
+    expect([fxState('routing_fx_rev'), fxState('routing_fx_f')]).toEqual(['running', 'dormant'])
+    // At 85 the crossfader back to A: its oscillator dormant once that has held 50 ms; the selector under the 30 Hz LFO reads both gains.
+    // At 105 the switch on: the delay wakes when what it passes arrives.
+    scene.run(10)
+    expect([fxState('routing_fx_osc'), fxState('routing_fx_g1'), fxState('routing_fx_g2'), fxState('routing_fx_d')]).toEqual(['dormant', 'running', 'running', 'running'])
+    // The held chord (velocity 0.7: input 1, layer B): layer A dormant in every lane.
+    const track = internals(scene)
+    const voice = track.instrument.running().copies[track.instrument.voiceNotes()[0]!.slot]!
+    for (const lane of voice) expect(dormancyOf(lane, lane.nodes.findIndex((node) => node.id === 'routing_oscA'))).toBe('dormant')
+    const sound = scene.record(50)
+    expect(Math.max(...sound.map(Math.abs))).toBeGreaterThan(0.01)
+    const fork = scene.forkAt(110)
+    fork.run(50)
+    expect(Array.from(fork.lastBlock)).toEqual(Array.from(scene.lastBlock))
+    // The routing nodes' own rows, probed after every scene, are told by their type.
+    expect(isRoutingCase({ id: 'node/audioSelector/curve' })).toBe(true)
+    expect(isRoutingCase({ id: 'node/gain' })).toBe(false)
   })
 
   it('plays the sleep scenes: the return, the insert echo and the shared stage stop between the notes and wake at the next, every loop, the same on a fork', () => {

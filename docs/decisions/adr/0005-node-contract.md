@@ -38,6 +38,14 @@ interface DspNode {
   setTrack?(trackId: string | null): void
   setTuning?(tuningId: string | null): void
   readout?(): number
+  /**
+   * Only for a routing node (ADR-0008 rule 11): the ports it reads or writes from now on, a bit per input (`1 << p`)
+   * and per output (`1 << (16 + o)`), set in `process`. Read after its turn (a lifted node's first instance's) and at
+   * the block's end: an input not in it is not read, an output not in it is silent. A choice that moves is reported
+   * from the block it arrives in and taken a block later. Reset at its voice's start from silence, so a first block
+   * takes its choice at frame 0.
+   */
+  readonly live?: number
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {
@@ -74,7 +82,9 @@ interface NodeSetup {
 
 * `ProcessContext` keeps `frames`, `sampleRate`, `tempo`, `samples`, `expression`, `input`, `sends` and `taps` as
   today, and replaces `note` with `voice?: Readonly<VoiceState>` (ADR-0007). It gains `hop`: how many frames of time
-  each rendered frame stands for, 1 except in block mode (below). One context object per stage, reused. `samples`
+  each rendered frame stands for, 1 except in block mode (below); and `midBlock`: true for a call that is a segment of
+  a block but its last (**Blocks and events**, below), so a node that reads a block parameter at the block's end (a
+  routing node's choice, ADR-0008 rules 1 and 11) reads it in the block's last call. One context object per stage, reused. `samples`
   (`SampleLookup`) also holds the project's tuning files, `tunings` (`TuningData` by id, as `tuning/setFile` sent them),
   which a *Tuning* node reads by the `tuningId` its patch node carries (`PatchNode.tuningId`, beside `sampleId` and
   `trackId`); a file not there is 12-TET at 440 Hz.
@@ -108,6 +118,7 @@ interface NodeSetup {
 | `bypass` | Optional **bypass pairs** (an input port, an output port of the same transport), used when the node is inactive with `whenInactive = 'bypass'` (ADR-0008). Without them the node can be switched off, not bypassed |
 | `fadeMs` | The crossfade when `active` changes, 0 to 20 ms (5 by default; ADR-0008) |
 | `wake` | `'reset'` to call `reset()` on every wake, not only after an absence longer than the tail (ADR-0008); a node that keeps its input in its state and has an audio input wired is reset at every wake from dormancy and from sleep whatever it declares (ADR-0008 rules 4, 6, 8 and 9) |
+| `routing` | `true` for a routing node (ADR-0008 rule 11): its instances report `DspNode.live`. It never stops when nothing arrives (it must read its choice to wake what it chooses), and silence passes through it by the ports it reports |
 | `unisonScope` | `true`: the node could take a voice's unison lanes internally, running once for all of them (ADR-0007 rule 3's fast path). A hook only: nothing reads it in the PI, and every node runs once per lane |
 | `blockMode` | `true`: the node can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames exactly as the full render would, bit for bit (an LFO adds `hop` increments with the same wraps and draws; an envelope takes its `hop` steps; a stateless math node needs nothing). Modulators, controls and the stateless math, logic and conversion nodes declare it; a node that keeps state from a signal input (a smoother, a control delay, a sample and hold, an edge detector, a flip-flop, a counter, a clock divider) does not, since one frame can't stand for the frames it skipped; analysis nodes don't either. The executor decides when to use it (below) |
 | `shared`, `global`, `sink`, `insertOnly`, `usesSample`, `usesTrack`, `usesTuning`, `indicator`, `panelKind`, `inNotes`, `paramSockets` | As today. A per-node stage override (EG16) is a field of the node in the patch, not of the definition |
@@ -170,7 +181,8 @@ the node in the patch (ADR-0008 rule 2).
 * **Blocks and events.** The mix renders whole 128-frame blocks. A note event carries its frame offset inside the
   block, and only the instrument whose event it is splits its **voice stage and the global stage its voices read** at
   that frame; its shared stage, which reads the global stage's outputs put back together at the frames they belong to,
-  the insert graph and the mix run the whole block. Automation needs no segmentation (it is buffers); audio clips keep
+  the insert graph and the mix run the whole block. A block parameter read "at the block's end" is read in the block's
+  last call, the segment where `midBlock` is false. Automation needs no segmentation (it is buffers); audio clips keep
   their own per-track horizons. A dense arpeggio on one track no longer fragments every other track.
 * Note scheduling and mixing reuse rows of lists; no object and no closure per event. A note event is a row in columns
   of typed arrays (its beat, its frame, its kind, its pitch and velocity, its identity), in a list owned by what fills it

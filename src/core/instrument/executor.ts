@@ -12,10 +12,11 @@ import {
 import { type RunningDormancy, restartDormancy } from './dormancy'
 import type { RunningTable } from './param-table'
 import { CLOCK_FRAMES, LISTEN_COUNTS, LISTEN_QUIET, LISTEN_STOPS, type Listening, type StageSilence, counted, listen, listening, movedTables, stirs, watchTables } from './silence'
-import { CLOCK_START, EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, clearOutputs, copyInputs, emptied, fadeInputs as fadeSwitchInputs, fadeOutputs, firstBlock, firstRead, freshSwitches, gainInputs, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear, wakeGains, wakeOver } from './switch'
+import { CLOCK_START, EVENTS, FRESH, HOLD_EVENTS, type HoldLink, OFF, RESTLESS, RUNNING, type RunningSwitch, type SumAlias, type SwitchInputs, SWITCH_STATE, WALK, clearOutputs, copyInputs, emptied, fadeInputs as fadeSwitchInputs, fadeOutputs, firstBlock, firstRead, freshSwitches, gainInputs, offBlock, pairsRead, restartHolds, scanSwitches, copySwitchStored, setSwitchStored, settleStage, toClear, wakeGains, wakeOver } from './switch'
 import { type RunningBypass, clearLines, feedLines, restartLines } from './switch-bypass'
 import { NO_SCOPE_FLAGS, type RunningScopes, SCOPE_AFTER, SCOPE_FADE_IN, SCOPE_FIRST, SCOPE_SWAP, fadeInnerInputs, innerInputGains, refresh as refreshScopes, scopeAfter, scopeEnd, scopeStart, scopeFirstReads, swapIn } from './scope'
 import { REASONS, REASON_ASLEEP, SKIP_WORK, skippedTurn, startFromSilence, woken } from './suspend'
+import { NO_LIVE, type RunningRouting, restartRouting } from './routing'
 
 export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, stageContext } from './stage-build'
 
@@ -95,6 +96,9 @@ export { INSTALL_FADE_SECONDS, LANE_SALT_STRIDE, StageBuild, instantiateStage, s
  */
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
+/** A stage's masks where it has no routing node: never read. */
+const NO_LIVES = new Int32Array(0)
 
 /** One context object per stage, filled in place every block. */
 export type StageContext = Mutable<ProcessContext>
@@ -285,6 +289,11 @@ export interface RunningStage {
    */
   readonly silence: StageSilence | null
   /**
+   * Its routing nodes (`routing.ts`, ADR-0008 rule 11): the ports each one's instance says it reads and writes (`DspNode.live`), read after
+   * its turn; null where it has none.
+   */
+  readonly routing: RunningRouting | null
+  /**
    * Per node, why it does not take its turn (`suspend.ts`: inside a use that is not running, dormant, not heard, stopped by silence), and
    * whether its inputs are under a wake fade; empty for a stage in which nothing can be either. `marked` counts the bytes that are set.
    */
@@ -349,6 +358,8 @@ export const restartStage = (stage: RunningStage, sounding = false): void => {
     if (stage.holds.length > 0) restartHolds(stage)
     // A use marked to be read as in a first block is read where the order reaches the nodes inside it (`scope.ts`).
     if (stage.scopes !== null) refreshScopes(stage, stage.scopes)
+    // A routing node takes its choice at frame 0 of its first block, at once (ADR-0008 rule 10): it starts as one just made.
+    if (stage.routing !== null) restartRouting(stage)
   }
 }
 
@@ -382,6 +393,8 @@ export const resetStage = (stage: RunningStage): void => {
   const lines = stage.lines
   for (let k = 0; k < lines.length; k++) clearLines(lines[k] as RunningBypass)
   if (stage.scopes !== null) refreshScopes(stage, stage.scopes)
+  // Its routing nodes were reset with the rest: their masks are a new node's until their first turn.
+  if (stage.routing !== null) restartRouting(stage)
 }
 
 /**
@@ -595,6 +608,8 @@ const holdCurveEnds = (node: RunningNode, frames: number): void => {
 export const runStage = (stage: RunningStage): void => {
   const { nodes, context } = stage
   const frames = context.frames
+  // A segment before its block's last (`deferScan`): its nodes read nothing that is read at the block's end (decision 2).
+  context.midBlock = stage.deferScan
   const fresh = stage.fresh
   const oneFrame = stage.blockNodes > 0 && frames > 1 && !fresh && !stage.fullRate
   // Nodes an install made new fade their audio inputs in (rendered whole meanwhile); at rest, this check is all.
@@ -626,6 +641,9 @@ export const runStage = (stage: RunningStage): void => {
   const quietens = silence !== null && silence.quietens && frames > 0
   // The nodes with a reason not to take their turn, or under a wake fade (`suspend.ts`): null while there is none.
   let skips = stage.skips
+  // Its routing nodes' masks (`routing.ts`), each read after the node's turn; none, one check a node.
+  const routing = stage.routing
+  const lives = routing === null ? NO_LIVES : routing.lives
   for (let n = 0; n < nodes.length; n++) {
     const node = nodes[n] as RunningNode
     if (scopes !== null) {
@@ -765,6 +783,15 @@ export const runStage = (stage: RunningStage): void => {
       } else if (fades) ios = fadeInputs(stage, node, frames)
     }
     for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).process(context, ios[r] as NodeIO, node.frame)
+    // A routing node's ports (ADR-0008 rule 11): read after its turn, its readers later in the block and the silence rule reading them;
+    // where they changed, the walk at this block's end finds what reads and runs from the next (`dormancy.ts`).
+    if (routing !== null && lives[n] !== NO_LIVE) {
+      const live = (runs[0] as DspNode).live as number
+      if (live !== lives[n]) {
+        lives[n] = live
+        stage.switchEvents[WALK] = 1
+      }
+    }
     // Its line, fed as it runs, takes every fade in force on what feeds it too: a use's inner input fade around it, its wake's.
     const lines = sw === null ? null : sw.bypass
     const linesFade = lines !== null && lines.latent && frames > 0 && (wake !== null || (scopes !== null && ((scopeFlags[n] as number) & SCOPE_FADE_IN) !== 0))

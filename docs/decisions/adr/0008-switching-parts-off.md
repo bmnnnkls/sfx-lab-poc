@@ -131,10 +131,11 @@ on and fed, but by silence (rule 9).
 8. **Forward dormancy: nothing arrives.** A node that has a switch (rule 1) and is neither a `generator` nor
    `sideEffects`, with at least one wired audio input (a port that `carries: 'audio'`), is dormant when every buffer its
    wired audio inputs read is silent because the part that writes it does not run (it is inactive, inside a module use
-   that is not running, dormant, not heard, or itself stopped by this rule), and its tail has elapsed since they all
-   were. Silence is a state of the buffers, and one mechanism with rule 9, which gives its other cause: a part that
-   stops clears what it wrote and leaves it silent; anything a running node writes is running; a bypassed part's paired
-   output runs for its readers; an input that sums several sources is silent when all are.
+   that is not running, dormant, not heard, or itself stopped by this rule) or is a routing node's output it does not
+   write now (rule 11), and its tail has elapsed since they all were. Silence is a state of the buffers, and one
+   mechanism with rule 9, which gives its other cause: a part that stops clears what it wrote and leaves it silent;
+   anything a running node writes is running, but for a routing node's outputs it does not write (rule 11); a bypassed
+   part's paired output runs for its readers; an input that sums several sources is silent when all are.
    * **The count.** The node reads that state itself, as its stage's order reaches it, in every stage copy but the
      global stage's. Its count starts at the first block in which all are silent, its tail worked out from the values it
      holds there and again after every block it runs while it counts (each value at the block's last frame: a set, a
@@ -158,7 +159,9 @@ on and fed, but by silence (rule 9).
    switched-off oscillator stops too, though a running LFO moves its cutoff; the LFO runs on, since the stopped filter
    still reads it (rule 7). A node fed only by values (a control, math, logic) does not go forward dormant: it
    costs a frame a block, and a value held where its inputs changed would mislead; what it writes is running, so
-   silence does not pass through it. Nor does a node with an output that carries a value and has a reader (the
+   silence does not pass through it. Nor does a routing node (rule 11): stopped, it could not read its choice, and what
+   it chooses would never wake; silence passes through it instead, an output it writes as silent as the inputs it
+   reads now. Nor does a node with an output that carries a value and has a reader (the
    analysis nodes, a compressor whose gain reduction is wired): what it gives at rest need not be 0 (a level meter's
    floor, a pitch detector's last pitch) and need not be reached when the audio has died away, and a cleared output
    would move its readers. Nor does a node whose tail reaches the cap of ADR-0005's `tailSeconds`: that tail is not
@@ -215,6 +218,16 @@ on and fed, but by silence (rule 9).
     modulated faster than every 50 ms, dormancy is suspended for that node and all its branches run, so CPU doesn't
     depend on the modulation phase. They are distinct from the control-panel *Selector* and *Switch* (`panelKind`),
     which output a value.
+
+    A routing node tells the engine its choice through its instance's `live` (ADR-0005), a mask of the input ports it
+    reads and the output ports it writes now, read at the block's end with the switches: the switch off and the selector
+    and the crossfader at an end drop input bits, the router and the switch output bits (the switch off drops both: its
+    upstream goes dormant, and what it feeds stops). It reads its choice in a block's last call only (a block split at a
+    track's own note events, ADR-0005, is read at its end). A choice that moves is reported live from the block it
+    arrives in, and its crossfade starts the block after, so the branch it fades to is running from the fade's first
+    frame; one that has not held for 50 ms (for the crossfader, a position that has not stayed at one end, or between
+    them) reports every wired port live. It never stops by silence (rule 8): silence passes through it by its live
+    ports.
 
     Raw wiring alone never switches anything off; the routing nodes are how a patch says which part is unused.
 

@@ -31,7 +31,10 @@ vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('
  * spread lanes, a held chord and *bent*'s clip notes), which must read *bent-still*'s note events and nothing beyond, and its twin
  * with the voices set from outside every few blocks (*unison-sets*), which reads the note events and what a set boxes. After them, live
  * notes through an arpeggiator and an echo (`liveArpScene`: a keyboard's presses, releases and pedal on a cycle), which must read 0,
- * and its twin with the chord held from the start and no command in a window (*live-arp-held*).
+ * and its twin with the chord held from the start and no command in a window (*live-arp-held*). After the switch, dormancy and sleep
+ * scenes (I4b), the routing nodes alone (plain, at two channels, under a curve, at four channels; left out of the rows above, so every
+ * row keeps its place) and the routing scene (`routingScene`: velocity layers, a router, a switch, a crossfader and a selector under a
+ * fast LFO, I4b step 8), which must read 0.
  * Since I4a step 6 note events are rows of reused lists with numeric identities, which allocate nothing in a range. A few scenes still
  * read a byte or two a block from paths that run once a note and stay at a lower tier (the parameter table and the Note node in a
  * block a note splits) and from the commands of the live scene, the state the owner accepted (BACKLOG X24).

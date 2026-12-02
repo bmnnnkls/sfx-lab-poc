@@ -41,6 +41,10 @@ import { smoothNode } from './nodes/math/smooth.node'
 import { selectorNode } from './nodes/selector.node'
 import { switchNode } from './nodes/switch.node'
 import { xyPadNode } from './nodes/xy-pad.node'
+import { audioRouterNode } from './nodes/audio-router.node'
+import { audioSelectorNode } from './nodes/audio-selector.node'
+import { audioSwitchNode } from './nodes/audio-switch.node'
+import { crossfaderNode } from './nodes/crossfader.node'
 import { withActive } from './active'
 import { documented } from './document'
 import { nodeDocs } from './node-docs'
@@ -118,6 +122,11 @@ const definitions: readonly NodeDefinition[] = [
   followerNode,
   levelNode,
   pitchNode,
+  // The routing nodes (ADR-0008 rule 11, I4b step 8), last, so every row the harness and the probe had keeps its place.
+  audioSelectorNode,
+  audioRouterNode,
+  crossfaderNode,
+  audioSwitchNode,
 ]
 
 /**

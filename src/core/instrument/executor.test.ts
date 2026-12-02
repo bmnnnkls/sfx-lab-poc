@@ -125,6 +125,11 @@ describe('as the stage loop did it', () => {
       // is its Layout setting's; the owner's call before step 7).
       reverb: { inputs: [2], outputs: [2] },
       sampler: { inputs: [1], outputs: [2] },
+      // I4b step 8: the routing nodes, lifted like a gain.
+      audioSelector: { inputs: [2, 2, 2, 2, 2, 2, 2, 2], outputs: [2] },
+      audioRouter: { inputs: [2], outputs: [2, 2, 2, 2, 2, 2, 2, 2] },
+      crossfader: { inputs: [2, 2], outputs: [2] },
+      audioSwitch: { inputs: [2], outputs: [2] },
     }
     expect(nodeDefinitions.filter(hasChannelOverride).map((definition) => definition.type).sort()).toEqual(Object.keys(widths).sort())
     for (const [type, expected] of Object.entries(widths)) {

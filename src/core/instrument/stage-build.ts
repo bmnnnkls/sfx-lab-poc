@@ -1,4 +1,4 @@
-import { DEFAULT_TEMPO, GROUP_IN_TYPE, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
+import { DEFAULT_TEMPO, GROUP_IN_TYPE, LIVE_INPUTS, MASTER_IN_TYPE, MAX_BLOCK_FRAMES, MAX_CHANNELS, RETURN_IN_TYPE, TRACK_IN_TYPE, type DownmixMatrix, type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamLatch, type PortSpec, type TrackExpression, downmixMatrix, layoutOf, requireNodeDefinition } from '../dsp'
 import { followsChannels } from '../patch'
 import type { SampleLookup } from '../sample'
 import { adoptDormancy, makeDormancy, markUnheard } from './dormancy'
@@ -11,6 +11,7 @@ import type { PlanNode, PlanScope, PlanStage, PlanSum } from './plan'
 import type { BufferPool, PlanBuffer } from './pool'
 import { FADE_EXIT, FADE_INNER, FADE_NONE, POINT_CROSSING, POINT_PORT, POINT_SINK, type RunningChain, type RunningPoint, type RunningScopes, type RunningSinkInput, type ScopeSkip, type ScopeSum, flagAll, refresh as refreshScopes, resyncScopes, scratchViews } from './scope'
 import { CLOCK_CLOSED, CLOCK_FRAMES, CLOCK_SLOTS, type Listening, NO_BYTE, type StageSilence } from './silence'
+import { NO_LIVE, liveOf, refreshRouting } from './routing'
 import { NO_REASONS, settleAll } from './suspend'
 import { CLOCK_START, type BoundaryHold, FIRST, FOLLOW, HOLD_AWAY, HOLD_EVENTS, type HoldLink, type Holder, RESTLESS, RunningSwitch, SCOPE_SLOTS, SWITCH_EVENTS, SWITCH_SLOTS, SumAlias, type SwitchInputs, type SwitchSpec, type SwitchTail, ensureTailValues, leftOut, linkCurve, linkPhaseNow, mayPass, notify, recountSwitches, refreshAlias, respanSwitch, setSwitchStored, settle, settleRebypassed, settleRescoped } from './switch'
 import { BypassLine, type BypassPair, RunningBypass } from './switch-bypass'
@@ -174,6 +175,7 @@ export const followPlaying = (stage: RunningStage, first: RunningStage): void =>
 export const stageContext = (sampleRate: number, samples: SampleLookup, expression?: Readonly<TrackExpression>): StageContext => ({
   frames: 0,
   hop: 1,
+  midBlock: false,
   sampleRate,
   tempo: DEFAULT_TEMPO,
   voice: undefined,
@@ -212,6 +214,24 @@ const switchTailOf = (node: PlanNode, definition: NodeDefinition): SwitchTail =>
   }
   return tail
 }
+
+/** Where a buffer's silent state is, for a reader's `Listening` (`StageBuild.producerOf`): its producer's columns. */
+interface Producer {
+  readonly bytes: Uint8Array
+  readonly at: number
+  readonly sw: RunningSwitch | null
+  readonly paired: boolean
+  readonly entry: boolean
+  readonly lives: Int32Array
+  readonly liveAt: number
+  readonly outBit: number
+  readonly through: Listening | null
+}
+
+/** No routing node writes it: no masks. */
+const NO_LIVES = new Int32Array(0)
+/** A stage without routing nodes: no `Listening` to pass silence through. */
+const NO_THROUGHS: Array<Listening | null> = []
 
 /** Each plan stage's nodes by their output buffers: which node writes a buffer (`StageBuild.switchOf`), worked out once per plan stage. */
 const producerIndexes = new WeakMap<PlanStage, ReadonlyMap<number, number>>()
@@ -651,6 +671,16 @@ export class StageBuild implements BuildPart {
   private readonly reasonBytes: Uint8Array
   /** How many of its nodes may stop when nothing arrives (`RunningNode.listens`). */
   private listeners = 0
+  /**
+   * Its routing nodes (ADR-0008 rule 11, `routing.ts`), where the plan has one: per node the ports its instance says it reads and writes
+   * (`DspNode.live`, `NO_LIVE` for any other node) and the bits of its wired inputs, made here so a reader's `Listening` can be given
+   * them; the routing nodes by their place; and each one's own `Listening` over its audio inputs, which silence passes through. Null
+   * (and empty) without one.
+   */
+  private readonly liveWords: Int32Array | null
+  private readonly wiredWords: Int32Array | null
+  private readonly routingNodes: number[] = []
+  private readonly throughs: Array<Listening | null>
 
   constructor(
     private readonly plan: PlanStage,
@@ -681,6 +711,10 @@ export class StageBuild implements BuildPart {
     // A byte per node where something can keep one from its turn (a use, dormancy, silence), or could in the graph an install keeps its
     // nodes from (what they carry is settled at the install): `suspend.ts`.
     this.reasonBytes = plan.scopes !== undefined || plan.dormancy !== undefined || keep !== null ? new Uint8Array(plan.nodes.length) : NO_REASONS
+    const routes = plan.nodes.some((node) => requireNodeDefinition(node.type).routing === true)
+    this.liveWords = routes ? new Int32Array(plan.nodes.length).fill(NO_LIVE) : null
+    this.wiredWords = routes ? new Int32Array(plan.nodes.length) : null
+    this.throughs = routes ? new Array<Listening | null>(plan.nodes.length).fill(null) : NO_THROUGHS
     this.producers = producerIndexOf(plan)
     this.frameContext = stageContext(context.sampleRate, context.samples, context.expression)
     this.frameContext.frames = 1
@@ -1024,12 +1058,27 @@ export class StageBuild implements BuildPart {
    * byte of reasons and the switch of the node of this stage that writes it, and whether it is one of that node's paired outputs; null
    * for a buffer no node of this stage built so far writes.
    */
-  private producerOf(buffer: number): { readonly bytes: Uint8Array; readonly at: number; readonly sw: RunningSwitch | null; readonly paired: boolean; readonly entry: boolean } | null {
+  private producerOf(buffer: number): Producer | null {
     const index = this.producers.get(buffer)
     if (index === undefined || index >= this.nodes.length) return null
     const sw = (this.nodes[index] as RunningNode).switch
     const kept = this.reasonBytes.length > 0
-    return { bytes: kept ? this.reasonBytes : NO_BYTE, at: kept ? index : 0, sw, paired: sw !== null && sw.isPaired(buffer), entry: this.entryOf === null && GRAPH_INPUTS.has((this.plan.nodes[index] as PlanNode).type) }
+    const plan = this.plan.nodes[index] as PlanNode
+    // A routing node's output: silent where its mask leaves it out, else as silent as what it reads (`silence.ts`).
+    const routes = this.liveWords !== null && (this.liveWords[index] as number) !== NO_LIVE
+    const output = routes ? plan.outputs.indexOf(buffer) : -1
+    const outBit = output >= 0 && LIVE_INPUTS + output < 30 ? 1 << (LIVE_INPUTS + output) : 0
+    return {
+      bytes: kept ? this.reasonBytes : NO_BYTE,
+      at: kept ? index : 0,
+      sw,
+      paired: sw !== null && sw.isPaired(buffer),
+      entry: this.entryOf === null && GRAPH_INPUTS.has(plan.type),
+      lives: outBit !== 0 ? (this.liveWords as Int32Array) : NO_LIVES,
+      liveAt: outBit !== 0 ? index : 0,
+      outBit,
+      through: outBit !== 0 ? (this.throughs[index] ?? null) : null,
+    }
   }
 
   /**
@@ -1041,26 +1090,40 @@ export class StageBuild implements BuildPart {
   private listensOf(node: PlanNode, definition: NodeDefinition, index: number): Listening | null {
     const dormancy = this.plan.dormancy
     if (dormancy === undefined || !dormancy.walks || ((dormancy.flags[index] as number) & NODE_FORWARD) === 0) return null
-    const sources: number[] = []
+    this.listeners++
+    return this.listeningOf(node, definition, false)
+  }
+
+  /**
+   * Where the silent state of each buffer a node's wired audio inputs read is (a sum's every source): the node writing it (here, or in
+   * the stage this one reads), and, for an entry, its scan. `byPort`: a routing node's own (silence passing through it), a source once
+   * per input port it reaches, since its mask reads by port; else each source once.
+   */
+  private listeningOf(node: PlanNode, definition: NodeDefinition, byPort: boolean): Listening {
+    const sources: Array<{ readonly buffer: number; readonly port: number }> = []
     node.inputs.forEach((buffer, port) => {
       if (buffer < 0 || definition.inputs[port]?.carries !== 'audio') return
       const sum = node.sums.find((candidate) => candidate.target === buffer)
-      for (const source of sum === undefined ? [buffer] : sum.sources) if (!sources.includes(source)) sources.push(source)
+      for (const source of sum === undefined ? [buffer] : sum.sources) if (byPort || !sources.some((each) => each.buffer === source)) sources.push({ buffer: source, port })
     })
     const entries = (this.entryBytes ??= new Uint8Array(Math.max(1, this.entryCount)))
-    const found = sources.map((buffer) => {
+    const found = sources.map(({ buffer, port }) => {
       const producer = this.producerOf(buffer) ?? this.upstream?.producerOf(buffer) ?? null
       const entry = producer !== null ? (producer.entry ? 0 : -1) : (this.entryOf?.(buffer) ?? -1)
-      return { bytes: producer?.bytes ?? NO_BYTE, at: producer?.at ?? 0, sw: producer?.sw ?? null, paired: producer?.paired === true, scans: entry >= 0 ? entries : NO_BYTE, scanAt: Math.max(0, entry) }
+      return { producer, port, scans: entry >= 0 ? entries : NO_BYTE, scanAt: Math.max(0, entry) }
     })
-    this.listeners++
     return {
-      bytes: found.map((each) => each.bytes),
-      at: Int32Array.from(found, (each) => each.at),
-      switches: found.map((each) => each.sw),
-      paired: Uint8Array.from(found, (each) => (each.paired ? 1 : 0)),
+      bytes: found.map((each) => each.producer?.bytes ?? NO_BYTE),
+      at: Int32Array.from(found, (each) => each.producer?.at ?? 0),
+      switches: found.map((each) => each.producer?.sw ?? null),
+      paired: Uint8Array.from(found, (each) => (each.producer?.paired === true ? 1 : 0)),
       scans: found.map((each) => each.scans),
       scanAt: Int32Array.from(found, (each) => each.scanAt),
+      lives: found.map((each) => each.producer?.lives ?? NO_LIVES),
+      liveAt: Int32Array.from(found, (each) => each.producer?.liveAt ?? 0),
+      outBits: Int32Array.from(found, (each) => each.producer?.outBit ?? 0),
+      through: found.map((each) => each.producer?.through ?? null),
+      ports: Int32Array.from(found, (each) => each.port),
     }
   }
 
@@ -1345,6 +1408,16 @@ export class StageBuild implements BuildPart {
       blending: 0,
       listens: this.listensOf(node, definition, index),
     })
+    // A routing node: its ports as its instance says them now (a kept one's, what it last reported; taken again at the adopt), its wired
+    // inputs, and what silence passing through it reads (`routing.ts`).
+    if (definition.routing === true && this.liveWords !== null && this.wiredWords !== null) {
+      this.liveWords[index] = liveOf(runs[0])
+      let wired = 0
+      for (let p = 0; p < node.inputs.length && p < LIVE_INPUTS; p++) if ((node.inputs[p] as number) >= 0) wired |= 1 << p
+      this.wiredWords[index] = wired
+      this.routingNodes.push(index)
+      this.throughs[index] = this.listeningOf(node, definition, true)
+    }
     for (let t = 0; t < tables.length; t++) (tables[t] as RunningTable).owner = this.nodes[index] as RunningNode
     for (let k = 0; k < runningSums.length; k++) {
       const alias = (runningSums[k] as RunningSum).alias
@@ -1597,6 +1670,8 @@ export class StageBuild implements BuildPart {
     stage.clock[CLOCK_CLOSED] = keep.stage.clock[CLOCK_CLOSED] as number
     stage.clock[CLOCK_FRAMES] = keep.stage.clock[CLOCK_FRAMES] as number
     recountSwitches(stage)
+    // A kept routing node's choice may have moved since the build took its mask: the rest check and the walk read it as it is now.
+    if (stage.routing !== null) refreshRouting(stage)
   }
 
   /**
@@ -1740,6 +1815,8 @@ export class StageBuild implements BuildPart {
       dormancy,
       // Its part in the silence rule, where a node of it listens (`silence.ts`): its entries' scans, and the stage it reads besides its own.
       silence: this.listeners > 0 ? this.silenceOf() : null,
+      // Its routing nodes' masks, read after each one's turn (`routing.ts`).
+      routing: this.liveWords === null || this.wiredWords === null ? null : { lives: this.liveWords, wired: this.wiredWords, nodes: Int32Array.from(this.routingNodes) },
       reasons: this.reasonBytes,
       marked: 0,
       skips: null,

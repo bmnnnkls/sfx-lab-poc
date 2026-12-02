@@ -149,6 +149,12 @@ export interface ProcessContext {
   readonly frames: number
   /** How many frames of time each rendered frame stands for: 1, except in block mode (ADR-0005). */
   readonly hop: number
+  /**
+   * True for a call that is a segment of a block but its last: a block its instrument splits at its own note events (ADR-0005 "Blocks
+   * and events") runs a call per segment. A node that reads a block parameter at the block's end (a routing node's choice, ADR-0008
+   * rules 1 and 11) reads it only in the call where this is not true. Absent or false for a whole block.
+   */
+  readonly midBlock?: boolean
   readonly sampleRate: number
   /** The project's tempo in beats per minute. */
   readonly tempo: number
@@ -228,7 +234,18 @@ export interface DspNode {
   setTrack?(trackId: string | null): void
   /** Only for indicators: the latest value the node saw, which the engine reports to the screen. */
   readout?(): number
+  /**
+   * Only for the routing nodes (`NodeDefinition.routing`, ADR-0008 rule 11): the ports it reads or writes from here on, a bit per
+   * input port (`1 << p`, `p` below `LIVE_INPUTS`) and per output port (`1 << (LIVE_INPUTS + o)`), set in `process`. The engine reads
+   * it after the node's turn (a lifted node's first instance's: every instance makes the same choice) and at the block's end: an input
+   * not in it is not read (what feeds only that input goes dormant), an output not in it is silent. A choice that moves is reported
+   * from the block it arrived in, and taken one block later, so what it goes to is running from the fade's first frame.
+   */
+  readonly live?: number
 }
+
+/** `DspNode.live`'s first output bit: inputs take bits 0 to 15, outputs bits 16 to 29 (a mask stays a small integer). */
+export const LIVE_INPUTS = 16
 
 /** How the node picker groups nodes. A module is placed under `Modules`, which the picker adds. */
 export const NODE_CATEGORIES = ['Sources', 'Controls', 'Indicators', 'Modulation', 'Math', 'Logic', 'Analysis', 'Filters', 'Effects', 'Routing'] as const
@@ -318,6 +335,11 @@ export interface NodeDefinition {
   readonly wake?: 'reset'
   /** Can render one frame that stands for a whole block, advancing its state by `ctx.hop` frames. */
   readonly blockMode?: true
+  /**
+   * A routing node (ADR-0008 rule 11): its instances report the ports they read or write (`DspNode.live`). It never stops when nothing
+   * arrives (it must read its choice to wake what it chooses); silence passes through it, by the ports it reports.
+   */
+  readonly routing?: true
   /**
    * The node could take a voice's unison lanes internally, run once for all of them (ADR-0007 rule 3's fast path, a "unison scope"):
    * a hook only, which nothing reads yet; every node runs once per lane.

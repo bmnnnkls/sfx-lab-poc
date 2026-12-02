@@ -10,6 +10,8 @@ const SWITCHED_SOUND = [
   'delay', 'reverb', 'compressor', 'eq', 'pan', 'width', 'pingPong',
   'downmix', 'send', 'trackAudio',
   'follower', 'level', 'pitch',
+  // The routing nodes (I4b step 8).
+  'audioSelector', 'audioRouter', 'crossfader', 'audioSwitch',
 ]
 const SWITCHED_NOTES = ['scaleLock', 'transpose', 'chord', 'velocity', 'arpeggiator', 'echo', 'rangeSplit']
 

@@ -1,6 +1,7 @@
 import type { RunningNode, RunningStage } from './executor'
 import { NODE_SIDE, NODE_UNHEARD, OUTSIDE_SHARED, type PlanDormancy, READ_ACROSS, READ_KIND, READ_LATENT, READ_PAIR, READ_SWITCH, READ_USE_SWITCH } from './plan-dormancy'
 import { CLOCK_FRAMES } from './silence'
+import { portRead, routesAtRest } from './routing'
 import { REASONS, REASON_ASLEEP, REASON_DORMANT, REASON_GATED, REASON_UNHEARD, hasReason, markSilenced, setDormant, setReason, settle, settleAll } from './suspend'
 import {
   ENTERING,
@@ -35,7 +36,8 @@ import {
  * instrument's voice and shared stages, an insert graph; never the global stage, decision 5) a node that would run, or would pass its
  * pairs or feed its line while off, is dormant when it is not `sideEffects` and nothing reads it now: every reader is off, dormant, not
  * heard or inside an off use, or bypassed and reading it at no pair's input (an off node whose line is fed reads its pairs' inputs too,
- * I4b step 3), the engine reading it only for a switch whose scopes are off, a use's pair only while it passes; across the voice→shared
+ * I4b step 3), a routing node reading it at an input its ports leave out (ADR-0008 rule 11, `routing.ts`: its mask, as its last turn
+ * reported it), the engine reading it only for a switch whose scopes are off, a use's pair only while it passes; across the voice→shared
  * boundary by the shared stage's readers. A reader that silence has stopped is not running, but reads as one that runs, everything it
  * reads (the owner's call on 2026-11-29): at its audio inputs it listens for its wake (an entry of the graph taken away for its sake would
  * be dormant when the sound came back, and nothing would wake it), and the LFO on its cutoff or the envelope on its `cv` runs on, so it
@@ -44,7 +46,7 @@ import {
  * nothing changes, so a branch that runs is never left dormant by a loop of reasons.
  *
  * **When.** At the stage's block end, after its switches are read (decision 2): where a switch went off, came on, or started or ended a
- * fade (`WALK`; a stop or a wake by silence is none), and, in a voice, where the shared stage walked,
+ * fade, or a routing node's ports changed (`WALK`; a stop or a wake by silence is none), and, in a voice, where the shared stage walked,
  * or at the end of its first block when its switches may be away from rest or another stage makes something dormant. Applied from the
  * next block's start. A first block (a voice from silence, a reset, a stage's first block) runs every part that is heard and not switched
  * off: the masks apply from the second. An install is no first block for the nodes it keeps: the walk runs at the adopt
@@ -136,10 +138,11 @@ const openAround = (stage: RunningStage, plan: PlanDormancy, u: number): boolean
 }
 
 /**
- * Whether reader `r` of `stage` (a node, or `nodes + s` for a use) reads now by `kind` (`READ_*`), given what runs there (`live`: this walk's
- * for its own stage; null across the boundary, where the shared stage's bytes and switches say, as its last walk left them).
+ * Whether reader `r` of `stage` (a node, or `nodes + s` for a use) reads now by `kind` (`READ_*`) at input `port` (−1 for a parameter or a
+ * switch), given what runs there (`live`: this walk's for its own stage; null across the boundary, where the shared stage's bytes and
+ * switches say, as its last walk left them). A routing node reads only the inputs its ports have (`portRead`).
  */
-const readsNow = (stage: RunningStage, plan: PlanDormancy | null, live: Uint8Array | null, r: number, how: number): boolean => {
+const readsNow = (stage: RunningStage, plan: PlanDormancy | null, live: Uint8Array | null, r: number, how: number, port: number): boolean => {
   const nodes = stage.nodes
   const kind = how & READ_KIND
   if (r >= nodes.length) {
@@ -156,6 +159,7 @@ const readsNow = (stage: RunningStage, plan: PlanDormancy | null, live: Uint8Arr
   if (kind === READ_SWITCH) return !gatedAt(stage, r)
   // Stopped by silence, it reads as one that runs (`live` 1 for it).
   if (live !== null ? live[r] !== 1 : keptAt(stage, r)) return false
+  if (!portRead(stage.routing, r, port)) return false
   if (kind === READ_PAIR) {
     // Running, or off and passing its pairs or feeding its line: `live` says one or the other.
     if (live !== null) return true
@@ -170,17 +174,18 @@ const readsNow = (stage: RunningStage, plan: PlanDormancy | null, live: Uint8Arr
 const readNow = (stage: RunningStage, plan: PlanDormancy, work: Uint8Array, across: RunningStage | null, n: number): boolean => {
   const readers = plan.reader
   const hows = plan.how
+  const ports = plan.port
   const end = plan.readStart[n + 1] as number
   for (let e = plan.readStart[n] as number; e < end; e++) {
     const how = hows[e] as number
     if ((how & READ_ACROSS) === 0) {
-      if (readsNow(stage, plan, work, readers[e] as number, how)) return true
+      if (readsNow(stage, plan, work, readers[e] as number, how, ports[e] as number)) return true
       continue
     }
     // Across the voice→shared boundary: by what the shared stage runs (its last walk, before this one).
     if (across === null) return true
     const dormancy = across.dormancy
-    if (readsNow(across, dormancy === null ? null : dormancy.plan, null, readers[e] as number, how)) return true
+    if (readsNow(across, dormancy === null ? null : dormancy.plan, null, readers[e] as number, how, ports[e] as number)) return true
   }
   return false
 }
@@ -299,13 +304,15 @@ export const restartDormancy = (stage: RunningStage): void => {
 
 /**
  * A stage copy is at rest: no node of it has a reason not to take its turn or a wake fade (no byte set), every switch of it (its nodes'
- * and its uses') runs plainly, and no node it keeps is still marked as kept from its turn in the graph it came from. With the stages it
- * reads at rest too, a walk takes nothing away (every heard node has a reader that reads) and no node needs settling: what `adoptDormancy` checks before it walks, a loop over the switches. Allocates nothing.
+ * and its uses') runs plainly, no node it keeps is still marked as kept from its turn in the graph it came from, and every routing node of
+ * it reads every input it has wired (`routing.ts`'s `routesAtRest`: its ports, as its last turn reported them). With the stages it
+ * reads at rest too, a walk takes nothing away (every heard node has a reader that reads) and no node needs settling: what `adoptDormancy` checks before it walks, a loop over the switches and the routing nodes. Allocates nothing.
  */
-export const atRest = (stage: RunningStage): boolean => stage.marked === 0 && switchesAtRest(stage.switches)
+export const atRest = (stage: RunningStage): boolean => stage.marked === 0 && switchesAtRest(stage.switches) && routesAtRest(stage)
 
 /**
- * `atRest` for a copy made over the running copy `from`, without reading its switches where the running copy says it for them: `from`
+ * `atRest` for a copy made over the running copy `from`, without reading its switches where the running copy says it for them (its
+ * routing nodes' ports are read in any case: the new plan's wiring says which inputs they must read): `from`
  * has no byte set (it sounds, so it is settled: no reason, no wake fade), its last full read found every switch running, on and unbound
  * and none was set since (`RESTLESS` 0), and the install made no node new (`made`: a kept node's switch state is the running node's).
  * A stage with uses reads its switches (a use made new has a switch the running copy does not speak for), as does any other. Allocates
@@ -313,6 +320,8 @@ export const atRest = (stage: RunningStage): boolean => stage.marked === 0 && sw
  */
 const restsOver = (stage: RunningStage, from: RunningStage, made: Int32Array): boolean => {
   if (stage.marked !== 0) return false
+  // A routing node's ports are its own, not its switch's: a stage with one reads them (`routesAtRest`).
+  if (!routesAtRest(stage)) return false
   if (from.marked === 0 && from.switchEvents[RESTLESS] === 0 && stage.scopes === null) {
     let kept = true
     for (let n = 0; n < made.length; n++) {

@@ -5,6 +5,7 @@ import { hasPreview, nodePreview } from './index'
 import { lfoPreview } from './lfo'
 import { gainPreview, panPreview, widthPreview } from './level'
 import { cyclesForFrequency, oscillatorPreview } from './oscillator'
+import { audioRouterPreview, audioSelectorPreview, audioSwitchPreview, crossfaderPreview } from './routing'
 import { delayPreview, reverbPreview } from './space'
 import { type Point, type Preview, PREVIEW_HEIGHT, PREVIEW_WIDTH } from './types'
 import { wavePoints } from './waves'
@@ -225,9 +226,49 @@ describe('delay and reverb', () => {
   })
 })
 
+describe('the routing nodes (I4b step 8)', () => {
+  const dots = (preview: Preview, tone: 'main' | 'dim') => preview.shapes.flatMap((shape) => (shape.kind === 'dot' && shape.tone === tone ? [shape] : []))
+
+  it('the selector joins the input its index chooses to its output, and the router its input to the chosen output', () => {
+    const joined = (preview: Preview) => main(preview)
+    for (const index of [0, 3, 7]) {
+      const selector = audioSelectorPreview({ index })
+      // Eight inputs, the chosen one bright; the line from it to the output.
+      expect(dots(selector, 'dim')).toHaveLength(7)
+      const chosen = dots(selector, 'main').find((dot) => dot.x < PREVIEW_WIDTH / 2)!
+      expect(joined(selector)[0]).toEqual([chosen.x, chosen.y])
+      const router = audioRouterPreview({ index })
+      expect(dots(router, 'dim')).toHaveLength(7)
+      expect(joined(router)[0]![0]).toBeGreaterThan(PREVIEW_WIDTH / 2)
+    }
+    // Lower inputs higher up: index 0 at the top.
+    const height = (index: number) => main(audioSelectorPreview({ index }))[0]![1]
+    expect(height(0)).toBeLessThan(height(7))
+    for (const index of [-3, 0.4, 9, Number.NaN]) {
+      expect(inside(audioSelectorPreview({ index })), `${index}`).toBe(true)
+      expect(inside(audioRouterPreview({ index })), `${index}`).toBe(true)
+    }
+  })
+
+  it('the crossfader marks its position on the two equal-power curves, which cross half way', () => {
+    const marks = (position: number) => dots(crossfaderPreview({ position }), 'main')
+    expect(marks(0.5)[0]!.y).toBeCloseTo(marks(0.5)[1]!.y, 1)
+    expect(marks(0)[0]!.x).toBeLessThan(marks(1)[0]!.x)
+    // At A's end A's curve is at the top, B's at the bottom.
+    expect(marks(0)[0]!.y).toBeLessThan(marks(0)[1]!.y)
+    for (const position of [-1, 0, 0.5, 1, 4, Number.NaN]) expect(inside(crossfaderPreview({ position })), `${position}`).toBe(true)
+  })
+
+  it('the audio switch is a joined line while on and a broken one while off', () => {
+    expect(lines(audioSwitchPreview({ on: 1 }))).toHaveLength(3)
+    expect(lines(audioSwitchPreview({ on: 0 }))).toHaveLength(1)
+    expect(inside(audioSwitchPreview({ on: Number.NaN }))).toBe(true)
+  })
+})
+
 describe('the set of pictures', () => {
   it('has one for the sound nodes the plan names, and none for the rest', () => {
-    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb']) {
+    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'pingPong', 'reverb', 'audioSelector', 'audioRouter', 'crossfader', 'audioSwitch']) {
       expect(hasPreview(type), type).toBe(true)
       expect(nodePreview(type, {})?.shapes.length, type).toBeGreaterThan(0)
     }
@@ -238,7 +279,7 @@ describe('the set of pictures', () => {
   })
 
   it('every picture is made of finite numbers with defaults only', () => {
-    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'reverb']) expect(inside(nodePreview(type, {})!), type).toBe(true)
+    for (const type of ['oscillator', 'filter', 'envelope', 'lfo', 'gain', 'pan', 'width', 'delay', 'reverb', 'audioSelector', 'audioRouter', 'crossfader', 'audioSwitch']) expect(inside(nodePreview(type, {})!), type).toBe(true)
   })
 
   it('wavePoints is exactly as wide as the picture', () => {

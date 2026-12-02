@@ -170,6 +170,44 @@ describe('the readers', () => {
   })
 })
 
+describe('the input port of each read (I4b step 8: a routing node reads an input only while its ports have it)', () => {
+  it('a read at an input carries its port, through a sum too; one at a parameter or a switch none; a routing node never stops by silence', () => {
+    const patch: Patch = {
+      nodes: [node('in', 'trackIn'), node('a', 'gain'), node('b', 'gain'), node('l', 'lfo'), node('k', 'control'), node('sel', 'audioSelector'), node('x', 'crossfader'), node('out', 'trackOut')],
+      connections: [
+        wire('in.out', 'a.in'),
+        wire('in.out', 'b.in'),
+        wire('a.out', 'sel.in'),
+        wire('b.out', 'sel.in3'),
+        wire('a.out', 'sel.in3'),
+        wire('l.out', 'sel.param:index'),
+        wire('k.out', 'sel.param:active'),
+        wire('sel.out', 'x.in2'),
+        wire('x.out', 'out.in'),
+      ],
+    }
+    const stage = compileGraphPlan(patch, { sampleRate: RATE }).stage
+    const plan = stage.dormancy as PlanDormancy
+    const portsOf = (id: string): Array<readonly [string, number]> => {
+      const n = indexOf(stage, id)
+      const found: Array<readonly [string, number]> = []
+      for (let e = plan.readStart[n] as number; e < (plan.readStart[n + 1] as number); e++) found.push([(stage.nodes[plan.reader[e] as number] as PlanStage['nodes'][number]).id, plan.port[e] as number])
+      return found.sort((p, q) => (p[0] === q[0] ? p[1] - q[1] : p[0] < q[0] ? -1 : 1))
+    }
+    // `a` into input 0 and, summed with `b`, into input 2: a read at each; `b` at input 2 alone.
+    expect(portsOf('a')).toEqual([['sel', 0], ['sel', 2]])
+    expect(portsOf('b')).toEqual([['sel', 2]])
+    // At a parameter and at a switch: no port.
+    expect(portsOf('l')).toEqual([['sel', -1]])
+    expect(portsOf('k')).toEqual([['sel', -1]])
+    expect(portsOf('sel')).toEqual([['x', 1]])
+    // A routing node never stops when nothing arrives (it reads its choice only as it runs); a gain does.
+    expect(flagsOf(stage, 'sel') & NODE_FORWARD).toBe(0)
+    expect(flagsOf(stage, 'x') & NODE_FORWARD).toBe(0)
+    expect(flagsOf(stage, 'a') & NODE_FORWARD).toBe(NODE_FORWARD)
+  })
+})
+
 describe('what a stage reads of another (`outside`)', () => {
   it('a voice stage a shared node reads; any other: nothing in the other stages changes what its walk finds (a global node into an audio input is read as that buffer\'s silent state, with no walk)', () => {
     const voice = (extra: PatchNode[], more: PatchConnection[]): Patch => ({
@@ -202,7 +240,7 @@ describe('no feeder list (I4b step 7: forward dormancy by the buffers\' silent s
     const plan = compileInstrumentPlan(patch, { sampleRate: RATE })
     for (const stage of [plan.voice, plan.shared]) {
       expect((stage.dormancy as PlanDormancy).walks).toBe(true)
-      expect(Object.keys(stage.dormancy as PlanDormancy).sort()).toEqual(['flags', 'how', 'outside', 'readStart', 'reader', 'useParent', 'walks'])
+      expect(Object.keys(stage.dormancy as PlanDormancy).sort()).toEqual(['flags', 'how', 'outside', 'port', 'readStart', 'reader', 'useParent', 'walks'])
     }
     // Who may stop when nothing arrives is a flag: the gain (a pan's paired output and a global control at its audio input), the
     // shared delay (a `sum` boundary at its input); a generator never.

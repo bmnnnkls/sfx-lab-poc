@@ -7,7 +7,7 @@ import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationL
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
-import { downmixMatrix, layoutOf, requireNodeDefinition } from '../../src/core/dsp'
+import { downmixMatrix, layoutOf, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { createNonFiniteCount, fxGraphFromPatch, instrumentFromPatch } from '../../src/core/instrument'
 import { instantiateStage, runStage, stageContext } from '../../src/core/instrument/executor'
 import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/plan'
@@ -1433,6 +1433,86 @@ export const dormancyScene = (): SceneRun => {
   })
 }
 
+/**
+ * The routing scene's cycle, in blocks: a whole number of them in the scene's loop (4 beats at 120 BPM, 750 blocks), each half longer
+ * than the 50 ms a choice must hold (19 blocks) and the tail of what it leaves.
+ */
+export const ROUTING_CYCLE = 150
+
+/**
+ * The routing nodes (I4b step 8): an instrument whose two velocity layers (an oscillator into a filter each) an audio selector bound to
+ * the note's velocity chooses, on a voice of two unison lanes, its notes at 0.8 and 0.3 by turns (each voice runs only its layer from
+ * its second block; a voice's start resets the selector and walks at its first block's end); and an insert graph with an audio router
+ * moved between a reverb's path and a filter's every 75 blocks (half a `ROUTING_CYCLE`: what it leaves stops by silence once its tail has
+ * passed, what it goes to wakes), an audio switch before a delay turned off and on, a crossfader moved between its ends (the other
+ * branch, an oscillator, dormant at each end), and an audio selector whose index a 30 Hz square LFO moves (faster than 50 ms: every branch
+ * runs, a fade every few blocks). The probe's last row, so every earlier row keeps its place.
+ */
+export const routingScene = (): SceneRun => {
+  const base = emptyBase()
+  const patch = patchOf(
+    [
+      { id: 'note', type: 'note' },
+      { id: 'oscA', type: 'oscillator', params: { waveform: 1 } },
+      { id: 'oscB', type: 'oscillator', params: { waveform: 2 } },
+      { id: 'fA', type: 'filter', params: { cutoff: 1500 } },
+      { id: 'fB', type: 'filter', params: { cutoff: 900 } },
+      { id: 'sel', type: 'audioSelector' },
+      { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.1, sustain: 0.7, release: 0.05 } },
+      { id: 'amp', type: 'gain', params: { gain: 0.2 } },
+      { id: 'out', type: 'output' },
+    ],
+    [
+      'note.velocity>sel.param:index', 'note.pitch>oscA.param:pitch', 'note.pitch>oscB.param:pitch', 'oscA.out>fA.in', 'oscB.out>fB.in', 'fA.out>sel.in', 'fB.out>sel.in2',
+      'sel.out>amp.in', 'note.gate>env.gate', 'env.out>amp.cv', 'amp.out>out.in',
+    ],
+    { prefix: 'routing_' },
+  )
+  const fx = patchOf(
+    [
+      { id: 'in', type: 'trackIn' },
+      { id: 'r', type: 'audioRouter' },
+      { id: 'rev', type: 'reverb' },
+      { id: 'f', type: 'filter', params: { cutoff: 2000 } },
+      { id: 'sw', type: 'audioSwitch' },
+      { id: 'd', type: 'delay', params: { time: 0.01, feedback: 0.2, mix: 0.5 } },
+      { id: 'osc', type: 'oscillator', params: { waveform: 0, pitch: 57 } },
+      { id: 'x', type: 'crossfader', params: { position: 0 } },
+      { id: 'l', type: 'lfo', params: { shape: 3, rate: 30, depth: 1 } },
+      { id: 'g1', type: 'gain', params: { gain: 0.5 } },
+      { id: 'g2', type: 'gain', params: { gain: 0.25 } },
+      { id: 'pick', type: 'audioSelector' },
+      { id: 'out', type: 'trackOut' },
+    ],
+    [
+      'in.out>r.in', 'r.out>rev.in', 'r.out2>f.in', 'rev.out>out.in', 'f.out>out.in', 'in.out>sw.in', 'sw.out>d.in', 'd.out>out.in',
+      'in.out>x.in', 'osc.out>x.in2', 'x.out>out.in', 'in.out>g1.in', 'in.out>g2.in', 'g1.out>pick.in', 'g2.out>pick.in2', 'l.out>pick.param:index', 'pick.out>out.in',
+    ],
+    { prefix: 'routing_fx_' },
+  )
+  const notes = [0, 1, 2, 3].map((beat) => ({ ...createNote(60 + 2 * beat, beat, 0.5, beat % 2 === 0 ? 0.8 : 0.3), id: `routing-${beat}` }))
+  const clip = { ...createClip('routing', SESSION_LOOP_BEATS, notes), id: 'routing-clip' }
+  const voices = { ...defaultVoiceSettings(8), unison: { lanes: 2, detune: 12, spread: 0.5, blend: 1 } }
+  const track = instrumentTrack({ id: 'routing', name: 'Routing', patch, fx, voices, clips: { 0: clip } }, base.sceneCount)
+  const set = (nodeId: string, paramId: string, value: number): EngineCommand => ({ type: 'track/setParam', graph: 'fx', trackId: 'routing', nodeId, paramId, value })
+  const at: Array<EngineCommand | undefined> = Array.from({ length: ROUTING_CYCLE }, () => undefined)
+  at[0] = set('routing_fx_r', 'index', 1)
+  at[75] = set('routing_fx_r', 'index', 0)
+  at[30] = set('routing_fx_sw', 'on', 0)
+  at[105] = set('routing_fx_sw', 'on', 1)
+  at[10] = set('routing_fx_x', 'position', 1)
+  at[85] = set('routing_fx_x', 'position', 0)
+  return new SceneRun('scene/routing', { ...base, tracks: [track] }, 0, [held('routing', 48), held('routing', 52)], {
+    loopBeats: SESSION_LOOP_BEATS,
+    everyBlock: (block) => at[block % ROUTING_CYCLE],
+  })
+}
+
+/** The routing nodes' types (I4b step 8): their node rows are probed last, after every scene, so every earlier row keeps its place. */
+const ROUTING_TYPES: ReadonlySet<string> = new Set(nodeDefinitions.filter((definition) => definition.routing === true).map((definition) => definition.type))
+/** A case of a routing node: its id is `node/<type>…`. */
+export const isRoutingCase = (nodeCase: { readonly id: string }): boolean => ROUTING_TYPES.has(nodeCase.id.split('/')[1] ?? '')
+
 /** The sleep scenes' loop in beats (4 s at 120 BPM, 1500 blocks): a note at its start, then silence for the rest of it. */
 export const SLEEP_LOOP_BEATS = 8
 /** The blocks of the sleep scenes' loop in which `scene/sleep-knob` turns the return's reverb: while it counts its tail. */
@@ -1920,13 +2000,14 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const reports: SiteReport[] = []
   const scenes = probeScenes()
   for (const scene of scenes) rows.push(await measureSceneAllocation(scene))
-  const cases = nodeCases()
+  // The routing nodes' rows are left out here and probed last (I4b step 8), so every row keeps the place it had before them.
+  const cases = nodeCases().filter((nodeCase) => !isRoutingCase(nodeCase))
   const nodeRows = await measureNodeAllocations(cases)
   rows.push(...nodeRows)
   const late = lateProbeScenes()
   for (const scene of late) rows.push(await measureSceneAllocation(scene))
   // Every node type again with each numeric parameter under a curve, last, so every row above keeps its place.
-  const curved = curvedCases()
+  const curved = curvedCases().filter((nodeCase) => !isRoutingCase(nodeCase))
   const curvedRows = await measureNodeAllocations(curved)
   rows.push(...curvedRows)
   // The routed scene after everything, so every row above keeps its place; then the sets scene, the newest scene and the telemetry scene after that.
@@ -1940,7 +2021,7 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(telemetry))
   // Last, so every row above keeps its place: the lifted types at four channels (I3a step 2), a graph with downmixed inputs, a
   // graph through the executor at four channels, and an instrument whose stereo voice output crosses into the shared stage (step 3).
-  const wide: ProbeCase[] = [...wideCases(), downmixGraphCase(), liftedGraphCase(), stereoVoiceCase()]
+  const wide: ProbeCase[] = [...wideCases().filter((nodeCase) => !isRoutingCase(nodeCase)), downmixGraphCase(), liftedGraphCase(), stereoVoiceCase()]
   const wideRows = await measureNodeAllocations(wide)
   rows.push(...wideRows)
   // The bent-wheel scene and its twin at rest, after everything, so every row above keeps its place.
@@ -1980,13 +2061,19 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(sleeping))
   const sleepingKnob = sleepScene(true)
   rows.push(await measureSceneAllocation(sleepingKnob))
+  // The routing nodes (I4b step 8), after it: each alone (plain, at two channels, under a curve, at four channels), then a scene of them.
+  const routingNodes: ProbeCase[] = [...nodeCases(), ...curvedCases(), ...wideCases()].filter(isRoutingCase)
+  const routingRows = await measureNodeAllocations(routingNodes)
+  rows.push(...routingRows)
+  const routing = routingScene()
+  rows.push(await measureSceneAllocation(routing))
   if (mode !== 'off') {
-    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows])) {
+    for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes].map((nodeCase) => nodeCase.id), inlining }
 }
