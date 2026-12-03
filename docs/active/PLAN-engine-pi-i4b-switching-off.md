@@ -1952,3 +1952,4 @@ say "as *power-unread*" (tests are outside this step); the I4a worktree and this
 Numbers, the coordinator's runs: typecheck clean; 7698 unit tests (one full run before had one timeout, in
 `plan-form.diff.test.ts`, at a load of 17; it passes alone and in the second full run); golden 184; smoke 283, audio 37;
 links 170 files. The unit, golden and browser runs were on the joined tree before or during the last text corrections.
+Commit: dcae7b6.
