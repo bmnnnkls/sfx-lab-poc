@@ -431,7 +431,7 @@ Things that shipped without the check their plan asked for.
   (step 11a's long run, [build-causes](measurements/engine-pi-i4b/build-causes/README.md)). The owner accepted *Drop* on 2026-12-03.
   *Arrangement* reads 2.29 (1.56 at I4a; 4.09 in the probe before it ran the startup code), in all four runs, judged against the plan's 3.5.
   Counting runs kept in other folders and two not kept, *session-audio*, which must read 0, read 1.10 in 3 of 7 runs with the startup code and in none of 6 without it, and *switch* 0.43 in 1 of 7
-  and none of 6; the runs are too few to say whether the code causes it, and the counts are in the folder.
+  and none of 6; the runs are too few to say whether the code causes it, and the counts are in the folder. The owner accepted both readings.
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole

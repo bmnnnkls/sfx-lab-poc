@@ -2039,3 +2039,5 @@ step 11b; it came back, and no text says so now.
 and no browser run: no code under `src/` changed since step 11b's browser runs. Numbers, the coordinator's runs: typecheck clean; 7707
 unit tests and golden 184, before the last text corrections; `tests/harness` 168 after them; links 173 files.
 Commit: 691a539.
+
+After step 11c, 2026-12-03, the owner's call: the two readings over 0 (*session-audio*, *switch*) are accepted as they are (BACKLOG X24).
