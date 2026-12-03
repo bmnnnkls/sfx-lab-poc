@@ -1880,4 +1880,4 @@ step 9 (folders differ, above): scenes median 0.981, presets 0.974, per-voice 0.
 repeated; note alone 0.249 µs all read, 0.071 with three read. Allocation probe 194 rows, before the power-read change:
 every node row as before; scenes that moved: *arp* 0 to 1.71, *steal* 0.77 to 0.85, *live-arp* 0.67 to 0.84, down
 *live-arp-held* 0.87 to 0 and *switch-bypass* 1.06 to 0.87 or 1.06; the check's "scenes unmoved" does not hold to the
-letter for *arp*, by the owner's acceptance.
+letter for *arp*, by the owner's acceptance. Commit: c80cbe8.
