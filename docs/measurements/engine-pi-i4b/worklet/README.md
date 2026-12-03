@@ -31,3 +31,18 @@ the same scene (`steady-low-scene-7-final`) read 1.002 to 1.067 first, p50 0.388
 later and its p99 reads 1.17 to 1.38 against 1.16 to 1.23, from different days and bundles (I4a's were taken 2026-11-21).
 
 Runs 2 to 5 report `dirty: true`: the only dirty file is this folder's earlier reports (untracked), as the report itself lists.
+
+## After the build fixes
+
+The same five runs at `7ca8472` (steps 11b and 11c in, 2026-12-03, clean tree, load 2.1 to 3.2), reports in `after-fixes/run-1` to `run-5`.
+The traces were not kept.
+
+| Run | First callback, ms | p50 / p95 / p99, ms | Longest, ms | Underruns |
+|---|---|---|---|---|
+| 1 | 1.232 | 0.438 / 0.874 / 1.270 | 2.127 | 0 |
+| 2 | 1.218 | 0.435 / 0.902 / 1.283 | 2.550 | 0 |
+| 3 | 1.204 | 0.407 / 0.832 / 1.233 | 2.016 | 0 |
+| 4 | 1.207 | 0.436 / 0.900 / 1.317 | 2.134 | 0 |
+| 5 | 1.259 | 0.438 / 0.887 / 1.284 | 2.078 | 0 |
+
+The first callback is 1.204 to 1.259 ms, under the 2.127 ms limit in all five. `check.pass` is true in each.

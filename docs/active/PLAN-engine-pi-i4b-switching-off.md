@@ -2041,3 +2041,8 @@ unit tests and golden 184, before the last text corrections; `tests/harness` 168
 Commit: 691a539.
 
 After step 11c, 2026-12-03, the owner's call: the two readings over 0 (*session-audio*, *switch*) are accepted as they are (BACKLOG X24).
+
+The plan's Verification, what was still to run after step 11b: the worklet trace at 7ca8472, five `steady` runs of *Drop*
+([worklet](../measurements/engine-pi-i4b/worklet/README.md#after-the-build-fixes)): first callback 1.204 to 1.259 ms (limit 2.127), no
+underrun. The smoke groups and the audio specs ran on step 11b's tree (283 and 37); `src/` has not changed since. The scenes and presets
+were compared with the tree before the fixes after step 11b, and with I4a at step 11; not with I4a again. The plan is ready to land.
