@@ -1916,4 +1916,4 @@ RMS one above 1e-6), CPU only; what follows a compressor stays awake with it.
 
 Numbers: typecheck clean; 7698 unit tests (a theme test failed once in a loaded run before the last round, and passed in
 the five runs after; not looked into); golden 184 (the engineer's `--verify`: 61 of 61, before the tests-only round);
-smoke 283, audio 37; links 168 files; the engineer's probe, 194 rows, equal to step 10. No scene or preset A/B.
+smoke 283, audio 37; links 168 files; the engineer's probe, 194 rows, equal to step 10. No scene or preset A/B. Commit: bcd4508.
