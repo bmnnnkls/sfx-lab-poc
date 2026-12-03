@@ -51,7 +51,8 @@ masks without re-instantiating (ADR-0008).
    reach their duck together shared one block's budget, so in practice such a burst stays within one block's budget too
    (measured: never more than 48 units in a quantum). The budget is
    a constant in the code, chosen from the build harness's measurements so that a slice of the flagship voice's build
-   stays under 0.3 ms on the reference machine. A budget of work is deterministic and needs no clock; it bounds the
+   stays under 0.3 ms on the reference machine. A slice of the shipped content's builds may take about 0.6 ms at its 99th
+   percentile, accepted for now (BACKLOG X31). A budget of work is deterministic and needs no clock; it bounds the
    work, not a garbage collection that falls in a slice. With no budget set, a build finishes inside its command: before
    the engine's first render, in a bounce, in the tests. It is installed there too, unless it ducks a graph that has
    played or fades down an input there (rule 3): then it is installed at the block's edge after the dip or the fade,

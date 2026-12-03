@@ -914,6 +914,11 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     listening data that differs; the 16 × 8 build and the flagship's slice p99 within 25% of I4a's in one session, an edit's
     memory at 12.5 MB or less, *arrangement* at 3.5 B a block or less; no scene and no preset over 3% slower than step 11a's
     tree; every suite, every smoke group and the audio specs.
+11c. **The probe runs the startup code first** (the owner's call on 2026-12-03). `measureAllocations` calls
+    `warmNodeCreates` before its first row, as `prepareEngine` does in the app. Nothing under `src/` changes.
+    *Check:* every row is listed before and after, two runs after; *arrangement* at 3.5 B a block or less; every scene that
+    must read 0 does; the new figures are in `reference/baselines.md` and BACKLOG X24, and `verification.md` says what the
+    probe runs first.
 
 ## Behavior changes
 
@@ -2015,3 +2020,7 @@ give the older bound and the older startup text (for the landing); `listeningSha
 
 Numbers, the coordinator's runs: typecheck clean; 7707 unit tests; golden 184; smoke 283, audio 37; links 172 files.
 Commit: b7d652e.
+
+After step 11b, 2026-12-03, the owner's calls: the probe runs the startup code first, as step 11c; ADR-0010 rule 2 says that a
+slice of the shipped content may take about 0.6 ms for now (edited with this entry); *Drop* at 5.14 B a block, up from 0.57, is
+accepted: step 11a's long run shows it falling to 0.3 to 1.4 as the code warms.
