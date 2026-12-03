@@ -898,6 +898,14 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     (`doc-workflow.md`); `reference/baselines.md` with the harness after I4b; `render-references.ts --verify` against
     step 7's set.
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification.
+11a. **Why builds and two scenes cost more** (the owner's call on 2026-12-03, after step 11). An investigation: no change
+    under `src/` is kept. Three costs rose over I4a: a build slice's p99 on the shipped content (0.60 to 0.62 ms against 0.34
+    to 0.36, the bound 0.3) with the flagship's build time, from steps 2, 7 and 8; the memory an edit of the 80-node voice
+    allocates (14.0 to 14.8 MB against 6.9 to 8.2); and the bytes a block of *Drop* (5.14 against 0.57) and *arrangement*
+    (4.4 to 5.0 against 1.56).
+    *Check:* for each, the code that causes it, shown by a profile or by a trial change that moves the number, with "measured"
+    and "inferred" kept apart, or "no cause found" with what was ruled out; for each cause a proposed fix with its measured gain,
+    its size and its risk to the sound, for the owner to choose from; the tree unchanged at the end.
 
 ## Behavior changes
 
@@ -1953,3 +1961,9 @@ Numbers, the coordinator's runs: typecheck clean; 7698 unit tests (one full run 
 `plan-form.diff.test.ts`, at a load of 17; it passes alone and in the second full run); golden 184; smoke 283, audio 37;
 links 170 files. The unit, golden and browser runs were on the joined tree before or during the last text corrections.
 Commit: dcae7b6.
+
+After step 11, 2026-12-03, the owner's calls on what it left: **accepted**, the `low-light/drone/idle` row, the note-on blocks
+with parts off, the sleeping return's cost, and the new scenes that do not read 0 (*switch-bypass*, *dormancy*, *sleep-knob*,
+*power*, *power-unread*); **to be investigated** before the landing, as step 11a, the slice p99 and the build time, the memory an
+edit allocates, and the bytes a block of *Drop* and *arrangement*. `feat/engine-pi` was moved forward to 882b86b with the owner's
+leave, the main checkout's older, identical copy of the docs discarded.

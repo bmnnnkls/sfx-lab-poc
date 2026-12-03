@@ -488,7 +488,8 @@ Things that shipped without the check their plan asked for.
     `scene/dormancy` 2.90 B a block;
   * notes: an off note node still gathers its input; the note controls call `flattenScopes` on every call on the main thread (3.9 µs
     against 2.3 with three note uses); the whole note spec is posted at every switch.
-- **X31 What I4b costs that its plan did not allow.** None of it is accepted yet.
+- **X31 What I4b costs that its plan did not allow.** The owner accepted all but the first, the graph build, on 2026-12-03; that
+  one is I4b's step 11a.
   * the graph build is slower than I4a's in the same session: a slice's p99 on the shipped content's 75 plans is 0.60 to 0.62 ms
     against 0.34 to 0.36 (target 0.3), 32x4 takes 8.4 ms against 5.5 to 7.2, and an edit of the 80-node voice allocates 14.0 to
     14.8 MB against 6.9 to 8.2. Built at each step's commit, the p99 jumps at step 2 (0.36 to 0.5 to 0.6) and stays; the 16x8 build
