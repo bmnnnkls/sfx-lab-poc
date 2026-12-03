@@ -864,8 +864,10 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     after a short pause. ADR-0005 and ADR-0008 rules 8 and 9 gain the sentence that says so. Its switch, its bypass and
     the wakes by its own switch, a use or backward dormancy stay as they are.
     *Check:* the case above equals the render with sleep off from the first block of sound within −80 dBFS, in plain
-    silence, after a switch, after an install, under an LFO on the threshold, in shared and insert stages and behind a
-    stopped part, at absences from one block to 10 s; every render without a compressor exact (golden, the twin); a
+    silence, after a switch, after an install, under an LFO on the threshold (in plain silence), in shared and insert
+    stages and behind a stopped part, at absences from one block to 10 s; step 6's limit stands (a part woken behind a
+    stopped one has its wired parameters start without the ramp from the block before, so an LFO can part the first one
+    or two blocks of the wake); every render without a compressor exact (golden, the twin); a
     compressor's switch and bypass renders bit for bit as at step 10; it does sleep in the end; nothing allocated.
 11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
     routing nodes, the power control; its "No hanging notes" bullet and its line on a node's bypass switch, both untrue
@@ -1891,3 +1893,27 @@ repeated; note alone 0.249 µs all read, 0.071 with three read. Allocation probe
 every node row as before; scenes that moved: *arp* 0 to 1.71, *steal* 0.77 to 0.85, *live-arp* 0.67 to 0.84, down
 *live-arp-held* 0.87 to 0 and *switch-bypass* 1.06 to 0.87 or 1.06; the check's "scenes unmoved" does not hold to the
 letter for *arp*, by the owner's acceptance. Commit: c80cbe8.
+
+Step 10a: the compressor's silence (the owner's choice A). `DspNode.atRest?()`: whether what a node holds, with no tail and
+no reset, could still audibly change what it makes of sound arriving now. `listen` (`silence.ts`) asks it last, right
+before a stop by silence, fed or not, of every instance; nothing else asks. Only the compressor answers: at rest at a
+follower state of 1e-12 or less. Its switch, bypass and other wakes are as they were (1536 and 1500 renders equal).
+ADR-0005 (`DspNode`), ADR-0008 rules 8 and 9. The case: peak of the first two blocks after 4 s of silence 0.0156 before,
+0.3248 now and awake. It stays awake after 0 dBFS for 0.139, 3.317 and 13.816 s at release 5, 120 and 500 ms. No other
+shipped node was found with the fault (every type that can stop by silence rendered; *Edge* not exercised, it has no
+audio input).
+
+**Reviews.** No blocker. DSP: the whole engine against static, 400 renders, 0 over −80 dBFS (HEAD 248), worst −144.5; 5164
+renders without a compressor bit for bit; a planted threshold of 1e-2 is seen. Shoulds fixed in one round: the twin no
+longer saw a check that read only a node's first output (its ten cells run again with `atRest` out of engine and twin,
+and `p < 1` fails); the exemptions in `dormancy-twin.test.ts` narrowed to 20 named cells and to `HOLDING`; the two ADRs'
+wording. Not seen failing by a mutation of its own: that test's "in the very next block" line and the `HOLDING` slice.
+**Check not met as first written**, its sentence amended by the coordinator and the owner told: an LFO on a compressor's
+threshold or make-up behind a part that stopped departs from the awake render in the first one or two blocks of a wake
+(worst measured −26.3 dBFS at 20 Hz on the make-up), by step 6's limit on a woken node's wired parameters, which every
+node has. **Limits** (step 11): a quiet input that is not zero keeps a peak compressor awake while it is above 1e-12 (an
+RMS one above 1e-6), CPU only; what follows a compressor stays awake with it.
+
+Numbers: typecheck clean; 7698 unit tests (a theme test failed once in a loaded run before the last round, and passed in
+the five runs after; not looked into); golden 184 (the engineer's `--verify`: 61 of 61, before the tests-only round);
+smoke 283, audio 37; links 168 files; the engineer's probe, 194 rows, equal to step 10. No scene or preset A/B.

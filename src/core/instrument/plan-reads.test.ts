@@ -371,7 +371,8 @@ describe('an install', () => {
 
 /*
  * The check before a node stops for silence asks about every output (ADR-0008 rule 8), read or not: a compressor whose `gr` nothing reads
- * runs on until its gain reduction is gone, and does not wake with it. Each render against one by a plan whose outputs are all marked as
+ * runs on until its gain reduction is gone, and does not wake with it. The compressor of these tests does not answer `atRest`, the
+ * question that keeps the shipped one awake for longer than this check (`compressor-rest.test.ts`). Each render against one by a plan whose outputs are all marked as
  * read after it was compiled (its dormancy as it is): the engine as it was before the mark. Checks that only ask about the read outputs
  * stop the compressor early and part from it in each case.
  */
@@ -397,6 +398,7 @@ describe('the check before a stop reads the unread outputs too', () => {
     const create = definition.create
     definition.create = (setup: NodeSetup): DspNode => {
       const node = create(setup)
+      ;(node as { atRest?: undefined }).atRest = undefined
       const process = node.process.bind(node)
       node.process = (context: ProcessContext, io: NodeIO, params: ParamFrame): void => {
         turns++

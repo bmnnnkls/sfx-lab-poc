@@ -255,7 +255,8 @@ describe('an install over a node silence stopped', () => {
     const base = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'c', type: 'compressor' }, { id: 'out', type: 'trackOut' }], ['in.out>c.in', 'c.out>out.in'])
     const fx = fxOf(base)
     const compressor = spyOn(nodeOf(stageOf(fx), 'c'))
-    play(fx, 600, (b) => b < 20)
+    // At 120 ms of release it runs on for about 3.3 s of silence, until it has let go (rule 8).
+    play(fx, 1400, (b) => b < 20)
     expect(stateOf(stageOf(fx), 'c')).toBe('sleeping')
     const calls = compressor.calls()
     const read = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'c', type: 'compressor' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>c.in', 'c.out>out.in', 'c.gr>g.cv', 'in.out>g.in', 'g.out>out.in'])
@@ -271,7 +272,7 @@ describe('an install over a node silence stopped', () => {
     expect(compressor.resets()).toBe(0)
     expect(compressor.calls()).toBe(calls)
     const kept = spyOn(nodeOf(stageOf(next), 'c'))
-    play(next, 20, () => false, undefined, 600)
+    play(next, 20, () => false, undefined, 1400)
     expect(kept.calls()).toBe(20)
   })
 })

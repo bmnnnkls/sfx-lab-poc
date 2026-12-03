@@ -27,7 +27,7 @@ import {
   tailFramesOf,
   voiceStartCells,
 } from './dormancy-twin-fixtures'
-import { HELD_BY_UNREAD, checkedPlain, everyCell } from './dormancy-twin-silence'
+import { COUNTED_FIRST, HELD_BY_UNREAD, HOLDING, LETS_GO, checkedPlain, everyCell } from './dormancy-twin-silence'
 
 /*
  * The twin (I4b step 6's check, extended for step 7; REPORT-i4b-dormancy section 6, option C; `dormancy-twin-fixtures.ts` states the
@@ -481,7 +481,9 @@ describe('2g. verify before stopping (reading 23)', () => {
     }
     // A node with no counted turn behind it stops as reading 12 says. A node with no tail has one only where another rule gave it a turn
     // inside its count (its own switch fading, reading 1; a first block, reading 11): asked there, it wrote the zeros of its silent inputs
-    // and stops; nowhere does the check hold one, but for a compressor, by its gain reduction (the cells made for it, each held).
+    // and stops; nowhere does the check hold one, but for a compressor, by its gain reduction: after turns reading 25 gave it, or in the
+    // cells where another rule gives it a turn while it still holds (`COUNTED_FIRST`: the ten made for it with `atRest` not answered,
+    // eight of them as they ship, and the two with a release of 5 ms and its feeder off, switched off with it and on 3 blocks later).
     const asked = verdicts().flatMap((verdict) => verdict.twin.checks.map((check) => ({ verdict, check })))
     const typeOf = (verdict: Verdict, id: string): string | undefined => verdict.walked.structures.map((structure) => structure.type.get(id)).find((type) => type !== undefined)
     const tailless = asked.filter(({ verdict, check }) => factsOf(typeOf(verdict, check.id) ?? 'gain').def.tailSeconds === undefined)
@@ -489,7 +491,12 @@ describe('2g. verify before stopping (reading 23)', () => {
     const reduced = verdicts().filter((verdict) => verdict.cell.kinds.includes(HELD_BY_UNREAD))
     expect(reduced.length).toBe(10)
     for (const verdict of reduced) expect(verdict.twin.checks.filter((check) => !check.stopped && typeOf(verdict, check.id) === 'compressor').length, verdict.cell.name).toBeGreaterThan(1)
-    expect(tailless.filter(({ verdict, check }) => !check.stopped && !(reduced.includes(verdict) && typeOf(verdict, check.id) === 'compressor')).map(({ verdict, check }) => `${verdict.cell.name}: ${check.id} at ${check.block}`)).toEqual([])
+    const first = verdicts().filter((verdict) => verdict.cell.kinds.includes(COUNTED_FIRST))
+    expect(first.length).toBe(20)
+    const afterRest = ({ verdict, check }: (typeof asked)[number]): boolean => verdict.twin.unrested.some((turn) => turn.key === check.key && turn.id === check.id && turn.block < check.block)
+    expect(tailless.filter((each) => !each.check.stopped && !(typeOf(each.verdict, each.check.id) === 'compressor' && (first.includes(each.verdict) || afterRest(each)))).map(({ verdict, check }) => `${verdict.cell.name}: ${check.id} at ${check.block}`)).toEqual([])
+    // None of those cells is named for nothing.
+    expect(first.filter((verdict) => !tailless.some((each) => each.verdict === verdict && !each.check.stopped && !afterRest(each))).map((verdict) => verdict.cell.name)).toEqual([])
     const neverFed = verdicts().filter((verdict) => verdict.cell.kinds.includes('never fed') && !verdict.cell.kinds.includes('chain of sleepers'))
     expect(neverFed.length).toBeGreaterThan(3)
     expect(neverFed.flatMap((verdict) => verdict.twin.checks.filter((check) => check.id === 'x' && check.block <= at(40, verdict.cell.frames)).map((check) => `${verdict.cell.name}: at ${check.block}`))).toEqual([])
@@ -642,14 +649,14 @@ describe('3b. the twin\'s rules for the stop by silence, each one changed', () =
       // (A tail turned down never pulls the deadline in: worked out once, it gives the same schedule; the deadline's own mutation below.)
       ['the count against a tail worked out once', { tailOnce: true }, of(['the tail turned up'])],
       ['a shortened tail cutting the count (f − s < T, T current)', { shortenedCuts: true }, of(['the tail turned down'])],
-      // Rule 8's nodes a running LFO moves: measured from each change, they never stop (not a gain, whose tail is 0, nor the filter at
+      // Rule 8's nodes a running LFO moves: measured from each change, they never stop (not a gain or a compressor, whose tail is 0, nor the filter at
       // 20 kHz, whose tail is under a block).
-      ['the deadline measured from the change (f + frames + T_new)', { deadlineFromChange: true }, of(['stopped silence']).filter((verdict) => (verdict.cell.kinds.includes('a running LFO on a route') || verdict.cell.kinds.includes('a running LFO on a binding')) && !verdict.cell.name.startsWith('a gain') && !verdict.cell.name.includes('20 kHz'))],
+      ['the deadline measured from the change (f + frames + T_new)', { deadlineFromChange: true }, of(['stopped silence']).filter((verdict) => (verdict.cell.kinds.includes('a running LFO on a route') || verdict.cell.kinds.includes('a running LFO on a binding')) && !verdict.cell.name.startsWith('a gain') && !verdict.cell.kinds.includes(LETS_GO) && !verdict.cell.name.includes('20 kHz'))],
       ['"fed" kept across a voice\'s start from silence', { fedThroughStart: true }, of(['fed cleared at a voice\'s start'])],
       ['a node never fed waits its tail out', { neverFedWaits: true }, of(['never fed'])],
       ['the scan at 1e-4', { threshold: 1e-4 }, of(['over the threshold'])],
       ['the scan at 1e-6', { threshold: 1e-6 }, of(['under the threshold'])],
-      ['no scan', { threshold: 0 }, [...of(['quiet input', 'sleep'], ['back inside the count', 'back before the whole chain has stopped', 'awake under a moving table']), ...of(['a voice from silence while a shared effect sleeps'])]],
+      ['no scan', { threshold: 0 }, [...of(['quiet input', 'sleep'], ['back inside the count', 'back before the whole chain has stopped', 'awake under a moving table', HOLDING]), ...of(['a voice from silence while a shared effect sleeps'])]],
       // (A count that would start in a first block: since a voice's start clears "fed" (reading 4), a node silent there is never fed and
       // stops in the second block whenever its count started, so that rule moves no cell; it stays in \`STEP_SIX\` to sort step 6's.)
       ['what only its parameters read stops and returns with the node (one walk)', { oneWalk: true }, of(['a modulator behind a sleeper'], ['a modulator read elsewhere', 'awake under a moving table'])],
@@ -659,6 +666,8 @@ describe('3b. the twin\'s rules for the stop by silence, each one changed', () =
       ['a global producer\'s wake read on time', { globalWakeOnTime: true }, of(['a global producer\'s wake'])],
       // The owner's rule of 2026-11-29 on the stop, taken back.
       ['a stop at the deadline with no check of the last turn\'s output (reading 23 taken back)', { noVerify: true }, of(['held past its deadline by the check'])],
+      // The owner's rule of 2026-12-03, taken back: a compressor stops with its gain reduction held.
+      ['a stop whatever the node holds (reading 25 taken back)', { noRest: true }, [...of([LETS_GO]), ...of([HOLDING])]],
       // The owner's rule of 2026-11-29 on installs, taken back as the engine had it: at an install's first block the check reads the new
       // zeroed buffers and stops a node it holds (every install from the deadline to the stop, the node not yet stopped there).
       ['a kept node stopping in the block after an install\'s adopt, the check reading zeroed buffers (reading 24 taken back)', { stopAtInstall: 'zeroed' }, of(['an install past the deadline']).filter((verdict) => {
@@ -775,7 +784,7 @@ describe('coverage', () => {
       const reach = of.map((verdict) => reachOf(verdict))
       return { cells: of.length, silent: reach.filter((each) => each.silent > 0).length, quiet: reach.filter((each) => each.quiet > 0).length, wakes: reach.filter((each) => each.silentWakes > 0).length }
     }
-    const SILENCE = ['quiet input', 'stopped silence', 'chain of sleepers', 'a sum of a quiet entry and a stopped source', 'a wake by the feeder coming back', 'a parameter while it counts', 'a bound knob held still', 'a set while it counts', 'a curve while it counts', 'the tail turned up', 'the tail turned down', 'never fed', 'fed by a first block', 'a modulator behind a sleeper', 'the LFO that kept it awake stops', 'under the threshold', 'a table pinned at its range\'s end', 'an install while it counts', 'an install at the block it stops in', 'an install while it sleeps', 'an install at the block it wakes in', 'silence and backward dormancy on one node', 'a shared effect after voices that end', 'a voice from silence while a shared effect sleeps', 'the other layer\'s filter in a voice from silence', 'a count from a voice\'s start', 'a count restarted after another absence', 'another absence past the tail', 'own switch while it counts', 'a use while it counts', 'a global producer\'s wake', 'a running LFO on a binding', 'a block-rate table pinned', 'an audio-rate table pinned', 'a tail shortened mid-count', 'fed cleared at a voice\'s start', 'a check before the stop', 'held past its deadline by the check', 'kept awake by the check', 'an install while the check is asked', 'reverb', 'delay', 'filter', 'gain', 'compressor']
+    const SILENCE = ['quiet input', 'stopped silence', 'chain of sleepers', 'a sum of a quiet entry and a stopped source', 'a wake by the feeder coming back', 'a parameter while it counts', 'a bound knob held still', 'a set while it counts', 'a curve while it counts', 'the tail turned up', 'the tail turned down', 'never fed', 'fed by a first block', 'a modulator behind a sleeper', 'the LFO that kept it awake stops', 'under the threshold', 'a table pinned at its range\'s end', 'an install while it counts', 'an install at the block it stops in', 'an install while it sleeps', 'an install at the block it wakes in', 'silence and backward dormancy on one node', 'a shared effect after voices that end', 'a voice from silence while a shared effect sleeps', 'the other layer\'s filter in a voice from silence', 'a count from a voice\'s start', 'a count restarted after another absence', 'another absence past the tail', 'own switch while it counts', 'a use while it counts', 'a global producer\'s wake', 'a running LFO on a binding', 'a block-rate table pinned', 'an audio-rate table pinned', 'a tail shortened mid-count', 'fed cleared at a voice\'s start', 'a check before the stop', 'held past its deadline by the check', 'kept awake by the check', 'an install while the check is asked', LETS_GO, 'reverb', 'delay', 'filter', 'gain', 'compressor']
     for (const kind of SILENCE) {
       const reach = silent(kind)
       report(`silence, kind ${kind}: ${reach.cells} cells, ${reach.silent} with a node stopped by silence (${reach.quiet} with a quiet cause), ${reach.wakes} with a wake by silence`)
@@ -792,13 +801,19 @@ describe('coverage', () => {
       expect(reach.filter((each) => each.silent > each.quiet).length, `blocks of ${frames}`).toBeGreaterThan(0)
       expect(reach.filter((each) => each.silentResets > 0).length, `blocks of ${frames}`).toBeGreaterThan(0)
     }
-    const partStopped = (verdict: Verdict, ids: readonly string[]): boolean => verdict.schedule.silent.some((block) => [...block.values()].some((causes) => ids.some((id) => causes.has(id))))
-    for (const [kind, ids] of [['never', ['x']], ['over the threshold', ['x']], ['awake under a moving table', ['x', 'p']], ['back inside the count', ['x']]] as const) {
+    const firstNote = (verdict: Verdict): number => verdict.cell.events.find((event) => event.kind === 'noteOn')?.block ?? 0
+    const partStopped = (verdict: Verdict, ids: readonly string[], from = 0): boolean => verdict.schedule.silent.slice(from).some((block) => [...block.values()].some((causes) => ids.some((id) => causes.has(id))))
+    for (const [kind, ids] of [['never', ['x']], ['over the threshold', ['x']], ['awake under a moving table', ['x', 'p']], ['back inside the count', ['x']], [HOLDING, ['x', 'd']]] as const) {
       const of = verdicts().filter((verdict) => verdict.cell.kinds.includes(kind))
       expect(of.length, kind).toBeGreaterThan(3)
-      // (The *Send* is the part that never stops in its cells; the gain it reads does.)
-      expect(of.filter((verdict) => partStopped(verdict, verdict.cell.kinds.includes('sideEffects') ? ['snd'] : ids)).map((verdict) => verdict.cell.name), kind).toEqual([])
+      // (The *Send* is the part that never stops in its cells; the gain it reads does. A compressor in an instrument is read from the first
+      // note: before it nothing has been fed, and one that holds nothing stops.)
+      expect(of.filter((verdict) => partStopped(verdict, verdict.cell.kinds.includes('sideEffects') ? ['snd'] : ids, kind === HOLDING ? firstNote(verdict) : 0)).map((verdict) => verdict.cell.name), kind).toEqual([])
     }
+    // Reading 25: in each cell made for it the compressor is given a turn by it and stops in the very next block, so in the same silence.
+    const rested = verdicts().filter((verdict) => verdict.cell.kinds.includes(LETS_GO))
+    expect(rested.length).toBeGreaterThan(40)
+    expect(rested.filter((verdict) => !verdict.twin.unrested.some((turn) => turn.id === 'x' && verdict.schedule.silent[turn.block + 1]?.get(turn.key)?.has('x') === true)).map((verdict) => verdict.cell.name)).toEqual([])
     for (const kind of ['a read value output', 'a tail at the cap', 'a generator', 'sideEffects', 'a bypassed feeder passing']) expect(verdicts().filter((verdict) => verdict.cell.kinds.includes(kind)).length, kind).toBeGreaterThan(1)
     // A voice reused from silence with a part dormant at its last note's end, at every block length (the case reading 4 first got wrong).
     for (const frames of [128, 37, 1]) {

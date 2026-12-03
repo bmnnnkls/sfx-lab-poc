@@ -32,6 +32,13 @@ const DETECTOR = 7
 const NEGLIGIBLE = 1e-300
 /** `toDecibels`'s threshold: a level at or under it reads `FLOOR_DB`. */
 const QUIET = 1e-6
+/**
+ * The follower's state at or under this is let go of (`atRest`): `QUIET` squared, so a level at `QUIET` in either detector (a power in
+ * `rms`), which reads the floor, as no state at all does, and stays under it if the detector changes. Lower than where the last setting
+ * stops turning down (−72 dB), since the state also moves the first frames of the attack of the next sound: what is left here moves its
+ * reduction by under 5e-6 dB (a hard knee at −60 dB, `rms`).
+ */
+const LET_GO = QUIET * QUIET
 /** `FLOOR_DB` as this module's own constant: the loop reading the imported binding boxed a number a frame. */
 const FLOOR = FLOOR_DB
 
@@ -62,7 +69,7 @@ export const reductionDb = (over: number, slope: number, knee: number): number =
  * their time or the rate differs (rule 3); under a parameter buffer Attack and Release are sampled once per stretch of 16
  * frames, at its last frame (an `exp` each, at most every 16 frames, rule 3; I1 worked them out every frame), and every other
  * setting, which enters the gain directly, is read per frame. Silent input gives silent output, so there is no tail; the
- * gain it holds recovers over the release on its own.
+ * gain it holds recovers over the release on its own, so it runs on in silence until it has let go (`atRest`).
  */
 class Compressor implements DspNode {
   /** The settings that enter the gain computation directly; Attack and Release make the coefficients and are sampled. */
@@ -85,6 +92,10 @@ class Compressor implements DspNode {
     this.held.reset()
     this.state = 0
     this.seenRate = Number.NaN
+  }
+
+  atRest(): boolean {
+    return this.state <= LET_GO
   }
 
   private derive(): void {

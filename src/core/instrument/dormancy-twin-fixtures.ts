@@ -131,6 +131,10 @@ export const sine = (n: number): number => Math.fround(0.1 * Math.sin((2 * Math.
  *    engine's. Otherwise it takes its turn in f and asks again at its next. A node with no counted turn behind it stops as reading 12
  *    says: never fed (reading 13), a tail of 0, or a deadline already passed in the count's first block. A node silence has stopped
  *    stays stopped (reading 15): the check is asked only of one still taking its turns.
+ * 25. **At rest** (the owner's rule of 2026-12-03; numbered last, read beside 12 and 23). Where N would stop in block f by readings 12, 13
+ *    and 23 (fed or not, its first all-silent block included), it stops only if every instance of it that answers `atRest` says it is, as
+ *    the twin's own render left it; an instance without the question is. Otherwise it takes its turn in f, a counted one, and is asked
+ *    again at its next. Asked of no other absence (a switch, a use, backward dormancy), nor of a node silence has stopped.
  * 24. **The block after an install's adopt** (the owner's rule of 2026-11-29; numbered last, read beside 11, which it extends from a
  *    node an install made new to the nodes it keeps). In the first block an install's version renders in, nothing stops by silence in
  *    that stage copy: a node that counts only counts there (its count starts there if none runs, and a running one is not restarted,
@@ -184,7 +188,7 @@ export const sine = (n: number): number => Math.fround(0.1 * Math.sin((2 * Math.
  *    after it is fed by it: after a part that is off from a voice's first frame, the first node stops in the second block (never fed)
  *    and each node behind it waits its own tail out from there.
  */
-export const READINGS = 24
+export const READINGS = 25
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // What a node type declares
@@ -370,6 +374,8 @@ export interface TwinCell {
    */
   readonly sameAs?: string
   readonly sameFrom?: number
+  /** No instance answers `atRest` (reading 25), in the walked render and in the twin alike: the cells where the check alone must hold a compressor. */
+  readonly forgets?: true
 }
 
 export const flatGraph = (nodes: readonly CellNode[], wires: readonly string[], uses: FlatGraph['uses'] = {}): Nested => nest({ nodes, wires, uses })
@@ -706,6 +712,7 @@ const render = (cell: TwinCell, mode: DormancyMode, watcher?: Watcher): Rendered
       }
     }
     const copies = host.copies()
+    if (cell.forgets === true) for (const copy of copies) for (const node of copy.stage.nodes) for (const run of node.runs) (run as { atRest?: DspNode['atRest'] }).atRest = undefined
     watcher?.before?.(b, copies)
     const structure = structures[versions[b] as number] as Structure
     const states = copies.map((copy) => [copy, snapOf(copy, undefined, structure, made)] as const)
@@ -947,6 +954,8 @@ export interface TwinModel {
    * turn (`'own'`) or, as the engine did, the new zeroed buffers the adopt handed it (`'zeroed'`: the check finds them quiet).
    */
   readonly stopAtInstall?: 'own' | 'zeroed'
+  /** Reading 25 taken back (step 10's): a node stops by silence whatever it holds. */
+  readonly noRest?: boolean
 }
 
 /** The rules of step 6 where step 7 changes them, each a model: with all of them the twin is step 6's (no sleep, no scan). */
@@ -962,6 +971,7 @@ export const STEP_SIX: ReadonlyArray<readonly [string, TwinModel]> = [
   ['a global producer never stops its readers (no forward crossing from the global stage)', { globalNeverStops: true }],
   ['a stop at the deadline with no check of the last turn\'s output', { noVerify: true }],
   ['a kept node stopping by silence in the block after an install\'s adopt', { stopAtInstall: 'own' }],
+  ['a stop whatever the node holds', { noRest: true }],
 ]
 
 /** The scan's threshold: −100 dBFS (decision 12). */
@@ -978,6 +988,8 @@ export interface TwinRun {
   readonly wakes: readonly TwinWake[]
   /** Each check of reading 23, where the schedule is made: a node past its deadline with a counted turn behind it. */
   readonly checks: readonly TwinCheck[]
+  /** Each turn reading 25 gave a node that would have stopped, where the schedule is made. */
+  readonly unrested: ReadonlyArray<{ readonly block: number; readonly key: string; readonly id: string }>
 }
 
 /** Reading 23's check in block `block`: the largest |x| its last (counted) turn wrote, and whether it stopped (under `STOP_CHECK`). */
@@ -1142,6 +1154,7 @@ const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { 
   const would: Array<Map<string, Set<string>>> = []
   const wakes: TwinWake[] = []
   const checks: TwinCheck[] = []
+  const unrested: Array<{ block: number; key: string; id: string }> = []
   let block = -1
   let structure: Structure | null = null
   /** The walk's views of the block's copies (where the schedule is made). */
@@ -1312,8 +1325,15 @@ const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { 
       checks.push({ block, key: slot.key, id: slot.id, peak, stopped: !loud })
       if (loud) return awake
     }
+    if (!resting(slot)) {
+      unrested.push({ block, key: slot.key, id: slot.id })
+      return awake
+    }
     return stop()
   }
+
+  /** Reading 25: every instance of it that answers the question is at rest, as this render left it. */
+  const resting = (slot: Slot): boolean => model.noRest === true || slot.node.runs.every((run) => run.atRest?.() !== false)
 
   /** Its last turn was taken inside the running count (in a block at or after the count's start), so with every wired audio input silent. */
   const countedTurn = (book: Book): boolean => book.count !== null && book.lastEnd > book.count
@@ -1359,7 +1379,8 @@ const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { 
     const facts = factsOf(slot.type)
     const fed = (book.fed && !(book.backwardSince && facts.keepsInput && slot.wired)) || model.neverFedWaits === true
     if (fed && start - (book.count ?? start) < tail) return false
-    return !(fed && model.noVerify !== true && countedTurn(book) && !((installFirst && model.stopAtInstall === 'zeroed' ? 0 : book.peak) < STOP_CHECK))
+    if (fed && model.noVerify !== true && countedTurn(book) && !((installFirst && model.stopAtInstall === 'zeroed' ? 0 : book.peak) < STOP_CHECK)) return false
+    return resting(slot)
   }
 
   /** Per copy, the block it was last seen rendering in (a call into it). */
@@ -1748,7 +1769,7 @@ const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { 
       }
     },
   })
-  return { run: { rendered, would, wakes, checks }, schedule: { dormant, backward, silent } }
+  return { run: { rendered, would, wakes, checks, unrested }, schedule: { dormant, backward, silent } }
 }
 
 /** The twin of `cell` on a schedule already made (`oracle`'s), under `model`: for the twin's own mutations and the hand-built checks. */

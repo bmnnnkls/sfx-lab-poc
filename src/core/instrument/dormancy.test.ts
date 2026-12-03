@@ -492,8 +492,10 @@ describe('forward: nothing running feeds it at an audio input, its tail passed (
       expect(state, label).toBe('running')
       expect(sameBits(walk, plain), label).toBe(true)
     }
-    // Its `gr` unread: nothing it gives at rest is read, so it goes forward dormant once its source has stopped (it declares no tail).
-    const { walk, plain, state } = bothWays(compressor(null), 300, 40, 'c')
+    // Its `gr` unread: nothing it gives at rest is read, so it goes forward dormant once its source has stopped and it has let go (it
+    // declares no tail: 120 ms of release from 0 dBFS, about 3.3 s). Not before: it holds 34.8 dB of reduction there.
+    expect(bothWays(compressor(null), 300, 40, 'c').state).toBe('running')
+    const { walk, plain, state } = bothWays(compressor(null), 1400, 40, 'c')
     expect(state).toBe('dormant')
     expect(sameBits(walk, plain)).toBe(true)
   })

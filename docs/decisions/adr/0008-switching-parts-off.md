@@ -145,8 +145,11 @@ on and fed, but by silence (rule 9).
      block whose start is not before the deadline, and only if its own output in its last counted turn was under
      −80 dBFS; otherwise it runs on and asks again. A node with no declared tail stops in the first silent block, and one
      whose inputs have been silent since its state was last reset (a voice's start from silence among the resets) has
-     nothing to ring out and stops at once. The time it does not run for another reason (its switch, a module use, rule
-     7) is no part of a count: it is frozen then, not ringing out, and the count starts again at its next silent turn.
+     nothing to ring out and stops at once. None of them stops, fed or not, while an instance of it answers that it is
+     not at rest (ADR-0005 `atRest`): it runs on and is asked again at its next silent turn, so the compressor stops
+     only once it has let go of its gain reduction. The question is asked for this stop alone. The time it does not
+     run for another reason (its switch, a module use, rule 7) is no part of a count: it is frozen then, not ringing
+     out, and the count starts again at its next silent turn.
    * **The wake** is in the block one of those buffers is no longer silent, at the node's turn (what writes them ran
      before it), so no block late: reset where it keeps its input in its state (rule 6), with no input fade (rule 4),
      its wired parameters from their sources' frame 0, whose modulators ran on while it was stopped (rule 7).
@@ -171,7 +174,8 @@ on and fed, but by silence (rule 9).
    and of an insert graph once a block, before their nodes run: what the graph is handed, for *Track in*, *Return in*,
    *Group in* and *Master in*, and the target of each voice→shared boundary that sums the voices. A node that rule 8
    lets stop, whose wired audio inputs read only silent buffers, one of them quiet, sleeps: the count, the deadline, the
-   stop and the wake are rule 8's. What a sleeping node leaves on its outputs is quiet too, so silence travels
+   stop (a node not at rest runs on: the compressor while its detector follows a quiet input above the level it lets go
+   at) and the wake are rule 8's. What a sleeping node leaves on its outputs is quiet too, so silence travels
    downstream as the buffers' state and no other node scans. A silent buffer keeps its cause, stopped (rule 8) or quiet,
    quiet winning where both meet. Never: generators, `sideEffects`, a tail at the cap, or, where a quiet buffer is among
    its inputs, a node one of whose tables moved in the block it last ran (a parameter a running source modulates: a

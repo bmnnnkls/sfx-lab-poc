@@ -46,6 +46,12 @@ interface DspNode {
    * takes its choice at frame 0.
    */
   readonly live?: number
+  /**
+   * Only for a node that holds state with no tail, which no wake resets (the compressor's gain reduction): whether what it
+   * holds could not audibly change what it would make of sound arriving now, at any setting. Asked only where silence is
+   * about to stop it (ADR-0008 rules 8 and 9). Without it, a node is at rest. Allocates nothing.
+   */
+  atRest?(): boolean
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {

@@ -249,6 +249,12 @@ export interface DspNode {
    * from the block it arrived in, and taken one block later, so what it goes to is running from the fade's first frame.
    */
   readonly live?: number
+  /**
+   * Only for a node that holds state with no tail, which no wake resets (a compressor's gain reduction): whether what it holds could not
+   * audibly change what it would make of sound arriving now, at any setting. Asked only where silence is about to stop it (ADR-0008 rules
+   * 8 and 9): false, and it runs on and is asked again at its next silent turn. Without it, at rest. Allocates nothing.
+   */
+  atRest?(): boolean
 }
 
 /** `DspNode.live`'s first output bit: inputs take bits 0 to 15, outputs bits 16 to 29 (a mask stays a small integer). */

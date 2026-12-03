@@ -1,4 +1,4 @@
-import { LIVE_INPUTS, MAX_TAIL_SECONDS } from '../dsp'
+import { type DspNode, LIVE_INPUTS, MAX_TAIL_SECONDS } from '../dsp'
 import type { RunningNode, RunningStage } from './executor'
 import { type RunningTable, TABLE_TARGET } from './param-table'
 import { REASONS, REASON_ASLEEP, SKIP_WORK, setReason, settle, skippedTurn } from './suspend'
@@ -47,8 +47,9 @@ import {
  *   every frame (`quietOutputs`, read only where a stop is decided: a tail declared short still cuts nothing above that); a node with
  *   no declared tail stops in the first such block, as does one whose deadline passes in its count's first block; one whose inputs have
  *   been silent since its state was last reset (a voice's start from silence among the resets) has nothing to ring out and stops at
- *   once. Never while its tail is at the cap (not known to end), nor, under a quiet buffer (rule 9), after a block in which one of its
- *   tables moved (one at audio rate handed the node a buffer, one at block rate left the parameter on another value): its count is
+ *   once. None of them stops while one of its instances says it is not at rest (`DspNode.atRest`: the compressor, which holds its gain
+ *   reduction with no tail and no reset): it runs on and asks again. Never while its tail is at the cap (not known to end), nor, under a
+ *   quiet buffer (rule 9), after a block in which one of its tables moved (one at audio rate handed the node a buffer, one at block rate left the parameter on another value): its count is
  *   paused then, its tail not worked out, and starts again at the first turn that ends with its tables still (`QUIET_PAUSED`). Under
  *   stopped buffers alone (rule 8) a
  *   moving table does not keep it awake. The time it does not run for another reason (its switch, a use, dormancy) is no part of a
@@ -150,6 +151,18 @@ const quietOutputs = (outputs: ReadonlyArray<readonly Float32Array[]>, frames: n
         if (!(x < STOP_LEVEL && x > -STOP_LEVEL)) return false
       }
     }
+  }
+  return true
+}
+
+/**
+ * Every instance of a node is at rest (`DspNode.atRest`; one without it always is). Read only where a stop is decided, last. Allocates
+ * nothing.
+ */
+const atRest = (runs: readonly DspNode[]): boolean => {
+  for (let r = 0; r < runs.length; r++) {
+    const run = runs[r] as DspNode
+    if (run.atRest !== undefined && !run.atRest()) return false
   }
   return true
 }
@@ -400,6 +413,8 @@ export const listen = (stage: RunningStage, n: number, node: RunningNode, sw: Ru
   // declared that output is under it already. Never fed, or with no counted turn (a tail of 0, a deadline passed in the count's first
   // block), there is nothing to read.
   if (fed && (state[SWITCH_QUIET] as number) < now && !quietOutputs(sw.outputs, (clock[CLOCK_FRAMES] as number) | 0)) return counts
+  // What it holds could still audibly change what it makes of sound arriving now: it lets go first, fed or not.
+  if (!atRest(node.runs)) return counts
   // The stop: which silence, its readers' bindings holding what they read last, then the one stop, and what it wrote cleared now.
   hushSwitch(sw, cause, clock, ((clock[CLOCK_FRAMES] as number) | 0) - 1)
   setReason(stage, n, REASON_ASLEEP, true)
