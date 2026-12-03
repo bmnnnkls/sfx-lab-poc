@@ -235,22 +235,67 @@ const NO_LIVES = new Int32Array(0)
 const NO_THROUGHS: Array<Listening | null> = []
 
 /**
- * The columns of numbers of a node's `Listening`: the same in every copy of its stage, so each is made once per plan node and only read.
- * One that differs (the same plan built over another graph) is made anew, so what is shared always holds what the copy would hold.
+ * What every copy of a plan node shares of its `Listening` (`StageBuild.listeningOf`). It holds numbers only, so it keeps no build alive,
+ * and it goes with its plan node.
+ *
+ * * `buffers` and `ports` follow from the plan alone: the buffers its wired audio inputs read (a sum's every source) and the input port
+ *   each one reaches. They are the same in every copy.
+ * * `columns` are the numbers the last copy made. A copy shares one only where its own numbers are equal (`columnOf`). They can differ: a
+ *   producer has a byte of reasons, or its pairs, in a copy built over a running graph and none in a copy made whole.
+ *
+ * What belongs to one copy (its bytes, its switches, its masks, a routing node's own `Listening`) is never here.
  */
-const listeningColumns = new WeakMap<PlanNode, Int32Array[]>()
-const listeningColumnsOf = (node: PlanNode): Int32Array[] => {
-  let found = listeningColumns.get(node)
+interface ListeningShared {
+  readonly buffers: readonly number[]
+  readonly ports: Int32Array
+  readonly columns: Array<Int32Array | undefined>
+}
+const listeningShared = new WeakMap<PlanNode, ListeningShared>()
+/** The same for a routing node's own (`byPort`): a buffer is there once per port it reaches. A routing node is in this cache only, and any other node in the one above only, never in both (`listensForSilence` leaves routing nodes out). */
+const listeningSharedByPort = new WeakMap<PlanNode, ListeningShared>()
+const listeningSharedOf = (node: PlanNode, definition: NodeDefinition, byPort: boolean): ListeningShared => {
+  const cache = byPort ? listeningSharedByPort : listeningShared
+  let found = cache.get(node)
   if (found === undefined) {
-    found = []
-    listeningColumns.set(node, found)
+    const buffers: number[] = []
+    const ports: number[] = []
+    node.inputs.forEach((buffer, port) => {
+      if (buffer < 0 || definition.inputs[port]?.carries !== 'audio') return
+      const sum = node.sums.find((candidate) => candidate.target === buffer)
+      for (const source of sum === undefined ? [buffer] : sum.sources) {
+        if (!byPort && buffers.includes(source)) continue
+        buffers.push(source)
+        ports.push(port)
+      }
+    })
+    found = { buffers, ports: Int32Array.from(ports), columns: [undefined, undefined, undefined, undefined, undefined] }
+    cache.set(node, found)
   }
   return found
 }
-const column = (columns: Int32Array[], which: number, values: readonly number[]): Int32Array => {
+
+/** The columns of numbers that a copy works out (`ListeningShared.columns`). */
+const LISTEN_AT = 0
+const LISTEN_PAIRED = 1
+const LISTEN_SCAN_AT = 2
+const LISTEN_LIVE_AT = 3
+const LISTEN_OUT_BITS = 4
+/** A copy's numbers while its `Listening` is made, a list per column: numbers only, read nowhere else, as long as the widest node's. */
+const listenScratch: readonly number[][] = [[], [], [], [], []]
+
+/** Column `which` of a copy, its first `count` numbers in `listenScratch`: the plan node's, where every number is equal, else a new one. */
+const columnOf = (columns: Array<Int32Array | undefined>, which: number, count: number): Int32Array => {
+  const values = listenScratch[which] as number[]
   const found = columns[which]
-  if (found !== undefined && found.length === values.length && values.every((value, k) => found[k] === value)) return found
-  return (columns[which] = Int32Array.from(values))
+  if (found !== undefined && found.length === count) {
+    let k = 0
+    while (k < count && found[k] === values[k]) k++
+    if (k === count) return found
+  }
+  const made = new Int32Array(count)
+  for (let k = 0; k < count; k++) made[k] = values[k] as number
+  columns[which] = made
+  return made
 }
 
 /** `values`, or, where every one is `value`, one list of that length for every such node (`lists`, by length), only read. */
@@ -1187,31 +1232,48 @@ export class StageBuild implements BuildPart {
    * per input port it reaches, since its mask reads by port; else each source once.
    */
   private listeningOf(node: PlanNode, definition: NodeDefinition, byPort: boolean): Listening {
-    const sources: Array<{ readonly buffer: number; readonly port: number }> = []
-    node.inputs.forEach((buffer, port) => {
-      if (buffer < 0 || definition.inputs[port]?.carries !== 'audio') return
-      const sum = node.sums.find((candidate) => candidate.target === buffer)
-      for (const source of sum === undefined ? [buffer] : sum.sources) if (byPort || !sources.some((each) => each.buffer === source)) sources.push({ buffer: source, port })
-    })
+    const { buffers, ports, columns } = listeningSharedOf(node, definition, byPort)
     const entries = (this.entryBytes ??= new Uint8Array(Math.max(1, this.entryCount)))
-    const found = sources.map(({ buffer, port }) => {
+    const count = buffers.length
+    // This copy's own, a list each.
+    const bytes: Uint8Array[] = new Array(count)
+    const switches: Array<RunningSwitch | null> = new Array(count)
+    const scans: Uint8Array[] = new Array(count)
+    const lives: Int32Array[] = new Array(count)
+    const through: Array<Listening | null> = new Array(count)
+    // Read by place: taking the lists apart by destructuring makes an iterator and a result object each, for every node of every copy.
+    const at = listenScratch[LISTEN_AT] as number[]
+    const paired = listenScratch[LISTEN_PAIRED] as number[]
+    const scanAt = listenScratch[LISTEN_SCAN_AT] as number[]
+    const liveAt = listenScratch[LISTEN_LIVE_AT] as number[]
+    const outBits = listenScratch[LISTEN_OUT_BITS] as number[]
+    for (let k = 0; k < count; k++) {
+      const buffer = buffers[k] as number
       const producer = this.producerOf(buffer) ?? this.upstream?.producerOf(buffer) ?? null
       const entry = producer !== null ? (producer.entry ? 0 : -1) : (this.entryOf?.(buffer) ?? -1)
-      return { producer, port, scans: entry >= 0 ? entries : NO_BYTE, scanAt: Math.max(0, entry) }
-    })
-    const columns = listeningColumnsOf(node)
+      bytes[k] = producer === null ? NO_BYTE : producer.bytes
+      at[k] = producer === null ? 0 : producer.at
+      switches[k] = producer === null ? null : producer.sw
+      paired[k] = producer !== null && producer.paired ? 1 : 0
+      scans[k] = entry >= 0 ? entries : NO_BYTE
+      scanAt[k] = Math.max(0, entry)
+      lives[k] = producer === null ? NO_LIVES : producer.lives
+      liveAt[k] = producer === null ? 0 : producer.liveAt
+      outBits[k] = producer === null ? 0 : producer.outBit
+      through[k] = producer === null ? null : producer.through
+    }
     return {
-      bytes: found.map((each) => each.producer?.bytes ?? NO_BYTE),
-      at: column(columns, 0, found.map((each) => each.producer?.at ?? 0)),
-      switches: found.map((each) => each.producer?.sw ?? null),
-      paired: column(columns, 1, found.map((each) => (each.producer?.paired === true ? 1 : 0))),
-      scans: uniform(NO_SCANS, NO_BYTE, found.map((each) => each.scans)),
-      scanAt: column(columns, 2, found.map((each) => each.scanAt)),
-      lives: uniform(NO_MASKS, NO_LIVES, found.map((each) => each.producer?.lives ?? NO_LIVES)),
-      liveAt: column(columns, 3, found.map((each) => each.producer?.liveAt ?? 0)),
-      outBits: column(columns, 4, found.map((each) => each.producer?.outBit ?? 0)),
-      through: uniform(NONE_THROUGH, null, found.map((each) => each.producer?.through ?? null)),
-      ports: column(columns, 5, found.map((each) => each.port)),
+      bytes,
+      at: columnOf(columns, LISTEN_AT, count),
+      switches,
+      paired: columnOf(columns, LISTEN_PAIRED, count),
+      scans: uniform(NO_SCANS, NO_BYTE, scans),
+      scanAt: columnOf(columns, LISTEN_SCAN_AT, count),
+      lives: uniform(NO_MASKS, NO_LIVES, lives),
+      liveAt: columnOf(columns, LISTEN_LIVE_AT, count),
+      outBits: columnOf(columns, LISTEN_OUT_BITS, count),
+      through: uniform(NONE_THROUGH, null, through),
+      ports,
     }
   }
 

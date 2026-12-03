@@ -397,6 +397,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*
+* **A function made inside a large constructor keeps that constructor's whole scope alive.** Make it outside, and hand it only
+  what it needs. `shared.entryOf` needed one short list, but it was made inside `InstrumentBuild`'s constructor. A dropped 16 × 8
+  build then survived V8's young collections: 10.9 MB stayed, against 0.3 MB without the function. Each young collection took 4 to
+  7 ms instead of about 1 ms, and the build took about 12 ms instead of about 7. All of that is measured. Not proved: why V8 keeps the build,
+  and that a full collection frees it either way. *(engine PI I4b, step 11b)*
 * **Other garbage in code that runs every block**: a closure in a hot method that reads its locals or `this`, even on
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a

@@ -23,7 +23,7 @@ import { type MeasuredRow, measuredRow, median } from './timing'
  * - `build/slice/real@<budget>`: every instrument and insert graph plan of the example projects, the demo and the Starters, as their
  *   `track/add` commands carry them, each built once in slices, every slice timed, after every node type's `create` was run once
  *   (`warmNodeCreates`), as `prepareEngine` runs them before the worklet's first block. Its `p99Uncollected` (below) is the figure
- *   to hold against 0.3 ms, with the p99 of all slices and the slices a collection fell in (`collected`) reported beside it.
+ *   to hold against the calibration (a p99 of 0.3 ms on the flagship; the shipped content reads about 0.6 ms, accepted for now, BACKLOG X31), with the p99 of all slices and the slices a collection fell in (`collected`) reported beside it.
  *   `warmMs` is that warming's time, there the first run of every `create`. `build/slice/real-cold@<budget>` is the same without the
  *   warming: a type's first instance is placed by code V8 has not compiled yet. Each row runs in a thread of its own (a V8 isolate,
  *   `measureRealSlicesApart`), so neither warms the other, after a new session's preparation: the empty project's graphs built at

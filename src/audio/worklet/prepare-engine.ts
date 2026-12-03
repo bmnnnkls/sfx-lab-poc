@@ -5,7 +5,7 @@ import { Engine, type EngineCommand, warmNodeCreates } from '@core'
  * The temporary engine and command references become collectible when this function returns.
  */
 export const prepareEngine = (commands: readonly EngineCommand[], rate: number): void => {
-  // Every node type's `create`, the project's or not, so a later edit's build places a new type with warm code (ADR-0010 rule 2).
+  // Every node type's `create` and each tail declaration, the project's types or not, so a later edit's build places a new type with warm code (ADR-0010 rule 2).
   warmNodeCreates(rate)
   // Strict, as the audible engine: the commands carry the plans the host compiled, which both engines read and neither changes.
   const engine = new Engine(rate, { strict: true })

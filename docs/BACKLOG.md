@@ -426,8 +426,11 @@ Things that shipped without the check their plan asked for.
   code: `ParamTable.valueAt` in blocks a note splits, the Note node's `writeFact` ramp after a note-on, and
   `Voice.measurePeak` on a steal's search. *unison-sets* reads 7.0 from `VoicePool.configure` on `track/setVoices`, a
   command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan. Since I4b, *Drop* reads
-  5.14 B a block (0.57 at I4a) and *arrangement* 4.42 and 4.97 (1.56), in two runs, and the cause is not known: these are above
-  the figures the owner accepted.
+  5.14 B a block (0.57 at I4a): its extra is slow warm-up (step 11a's long run, [build-causes](measurements/engine-pi-i4b/build-causes/README.md)),
+  and the startup warming is not shown to change it. *Arrangement* reads 4.09 (1.56) in the probe as it stands, which does not run the startup
+  warming; it reads 2.29 with the warming run first (three runs) and 2.70 alone, against the plan's 3.5. Both are still above the figures the
+  owner accepted in the probe as it stands. Whether the probe should run the warming first is open, for the owner; the app does run it
+  ([build-fixes](measurements/engine-pi-i4b/build-fixes/README.md)).
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole
@@ -488,16 +491,15 @@ Things that shipped without the check their plan asked for.
     `scene/dormancy` 2.90 B a block;
   * notes: an off note node still gathers its input; the note controls call `flattenScopes` on every call on the main thread (3.9 µs
     against 2.3 with three note uses); the whole note spec is posted at every switch.
-- **X31 What I4b costs that its plan did not allow.** The owner accepted all but the first, the graph build, on 2026-12-03; that
-  one is I4b's step 11a.
-  * the graph build is slower than I4a's in the same session: a slice's p99 on the shipped content's 75 plans is 0.60 to 0.62 ms
-    against 0.34 to 0.36 (target 0.3), 32x4 takes 8.4 ms against 5.5 to 7.2, and an edit of the 80-node voice allocates 14.0 to
-    14.8 MB against 6.9 to 8.2. Built at each step's commit, the p99 jumps at step 2 (0.36 to 0.5 to 0.6) and stays; the 16x8 build
-    doubles and the edit's garbage goes from 10.6 to 14.8 MB at step 7; the 32x4 build goes from 8 to 12.6 ms and the garbage to
-    17.5 MB at step 8, and step 10 takes those two back, not 16x8. The cause is inferred from the diffs of steps 2 and 7 only (per-node
-    maps and sets and per-copy switch state; per-copy reason bytes, clocks and silence state), not proved
-    ([table](measurements/engine-pi-i4b/final/README.md)). Step 11a found the causes and five trial fixes
-    ([build-causes](measurements/engine-pi-i4b/build-causes/README.md)), for the owner to choose from;
+- **X31 What I4b costs that its plan did not allow.** On 2026-12-03 the owner accepted every item but the first, and
+  of the first accepted the slice p99, for now.
+  * the graph build. **Fixed** ([build-fixes](measurements/engine-pi-i4b/build-fixes/README.md)): the 16 × 8 build went from 12.2 to 6.5 ms
+    (I4a 5.6), the flagship's slice p99 from 4.9 to 0.19 ms (0.17), and an edit of the 80-node voice from 14.0 to 14.8 MB down to 11.5 to
+    12.5 MB (7.0 to 8.2). **What remains**: the slice p99 on the shipped content's 75 plans reads about 0.6 ms (I4a 0.33), accepted for now
+    in place of the 0.3 ms bound; 32 × 4 takes 7.2 ms (5.7 to 6.1), the rest of that time not explained; and the heap a 16 × 8 build holds reads
+    10.55 MB (I4a 8.92), the 32 × 4 one 10.07 (8.55), both unexplained, the rise having come with I4b before the fixes. **Not built**: fix 3 (the
+    switch's early exit, shared ports and exact lists) and fix 4 (fewer passes per copy), which gained little
+    ([build-causes](measurements/engine-pi-i4b/build-causes/README.md));
   * `low-light/drone/idle` reads 6.69 to 7.48 µs, 1.11 of I4a's over four runs on each side;
   * a note-on with three of four parts off costs more than the voice with one part (the floor is about 0.1 µs): 0.33 µs more for
     oscillators stored off, 0.49 off by velocity, 0.48 for uses stored off, 0.99 off by velocity. Step 4's code, run in the same hour as

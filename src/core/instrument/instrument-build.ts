@@ -597,7 +597,7 @@ export class InstrumentBuild extends GraphBuild {
     // (`Instrument.renderShared`), in the order of the plan's `sum` boundaries (`InstrumentMix.entryChannels`).
     const sumTargets = plan.boundaries.filter((boundary) => boundary.kind === 'sum').map((boundary) => boundary.target)
     shared.upstream = global
-    shared.entryOf = (buffer) => sumTargets.indexOf(buffer)
+    shared.entryOf = placeIn(sumTargets)
     shared.entryCount = sumTargets.length
     // A binding of a global buffer read across a use's boundary holds by that use's part in the global stage (ADR-0008 rule 15).
     const outerScopes = (reader: string, buffer: number) => global.scopeChain(reader, buffer)
@@ -873,6 +873,12 @@ export class InstrumentBuild extends GraphBuild {
     return mix
   }
 }
+
+/**
+ * The place of a value in `list`, −1 for none. Made here and not in `InstrumentBuild`'s constructor: a function made there keeps the
+ * constructor's whole scope alive, and a dropped build then outlived V8's young collections (docs/dev/gotchas.md).
+ */
+const placeIn = (list: readonly number[]) => (value: number): number => list.indexOf(value)
 
 /** The build of an instrument's plan for `voiceSettings` (`InstrumentBuild`). */
 export const instrumentBuild = (

@@ -1989,3 +1989,28 @@ Commit: 45c345f.
 After step 11a, 2026-12-03, the owner's calls: fixes 1, 2 and 5 are built, as step 11b; fixes 3 and 4 are not. The slice p99 of about
 0.6 ms on the shipped content is **accepted for now** in place of the 0.3 ms bound (a worse-case slice of up to 0.6 ms or more of the
 2.7 ms an audio block has), as a BACKLOG item (X31).
+
+Step 11b: the cheaper builds, fixes 1, 2 and 5 of step 11a ([build-fixes](../measurements/engine-pi-i4b/build-fixes/README.md)).
+`shared.entryOf` is made outside the constructor (`placeIn`). What a node's silence stop listens to is kept once per plan node: the
+source buffers and ports (the plan's alone), and the last copy's number columns, which a copy shares only where its own are equal
+(`at` and `paired` can differ between copies; `scanAt`, `liveAt` and `outBits` were not seen to). Bytes, switches, masks and
+`through` stay each copy's own. Each type's tail function runs 500 times in `warmNodeCreates`, off the audio thread.
+
+**The check.** The coordinator set the limits from step 11a's figures. *Met*: 16 × 8 build 6.4 to 6.6 ms (12.2 before, I4a 5.6);
+flagship slice p99 0.18 to 0.19 ms (4.9; 0.17); an edit 11.5 to 12.5 MB (14 to 15; limit 12.5, met by 0.02); no scene or preset
+over 3% slower on repeat (scenes 0.9994, presets 0.9963 of the base; *Drop* and one preset read 1.04 in the first runs); golden and the
+61 renders exact; the twin, the module-use differential test and every suite. *Met only with the startup code run first*:
+*arrangement*, 2.29 B a block in three full probe runs; the probe as it stands reads 4.09, over 3.5.
+
+**Reviews**: correctness, DSP, performance and docs, no blocker. DSP: 3,186 cases, 160 million samples, none different, and three
+planted faults seen. Planted faults in `at`, `paired`, bytes, switches, masks and `through` fail the new tests; `scanAt`, `liveAt`
+and `outBits` shared without comparing do not. Fix 1 has no test of its own: only young collections show the fault, and the trial was
+too unstable. Fixed: docs. **Corrected**: the heap a 16 × 8 build holds is not raised by the fixes (the row at base reads
+7.72 MB, its buffers exactly 3/4 of the new row's, so it very likely misses one of four builds; about 10.5 in both by repeats; I4a 8.9,
+cause of the rise over I4a unknown); *session-audio* 1.10 and *Drop* 0.84 with the startup code did not repeat.
+
+**For the owner**: should the probe run the startup code first, as the app does (it moves other rows); how ADR-0010 lines
+44 and 54 put the 0.3 ms bound, not edited here. **Left**: `docs/STATUS.md` and `docs/decisions/README.md` rows 292 and 293 still
+give the older bound and the older startup text (for the landing); `listeningSharedByPort` could be one cache with the other.
+
+Numbers, the coordinator's runs: typecheck clean; 7707 unit tests; golden 184; smoke 283, audio 37; links 172 files.

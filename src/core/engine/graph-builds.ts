@@ -39,7 +39,8 @@ const isAfter = (build: PendingBuild): boolean => build.installed === true
 /**
  * The work a block may place while the engine renders in the worklet (`Engine.setBuildBudget`), in units of a light node's place in
  * a stage (`NodeDefinition.buildUnits`). Fixed here, from the slice harness's measurements (`tests/harness/cpu-build-slices.ts`), so that a slice of the flagship
- * voice's build stays under 0.3 ms on the reference machine (I4a decision 3).
+ * voice's build has a p99 of 0.3 ms on the reference machine (I4a decision 3); it reads about 0.19. On the shipped content the p99 is
+ * about 0.6 ms, accepted for now (BACKLOG X31).
  */
 export const BUILD_UNITS_PER_BLOCK = 48
 

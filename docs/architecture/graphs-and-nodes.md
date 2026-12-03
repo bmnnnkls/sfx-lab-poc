@@ -180,7 +180,8 @@ Each owner of a graph (a track's instrument and its insert graph, a bus's, the m
   note graph produce before the install is not played; a live note sent while it is held is taken by the next block, held or not. An audio track that rendered held blocks fades in over 5 ms at its start. A track whose first build
   fails is removed.
 * **`prepareEngine` warms every registered node type's `create`** (`warmNodeCreates`), so a build that adds a type the project
-  did not use is not built cold.
+  did not use is not built cold. It also runs each type's `tailSeconds` 500 times at its defaults, about 4 ms more at startup for all types, so V8 compiles it before the
+  first block.
 
 ### Installing by identity
 

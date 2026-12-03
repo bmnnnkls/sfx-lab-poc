@@ -91,7 +91,7 @@ Neither is migrated: a change of shape bumps the version and the references are 
 | Tracks, groups, pins, scenes, samples, modules, notes per clip | see `LIMITS` | `core/persistence/format.ts` |
 | Arrangement markers / the shortest loop | 256 / 1 beat | `MAX_ARRANGEMENT_MARKERS`, `MIN_LOOP_BEATS` in `core/project/arrangement-marks.ts` |
 | Voices a track / copies of its voice stage (voices times lanes) | 32 / 128 | `MAX_VOICES`, `MAX_VOICE_COPIES` in `core/project/voice-settings.ts` |
-| A graph build's budget per quantum, in units of a light node's place | 48 (a typical slice about 0.1 ms; calibrated to a p99 of 0.3 ms) | `BUILD_UNITS_PER_BLOCK` in `core/engine/graph-builds.ts`; a node declares its own through `buildUnits` |
+| A graph build's budget per quantum, in units of a light node's place | 48 (a typical slice about 0.1 ms; calibrated to a p99 of 0.3 ms on the flagship, which reads about 0.19; on the shipped content the p99 is about 0.6 ms, accepted for now, BACKLOG X31) | `BUILD_UNITS_PER_BLOCK` in `core/engine/graph-builds.ts`; a node declares its own through `buildUnits` |
 | The install's duck and input fades | 5 ms down, 5 ms up | `INSTALL_FADE_SECONDS` in `core/instrument/stage-build.ts`, `DUCK_SECONDS` in `core/engine/duck.ts` |
 | A switch's fade (a raised cosine) | 5 ms; a node may declare 0 to 20 ms (`fadeMs`); the routing nodes' `fade` parameter 0 to 100 ms, 5 by default | `SWITCH_FADE_MS` in `core/instrument/stage-build.ts`; `ROUTING_FADE_MS`, `MAX_ROUTING_FADE_MS` in `core/dsp/nodes/routing.ts` |
 | The routing nodes' ports; how long a choice must hold before it stops reporting every wired port live | 8 inputs or outputs; 50 ms | `ROUTING_PORTS`, `HOLD_SECONDS` in `core/dsp/nodes/routing.ts` |

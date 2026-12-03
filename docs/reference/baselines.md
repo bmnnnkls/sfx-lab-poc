@@ -561,10 +561,19 @@ side, tree against I4a.
   The walk (the flagship, 32 × 4): 406 µs toggled, 403 static (340 and 430 have been read by the folder a tree lies in). **Note-on blocks**
   (one oscillator 2.73 µs): four with three stored off 3.06, off by velocity 3.22; the layer-module uses 3.24 and 3.75 (one use 2.76): each above its floor of 0.1.
 * **Build** (the flagship, `instrumentFromPatch`, two runs each, I4a in brackets): 8 × 1 1.3 ms (0.9), 32 × 4 8.4 (5.5 and 7.2), 16 × 8 12.1 to 12.5
-  (5.6 to 5.8), 32 × 8 17.5 to 20.8 (9.3 to 13.8); the 32 × 4 heap 10.07 MB (8.53, +18%), the 16 × 8 heap 7.72 (8.93). **The slices read
+  (5.6 to 5.8), 32 × 8 17.5 to 20.8 (9.3 to 13.8); the 32 × 4 heap 10.07 MB (8.53, +18%), the 16 × 8 heap 7.72 (8.93; six repeats in a process read about 10.5, see the entry after the fixes). **The slices read
   slower: p99 over the slices no collection fell in, the shipped content's 75 plans, 0.60 to 0.62 ms (I4a 0.34 to 0.36 in the same session)**, against
   the 0.3 ms the owner holds it to; the flagship at 32 × 4 median 0.14 ms (0.09 to 0.11); an edit of the 80-node voice allocates 14.0 to 14.8 MB of heap
   (6.9 to 8.2). The unit counts and `BUILD_UNITS_PER_BLOCK` (48) are unchanged; the cause is not proved. Built at each step's commit, the slice p99 jumps at step 2 and stays; the 16x8 build time doubles and an edit's garbage goes from 10.6 to 14.8 MB at step 7; at step 8 the 32x4 build goes from 8 to 12.6 ms; step 10 takes the 32x4 build back, not 16x8. A review of the diffs of steps 2 and 7 inferred per-node maps and sets and per-copy switch state (step 2) and per-copy reason bytes, clocks and silence state (step 7) ([the table](../measurements/engine-pi-i4b/final/README.md)).
+* **Build, after three fixes** (two runs each, the figures before them and I4a's in the same session in brackets;
+  [build-fixes](../measurements/engine-pi-i4b/build-fixes/README.md)): 8 × 1 1.2 ms (1.2 to 1.4; 0.9), 32 × 4 7.1 to 7.2 (8.4; 5.7 to 6.1),
+  **16 × 8 6.4 to 6.6 (12.2 to 12.3; 5.6)**, 32 × 8 11.1 (17.8 to 18.0; 13.3 to 13.8). Slice p99: **the flagship at 32 × 4 0.18 to 0.19 ms
+  (4.8 to 4.9; 0.17)**, the shipped content 0.59 (0.61 to 0.62; 0.32 to 0.34), accepted for now at about 0.6 (BACKLOG X31). An edit of the
+  80-node voice allocates 11.5 to 12.5 MB of heap (13.9 to 14.8; 7.0 to 8.2). The heap a build holds is higher than I4a's and the cause is not
+  known: 32 × 4 10.07 MB (8.55), and 16 × 8 about 10.55 (8.9; six repeats a process read 10.50 to 10.76 at base and 10.52 to 10.60 after, and the
+  7.72 of the base row very likely misses one build of four, its buffers being exactly 3/4 of the new row's). The fixes do not raise it; the rise came with I4b before the fixes. *Arrangement*
+  in the probe, which does not run the startup warming: 4.09 B a block (trials 2.9 to 5.0), over the limit 3.5; with the warming run first: 2.29
+  in three runs, and 2.70 alone (4.80 before; 1.56). Whether the probe runs it is open. *Drop* is not shown to change (5.14).
 * **Allocation** (bytes per block, I4a in brackets): *Drop* **5.14 (0.57)** and *arrangement* **4.42 and 4.97 (1.56)** are above I4a's in two runs; *steal*
   0.74 to 0.85 (0.85), *arp* 1.71 (1.71), *live-arp* 0.84 to 0.87 (0.87), *unison-sets* 7.0 (7.0), `graph/stereo-voice` 0 (0.134); every other
   old scene 0. The new scenes: *switch*, *switch-use*, *sleep* and *routing* 0; *switch-bypass* 0.869, *dormancy* 2.90, *sleep-knob* 7.95, *power* and
