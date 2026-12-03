@@ -1,0 +1,96 @@
+--- a/src/core/instrument/stage-build.ts
++++ a/src/core/instrument/stage-build.ts
+@@ -303,6 +303,23 @@
+ const NO_SCANS: Array<readonly Uint8Array[]> = []
+ const NO_MASKS: Array<readonly Int32Array[]> = []
+ const NONE_THROUGH: Array<ReadonlyArray<Listening | null>> = []
++
++/** What a plan stage's copies all ask of it: whether it has a routing node, and its widest node's inputs. Once per plan stage. */
++const stageFacts = new WeakMap<PlanStage, { readonly routes: boolean; readonly widest: number }>()
++const stageFactsOf = (plan: PlanStage): { readonly routes: boolean; readonly widest: number } => {
++  let found = stageFacts.get(plan)
++  if (found === undefined) {
++    let routes = false
++    let widest = 0
++    for (const node of plan.nodes) {
++      if (requireNodeDefinition(node.type).routing === true) routes = true
++      widest = Math.max(widest, node.inputs.length)
++    }
++    found = { routes, widest }
++    stageFacts.set(plan, found)
++  }
++  return found
++}
+ 
+ /** Each plan stage's nodes by their output buffers: which node writes a buffer (`StageBuild.switchOf`), worked out once per plan stage. */
+ const producerIndexes = new WeakMap<PlanStage, ReadonlyMap<number, number>>()
+@@ -896,7 +913,8 @@
+     // A byte per node where something can keep one from its turn (a use, dormancy, silence), or could in the graph an install keeps its
+     // nodes from (what they carry is settled at the install): `suspend.ts`.
+     this.reasonBytes = plan.scopes !== undefined || plan.dormancy !== undefined || keep !== null ? new Uint8Array(plan.nodes.length) : NO_REASONS
+-    const routes = plan.nodes.some((node) => requireNodeDefinition(node.type).routing === true)
++    const facts = stageFactsOf(plan)
++    const routes = facts.routes
+     this.liveWords = routes ? new Int32Array(plan.nodes.length).fill(NO_LIVE) : null
+     this.wiredWords = routes ? new Int32Array(plan.nodes.length) : null
+     this.throughs = routes ? new Array<Listening | null>(plan.nodes.length).fill(null) : NO_THROUGHS
+@@ -905,8 +923,7 @@
+     this.frameContext.frames = 1
+     this.units = nodeUnits === null ? plan.nodes.length : nodeUnits.reduce((sum, units) => sum + units, 0)
+     this.sharesValues = new Uint8Array(plan.nodes.length)
+-    let widest = 0
+-    for (let n = 0; n < plan.nodes.length; n++) widest = Math.max(widest, (plan.nodes[n] as PlanNode).inputs.length)
++    const widest = facts.widest
+     this.portScratch = new Uint8Array(widest)
+     this.changedScratch = new Uint8Array(widest)
+     const scopes = plan.scopes
+@@ -1946,13 +1963,26 @@
+     if (this.stage) return this.stage
+     if (!this.done) throw new Error('a stage is read before all its nodes are made')
+     const nodes = this.nodes
+-    const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
++    let blockNodes = 0
+     const byId = new Map<string, RunningNode>()
+-    for (let n = 0; n < nodes.length; n++) byId.set((nodes[n] as RunningNode).id, nodes[n] as RunningNode)
++    const switches: RunningNode[] = []
++    for (let n = 0; n < nodes.length; n++) {
++      const node = nodes[n] as RunningNode
++      byId.set(node.id, node)
++      if (node.blockMode) blockNodes++
++      if (node.switch !== null) switches.push(node)
++    }
+     // A use's stand-in is found by its flat id (a set, a curve, MIDI), and its switch is read with the nodes' (`scope.ts`).
+     const scopes = this.finishScopes()
+     for (const scopeNode of this.scopeNodes) byId.set(scopeNode.id, scopeNode)
+-    const switches = [...nodes.filter((node) => node.switch !== null), ...this.scopeNodes]
++    for (const scopeNode of this.scopeNodes) switches.push(scopeNode)
++    let bound = 0
++    let restless = false
++    for (let k = 0; k < switches.length; k++) {
++      const sw = (switches[k] as RunningNode).switch as RunningSwitch
++      if (sw.sources.length > 0) bound++
++      if (sw.sources.length > 0 || (sw.values[sw.param] as number) <= 0.5) restless = true
++    }
+     const dormancy = makeDormancy(this.plan.dormancy)
+     this.stage = {
+       nodes,
+@@ -1965,8 +1995,8 @@
+       fullRate: false,
+       fading: 0,
+       switches,
+-      boundSwitches: switches.reduce((count, node) => count + ((node.switch as RunningSwitch).sources.length > 0 ? 1 : 0), 0),
+-      boundSwitchNodes: switches.some((node) => (node.switch as RunningSwitch).sources.length > 0) ? switches.filter((node) => (node.switch as RunningSwitch).sources.length > 0) : NO_SWITCH_NODES,
++      boundSwitches: bound,
++      boundSwitchNodes: bound > 0 ? switches.filter((node) => (node.switch as RunningSwitch).sources.length > 0) : NO_SWITCH_NODES,
+       switchEvents: this.switchEvents,
+       clock: this.clock,
+       deferScan: false,
+@@ -1996,7 +2026,7 @@
+     }
+     if (this.keep === null && this.stage.marked > 0) settleAll(this.stage)
+     // A switch may be away from rest from the start when one is bound or stored off (`RESTLESS`): a voice's restart then reads them.
+-    this.switchEvents[RESTLESS] = switches.some((node) => (node.switch as RunningSwitch).sources.length > 0 || ((node.switch as RunningSwitch).values[(node.switch as RunningSwitch).param] as number) <= 0.5) ? 1 : 0
++    this.switchEvents[RESTLESS] = restless ? 1 : 0
+     return this.stage
+   }
+ }

@@ -1967,3 +1967,12 @@ with parts off, the sleeping return's cost, and the new scenes that do not read 
 *power*, *power-unread*); **to be investigated** before the landing, as step 11a, the slice p99 and the build time, the memory an
 edit allocates, and the bytes a block of *Drop* and *arrangement*. `feat/engine-pi` was moved forward to 882b86b with the owner's
 leave, the main checkout's older, identical copy of the docs discarded.
+
+Step 11a: why builds and two scenes cost more ([build-causes](../measurements/engine-pi-i4b/build-causes/README.md), patches kept, none
+applied). **Causes, measured:** the 16 × 8 build and the flagship's slice p99, one function made inside `InstrumentBuild`'s
+constructor (`instrument-build.ts` 600, step 7), through which a dropped build survives V8's young collections (why is not known);
+the edit's memory, switch and listening data per copy; *Drop*, slow warm-up; *arrangement*, a filter's tail worked out again
+at each clip stop. The content's slice p99 is switch and listening code and code not yet compiled; no fix moves it much (0.59 with all
+five, I4a 0.34, the bound 0.3). **For the owner:** which fixes (the engineer advises 1, 2 and 5), and what becomes of the 0.3 ms
+bound. The coordinator measured fix 1 again (16 × 8: 12.1 to 6.9 ms) and checked that the tree is unchanged. No review was run: no
+code changed. Links 171 files.

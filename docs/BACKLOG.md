@@ -496,7 +496,8 @@ Things that shipped without the check their plan asked for.
     doubles and the edit's garbage goes from 10.6 to 14.8 MB at step 7; the 32x4 build goes from 8 to 12.6 ms and the garbage to
     17.5 MB at step 8, and step 10 takes those two back, not 16x8. The cause is inferred from the diffs of steps 2 and 7 only (per-node
     maps and sets and per-copy switch state; per-copy reason bytes, clocks and silence state), not proved
-    ([table](measurements/engine-pi-i4b/final/README.md));
+    ([table](measurements/engine-pi-i4b/final/README.md)). Step 11a found the causes and five trial fixes
+    ([build-causes](measurements/engine-pi-i4b/build-causes/README.md)), for the owner to choose from;
   * `low-light/drone/idle` reads 6.69 to 7.48 µs, 1.11 of I4a's over four runs on each side;
   * a note-on with three of four parts off costs more than the voice with one part (the floor is about 0.1 µs): 0.33 µs more for
     oscillators stored off, 0.49 off by velocity, 0.48 for uses stored off, 0.99 off by velocity. Step 4's code, run in the same hour as
