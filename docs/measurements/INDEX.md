@@ -6,6 +6,9 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i4b/cost-pass](engine-pi-i4b/cost-pass/README.md) | 2026-12-03 | I4b step 10, part B: a voice leaving silent buffers out of its sums, against part A (the rest-state checks are not settled; the walk shows no difference: the same code gives two times; the voice pair and the heap read lower) |
+| [engine-pi-i4b/x23-rows](engine-pi-i4b/x23-rows.md) | 2026-12-02 | I4b step 10, the 43 preset rows of BACKLOG X23, each with its cause or "no cause found" (the Note node in part in 41, none for the 2 idle rows), and what `x23/` holds |
+| [engine-pi-i4b/changed-renders](engine-pi-i4b/changed-renders.md) | 2026-11-29 | I4b step 7, the 6 of 61 reference renders that changed from I4a's, all under −80 dBFS |
 | [engine-pi-i4a](engine-pi-i4a/README.md) | 2026-11-22 | I4a, the folder's overview: what `builds/`, `fingerprints/`, `references.json`, `changed-renders.md`, `whole-blocks/`, `worklet/` and `final/` hold |
 | [engine-pi-i4a/final](engine-pi-i4a/final/README.md) | 2026-11-21 | I4a step 7, the engine after I4a: the four timing runners twice (no flagged row; scenes 0.941, presets 0.950 of I3b's), the allocation probe and the build runners once, the 48-unit constant's slices |
 | [engine-pi-i4a/worklet](engine-pi-i4a/worklet/README.md) | 2026-11-21 | I4a steps 4 and 7, the worklet trace: structural edits under a playing scene against their control (no underrun in 31 runs), and fifteen steady runs, the first callback's limit 2.127 ms |

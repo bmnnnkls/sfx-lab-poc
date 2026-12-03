@@ -614,9 +614,13 @@ reader lists make cheap to revisit but does not change.
 ### Outputs nothing reads (X23)
 
 * `NodeIO` gains `read`, a `Uint8Array` with a 1 for each output the plan gives a reader (decision 14). The buffer is
-  still there (a scratch region shared by the node's unread outputs), so a node that ignores the flag stays correct. The
-  Note node writes only its read outputs. The oscillator's copy of its unbuffered `waveform` and `detune` into its
-  lanes, X23's other suspect, is measured and fixed if it is a cost.
+  still there, so a node that ignores the flag stays correct. The Note node writes only its read outputs.
+* A node the engine can stop for silence (`listensForSilence`) writes every output, read or not, and each has a buffer of
+  its own: the check before the stop reads them all (ADR-0008 rule 8). Only the other nodes' unread outputs share one
+  scratch buffer.
+* The oscillator's copy of its unbuffered `waveform` and `detune` into its lanes, X23's other suspect, was measured and
+  fixed. It cost the node time, but it causes none of X23's 43 rows
+  ([x23-rows](../measurements/engine-pi-i4b/x23-rows.md)).
 
 ### The patcher (coarse proposal)
 
@@ -848,7 +852,9 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     ledger; the routed cutoff's stride left to I5 (decision 22); what steps 2 to 6 left it in the ledger (the switch
     state by offset, the rest-state checks, the tables per copy, a dormant producer's zeros summed across the
     voice→shared boundary and the voice pair's cost on the flagship (step 6's harness), unheard nodes in the stage's loop, the walk of every
-    copy at a shared switch). ADR-0005's `NodeIO` follows decision 14.
+    copy at a shared switch). And step 9's leftover (the owner's
+    call on 2026-12-03): the power state's read scans every copy for a node that is not running in any. ADR-0005's
+    `NodeIO` follows decision 14.
     *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
     rows sorted; golden exact; the allocation probe's scenes unmoved.
 11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
@@ -937,7 +943,11 @@ modulators run on and are there when it wakes (over a look-ahead that would wake
 say so, rule 8 losing "the LFO … goes dormant after it". On 2026-12-02, while step 8 was built, the owner chose: a
 routing node never stops by silence and silence passes through it by the ports it reads now (`NodeDefinition.routing`
 in ADR-0005); the 50 ms rule as written, every change of a choice keeping every wired port live until it has held
-50 ms.
+50 ms. On 2026-12-03, while step 10 was built, the owner chose: the switch state stays as it is, not indexed by offset
+(the +11.4 to +12.5% build heap had been accepted until step 10; the gain is estimated at 1.3% at most); the probe's
+*arp* row accepted at 0 or 1.71 B a block (the likely cause V8's tiering, not proved); step 9's scan of a node dormant
+in every copy added to step 10; after step 10, the compressor that stops in plain silence with its gain reduction held
+and wakes too quiet (step 7's, since 3b943a0) is fixed, as a change of its own.
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
@@ -1831,3 +1841,43 @@ medians are equal, so no growth is measured from the read. `scene/telemetry` 0; 
 engineer's run. The permission check refused the engine engineer an edit to `tests/harness/alloc.test.ts` (the power
 scene's expected codes with no voice), and the coordinator made it; the owner was told after the commit. The per-block path is untouched (types only in the track
 runtimes); no scene or preset A/B was run. Commit: 2d96337.
+
+Step 10: the cost pass, in two parts, one after the other, and the owner's addition. **Part A** (decision 14):
+`PlanNode.read` (`plan-reads.ts`) marks every output with a reader and `NodeIO.read` hands it to the node; the Note node
+writes only those. Unread outputs of one node share a scratch buffer, but not of a node the engine can stop for silence
+(`listensForSilence`), which writes every output, since the check before the stop reads them all (rule 8). The
+oscillator fills lanes only for parameters with a buffer (0.06 to 0.15 µs a call by the engineer's runs, not kept).
+ADR-0005's `NodeIO` says so. **X23's 43 rows** ([x23-rows](../measurements/engine-pi-i4b/x23-rows.md)): the Note node in
+part in 41, the rest no cause found; 2 idle rows no cause found; the oscillator causes none. Against I4a 1.051 on a
+stored run of another day (step 9: 1.082); I4a was not run again, so what is left of the rise is not sorted further.
+**Part B**, what steps 2 to 6 left ([cost-pass](../measurements/engine-pi-i4b/cost-pass/README.md)): fixed, the tables
+that were the same in every copy (flagship 32 × 4 heap −5.3%, eight Low Light instruments −9.1%, garbage per edit −20%);
+partly, the voice pair (`voice-silence.ts`: a voice leaves buffers its stopped node cleared out of its sums and its peak;
+the size of the gain uncertain) and unheard nodes (about 2.7 to 2.5 ns). Measured and left: the switch state by offset
+(at most 1.3% of the heap by the engineer's estimate, not stored; 310 uses and the pinned tests), the rest-state checks
+(not settled, 0.65 to 2.37%), the walk at a shared switch (0.3 to 0.45 ms), the sink's copy (1 to 2 µs, estimated). **The
+owner's addition:** the power state's read asks a copy's byte of reasons first (80 dormant nodes at 32 × 4: about 196 to
+27 µs; 20: 51 to 7; one case 0.94 to 1.3).
+
+**Reviews and rework.** Part A's blocker (correctness and DSP): the stop check had stopped reading unread outputs, so a
+compressor slept with its gain reduction held (up to 0.261 a sample; an LFO on its threshold was enough) and the twin's
+`peakOf` had been changed to match. Round 1 put the check and the oracle back and added 10 twin cells; the DSP scripts'
+70 and 92 differing renders became 0, 300 random sessions equal. Part B had no blocker (13 586 render pairs and the
+voices' states equal; "silent means zeros" 0 violations in 2529 instrument tests). Shoulds fixed: a truly split block,
+the guards' own tests (`leftOut` and `!toClear` cover each other: no test separates them, said in the code), the "exact"
+comment, ADR wording, the index, BACKLOG X23, the missing raw data, two bytes the new scan test did not hold.
+**Found, not this step's:** the compressor that stops in plain silence with its gain reduction held, waking up to 26 dB
+too quiet after 4 s (peak 0.0156 against 0.3248, threshold −40, ratio 10, release 500 ms; since step 7; no shipped
+content has a compressor by a text search). The owner has it fixed next, on its own. **Recorded:** the same walk reads
+about 340 or 430 µs by the folder its tree lies in, cause unknown (`dev/gotchas.md`), so small ratios between trees in
+different folders are likely, not certain; `build/slice/real@48` p99 about 0.6 ms on both trees against 0.3 (not this
+step's); idle preset rows +1.1% median, worst +4.3%. The owner accepted the probe's *arp* (0 or 1.71 B, cause not
+proved) and the switch state as it is. Step 7's leftovers stay open, but for the compressor.
+
+Numbers: typecheck clean; 7661 unit tests; golden 184 (the engineer's `render-references --verify`: 61 of 61 hashes,
+before the last tests-only and power-read changes); smoke 283, audio 37; links 168 files. Performance review against
+step 9 (folders differ, above): scenes median 0.981, presets 0.974, per-voice 0.958, no row over +10% that held up when
+repeated; note alone 0.249 µs all read, 0.071 with three read. Allocation probe 194 rows, before the power-read change:
+every node row as before; scenes that moved: *arp* 0 to 1.71, *steal* 0.77 to 0.85, *live-arp* 0.67 to 0.84, down
+*live-arp-held* 0.87 to 0 and *switch-bypass* 1.06 to 0.87 or 1.06; the check's "scenes unmoved" does not hold to the
+letter for *arp*, by the owner's acceptance.

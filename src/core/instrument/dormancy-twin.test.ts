@@ -27,7 +27,7 @@ import {
   tailFramesOf,
   voiceStartCells,
 } from './dormancy-twin-fixtures'
-import { checkedPlain, everyCell } from './dormancy-twin-silence'
+import { HELD_BY_UNREAD, checkedPlain, everyCell } from './dormancy-twin-silence'
 
 /*
  * The twin (I4b step 6's check, extended for step 7; REPORT-i4b-dormancy section 6, option C; `dormancy-twin-fixtures.ts` states the
@@ -202,7 +202,7 @@ describe('2b. a voice reused from silence, its part dormant at its last note\'s 
         const part = facts.def.create({ ...defaultNodeSetup(facts.def, RATE) })
         const input = new Float32Array(128)
         const output = new Float32Array(128)
-        const io: NodeIO = { inputs: facts.def.inputs.map((port) => (port.id === 'in' ? [input] : null)), outputs: [[output]] }
+        const io: NodeIO = { inputs: facts.def.inputs.map((port) => (port.id === 'in' ? [input] : null)), outputs: [[output]], read: Uint8Array.of(1) }
         const context = { frames: 128, hop: 1, sampleRate: RATE, tempo: 120, samples: new SampleBank() } as ProcessContext
         const frame = { values: twin.values, buffers: twin.values.length === 0 ? [] : Array.from(twin.values, () => null), latched: new Uint16Array(twin.values.length) }
         const out = new Float32Array(BLOCKS * 128)
@@ -481,12 +481,15 @@ describe('2g. verify before stopping (reading 23)', () => {
     }
     // A node with no counted turn behind it stops as reading 12 says. A node with no tail has one only where another rule gave it a turn
     // inside its count (its own switch fading, reading 1; a first block, reading 11): asked there, it wrote the zeros of its silent inputs
-    // and stops; nowhere does the check hold one.
+    // and stops; nowhere does the check hold one, but for a compressor, by its gain reduction (the cells made for it, each held).
     const asked = verdicts().flatMap((verdict) => verdict.twin.checks.map((check) => ({ verdict, check })))
     const typeOf = (verdict: Verdict, id: string): string | undefined => verdict.walked.structures.map((structure) => structure.type.get(id)).find((type) => type !== undefined)
     const tailless = asked.filter(({ verdict, check }) => factsOf(typeOf(verdict, check.id) ?? 'gain').def.tailSeconds === undefined)
     report(`a node with no tail asked the check: ${tailless.length} times in ${new Set(tailless.map(({ verdict }) => verdict)).size} cells, held ${tailless.filter(({ check }) => !check.stopped).length}`)
-    expect(tailless.filter(({ check }) => !check.stopped).map(({ verdict, check }) => `${verdict.cell.name}: ${check.id} at ${check.block}`)).toEqual([])
+    const reduced = verdicts().filter((verdict) => verdict.cell.kinds.includes(HELD_BY_UNREAD))
+    expect(reduced.length).toBe(10)
+    for (const verdict of reduced) expect(verdict.twin.checks.filter((check) => !check.stopped && typeOf(verdict, check.id) === 'compressor').length, verdict.cell.name).toBeGreaterThan(1)
+    expect(tailless.filter(({ verdict, check }) => !check.stopped && !(reduced.includes(verdict) && typeOf(verdict, check.id) === 'compressor')).map(({ verdict, check }) => `${verdict.cell.name}: ${check.id} at ${check.block}`)).toEqual([])
     const neverFed = verdicts().filter((verdict) => verdict.cell.kinds.includes('never fed') && !verdict.cell.kinds.includes('chain of sleepers'))
     expect(neverFed.length).toBeGreaterThan(3)
     expect(neverFed.flatMap((verdict) => verdict.twin.checks.filter((check) => check.id === 'x' && check.block <= at(40, verdict.cell.frames)).map((check) => `${verdict.cell.name}: at ${check.block}`))).toEqual([])

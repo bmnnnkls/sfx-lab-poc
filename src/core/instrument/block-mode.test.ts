@@ -186,7 +186,8 @@ const BUSY_IN_BLOCK_MODE = ['a', 'c', 'e', 'k1', 'k2', 'l1', 'l2', 'l3', 'm', 'm
 
 /** An insert graph's plan, run by hand, so every node's output can be read: `block(frames)` runs one block. */
 const running = (patch: Patch, blockMode: boolean) => {
-  const plan = compileGraphPlan(patch, { sampleRate: RATE, blockMode })
+  // `off`: its outputs are read from outside the plan, the ones no wire reads too.
+  const plan = compileGraphPlan(patch, { sampleRate: RATE, blockMode, dormancy: 'off' })
   const pool = new BufferPool(plan.graphFrames, 0, 0)
   const context = stageContext(RATE, new SampleBank())
   const stage = instantiateStage(plan.stage, plan.buffers, pool, context)

@@ -123,8 +123,8 @@ steps the owner accepted, BACKLOG X23); the allocation probe is at I3a's figures
 *session-audio* 32 to 0. The flagship voice costs 11.6, 45.5 and 90.1 µs at 1, 4 and 8 lanes; a build at the cap takes
 6.6 ms and 12.1 MB ([baselines](reference/baselines.md#engine-pi-i3b),
 [campaign](measurements/engine-pi-i3b/README.md)). Not done: MPE (D2) and release velocity; Scala files beyond the
-parser's examples, a real keyboard and Firefox and Safari (V18); the lanes' small things (X22); the 43 preset rows to profile (X23);
-the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File). The build at the cap on the
+parser's examples, a real keyboard and Firefox and Safari (V18); the lanes' small things (X22); the 43 preset rows (X23:
+profiled in I4b, the Note node is a part of 41 of them, the rest has no cause found); the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File). The build at the cap on the
 audio thread, a structural edit that cuts the tails and a glide's shape under split renders were left to I4 and are done in I4a.
 
 **I4a, the graph's life cycle, is done** (2026-11-22, landed the same day, on `feat/engine-pi`, not yet merged;

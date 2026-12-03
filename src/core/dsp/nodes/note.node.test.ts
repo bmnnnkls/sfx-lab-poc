@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { probeOf } from '../probe'
 import { requireNodeDefinition } from '../registry'
-import type { VoiceState } from '../types'
+import type { DspNode, VoiceState } from '../types'
 import { voiceFacts } from '../voice-facts'
+import { defaultNodeSetup } from '../warm-creates'
 
 /*
  * The Note node alone (ADR-0007 rule 6): every output against the facts it is handed, the four that ramp across a block (and the
@@ -115,5 +116,46 @@ describe('the Note node', () => {
     const voice = voiceFacts({ pitch: 64, pitchFrom: 60, pitchDone: 0, gate: true, trigger: 1 })
     node.process({ frames: 16, sampleRate: RATE, samples: new SampleBank(), voice }, [], [pitch])
     expect(pitch[15]).toBe(60 + 4 * (16 / 128))
+  })
+})
+
+describe('the Note node by what something reads (`NodeIO.read`)', () => {
+  const voice = voiceFacts({ note: 61, pitch: 61.5, gate: true, trigger: 1, velocity: 0.7, pressure: 0.4, bend: 0.25, slide: 0.6, random: 0.123, lane: -0.5, age: 0.25 })
+  const context = (frames: number) => ({ frames, hop: 1, midBlock: false, sampleRate: RATE, tempo: 120, samples: new SampleBank(), voice })
+  const UNWRITTEN = 77
+  /** One call with the outputs in `read` read; every output, filled with `UNWRITTEN` before it. */
+  const call = (node: DspNode, read: readonly string[], frames = 128): Record<string, Float32Array> => {
+    const outputs = ids.map(() => [new Float32Array(128).fill(UNWRITTEN)])
+    node.process(context(frames), { inputs: [], outputs, read: Uint8Array.from(ids, (id) => (read.includes(id) ? 1 : 0)) }, { values: new Float64Array(0), buffers: [], latched: new Uint16Array(0) })
+    return Object.fromEntries(ids.map((id, at) => [id, outputs[at]![0] as Float32Array]))
+  }
+  const make = (): DspNode => definition.create(defaultNodeSetup(definition, RATE))
+
+  it('writes every output when all are read, and for any set read, each alone included, those frames and no other output', () => {
+    const all = call(make(), ids)
+    for (const id of ids) expect(all[id]!.includes(UNWRITTEN), id).toBe(false)
+    const sets = [...ids.map((id) => [id]), ['pitch', 'gate', 'velocity'], ids.filter((id) => id !== 'gate'), []]
+    for (const frames of [128, 100]) {
+      const full = call(make(), ids, frames)
+      for (const read of sets) {
+        const out = call(make(), read, frames)
+        for (const id of ids) expect(Array.from(out[id]!), `${id} of ${read.join()}`).toEqual(read.includes(id) ? Array.from(full[id]!) : Array.from({ length: 128 }, () => UNWRITTEN))
+      }
+    }
+  })
+
+  it('an output read again after blocks in which it was not is written whole in its first block, its value unchanged since or not', () => {
+    const node = make()
+    const first = call(node, ids)
+    call(node, ['pitch'])
+    const again = call(node, ids)
+    for (const id of ids.filter((each) => each !== 'gate')) expect(Array.from(again[id]!), id).toEqual(Array.from(first[id]!))
+  })
+
+  it('takes a new trigger whether the gate is read or not: the gate dips in the block it comes in, never in the block it gains a reader', () => {
+    const node = make()
+    call(node, ['pitch'])
+    expect(Array.from(call(node, ['gate']).gate!)).toEqual(constant(1))
+    expect(call(make(), ['gate']).gate![0]).toBe(0)
   })
 })

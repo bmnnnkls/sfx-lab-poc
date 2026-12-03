@@ -51,7 +51,7 @@ const phaseOf = (osc: Osc): number => (osc.dsp as unknown as { phase: number }).
 const run = (osc: Osc, frames: number, out: Float32Array, at = 0, fm: Float32Array | null = null): void => {
   osc.dsp.process(
     contextOf(frames),
-    { inputs: [fm ? [fm.subarray(at)] : null], outputs: [[out.subarray(at)]] },
+    { inputs: [fm ? [fm.subarray(at)] : null], outputs: [[out.subarray(at)]], read: Uint8Array.of(1) },
     { values: osc.values, buffers: osc.buffers, latched: new Uint16Array(osc.values.length) },
   )
 }
@@ -295,7 +295,7 @@ describe('the phase wrapped below 0', () => {
     const out = new Float32Array(fm.length)
     osc.dsp.process(
       { ...contextOf(fm.length), sampleRate: rate },
-      { inputs: [[fm]], outputs: [[out]] },
+      { inputs: [[fm]], outputs: [[out]], read: Uint8Array.of(1) },
       { values: osc.values, buffers: osc.buffers, latched: new Uint16Array(osc.values.length) },
     )
     return { osc, out }
@@ -365,7 +365,7 @@ describe('the oscillator in a unison lane (ADR-0007 rule 3, I3b decision 13)', (
       const dsp = definition.create({ ...setup, lane })
       const out = new Float32Array(FRAMES)
       const frame = { values, buffers: definition.params.map(() => null), latched: new Uint16Array(values.length) }
-      const io = { inputs: [null], outputs: [[out]] }
+      const io = { inputs: [null], outputs: [[out]], read: Uint8Array.of(1) }
       dsp.process(contextOf(FRAMES), io, frame)
       const first = out[0]!
       dsp.reset()
@@ -381,5 +381,40 @@ describe('the oscillator in a unison lane (ADR-0007 rule 3, I3b decision 13)', (
     }
     expect(firstFrames(0)[0]).toBe(-1)
     expect(new Set(Array.from({ length: 8 }, (_, lane) => firstFrames(lane)[0])).size).toBe(8)
+  })
+})
+
+describe('the parameters under a buffer and the ones held', () => {
+  it('any set of them under a buffer: bit for bit as with every other one under a buffer that holds its value', () => {
+    const held = [1, 60, 7]
+    const blocks = 6
+    for (let waveform = 0; waveform < 4; waveform++) {
+      held[0] = waveform
+      for (let set = 1; set < 8; set++) {
+        const some = oscillator(waveform)
+        const every = oscillator(waveform)
+        const buffered = [0, 1, 2].filter((p) => (set & (1 << p)) !== 0)
+        for (let block = 0; block < blocks; block++) {
+          const moving = [
+            Float32Array.from({ length: FRAMES }, (_, i) => (i >> 4) % 4),
+            noise(FRAMES, 40, 80, 11 + block),
+            noise(FRAMES, -600, 600, 91 + block),
+          ]
+          // A frame that is not a number keeps the value before it.
+          moving[PITCH]![5] = Number.NaN
+          for (const p of [WAVEFORM, PITCH, DETUNE]) {
+            const own = buffered.includes(p)
+            const value = own ? moving[p]![0]! : held[p]!
+            some.values[p] = every.values[p] = value
+            some.buffers[p] = own ? moving[p]! : null
+            every.buffers[p] = own ? moving[p]! : new Float32Array(FRAMES).fill(value)
+          }
+          const [a, b] = [new Float32Array(FRAMES), new Float32Array(FRAMES)]
+          run(some, FRAMES, a)
+          run(every, FRAMES, b)
+          expect(bits(a), `waveform ${waveform}, set ${set}, block ${block}`).toEqual(bits(b))
+        }
+      }
+    }
   })
 })

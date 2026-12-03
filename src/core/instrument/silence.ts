@@ -20,6 +20,7 @@ import {
   hushSwitch,
   leftOut,
   silentStill,
+  toClear,
   unhushSwitch,
 } from './switch'
 
@@ -86,7 +87,7 @@ export const NO_BYTE = new Uint8Array(1)
 
 /**
  * What a node that may stop when nothing arrives reads (`RunningNode.listens`): per buffer its wired audio inputs read (a sum's every
- * source), where that buffer's silent state is. Made with the node, never written in a block.
+ * source), where that buffer's silent state is. Made with the node (its numbers once per plan node), never written in a block.
  */
 export interface Listening {
   /** Per source, its producer's byte of reasons (its stage's `reasons`, and its place there); `NO_BYTE` and 0 for a buffer no node writes. */
@@ -95,7 +96,7 @@ export interface Listening {
   /** Per source, its producer's switch; null without one. */
   readonly switches: ReadonlyArray<RunningSwitch | null>
   /** Per source, 1 where it is a paired output of its producer: running while that node passes its pairs. */
-  readonly paired: Uint8Array
+  readonly paired: Int32Array
   /** Per source, the entry scan's byte (`StageSilence.entries`, and its place there); `NO_BYTE` and 0 for a buffer that is no entry. */
   readonly scans: readonly Uint8Array[]
   readonly scanAt: Int32Array
@@ -290,6 +291,27 @@ export const silentNow = (listens: Listening, live = -1): number => {
     return SILENT_NOT
   }
   return cause
+}
+
+/**
+ * What node `n` of `stage` last wrote has been cleared and nothing of it has been written since: it is kept from its turn, or off. Read
+ * after the stage's run. Not for a buffer a use's boundary writes into, nor for a node with bypass pairs that is off (they may pass: it
+ * says false). Allocates nothing.
+ *
+ * Some of its checks are a second safety, so no render changes without one of them:
+ * * `SKIP_WORK`: frames still to be cleared, in the block that stopped the node. Where a use stopped it, its output is a boundary point,
+ *   which is not asked about (`VoiceRecipe`). Where nothing reads it any more, no frame of it is heard. A test of this function holds it.
+ * * `!toClear` and `leftOut` overlap: both say no to outputs still to be cleared, and an off node's turn clears before this is read. No
+ *   test tells them apart.
+ */
+export const outputSilent = (stage: RunningStage, n: number): boolean => {
+  if (stage.marked > 0) {
+    const byte = stage.reasons[n] as number
+    if ((byte & REASONS) !== 0) return (byte & SKIP_WORK) === 0
+  }
+  if (stage.switchEvents[RESTLESS] === 0) return false
+  const sw = (stage.nodes[n] as RunningNode).switch
+  return sw !== null && sw.bypass === null && leftOut(sw) && !toClear(sw)
 }
 
 /** Each table's parameter as the node holds it before its block (`watchTables`); a node has fewer tables than this, or counts as moved. */

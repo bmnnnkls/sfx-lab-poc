@@ -170,7 +170,7 @@ describe('a route on the filter’s cutoff, audio rate (O1’s slow cutoff sweep
         for (let i = 0; i < FRAMES; i++) cutoffs[i] = cutoffAt(b * FRAMES + i)
         buffers[1] = cutoffs
       } else values[1] = cutoffAt(b * FRAMES)
-      dsp.process(context, { inputs: [[one], null], outputs: [[block]] }, frame)
+      dsp.process(context, { inputs: [[one], null], outputs: [[block]], read: Uint8Array.of(1) }, frame)
       if (perFrame) values[1] = cutoffs[FRAMES - 1]!
       out.set(block, b * FRAMES)
     }

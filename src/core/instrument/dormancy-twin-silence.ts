@@ -487,6 +487,34 @@ export const installShapes = (): Shape[] => {
   return shapes
 }
 
+/** The kind of the cells where the check holds a compressor by its `gr`, which nothing reads. */
+export const HELD_BY_UNREAD = 'held by an unread output'
+/** How long those cells' input stays silent, in blocks of 128 frames: longer than the gain reduction needs to get under the check's level. */
+const REDUCTION_ROOM = 150
+
+/**
+ * The check reads every output, read or not (reading 23): a compressor whose `gr` nothing reads. It has no tail, so it stops in its first
+ * silent block, unless a turn it must take delays the stop: its own switch's fade, or an install's first block. Asked after that turn,
+ * its `out` is silent and its gain reduction is not: it runs on until the reduction is gone, and wakes with none.
+ */
+export const reductionShapes = (): Shape[] => {
+  const shapes: Shape[] = []
+  const [label, type, params] = COMPRESSOR
+  const back = QUIET_AT + REDUCTION_ROOM
+  const x = node('x', type, params)
+  for (const cause of ['quiet', 'stopped'] as const) {
+    const base = under(cause, back)
+    const kinds = [cause === 'quiet' ? 'quiet input' : 'stopped silence', 'sleep', 'held past its deadline by the check', HELD_BY_UNREAD]
+    const silent = `${label}, its gr unread, ${cause === 'quiet' ? 'its input quiet' : 'its feeder off'} from block ${QUIET_AT} to ${back}`
+    shapes.push({ family: 'check', name: `${silent}, off with it and on 3 blocks later`, ...base, nodes: [...base.nodes, x], events: [...(base.events ?? []), [QUIET_AT, 'x', 0], [QUIET_AT + 3, 'x', 1]], blocks: back + 24, kinds: [...kinds, 'own switch while it counts'] })
+    // At the first block its input is silent in: the entry's, or the block after the gain `s`'s fade ends.
+    const first = (t: (block: number) => number, frames: number): number => (cause === 'quiet' ? t(QUIET_AT) : t(QUIET_AT) + 1 + Math.ceil(factsOf('gain').fadeFrames / frames))
+    const nodes = [...base.nodes, x]
+    shapes.push({ family: 'check', name: `${silent}, an install at its first silent block`, ...base, nodes, versions: [flatGraph([...nodes, node('loose', 'lfo')], base.wires)], more: (t, frames) => [{ block: first(t, frames), kind: 'install', version: 1 }], blocks: back + 24, kinds: [...kinds, 'install'] })
+  }
+  return shapes
+}
+
 /**
  * Silence and backward dormancy on one node (readings 2 and 18): a part asleep (its input quiet), its reader switched off and on while it
  * sleeps, the input back later (the wake has the fade: backward dormancy held since its last turn) or in the block the reader is back
@@ -649,6 +677,9 @@ export const sharedCells = (frames: number): TwinCell[] => {
   // delay's output never reaches the gate's level.
   cells.push({ ...common, name: `a filter in the shared stage with an LFO on its cutoff, after a voice that ends, blocks of ${frames}`, versions: [patch(SHORT_DELAY, [node('l', 'lfo', { rate: 3 })], ['d.out>l.gate', 'l.out>p.param:cutoff@0.05'], FILTER)], blocks: t(150), voices: { count: 2, lanes: 1 }, events: voiceNotes([[1, 45, 0.8], [8, 45], [110, 52, 0.8], [116, 52]], t), kinds: ['instrument', 'shared', 'a running LFO on a route', 'awake under a moving table'] })
   cells.push({ ...common, name: `a delay in the shared stage, an LFO into the cv of the gain after it, after a voice that ends, blocks of ${frames}`, versions: [patch(SHORT_DELAY, [node('l', 'lfo', { rate: 3 })], ['d.out>l.gate', 'l.out>after.cv'])], blocks: t(150), voices: { count: 2, lanes: 1 }, events: voiceNotes([[1, 45, 0.8], [8, 45], [110, 52, 0.8], [116, 52]], t), kinds: ['instrument', 'shared', 'sleep', 'a modulator behind a sleeper'] })
+  // An LFO of the voices on a route to the shared compressor's threshold: the LFO ends with the voice, so the table moves in a last block
+  // and then holds still, and the stop waits a turn. The check then holds the compressor by its gain reduction (`reductionShapes`).
+  cells.push({ ...common, name: `a compressor in the shared stage, a voice's LFO on its threshold, after a voice that ends, blocks of ${frames}`, versions: [patch(['a compressor', 'compressor', { threshold: -50, ratio: 10 }], [node('l', 'lfo', { rate: 5 })], ['l.uni>d.param:threshold@0.1'])], blocks: t(240), voices: { count: 1, lanes: 1 }, events: voiceNotes([[1, 45, 0.8], [8, 45], [200, 52, 0.8], [206, 52]], t), kinds: ['instrument', 'shared', 'sleep', 'a shared effect after voices that end', 'held past its deadline by the check', HELD_BY_UNREAD] })
   // An install while the shared delay sleeps (a loose LFO), then a note: as no install.
   const plain = `a delay in the shared stage asleep, no install, the next note, blocks of ${frames}`
   const events = voiceNotes([[1, 45, 0.8], [8, 45], [150, 52, 0.8], [156, 52]], t)
@@ -693,7 +724,7 @@ export const layerCells = (frames: number): TwinCell[] => {
 /** Every cell for the stop by silence at blocks of 128 and 37, and a few at blocks of 1. */
 export const silenceCells = (): TwinCell[] => [
   ...[128, 37].flatMap((frames) => [
-    ...[...quietShapes(), ...stoppedShapes(), ...parameterShapes(), ...neverFedShapes(), ...neverShapes(), ...modulatorShapes(), ...thresholdShapes(), ...checkShapes(), ...installCheckShapes(), ...installShapes(), ...bothShapes(), ...absenceShapes()].map((shape) => cellOf(shape, frames)),
+    ...[...quietShapes(), ...stoppedShapes(), ...parameterShapes(), ...neverFedShapes(), ...neverShapes(), ...modulatorShapes(), ...thresholdShapes(), ...checkShapes(), ...installCheckShapes(), ...reductionShapes(), ...installShapes(), ...bothShapes(), ...absenceShapes()].map((shape) => cellOf(shape, frames)),
     ...sharedCells(frames),
     ...layerCells(frames),
     ...globalCells(frames),

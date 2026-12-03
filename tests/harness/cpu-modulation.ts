@@ -128,7 +128,7 @@ export class ModulatedCase {
     readonly unwired = false,
   ) {
     const nodeCase = caseOf(definition, false, nodeContext())
-    this.copies = unwired ? nodeCase.copies.map((copy) => ({ ...copy, io: { inputs: copy.io.inputs.map(() => null), outputs: copy.io.outputs }, moving: [] })) : nodeCase.copies
+    this.copies = unwired ? nodeCase.copies.map((copy) => ({ ...copy, io: { inputs: copy.io.inputs.map(() => null), outputs: copy.io.outputs, read: copy.io.read }, moving: [] })) : nodeCase.copies
     this.ctx = nodeCase.ctx
   }
 

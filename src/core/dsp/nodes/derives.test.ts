@@ -44,7 +44,7 @@ const indexOf = (node: Node, id: string): number => node.definition.params.findI
 /** One `process` of `frames` frames from offset `at` of the inputs into the outputs (each a channel list per port). */
 const run = (node: Node, frames: number, inputs: ReadonlyArray<readonly Float32Array[] | null>, outputs: ReadonlyArray<readonly Float32Array[]>, at = 0, sends?: SendSink, voice?: VoiceState): void => {
   const view = (channels: readonly Float32Array[]) => channels.map((channel) => channel.subarray(at))
-  node.dsp.process(contextOf(frames, sends, voice), { inputs: inputs.map((port) => (port ? view(port) : null)), outputs: outputs.map(view) }, { values: node.values, buffers: node.buffers, latched: new Uint16Array(node.values.length) })
+  node.dsp.process(contextOf(frames, sends, voice), { inputs: inputs.map((port) => (port ? view(port) : null)), outputs: outputs.map(view), read: new Uint8Array(outputs.length).fill(1) }, { values: node.values, buffers: node.buffers, latched: new Uint16Array(node.values.length) })
 }
 
 /**

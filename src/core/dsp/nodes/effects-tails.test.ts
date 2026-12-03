@@ -93,7 +93,7 @@ const driver = (type: string, params: Readonly<Record<string, number>>, channel 
       definition.inputs.forEach((port, p) => {
         for (const channel of inputs[p] as Float32Array[]) for (let i = 0; i < MAX_BLOCK_FRAMES; i++) channel[i] = port.carries === 'audio' ? input(at + i) : cv(at + i)
       })
-      node.process(ctx, { inputs, outputs }, frame)
+      node.process(ctx, { inputs, outputs, read: new Uint8Array(outputs.length).fill(1) }, frame)
       at += MAX_BLOCK_FRAMES
       let loudest = 0
       for (const channel of audioOut) for (let i = 0; i < MAX_BLOCK_FRAMES; i++) {

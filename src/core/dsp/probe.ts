@@ -80,7 +80,7 @@ export class NodeProbe {
     this.node = definition.create(setup)
     this.index = new Map(params.map((param, at) => [param.id, at]))
     this.frame = { values: Float64Array.from(params, (param) => (param.structural === true ? (options.structural?.[param.id] ?? param.default) : param.default)), buffers: params.map(() => null), latched: new Uint16Array(params.length) }
-    this.settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: this.channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES))) }
+    this.settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: this.channelsOf(port) }, () => new Float32Array(MAX_BLOCK_FRAMES))), read: new Uint8Array(definition.outputs.length).fill(1) }
   }
 
   /** A port's channels: what it declares, else the node's (`ProbeSetup.channels`). */
@@ -170,6 +170,8 @@ export class NodeProbe {
         const views = asViews(outputs[p] ?? EMPTY)
         return views.length === 1 && port.channels === 2 ? [views[0] as Float32Array, new Float32Array(MAX_BLOCK_FRAMES)] : views
       }),
+      // An output the caller left out, or gave no frames, is read by nothing.
+      read: Uint8Array.from(outputPorts, (_, p) => (asViews(outputs[p] ?? EMPTY).some((view) => view.length > 0) ? 1 : 0)),
     }
     this.node.process(this.contextOf(context), io, this.frame)
     if (this.latchPending) {

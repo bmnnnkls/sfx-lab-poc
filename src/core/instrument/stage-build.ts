@@ -6,8 +6,9 @@ import type { RouteRef, RunningNode, RunningStage, RunningSum, StageContext } fr
 import type { BuildPart } from './graph-build'
 import { type StageMatch, keepsInput, readsAt } from './install-match'
 import { RunningTable } from './param-table'
-import { NODE_FORWARD } from './plan-dormancy'
+import { NODE_FORWARD, listensForSilence } from './plan-dormancy'
 import type { PlanNode, PlanScope, PlanStage, PlanSum } from './plan'
+import { readFlags } from './plan-reads'
 import type { BufferPool, PlanBuffer } from './pool'
 import { FADE_EXIT, FADE_INNER, FADE_NONE, POINT_CROSSING, POINT_PORT, POINT_SINK, type RunningChain, type RunningPoint, type RunningScopes, type RunningSinkInput, type ScopeSkip, type ScopeSum, flagAll, refresh as refreshScopes, resyncScopes, scratchViews } from './scope'
 import { CLOCK_CLOSED, CLOCK_FRAMES, CLOCK_SLOTS, type Listening, NO_BYTE, type StageSilence } from './silence'
@@ -101,7 +102,7 @@ const fadeViewsOf = (ios: readonly NodeIO[], ports: Uint8Array): FadeViews => {
   }
   return {
     ports,
-    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs })),
+    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs, read: io.read })),
     sources,
     targets,
   }
@@ -233,6 +234,31 @@ const NO_LIVES = new Int32Array(0)
 /** A stage without routing nodes: no `Listening` to pass silence through. */
 const NO_THROUGHS: Array<Listening | null> = []
 
+/**
+ * The columns of numbers of a node's `Listening`: the same in every copy of its stage, so each is made once per plan node and only read.
+ * One that differs (the same plan built over another graph) is made anew, so what is shared always holds what the copy would hold.
+ */
+const listeningColumns = new WeakMap<PlanNode, Int32Array[]>()
+const listeningColumnsOf = (node: PlanNode): Int32Array[] => {
+  let found = listeningColumns.get(node)
+  if (found === undefined) {
+    found = []
+    listeningColumns.set(node, found)
+  }
+  return found
+}
+const column = (columns: Int32Array[], which: number, values: readonly number[]): Int32Array => {
+  const found = columns[which]
+  if (found !== undefined && found.length === values.length && values.every((value, k) => found[k] === value)) return found
+  return (columns[which] = Int32Array.from(values))
+}
+
+/** `values`, or, where every one is `value`, one list of that length for every such node (`lists`, by length), only read. */
+const uniform = <T>(lists: Array<readonly T[]>, value: T, values: readonly T[]): readonly T[] => (values.every((each) => each === value) ? (lists[values.length] ??= values) : values)
+const NO_SCANS: Array<readonly Uint8Array[]> = []
+const NO_MASKS: Array<readonly Int32Array[]> = []
+const NONE_THROUGH: Array<ReadonlyArray<Listening | null>> = []
+
 /** Each plan stage's nodes by their output buffers: which node writes a buffer (`StageBuild.switchOf`), worked out once per plan stage. */
 const producerIndexes = new WeakMap<PlanStage, ReadonlyMap<number, number>>()
 const producerIndexOf = (plan: PlanStage): ReadonlyMap<number, number> => {
@@ -271,7 +297,7 @@ const switchInputsOf = (ios: readonly NodeIO[], ports: Uint8Array): SwitchInputs
     return scratch
   }
   return {
-    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs })),
+    ios: ios.map((io): NodeIO => ({ inputs: io.inputs.map((channels, p) => (channels === null || ports[p] !== 1 ? channels : channels.map(scratchOf))), outputs: io.outputs, read: io.read })),
     sources,
     targets,
   }
@@ -409,6 +435,12 @@ const anyCounted = (latched: Uint16Array): boolean => {
 
 /** What a node not in block mode holds in place of block mode's views, so every running node has one shape. */
 const NO_IOS: readonly NodeIO[] = []
+
+/**
+ * What counts as an instance's outputs where they are faded, cleared, filled (block mode) and asked about before it stops, by port: those
+ * something reads (`NodeIO.read`); all of them for a node that may stop when nothing arrives, whose check reads all (`listensForSilence`).
+ */
+const keptOutputs = ({ outputs, read }: NodeIO, all: boolean): NodeIO['outputs'] => (all || read.every((flag) => flag === 1) ? outputs : outputs.filter((_, p) => read[p] === 1))
 const NO_VIEWS: readonly Float32Array[] = []
 const NO_VALUES = new Float64Array(0)
 const NO_FRAME: ParamFrame = { values: NO_VALUES, buffers: [], latched: new Uint16Array(0) }
@@ -547,6 +579,102 @@ const scopeScratchOf = (scope: PlanScope): { readonly gains: Float64Array; reado
   return found
 }
 
+/** What a stage's module uses come to by the plan alone (`PlanStage.scopes`): made once per plan stage, shared by its copies, only read. */
+interface ScopeTables {
+  /** The points on each buffer that has any, as `[scope, point]`, innermost use first: the stage's chains, in the order of their index. */
+  readonly chainsOf: ReadonlyMap<number, ReadonlyArray<readonly [number, number]>>
+  /** Per chain and count of its innermost uses crossed (from 1): their places on it, outermost first, and which of their ports are paired. */
+  readonly crossings: ReadonlyMap<number, { readonly index: number; readonly crossed: readonly Int32Array[]; readonly paired: readonly Uint8Array[] }>
+  /** `RunningPoint.outer`, per use. */
+  readonly outer: readonly Int32Array[]
+  /** `RunningChain.producer`, `around` and `levelOf`, per chain. */
+  readonly producer: Int32Array
+  readonly chainAround: readonly Int32Array[]
+  readonly levelOf: readonly Int32Array[]
+  /** `RunningScopes`' lists of the same names. */
+  readonly members: ReadonlyArray<readonly number[]>
+  readonly around: ReadonlyArray<Int32Array | null>
+  readonly produces: ReadonlyArray<Int32Array | null>
+  readonly swaps: ReadonlyArray<Int32Array | null>
+  readonly gains: readonly Float64Array[]
+  readonly inGains: readonly Float64Array[]
+  readonly lefts: readonly Float64Array[]
+  readonly scopeChains: readonly Int32Array[]
+  readonly chainNodes: readonly Int32Array[]
+  /** `RunningScopes.scopeSkips`, worked out with the first copy's sums (`finishScopes`), which are the plan's. */
+  scopeSkips: readonly Int32Array[] | null
+}
+
+const scopeTables = new WeakMap<PlanStage, ScopeTables>()
+const scopeTablesOf = (plan: PlanStage, scopes: readonly PlanScope[]): ScopeTables => {
+  const made = scopeTables.get(plan)
+  if (made !== undefined) return made
+  const nodes = plan.nodes
+  const pointAt = ([s, p]: readonly [number, number]): PlanScope['points'][number] => (scopes[s] as PlanScope).points[p] as PlanScope['points'][number]
+  const chainsOf = new Map<number, Array<readonly [number, number]>>()
+  scopes.forEach((scope, s) => scope.points.forEach((point, p) => {
+    const found = chainsOf.get(point.buffer) ?? []
+    found.push([s, p])
+    chainsOf.set(point.buffer, found)
+  }))
+  const depth = (s: number): number => (scopes[s] as PlanScope).id.split('/').length
+  for (const found of chainsOf.values()) found.sort((a, b) => depth(b[0]) - depth(a[0]))
+  const entries = [...chainsOf.values()]
+  const crossings = new Map([...chainsOf].map(([buffer, points], index) => {
+    const crossed = points.map((_, m) => Int32Array.from({ length: m + 1 }, (__, k) => m - k))
+    return [buffer, { index, crossed, paired: crossed.map((places) => Uint8Array.from(places, (j) => {
+      const point = pointAt(points[j] as readonly [number, number])
+      return point.paired && point.kind === 'port' ? 1 : 0
+    })) }] as const
+  }))
+  const around = nodes.map((_, n) => {
+    const found: number[] = []
+    for (let s = 0; s < scopes.length; s++) if ((scopes[s] as PlanScope).members.includes(n)) found.push(s)
+    return found.length === 0 ? null : Int32Array.from(found)
+  })
+  const producer = Int32Array.from(entries, (points) => pointAt(points[0] as readonly [number, number]).producer)
+  const levelOf = entries.map((points) => {
+    const levels = new Int32Array(scopes.length).fill(-1)
+    points.forEach(([s], j) => {
+      levels[s] = j
+    })
+    return levels
+  })
+  const swaps: number[][] = nodes.map(() => [])
+  const chainNodes = entries.map((_, c) => new Set<number>([producer[c] as number]))
+  entries.forEach((points, c) => {
+    points.forEach((at, level) => {
+      for (const reader of pointAt(at).readers) {
+        ;(swaps[reader] as number[]).push(c, level)
+        ;(chainNodes[c] as Set<number>).add(reader)
+      }
+    })
+  })
+  const tables: ScopeTables = {
+    chainsOf,
+    crossings,
+    outer: scopes.map((scope) => Int32Array.from(scopes.flatMap((other, o) => (scope.id.startsWith(`${other.id}/`) ? [o] : [])))),
+    producer,
+    chainAround: entries.map((_, c) => around[producer[c] as number] ?? new Int32Array(0)),
+    levelOf,
+    members: scopes.map((scope) => scope.members),
+    around,
+    produces: nodes.map((_, n) => {
+      const found = entries.flatMap((__, c) => (producer[c] === n ? [c] : []))
+      return found.length === 0 ? null : Int32Array.from(found)
+    }),
+    swaps: swaps.map((found) => (found.length === 0 ? null : Int32Array.from(found))),
+    gains: scopes.map((scope) => scopeScratchOf(scope).gains),
+    inGains: scopes.map((scope) => scopeScratchOf(scope).inGains),
+    lefts: scopes.map((scope) => scopeScratchOf(scope).lefts),
+    scopeChains: scopes.map((_, s) => Int32Array.from(levelOf.flatMap((levels, c) => ((levels[s] as number) >= 0 ? [c] : [])))),
+    chainNodes: chainNodes.map((found) => Int32Array.from(found)),
+    scopeSkips: null,
+  }
+  scopeTables.set(plan, tables)
+  return tables
+}
+
 /** A use's stand-in's fixed parts (`StageBuild.makeScope`): `active` its one parameter, bound or not, never a table. */
 const SCOPE_PARAMS: ReadonlyMap<string, number> = new Map([['active', 0]])
 const SCOPE_PARAM_IDS: readonly string[] = ['active']
@@ -647,8 +775,8 @@ export class StageBuild implements BuildPart {
   private readonly scopeStored: Array<{ readonly node: RunningNode; readonly value: Float64Array }> = []
   /** The sums of this copy that read a point of this stage across a use's boundary: left out while it is silent for them (`ScopeSkip`). */
   private readonly boundarySums: ScopeSkip[] = []
-  /** The points on each buffer of this stage that has any (`PlanPoint`), as `[scope, point]`, innermost use first: the stage's chains. */
-  private readonly chainsOf = new Map<number, Array<readonly [number, number]>>()
+  /** What its uses come to by the plan alone (`scopeTablesOf`); null without scopes. */
+  private readonly scopeTables: ScopeTables | null
   /** The chain of uses a reader of another stage's buffer crosses (the global stage's, `scopeChain`). */
   outerScopes: ((reader: string, buffer: number) => ScopeChain | null) | null = null
   /**
@@ -725,14 +853,8 @@ export class StageBuild implements BuildPart {
     this.portScratch = new Uint8Array(widest)
     this.changedScratch = new Uint8Array(widest)
     const scopes = plan.scopes
+    this.scopeTables = scopes === undefined ? null : scopeTablesOf(plan, scopes)
     if (scopes !== undefined) {
-      scopes.forEach((scope, s) => scope.points.forEach((point, p) => {
-        const found = this.chainsOf.get(point.buffer) ?? []
-        found.push([s, p])
-        this.chainsOf.set(point.buffer, found)
-      }))
-      const depth = (s: number): number => (scopes[s] as PlanScope).id.split('/').length
-      for (const found of this.chainsOf.values()) found.sort((a, b) => depth(b[0]) - depth(a[0]))
       const states = new Float64Array(scopes.length * SWITCH_SLOTS)
       for (let s = 0; s < scopes.length; s++) this.makeScope(scopes[s] as PlanScope, s, states.subarray(s * SWITCH_SLOTS, (s + 1) * SWITCH_SLOTS))
     }
@@ -785,7 +907,7 @@ export class StageBuild implements BuildPart {
         sums: sums.length === 0 ? NO_SCOPE_SUMS : sums,
         latent,
         pre: point.readers.length === 0 ? null : preViewsOf(scope, p, views.length),
-        outer: Int32Array.from((this.plan.scopes as readonly PlanScope[]).flatMap((other, o) => (scope.id.startsWith(`${other.id}/`) ? [o] : []))),
+        outer: (this.scopeTables as ScopeTables).outer[s] as Int32Array,
       })
     })
     const bypass = all.length === 0 ? null : new RunningBypass(all, all.some((pair) => pair.line !== null))
@@ -879,33 +1001,25 @@ export class StageBuild implements BuildPart {
    */
   private localChain(reader: string, buffer: number): { readonly chain: ScopeChain; readonly index: number; readonly crossed: Int32Array } | null {
     const scopes = this.plan.scopes
-    const points = this.chainsOf.get(buffer)
+    const points = this.scopeTables?.chainsOf.get(buffer)
     if (scopes === undefined || points === undefined) return null
     // Innermost first: the uses it is outside of, up to the first it is inside (and every one around that).
-    const crossed: number[] = []
-    for (let j = 0; j < points.length; j++) {
-      const id = (scopes[(points[j] as readonly [number, number])[0]] as PlanScope).id
+    let count = 0
+    while (count < points.length) {
+      const id = (scopes[(points[count] as readonly [number, number])[0]] as PlanScope).id
       if (reader === id || reader.startsWith(`${id}/`)) break
-      crossed.push(j)
+      count++
     }
-    if (crossed.length === 0) return null
-    crossed.reverse()
-    let index = 0
-    for (const key of this.chainsOf.keys()) {
-      if (key === buffer) break
-      index++
-    }
+    if (count === 0) return null
+    const { index, crossed, paired } = (this.scopeTables as ScopeTables).crossings.get(buffer) as NonNullable<ReturnType<ScopeTables['crossings']['get']>>
+    const places = crossed[count - 1] as Int32Array
     return {
       chain: {
-        scopes: crossed.map((j) => (this.scopeNodes[(points[j] as readonly [number, number])[0]] as RunningNode).switch as RunningSwitch),
-        paired: Uint8Array.from(crossed, (j) => {
-          const [at, p] = points[j] as readonly [number, number]
-          const point = (scopes[at] as PlanScope).points[p] as PlanScope['points'][number]
-          return point.paired && point.kind === 'port' ? 1 : 0
-        }),
+        scopes: Array.from(places, (j) => (this.scopeNodes[(points[j] as readonly [number, number])[0]] as RunningNode).switch as RunningSwitch),
+        paired: paired[count - 1] as Uint8Array,
       },
       index,
-      crossed: Int32Array.from(crossed),
+      crossed: places,
     }
   }
 
@@ -924,44 +1038,22 @@ export class StageBuild implements BuildPart {
       const sw = (this.scopeNodes[s] as RunningNode).switch as RunningSwitch
       for (let k = 0; k < scope.bindings.length; k++) this.holdFrom(sw, null, k, scope.bindings[k] as number, scope.id)
     }
-    const around = nodes.map((_, n) => {
-      const found: number[] = []
-      for (let s = 0; s < scopes.length; s++) if ((scopes[s] as PlanScope).members.includes(n)) found.push(s)
-      return found.length === 0 ? null : Int32Array.from(found)
-    })
-    const entries = [...this.chainsOf.entries()]
-    const chains = entries.map(([buffer, points]): RunningChain => {
-      const first = points[0] as readonly [number, number]
-      const producer = ((scopes[first[0]] as PlanScope).points[first[1]] as PlanScope['points'][number]).producer
-      const levelOf = new Int32Array(scopes.length).fill(-1)
-      points.forEach(([s], j) => {
-        levelOf[s] = j
-      })
+    const tables = this.scopeTables as ScopeTables
+    const around = tables.around
+    const chains = [...tables.chainsOf].map(([buffer, points], c): RunningChain => {
       const running = points.map(([s, p]) => (this.scopePoints[s] as RunningPoint[])[p] as RunningPoint)
+      const producer = tables.producer[c] as number
       return {
         views: this.views(buffer),
         points: running,
         producer,
         producerSwitch: (this.nodes[producer] as RunningNode).switch,
-        around: around[producer] ?? new Int32Array(0),
-        levelOf,
+        around: tables.chainAround[c] as Int32Array,
+        levelOf: tables.levelOf[c] as Int32Array,
         state: 0,
         taken: new Uint8Array(points.length),
         read: running.some((point) => point.pre !== null),
       }
-    })
-    const swaps: number[][] = nodes.map(() => [])
-    const chainNodes = entries.map(([, points]) => {
-      const found = new Set<number>([((scopes[(points[0] as readonly [number, number])[0]] as PlanScope).points[(points[0] as readonly [number, number])[1]] as PlanScope['points'][number]).producer])
-      return found
-    })
-    entries.forEach(([, points], c) => {
-      points.forEach(([s, p], level) => {
-        for (const reader of ((scopes[s] as PlanScope).points[p] as PlanScope['points'][number]).readers) {
-          ;(swaps[reader] as number[]).push(c, level)
-          ;(chainNodes[c] as Set<number>).add(reader)
-        }
-      })
     })
     const sinkInputs = plan.sinkInputs ?? []
     const sinks = nodes.map((node, n): RunningSinkInput | null => {
@@ -976,34 +1068,29 @@ export class StageBuild implements BuildPart {
       return sw.inputs !== null || (sw.bypass !== null && sw.bypass.latent) ? FADE_INNER : FADE_NONE
     })
     const skips = this.boundarySums
+    tables.scopeSkips ??= scopes.map((_, s) => Int32Array.from(skips.flatMap((entry, k) => (Array.from(entry.crossed).some((level) => ((chains[entry.chain] as RunningChain).points[level] as RunningPoint).scope === s) ? [k] : []))))
     const running: RunningScopes = {
       nodes: this.scopeNodes,
       switches: this.scopeNodes.map((node) => node.switch as RunningSwitch),
-      members: scopes.map((scope) => scope.members),
+      members: tables.members,
       around,
-      produces: nodes.map((_, n) => {
-        const found: number[] = []
-        chains.forEach((chain, c) => {
-          if (chain.producer === n) found.push(c)
-        })
-        return found.length === 0 ? null : Int32Array.from(found)
-      }),
+      produces: tables.produces,
       chains,
-      swaps: swaps.map((found) => (found.length === 0 ? null : Int32Array.from(found))),
+      swaps: tables.swaps,
       fadeKind,
       sinks,
       flags: new Uint8Array(nodes.length),
-      gains: scopes.map((scope) => scopeScratchOf(scope).gains),
-      inGains: scopes.map((scope) => scopeScratchOf(scope).inGains),
-      lefts: scopes.map((scope) => scopeScratchOf(scope).lefts),
+      gains: tables.gains,
+      inGains: tables.inGains,
+      lefts: tables.lefts,
       results: new Float64Array(scopes.length * SCOPE_SLOTS),
       gainsAt: new Float64Array(scopes.length).fill(-1),
       seen: new Float64Array(scopes.length).fill(-1),
       work: false,
       skips,
-      scopeChains: scopes.map((_, s) => Int32Array.from(chains.flatMap((chain, c) => (chain.levelOf[s] as number) >= 0 ? [c] : []))),
-      scopeSkips: scopes.map((_, s) => Int32Array.from(skips.flatMap((entry, k) => (Array.from(entry.crossed).some((level) => ((chains[entry.chain] as RunningChain).points[level] as RunningPoint).scope === s) ? [k] : [])))),
-      chainNodes: chainNodes.map((found) => Int32Array.from(found)),
+      scopeChains: tables.scopeChains,
+      scopeSkips: tables.scopeSkips,
+      chainNodes: tables.chainNodes,
       swapped: -1,
     }
     return running
@@ -1112,18 +1199,19 @@ export class StageBuild implements BuildPart {
       const entry = producer !== null ? (producer.entry ? 0 : -1) : (this.entryOf?.(buffer) ?? -1)
       return { producer, port, scans: entry >= 0 ? entries : NO_BYTE, scanAt: Math.max(0, entry) }
     })
+    const columns = listeningColumnsOf(node)
     return {
       bytes: found.map((each) => each.producer?.bytes ?? NO_BYTE),
-      at: Int32Array.from(found, (each) => each.producer?.at ?? 0),
+      at: column(columns, 0, found.map((each) => each.producer?.at ?? 0)),
       switches: found.map((each) => each.producer?.sw ?? null),
-      paired: Uint8Array.from(found, (each) => (each.producer?.paired === true ? 1 : 0)),
-      scans: found.map((each) => each.scans),
-      scanAt: Int32Array.from(found, (each) => each.scanAt),
-      lives: found.map((each) => each.producer?.lives ?? NO_LIVES),
-      liveAt: Int32Array.from(found, (each) => each.producer?.liveAt ?? 0),
-      outBits: Int32Array.from(found, (each) => each.producer?.outBit ?? 0),
-      through: found.map((each) => each.producer?.through ?? null),
-      ports: Int32Array.from(found, (each) => each.port),
+      paired: column(columns, 1, found.map((each) => (each.producer?.paired === true ? 1 : 0))),
+      scans: uniform(NO_SCANS, NO_BYTE, found.map((each) => each.scans)),
+      scanAt: column(columns, 2, found.map((each) => each.scanAt)),
+      lives: uniform(NO_MASKS, NO_LIVES, found.map((each) => each.producer?.lives ?? NO_LIVES)),
+      liveAt: column(columns, 3, found.map((each) => each.producer?.liveAt ?? 0)),
+      outBits: column(columns, 4, found.map((each) => each.producer?.outBit ?? 0)),
+      through: uniform(NONE_THROUGH, null, found.map((each) => each.producer?.through ?? null)),
+      ports: column(columns, 5, found.map((each) => each.port)),
     }
   }
 
@@ -1249,9 +1337,11 @@ export class StageBuild implements BuildPart {
             return dsp
           })
     const lifted = node.lifted
+    const read = readFlags(node.read)
     const ios = runs.map((_, channel): NodeIO => ({
       inputs: node.inputs.map((index, p) => (index < 0 ? null : this.portViews(lifted, definition.inputs[p], index, channel))),
       outputs: node.outputs.map((index, p) => this.portViews(lifted, definition.outputs[p], index, channel)),
+      read,
     }))
     const count = definition.params.length
     // A kept node's values and latch counts are the running node's, shared; a rewired one's values are its own until the install.
@@ -1292,7 +1382,7 @@ export class StageBuild implements BuildPart {
     const runningSwitch = node.switch === undefined ? null : this.makeSwitch(node, definition, values, ios, from, rewired, at)
     // Its own `NodeIO`s for reading an input in place, made only for a node one of whose sums can come down to one source.
     let ownAliasIos: NodeIO[] | null = null
-    const aliasIos = (): readonly NodeIO[] => (ownAliasIos ??= ios.map((io): NodeIO => ({ inputs: [...io.inputs], outputs: io.outputs })))
+    const aliasIos = (): readonly NodeIO[] => (ownAliasIos ??= ios.map((io): NodeIO => ({ inputs: [...io.inputs], outputs: io.outputs, read: io.read })))
     const runningSums = node.sums.length === 0 ? NO_SUMS : node.sums.map((sum) => this.makeSum(sum, node, definition, ios, aliasIos))
     // A bypassed node's pairs read its inputs while it does not run: the sums that write them run then (`RunningBypass.sums`).
     const bypass = runningSwitch?.bypass ?? null
@@ -1317,9 +1407,10 @@ export class StageBuild implements BuildPart {
                 }),
           ),
           outputs: io.outputs,
+          read: io.read,
         }))
       : NO_IOS
-    const frameOutputs = node.blockMode ? [...new Set(ios.flatMap((io) => io.outputs.flat()))] : NO_VIEWS
+    const frameOutputs = node.blockMode ? [...new Set(ios.flatMap((io) => keptOutputs(io, listensForSilence(node, definition)).flat()))] : NO_VIEWS
     const lastValues = node.blockMode ? new Float64Array(count) : NO_VALUES
     // Over a running graph, a node that keeps its input in its state fades its changed audio inputs (`fadeFrom`): which ones.
     const fadeFrom = this.fadeFrom
@@ -1473,8 +1564,11 @@ export class StageBuild implements BuildPart {
     const sameWires = kept !== null && runningPlan !== null && (!rewired || switchWiring(runningPlan) === switchWiring(node)) && kept.sources.length === plan.bindings.length
     // Its state is its slice of the stage's array; a kept node's is the running node's.
     const state = kept?.state ?? RunningSwitch.initState(this.nextSwitchState(), spec.span, spec.tail.at[0] as number, node.values[plan.param] as number, spec.bypass ? spec.total : 0)
-    // Its outputs, each view once: one instance's by port, as they are; a lifted node's in one list.
-    const outputs = ios.length === 1 ? (ios[0] as NodeIO).outputs : [[...new Set(ios.flatMap((io) => io.outputs.flat()))]]
+    // Its outputs, each view once: one instance's by port, as they are; a lifted node's in one list. Those something reads (no fade or clear
+    // is heard in the others); all of them where silence may stop the node: the check before that stop reads what its last turn and its
+    // fade left in every one (ADR-0008 rule 8).
+    const all = listensForSilence(node, definition)
+    const outputs = ios.length === 1 ? keptOutputs(ios[0] as NodeIO, all) : [[...new Set(ios.flatMap((io) => keptOutputs(io, all).flat()))]]
     const pairs = this.bypassOf(node, plan, kept)
     let unpaired: ReadonlyArray<readonly Float32Array[]> = outputs
     let pairedBuffers: readonly number[] = NO_BUFFERS

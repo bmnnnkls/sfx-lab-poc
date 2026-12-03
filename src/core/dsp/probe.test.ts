@@ -169,7 +169,7 @@ describe('a call of no frames is neutral for every node with a latched parameter
     }
     const inputs = definition.inputs.map((port) => Array.from({ length: port.channels ?? 1 }, () => new Float32Array(128)))
     const outputs = definition.outputs.map((port) => Array.from({ length: port.channels ?? 1 }, () => new Float32Array(128)))
-    const io = { inputs, outputs }
+    const io = { inputs, outputs, read: new Uint8Array(outputs.length).fill(1) }
     const tap = [new Float32Array(128), new Float32Array(128)] as const
     const input = new Float32Array(128)
     const sent: number[] = []
@@ -201,7 +201,7 @@ describe('a call of no frames is neutral for every node with a latched parameter
       // What the probe's settle hands the node: the values it already holds and no latch count, no voice, expression, input,
       // sends or taps, unwired inputs and fresh outputs.
       if (block === zeroAt) {
-        const settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: port.channels ?? 1 }, () => new Float32Array(128))) }
+        const settleIO = { inputs: definition.inputs.map(() => null), outputs: definition.outputs.map((port) => Array.from({ length: port.channels ?? 1 }, () => new Float32Array(128))), read: new Uint8Array(definition.outputs.length).fill(1) }
         node.process({ frames: 0, hop: 1, sampleRate: 48000, tempo: 120, samples: new SampleBank() }, settleIO, { ...frameOf(block - 1), latched: new Uint16Array(definition.params.length) })
       }
       node.process(contextOf(block, 128), io, frameOf(block))

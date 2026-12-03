@@ -44,7 +44,7 @@ const made = (type: string, values: Record<string, number> = {}) => {
    * last (`ProcessContext.midBlock`).
    */
   const block = (inputs: ReadonlyArray<Float32Array | null>, frames = BLOCK, midBlock = false): Float32Array[] => {
-    node.process({ frames, hop: 1, midBlock, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } }, { inputs: inputs.map((input) => (input === null ? null : [input])), outputs }, frame)
+    node.process({ frames, hop: 1, midBlock, sampleRate: RATE, tempo: 120, samples: { get: () => undefined, loopOf: () => undefined } }, { inputs: inputs.map((input) => (input === null ? null : [input])), outputs, read: new Uint8Array(outputs.length).fill(1) }, frame)
     return outputs.map((views) => (views[0] as Float32Array).slice(0, frames))
   }
   return { node, set, route, block, live: () => node.live as number }
@@ -285,7 +285,7 @@ describe('the crossfader: a whole jump has no click, wherever it falls on the si
       const n = Math.min(call, frames - at)
       buffers[0] = position.subarray(at, at + n)
       const signal = Float32Array.from({ length: n }, (_, i) => 0.1 * Math.sin((2 * Math.PI * 110 * (at + i)) / RATE))
-      node.process({ frames: n, hop: 1, sampleRate: RATE, tempo: 120, samples }, { inputs: [[signal], null], outputs: [[view]] }, frame)
+      node.process({ frames: n, hop: 1, sampleRate: RATE, tempo: 120, samples }, { inputs: [[signal], null], outputs: [[view]], read: Uint8Array.of(1) }, frame)
       out.set(view.subarray(0, n), at)
     }
     return secondDifference(out)
@@ -345,7 +345,7 @@ describe('the crossfader under a stepped modulation: a ramp that carries its slo
       buffers[0] = position.subarray(at, at + n)
       const inA = Float32Array.from({ length: n }, (_, i) => a(at + i))
       const inB = Float32Array.from({ length: n }, (_, i) => b(at + i))
-      node.process({ frames: n, hop: 1, sampleRate: RATE, tempo: 120, samples }, { inputs: [[inA], [inB]], outputs: [[view]] }, frame)
+      node.process({ frames: n, hop: 1, sampleRate: RATE, tempo: 120, samples }, { inputs: [[inA], [inB]], outputs: [[view]], read: Uint8Array.of(1) }, frame)
       out.set(view.subarray(0, n), at)
       heard[k] = state.at[0] as number
     }

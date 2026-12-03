@@ -60,6 +60,18 @@ interface ParamFrame {
 interface NodeIO {
   readonly inputs: ReadonlyArray<readonly Float32Array[] | null>
   readonly outputs: ReadonlyArray<readonly Float32Array[]>
+  /**
+   * Per output port, 1 where the plan gives the output a reader, else 0. A node that ignores the flag is always correct.
+   *
+   * A node the engine never stops for silence (no switch, a `generator`, `sideEffects`, a routing node, or no wired audio
+   * input) may leave an unread output unwritten (the Note node does). Its unread outputs share one scratch buffer, which
+   * nothing reads. Any other node writes every output: each unread one has a buffer of its own, and the engine's check
+   * before it stops the node reads them all (ADR-0008 rule 8).
+   *
+   * A node never reads back what it wrote to an unread output. An install that changes an output's readers changes the flag,
+   * from its first block.
+   */
+  readonly read: Uint8Array
 }
 /** What `create` gets: everything that would reallocate if it changed (ADR-0010). */
 interface NodeSetup {

@@ -1,0 +1,21 @@
+23:52:53 engine-dormancy 1 A load 2.73 2.78 2.65
+23:53:47 engine-dormancy 2 B load 2.01 2.57 2.58
+23:54:40 engine-dormancy 3 B load 1.59 2.37 2.51
+23:55:33 engine-dormancy 4 A load 1.51 2.21 2.44
+23:56:26 engine-note-on 1 A load 1.49 2.10 2.38
+23:56:29 engine-note-on 2 B load 1.61 2.12 2.38
+23:56:32 engine-note-on 3 B load 1.72 2.13 2.39
+23:56:35 engine-note-on 4 A load 1.72 2.13 2.39
+23:56:38 engine-cpu 1 A load 1.66 2.11 2.38
+23:56:48 engine-cpu 2 B load 1.56 2.07 2.36
+23:56:57 engine-cpu 3 B load 1.55 2.05 2.35
+23:57:07 engine-cpu 4 A load 1.75 2.09 2.36
+23:57:16 engine-presets 1 A load 2.01 2.13 2.37
+23:57:36 engine-presets 2 B load 2.20 2.17 2.38
+23:57:57 engine-presets 3 B load 2.13 2.16 2.37
+23:58:17 engine-presets 4 A load 2.25 2.19 2.38
+23:58:37 engine-build 1 A load 2.31 2.21 2.38
+23:58:45 engine-build 2 B load 2.65 2.29 2.41
+23:58:52 engine-build 3 B load 2.68 2.30 2.41
+23:58:59 engine-build 4 A load 2.65 2.30 2.41
+23:59:07 done load 2.68 2.31 2.41

@@ -675,7 +675,7 @@ export const runStage = (stage: RunningStage): void => {
         }
         if ((why & REASONS) !== 0) {
           if ((why & SKIP_WORK) !== 0) skippedTurn(stage, n, node)
-          if (node.fadeDir !== 0) settleOffFade(stage, node)
+          if (fading && node.fadeDir !== 0) settleOffFade(stage, node)
           continue
         }
         wakes = why !== 0 && frames > 0

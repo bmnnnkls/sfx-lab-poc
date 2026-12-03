@@ -1,4 +1,4 @@
-import { requireNodeDefinition } from '../dsp'
+import { type NodeDefinition, requireNodeDefinition } from '../dsp'
 import type { PlanBoundary, PlanNode, PlanStage } from './plan'
 
 /*
@@ -92,7 +92,7 @@ interface Read {
 }
 
 /** Every buffer a stage's nodes and uses read, and how (see the header). */
-const readsOf = (stage: PlanStage): Read[] => {
+export const readsOf = (stage: PlanStage): Read[] => {
   const found: Read[] = []
   const nodes = stage.nodes
   nodes.forEach((node, r) => {
@@ -157,6 +157,14 @@ export interface DormancyContext {
 }
 
 /**
+ * Whether a plan node may stop when nothing arrives (`NODE_FORWARD`), whatever reads its outputs: a switch, a wired input that carries
+ * audio, not a `generator`, not `sideEffects`, not a routing node (stopped, it could not wake what it chooses, ADR-0008 rule 11: silence
+ * passes it). The check before such a stop reads every output of the node, read by another or not (`silence.ts`'s `quietOutputs`).
+ */
+export const listensForSilence = (node: Pick<PlanNode, 'inputs' | 'switch'>, definition: NodeDefinition): boolean =>
+  node.switch !== undefined && definition.generator !== true && definition.sideEffects !== true && definition.routing !== true && node.inputs.some((buffer, p) => buffer >= 0 && definition.inputs[p]?.carries === 'audio')
+
+/**
  * A stage's dormancy (`PlanDormancy`): undefined when nothing is ever dormant in it (no unheard node, and no walk, or no switch or use
  * that could change what runs), so it costs nothing.
  */
@@ -173,13 +181,11 @@ export const compileDormancy = (stage: PlanStage, context: DormancyContext): Pla
     const definition = definitions[n] as ReturnType<typeof requireNodeDefinition>
     let bits = node.heard ? 0 : NODE_UNHEARD
     if (definition.sideEffects === true) bits |= NODE_SIDE
-    const audio = node.inputs.some((buffer, p) => buffer >= 0 && definition.inputs[p]?.carries === 'audio')
     // A node with an output the plan reads that carries a value, not audio, does not stop when nothing arrives: what that output gives at
     // rest need not be 0 (a level meter's floor, a pitch detector's last pitch, a compressor's gain reduction), and a cleared one would move
     // its readers (ADR-0008 rule 8). An analysis node read at all is such a node; a compressor whose `gr` nothing reads is not.
     const valued = node.outputs.some((buffer, o) => read.has(buffer) && definition.outputs[o]?.carries !== 'audio')
-    // A routing node reads its choice only as it runs: stopped, it could not wake what it chooses (ADR-0008 rule 11). Silence passes it.
-    if (node.switch !== undefined && definition.generator !== true && definition.sideEffects !== true && definition.routing !== true && audio && !valued) bits |= NODE_FORWARD
+    if (listensForSilence(node, definition) && !valued) bits |= NODE_FORWARD
     return bits
   })
   const walks = context.mode === 'walk' && context.staticOnly !== true && context.changes

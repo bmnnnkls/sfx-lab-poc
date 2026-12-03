@@ -1,4 +1,5 @@
 import { smoothingFrames } from './smoothing'
+import type { VoiceSilence } from './voice-silence'
 
 /*
  * Unison as lanes inside a voice (ADR-0007 rule 3; I3b decisions 1, 6, 8 and 13). A voice runs its stage once per lane, each lane
@@ -365,10 +366,15 @@ export class LaneSum {
     private readonly tapTargets: readonly Float32Array[],
     private readonly tapSources: readonly Float32Array[],
     private readonly tapGains: Int32Array,
+    /** Per tap, its source's place in `VoiceSilence.copies`, −1 for one never left out. */
+    private readonly tapCopies: Int32Array,
   ) {}
 
-  /** Empties the sums and adds every lane's first `frames` frames into them at its gain, through the gains' ramp while it runs. */
-  sum(frames: number): void {
+  /**
+   * Empties the sums and adds every lane's first `frames` frames into them at its gain, through the gains' ramp while it runs; a lane's
+   * buffer that holds zeros (`silence`, read by the caller) is left out.
+   */
+  sum(frames: number, silence: VoiceSilence): void {
     const channels = this.channels
     for (let c = 0; c < channels.length; c++) (channels[c] as Float32Array).fill(0, 0, frames)
     const lanes = this.lanes
@@ -376,11 +382,20 @@ export class LaneSum {
     const targets = this.tapTargets
     const sources = this.tapSources
     const at = this.tapGains
+    const copies = this.tapCopies
+    const silent = silence.copies
+    const some = silence.some === 1
     if (lanes.done >= lanes.total) {
-      for (let t = 0; t < targets.length; t++) addScaled(targets[t] as Float32Array, sources[t] as Float32Array, gains, at[t] as number, frames)
+      for (let t = 0; t < targets.length; t++) {
+        if (some && (copies[t] as number) >= 0 && silent[copies[t] as number] === 1) continue
+        addScaled(targets[t] as Float32Array, sources[t] as Float32Array, gains, at[t] as number, frames)
+      }
       return
     }
-    for (let t = 0; t < targets.length; t++) addRamped(targets[t] as Float32Array, sources[t] as Float32Array, gains, lanes.from, at[t] as number, lanes.done, lanes.total, frames)
+    for (let t = 0; t < targets.length; t++) {
+      if (some && (copies[t] as number) >= 0 && silent[copies[t] as number] === 1) continue
+      addRamped(targets[t] as Float32Array, sources[t] as Float32Array, gains, lanes.from, at[t] as number, lanes.done, lanes.total, frames)
+    }
   }
 }
 
@@ -413,21 +428,23 @@ export const sumTaps = (
   lanes: Lanes,
   targets: readonly Float32Array[],
   sources: ReadonlyArray<readonly Float32Array[]>,
-): { readonly targets: Float32Array[]; readonly sources: Float32Array[]; readonly gains: number[] } => {
+): { readonly targets: Float32Array[]; readonly sources: Float32Array[]; readonly gains: number[]; readonly lanes: number[] } => {
   const width = targets.length
   const spread = lanes.spreads && width === 2
   const tapTargets: Float32Array[] = []
   const tapSources: Float32Array[] = []
   const gains: number[] = []
+  const laneOf: number[] = []
   for (let channel = 0; channel < width; channel++) {
     for (let lane = 0; lane < lanes.count; lane++) {
       const source = sources[lane] as readonly Float32Array[]
       tapTargets.push(targets[channel] as Float32Array)
       tapSources.push(source[source.length === 1 ? 0 : channel] as Float32Array)
       gains.push((spread ? (channel === 0 ? GAIN_LEFT : GAIN_RIGHT) : GAIN_LEVEL) * lanes.count + lane)
+      laneOf.push(lane)
     }
   }
-  return { targets: tapTargets, sources: tapSources, gains }
+  return { targets: tapTargets, sources: tapSources, gains, lanes: laneOf }
 }
 
 /** The channels a voice sums its lanes of a `channels`-wide source into: two at least when the lanes are spread (and the source is at most stereo), else the source's. */

@@ -1520,7 +1520,7 @@ const twinRender = (cell: TwinCell, source: { readonly schedule: Schedule } | { 
         let faded = scratch.get(io)
         if (faded === undefined) {
           const ports = [...facts.inputIndex].filter(([port]) => facts.audioIns.has(port)).map(([, k]) => k)
-          faded = { inputs: io.inputs.map((views, k) => (views === null || !ports.includes(k) ? views : views.map(() => new Float32Array(128)))), outputs: io.outputs }
+          faded = { inputs: io.inputs.map((views, k) => (views === null || !ports.includes(k) ? views : views.map(() => new Float32Array(128)))), outputs: io.outputs, read: io.read }
           scratch.set(io, faded)
         }
         for (const [port, k] of facts.inputIndex) {

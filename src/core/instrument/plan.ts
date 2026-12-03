@@ -18,6 +18,7 @@ import {
 } from '../dsp'
 import { type NodeChannels, type Patch, type PatchConnection, type SampleChannels, type UseScope, audioSources, channelCounts, routeDepth, sendTargets, topologicalOrder } from '../patch'
 import { type DormancyMode, type PlanDormancy, compileDormancy, dormancyModeOf, switchesIn } from './plan-dormancy'
+import { markReads } from './plan-reads'
 import { compileScopes, scopeOrderPatch, scopeReads } from './plan-scopes'
 import { BufferTable, type PlanBuffer } from './pool'
 import { bufferKey, planStages } from './stages'
@@ -155,6 +156,8 @@ export interface PlanNode {
   /** Per input port, the buffer the node reads (its single source's, or the sum's); -1 when unconnected. */
   readonly inputs: readonly number[]
   readonly outputs: readonly number[]
+  /** Per output port, 1 where something reads it and 0 where nothing does (`markReads`, ADR-0005 `NodeIO.read`). */
+  readonly read: readonly number[]
   readonly sums: readonly PlanSum[]
   /** The parameters a wire moves, in parameter order. */
   readonly tables: readonly PlanTable[]
@@ -423,8 +426,8 @@ export interface PlanSettings {
   readonly scopes?: readonly UseScope[]
   /**
    * Dormancy (`plan-dormancy.ts`): `walk` (absent: the process's default, `setDormancyDefault`), `static` (only the nodes no sink reads
-   * are skipped: the tests and the harness that render the same content with the walks and without), or `off` (nothing skipped: a note
-   * graph's helpers, whose outputs the note graph reads from outside the plan).
+   * are skipped: the tests and the harness that render the same content with the walks and without), or `off` (nothing skipped, and every
+   * output read (`PlanNode.read`): a note graph's helpers, whose outputs the note graph reads from outside the plan).
    */
   readonly dormancy?: DormancyMode
 }
@@ -707,6 +710,8 @@ const compileStage = (
       ...(node.tuningId === undefined ? {} : { tuningId: node.tuningId }),
       inputs: inputSlots,
       outputs: outputSlots,
+      // Worked out once the plan is whole (`markReads`).
+      read: [],
       sums,
       tables,
       values,
@@ -830,6 +835,7 @@ export const compileInstrumentPlan = (patch: Patch, settings: PlanSettings): Ins
   // Dormancy (ADR-0008 rules 7 to 10): the global stage only skips what no sink reads (decision 5); the shared stage walks; each voice
   // copy walks, reading the shared stage's readers of the boundaries.
   const mode = dormancyModeOf(settings.dormancy)
+  markReads([globalStage, voiceStage, sharedStage], boundaries, table, mode === 'off')
   const globalSwitches = switchesIn(globalStage)
   const sharedSwitches = switchesIn(sharedStage)
   const globalPlan = withDormancy(globalStage, { mode, staticOnly: true, changes: false })
@@ -886,7 +892,9 @@ export const compileGraphPlan = (patch: Patch, settings: PlanSettings, input?: n
   markHeard([compiled], new Map(), scopeReads(compiled, useScopes, outputs))
   const out = table.add('graph', output)
   const [scoped] = compileScopes([{ stage: compiled, outputs, region: 'graph' }], useScopes, patch, table) as [PlanStage]
-  const stage = withDormancy(scoped, { mode: dormancyModeOf(settings.dormancy), changes: switchesIn(scoped) })
+  const mode = dormancyModeOf(settings.dormancy)
+  markReads([scoped], [], table, mode === 'off')
+  const stage = withDormancy(scoped, { mode, changes: switchesIn(scoped) })
   return {
     sampleRate: settings.sampleRate,
     buffers: table.buffers,

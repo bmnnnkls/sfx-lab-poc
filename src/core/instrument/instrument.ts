@@ -575,7 +575,13 @@ export class Instrument implements EffectiveSource, PowerSource {
       const sources = voice.outputSources
       for (let s = 0; s < sources.length; s++) accumulate(voiceTargets[s] as Float32Array, sources[s] as Float32Array, offset, frames)
       const crossing = voice.boundarySources
-      for (let b = 0; b < crossing.length; b++) accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, offset, frames)
+      const silence = voice.silence
+      const crossed = voice.boundaryBuffers
+      for (let b = 0; b < crossing.length; b++) {
+        // Zeros: the node that writes it does not run (`VoiceSilence`).
+        if (silence.some === 1 && (crossed[b] as number) >= 0 && silence.whole[crossed[b] as number] === 1) continue
+        accumulate(crossTargets[b] as Float32Array, crossing[b] as Float32Array, offset, frames)
+      }
     }
     // Every voice has summed its lanes at the gains' ramp as it stood: it moves on.
     this.lanes.advance(frames)

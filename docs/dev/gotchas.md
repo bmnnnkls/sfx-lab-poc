@@ -284,6 +284,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 
 * **The machine's load moves the numbers.** Profiles have run at load averages of 5 to 9. To compare two builds,
   profile both in the same session, interleaved, rather than comparing with an old record. *(round 11b)*
+* **The folder a tree runs in can move a timing by 100 µs.** The same code walked 128 voice copies in about 340 µs (319 to 376)
+  from one folder and about 430 µs (412 to 452) from another. The cause is unknown, and no other row was tested. To compare two
+  trees, copy both to paths of the same length, or swap the folders between rounds; record the folder with each run.
+  *(I4b step 10, [the cost pass](../measurements/engine-pi-i4b/cost-pass/README.md))*
 * **Commit the measuring script with the numbers.** Several rounds recorded timings from scripts that were never
   committed (V8).
 * **Vitest's module runner makes engine code about 2× slower.** It rewrites every import into a property lookup, and the

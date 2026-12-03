@@ -191,6 +191,13 @@ export interface ParamFrame {
 export interface NodeIO {
   readonly inputs: ReadonlyArray<readonly Float32Array[] | null>
   readonly outputs: ReadonlyArray<readonly Float32Array[]>
+  /**
+   * Per output port, 1 where something reads the output, else 0. A node may leave an unread output unwritten if the engine never stops it
+   * for silence: no switch, a `generator`, `sideEffects`, a routing node, or no wired audio input. Every other node writes all its
+   * outputs: the check before such a stop reads them all (ADR-0008 rule 8). An unread output has a buffer too; the first kind's unread
+   * ones may share one, so a node never reads back what it wrote to one. Never written by a node.
+   */
+  readonly read: Uint8Array
 }
 
 /** What `create` gets: everything that would reallocate if it changed (ADR-0010). */

@@ -113,6 +113,9 @@ export const NO_VOICES: readonly Voice[] = []
 const switchCode = (node: RunningNode, sw: RunningSwitch, bypass: boolean, resting: boolean): number =>
   (resting ? restingOn(node, sw) : switchOn(node, sw)) ? PART_RUNNING : bypass ? PART_BYPASS : PART_OFF
 
+/** The reasons that alone make a copy's code something other than running (`copyCode`); `REASON_GATED` is not one, as the header says. */
+const STOPS = REASON_UNHEARD | REASON_DORMANT | REASON_ASLEEP
+
 /** Node `n` of a copy of a stage: its code there (the header). Allocates nothing. */
 const copyCode = (stage: RunningStage, n: number, power: StagePower): number => {
   const node = stage.nodes[n]
@@ -347,6 +350,9 @@ export class GraphPower {
 /**
  * Voice node `n`: the newest voice's code where it is off, bypassed, running or not heard there (the plan is every copy's: not heard in
  * one, in none); else running if any sounding copy runs it, else the newest's cause.
+ *
+ * Every copy is looked at, so each is asked the cheapest question first: a byte with a reason in it (`STOPS`) means the node does not
+ * run there, whatever its switches say. Only a copy with none reads its switches (`copyCode`), so the answer is the same.
  */
 const voiceCode = (lead: RunningStage, voices: readonly Voice[], n: number, power: StagePower): number => {
   const code = copyCode(lead, n, power)
@@ -355,7 +361,12 @@ const voiceCode = (lead: RunningStage, voices: readonly Voice[], n: number, powe
     const voice = voices[v] as Voice
     if (!voice.active) continue
     const lanes = voice.laneStages
-    for (let l = 0; l < lanes.length; l++) if (copyCode(lanes[l] as RunningStage, n, power) === PART_RUNNING) return PART_RUNNING
+    for (let l = 0; l < lanes.length; l++) {
+      const stage = lanes[l] as RunningStage
+      const reasons = stage.reasons
+      if (n < reasons.length && ((reasons[n] as number) & STOPS) !== 0) continue
+      if (copyCode(stage, n, power) === PART_RUNNING) return PART_RUNNING
+    }
   }
   return code
 }

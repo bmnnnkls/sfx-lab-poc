@@ -409,12 +409,16 @@ Things that shipped without the check their plan asked for.
     (`route/sampler/pitch` 8.16 µs a block against 3.00 on a constant); `automation/oscillator/constant` reads 1.92 to
     2.06 µs a block, +7% with no known cause.
 - **X23 The presets' per-voice and pattern rows that I3b made slower.** 43 of the 93 preset rows more than 10% slower
-  than I3a's have no single step of 1.10 or more and no cause the ledger records (the per-voice geometric mean is 1.122
-  against I3a; [campaign](measurements/engine-pi-i3b/final/README.md)); the owner accepted them (decision 271). Profile
-  them in I4b. The main suspect is the Note node writing all 11 outputs every block whether wired or not (0.09 to 0.24 µs
-  a block a voice, accepted in decision 260): skipping the unwired ones needs ADR-0005's contract to say that an output
-  the plan leaves unwired gets no buffer. The other, a suspect and not measured, is the oscillator copying its unbuffered
-  `waveform` and `detune` into its lanes whenever any parameter has a buffer. Due: I4b.
+  than I3a's had no recorded cause; the owner accepted them (decision 271). I4b step 10 profiled them
+  ([x23-rows](measurements/engine-pi-i4b/x23-rows.md)):
+  * The Note node wrote all eleven outputs, read or not. It explains 41 rows in part, and no row in full: 7% to 27% of a
+    row's rise, by counting calls. It now writes only the outputs something reads (ADR-0005 `NodeIO.read`).
+  * The rest of those 41 rows, and both `idle` rows in full: no cause found.
+  * The oscillator's copies cost the node time and are gone, but they cause none of the 43 rows.
+
+  Open: the rows read 1.051 of I4a on average. That is against I4a's stored figures from another day; I4a's code was not
+  run again. Until it is, run beside the new code, nobody knows if the rows are really slower. The unexplained part of
+  I3b's rise stays accepted. Not due.
 - **X24 The allocation probe's note scenes read under 2 B a block, not 0.** After I4a's step 6 made note events rows
   of reused lists, five scenes keep a residue that settles over the trials as V8 warms the code: *Drop* 0.57, *steal*
   0.85, *arp* 0 or 1.71 by run, *arrangement* 1.56 (1.43 before, the 0.13 with no site found) and *live-arp* 0.87 (its

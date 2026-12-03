@@ -1,0 +1,12 @@
+--- 00:30:48 A load before: 2.34 3.48 4.36
+instruments 8 heap 9019514 arrayBuffers 3168896 build ms median 5.21 p25 4.78
+    00:30:49 load after: 2.34 3.48 4.36
+--- 00:30:49 B load before: 2.34 3.48 4.36
+instruments 8 heap 8198886 arrayBuffers 3168896 build ms median 4.73 p25 4.49
+    00:30:50 load after: 2.47 3.49 4.36
+--- 00:30:50 B load before: 2.47 3.49 4.36
+instruments 8 heap 8198093 arrayBuffers 3168896 build ms median 4.75 p25 4.37
+    00:30:51 load after: 2.47 3.49 4.36
+--- 00:30:51 A load before: 2.47 3.49 4.36
+instruments 8 heap 9016653 arrayBuffers 3168896 build ms median 5.25 p25 4.86
+    00:30:53 load after: 2.47 3.49 4.36

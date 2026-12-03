@@ -138,9 +138,9 @@ class Oscillator implements DspNode {
   }
 
   /**
-   * A block under a parameter buffer: every parameter taken per frame, the arithmetic `process`'s. Each parameter's frames are
-   * taken once, into a lane (`HeldParams.lane`, as `frame(i)` would take them one by one; a parameter without a buffer is its
-   * block's value throughout), and the loop reads the lanes. `derive` runs first, as it does without a buffer, so a pitch and a
+   * A block under a parameter buffer: every parameter taken per frame, the arithmetic `process`'s. The frames of each parameter
+   * under a buffer are taken once, into a lane (`HeldParams.lane`, as `frame(i)` would take them one by one), and the loop reads
+   * the lanes; a parameter without a buffer is its block's value throughout and fills none. `derive` runs first, as it does without a buffer, so a pitch and a
    * detune that hold the values they had keep their `2 **` frequency; a frame whose pitch or detune differs from the last ones
    * converted converts through `exp2At` (rule 7). `frames` and `sampleRate` are whole numbers, so passing them boxes nothing
    * (rule 1).
@@ -149,21 +149,24 @@ class Oscillator implements DspNode {
     const held = this.held
     const derived = this.derived
     this.derive()
-    held.lane(WAVEFORM, WAVES, frames)
-    held.lane(PITCH, PITCHES, frames)
-    held.lane(DETUNE, DETUNES, frames)
-    const waves = WAVES
-    const pitches = PITCHES
-    const detunes = DETUNES
+    const waves = held.isBuffered(WAVEFORM) ? WAVES : null
+    const pitches = held.isBuffered(PITCH) ? PITCHES : null
+    const detunes = held.isBuffered(DETUNE) ? DETUNES : null
+    const heldShape = Math.round(held.current[WAVEFORM] as number)
+    const heldPitch = held.current[PITCH] as number
+    const heldDetune = held.current[DETUNE] as number
+    if (waves !== null) held.lane(WAVEFORM, waves, frames)
+    if (pitches !== null) held.lane(PITCH, pitches, frames)
+    if (detunes !== null) held.lane(DETUNE, detunes, frames)
     let seenPitch = derived[SEEN_PITCH] as number
     let seenDetune = derived[SEEN_DETUNE] as number
     let converted = derived[HZ] as number
     let fast = this.fast
     let phase = this.phase
     for (let i = 0; i < frames; i++) {
-      const shape = Math.round(waves[i] as number)
-      const pitch = pitches[i] as number
-      const detune = detunes[i] as number
+      const shape = waves !== null ? Math.round(waves[i] as number) : heldShape
+      const pitch = pitches !== null ? (pitches[i] as number) : heldPitch
+      const detune = detunes !== null ? (detunes[i] as number) : heldDetune
       if (pitch !== seenPitch || detune !== seenDetune) {
         seenPitch = pitch
         seenDetune = detune

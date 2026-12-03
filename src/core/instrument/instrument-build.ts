@@ -13,6 +13,7 @@ import { type InstrumentPlan, pointsOn, sinkBufferOf } from './plan'
 import { BufferPool, BufferTable, type PlanBuffer } from './pool'
 import { type InstrumentMix, channelPairs, instrumentMix } from './instrument-mix'
 import { StageBuild, followPlaying, playingNow, stageContext, stageUnits, storedKey } from './stage-build'
+import { VoiceSilence } from './voice-silence'
 import { Voice } from './voice'
 import { SPARE_VOICES } from './voice-pool'
 import type { Instrument } from './instrument'
@@ -79,6 +80,11 @@ export class VoiceRecipe {
   /** Per channel added into a `sum` boundary: the boundary (in the plan's order of `sum` boundaries), and its source's and target's channels. */
   readonly crossPairs: ReadonlyArray<{ readonly boundary: number; readonly from: number; readonly to: number }>
   private readonly sinkSlots: readonly number[]
+  /** The voice buffers a voice may leave out while they hold zeros (`VoiceSilence`): the `sum` boundaries' sources, each once, and the node that writes each, −1 for one never left out. */
+  private readonly crossed: readonly number[]
+  private readonly crossedNodes: Int32Array
+  /** Per channel added into a `sum` boundary (`crossPairs`), its source's place in `crossed`. */
+  private readonly boundaryBuffers: Int32Array
   private readonly sums: InstrumentPlan['boundaries']
   private readonly newest: InstrumentPlan['boundaries']
 
@@ -94,6 +100,11 @@ export class VoiceRecipe {
       for (const buffer of read) if (!this.sumOf.has(buffer)) this.sumOf.set(buffer, this.summed.add('lanes', sumWidth(lanes, at(buffer).channels)))
     }
     this.sinkSlots = plan.voice.nodes.flatMap((node, n) => (node.sink >= 0 ? [sinkBufferOf(plan.voice, n)] : []))
+    this.crossed = [...new Set(this.sums.map(({ source }) => source).filter((source) => source >= 0))]
+    // Not a buffer that is a use's boundary point: the use may write into it after its node's turn. (`outputSilent` says no, too, in a block
+    // that stopped the node; either guard alone keeps the renders right in the cases tested.)
+    const pointed = new Set((plan.voice.scopes ?? []).flatMap((scope) => scope.points.map((point) => point.buffer)))
+    this.crossedNodes = Int32Array.from(this.crossed, (buffer) => (pointed.has(buffer) ? -1 : plan.voice.nodes.findIndex((node) => node.outputs.includes(buffer))))
     const voiceSum = at(plan.voiceSum).channels
     // Each voice-stage sink's channels (or its sum of the lanes') into the voice sum's, sink by sink: per channel the voices' sinks add
     // up in the patch's order.
@@ -102,6 +113,7 @@ export class VoiceRecipe {
     this.crossPairs = this.sums.flatMap(({ source, target }, boundary) =>
       source < 0 ? [] : channelPairs(this.added(source).channels, at(target).channels).map(([from, to]) => ({ boundary, from, to })),
     )
+    this.boundaryBuffers = Int32Array.from(this.crossPairs, ({ boundary }) => this.crossed.indexOf((this.sums[boundary] as InstrumentPlan['boundaries'][number]).source))
   }
 
   private at(index: number): PlanBuffer {
@@ -121,6 +133,7 @@ export class VoiceRecipe {
     const viewsOf = (buffer: number): Float32Array[] => (this.sumOf.has(buffer) ? pool.channels(this.added(buffer), slot) : pool.channels(this.at(buffer), slot * lanes.count))
     const sinkViews = this.sinkSlots.map((buffer) => viewsOf(buffer))
     const crossViews = this.sums.map(({ source }) => (source < 0 ? [] : viewsOf(source)))
+    const silence = new VoiceSilence(stages, this.crossedNodes)
     return new Voice(
       stages,
       this.outputPairs.map(({ sink, source }) => (sinkViews[sink] as Float32Array[])[source] as Float32Array),
@@ -131,25 +144,33 @@ export class VoiceRecipe {
       expression,
       lanes,
       lanes.count > 1 ? laneSumOf(lanes, [...this.sumOf.entries()].map(([buffer, sum]) => ({
+        crossed: this.crossed.indexOf(buffer),
         target: pool.channels(this.summed.buffers[sum] as PlanBuffer, slot),
         sources: stages.map((_, lane) => pool.channels(this.at(buffer), slot * lanes.count + lane)),
       }))) : null,
+      silence,
+      this.boundaryBuffers,
     )
   }
 }
 
-/** A voice's `LaneSum`: each of its sum buffers (`target`, every channel) fed by each lane's channels of the buffer it sums (`sources`, lane by lane). */
-const laneSumOf = (lanes: Lanes, sums: ReadonlyArray<{ readonly target: readonly Float32Array[]; readonly sources: ReadonlyArray<readonly Float32Array[]> }>): LaneSum => {
+/**
+ * A voice's `LaneSum`: each of its sum buffers (`target`, every channel) fed by each lane's channels of the buffer it sums (`sources`, lane
+ * by lane), and that buffer's place in the voice's `VoiceSilence` (`crossed`, −1 for none).
+ */
+const laneSumOf = (lanes: Lanes, sums: ReadonlyArray<{ readonly crossed: number; readonly target: readonly Float32Array[]; readonly sources: ReadonlyArray<readonly Float32Array[]> }>): LaneSum => {
   const targets: Float32Array[] = []
   const sources: Float32Array[] = []
   const gains: number[] = []
+  const copies: number[] = []
   for (const sum of sums) {
     const taps = sumTaps(lanes, sum.target, sum.sources)
     targets.push(...taps.targets)
     sources.push(...taps.sources)
     gains.push(...taps.gains)
+    copies.push(...taps.lanes.map((lane) => (sum.crossed < 0 ? -1 : sum.crossed * lanes.count + lane)))
   }
-  return new LaneSum(lanes, sums.flatMap((sum) => [...sum.target]), targets, sources, Int32Array.from(gains))
+  return new LaneSum(lanes, sums.flatMap((sum) => [...sum.target]), targets, sources, Int32Array.from(gains), Int32Array.from(copies))
 }
 
 /**

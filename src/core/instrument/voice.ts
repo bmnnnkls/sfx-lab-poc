@@ -38,6 +38,7 @@ import { stageEffectiveKeys, readStageEffective, stageEffectiveCount } from './e
 import { type RunningStage, resetStage, restartStage, runStage, setStageSample, stageReadouts } from './executor'
 import { GLIDE_NOW, GLIDE_RATE, GLIDE_TARGET, createGlide, glideStep } from './glide'
 import { type LaneSum, Lanes, NO_UNISON } from './lanes'
+import { VoiceSilence } from './voice-silence'
 
 /** Below this peak level (about -80 dB) of its audio a released voice counts as silent. */
 const SILENCE_LEVEL = 1e-4
@@ -156,6 +157,8 @@ export class Voice {
   private carried = false
   /** Its audio: every channel of its Output nodes' inputs and of its `sum` boundary sources, each view once. */
   private readonly sinks: readonly Float32Array[]
+  /** Per view of `sinks`, its buffer's place in `silence`, −1 for none. */
+  private readonly sinkBuffers: Int32Array
   /** With no audio path, every channel of its `newestSources` as their bits, to tell when they stop moving; empty otherwise. */
   private readonly moving: readonly Int32Array[]
   /** Each of `moving`'s last frame in the last render, its bits. */
@@ -191,6 +194,9 @@ export class Voice {
     private readonly lanes: Lanes = new Lanes(NO_UNISON, sampleRate),
     /** Adds the lanes into the voice's sums (`outputSources`, `boundarySources`) after they have run; null with one lane. */
     private readonly laneSum: LaneSum | null = null,
+    /** Which of the buffers it adds hold zeros (`VoiceSilence`), and, per view of `boundarySources`, its buffer's place there. */
+    readonly silence: VoiceSilence = new VoiceSilence(stages, new Int32Array(0)),
+    readonly boundaryBuffers: Int32Array = new Int32Array(boundarySources.length).fill(-1),
   ) {
     this.stages = stages
     this.stage = stages[0] as RunningStage
@@ -206,6 +212,7 @@ export class Voice {
     // has no audio path at all: then it lives while they still move, so a released envelope that only modulates runs to its end.
     // Every channel counts: a voice panned hard right is silent in its first channel and still sounds.
     this.sinks = [...new Set([...outputSources, ...boundarySources])]
+    this.sinkBuffers = Int32Array.from(this.sinks, (view) => (outputSources.includes(view) ? -1 : (boundaryBuffers[boundarySources.indexOf(view)] as number)))
     this.moving = this.sinks.length > 0 ? [] : newestSources.flatMap((source) => source ?? []).map((source) => new Int32Array(source.buffer, source.byteOffset, source.length))
     this.lastBits = new Int32Array(this.moving.length)
     this.fadeFrames = Math.max(1, Math.round(FADE_SECONDS * sampleRate))
@@ -431,7 +438,8 @@ export class Voice {
       stage.deferScan = midBlock
       runStage(stage)
     }
-    if (this.laneSum !== null) this.laneSum.sum(frames)
+    if (frames > 0) this.silence.read()
+    if (this.laneSum !== null) this.laneSum.sum(frames, this.silence)
     if (frames > 0) {
       this.rendered = true
       this.played(frames)
@@ -637,8 +645,11 @@ export class Voice {
    */
   private writePeak(frames: number): void {
     const sinks = this.sinks
+    const silence = this.silence
+    const buffers = this.sinkBuffers
     let peak = 0
     for (let s = 0; s < sinks.length; s++) {
+      if (silence.some === 1 && (buffers[s] as number) >= 0 && silence.whole[buffers[s] as number] === 1) continue
       const sink = sinks[s] as Float32Array
       for (let i = 0; i < frames; i++) peak = Math.max(peak, Math.abs(sink[i] ?? 0))
     }

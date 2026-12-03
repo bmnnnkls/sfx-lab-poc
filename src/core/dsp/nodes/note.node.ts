@@ -117,8 +117,8 @@ const writePitch = (out: Float32Array, facts: Readonly<VoiceState>, frames: numb
   }
 }
 
-/** An output the caller left out (a probe hands a zero-length buffer for one): nothing to write. */
-const present = (out: Float32Array | undefined): out is Float32Array => out !== undefined && out.length > 0
+/** An output's one channel (the node is `mono`). */
+const outputOf = (outputs: NodeIO['outputs'], port: number): Float32Array => (outputs[port] as readonly Float32Array[])[0] as Float32Array
 
 /**
  * The voice's facts as signals (ADR-0007 rule 6): its pitch and key, its gate, velocity, the track's pressure, wheel and CC 74
@@ -139,32 +139,20 @@ class NoteSource implements DspNode {
     const voice = context.voice
     // One array either way, so every read below has one shape and nothing is boxed.
     const facts = voice !== undefined ? voice : NO_VOICE
-    const outputs = io.outputs
+    const { outputs, read } = io
     const blocks = this.blocks
-    const pitch = outputs[OUT_PITCH]?.[0]
-    const note = outputs[OUT_NOTE]?.[0]
-    const gate = outputs[OUT_GATE]?.[0]
-    const velocity = outputs[OUT_VELOCITY]?.[0]
-    const pressure = outputs[OUT_PRESSURE]?.[0]
-    const bend = outputs[OUT_BEND]?.[0]
-    const slide = outputs[OUT_SLIDE]?.[0]
-    const random = outputs[OUT_RANDOM]?.[0]
-    const lane = outputs[OUT_LANE]?.[0]
-    const age = outputs[OUT_AGE]?.[0]
-    const frequency = outputs[OUT_FREQUENCY]?.[0]
 
-    if (present(pitch)) writePitch(pitch, facts, frames, blocks[BLOCK_PITCH] as ConstantBlock)
-    if (present(note)) (blocks[BLOCK_NOTE] as ConstantBlock).writeAt(note, facts, NOTE, frames)
-    const gateOn = (facts[GATE] as number) > 0
-    // 0 or 1: small integers, which `fill` does not box.
-    if (present(gate)) gate.fill(gateOn ? 1 : 0, 0, frames)
-    if (present(velocity)) writeFact(velocity, facts, VELOCITY, VELOCITY_FROM, VELOCITY_DONE, frames, blocks[BLOCK_VELOCITY] as ConstantBlock)
-    if (present(pressure)) writeFact(pressure, facts, PRESSURE, PRESSURE_FROM, PRESSURE_DONE, frames, blocks[BLOCK_PRESSURE] as ConstantBlock)
-    if (present(bend)) writeFact(bend, facts, BEND, BEND_FROM, BEND_DONE, frames, blocks[BLOCK_BEND] as ConstantBlock)
-    if (present(slide)) writeFact(slide, facts, SLIDE, SLIDE_FROM, SLIDE_DONE, frames, blocks[BLOCK_SLIDE] as ConstantBlock)
-    if (present(random)) (blocks[BLOCK_RANDOM] as ConstantBlock).writeAt(random, facts, RANDOM, frames)
-    if (present(lane)) (blocks[BLOCK_LANE] as ConstantBlock).writeAt(lane, facts, LANE, frames)
-    if (present(age)) {
+    // Only what something reads (`NodeIO.read`): the voices' usual patch reads two or three of the eleven.
+    if (read[OUT_PITCH] === 1) writePitch(outputOf(outputs, OUT_PITCH), facts, frames, blocks[BLOCK_PITCH] as ConstantBlock)
+    if (read[OUT_NOTE] === 1) (blocks[BLOCK_NOTE] as ConstantBlock).writeAt(outputOf(outputs, OUT_NOTE), facts, NOTE, frames)
+    if (read[OUT_VELOCITY] === 1) writeFact(outputOf(outputs, OUT_VELOCITY), facts, VELOCITY, VELOCITY_FROM, VELOCITY_DONE, frames, blocks[BLOCK_VELOCITY] as ConstantBlock)
+    if (read[OUT_PRESSURE] === 1) writeFact(outputOf(outputs, OUT_PRESSURE), facts, PRESSURE, PRESSURE_FROM, PRESSURE_DONE, frames, blocks[BLOCK_PRESSURE] as ConstantBlock)
+    if (read[OUT_BEND] === 1) writeFact(outputOf(outputs, OUT_BEND), facts, BEND, BEND_FROM, BEND_DONE, frames, blocks[BLOCK_BEND] as ConstantBlock)
+    if (read[OUT_SLIDE] === 1) writeFact(outputOf(outputs, OUT_SLIDE), facts, SLIDE, SLIDE_FROM, SLIDE_DONE, frames, blocks[BLOCK_SLIDE] as ConstantBlock)
+    if (read[OUT_RANDOM] === 1) (blocks[BLOCK_RANDOM] as ConstantBlock).writeAt(outputOf(outputs, OUT_RANDOM), facts, RANDOM, frames)
+    if (read[OUT_LANE] === 1) (blocks[BLOCK_LANE] as ConstantBlock).writeAt(outputOf(outputs, OUT_LANE), facts, LANE, frames)
+    if (read[OUT_AGE] === 1) {
+      const age = outputOf(outputs, OUT_AGE)
       // Seconds since the note started, frame by frame from the render's first; outside a voice, 0 (a small integer, which `fill`
       // does not box).
       if (facts === NO_VOICE) age.fill(0, 0, frames)
@@ -174,13 +162,20 @@ class NoteSource implements DspNode {
         for (let i = 0; i < frames; i++) age[i] = first + step * i
       }
     }
-    if (present(frequency)) (blocks[BLOCK_FREQUENCY] as ConstantBlock).writeAt(frequency, facts, FREQUENCY, frames)
+    if (read[OUT_FREQUENCY] === 1) (blocks[BLOCK_FREQUENCY] as ConstantBlock).writeAt(outputOf(outputs, OUT_FREQUENCY), facts, FREQUENCY, frames)
 
-    // A note that steals a voice whose gate is still high would otherwise look like a continuation.
-    // Dipping the gate for one sample gives envelopes and samplers the rising edge they trigger on.
     const seen = this.seen
     const trigger = facts[TRIGGER] as number
-    if (present(gate) && gateOn && trigger !== seen[0]) gate[0] = 0
+    if (read[OUT_GATE] === 1) {
+      const gate = outputOf(outputs, OUT_GATE)
+      const gateOn = (facts[GATE] as number) > 0
+      // 0 or 1: small integers, which `fill` does not box.
+      gate.fill(gateOn ? 1 : 0, 0, frames)
+      // A note that steals a voice whose gate is still high would otherwise look like a continuation.
+      // Dipping the gate for one sample gives envelopes and samplers the rising edge they trigger on.
+      if (gateOn && trigger !== seen[0]) gate[0] = 0
+    }
+    // Seen whether the gate is read or not: a gate that gains a reader in an install dips only for a trigger that comes after it.
     seen[0] = trigger
   }
 }

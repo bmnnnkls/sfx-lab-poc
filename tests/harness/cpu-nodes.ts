@@ -1,4 +1,4 @@
-import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasChannelOverride, layoutOf, nodeDefinitions } from '../../src/core/dsp'
+import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_TYPE, TRACK_IN_TYPE, TRACK_OUT_TYPE, hasChannelOverride, layoutOf, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
 import { voiceFacts } from '../../src/core/dsp/voice-facts'
@@ -216,7 +216,7 @@ export interface Moving {
 /** One processor with its buffers: a node, or one channel's copy of a node running in stereo. */
 export interface Copy {
   readonly dsp: DspNode
-  readonly io: { readonly inputs: Array<readonly Float32Array[] | null>; readonly outputs: ReadonlyArray<readonly Float32Array[]> }
+  readonly io: { readonly inputs: Array<readonly Float32Array[] | null>; readonly outputs: ReadonlyArray<readonly Float32Array[]>; readonly read: Uint8Array }
   readonly frame: ParamFrame
   readonly moving: readonly Moving[]
 }
@@ -306,9 +306,9 @@ const GRAPH_ENDS: ReadonlySet<string> = new Set(['trackOut', 'returnIn', 'groupI
 
 /**
  * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
- * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made.
+ * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made. `reads`: the outputs something reads, by id (all of them).
  */
-export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}): NodeCase => {
+export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}, reads?: readonly string[]): NodeCase => {
   const policy = definition.channels ?? 'lift'
   // The ends of a graph run at two channels, the default layout, as their ports declared before I3a step 6 (I2's baseline rows), whatever the case's name says.
   const count = stereo === true ? 2 : stereo === false ? (GRAPH_ENDS.has(definition.type) ? 2 : 1) : stereo
@@ -320,6 +320,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
   const inChannels = definition.inputs.map((port) => channelsOf(port, width))
   const outChannels = definition.outputs.map((port) => channelsOf(port, width))
   const outputs = outChannels.map((channels) => Array.from({ length: channels }, () => new Float32Array(MAX_BLOCK_FRAMES)))
+  const read = Uint8Array.from(definition.outputs, (port) => (reads === undefined || reads.includes(port.id) ? 1 : 0))
   const copyCount = lifted ? count : 1
   const copies: Copy[] = Array.from({ length: copyCount }, (_, copy): Copy => {
     const pick = <T,>(views: readonly T[], channels: number): readonly T[] => (lifted && channels === count ? [views[copy] as T] : views)
@@ -338,7 +339,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
     const values = Float64Array.from(definition.params, (spec) => spec.default)
     return {
       dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? count : 1, lifted ? copy : 0),
-      io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)) },
+      io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)), read },
       frame: { values, buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) },
       moving,
     }
@@ -352,7 +353,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}`,
+    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}${reads === undefined ? '' : `/reads-${reads.join('-')}`}`,
     ctx,
     copies,
   )
@@ -373,6 +374,12 @@ export const wiredCases = (): NodeCase[] => {
   return nodeDefinitions.filter((definition) => definition.inputs.some((port) => port.id === FM_PORT)).map((definition) => caseOf(definition, false, ctx, { [FM_PORT]: 'sine' }))
 }
 
+/** The outputs of the Note node a usual voice reads: an oscillator's pitch, an envelope's gate, a gain's velocity. */
+const NOTE_READS = ['pitch', 'gate', 'velocity']
+
+/** The Note node with only those read (`NodeIO.read`), beside its plain row where all eleven are: `node/note/reads-pitch-gate-velocity`. */
+export const readCases = (): NodeCase[] => [caseOf(requireNodeDefinition('note'), false, nodeContext(), {}, NOTE_READS)]
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -391,7 +398,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

@@ -43,6 +43,36 @@ export class BufferTable {
     this.buffers.push({ region, offset, channels })
     return this.buffers.length - 1
   }
+
+  /**
+   * Lays the buffers of each group over one another (all of one region, the group as wide as its widest), and the `graph` and `voice`
+   * regions anew without the gaps that leaves, in the same order. What is written to one of a group is in the others, so nothing may read
+   * any of them. For a table nothing has made views of yet.
+   */
+  share(groups: ReadonlyArray<readonly number[]>): void {
+    if (groups.length === 0) return
+    const width = new Map<number, number>()
+    const over = new Map<number, number>()
+    for (const group of groups) {
+      const first = Math.min(...group)
+      width.set(first, Math.max(...group.map((index) => (this.buffers[index] as PlanBuffer).channels)))
+      for (const index of group) if (index !== first) over.set(index, first)
+    }
+    this.graphFrames = 0
+    this.voiceFrames = 0
+    this.buffers.forEach((buffer, index) => {
+      if (buffer.region === 'lanes') return
+      const shared = over.get(index)
+      if (shared !== undefined) {
+        this.buffers[index] = { ...buffer, offset: (this.buffers[shared] as PlanBuffer).offset }
+        return
+      }
+      const frames = (width.get(index) ?? buffer.channels) * MAX_BLOCK_FRAMES
+      this.buffers[index] = { ...buffer, offset: buffer.region === 'graph' ? this.graphFrames : this.voiceFrames }
+      if (buffer.region === 'graph') this.graphFrames += frames
+      else this.voiceFrames += frames
+    })
+  }
 }
 
 /** One `ArrayBuffer` per graph, holding the graph region, then per voice its lanes' voice regions and its `lanes` region. */
