@@ -5,7 +5,7 @@ time and memory, and *arrangement*'s bytes, within the plan's limits?
 
 **Method.** The build runner (`npm run measure -- tests/measure/engine-build.measure.test.ts`) ran in the order I4a, before, after,
 after, before, I4a, one run at a time, at a 1-minute load of 2.2 to 3.7 (`loads.txt`). *I4a* is `e86b154`, *before* is a copy of `00364e6`,
-*after* is `00364e6` with the three fixes (commit COMMIT-11B). The allocation probe ran once on *after* (`alloc-tree`). It never runs the
+*after* is `00364e6` with the three fixes (commit `b7d652e`). The allocation probe ran once on *after* (`alloc-tree`). It never runs the
 startup warming that fix 5 adds, so *arrangement* was also read alone with `scripts/arr.mts`, with and without that warming, twice.
 `scripts/table.py` makes the table from the raw files. 2026-12-03, Apple M3 Pro, Node v24.22.1.
 
