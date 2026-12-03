@@ -20,20 +20,20 @@ startup warming that fix 5 adds, so *arrangement* was also read alone with `scri
 | an edit, count, posted, MB | 8.20, 8.19 | 14.84, 14.84 | 12.48, 12.44 | 12.5 | met |
 | *arrangement* alone, startup warming run, B a block | 1.56 | 4.80, 4.80 | 2.70, 2.70 | 3.5 | met |
 | *arrangement* in the full probe, no warming, B a block | | 4.42, 4.97 ([final](../final/README.md)) | 4.09 (trials 2.9 to 5.0) | 3.5 | **not met** |
-| *arrangement* in a copy of the probe with the startup warming first, B a block | | | 2.29 (three runs) | 3.5 | met; whether the probe runs it is open |
+| *arrangement* in a copy of the probe with the startup warming first, B a block | | | 2.29 (three runs) | 3.5 | met; the probe runs it now ([probe-startup](../probe-startup/README.md)) |
 | 32 × 4 build, ms | 5.69, 6.08 | 8.40, 8.37 | 7.14, 7.20 | | |
 | 32 × 8 build, ms | 13.28, 13.84 | 17.83, 17.98 | 11.13, 11.06 | | |
 | shipped content slice p99, no collection, ms | 0.324, 0.341 | 0.618, 0.613 | 0.590, 0.589 | | accepted for now at about 0.6 (BACKLOG X31) |
 
 * The *before* tree run with its older warming (creates only) also reads 4.80 alone, so the gain in *arrangement* is the tail warming.
 * *Arrangement*. The probe as it stands reads 4.09 (trials 2.9 to 5.0), over the plan's 3.5 limit. With the startup warming run first it reads
-  2.29 in three runs (one engineer, two reviewer), and 2.70 alone. Whether the probe should run the warming first is open, for the owner. The
-  app runs it (`prepareEngine`). The repository's probe is unchanged.
+  2.29 in three runs (one engineer, two reviewer), and 2.70 alone. The
+  app runs it (`prepareEngine`). The owner decided that the probe runs it too; see [probe-startup](../probe-startup/README.md).
 * The probe ran on a copy with one line added, the startup warming before its first row (`alloc-warm`, one run; the reviewer ran it twice more).
   *Drop* reads 0.84 in the engineer's run and 5.14 in both of the reviewer's, so *Drop* is not shown to change; its extra is slow warm-up,
   which [build-causes](../build-causes/README.md) shows in a long run over many windows. *Session-audio* reads 1.10 in the engineer's run, but
   the reviewer's two runs read 0 and 0 (trials 0, 0, 0), the engineer's trials were 1.15, 0, 1.10, and the probe as it stands has a trial of
-  2.0: that is window noise, not a finding. The engineer's 0 for *arp* and *switch-bypass* did not repeat either (the reviewer's runs read 1.71, and 0 and 1.08).
+  2.0. Later runs of the probe, with and without the startup code, are counted in [probe-startup](../probe-startup/README.md). The engineer's 0 for *arp* and *switch-bypass* did not repeat in the reviewer's runs (1.71, and 0 and 1.08), but both read 0 again in later runs.
 * *Drop* reads 5.14 in the unchanged probe, as before.
 * **The held heap of a 16 × 8 build**, six repeats a process and three processes a tree (the reviewer's `heap.mts`, output not kept): base
   10.50 to 10.76 MB, the change 10.52 to 10.60, I4a 8.91 to 9.00. The harness's own row reads 7.72 MB at base (both

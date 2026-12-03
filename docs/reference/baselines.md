@@ -572,9 +572,17 @@ side, tree against I4a.
   80-node voice allocates 11.5 to 12.5 MB of heap (13.9 to 14.8; 7.0 to 8.2). The heap a build holds is higher than I4a's and the cause is not
   known: 32 × 4 10.07 MB (8.55), and 16 × 8 about 10.55 (8.9; six repeats a process read 10.50 to 10.76 at base and 10.52 to 10.60 after, and the
   7.72 of the base row very likely misses one build of four, its buffers being exactly 3/4 of the new row's). The fixes do not raise it; the rise came with I4b before the fixes. *Arrangement*
-  in the probe, which does not run the startup warming: 4.09 B a block (trials 2.9 to 5.0), over the limit 3.5; with the warming run first: 2.29
-  in three runs, and 2.70 alone (4.80 before; 1.56). Whether the probe runs it is open. *Drop* is not shown to change (5.14).
-* **Allocation** (bytes per block, I4a in brackets): *Drop* **5.14 (0.57)** and *arrangement* **4.42 and 4.97 (1.56)** are above I4a's in two runs; *steal*
+  read without the startup code: 4.09 B a block (trials 2.9 to 5.0), over the limit 3.5; read alone with it, 2.70 (4.80 before; 1.56 at I4a).
+  The probe now runs the startup code first (next entry).
+* **Allocation, the probe running the startup code first** (the figures to compare with from now on; every earlier figure, I4a's too,
+  was read without it; the entry below, also without it, is kept; seven runs, four with it, [probe-startup](../measurements/engine-pi-i4b/probe-startup/README.md)): *arrangement* **2.29 B a block** in all
+  four (trials 3.00, 2.29, 1.98; 4.09 without it, 1.56 at I4a), under the plan's 3.5. *Drop* 5.14 in all seven, which the owner accepted on
+  2026-12-03: it falls to 0.3 to 1.4 B over many windows as the code warms. *Steal* 0.85, *live-arp* 0.84, *unison-sets* 7.01, *dormancy* 2.90,
+  *sleep-knob* 7.95, *power* and *power-unread* 1.64, the curved `audioSelector` and `audioRouter` 0.09, every other node row 0: as without it.
+  *Arp* reads 1.71 in three of four runs and 0 in one; *switch-bypass* 0 in three and 1.08 in one. Two scenes that must read 0 read over it in
+  some runs with the startup code: ***session-audio* 1.10 in 3 of 7 runs (none of 6 without it), *switch* 0.43 in 1 of 7 (none of 6)**, the 7 and
+  the 6 counting runs kept in other folders and two not kept; single windows over 0 move between runs; the runs are too few to say whether the code causes it. *Switch-bypass*, *dormancy*, *sleep-knob*, *power* and *power-unread* are accepted as they are.
+* **Allocation, read without the startup code** (bytes per block, I4a in brackets): *Drop* **5.14 (0.57)** and *arrangement* **4.42 and 4.97 (1.56)** are above I4a's in two runs; *steal*
   0.74 to 0.85 (0.85), *arp* 1.71 (1.71), *live-arp* 0.84 to 0.87 (0.87), *unison-sets* 7.0 (7.0), `graph/stereo-voice` 0 (0.134); every other
   old scene 0. The new scenes: *switch*, *switch-use*, *sleep* and *routing* 0; *switch-bypass* 0.869, *dormancy* 2.90, *sleep-knob* 7.95, *power* and
   *power-unread* 1.64. 164 node rows (148), all 0 but the curved `audioSelector` and `audioRouter` at 0.085. No collection in any window.

@@ -425,12 +425,13 @@ Things that shipped without the check their plan asked for.
   twin with the same notes held and no commands reads 0). The sites are code that runs once a note, not note-event
   code: `ParamTable.valueAt` in blocks a note splits, the Note node's `writeFact` ramp after a note-on, and
   `Voice.measurePeak` on a steal's search. *unison-sets* reads 7.0 from `VoicePool.configure` on `track/setVoices`, a
-  command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan. Since I4b, *Drop* reads
-  5.14 B a block (0.57 at I4a): its extra is slow warm-up (step 11a's long run, [build-causes](measurements/engine-pi-i4b/build-causes/README.md)),
-  and the startup warming is not shown to change it. *Arrangement* reads 4.09 (1.56) in the probe as it stands, which does not run the startup
-  warming; it reads 2.29 with the warming run first (three runs) and 2.70 alone, against the plan's 3.5. Both are still above the figures the
-  owner accepted in the probe as it stands. Whether the probe should run the warming first is open, for the owner; the app does run it
-  ([build-fixes](measurements/engine-pi-i4b/build-fixes/README.md)).
+  command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan. Since I4b, the probe runs the
+  startup code first, as the app does ([probe-startup](measurements/engine-pi-i4b/probe-startup/README.md): four runs with it, three without).
+  *Drop* reads 5.14 B a block in all seven (0.57 at I4a); its extra is slow warm-up, and it falls to 0.3 to 1.4 B over many windows as the code warms
+  (step 11a's long run, [build-causes](measurements/engine-pi-i4b/build-causes/README.md)). The owner accepted *Drop* on 2026-12-03.
+  *Arrangement* reads 2.29 (1.56 at I4a; 4.09 in the probe before it ran the startup code), in all four runs, judged against the plan's 3.5.
+  Counting runs kept in other folders and two not kept, *session-audio*, which must read 0, read 1.10 in 3 of 7 runs with the startup code and in none of 6 without it, and *switch* 0.43 in 1 of 7
+  and none of 6; the runs are too few to say whether the code causes it, and the counts are in the folder.
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole

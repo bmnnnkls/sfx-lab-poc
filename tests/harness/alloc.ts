@@ -7,7 +7,7 @@ import { type ArrangementClip, type AudioClip, type AudioTrack, type AutomationL
 import { createStarters } from '../../src/core/examples/factory/starters'
 import { patchOf } from '../../src/core/examples/builder'
 import { instrumentTrack, returnOf } from '../../src/core/examples/tracks'
-import { downmixMatrix, layoutOf, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
+import { downmixMatrix, layoutOf, nodeDefinitions, requireNodeDefinition, warmNodeCreates } from '../../src/core/dsp'
 import { createNonFiniteCount, fxGraphFromPatch, instrumentFromPatch } from '../../src/core/instrument'
 import { instantiateStage, runStage, stageContext } from '../../src/core/instrument/executor'
 import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/plan'
@@ -2057,7 +2057,7 @@ export interface AllocReport {
 
 /**
  * The scenes first (a fresh process, as the scene file has it), then the nodes: the scenes are the whole engine and must not see
- * 78 node types warmed in the same process. Every row is measured before any site is sampled, so that the rows come out the same
+ * 78 node types rendered in the same process. The startup code before them only creates each type and runs its tail declaration, as the app does. Every row is measured before any site is sampled, so that the rows come out the same
  * with sites on and off (the sampler renders extra blocks, which moves a scene's position, its collections and its heap). The
  * scenes' sites are then sampled after the nodes have been warmed, which the Drop figures do not seem to mind (the sampled total is
  * within 1 to 5% of the measured bytes per block); the `WORST_NODES` worst nodes are sampled last.
@@ -2071,6 +2071,8 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
     v8.setFlagsFromString('--no-turbo-inlining')
     v8.setFlagsFromString('--no-maglev-inlining')
   }
+  // The app runs this before the audible engine (src/audio/worklet/prepare-engine.ts), so the probe starts from the same warmed code.
+  warmNodeCreates(SAMPLE_RATE)
   const rows: (AllocRow | AllocNodeRow)[] = []
   const reports: SiteReport[] = []
   const scenes = probeScenes()

@@ -2024,3 +2024,17 @@ Commit: b7d652e.
 After step 11b, 2026-12-03, the owner's calls: the probe runs the startup code first, as step 11c; ADR-0010 rule 2 says that a
 slice of the shipped content may take about 0.6 ms for now (edited with this entry); *Drop* at 5.14 B a block, up from 0.57, is
 accepted: step 11a's long run shows it falling to 0.3 to 1.4 as the code warms.
+
+Step 11c: the probe runs the startup code first ([probe-startup](../measurements/engine-pi-i4b/probe-startup/README.md)).
+`measureAllocations` calls `warmNodeCreates` before its first row; nothing under `src/` changed. Seven full runs, four with the call
+and three without. *Met*: *arrangement* 2.29 B a block in all four (4.09 without; limit 3.5); the docs. *Not met to the letter*: "every
+scene that must read 0 does". Counting six older runs too, the median of *session-audio* read 1.10 in 3 of 7 runs with the call
+and 0 in all 6 without; *switch* read 0.43 in 1 of 7 and 0 in all 6. Single windows over 0 occur in both scenes without the call too,
+in every run. Summed over a run's windows, *session-audio* is lower with the call (1.13 against 1.51) and *switch* higher (2.95 against
+1.14, from two windows). Too few runs to say whether the call causes it (Fisher's exact test, p about 0.19). Code that V8 compiles
+late would fit (inferred). **For the owner**: accept these two readings or not. The coordinator had called the first 1.10 noise after
+step 11b; it came back, and no text says so now.
+
+**Reviews**: correctness, performance and docs, no blocker; their findings are fixed (docs and one comment in `alloc.ts`). No DSP review
+and no browser run: no code under `src/` changed since step 11b's browser runs. Numbers, the coordinator's runs: typecheck clean; 7707
+unit tests and golden 184, before the last text corrections; `tests/harness` 168 after them; links 173 files.

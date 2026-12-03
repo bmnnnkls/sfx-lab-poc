@@ -201,7 +201,9 @@ blocks for *Drop*, 1 500 for the others). Clean means no growth and no collectio
 again in chunks, and the chunks that collect are dropped: a scene on a fork of the engine advanced to the window's first
 block, a node on the same runner, over the blocks that follow. The scene rows are the arbiter: a node alone can read clean and still allocate in
 an engine, and a row depends on what ran before it in the process, so compare runs of the same set in the same order.
-Allocation does not depend on load.
+Allocation does not depend on load. The probe runs the startup code first, as the app does before its audible engine
+(`warmNodeCreates`, every node type's `create` and its tail declaration, at the probe's sample rate), so its figures are what a
+session reads after startup; figures taken without it are not comparable.
 
 The cases, in their order: three scenes (Low Light's *Drop*; *steal*, a pool of four voices that steals on every
 note-on; *automation*, a lane on a filter's cutoff), every node type alone, then five late scenes, then every node type
@@ -213,7 +215,7 @@ and every late scene but the last has no note event in any window: the check tha
 note events are rows of reused lists with numeric identities (a block that schedules notes allocates nothing in the engine's own
 code), the scenes with notes read 0 or within a byte or two of it, from code that runs once a note and stays at a lower tier (the
 parameter table and the Note node in a block a note splits, `Voice.measurePeak`) and from the commands of the live scenes: the
-residues the owner accepted (BACKLOG X24). The four late scenes with no notes must read 0. After *telemetry* come every `lift` type at four channels (`node/<type>/4`, one copy per
+residues the owner accepted (BACKLOG X24). The four late scenes with no notes must read 0 (*session-audio* read 1.10 in some runs, [probe-startup](../measurements/engine-pi-i4b/probe-startup/README.md)). After *telemetry* come every `lift` type at four channels (`node/<type>/4`, one copy per
 channel, each made with its `channel`), a graph through the executor at four channels (`graph/lifted-4`: lifted filter,
 delay and gain, then four channels into one and into two through the downmix table's taps), and a graph whose wider outputs
 reach narrower inputs (`graph/downmix`: stereo into mono, alone, beside a mono source and into a block-mode reader), and
@@ -480,6 +482,7 @@ Each check is a test in `core/instrument` unless it says otherwise.
   **note-on blocks**: a voice of four oscillators (or four uses of a module) with three switched off, stored or by a wire from the velocity,
   against the voice with one and with all four; a row is within the floor when its median is no more than the one-oscillator voice's range of
   trials above that voice's median. A part that is not running does no DSP work; the figures show what its skip check costs. The figures are in [baselines](../reference/baselines.md).
-* **The allocation probe** has the switch, sleep, routing and power scenes (above). *Switch*, *switch-use*, *sleep* and *routing* read 0.
-  *Sleep-knob* reads the boxed number that `tailSeconds` returns; *switch-bypass* (0.87 B a block) and *dormancy* (2.90) are in BACKLOG X30. The routing nodes' rows read 0 but for a fraction of a byte under a
+* **The allocation probe** has the switch, sleep, routing and power scenes (above). *Switch*, *switch-use*, *sleep* and *routing* must read 0; *switch* read 0.43 in one run with the startup code, and
+  [probe-startup](../measurements/engine-pi-i4b/probe-startup/README.md) has the counts.
+  *Sleep-knob* reads the boxed number that `tailSeconds` returns; *switch-bypass* (0, 0.87 or 1.08 B a block by run) and *dormancy* (2.90) are in BACKLOG X30. The routing nodes' rows read 0 but for a fraction of a byte under a
   curve, and *power* must read what *power-unread* reads.

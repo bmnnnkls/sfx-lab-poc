@@ -16,6 +16,9 @@ M3 Pro (12 cores), Node v24.22.1, Chromium 156 for the worklet, 48 kHz, 128-fram
 | [changed-renders.md](changed-renders.md) | Step 7, the 6 of the 61 reference renders that changed from I4a's, each under −104 dBFS |
 | [final/](final/README.md) | Step 11, the harness after I4b against I4a, both codes in one session: the four timing runners twice each (interleaved I4a, tree, tree, I4a), the nodes and presets again, the allocation probe, the build runners, the dormancy and note-on runners, and the loads |
 | [worklet/](worklet/README.md) | Step 11, the worklet trace: five `steady` runs of Low Light *Drop*, first callback 1.116 to 1.325 ms, no underrun |
+| [build-causes/](build-causes/README.md) | Step 11a, why builds, an edit's memory, *Drop* and *arrangement* cost more than at I4a, and five trial fixes with their gains |
+| [build-fixes/](build-fixes/README.md) | Step 11b, the three fixes that were built, against I4a and the tree before |
+| [probe-startup/](probe-startup/README.md) | Step 11c, the allocation probe with and without the startup code run first |
 
 The WAVs the manifest's hashes belong to are in `renders/`, which git ignores; they exist in the checkout that made them. The summary worth
 comparing against later is in [reference/baselines.md](../../reference/baselines.md#engine-pi-i4b).
