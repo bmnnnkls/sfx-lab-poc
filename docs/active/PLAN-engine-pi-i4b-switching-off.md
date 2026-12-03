@@ -2038,3 +2038,4 @@ step 11b; it came back, and no text says so now.
 **Reviews**: correctness, performance and docs, no blocker; their findings are fixed (docs and one comment in `alloc.ts`). No DSP review
 and no browser run: no code under `src/` changed since step 11b's browser runs. Numbers, the coordinator's runs: typecheck clean; 7707
 unit tests and golden 184, before the last text corrections; `tests/harness` 168 after them; links 173 files.
+Commit: 691a539.
