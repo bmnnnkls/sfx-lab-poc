@@ -906,6 +906,14 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     *Check:* for each, the code that causes it, shown by a profile or by a trial change that moves the number, with "measured"
     and "inferred" kept apart, or "no cause found" with what was ruled out; for each cause a proposed fix with its measured gain,
     its size and its risk to the sound, for the owner to choose from; the tree unchanged at the end.
+11b. **The cheaper builds** (the owner's choice on 2026-12-03, from step 11a's fixes: 1, 2 and 5, in
+    [build-causes](../measurements/engine-pi-i4b/build-causes/README.md)). `shared.entryOf` made outside `InstrumentBuild`'s
+    constructor; the sources a node listens to worked out once per plan node and shared by its copies; each node type's tail
+    function run at startup until it is compiled. Nothing heard or switched changes.
+    *Check:* golden exact; the dormancy twin and the module-use differential test pass, and a test fails when two copies share
+    listening data that differs; the 16 × 8 build and the flagship's slice p99 within 25% of I4a's in one session, an edit's
+    memory at 12.5 MB or less, *arrangement* at 3.5 B a block or less; no scene and no preset over 3% slower than step 11a's
+    tree; every suite, every smoke group and the audio specs.
 
 ## Behavior changes
 
@@ -1977,3 +1985,7 @@ five, I4a 0.34, the bound 0.3). **For the owner:** which fixes (the engineer adv
 bound. The coordinator measured fix 1 again (16 × 8: 12.1 to 6.9 ms) and checked that the tree is unchanged. No review was run: no
 code changed. Links 171 files.
 Commit: 45c345f.
+
+After step 11a, 2026-12-03, the owner's calls: fixes 1, 2 and 5 are built, as step 11b; fixes 3 and 4 are not. The slice p99 of about
+0.6 ms on the shipped content is **accepted for now** in place of the 0.3 ms bound (a worse-case slice of up to 0.6 ms or more of the
+2.7 ms an audio block has), as a BACKLOG item (X31).
