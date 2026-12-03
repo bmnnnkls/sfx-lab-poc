@@ -321,8 +321,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   the graph and the id, as JSON), with the same revision rule as `effective`. The codes (`POWER_*`): running, off, bypass (by the part's own switch,
   then the uses around it outermost first; during a fade the state it fades to), not heard,
   dormant because nothing listens, dormant because nothing arrives, asleep, and idle (a voice-stage part while no voice sounds). A part reads, first
-  to last: its own switch, the uses around it, then not heard, dormant, stopped by silence, else running; with no voice, a voice-stage part reads the
-  same, and idle where nothing else applies (a part not heard by its plan reads so with no voice, but its own switch and the uses around it come first).
+  to last: its own switch, the uses around it, then not heard, dormant, stopped by silence, else running; with no voice, a voice-stage part reads its own
+  switch at rest (the stored value where it is bound, else the curve's first frame, else its value; no fade is read), then the uses around it outermost first, then not heard, else idle.
   A voice-stage node reads the newest voice where it is off, bypassed, running or not heard there, else running if any lane of any sounding voice runs
   it, else the newest voice's cause. A module use reads its switch where off or bypassed (in the newest voice, else its part in the shared or global
   stage); where on, its members: running if one runs, else not heard if every one is, else with the unheard left out, dormant-unread before asleep

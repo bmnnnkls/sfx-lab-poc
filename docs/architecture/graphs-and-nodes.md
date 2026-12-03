@@ -1,7 +1,7 @@
 # Graphs and nodes
 
 Voices, the keyboard's wheel, pressure and CCs, the modulation and effects nodes, modules (reusable sub-patches), the
-note graph and tempo-synced delay timing.
+note graph, switching parts off (off, bypass, dormancy, sleep and the routing nodes) and tempo-synced delay timing.
 
 ## Polyphony
 
@@ -47,7 +47,8 @@ note graph and tempo-synced delay timing.
   parameter that declares a latch (a switch's press, a reseed). `io` is one planar view per channel per port. A node
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
-  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `buildUnits` (the work its `create` is worth in a
+  `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `bypass` pairs, `latencySamples`, `fadeMs`, `wake`,
+  `routing` and, on the instance, `live` and `atRest` ("Switching parts off" below), `buildUnits` (the work its `create` is worth in a
   build's budget, declared when `create` is heavy, "Building and installing a graph"), `blockMode` (one frame can stand for a block of it,
   [control nodes](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)), on each parameter its `rate` (`block`, a ramp
   from the last frame of the sources, or `audio`, every frame), `smoothMs` and `bindingsOnly`, and on its ports
@@ -463,15 +464,17 @@ copy (**Unlink**). Modules nest.
 * **One question answered in one place.** What ports and parameters does this node have? is `describeNode(node,
   modules)`: built-in types come from the DSP registry, module uses from their definition. The connection rules
   (`canConnect`), wire geometry and node views all go through it, so a module node behaves like any other node.
-* **The engine never sees modules.** `flattenPatch(patch, modules)` replaces each use by its contents, recursively,
+* **The engine plays the flat patch.** `flattenPatch(patch, modules)` replaces each use by its contents, recursively,
   with inner node ids `<use id>/<inner id>`, and bakes in the use's knob values. `diffProject` flattens before
   diffing, so a knob turned on a module arrives as an ordinary `track/setParam` on an inner node, and editing a
   definition updates every track that uses it (only tracks whose flattened patch really changed get commands). The
   voice/shared stage split works unchanged: a module with a reverb inside makes what follows it shared. A test
-  renders a patch and its grouped version and requires identical samples.
+  renders a patch and its grouped version and requires identical samples. What the flat patch drops, a use's switch, is kept
+  beside it as a **scope** (`flattenScopes`, "Switching parts off" below).
 * **Grouping** (`groupIntoModule`). The connections that crossed the selection's edge become the module's ports, so
   the surrounding patch keeps working exactly as before; nothing is exposed as a knob until you choose to.
-  `unlinkModuleUse` expands one use into plain nodes with fresh ids.
+  `unlinkModuleUse` expands one use into plain nodes with fresh ids, and hands the use's switch over: its bypass choice to the inner
+  nodes that offer bypass, its stored off and a wire on its socket to each inner switch no wire binds.
 * **Consistency** (`project/module-edit.ts`, `reconcileModules`). Deleting an inner node or un-exposing a port prunes
   the ports, knobs, wires and knob values that referred to it, in every track and in other modules. A module that is
   in use cannot be deleted. A module cannot be placed inside itself or inside something it contains
@@ -527,8 +530,9 @@ voice's frequency and gate, while an arpeggiator or chord needs all the notes to
   mappings remember each identity's original output pitches, and arpeggio/echo children get deterministic identities.
   The voice pool replaces a slot's ownership when stealing, so a delayed old release cannot release its replacement.
   Pure legacy callers without identities retain pitch-counting behavior; engine and heard-note preview always use IDs.
-* **No hanging notes.** Knob changes keep running state. Topology, bypass and tap changes restart the graph; the engine
-  clears held/sustained/generated notes on that track and every transitive note reader. Track removal/replacement and the
+* **No hanging notes.** Knob changes keep running state, and so do a node's or a module use's switch, which is a value
+  ("Note effects and note modules" below): it ends no note but the ones the switched part made. Topology and tap changes
+  restart the graph; the engine clears held/sustained/generated notes on that track and every transitive note reader. Track removal/replacement and the
   fallback of an install use the same cleanup; an edit of the sound patch or of the voices does not end the notes
   ("Building and installing a graph"). Unrelated tracks keep their notes. Clip all-off is scoped to its track's clip
   source (one per track, also where a *Track notes* tap brings two tracks' notes together), preserving live owners. Source release/disconnect cancels only that source/channel everywhere, including
@@ -552,13 +556,198 @@ voice's frequency and gate, while an arpeggiator or chord needs all the notes to
 * **Preview** (`engine/heard-notes.ts`). `heardNotes(clip, graph, modules)` runs the real clip player and graph over two
   loops and returns the second, so the Notes tab's piano roll cannot disagree with what plays. It shows this track's own
   clip through its graph; notes taken from other tracks are not part of it (the tab says so).
-* **UI.** Nodes have a bypass switch and *Track notes* a track picker (both in the property editor), note wires are drawn in the accent colour, and a
+* **UI.** Nodes that have a switch have the header's power control ("Switching parts off" below), *Track notes* a track picker in the property editor, note wires are drawn in the accent colour, and a
   track with processing nodes gets an **fx N** badge that opens the Notes tab. New nodes go where the picker was
   opened (see "Adding nodes" under Control nodes).
 * **Limits.** Auditioning a note in the piano roll skips the graph. Nodes cannot yet be moved together. An event that falls
   exactly on a 128-sample block edge can land one sample early or late depending on where blocks start (float rounding in
   the transport clock); in the worklet blocks are always aligned, so only odd render sizes in tests show it. Files from the
   short-lived linear chain version (`noteEffects`) are not migrated; they load with the default graph.
+
+## Switching parts off
+
+([ADR-0008](../decisions/adr/0008-switching-parts-off.md); the contract fields are in [ADR-0005](../decisions/adr/0005-node-contract.md).)
+A part is **inactive** when its switch is off or it sits inside an inactive module use, **dormant** when it is on but idle
+because of its neighbours, and **sleeping** when it is on and fed, but only silence. A part that is not running does no DSP work and costs a skip check of a few
+nanoseconds (the ledger measured about 2.5 to 4 ns a node). What each kind of part leaves behind, and what the engine gives up, is in [limits](../reference/limits.md#switching-parts-off).
+
+### The switch: `active` and `whenInactive`
+
+* **`active`** is a parameter that both registries append, last, to every definition that has a switch (`dsp/active.ts`:
+  `switchable` is the one function that says which, and everything else asks the shape). A node has one when it makes or
+  processes sound, modulation or notes: the categories *Sources*, *Modulation*, *Analysis*, *Filters* and *Effects*, the *Routing*
+  nodes that are not an end of a graph, and the seven note effects. None for controls, indicators, math and logic, and none
+  for the ends where a graph meets what is outside it: *Note*, *MIDI CC*, *Output*, *Track in*, *Track out*, *Return in*,
+  *Group in*, *Master in*, and a note graph's sources and sink (an off end would silence a track by a wire, or strand the
+  notes behind an off source). A module use has one beside its knobs.
+* **It is stored once it is set and never filled**: absent is on, for a node as for a use. The fills leave it out, so a file,
+  a library record and a signature from before it stay valid. It has a socket that takes bindings only (a wired value above
+  0.5 is on), and it is a control and automation target like any parameter. What walks every parameter treats it as a switch,
+  not a knob: *Randomize* and *Mutate* skip it, a dropped wire never falls back to its socket, the property editor shows no
+  row for it (the header's power control stands for it), and the harness's rows per parameter skip it.
+* **The node never reads it.** The compiler takes it out of the node's tables and automation buffers and compiles a
+  **switch** (`PlanSwitch`, running in `switch.ts`): its stored value, its bindings' sources and a curve's last frame. A
+  switch's state is kept per stage copy: each voice and each unison lane has its own.
+* **`whenInactive`** is a field of the node and of the use (`off` when absent, or `bypass`), not modulated, and part of the
+  graph's structure (it is in the structural signatures: `whenInactive` equal to `bypass`). `bypass` takes effect only where pairs exist;
+  elsewhere the part is off. A plan whose only change is a `whenInactive` keeps every node: an active part hears nothing, an
+  inactive one fades from one leftover to the other.
+
+### When a switch takes effect, and the fade
+
+* **At the next block's start.** The engine reads every switch at a block's end (a binding's last frame, a curve's last
+  frame, else the stored value) and applies it from the next block's start, so a switch is up to one block (2.7 ms) late. A
+  consumer never reads a producer that was still asleep.
+* **A part that is off is off from the first frame.** A voice that starts from silence, a stage's first block and a node an
+  install made new have no block before them to read a switch in. There the engine reads each switch as the stage's order
+  reaches it (the stored value, a curve's first frame, or frame 0 of its bindings' sources, which the order puts before it), and
+  skips a part that reads off, with no fade. So the wrong velocity layer is never heard, and an off layer costs a small check per part (about 0.1 to 0.35 µs a part at the
+  note-on), not its DSP. A voice that starts again while it sounds (a mono note change) has no such first block: its switches go on at
+  block edges, with their fades.
+* **The fade** is a raised cosine over 5 ms (a node may declare `fadeMs`, 0 to 20), so its gain has no corner. It is applied to
+  the part's outputs after it has run, and the part stops computing only when the fade is down. A switch reversed mid-fade
+  turns the fade round from its level, with a continuous slope. In a first block nothing fades.
+* **A node that keeps its input in its state** (it declares a tail or a gap, and has an audio input wired) also fades its
+  inputs, so what froze in it ends in silence and what it takes in after a wake starts from silence: two fades, inputs and
+  outputs, in the order that keeps a dry path at one fade. A module use fades at its boundary only (below). A node that hands
+  what it reads out of the graph as it runs (a *Send*) has no output to fade: it fades its input.
+* **What a reader reads of a part that is not running.** An audio input reads silence. A modulation route reads 0, so its target
+  falls back to its base. A binding holds the last value it read before the source began to leave, and returns to the source
+  over one fade once the source runs at full level; a binding that has read nothing yet holds the stored value. A reader that
+  is not running itself reads nothing, and follows its source again when both wake. Each output buffer has a state per stage copy
+  (running, leaving, silent): a part that stops clears its outputs once and marks them silent, and nothing writes them until
+  it runs again.
+* **Waking.** A node that declares a tail and wakes after being away longer than that tail, worked out from the values it
+  held when it stopped, is `reset()` first; `wake: 'reset'` resets it always; otherwise it resumes where it froze, as a node
+  with no tail does. Whatever stops a part (its switch, a module use around it, dormancy, a plan that does not hear it,
+  sleep), one stop records when it last ran, and one wake judges the absence once the last reason is gone
+  (`suspend.ts`). A node's input gain is one product of every fade in force on it (an install's, a use's, its switch's, a wake's).
+
+### Bypass
+
+* **Pairs.** A definition's `bypass` lists pairs of an input port and an output port. Every sound node with one main audio
+  input and one audio output declares `in` to `out`: *Gain*, *Filter*, *Comb*, *Delay*, *Reverb*, *EQ*, *Pan*, *Width*,
+  *Ping-pong delay*, *Downmix* and *Compressor* (its sidechain and its `gr` output are not paired: `gr` is silent while it is
+  bypassed). A note effect with one notes input and one notes output has the pair; *Range split* has two outputs and no pair, and
+  *Audio switch*, though it has one audio input and one audio output, declares no pair: a routing node makes its own choice.
+  A bypassed node passes each pair from input to output, through the downmix table where the widths differ (*Pan*'s mono in,
+  stereo out), and does not run. Its paired output is running for its readers; its unpaired outputs are silent.
+* **Latency.** `latencySamples(setup)` is how long a node delays its signal (no shipped node declares one). A bypassed node
+  delays its pair by the same amount, with a delay line per pair made with the node, so a parallel dry path stays aligned. The
+  line is fed while the node is off or bypassed. With no latency the pass is a copy.
+* **The fade** into bypass mixes the processed output down and the pair's source up; out of bypass the other way.
+
+### Module uses as scopes
+
+* **Scopes beside the flat patch.** `flattenScopes(patch, modules)` (`core/patch/flatten.ts`) returns the flat patch as
+  `flattenPatch` does and, beside it, each use as a **scope**: its flat id (the prefix of every node inside it), its `active`
+  value and the wires on its socket, its `whenInactive`, its ports' inner ends with the outer sources of its inputs, and its
+  pairs. A use's socket wires are read by the engine like a node's switch bindings and sorted before every node inside the use.
+  `diffProject` and the note graph's `engineNoteGraph` use it; `flattenPatch` and its other callers do not change.
+* **Boundary points.** Each inner output that a use's output port exposes is a record of the plan, not a node. Its buffer
+  always holds what the readers outside the use read. While the use is plainly active that is what the producer wrote, read in
+  place and copied nowhere. While the use fades, is off or is bypassed, the use treats the buffer right after its producer's turn
+  as a node treats its own output: fades it in place, clears it once, or writes the bypass source into it. Nested uses go
+  innermost first. A reader inside the use that reads such a point takes the frames from before the fade, so a use fades once, at
+  its boundary; the inner nodes run on to the fade's end and none of them fades its outputs again.
+* **Off is off by membership.** When a use stops, every node inside it stops, whether or not it has a switch, and every
+  buffer a member writes is cleared once. An explicit off overrides `sideEffects`, so an indicator inside an off use goes
+  dark. An outer bypass skips everything inside, whatever the inner switches say; inner uses keep their own switches
+  otherwise. Two uses of one module switch independently.
+* **Pairs belong to the definition.** `ModuleDefinition.bypass` lists pairs of one transport (audio or notes). A module with
+  exactly one audio input and one audio output, or one notes input and one notes output, has that pair by default. `bypassPairs`
+  (`core/patch/node-shape.ts`) gives a pair only where there is an inner path (signal wires, through the uses inside, from
+  the input's inner end to the node writing the output) and where each inner output is paired alike, so a use offers
+  bypass only where something passes; the file keeps what was declared. The compiler works out each pair's latency as the
+  largest sum of `latencySamples` along the inner paths, and a pair is passed per stage part of the use, each part with its
+  share of the delay, where the path crosses from the voices into the shared stage.
+* **Control.** A use's `active` is a [control target](control-and-automation.md#shared-control-targets-and-effective-values).
+
+### Dormancy and sleep
+
+The engine skips a part that nothing needs, in both directions, by one mechanism for four causes.
+
+* **Not heard.** A node with no path to a sink, a `sideEffects` node or the switch of a heard part does not run, from its
+  creation, in every stage. An unwired oscillator on the canvas does no DSP work (its skip check is a few nanoseconds), and its watched values stand still.
+* **Backward dormancy: nothing running listens.** A node is dormant when every reader is off, dormant or bypassed around it
+  and it has no `sideEffects` (indicators, sends, taps, *Track audio*). A reader that is not running still counts where it
+  reads the node (a bypassed node needs its pairs' inputs), a modulation route is a reader, and so is the engine reading a
+  switch's binding. A node stopped by silence stays a reader of everything it reads, so the LFO an asleep filter reads is running
+  when the filter wakes.
+* **Forward dormancy and sleep: nothing arrives.** A node that has a switch, is neither a `generator` nor `sideEffects` and has
+  at least one wired audio input (a port that `carries: 'audio'`) stops when every buffer those inputs read is silent, and its
+  tail has passed. A buffer is silent because the part that writes it does not run (**stopped**) or because an entry scan found
+  it under −100 dBFS (**quiet**). The entries are what a shared stage or an insert graph is handed: *Track in*, *Return in*,
+  *Group in*, *Master in* and the voice-to-shared boundaries' targets. Voices end by themselves. A silent buffer keeps its
+  cause: a node whose inputs are all stopped is *dormant*, one with a quiet input is *sleeping* (a moving parameter keeps a
+  sleeping node awake, not a dormant one). A node with no tail (a gain) stops at once.
+* **The tail.** The count starts when the inputs fall silent, with the tail worked out from the values the node holds, and again
+  after every block in which a value of the node changed, so a decay turned up while a reverb rings out is not cut. The
+  tail functions allocate nothing. The node stops at its first turn past the deadline, and only if its last turn's output was
+  under −80 dBFS on every frame; otherwise it runs on and asks again. A node whose instance answers `atRest` false (the
+  compressor, which holds its gain reduction with no tail) stays awake until it has let go. Nothing stops by silence in a first
+  block, nor in the block after an install.
+* **Never.** Generators, `sideEffects` nodes, a node with a read value output (the analysis nodes, a compressor whose `gr` is
+  wired: what they give at rest need not be 0), a node whose tail reaches the 30 s cap, a node fed only by values, and a
+  routing node (below) are not stopped by silence or by nothing arriving.
+* **The wake** is at the node's turn in the block its input is no longer silent, so no block late. A node that keeps its input in
+  its state is `reset()`, with no input fade after silence, and with one fade after backward dormancy (its input ran on while
+  nobody listened). Its wired parameters start from their sources' frame 0.
+* **Per stage and per copy.** A state byte per node per stage, and in the voice stage per voice and per lane, so two voices on
+  different velocity layers each run only their own. The voice, shared and insert stages walk; the global stage's nodes run
+  unless switched off or not heard. The plan holds each node's readers in typed arrays; a **walk** over them, at
+  block edges where a switch or a routing choice changed, at an install's adopt and at a voice's second block, works out which
+  nodes are dormant. It allocates nothing, and a plan with no switch binding, no routing node and no part stored off walks
+  nothing, so every plan of the shipped content has one mask that never changes.
+* **A dormant effect wakes empty.** A node that keeps its input in its state is reset at every wake from dormancy, whatever the
+  absence: its input ran on while nobody listened, so what it held would come back displaced in time. What a delay or a reverb
+  held is gone, and it takes its input in over one fade and builds its tail again.
+* **Installs.** A node's switch and its dormancy are state an install carries for a kept node: a kept part that is off stays off,
+  a kept dormant part stays dormant, and nothing runs because an install happened. A changed node that is inactive does not
+  duck the install.
+
+### The routing nodes
+
+* *Audio selector* (eight inputs, one output), *Audio router* (one input, eight outputs), *Crossfader* (two inputs, one output,
+  equal power) and *Audio switch* (one input, one output) are in the *Routing* category (`dsp/nodes/routing.ts`). The first
+  three choose by `index` or `position`, the switch by `on`; the selector, the router and the switch have a `fade` of 0 to 100 ms
+  (5 by default), the crossfader none. The choice is a block parameter and can be bound, routed, automated or set per voice. They
+  are not the panel *Selector* and *Switch*, which output a value.
+* **They tell the engine which ports they use.** The instance's `live` is a bit mask of the input ports it reads and the output
+  ports it writes now (`DspNode.live`), read at the block's end with the switches. What feeds only an input it does not read goes
+  dormant (backward), and what an output it does not write feeds goes dormant (forward). A choice that moves is reported live from
+  the block it arrives in, and its crossfade starts the block after, so the branch it fades to runs from the fade's first frame.
+* **The 50 ms rule.** A choice that has not held for 50 ms reports every wired port live, so CPU does not depend on a
+  modulation's phase.
+* **A routing node never stops by silence** (`NodeDefinition.routing`): stopped, it could not read its choice, and what it
+  chooses would never wake. Silence passes through it instead, by the ports it reports.
+* **Raw wiring alone never switches anything off.** The routing nodes, and the switches, are how a patch says which part is unused.
+
+### Note effects and note modules
+
+* A note effect's or a note module use's `active` and `whenInactive` are values to the note graph: a switch keeps every
+  processor and ends no note except the ones the switched part made.
+* **Off releases what the processor made.** `NoteProcessor.release(into, span)` writes a note-off at the span's start for every
+  note it sounds and drops its pending notes (the arpeggiator's, the echo's, the mapping effects'). While off, the part reads
+  nothing and writes nothing.
+* **Bypass passes the input on**, after the same release. The node keeps a table of the notes it passed while bypassed and
+  releases them when it switches back, so a note-off its processor would not recognise never strands a note. A key held across a
+  switch is not struck again: it sounds at its next press.
+* **Modules.** A note module off releases and stops every note effect inside it; bypassed, its outputs read their paired inputs'
+  notes. The sources and the sink have no switch and a module around them does not stop them, but nothing leaves a use that
+  is not running except what its effects release as they stop and, bypassed, its pairs' notes. A source inside a note module that
+  reaches an exit with no effect between, and a sink inside for every feed no effect releases, keep a table of the notes they
+  passed and end them when the module stops.
+
+### In the patcher
+
+* **The power control** is in the header of every card whose shape has `active`: a click switches on and off, a right-click or
+  a long press offers *Bypass* where pairs exist (it sets `whenInactive` and turns `active` off). With a wire on the socket
+  the control shows the live state and does not toggle. A module use has the same control, and inside a module's editor a
+  banner says when the use being edited is off or bypassed; *Ports & knobs* lists the bypass pairs with each pair's latency.
+* **The looks.** `data-power` on the card is `off`, `bypass`, `dormant` (its tooltip names the cause: nothing listens, nothing
+  arrives, not selected by a routing node) or `sleeping`; a routing node's card shows its choice. They are fed by a per-node
+  state in the status of the graph being watched ([control nodes and panels](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)).
 
 ## Delay timing and tempo transitions
 

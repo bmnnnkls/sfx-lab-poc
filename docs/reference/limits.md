@@ -84,3 +84,82 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
     per block. All three are renders of a few ten-thousandths, and the shipped content sounds the same.
   * **An event on one track no longer splits the others:** parameter ramps in insert graphs, shared effects, strips and the master run
     over whole blocks, so a render with modulation there differs by little from one made with every track split at every note.
+
+## Switching parts off
+
+What the engine gives up when a part is not running ([graphs and nodes](../architecture/graphs-and-nodes.md#switching-parts-off),
+[ADR-0008](../decisions/adr/0008-switching-parts-off.md)). None of it is reached by the shipped content, which switches nothing
+and uses no routing node, but the effects in its returns, buses and inserts do sleep.
+
+**Sleep and tails**
+
+* Sleep cuts what is left of a tail. A tail is declared down to −80 dB, so a node that sleeps leaves at most −80 dBFS after a full-scale
+  input and less after a quieter one; the −100 dBFS of the entry scan is the input's threshold, not a bound on the output.
+* An amplifying node with no tail (a *Gain*) fed a quiet input stops at once, so what it would have played of that input is cut whatever
+  its gain. Input under −100 dBFS that arrives while a node is stopped is dropped.
+* A sleeping or dormant node's watched values stand still, and so do an unheard node's. A route from a meter that is not running reads 0 dB.
+* Silence does not pass a node that has no switch (math, logic, a control): what it writes is running, so what follows it is awake.
+* A node that has never been fed runs one block and stops in the second (the other velocity layer's switchless filter in a voice
+  that starts from silence). In a chain behind a switched-off part only the first node stops in the second block: the node after it
+  waits out its own tail, because the first node's one block counts as feeding it.
+* A node with a read value output (a meter, the follower, the pitch detector, a compressor whose `gr` is wired) or a tail at the 30 s cap
+  has no forward dormancy: it runs while its input is silent.
+* A global stage's producer that wakes is seen by its readers a block early (counters only, no sound).
+
+**Wake**
+
+* The first block of a voice that starts from silence, and of a stage, runs every part that is not switched off. The walks work from the
+  second block, so a part that turns out dormant runs once; a routing node reads its choice from frame 0, so an unselected branch runs
+  one block and is not heard.
+* An effect that was dormant wakes empty. A delay or a reverb that nothing listened to does not return with the echoes it would have kept
+  and builds its tail again from the wake (a reverb read again after 100 ms is silent for its first 50 ms). At a voice's next start from
+  silence it is reset too, with no fade there: a free-running oscillator straight into a comb or a resonant filter then enters it at its
+  running phase, and the engine ticks (worst a second difference of −9.5 dBFS on a comb at feedback 0.95, where a new voice reads
+  −46.0; also where the node's own switch was off at the last note; BACKLOG X29).
+* A loop that cancels itself in its steady state (a delay at mix 0.5) is up to 9.5 dB louder than a render with no walks until it has filled,
+  for one loop time.
+* A node that wakes takes its wired parameters from their sources' frame 0 in that block, where a render with no walks is mid-ramp. A
+  modulator on a compressor's threshold or make-up departs from the awake render in the first one or two blocks of a wake (worst measured
+  −26.3 dBFS, an LFO at 20 Hz on the make-up).
+* A latency line starts from silence at a wake. A binding whose source is switched off while its reader is dormant holds 0 at the
+  reader's wake. A use read on in a voice's first block resets the members that declare a tail whatever the time since they last ran
+  (a voice's clock stands still while it is idle).
+* An envelope that was dormant hears a note-off late. A voice whose boundary outputs are dormant ends earlier, so voice allocation can
+  differ from a render with no walks.
+* A delay or a reverb in the shared stage whose reader is switched by a voice's velocity wakes a block late with its input faded: the
+  echo's onset is missing for about 130 frames.
+* A free-running LFO or oscillator resumes at its frozen phase after its switch or its use's, or after dormancy, so a tempo-synced LFO is out of phase with
+  the transport afterwards ([BACKLOG](../BACKLOG.md) G7 holds what is left to decide about a bar for synced rates).
+* A compressor that was dormant (backward dormancy, its own switch, a module use) resumes with its gain reduction frozen and swells back
+  over about 300 ms: it declares no tail. A compressor that silence is about to stop stays awake until it has let go of its gain
+  reduction instead: after 0 dBFS it stays awake 0.139, 3.317 and 13.816 s at release 5, 120 and 500 ms, and a quiet input that is not
+  exactly zero keeps a peak compressor awake while its follower is above 1e-12 (in both modes: the RMS mode's 1e-6 is its input level, not the state's). That costs CPU only, and what
+  follows a compressor stays awake with it.
+
+**Module uses**
+
+* A pair is not passed where its crossing buffer is also exposed with another pairing: in that graph the use's output is silent while it
+  is bypassed.
+* A member in a later stage than the use's boundary that reads the point passes the use's fade twice, for the fade's length.
+* A switch inside a use that is bound to the use's own output can switch up to about 10 ms early or late; the level difference makes no click.
+* A use's bypass keeps the sources of its inputs awake whether or not its output is read.
+* *Pan* bypassed at the centre passes a mono input at unity in both channels, 3 dB above its running level, as the downmix table maps it.
+
+**Note effects and modules**
+
+* A key held across a note effect's switch sounds again at its next press, not at the switch.
+* A source inside a note module passes nothing through the module's exits while the module is not running.
+
+**Routing nodes**
+
+* The 50 ms rule wakes every wired branch of a routing node, and for the router every output's readers, for about 19 blocks after any move.
+* An *Audio switch*'s downstream wakes a block after it turns on, when the signal arrives. A routing node in the global stage makes nothing
+  dormant.
+* A routing node switched back on by its own `active` resumes its old choice and then crossfades. A binding from a router's output reads
+  its zeros, not a hold. A fade time of 0 is a hard cut. No routing node offers bypass.
+* The *Crossfader* makes a ripple at the block rate under fast modulation: −87.4, −69.0 and −50.1 dBFS for an LFO at 2, 10 and 30 Hz.
+
+**The patcher**
+
+* With no voice sounding, a switch bound to a global-stage source shows its stored value on the card where a voice would read the source's
+  frame 0: a card bound to a control at 0 reads idle, off for the note, idle again.

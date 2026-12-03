@@ -6,6 +6,9 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i4b](engine-pi-i4b/README.md) | 2026-12-03 | I4b, the folder's overview: what `cost-pass/`, `x23/`, `fingerprints/`, `references.json`, `changed-renders.md`, `final/` and `worklet/` hold |
+| [engine-pi-i4b/final](engine-pi-i4b/final/README.md) | 2026-12-03 | I4b step 11, the engine after I4b against I4a's code in one session (interleaved I4a, tree, tree, I4a): scenes 0.975, presets 1.005 (one idle row over 10%), the allocation probe (*Drop* and *arrangement* above I4a's), the 0 µs pairs, note-on blocks and walk, and the build, slower than I4a's |
+| [engine-pi-i4b/worklet](engine-pi-i4b/worklet/README.md) | 2026-12-03 | I4b step 11, the worklet trace: five `steady` runs of Low Light *Drop*, first callback 1.116 to 1.325 ms (limit 2.127), no underrun |
 | [engine-pi-i4b/cost-pass](engine-pi-i4b/cost-pass/README.md) | 2026-12-03 | I4b step 10, part B: a voice leaving silent buffers out of its sums, against part A (the rest-state checks are not settled; the walk shows no difference: the same code gives two times; the voice pair and the heap read lower) |
 | [engine-pi-i4b/x23-rows](engine-pi-i4b/x23-rows.md) | 2026-12-02 | I4b step 10, the 43 preset rows of BACKLOG X23, each with its cause or "no cause found" (the Note node in part in 41, none for the 2 idle rows), and what `x23/` holds |
 | [engine-pi-i4b/changed-renders](engine-pi-i4b/changed-renders.md) | 2026-11-29 | I4b step 7, the 6 of 61 reference renders that changed from I4a's, all under −80 dBFS |

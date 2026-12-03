@@ -120,9 +120,10 @@ dependency caching and smaller individual chunks, not lazy loading. The default 
 
 `npm run measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`: every file under `tests/measure/` runs,
 one at a time and each in its own process, so the cost of one measurement does not leak into the next. Pass a file to run
-one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the six
+one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the eight
 engine runners prints one JSON object (the environment, the load average before and after, whether the run is a
-baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
+baseline, and its rows), except `engine-dormancy`, which prints four (one for each of its measurements), `engine-build`, three
+(`builds`, `build-slices`, `build-garbage`), and `engine-note-on`, two, and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
 `timeline-automation` prints a JSON object of its own, without those fields, and ignores `MEASURE_OUT_DIR`.
 
 | File | Measures |
@@ -130,9 +131,11 @@ baseline, and its rows), and `MEASURE_OUT_DIR=<folder>` also writes it to `<fold
 | `engine-cpu` | ms per 128-frame block for every scene of both examples, the demo project and the Starters, with the compiled node instances and the sounding voices, and last the arpeggio scene (`scene/arpeggio`, `tests/harness/arpeggio-scene.ts`: 32nd notes on one track beside eight held pads, the case where one track's notes used to split every track; not in the reference set) |
 | `engine-nodes` | µs per block for every registered node type alone on seeded inputs (a stereo row for each type that takes a channel override, `hasChannelOverride`), then the inputs those rows leave unconnected, wired (`node/oscillator/fm`), and the Note node with only the outputs a usual voice reads marked as read (`node/note/reads-pitch-gate-velocity`; its plain row reads all eleven) |
 | `engine-presets` | µs per block for the reference phrase (a held note, a chord, a sixteenth pattern, and the idle track) on every Factory item, each instrument track of the examples alone, the Starters, the two reference patches and the flagship voice at 4 and 8 unison lanes (`flagship-4-lanes`, `flagship-8-lanes`, after the two reference patches), and µs per voice per block, a voice with all its lanes (ADR-0015 rule 6): (the chord's cost less the idle cost) divided by the voices sounding at the chord; `BLOCK_MODE=0` runs it with block mode off (ADR-0005), for what block mode saves |
-| `engine-alloc` | bytes allocated per block by eighteen scenes (fifteen of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, by the oscillator with its `fm` wired, by the unison scene and its twin with live sets, and, last, by live notes through an arpeggiator and an echo (*live-arp*) and its twin that holds the chord with no command (*live-arp-held*) ([the allocation probe](#the-allocation-probe)) |
+| `engine-alloc` | bytes allocated per block by twenty-seven scenes (twenty-four of them after the nodes), by each node type alone, plain and under a curve, by the lifted types at four channels and three graphs through the channel paths, by the bent-wheel scene and its twin at rest, by the oscillator with its `fm` wired, by the unison scene and its twin with live sets, and, last, by live notes through an arpeggiator and an echo (*live-arp*) and its twin that holds the chord with no command (*live-arp-held*), then by nodes switched, bypassed, put to sleep and woken (*switch*, *switch-bypass*, *switch-use*, *dormancy*, *sleep*, *sleep-knob*), the routing nodes alone and in a scene, and the power states read (*power*, *power-unread*) ([the allocation probe](#the-allocation-probe)) |
 | `engine-build` | ms to build the flagship voice's instrument (`instrumentFromPatch`: the plan compiled, every copy of the voice stage, the pool; a build finishes inside the call, with no budget) and the memory one holds (typed arrays' backing stores and heap, each the growth over four kept between forced collections), at 8 voices, 32, the cap's 32 at 4 lanes and 16 at 8, and 32 at 8 for scale (`build/flagship/<count>x<lanes>`, `cpu-build.ts`; the cap of ADR-0007 rule 5); then, as `build-slices`, the builds in slices (ADR-0010 rule 2, `cpu-build-slices.ts`): every instrument and insert graph plan of the example projects, the demo and the Starters built once each at the worklet's budget (`BUILD_UNITS_PER_BLOCK`), in a thread of its own after a new session's preparation, every node type's `create` warmed as `prepareEngine` warms them (`build/slice/real@48`: its `p99Uncollected`, the p99 of the slices no collection fell in, is the figure to hold against 0.3 ms, with the p99 of all slices and the slices a collection fell in, `collected`, reported beside it) and cold (`build/slice/real-cold@48`); the flagship at 32 × 4 at that budget, half and twice it, and 40 oscillators at 32 × 4, every slice timed, with the p90, p99 and longest slice, the largest single step, the install and the build's start (`build/slice/...`); a set of every parameter played onto a new instrument (`build/replay/...`); each node type's `create` and its units against a light node's (`build/node/<type>`); and the pool's allocation at the cap's two shapes (`build/pool/...`); then, as `build-garbage`, what one structural edit costs the collector (`cpu-build-garbage.ts`): the 80-node voice at 32 voices edited by identity, the count from 32 to 24 and back and one node of every voice made new (`garbage/voice80/32x1/...`, with `/posted` a copy of the plan per edit, as the worklet gets it), each as two rows: `live`, the heap and the buffers an edit's build leaves held (a generation, over six kept between forced collections), and `allocated`, all the heap and buffers one edit allocates (across an edit with no collection in it), the part that dies within the build included; with `GARBAGE_BREAKDOWN=1` both by the function that allocated them (V8's sampling heap profiler) and the live objects by kind (two heap snapshots) |
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `pitch` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
+| `engine-dormancy` | µs per block of a branch that does not run against the same graph without it, the **0 µs pairs** (a branch switched off, dormant because its only reader is off, wired to nothing, or the unselected branch of a selector made of `active` bindings), a return's reverb asleep against the empty return, a voice-stage branch dormant at 8 voices × 4 lanes, and the **walk** on the flagship reference at 32 × 4 (`tests/harness/cpu-dormancy.ts`, [switching parts off](#switching-parts-off)) |
+| `engine-note-on` | µs for a note-on and the block its voice starts in, for a voice of four oscillators or four module uses with three switched off (stored, or by a wire from the velocity) against the voice with one and with all four (`tests/harness/cpu-note-on.ts`, [switching parts off](#switching-parts-off)) |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
@@ -219,7 +222,7 @@ Output and across a `sum` boundary at two channels into a lifted *Delay* and a s
 by the table, the two-channel mix then through the default insert graph compiled for two); two of the three read 0 (`graph/stereo-voice` read 0.134 in the I4a baseline, a flake it shows at the commit before too), and they run after
 every scene but *bent* and *bent-still* so that every earlier row keeps its place. After *bent-still*, the inputs the
 node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linear FM), which must read 0. *Unison* and
-*unison-sets* (below), and last of all *live-arp* and *live-arp-held* (below).
+*unison-sets* (below), then *live-arp* and *live-arp-held* (below), and after them the switch, sleep, routing and power scenes (below).
 
 * *No-notes* is *Drop* with the scene's clips emptied of notes but launched, lanes added to them (volume, pan, a send, an
   insert-graph parameter, and the arpeggiated track's note-graph `velocity`, at sample cadence), and a live note held on
@@ -273,12 +276,6 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   out again, once, when the owner or a graph changes (`engine/effective.test.ts`). A whole `status()` allocates its own records (the
   tracks, peaks and readouts) whether anything is watched or not, and about 25 bytes more a report with an owner watched (the
   spread that adds `effective` to the status), however many parameters are reported; the probe doesn't read `status()`. It runs after *newest*.
-* *Power* (I4b step 9) is *telemetry*'s read of the parts' power states (`Engine.power()`, the status's `power` part), after every block
-  with the effective values, on a watched instrument whose patch has a filter stored off, an LFO only it reads (dormant), an oscillator
-  wired to nothing (not heard) and a module use bypassed, and whose insert graph's echo and reverb sleep between its plucks: the voice
-  stage read from every sounding copy, then idle. The record and its codes are reused between revisions: it must read 0. Its companion
-  row, `scene/power-unread`, is the same scene watched and never read: the baseline the *power* row is read against (what the watch
-  and the scene cost without the read). The two run last of all, *power* first.
 * *Arp* is a clocked arpeggiator holding a chord: a step every sixteenth, each a note event; it reads a byte or two a block
   (its band depends on the order of the rows, V8's tiering: BACKLOG X24). The same arpeggiator holding nothing is in *no-notes*.
 * *Bent* is a held chord and a clip note every beat under a keyboard's wheel, pressure and CC 74 moving every
@@ -296,12 +293,32 @@ node rows leave unconnected, wired (`node/oscillator/fm`: the oscillator's linea
   sources and presses, the arpeggiator's held chord and its steps' identities, the echo's repeats waiting in its pending list and
   the keyboard's held keys and pedal, all in a window. It reads 0 or a byte (the commands, which allocate: ADR-0005 allows it).
   *Live-arp-held* holds the first chord from before the start and sends nothing in a window: the same arpeggio and echo with no
-  command, which reads 0. The four run last.
+  command, which reads 0.
+* The **switch scenes** run after the live scenes, each after the one before, so no earlier row moves. *Switch* is a held chord on a
+  voice whose filter, whose LFO (bound to a pan's position and routed into the filter's cutoff) and whose insert graph's delay are each switched
+  off and on every 20 blocks by `track/setParam`: the reads at a block's end, the fades of the outputs and of a delay's and a filter's inputs,
+  the skip of a node that is off, a binding that holds, a route that falls to its base and the wake, in every voice copy and in an insert
+  graph. *Switch-bypass* sets the filter, the pan, a compressor, the delay and a test node with 64 frames of latency (`tests/harness/latent-node.ts`)
+  to bypass and switches them: the crossfades into and out of bypass, the pairs passed while off, the latency line. *Switch-use* switches module
+  uses off, on and bypassed, in a voice and in an insert graph: the boundary's fade in place, the skip of everything inside an off use.
+* *Dormancy* has a clip note every beat at velocities that alternate between two layers whose oscillators and filters a compare on the velocity
+  switches (a note-on walks, and the other layer's LFO goes dormant), a voice reused after its last note left parts dormant, an unwired LFO (not
+  heard), and an insert graph in which a reverb, read only by a gain switched every 25 blocks, stops and wakes reset. *Sleep* plays a pluck every
+  two bars on a track whose insert has an echo and a gain, sent to a return with a reverb: between plucks each of them stops by silence, and at the
+  next note each wakes at its turn. *Sleep-knob* turns the return's reverb's size every fourth block while it counts its tail, so its tail is worked
+  out again after each set: the declaration returns a number, which boxes unless V8 inlines the call (BACKLOG X30).
+* *Routing* is the four routing nodes in an insert graph, their choices moved by commands and by an LFO. The routing nodes' own rows (alone, at two
+  channels, under a curve, at four channels) are probed after the sleep scenes, so every earlier row keeps its place.
+* *Power* is *telemetry*'s read of the parts' power states (`Engine.power()`, the status's `power` part), after every block with the effective values,
+  on a watched instrument whose patch has a filter stored off, an LFO only it reads (dormant), an oscillator wired to nothing (not heard) and a module
+  use bypassed, and whose insert graph's echo and reverb sleep between its plucks: the voice stage read from every sounding copy, then idle. The record
+  and its codes are reused between revisions: it must read what its companion row reads (both 1.64 B a block in the baseline). That row,
+  *power-unread*, is the same scene watched and never read: the baseline *power* is read against (what the watch and the scene cost without the read). The two run last of all, *power* first.
 
 A late scene's script (`SceneScript`) says how it starts (a scene launch, the arrangement's play, a count-in), its loop when
 its session clips don't, the samples it adds, a command for each block (the keyboard's), always the same objects, and a call after each block's render (the telemetry scene's read).
 
-`ALLOC_SITES=1` samples the sixteen scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
+`ALLOC_SITES=1` samples the twenty-seven scenes and the five worst nodes (plain or under a curve) once more with V8's heap profiler (256-byte interval) and
 writes the top twenty stacks and functions to the JSON as `sites`; which function a byte is attributed to depends on
 what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with inlining off (it reads about 60% higher in
 *Drop*). `compare-runs.ts` refuses to compare runs that differ in inlining. A run takes about 4 minutes.
@@ -414,3 +431,55 @@ the engine's own tests, each against a **twin**, the same engine with the same t
   what an edit leaves the collector (`garbage/...`). The constant is read from these rows and is not changed without them.
 * **The worklet trace** (above) runs the same edits in the real worklet: its `swap` activity adds the 80-node voice and edits it every
   200 ms under a playing scene; the check is the device's underruns, read beside its control, `held`.
+
+## Switching parts off
+
+What holds [ADR-0008](../decisions/adr/0008-switching-parts-off.md) ([graphs and nodes](../architecture/graphs-and-nodes.md#switching-parts-off)).
+Each check is a test in `core/instrument` unless it says otherwise.
+
+* **Click-free.** A part switched off, on, into and out of bypass, reversed mid-fade and switched every block is held by the largest
+  second difference |x[n] − 2x[n−1] + x[n−2]| of a 110 Hz sine at −20 dBFS through it, read from before the first switch: under −60 dBFS
+  (`switching.test.ts`, `bypass.test.ts`, `routing.test.ts`, `sleep.test.ts`). A step or a corner of a fade shows there.
+* **With every part active nothing changed.** A patch with no part off, no routing node and no switch binding renders bit for bit as it did
+  without the feature (the golden set, and the control family of the next check), and its stages check one counter at rest.
+* **Module uses against the flat patch** (`use-differential.test.ts`). Each cell renders a patch with a use whose `active` is switched
+  against an oracle, the same patch with every use gone and a plain *Gain* after each output of the use, switched on the use's schedule,
+  within 1e-6 through the fade and the off period. The cells cross the readers of a use's output (an input, a sum, a binding, a route, a
+  switch binding, a pair's input, a sink, a *Send*), inside or outside, nesting 0 to 2, the same stage or a later one, ports sharing an
+  output, blocks of 128, 37 and 1, bypass, and an install at each quarter of a fade, but not every combination: cells in a later stage
+  go to nesting 1 only, install cells use nesting 0 and no 1-frame blocks, exits are set to bypass only in install cells at nesting 0,
+  and no node in the test has latency. `DIFF_REPORT=1` prints every cell's figure. A change
+  to the scopes starts here: a failing cell is a defect at the boundary, not in the oracle.
+* **The walks against no walks** (`dormancy-differential.test.ts`). The plan compiled with dormancy and with only the unheard nodes skipped,
+  the same switches set at the same block edges: bit for bit where every part is stateless, and within a stated bound up to the block in which
+  a part that keeps state wakes. A reader that runs never reads a dormant producer's stale frames, and a dormant node does not run.
+* **The dormancy twin** (`dormancy-twin.test.ts`, `dormancy-twin-fixtures.ts`, `dormancy-twin-silence.ts`). A second implementation of
+  dormancy and sleep that shares no code with the engine. For a cell (a patch, the versions an install adopts, a schedule of sets, curves,
+  notes and installs, a block length, and for an insert graph its input) the engine runs as shipped with its walks, and the twin renders the
+  same cell with dormancy off, where the test itself skips, resets and fades each node at its own boundary on a schedule the rules give: its own
+  backward walk over the patch's wires, and for the stop by silence the buffers' silent states and causes, the entries' levels and each node's
+  count against its tail. The engine's `process` counters must equal the schedule exactly, and the two renders agree within 1e-6 in every block.
+  The readings the ADR leaves open are listed in the fixtures (`READINGS`), and the twin has mutations of its own (`renderTwin`), each of
+  which must move its output or its counters. A change to a rule of ADR-0008 (4 to 9) is made in the twin first: a rule the twin does not
+  state is not held.
+* **Parts of it alone.** `switching.test.ts` (the switch, the first read, the holds), `bypass.test.ts` (pairs, latency, the fade order),
+  `module-scopes.test.ts` and `module-latency.test.ts`, `dormancy.test.ts` and `sleep.test.ts` (the stops and wakes by counters),
+  `compressor-rest.test.ts` (a compressor stopped by silence has let go of its gain reduction, against the render that never sleeps),
+  `routing.test.ts` and `dsp/nodes/routing.node.test.ts` (the nodes' fades, equal power, masks and the 50 ms rule; two voices on
+  different layers each run only their own), `switching-stored.test.ts` (stored values, bound or not, through installs),
+  `shipped-dormancy.test.ts` (nothing of the shipped content is switched, so no walk runs, and one node is not heard),
+  `notefx/switching.test.ts` and `engine/note-switching.test.ts` (notes released, none hanging, a held key not struck again) and
+  `engine/power.test.ts` with `power-scan.test.ts` (the power states).
+* **Cost.** `engine-dormancy` times the **0 µs pairs**: a branch (an oscillator, an LFO on a filter's cutoff, a reverb, a gain) switched
+  off, dormant because its only reader is off, wired to nothing, or the unselected branch of a selector made of `active` bindings, each against
+  the same insert graph without the branch. The two patches are timed interleaved, trial by trial, and the figure is the median of the
+  paired differences; a pair is **within the floor** when that median is no more than the spread of the differences above 0 (a patch that
+  measures faster counts). The same file times a return's reverb asleep against the empty return, a voice-stage branch dormant at 8 × 4, and the
+  **walk** on the flagship reference at 32 voices × 4 lanes: one voice's walk with every part running and with a part off, a block with a
+  switch toggled every block and every third block, and a chord's note-ons, walked and with the walks off. `engine-note-on` times the
+  **note-on blocks**: a voice of four oscillators (or four uses of a module) with three switched off, stored or by a wire from the velocity,
+  against the voice with one and with all four; a row is within the floor when its median is no more than the one-oscillator voice's range of
+  trials above that voice's median. A part that is not running does no DSP work; the figures show what its skip check costs. The figures are in [baselines](../reference/baselines.md).
+* **The allocation probe** has the switch, sleep, routing and power scenes (above). *Switch*, *switch-use*, *sleep* and *routing* read 0.
+  *Sleep-knob* reads the boxed number that `tailSeconds` returns; *switch-bypass* (0.87 B a block) and *dormancy* (2.90) are in BACKLOG X30. The routing nodes' rows read 0 but for a fraction of a byte under a
+  curve, and *power* must read what *power-unread* reads.

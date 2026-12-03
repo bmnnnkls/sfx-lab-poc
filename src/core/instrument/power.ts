@@ -29,13 +29,15 @@ import type { Voice } from './voice'
  * banner. The byte's `REASON_GATED` is not read: the uses' switches say it, and read as they fade (a use coming on still gates its
  * members until its next block starts).
  *
- * **The voice stage** (decision 24): while no voice sounds, `PART_IDLE`, or `PART_UNHEARD` for a node its plan does not hear (rule 7:
- * dormant from its creation, voice or no voice); else the newest voice's (`VoicePool.newest`, lane 0) where it is off, bypassed,
+ * **The voice stage** (decision 24): while no voice sounds, a node reads its own switch at rest first (`restingOn`: no fade is read), then the
+ * uses around it outermost first, then `PART_UNHEARD` if its plan does not hear it (rule 7: dormant from its creation, voice or no
+ * voice), else `PART_IDLE`; with a voice, the newest voice's (`VoicePool.newest`, lane 0) where it is off, bypassed,
  * running or not heard there; else (dormant or stopped in the newest voice) `PART_RUNNING` if it runs in any lane of any sounding voice,
  * and the newest voice's cause where it runs in none.
  *
  * **A use**: by its switch in the newest voice's lane 0 where it has a part in the voice stage and a voice sounds, else by its part in
- * the shared stage, else in the global stage, else `PART_IDLE`; off or bypassed so, that. On (or idle), as its members are reported
+ * the shared stage, else in the global stage, else (only in the voice stage, no voice sounding) by its resting switches, idle where
+ * they are on; off or bypassed so, that. On (or idle), as its members are reported
  * (`membersCode`): running if one runs; a use whose members are all dormant, unheard or asleep is not running and says why, so its card
  * is hatched or shows the moon as theirs do. The order where they differ: every one not heard, `PART_UNHEARD`; else, the unheard left
  * out, `PART_UNREAD` before `PART_SLEEPING` before `PART_UNFED` before `PART_IDLE`. Off or bypassed members (their own switch, or a use

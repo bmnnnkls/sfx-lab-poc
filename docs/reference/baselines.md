@@ -157,7 +157,7 @@ threshold for building it in an idle callback is 150 ms.
 
 ## Audio engine
 
-The newest engine figures are [Engine PI, I4a](#engine-pi-i4a), below, taken against [I3b](#engine-pi-i3b), and the worklet's first callback limit is there too. The F1 capacity campaign (2026-10-19) set the
+The newest engine figures are [Engine PI, I4b](#engine-pi-i4b), taken against I4a's code in one session; the worklet's first callback limit (2.127 ms) was set in [I4a's section](#engine-pi-i4a). The F1 capacity campaign (2026-10-19) set the
 accepted worklet results (first callback 3.265 ms against a 2.667 ms budget, +27/+30% no-lane overhead), which are in
 [STATUS](../STATUS.md#accepted-limits); the method and raw data are in [measurements/f1-fix](../measurements/f1-fix/README.md)
 and [`scripts/review-benchmark/`](../../scripts/review-benchmark/README.md).
@@ -540,11 +540,47 @@ tables and the commands: [measurements/engine-pi-i4a/final](../measurements/engi
   limit is 2.127 ms**, one and a half times the worst (decision 18), read by hand against each report's `callback.first` (the script does not check it); the runs are in
   [measurements/engine-pi-i4a/worklet](../measurements/engine-pi-i4a/worklet/README.md#the-steady-runs-and-the-first-callbacks-limit-i4a-step-7).
 
+## Engine PI, I4b
+
+What a block costs and allocates after the switching-off work (the engine PI's I4b: switches, sleep, power states, the routing nodes, a Note node
+that writes only the outputs something reads), against [I4a](#engine-pi-i4a). Both codes ran in one session on 2026-12-03, from two folders (I4a at `e86b154`, the tree at
+`4e735e5`), since the stored I4a figures no longer fit the machine: the same Apple M3 Pro, Node v24.22.1, 48 kHz, 128-frame blocks, through
+`npm run measure`, in the order I4a, tree, tree, I4a, each timing run below a 1-minute load of 6 (2.3 to 5.3). Full tables, the commands and the raw
+files: [measurements/engine-pi-i4b/final](../measurements/engine-pi-i4b/final/README.md). The timing figures are a mean of two runs on each
+side, tree against I4a.
+
+* **Scenes** (20): geometric mean 0.975, none more than 4.5% slower (*7-drop* 0.192 to 0.201 ms); the busiest, *6-build*, 0.2345 to 0.2418; the
+  arpeggio scene 0.716 to 0.668. **Presets** (319): geometric mean 1.005 (held 1.010, chord 0.996, pattern 0.999, idle 1.033, per voice 0.990).
+  **One row is more than 10% slower than I4a: `low-light/drone/idle`, 6.69 to 7.48 µs (1.118; 1.104 in a second look), an idle row, no cause
+  found**; the next is 1.075. The 43 rows of X23 sit at 0.997 of I4a's. **Nodes** (81 old rows): 0.992; **modulated parameters** (317): 0.996, none
+  above 1.046. The sub-µs jumpers (`follower`, `quantize`, `schmitt`) read over 10% in one look or the other and under in the repeat.
+* **New rows**: `audioSelector` 0.108 µs (stereo 0.217), `audioRouter` 0.098 (0.200), `crossfader` 0.128 (0.260), `audioSwitch` 0.099 (0.199),
+  the Note node with the three outputs a voice reads 0.071 (its plain row 0.25).
+* **The 0 µs pairs** (the branch against none, µs a block): switched off +0.014, off-reader +0.001, unwired +0.015, selector +0.030, the voice
+  pairs +5.8 and +9.4 on 371, all within their floors; **a return that sleeps reads +0.120 over the empty one, outside its floor of 0.018**.
+  The walk (the flagship, 32 × 4): 406 µs toggled, 403 static (340 and 430 have been read by the folder a tree lies in). **Note-on blocks**
+  (one oscillator 2.73 µs): four with three stored off 3.06, off by velocity 3.22; the layer-module uses 3.24 and 3.75 (one use 2.76): each above its floor of 0.1.
+* **Build** (the flagship, `instrumentFromPatch`, two runs each, I4a in brackets): 8 × 1 1.3 ms (0.9), 32 × 4 8.4 (5.5 and 7.2), 16 × 8 12.1 to 12.5
+  (5.6 to 5.8), 32 × 8 17.5 to 20.8 (9.3 to 13.8); the 32 × 4 heap 10.07 MB (8.53, +18%), the 16 × 8 heap 7.72 (8.93). **The slices read
+  slower: p99 over the slices no collection fell in, the shipped content's 75 plans, 0.60 to 0.62 ms (I4a 0.34 to 0.36 in the same session)**, against
+  the 0.3 ms the owner holds it to; the flagship at 32 × 4 median 0.14 ms (0.09 to 0.11); an edit of the 80-node voice allocates 14.0 to 14.8 MB of heap
+  (6.9 to 8.2). The unit counts and `BUILD_UNITS_PER_BLOCK` (48) are unchanged; the cause is not proved. Built at each step's commit, the slice p99 jumps at step 2 and stays; the 16x8 build time doubles and an edit's garbage goes from 10.6 to 14.8 MB at step 7; at step 8 the 32x4 build goes from 8 to 12.6 ms; step 10 takes the 32x4 build back, not 16x8. A review of the diffs of steps 2 and 7 inferred per-node maps and sets and per-copy switch state (step 2) and per-copy reason bytes, clocks and silence state (step 7) ([the table](../measurements/engine-pi-i4b/final/README.md)).
+* **Allocation** (bytes per block, I4a in brackets): *Drop* **5.14 (0.57)** and *arrangement* **4.42 and 4.97 (1.56)** are above I4a's in two runs; *steal*
+  0.74 to 0.85 (0.85), *arp* 1.71 (1.71), *live-arp* 0.84 to 0.87 (0.87), *unison-sets* 7.0 (7.0), `graph/stereo-voice` 0 (0.134); every other
+  old scene 0. The new scenes: *switch*, *switch-use*, *sleep* and *routing* 0; *switch-bypass* 0.869, *dormancy* 2.90, *sleep-knob* 7.95, *power* and
+  *power-unread* 1.64. 164 node rows (148), all 0 but the curved `audioSelector` and `audioRouter` at 0.085. No collection in any window.
+* **The worklet** (60 s of `steady`, five runs of Low Light *Drop*, Chromium 156): no underrun, **the first callback 1.116 to 1.325 ms**, under the
+  2.127 ms limit, p50 0.41 to 0.44, p99 1.17 to 1.38 (I4a's five on the scene: 1.002 to 1.067, p99 1.16 to 1.23); read by hand, the script does not check
+  the limit. [measurements/engine-pi-i4b/worklet](../measurements/engine-pi-i4b/worklet/README.md).
+* **Golden**: `render-references.ts --verify` reproduces the 61 hashes of step 7's manifest at `4e735e5`; `npm run golden` 184 passed.
+
 ## Bit-for-bit references
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
 the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I4a's set, the current one, is in
+([verification](../dev/verification.md#golden-renders)). I4b's set, the current one (taken at `3b943a0`), is in
+[measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md) (6 renders beyond 1e-6 against I4a's, all under -104 dBFS: the
+effects that now sleep once their input is silent); I4a's is in
 [measurements/engine-pi-i4a](../measurements/engine-pi-i4a/changed-renders.md) (15 renders changed from I3b's: where a
 released voice is freed, the kick's ring filter, block-rate ramps outside an instrument's own stages); I3b's is in
 [measurements/engine-pi-i3b](../measurements/engine-pi-i3b/changed-renders.md) (60 renders changed from I3a's: 26 steals

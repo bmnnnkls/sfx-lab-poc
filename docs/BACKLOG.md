@@ -416,16 +416,18 @@ Things that shipped without the check their plan asked for.
   * The rest of those 41 rows, and both `idle` rows in full: no cause found.
   * The oscillator's copies cost the node time and are gone, but they cause none of the 43 rows.
 
-  Open: the rows read 1.051 of I4a on average. That is against I4a's stored figures from another day; I4a's code was not
-  run again. Until it is, run beside the new code, nobody knows if the rows are really slower. The unexplained part of
-  I3b's rise stays accepted. Not due.
+  Open: on average the 43 rows are no slower than at I4a. I4a's code was run beside the new code in one session
+  ([final](measurements/engine-pi-i4b/final/README.md)): the 43 rows read 0.997 of I4a's on average, all between 0.952 and 1.036.
+  The unexplained rise against I3b stays accepted. Not due.
 - **X24 The allocation probe's note scenes read under 2 B a block, not 0.** After I4a's step 6 made note events rows
   of reused lists, five scenes keep a residue that settles over the trials as V8 warms the code: *Drop* 0.57, *steal*
   0.85, *arp* 0 or 1.71 by run, *arrangement* 1.56 (1.43 before, the 0.13 with no site found) and *live-arp* 0.87 (its
   twin with the same notes held and no commands reads 0). The sites are code that runs once a note, not note-event
   code: `ParamTable.valueAt` in blocks a note splits, the Note node's `writeFact` ramp after a note-on, and
   `Voice.measurePeak` on a steal's search. *unison-sets* reads 7.0 from `VoicePool.configure` on `track/setVoices`, a
-  command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan.
+  command's garbage (X22). The owner accepted the rows (2026-11-21) and left these paths for a later plan. Since I4b, *Drop* reads
+  5.14 B a block (0.57 at I4a) and *arrangement* 4.42 and 4.97 (1.56), in two runs, and the cause is not known: these are above
+  the figures the owner accepted.
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole
@@ -469,6 +471,39 @@ Things that shipped without the check their plan asked for.
   tried in I4b step 6 and taken out: it softened the attack of every such note by 9 dB in its first 2 ms where the envelope
   comes before the node. Candidates: a retrigger option on the oscillator; a declick of a few frames on a reset node's input
   only where its first frame is not silent. Not reached by the shipped content, whose layers are not switched.
+- **X30 Small things I4b left**, none reached by shipped content or measured as a real cost:
+  * voices: the audio differs between chunk sizes (by 0.27 to 0.39) when a pitch is struck again while its voice still releases.
+    It was found in I4b step 5 and is not made by it (the commit before gives the same figures); a chord alone and clip note-ons
+    inside a block are exact across sizes. Find where the render splits at the note and why the released voice's tail differs;
+  * cost: `tailSeconds` returns a boxed number, so a case that works a tail out every block under a set (`scene/sleep-knob`) allocates
+    7.95 B a block. A `Float64Array` out-slot in place of the return would fix it and changes the contract (ADR-0005), so it goes
+    with X24;
+  * sleep: a switch off, or a walk, of a filter that is asleep wakes the reverb behind it inside a module use for about
+    1.5 s before the reverb stops again as unfed (the count starts again after another absence);
+  * modules: a use's fade scaling a member's output before the stop check reads it (not verified); no test for an install over that
+    check in an instrument's shared or voice stage; the crossfader's carried ramp overshoots by about 0.08 past an end; the `ended`
+    bit keeps a left port live one block more; no test for a shared-stage latency line fed across voice to shared from inside a module
+    use while the use is off (REPORT-i4b-module-boundaries, F4), and none for nested bypassed exits (F2);
+  * cost: `audioSelector/curve` and `audioRouter/curve` read 0.085 B a block with no site found; `scene/switch-bypass` reads 0.87 and
+    `scene/dormancy` 2.90 B a block;
+  * notes: an off note node still gathers its input; the note controls call `flattenScopes` on every call on the main thread (3.9 µs
+    against 2.3 with three note uses); the whole note spec is posted at every switch.
+- **X31 What I4b costs that its plan did not allow.** None of it is accepted yet.
+  * the graph build is slower than I4a's in the same session: a slice's p99 on the shipped content's 75 plans is 0.60 to 0.62 ms
+    against 0.34 to 0.36 (target 0.3), 32x4 takes 8.4 ms against 5.5 to 7.2, and an edit of the 80-node voice allocates 14.0 to
+    14.8 MB against 6.9 to 8.2. Built at each step's commit, the p99 jumps at step 2 (0.36 to 0.5 to 0.6) and stays; the 16x8 build
+    doubles and the edit's garbage goes from 10.6 to 14.8 MB at step 7; the 32x4 build goes from 8 to 12.6 ms and the garbage to
+    17.5 MB at step 8, and step 10 takes those two back, not 16x8. The cause is inferred from the diffs of steps 2 and 7 only (per-node
+    maps and sets and per-copy switch state; per-copy reason bytes, clocks and silence state), not proved
+    ([table](measurements/engine-pi-i4b/final/README.md));
+  * `low-light/drone/idle` reads 6.69 to 7.48 µs, 1.11 of I4a's over four runs on each side;
+  * a note-on with three of four parts off costs more than the voice with one part (the floor is about 0.1 µs): 0.33 µs more for
+    oscillators stored off, 0.49 off by velocity, 0.48 for uses stored off, 0.99 off by velocity. Step 4's code, run in the same hour as
+    the new code, reads +0.04 to +0.12, +0.28 to +0.30, +0.17 to +0.18 and +0.60 to +0.62; the new code there reads +0.29 to +0.32,
+    +0.53 to +0.56, +0.35 to +0.52 and +0.97 to +1.02. For the uses the difference rose because the one-use voice got cheaper (3.34 to
+    2.77 µs): their full cost is flat or lower. The oscillator rows' full cost rose by 0.07 to 0.1 µs
+    ([README](measurements/engine-pi-i4b/final/README.md));
+  * the sleeping return costs +0.12 µs a block over the empty one.
 
 ## Effects and audio editing
 

@@ -19,6 +19,15 @@ Control configuration parameters can be inspected but are unavailable for perfor
 wire-driven (one with only routes keeps its knob and is automatable): base edits still work, but runtime override is refused with “target the upstream control.” Detection uses
 the flattened graph, so wires crossing module boundaries retain the same rule.
 
+**Switches are targets.** A node's `active` is a parameter its registry appends ([switching parts off](graphs-and-nodes.md#switching-parts-off)),
+so it resolves like any other: a snapshot captures it, a preset holds it, a MIDI mapping or a lane can drive it, and a wire on its
+socket drives it (above 0.5 is on). A module use's `active` is a graph target whose node is the use itself (`nodeType: 'module'`,
+`paramId: 'active'`; no other parameter belongs to a use, its knobs are the inner nodes' targets). Its value is the use's own
+`params.active` (an empty path) or a saved control value (a use inside other uses), else what an outer knob that exposes it gives,
+else on. The engine finds a use by its flat id among the plan's scopes, so `track/setParam`, automation and MIDI reach it as they reach
+a node. **A boolean holds**: every boolean parameter (a `step` of 1 over 0 to 1: `active`, a *Switch*'s `on`) interpolates by `hold`,
+so a morph switches it at its midpoint and an automation lane on it steps at its points, and never passes through a value between.
+
 `editControlBase` is a pure edit with an explicit result. Root/mixer edits use existing document fields. Values inside a
 module use go in optional `Project.controlValues`, a list of target/value records; they never edit the shared definition.
 Old exposed knob/control values on module uses remain defaults until an explicit target value supersedes them.

@@ -1,0 +1,24 @@
+A: commit e86b154, load 4.17 -> 4.08 (12 cores), runner vitest-native, node v24.22.1, v8 13.6.233.17-node.58, baseline true
+B: commit 4e735e5, load 3.42 -> 3.52 (12 cores), runner vitest-native, node v24.22.1, v8 13.6.233.17-node.58, baseline true
+id                                 median A    median B     diff
+scene/low-light/1-intro              0.1447      0.1481     2.4%
+scene/low-light/2-groove             0.1402      0.1473     5.1%
+scene/low-light/3-stab               0.1633      0.1599     2.1%
+scene/low-light/4-hook               0.1854      0.1904     2.7%
+scene/low-light/5-break              0.1615      0.1677     3.9%
+scene/low-light/6-build              0.2316      0.2461     6.3%
+scene/low-light/7-drop               0.1907      0.2052     7.6%
+scene/low-light/8-outro              0.1444      0.1579     9.4%
+scene/glass-rain/1-fog               0.1310      0.1380     5.4%
+scene/glass-rain/2-rain              0.1562      0.1622     3.9%
+scene/glass-rain/3-glass             0.1512      0.1607     6.2%
+scene/glass-rain/4-garden            0.1778      0.1814     2.0%
+scene/glass-rain/5-storm             0.1849      0.1958     5.9%
+scene/glass-rain/6-clearing          0.1547      0.1585     2.5%
+scene/demo/1                        0.02724     0.02777     2.0%
+scene/demo/2                        0.02455     0.02732    11.3%  <-- flagged
+scene/demo/3                        0.01620     0.01395    16.2%  <-- flagged
+scene/demo/4                        0.01261    0.009264    36.1%  <-- flagged
+scene/starters/1-start              0.02916     0.02424    20.3%  <-- flagged
+scene/arpeggio/1-32nds-and-pads      0.6551      0.6639     1.3%
+20 rows, 4 flagged (limit 10%)

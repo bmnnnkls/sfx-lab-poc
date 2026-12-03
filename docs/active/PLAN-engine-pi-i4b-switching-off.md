@@ -1917,3 +1917,38 @@ RMS one above 1e-6), CPU only; what follows a compressor stays awake with it.
 Numbers: typecheck clean; 7698 unit tests (a theme test failed once in a loaded run before the last round, and passed in
 the five runs after; not looked into); golden 184 (the engineer's `--verify`: 61 of 61, before the tests-only round);
 smoke 283, audio 37; links 168 files; the engineer's probe, 194 rows, equal to step 10. No scene or preset A/B. Commit: bcd4508.
+
+Step 11: the docs and the baselines. Built in two parts at the same time, the measurements in a worktree and the docs in the
+main checkout, then joined in the worktree. A third engineer made the fixes after the reviews; the coordinator corrected
+the last four passages. **The docs**: the files the step names; also `control-nodes-and-panels.md`,
+`reference/formats-and-versions.md`, BACKLOG (X23 and X24 brought up to date, X30 and X31 new) and `power.ts`'s header comment,
+the only change under `src/`. The step's line on a compressor's frozen gain reduction was out of date since step 10a, and
+`limits.md` says what holds now. **The ADR check**: the sentence each of the 16 rows names is in its ADR (read twice); the docs
+engineer also found each row's edit in its step's commit (`git log -S`). **The two reports**: what is open went to
+`limits.md` and X30, two cases with no test among them (a shared-stage latency line fed from the voices inside a use that is off;
+nested bypassed exits), neither shown broken. The files move to the archive when the plan lands.
+
+**Measured** ([final](../measurements/engine-pi-i4b/final/README.md)), both codes in one session, in turn (I4a, new, new, I4a).
+*Holds*: scenes (worst 1.045 of I4a's, geometric mean 0.975); 318 of 319 presets (next worst 1.075, geometric mean 1.005);
+X23's 43 rows (0.952 to 1.036, mean 0.997); the 0 µs pairs but one; the worklet's first callback (five *Drop* runs, 1.116 to
+1.325 ms, no underrun); golden and `--verify` (61 of 61). *Does not hold, for the owner* (BACKLOG X31, X24, X30):
+(1) `low-light/drone/idle` 1.118, 1.104 when repeated, no cause found. (2) Allocation over I4a's: *Drop* 5.14 B a block against
+0.57, *arrangement* 4.42 and 4.97 against 1.56, no cause found (step 7 read *Drop* 5.1, then 0). (3) New scenes not at 0:
+*switch-bypass* 0.87, *dormancy* 2.90, *sleep-knob* 7.95, *power* and *power-unread* 1.64 each. (4) The sleeping return, +0.12 µs. (5) The note-on blocks: +0.33,
++0.49, +0.48, +0.99 µs over the voice with one part, floor about 0.1, more than the owner accepted at steps 2 and 4; for the
+uses the one-use voice got cheaper, the oscillators' full cost rose by about 0.1. (6) Not in the plan's check: **the build**.
+A slice's p99 on the shipped content is 0.60 to 0.62 ms (I4a 0.34 to 0.36, the owner's bound 0.3); the flagship at 32 × 4
+8.4 ms (5.5 to 7.2) and at 16 × 8 about 12.3 (5.7); an edit of the 80-node voice allocates 14.0 to 14.8 MB (6.9 to 8.2). Built
+at each step's commit: the p99 jumps at step 2 and stays; step 7 doubles the 16 × 8 build; step 8 raises the 32 × 4 build and
+step 10 takes most of that back. The steps are measured, the cause inside them is not. *Not measured on I4a's code, which has no
+runner for them*: the 0 µs pairs, the walk (406 µs toggled, 403 static), the note-on blocks.
+
+**Reviews.** Correctness, docs and performance; no DSP review, since no code changed but a comment. Two false statements
+fixed (a never-fed node said to wait about 58 blocks, it stops after one; a generator said to run with nothing listening) and
+a stale one (the newest figures named as I4a's), with the shoulds; a second correctness review of the fixes found no blocker,
+and its four findings are corrected. **Left**: "must read 0" in `tests/harness/alloc.ts` (line 1604, the *power* scene) should
+say "as *power-unread*" (tests are outside this step); the I4a worktree and this step's worktree to remove at the landing.
+
+Numbers, the coordinator's runs: typecheck clean; 7698 unit tests (one full run before had one timeout, in
+`plan-form.diff.test.ts`, at a load of 17; it passes alone and in the second full run); golden 184; smoke 283, audio 37;
+links 170 files. The unit, golden and browser runs were on the joined tree before or during the last text corrections.

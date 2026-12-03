@@ -9,17 +9,23 @@ Snapshots, asset revisions and presets, the personal library catalog and `.sfxli
 keeps authored per-use bases and excludes momentary/trigger, wire-owned and configuration controls. Snapshot recall
 uses guarded resolution and returns applied values plus missing/incompatible diagnostics; it never replaces graphs.
 A/B morph validates matching scopes/target sets, interpolates via shared normalized scale helpers and snaps real values;
-selectors/toggles switch at 0.5. The UI's common gesture records morphs through existing Touch buffers.
+selectors/toggles and every boolean switch at 0.5. A snapshot captures every `active` switch with the other targets, and
+a snapshot taken before switches existed lacks them: the morph reads an `active` entry missing on one side as on, so the two
+still morph. The UI's common gesture records morphs through existing Touch buffers.
 
 Asset payloads contain instrument+note graphs and voices, or an audio/note effect graph, their transitive modules and
 sample IDs. Graph nodes embed panel presentation. Opaque revision IDs are distinct from canonical structural signatures;
 compatibility ignores sound values, samples, labels and positions, while graph topology, module interfaces, control
-configuration, channel override (signed as `stereo` for Auto and 2, with the count only for another value) and bypass,
+configuration, channel override (signed as `stereo` for Auto and 2, with the count only for another value), whether a node or
+a use is set to bypass when inactive (`whenInactive`) and a module's bypass pairs (signed only where it declares them),
 and the voice count (and the lane count when there is more than one lane) participate. The other voice settings (mode,
 priority, glide, the unison detune, spread and blend) are values, as a knob is: they travel in the payload of an insert,
 a save and *Duplicate*, break no link and no preset, and a preset recall leaves them as the track has them. A `voices`
 that is a plain number, in a file, a revision or a stored catalog, is read as the count with the defaults
 (`readLegacyVoices` rewrites a revision before its comparison with its sanitized form, as `readLegacyChannels` does). A
+switch (`active`) is a value, not structure: it is stored once it is set, never filled and never signed, so a preset or a snapshot
+switches parts on and off without replacing a graph, and a sound with several engines in one patch (velocity layers, engine slots)
+is chosen between by value ([switching parts off](graphs-and-nodes.md#switching-parts-off)). A
 preset stores control/sample state referencing a compatible
 revision and can recall into another owner with identical graph identities. External track-routing nodes are refused;
 clips, mixer routing and hardware mappings never enter assets/presets. Catalog insertion/remapping ships in slice 5 below; bundle exchange ships in slice 6 below. `projectSampleDependencies` includes saved presets/revisions separately from playback `usedSampleIds`.

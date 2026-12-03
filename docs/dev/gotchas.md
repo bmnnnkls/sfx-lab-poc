@@ -390,6 +390,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   block, and a small integer sentinel (`NEXT_BLOCK`, −1, in `instrument/switch.ts`) took them back to 0. Mark "none" or
   "always" with a small integer, never `Infinity`, `NaN` or −0, on any path that runs every block. *(engine PI I4b, step
   3)*
+* **A node's `reset()` runs on the audio thread, so it must not allocate.** The engine calls it at every wake from dormancy and from
+  silence, not only on a steal or a voice reset, so a `reset()` that was cold allocates on the audio thread whenever
+  a part wakes (a velocity layer, an effect behind a switch, a return after its tail). The reverb tank's did: a `for…of` over its arrays made an iterator each call, and it was
+  rewritten with indexed loops. Write `reset()` as `process` is written: indexes, no iterators, no array literals, no closures. *(engine PI I4b, step 6)*
 * **An LFO at depth 0 writes −0 on its negative half.** A stillness check that compares bits sees a block holding both
   zeros as moving, so a "constant" route row built from an LFO at depth 0 times the moving path. Route a knob at 0
   instead. *(engine PI I2, step 5)*

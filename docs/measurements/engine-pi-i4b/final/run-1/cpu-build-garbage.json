@@ -1,0 +1,164 @@
+{
+  "environment": {
+    "commit": "4e735e5a57380df4d004576dee07da5b48d6ecac",
+    "dirtyFiles": [],
+    "node": "v24.22.1",
+    "v8": "13.6.233.17-node.58",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    3.130859375,
+    3.11328125,
+    3.2109375
+  ],
+  "loadAfter": [
+    3.2802734375,
+    3.14453125,
+    3.22119140625
+  ],
+  "baseline": true,
+  "build-garbage": [
+    {
+      "id": "garbage/voice80/32x1/count-32-24/live",
+      "unit": "bytes/edit",
+      "median": 5905580,
+      "spread": 0.011609359283931468,
+      "trials": [
+        5905580,
+        5929854.666666667,
+        5861294.666666667
+      ],
+      "edit": "count",
+      "posted": false,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 5905580,
+      "bufferBytes": 1826256
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/allocated",
+      "unit": "bytes/edit",
+      "median": 14295632,
+      "spread": 0.022381381949395453,
+      "trials": [
+        14229672,
+        14549628,
+        14295632
+      ],
+      "edit": "count",
+      "posted": false,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 14295632,
+      "bufferBytes": 2154040
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/live",
+      "unit": "bytes/edit",
+      "median": 5436240,
+      "spread": 0.00834817202085761,
+      "trials": [
+        5414756,
+        5460138.666666667,
+        5436240
+      ],
+      "edit": "node",
+      "posted": false,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 5436240,
+      "bufferBytes": 2377507
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/allocated",
+      "unit": "bytes/edit",
+      "median": 14033732,
+      "spread": 0.07595670203763333,
+      "trials": [
+        14993956,
+        13928000,
+        14033732
+      ],
+      "edit": "node",
+      "posted": false,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 14033732,
+      "bufferBytes": 2883224
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/posted/live",
+      "unit": "bytes/edit",
+      "median": 4673717.333333333,
+      "spread": 0.32147230127738424,
+      "trials": [
+        4673717.333333333,
+        4664422.666666667,
+        6166893.333333333
+      ],
+      "edit": "count",
+      "posted": true,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 4673717,
+      "bufferBytes": 1419789
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/posted/allocated",
+      "unit": "bytes/edit",
+      "median": 14835776,
+      "spread": 0.0054182538210336955,
+      "trials": [
+        14887520,
+        14807136,
+        14835776
+      ],
+      "edit": "count",
+      "posted": true,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 14835776,
+      "bufferBytes": 2161112
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/posted/live",
+      "unit": "bytes/edit",
+      "median": 5718201.333333333,
+      "spread": 0.20334202992969125,
+      "trials": [
+        4601761.333333333,
+        5718201.333333333,
+        5764512
+      ],
+      "edit": "node",
+      "posted": true,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 5718201,
+      "bufferBytes": 2383400
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/posted/allocated",
+      "unit": "bytes/edit",
+      "median": 14791680,
+      "spread": 0.05687440507095881,
+      "trials": [
+        15621488,
+        14780220,
+        14791680
+      ],
+      "edit": "node",
+      "posted": true,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 14791680,
+      "bufferBytes": 2890296
+    }
+  ]
+}
