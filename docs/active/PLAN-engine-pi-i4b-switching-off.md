@@ -857,6 +857,16 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     `NodeIO` follows decision 14.
     *Check:* the Note node's rows and the per-voice preset rows against step 9 (the unread outputs' cost gone); the 43
     rows sorted; golden exact; the allocation probe's scenes unmoved.
+10a. **The compressor's silence** (the owner's call on 2026-12-03, its choice A). A compressor that stops by silence
+    stops with its gain reduction held and wakes too quiet (since step 7: after 4 s of silence, threshold −40, ratio 10,
+    release 500 ms, the first two blocks peak at 0.0156 against 0.3248 awake). It stays awake until it has let go. Not by
+    a tail, which would give its switch two fades and reset it at wakes; not by a reset at every wake, which is too loud
+    after a short pause. ADR-0005 and ADR-0008 rules 8 and 9 gain the sentence that says so. Its switch, its bypass and
+    the wakes by its own switch, a use or backward dormancy stay as they are.
+    *Check:* the case above equals the render with sleep off from the first block of sound within −80 dBFS, in plain
+    silence, after a switch, after an install, under an LFO on the threshold, in shared and insert stages and behind a
+    stopped part, at absences from one block to 10 s; every render without a compressor exact (golden, the twin); a
+    compressor's switch and bypass renders bit for bit as at step 10; it does sleep in the end; nothing allocated.
 11. **The docs, the baselines.** `architecture/graphs-and-nodes.md` (switching, bypass, scopes, dormancy, sleep, the
     routing nodes, the power control; its "No hanging notes" bullet and its line on a node's bypass switch, both untrue
     since steps 5 and 9), `control-and-automation.md` (a use's `active` as a target, booleans holding),
