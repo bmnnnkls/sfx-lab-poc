@@ -116,6 +116,9 @@ Things that shipped without the check their plan asked for.
   files from a collection); tuning, glide and the ramped wheel on a real keyboard (V5); a unison stack or a 32-voice
   patch on a real device and the build's 6 to 7 ms at the cap on the audio thread in the worklet; Firefox and Safari,
   once V3 is done.
+- **V19 What I4b did not verify**: the worklet trace on another machine, and in Firefox and Safari once V3 is done; the power
+  control in a card's header by hand on a trackpad and a touch screen (a click, right-click and long press; the smoke spec drives
+  it with a mouse in Chromium only); a keyboard playing through a switched part on a real device (V5).
 
 ## Performance
 
@@ -126,7 +129,8 @@ Things that shipped without the check their plan asked for.
   audibility. Measure scheduling, voices, inserts and sends separately. Define safe suspension conditions that account
   for audio and note taps, sidechains, audible returns, automation, held notes and release and effect tails. Verify the
   savings, and verify that unmuting brings no stuck notes, clicks or lost tails. Then update the examples' "mute a few
-  tracks" advice.
+  tracks" advice. Sleep for idle effects, which I4b built, covers the effects a muted track's returns and buses hold once
+  they fall silent, not a muted track's own instrument or inserts.
 - **P3 Profile idle-track inserts and sends and dense automated note graphs** with reproducible measurements. CPU
   figures in old exploration notes are not a benchmark.
 - **P4 Lazy example loading**, measured against the current chunk graph.
@@ -215,13 +219,15 @@ Things that shipped without the check their plan asked for.
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
-  half, I3a, channels and layouts, I3b, voices, pitch and tuning, and I4a, the graph's life cycle, are done
+  half, I3a, channels and layouts, I3b, voices, pitch and tuning, I4a, the graph's life cycle, and I4b, switching parts off,
+  are done
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
   [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
-  [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)); I4b, switching parts off
-  ([plan](active/PLAN-engine-pi-i4b-switching-off.md), the full plan, signed off on 2026-11-22), is under way; I5 and I6 are outlines. Open: what I5 drops if time runs
-  short, decided before I5. It covers P2 in part (sleep for idle effects); muted-track suspension (P2) and the feedback
+  [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
+  [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)); I5, the DSP kit
+  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), a draft outline whose full plan is written next), is next; I6 is an outline. Open: what I5 drops if time runs
+  short, decided before I5. It covers P2 in part (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback
   pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
@@ -491,7 +497,29 @@ Things that shipped without the check their plan asked for.
   * cost: `audioSelector/curve` and `audioRouter/curve` read 0.085 B a block with no site found; `scene/switch-bypass` reads 0.87 and
     `scene/dormancy` 2.90 B a block;
   * notes: an off note node still gathers its input; the note controls call `flattenScopes` on every call on the main thread (3.9 µs
-    against 2.3 with three note uses); the whole note spec is posted at every switch.
+    against 2.3 with three note uses); the whole note spec is posted at every switch; `processorTurn` repeats the running path's code
+    so the hot path stays inline; a switch and a cancellation in one range leave the release's note-offs after the sink's all-off
+    (the pool matches by identity); no test pins that a note exit passes nothing in the range where its use stops or that `reset`
+    clears the sinks' exit tables;
+  * switches: a voice table reading a wider global source through its own downmix reads its own sum at its block's end (untested, no
+    switchable global node is wider than mono); in a split block a newest voice's node reaching full level in an earlier segment starts
+    the shared blend a block early (timing only); a set on a bound parameter's stored value jumps, there being no automation target to
+    ramp it; `adopt` allocates on an install; the tail at a stop counts a parameter as still when its block's first and last values
+    match; the curve cache of the fades is never cleared (one table per fade length, bounded by 20 ms); a latency line's gains lack an
+    install's fade (no shipped node has a latency); a copy that played under bypass and went idle keeps its pairs built at later
+    installs; a node's pairs keyed by port and wiring have no test of their own (no definition has two pairs); no differential
+    cell switches two nested levels at once; a cross-stage pair's parts across a change of width were not exercised; `scopeGains` and
+    `chainPhaseWith` are copies of `track` and `chainPhase`, so a change to the turn or the phase rule is made twice;
+  * dormancy and sleep: `AWAY` (a reader's hold mark) is not stripped at a start while the node stays gated; a dormant-then-gated node
+    whose use is read on in the first block is reset twice (harmless); `setDormancyDefault` and `dormancyWalks` are in the barrel; a
+    zero-frame block after an adopt clears the silent mark; the modulators run on behind sleeping parts; the highpass at low Q
+    declares up to 15 times its ring; `fullRate` carries two meanings; `listeningSharedByPort` could be one cache with the other;
+    found and not made by I4b: a use read off in a voice's first block whose member has a bound switch is not reset when the use
+    comes on later, and a shared-stage reader whose `active` is bound to a voice's velocity fades in at each note (both HEAD's);
+  * patcher and status: `GraphPower`'s layout is built on the render thread at the first read after a watch or a swap (as
+    `EffectiveReport`'s); `modulePairLatency` asks nodes at quality `normal` and one channel and the UI shows it at 48 kHz; `setPath`
+    keeps a deeper level's use id when a level above changes (no caller does); the module editor's looks for the members of a use are
+    not asserted in the spec.
 - **X31 What I4b costs that its plan did not allow.** On 2026-12-03 the owner accepted every item but the first, and
   of the first accepted the slice p99, for now.
   * the graph build. **Fixed** ([build-fixes](measurements/engine-pi-i4b/build-fixes/README.md)): the 16 × 8 build went from 12.2 to 6.5 ms

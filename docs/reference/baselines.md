@@ -588,7 +588,8 @@ side, tree against I4a.
   *power-unread* 1.64. 164 node rows (148), all 0 but the curved `audioSelector` and `audioRouter` at 0.085. No collection in any window.
 * **The worklet** (60 s of `steady`, five runs of Low Light *Drop*, Chromium 156): no underrun, **the first callback 1.116 to 1.325 ms**, under the
   2.127 ms limit, p50 0.41 to 0.44, p99 1.17 to 1.38 (I4a's five on the scene: 1.002 to 1.067, p99 1.16 to 1.23); read by hand, the script does not check
-  the limit. [measurements/engine-pi-i4b/worklet](../measurements/engine-pi-i4b/worklet/README.md).
+  the limit. After the build fixes (steps 11b and 11c, `7ca8472`) the same five runs read **1.204 to 1.259 ms**, no underrun.
+  [measurements/engine-pi-i4b/worklet](../measurements/engine-pi-i4b/worklet/README.md).
 * **Golden**: `render-references.ts --verify` reproduces the 61 hashes of step 7's manifest at `4e735e5`; `npm run golden` 184 passed.
 
 ## Bit-for-bit references

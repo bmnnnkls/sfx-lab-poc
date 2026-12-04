@@ -1,13 +1,14 @@
 ---
-status: active
-date: 2026-11-22
-note: "Iteration 4b of the engine PI (BACKLOG X1): switching parts off. The full plan, written on I4a's landing (e86b154) from the outline reviewed on 2026-11-17; signed off on 2026-11-22, every row as recommended."
+status: done
+date: 2026-12-04
+shipped_in: architecture/graphs-and-nodes.md
+note: "Done 2026-12-04 on feat/engine-pi (last commit 7163247; landed 2026-12-04; not merged to main, which happens once at the PI's end). Iteration 4b of the engine PI (BACKLOG X1): switching parts off (the power switch and bypass on every sound node, modulator, note effect and module use; module uses as scopes; dormancy for parts nothing listens to; sleep for effects whose input is silent; the four routing nodes; the note graph's switches that release what they made; the Note node writing only the outputs read). 6 of the 61 reference renders changed, all under -104 dBFS, and the references retaken. Numbers in reference/baselines.md and measurements/engine-pi-i4b/. The two reports beside it, REPORT-i4b-module-boundaries and REPORT-i4b-dormancy, are the analyses of steps 4 and 6."
 ---
 # Plan: engine PI, I4b, switching parts off
 
-Builds [ADR-0008](../decisions/adr/0008-switching-parts-off.md) (`active` and `whenInactive`, bypass pairs, module
+Builds [ADR-0008](../../decisions/adr/0008-switching-parts-off.md) (`active` and `whenInactive`, bypass pairs, module
 scopes, dormancy, sleep, the routing nodes) and the fields ADR-0005 lists for it (`generator`, `sideEffects`, `bypass`,
-`fadeMs`, `wake`, `latencySamples`, `tailSeconds` at runtime), on [I4a](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)'s
+`fadeMs`, `wake`, `latencySamples`, `tailSeconds` at runtime), on [I4a](PLAN-engine-pi-i4a-life-cycle.md)'s
 plans in the commands and installs by identity (EG14, EG20's first half). The second half of the report's I4. The UI
 gets a coarse proposal, refined in the review after the PI.
 
@@ -620,7 +621,7 @@ reader lists make cheap to revisit but does not change.
   scratch buffer.
 * The oscillator's copy of its unbuffered `waveform` and `detune` into its lanes, X23's other suspect, was measured and
   fixed. It cost the node time, but it causes none of X23's 43 rows
-  ([x23-rows](../measurements/engine-pi-i4b/x23-rows.md)).
+  ([x23-rows](../../measurements/engine-pi-i4b/x23-rows.md)).
 
 ### The patcher (coarse proposal)
 
@@ -907,7 +908,7 @@ exact baseline. Every ADR sentence a decision row names is edited by the step th
     and "inferred" kept apart, or "no cause found" with what was ruled out; for each cause a proposed fix with its measured gain,
     its size and its risk to the sound, for the owner to choose from; the tree unchanged at the end.
 11b. **The cheaper builds** (the owner's choice on 2026-12-03, from step 11a's fixes: 1, 2 and 5, in
-    [build-causes](../measurements/engine-pi-i4b/build-causes/README.md)). `shared.entryOf` made outside `InstrumentBuild`'s
+    [build-causes](../../measurements/engine-pi-i4b/build-causes/README.md)). `shared.entryOf` made outside `InstrumentBuild`'s
     constructor; the sources a node listens to worked out once per plan node and shared by its copies; each node type's tail
     function run at startup until it is compiled. Nothing heard or switched changes.
     *Check:* golden exact; the dormancy twin and the module-use differential test pass, and a test fails when two copies share
@@ -941,7 +942,7 @@ switched; I6's rebuild is where the content starts to use switches and routing n
 ## Verification
 
 * The exit criteria above.
-* The harness after step 11 against I4a's baseline ([final](../measurements/engine-pi-i4a/README.md)): no scene and no
+* The harness after step 11 against I4a's baseline ([final](../../measurements/engine-pi-i4a/README.md)): no scene and no
   preset more than 10% slower without a note in "Changes made while implementing"; the 0 µs pairs; the note-on blocks;
   the walk's time; the routing nodes' rows; X23's rows sorted.
 * The allocation probe: every scene at I4a's figures or below, the switch, sleep and routing scenes at 0.
@@ -1326,7 +1327,7 @@ a write by a point marks the producer's switch dirty, so its own clear restores 
 by an exchange of the buffer with the point's scratch around its turn, a skipped turn too (an inner use's pair read
 after it). A member of an off use is skipped, its own fade settled, and its outputs, sum targets and sink input cleared
 once by a byte per node, switchless nodes among them. The switch's commit is shared (`commitFade`); the gains' walk is
-written out twice (a shared one boxed its doubles, [gotchas](../dev/gotchas.md)). The first build's worst install click
+written out twice (a shared one boxed its doubles, [gotchas](../../dev/gotchas.md)). The first build's worst install click
 (a use set from bypass to off during its fade, −32.9 dBFS) was not the refill's: the pass was read after the leftover
 had moved, so it vanished in the block the leftover reached 0; read before, −90.3 to −92.1.
 
@@ -1753,7 +1754,7 @@ block from late tier-up in the probe's windows (0 on a second measurement); the 
 member's output before the guard reads it (unverified); no install-over-guard case in an instrument's shared or voice stage;
 a zero-frame block after an adopt clearing the mark; the modulators running on behind sleeping parts; the highpass at low Q
 declaring up to 15× its ring; `fullRate` carrying two meanings. Numbers: 7438 unit tests; typecheck; links 165 files; golden
-six renders beyond 1e-6 against I4a, all under −104 dBFS ([changed-renders](../measurements/engine-pi-i4b/changed-renders.md)),
+six renders beyond 1e-6 against I4a, all under −104 dBFS ([changed-renders](../../measurements/engine-pi-i4b/changed-renders.md)),
 then retaken into `docs/measurements/engine-pi-i4b/` at 3b943a0 (golden 184 exact against it); smoke 278, audio 37; scenes and
 presets against 44222dd, no row over +10% (worst scene `low-light/7-drop` +5.4%, presets +4.1%; `demo/4` −29.6%,
 `low-light/arp/idle` −13.6%); allocation probe 175 rows, `scene/sleep` 0, `scene/switch` 0, `scene/switch-use` 0. The
@@ -1880,10 +1881,10 @@ Step 10: the cost pass, in two parts, one after the other, and the owner's addit
 writes only those. Unread outputs of one node share a scratch buffer, but not of a node the engine can stop for silence
 (`listensForSilence`), which writes every output, since the check before the stop reads them all (rule 8). The
 oscillator fills lanes only for parameters with a buffer (0.06 to 0.15 µs a call by the engineer's runs, not kept).
-ADR-0005's `NodeIO` says so. **X23's 43 rows** ([x23-rows](../measurements/engine-pi-i4b/x23-rows.md)): the Note node in
+ADR-0005's `NodeIO` says so. **X23's 43 rows** ([x23-rows](../../measurements/engine-pi-i4b/x23-rows.md)): the Note node in
 part in 41, the rest no cause found; 2 idle rows no cause found; the oscillator causes none. Against I4a 1.051 on a
 stored run of another day (step 9: 1.082); I4a was not run again, so what is left of the rise is not sorted further.
-**Part B**, what steps 2 to 6 left ([cost-pass](../measurements/engine-pi-i4b/cost-pass/README.md)): fixed, the tables
+**Part B**, what steps 2 to 6 left ([cost-pass](../../measurements/engine-pi-i4b/cost-pass/README.md)): fixed, the tables
 that were the same in every copy (flagship 32 × 4 heap −5.3%, eight Low Light instruments −9.1%, garbage per edit −20%);
 partly, the voice pair (`voice-silence.ts`: a voice leaves buffers its stopped node cleared out of its sums and its peak;
 the size of the gain uncertain) and unheard nodes (about 2.7 to 2.5 ns). Measured and left: the switch state by offset
@@ -1949,7 +1950,7 @@ engineer also found each row's edit in its step's commit (`git log -S`). **The t
 `limits.md` and X30, two cases with no test among them (a shared-stage latency line fed from the voices inside a use that is off;
 nested bypassed exits), neither shown broken. The files move to the archive when the plan lands.
 
-**Measured** ([final](../measurements/engine-pi-i4b/final/README.md)), both codes in one session, in turn (I4a, new, new, I4a).
+**Measured** ([final](../../measurements/engine-pi-i4b/final/README.md)), both codes in one session, in turn (I4a, new, new, I4a).
 *Holds*: scenes (worst 1.045 of I4a's, geometric mean 0.975); 318 of 319 presets (next worst 1.075, geometric mean 1.005);
 X23's 43 rows (0.952 to 1.036, mean 0.997); the 0 µs pairs but one; the worklet's first callback (five *Drop* runs, 1.116 to
 1.325 ms, no underrun); golden and `--verify` (61 of 61). *Does not hold, for the owner* (BACKLOG X31, X24, X30):
@@ -1981,7 +1982,7 @@ with parts off, the sleeping return's cost, and the new scenes that do not read 
 edit allocates, and the bytes a block of *Drop* and *arrangement*. `feat/engine-pi` was moved forward to 882b86b with the owner's
 leave, the main checkout's older, identical copy of the docs discarded.
 
-Step 11a: why builds and two scenes cost more ([build-causes](../measurements/engine-pi-i4b/build-causes/README.md), patches kept, none
+Step 11a: why builds and two scenes cost more ([build-causes](../../measurements/engine-pi-i4b/build-causes/README.md), patches kept, none
 applied). **Causes, measured:** the 16 × 8 build and the flagship's slice p99, one function made inside `InstrumentBuild`'s
 constructor (`instrument-build.ts` 600, step 7), through which a dropped build survives V8's young collections (why is not known);
 the edit's memory, switch and listening data per copy; *Drop*, slow warm-up; *arrangement*, a filter's tail worked out again
@@ -1995,7 +1996,7 @@ After step 11a, 2026-12-03, the owner's calls: fixes 1, 2 and 5 are built, as st
 0.6 ms on the shipped content is **accepted for now** in place of the 0.3 ms bound (a worse-case slice of up to 0.6 ms or more of the
 2.7 ms an audio block has), as a BACKLOG item (X31).
 
-Step 11b: the cheaper builds, fixes 1, 2 and 5 of step 11a ([build-fixes](../measurements/engine-pi-i4b/build-fixes/README.md)).
+Step 11b: the cheaper builds, fixes 1, 2 and 5 of step 11a ([build-fixes](../../measurements/engine-pi-i4b/build-fixes/README.md)).
 `shared.entryOf` is made outside the constructor (`placeIn`). What a node's silence stop listens to is kept once per plan node: the
 source buffers and ports (the plan's alone), and the last copy's number columns, which a copy shares only where its own are equal
 (`at` and `paired` can differ between copies; `scanAt`, `liveAt` and `outBits` were not seen to). Bytes, switches, masks and
@@ -2025,7 +2026,7 @@ After step 11b, 2026-12-03, the owner's calls: the probe runs the startup code f
 slice of the shipped content may take about 0.6 ms for now (edited with this entry); *Drop* at 5.14 B a block, up from 0.57, is
 accepted: step 11a's long run shows it falling to 0.3 to 1.4 as the code warms.
 
-Step 11c: the probe runs the startup code first ([probe-startup](../measurements/engine-pi-i4b/probe-startup/README.md)).
+Step 11c: the probe runs the startup code first ([probe-startup](../../measurements/engine-pi-i4b/probe-startup/README.md)).
 `measureAllocations` calls `warmNodeCreates` before its first row; nothing under `src/` changed. Seven full runs, four with the call
 and three without. *Met*: *arrangement* 2.29 B a block in all four (4.09 without; limit 3.5); the docs. *Not met to the letter*: "every
 scene that must read 0 does". Counting six older runs too, the median of *session-audio* read 1.10 in 3 of 7 runs with the call
@@ -2043,6 +2044,6 @@ Commit: 691a539.
 After step 11c, 2026-12-03, the owner's call: the two readings over 0 (*session-audio*, *switch*) are accepted as they are (BACKLOG X24).
 
 The plan's Verification, what was still to run after step 11b: the worklet trace at 7ca8472, five `steady` runs of *Drop*
-([worklet](../measurements/engine-pi-i4b/worklet/README.md#after-the-build-fixes)): first callback 1.204 to 1.259 ms (limit 2.127), no
+([worklet](../../measurements/engine-pi-i4b/worklet/README.md#after-the-build-fixes)): first callback 1.204 to 1.259 ms (limit 2.127), no
 underrun. The smoke groups and the audio specs ran on step 11b's tree (283 and 37); `src/` has not changed since. The scenes and presets
 were compared with the tree before the fixes after step 11b, and with I4a at step 11; not with I4a again. The plan is ready to land.

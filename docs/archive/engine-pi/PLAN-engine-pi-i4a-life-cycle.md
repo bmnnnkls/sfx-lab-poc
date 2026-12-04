@@ -10,7 +10,7 @@ Builds [ADR-0010](../../decisions/adr/0010-graph-swaps.md) (plans from the comma
 by identity with a duck, voices built in the background) and the "Blocks and events" and note-scheduling rules of
 [ADR-0005](../../decisions/adr/0005-node-contract.md) (EG12, EG13, EG19), on I1's plans and executor and I3b's voice pool.
 The first half of the report's I4; the second, switching parts off
-([ADR-0008](../../decisions/adr/0008-switching-parts-off.md)), is [I4b](../../active/PLAN-engine-pi-i4b-switching-off.md). Nothing
+([ADR-0008](../../decisions/adr/0008-switching-parts-off.md)), is [I4b](PLAN-engine-pi-i4b-switching-off.md). Nothing
 here has a UI.
 
 ## Goal

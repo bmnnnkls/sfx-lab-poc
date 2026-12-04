@@ -1,7 +1,7 @@
 ---
-status: active
+status: historical
 date: 2026-11-28
-note: "Analysis of I4b step 6 (dormancy) after two review-and-rework rounds each ended with new blockers (Fable 5.2). Analysis only: nothing in the repository was changed. The owner chose option C on 2026-11-28; built in the I4b plan's step 6 and recorded in its ledger."
+note: "Analysis of I4b step 6 (dormancy) after two review-and-rework rounds each ended with new blockers (Fable 5.2). Analysis only. The owner chose option C on 2026-11-28; built in the I4b plan's step 6 and recorded in its ledger. Findings sorted when I4b landed on 2026-12-04."
 ---
 # I4b step 6 (dormancy): why it keeps breaking, and what to build instead
 

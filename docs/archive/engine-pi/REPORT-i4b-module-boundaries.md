@@ -1,7 +1,7 @@
 ---
-status: active
+status: historical
 date: 2026-11-23
-note: "Analysis of I4b step 4's module boundaries after three failed review rounds (Fable 5.2). The owner chose the redesign in place, decisions 1 to 5 and the Send fix as recommended on 2026-11-23; built in the I4b plan's step 4 and recorded in its ledger."
+note: "Analysis of I4b step 4 (module boundaries) after three failed review rounds (Fable 5.2). The owner chose the redesign in place, decisions 1 to 5 and the Send fix as recommended on 2026-11-23; built in the I4b plan's step 4 and recorded in its ledger. Findings sorted when I4b landed on 2026-12-04."
 ---
 # I4b step 4 (module scopes): why it keeps breaking, and what to build instead
 

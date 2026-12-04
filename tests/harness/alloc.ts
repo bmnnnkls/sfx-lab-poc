@@ -1601,8 +1601,9 @@ export const POWER_OWNER = 'power'
  * module use stored off and bypassed (a filter into a gain) in the voice stage; its insert graph an echo into a reverb, which sleep once
  * the note's tail has passed. So the report reads every code: the voice stage's from the newest voice and every sounding copy while the
  * note sounds, idle after; the uses' switches; the insert's sleeping and running parts. The report is the same record every block and
- * its codes are written in place: must read 0 between revisions (the keys are worked out again only when the owner or a graph changes,
- * `engine/power.test.ts`). Without `reads` (`scene/power-unread`, after it): the same scene, watched and never read, what the scene's
+ * its codes are written in place: no allocation between revisions in principle (the keys are worked out again only when the owner or a graph changes,
+ * `engine/power.test.ts`), but the scene reads 1.64 B a block, as `scene/power-unread` does (its sites are the scene's own note, in `runStage` and
+ * `freshSwitches`), both accepted. Without `reads` (`scene/power-unread`, after it): the same scene, watched and never read, what the scene's
  * notes and parts allocate without the report.
  */
 export const powerScene = (reads = true): SceneRun => {

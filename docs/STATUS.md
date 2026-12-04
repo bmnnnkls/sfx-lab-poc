@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-11-22. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-12-04. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -16,7 +16,7 @@ Where the project stands, in one page. Updated 2026-11-22. Update it whenever a 
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
   executor, I2's modulation model (engine half, format v16), I3a's channels and layouts, I3b's voices, pitch and
-  tuning and I4a's graph life cycle. It merges to `main` once,
+  tuning, I4a's graph life cycle and I4b's switching parts off. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -31,6 +31,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 | Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
 | Voice settings (poly, mono and legato, glide, unison, up to 32 voices, stealing with a fade), pitch as a note number, project and track tuning (12-TET at a reference pitch, Scala files) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) |
 | Structural edits while it plays: plans from the command builder, builds in slices of counted work, installs by node identity under a 5 ms duck with input fades, voices built in the background, the voice count and lanes changed by identity; whole blocks with note events at their frames, as rows with numeric identities | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#building-and-installing-a-graph) |
+| Switching parts off: a power switch on every sound node, modulator, note effect and module use (fades of 5 ms, bypass where a part has a pair), parts nothing listens to not run, effects that sleep after their tail and wake on the next sound, the *Audio selector*, *Audio router*, *Crossfader* and *Audio switch*, the power control in a card's header | Shipped (nothing in the shipped content is switched) | [graphs-and-nodes](architecture/graphs-and-nodes.md#switching-parts-off) |
 | Track groups, group buses, Tracks tree | Shipped (redesign rounds 7–8) | [tracks-and-groups](architecture/tracks-and-groups.md) |
 | Automation (clip, return and master, and on the arrangement's timeline for every owner, group buses included), touch recording into clips, slots and the timeline | Shipped (the timeline lanes in round 12c, touch into them in 12d) | [control-and-automation](architecture/control-and-automation.md) |
 | Browser MIDI input and learn; recording into Session slots and the Arrangement, overdub, count-in, the metronome; pitch bend, pressure and unmapped CCs played live, drawn as lanes and recorded with the notes | Shipped ([spec](archive/midi-expression/SPEC-midi-expression.md)); physical hardware not verified | [midi](architecture/midi.md) |
@@ -147,17 +148,42 @@ code and fifteen `steady`), and the first callback is limited at 2.127 ms ([base
 limit (P7); a comb's period jump at a pitch change (X26); an audio track's clip automation dropped at a quantized launch
 in a frame's second half (X25); the small things in X27; the allocation residues (X24).
 
+**I4b, switching parts off, is done** (2026-12-04, landed the same day, on `feat/engine-pi`, not yet merged;
+[plan](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)): every sound node, modulator, note effect and module use
+has a power switch, and bypass where it has a pair (eleven sound definitions and the note effects with one input and one
+output), set by hand, a preset, a snapshot, automation, MIDI or a wire. Switching fades over 5 ms on a raised cosine, from the next
+block's start, and a part switched off when a note starts is silent from its first frame. A module use is a scope: its
+boundary outputs fade, pass or clear in place, and what is inside an off use is off. A part that is off, that nothing listens
+to, or whose input is silent past its tail (down to −80 dBFS) is not run and wakes empty, so an unwired oscillator costs
+nothing and an idle reverb return sleeps and wakes on the next sound. A note effect's switch releases what it made and
+restarts nothing. The four routing nodes (*Audio selector*, *Audio router*, *Crossfader*, *Audio switch*) are built, and a
+node can skip an output nothing reads (the Note node does). The patcher's header has the power control and shows each
+part's state (running, off, bypass, unheard, unread, unfed, sleeping, idle) for the owner whose graph is open. Nothing in the
+shipped content is switched; I6's rebuild is where the content starts to use switches and routing nodes. 6 of the 61
+reference renders changed (each under −104 dBFS, what sleep cuts of a tail) and the references were retaken. Both codes were
+run in one session: scenes cost 0.975 of I4a's and presets 1.005, none of the scenes and 318 of 319 presets more than 10%
+slower (`low-light/drone/idle` 1.118, no cause found); the 43 rows of X23 read 0.997. The allocation probe now runs the
+startup code first, as the app does: *arrangement* reads 2.29 B a block, *Drop* 5.14 (0.57 at I4a, falling as the code warms),
+and the new scenes *switch*, *switch-use*, *sleep* and *routing* read 0 (*switch-bypass* 0.87, *dormancy* 2.90, *sleep-knob*
+7.95, *power* 1.64). A build of the flagship at 16 voices of 8 lanes takes 6.5 ms (I4a 5.6) and the shipped content's slices read
+a p99 of about 0.6 ms, accepted for now (BACKLOG X31). No worklet run underran, and the first callback reads 1.204 to 1.259 ms
+over five `steady` runs, under the 2.127 ms limit ([baselines](reference/baselines.md#engine-pi-i4b),
+[campaign](measurements/engine-pi-i4b/README.md)). What a switched part gives up is in [limits](reference/limits.md)
+("Switching parts off"). Not done: the routed cutoff's 128-frame table (X20, I5); the presets' rows of X23 that have no cause
+found; the allocation residues (X24); a live set that survives an install back to the running plan's value (X28); a tick
+behind a free-running oscillator at a voice's start (X29); the small things in X30; the build's memory and the note-on
+cost of parts that are off (X31); the hand and device checks in V19.
+
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
-   `main`. **Now: I4b**, switching parts off
-   ([plan](active/PLAN-engine-pi-i4b-switching-off.md), the full plan in eleven steps on I4a's plans in the commands
-   and installs by identity; its 26 decision rows signed off on 2026-11-22, every row as recommended). I5 and I6 are
+   `main`. **Now: I5**, the DSP kit and the core upgrades
+   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), a draft outline whose full plan is written next, on I4b's landing). I6 is
    planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
-   as outlines completed as their predecessors land; the UI is left to coarse proposals in each plan and
+   as an outline completed when I5 lands; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
@@ -229,6 +255,14 @@ These were accepted on purpose and are not bugs to rediscover. The evidence is i
 * **Editing while it plays has limits** (a third note within about one voice's build of an install cuts, lanes added under
   a held note attack, an edit leaves garbage, an edit is heard once the voices that sound are built): accepted on
   2026-11-21 and listed in [reference/limits.md](reference/limits.md) under "Editing while it plays".
+* **Switching parts off has limits** (a dormant effect wakes empty, a compressor that was dormant resumes its gain reduction
+  and swells back over about 300 ms, a key held across a note effect's switch sounds again at its next press, a woken node's wired
+  parameters start from their sources' frame 0, an edit of a switch is heard up to one block late): accepted as built and listed in
+  [reference/limits.md](reference/limits.md) under "Switching parts off".
+* **A graph build's slice may take about 0.6 ms for now** on the shipped content (p99; the budget is calibrated to 0.3 ms and
+  the flagship reads 0.19), as are a build's heap above I4a's, a note-on with three of four parts off costing 0.3 to 1.0 µs
+  more, a sleeping return 0.12 µs a block over an empty one, and the probe scenes *Drop*, *arp*, *dormancy*, *sleep-knob*,
+  *power* and *switch-bypass* above 0 B a block: accepted on 2026-12-03 (BACKLOG X24, X31; ADR-0010 rule 2).
 * **Muting a track does not suspend its DSP.** Dense projects can exceed the audio callback budget.
 * The deliberate POC limits are listed in [reference/limits.md](reference/limits.md).
 

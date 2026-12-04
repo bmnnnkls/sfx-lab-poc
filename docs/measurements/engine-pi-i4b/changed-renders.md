@@ -1,7 +1,7 @@
 # Engine PI, I4b step 7: the renders that changed
 
 **Question.** Which of the 61 reference renders differ after I4b step 7 (sleep: an effect whose input is silent stops after
-its tail; the plan's [step 7](../../active/PLAN-engine-pi-i4b-switching-off.md), decision 23: "listed with their largest
+its tail; the plan's [step 7](../../archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md), decision 23: "listed with their largest
 difference and accepted by the owner when all are under −80 dBFS") from [I4a's references](../engine-pi-i4a/references.json)?
 Steps 1 to 6 left every render exact.
 

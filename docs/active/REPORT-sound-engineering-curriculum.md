@@ -45,7 +45,7 @@ They agree on about eighteen domains:
 
 Everything below rests on these. Change one and the fit changes with it.
 
-* **A1. The engine rework lands first**, as its plans describe (`feat/engine-pi`; I4a is built, I4b to I6 are outlines,
+* **A1. The engine rework lands first**, as its plans describe (`feat/engine-pi`; I4a and I4b are built, I5 and I6 are outlines,
   so details may move). It brings:
   * an oscillator that is band-limited (saw, pulse with PWM, triangle, sine), with hard sync, `fm` and `pm` inputs and a
     *Lo-fi* option that keeps the naive sound;
