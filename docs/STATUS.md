@@ -179,9 +179,10 @@ cost of parts that are off (X31); the hand and device checks in V19.
    edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
-   node upgrades are in I5. Still open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching
+   node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I5**, the DSP kit and the core upgrades
-   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), a draft outline whose full plan is written next, on I4b's landing). I6 is
+   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), the full plan, its decisions signed off on 2026-12-04; no step
+   started; nothing is cut from it until the owner says so, and the order of a cut is its decision 1). I6 is
    planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
    as an outline completed when I5 lands; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library

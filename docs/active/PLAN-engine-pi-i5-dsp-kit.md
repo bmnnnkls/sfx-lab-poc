@@ -1,63 +1,583 @@
 ---
 status: active
-date: 2026-11-07
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. A draft outline; what it drops if time runs short is decided before it starts."
+date: 2026-12-04
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). No step has started."
 ---
-# Plan: engine PI, I5, the DSP kit and the core upgrades (draft outline)
+# Plan: engine PI, I5, the DSP kit and the core upgrades
 
 Builds [ADR-0011](../decisions/adr/0011-anti-aliasing.md) (the anti-aliasing helpers, oversampling, the project's
-quality setting, the quality tests) and the in-place upgrades of [ADR-0014](../decisions/adr/0014-node-evolution.md),
-and decides what *bar* means for synced rates (BACKLOG G7). The UI (the quality setting, the export option) gets a
-coarse proposal.
+quality setting, the quality tests) and the in-place upgrades of
+[ADR-0014](../decisions/adr/0014-node-evolution.md) (`oscillator`, `filter`, `envelope`, `lfo`, `comb`), on
+[I4b](../archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)'s engine (EG22, EG26's quality tests, EG25's design).
+It also takes what earlier iterations left for it: the filter's cadence lines and its thump (BACKLOG X8), the routed
+cutoff's stride (X20), denormals (X4), the lanes' phase (X22), the comb's period jump (X26), a retrigger on the
+oscillator (X29's first candidate), and what *bar* means for synced rates (G7). The UI gets a coarse proposal,
+refined in the review after the PI.
 
 ## Goal
 
-* `src/core/dsp/aa/`: PolyBLEP and PolyBLAMP, a mipmap builder (2048-frame tables, one level per octave, built in
-  `create` for the sample rate), first-order ADAA with the safe antiderivatives in one module, a 2× polyphase IIR
-  halfband helper that cascades to 4×, and `fast-math.ts` (started in I2 with `exp2` and `log2`; extended here); each with its own tests.
-* The upgrades: `oscillator` to a band-limited VA oscillator (saw, pulse with PWM, triangle, sine; hard sync with the
-  fractional correction; `fm` and `pm` inputs; a *Lo-fi* option); `filter` to a ZDF SVF with drive (the static shelves
-  and peak kept on the biquad); `envelope` to a curved DAHDSR with loop and velocity; `lfo` with phase, fade-in,
-  smooth random and retrigger modes; `comb` to an extended Karplus-Strong. (The sampler's stereo and the reverb's
-  `spread` are I3a's.)
-* The project's `quality` (`draft | normal | high`) in `NodeSetup`; a change is a structural change; the bounce renders
-  at it, with *Export at high quality* as an option.
-* Quality tests per oscillator and nonlinear node (aliased energy against a threshold in dB; self-oscillation tuning
-  within ±5 cents); the thresholds tuned here, O5's 50 dB as the starting point.
-* What *bar* means for synced rates: fixed note values (1/1 is four beats) or the project's time signature later;
-  the enum lists relabelled, their indices kept where possible, changed lists landing at the bump (ADR-0014 rule 2).
-* EG25's design written down: factory tables generated in `create`, user tables through the sample bank later.
-* A modulated parameter at most 1.2× a constant one where I2 left a row above it (I2's modulated-parameter table in
-  the baselines): I2 took the filter's and EQ's sampled redesign and the oscillator's `exp2` (its decision 5); what
-  stays for here is what the new nodes bring (the SVF's per-sample coefficient update, the comb's and the filter's CV
-  through `exp2`).
-* Denormals flushed in every node with feedback state (ADR-0005 rule 4; BACKLOG X4), measured on an Intel machine.
+* **The kit**, `src/core/dsp/aa/`, each helper with its own test, a cost row and 0 bytes in the allocation probe:
+  the band-limited step and corner corrections (BLEP and BLAMP), first-order ADAA with the safe antiderivatives in
+  one module, and a 2× polyphase IIR halfband pair that cascades to 4×. `fast-math.ts` gains the sine of a phase and
+  the filter's `tan`. The mipmap builder leaves I5 for the plan of the node that needs it (decision 2).
+* **The quality setting**: `quality` (`draft`, `normal`, `high`) on the project, through the plans into
+  `NodeSetup`; a change is structural and rebuilds only the nodes that read it; the bounce renders at the project's
+  quality, or at `high` when *Export at high quality* is ticked.
+* **The five nodes, in place:**
+  * `oscillator`: band-limited saw, pulse with a width, triangle and sine; hard sync with the correction at the
+    fraction of a frame; `pm`, `fm` and `sync` inputs; a start phase and a retrigger choice; a *Lo-fi* switch;
+  * `filter`: a state-variable filter (ZDF, trapezoidal) for all eight modes, read per frame under a moving cutoff,
+    with a drive stage and a resonance that reaches self-oscillation in tune;
+  * `envelope`: delay, attack, hold, decay, sustain, release, a curve per moving segment, a loop and a velocity amount;
+  * `lfo`: a start phase, a fade-in, a smooth random shape, retrigger modes, a seed and a Voices choice;
+  * `comb`: a string that is in tune over its range, with dispersion and a pick position, whose pitch glides.
+* **Quality tests** for the oscillator and the filter: aliased energy against a floor in dB, self-oscillation
+  tuning in cents, the drive's aliasing; floors in this plan, each test's own threshold a ratchet under what was
+  measured.
+* **Denormals** flushed in every node with feedback state (ADR-0005 rule 4, X4).
+* **What *bar* means** for synced rates: fixed note values, 1/1 being four beats.
+* **EG25's design** written down: where a node's tables are made and kept.
 
-Exit criteria (the report's I5 row): O5's measures; the flagship reference voice at or under 40 µs per voice per
-block in the harness (O7).
+Exit criteria (the report's I5 row): O5's measures, as decision 3 defines them: a saw at C7 and a 2 kHz pulse under
+a width sweep with aliasing at least 50 dB below the fundamental between 20 Hz and 16 kHz at `normal`; the filter's
+self-oscillation within ±5 cents from 100 Hz to 8 kHz; the drive's ADAA test. O1's zipper criterion held at every
+multiple of 375 Hz and of 3000 Hz (X8). The flagship reference voice at or under 40 µs per voice per block at
+`normal` (O7). Every new and changed node at 0 bytes a block in the probe. The worklet's first callback under
+2.127 ms.
 
-## Design (bullets)
+Not in I5: the wavetable oscillator, the ladder, FM operators, the modal bank, the waveshaper and the crusher
+(the flagship's phases, built on the PI); the mipmap builder (decision 2); a synced LFO locked to the transport's
+position; delay compensation; the content's rebuild and its use of the new parameters (I6); the route list and the
+rings (I6).
 
-* Helpers first, each measured in the per-node harness before a node uses it.
-* One node at a time, under the golden harness in settled mode after each (the sound changes on purpose; references
-  retaken at the end after a listening check).
-* The quality setting threads through `NodeSetup`; a node reads its oversampling factor from it and reports
-  `latencySamples` (0 for the allpass halfbands).
-* **Coarse UI proposal.** *Quality* in project settings (Draft, Normal, High) with a one-line explanation; *Export at
-  high quality* as a checkbox in the export dialog; the oscillator's *Lo-fi* as a wave option. Refined in the review.
+## Inventory
 
-## Steps (sketch)
+Lines are the tree's at `cc63c35`.
 
-The helpers and their tests; the oscillator; the filter; the envelope; the LFO; the comb; the quality setting, the
-bounce option, the UI rows; the bar-sync decision applied to the delay's and LFO's sync lists; node docs and previews;
-baselines; references retaken.
+**The five nodes today** (`src/core/dsp/nodes/`).
 
-## Decisions to sign off (to be filled in; the first one before I5 starts)
+| Node | Parameters, in order | Ports | µs a block (I4b's final run 1) |
+|---|---|---|---|
+| `oscillator.node.ts` (206 lines) | `waveform` (sine, saw, square, triangle), `pitch` (audio rate, the main input), `detune` (audio rate) | in `fm` (Hz, `value`); out `out` | 1.17; `fm` 1.31; pitch under a curve ×1.97; `route/oscillator/pitch` 5.87 (×2.77) |
+| `filter.node.ts` (285) with `biquad.ts` | `mode` (lowpass, highpass, bandpass, notch, peak, low shelf, high shelf, all-pass), `cutoff` (audio rate), `resonance` (Q 0.1 to 20), `keyTrack`, `gain`, `slope` (12 dB, 24 dB) | `in`, `out`; bypass pair; `tailSeconds` from `designRing` | 0.48 (stereo 0.96); cutoff ×1.51; `route/filter/cutoff` 4.72 (×3.01) |
+| `envelope.node.ts` (194) | `attack`, `decay`, `sustain`, `release` | in `gate`; out `out` (`unipolar`); block mode | 0.24; each parameter ×2.15 |
+| `lfo.node.ts` (219) | `shape` (sine, triangle, saw, square, random), `rate`, `sync` (off, beat), `depth` | in `gate` (*Retrig*); out `out` (`bipolar`), `uni`; block mode; generator | 2.52; rate ×1.15 |
+| `comb.node.ts` (193) | `pitch` (audio rate, the main input), `transpose`, `feedback`, `damping`, `mix` | `in`, `out`; bypass pair; generator; `tailSeconds` | 1.09 (stereo 2.20); pitch ×3.52; `route/comb/pitch` 7.49 |
 
-What I5 drops if time runs short (the comb and the LFO extras are the candidates); the oversampling defaults per
-node; the envelope's curve model (a shape parameter per segment against fixed curves); `fm`'s scaling (linear
-deviation times the carrier's frequency, so an index means the same on every note); the bar-sync meaning (fixed note
-values, recommended, so G7 can change it later without touching the engine); the *Lo-fi* option's exact behaviour.
+The oscillator is naive: `waveAt` (line 43) returns the raw shape, and a phase kept across notes starts at
+`lanePhase(lane)`, a fraction of a cycle. The filter is a direct-form biquad designed once per 16 frames under a
+buffer (`processSampled`, line 204), with key tracking from the voice's `PITCH` fact; it has no denormal flush
+("it could change output bits against I0", line 48). The envelope is linear and retriggers from its level. The
+LFO's random shape draws from a fixed seed (`RANDOM_SEED`, line 34); its synced rate is cycles per beat. The comb
+reads its line with linear interpolation, clamps its frequency to 20 Hz to 8 kHz, and has neither a flush nor a
+guard inside its loop. `biquad.ts` is also the EQ's (`eq.node.ts` 3, 28 to 30); four of its exports have no
+importer (`designBiquad`, `ringSeconds`, `ringSecondsOf`, `designRingSeconds`).
+
+**What reads the quality.** `NodeSetup.quality` exists (`dsp/types.ts` 216) and no node reads it. The plan writes
+`'normal'` (`instrument/plan.ts` 698); so do `engine/tail.ts` 45, `dsp/warm-creates.ts` 27, `dsp/probe.ts` 76,
+`tests/harness/cpu-nodes.ts` 295 and `alloc.ts` 1775. `install-match.ts` 65 already compares `setup.quality`, so a
+node whose setup's quality changes is rebuilt and every other node is kept. `EngineSettings` is `{ sampleRate }`
+(`engine/commands.ts` 18 to 23, "I5 adds the quality"); the host builds it in `app/project-sync.ts` 77 to 80 and the
+bounce in `engine/bounce.ts` 177. `diffProject` (`sync/diff-project.ts` 397) compares two projects and never two
+settings, so a setting that changes without the project changing sends nothing. No command rebuilds every graph;
+a structural difference of a graph sends `track/setPatch`, `track/setFx` or `master/setFx` with its plan
+(`diffPatch` 79 to 98).
+
+**The model for a project-wide setting** is the project's tuning: an optional field (`project/types.ts` 222), a
+reader and an edit (`project/tuning-settings.ts`, `tuning-edit.ts` 14), a store action that is one undo step
+(`state/project-store.ts` 464), a sanitizer that drops an invalid value with a warning
+(`persistence/sanitize-tunings.ts` 35), a line in `reference/formats-and-versions.md` (46: read under v16 with no
+bump), a command and a dialog (`ui/commands/ui-commands.ts` 91, `dialogs.ts` 9, `CommandHost.tsx` 72,
+`ui/tuning/TuningDialog.tsx`), a smoke spec (`tests/browser/workbench/tuning.smoke.spec.ts`). There is no project
+settings dialog.
+
+**The bounce and the export.** `BounceOptions` (`bounce.ts` 42 to 57: scope, sample rate, bars, tail, normalize,
+bit depth); the export form (`ui/file-menu/export-model.ts` 15 to 24, `optionsOf` 82) and its dialog
+(`ExportAudioDialog.tsx`, the *File* fieldset with the sample rate, the bit depth and *Normalize*). Other callers
+of the bounce: the library's preview (`app/library.ts` 108) and the golden harness (`tests/harness/references.ts`
+187).
+
+**Latency.** `latencySamples` is read by the bypass lines, the scopes and dormancy (`plan.ts` 547, `plan-scopes.ts`
+64, `plan-dormancy.ts` 122); no shipped node declares one. An allpass halfband declares 0 (ADR-0011 rule 3).
+
+**The shipped content** (`src/core/examples/`, `project/demo-project.ts`, `patch/default-patch.ts`,
+`patch/example-modules.ts`; built with `patchOf`, which throws on an unknown parameter id and on a static value
+outside its range, `builder.ts` 183). Oscillators: sine 17, saw 9, square 7, triangle 2 in the examples, 17 more
+sines in the quick-add modules. Filters: only lowpass, highpass and bandpass; `gain` never set; `keyTrack` and
+`slope` once (`starters.ts` 197); static `resonance` 0.7 to 7, and ten bindings to it from knobs whose ranges run
+0.5 to 16 (`drums.ts` 55, 75, 128; `voices.ts` 215; `synths.ts` 57, 117, 182; `starters.ts` 40, 130, 244, 288),
+with two module ports on it (`tech-house/modules.ts` 128 to 129). Envelopes: attack from 0.001 s, decay and
+release from 0.001 s static and 0.008 s bound. LFOs: four, all sines, two synced, one with its gate wired
+(`starters.ts` 220). **No shipped patch has a comb.** `fm` is wired twice, both times fed the modulator times the
+note's frequency times an index (`generative/modules.ts` 71 to 87, `starters.ts` 82 to 92).
+
+**What pins these nodes.**
+
+* Their own tests: `oscillator.node.test.ts` (16 tests, bit for bit against a naive reference, the parameter ids at
+  88, the inputs at 198), `filter.modes.test.ts` (10, by dB thresholds), `sync.test.ts` (key tracking at 1e-5, the
+  comb's period within a thousandth of a cent, reading the private `period`), `derives.test.ts` (the filter, the
+  oscillator and the comb bit for bit, reading private fields), `block-mode.test.ts` (the envelope and the LFO
+  within 1e-6), `effects-tails.test.ts` (the filter's and the comb's tails, reading `z1` to `z4`),
+  `modulation.test.ts` (the LFO's shapes by index), `zipper.test.ts` (a cutoff route below −80 dBFS at the
+  multiples of 375 Hz, 143).
+* Positions: `audio-rate.test.ts` 55 to 70, `param-table.test.ts`, `executor.test.ts` 65, `plan.test.ts` 132 read
+  these nodes' parameters by index; `ui/patcher/property-rows.test.ts` 14 lists the filter's ids;
+  `tooltip-text.test.ts` 21 the waveforms.
+* Signatures: `assetSignature` (`preset/assets.ts` 57) and `graphShape` (`library/clips.ts` 19) sign each wire's
+  port ids, `param:<id>` included, and no value of these nodes. 272 are pinned
+  (`library/fixtures/shipped-signatures.json`), with `wire-signatures.test.ts` 131.
+* *Randomize*: `patch/fixtures/randomize-seeds.json` holds the exact draws for an oscillator, a filter and an LFO,
+  which follow the parameter order, the option counts and the ranges.
+* The sanitizer keeps only a definition's own ids, clamps and fills (`persistence/sanitize-patch.ts` 27 to 37): a
+  saved `resonance` is dropped and `res` takes its default.
+* Docs and pictures: `node-docs.ts` (oscillator 35 to 48, envelope 230 to 242, LFO 243 to 258, filter 261 to 277,
+  comb 278 to 291; its test wants an entry per port and parameter); the previews in `ui/patcher/previews/`
+  (`oscillator.ts`, `filter.ts` with its own three-mode list and RBJ arithmetic, `envelope.ts`, `lfo.ts`; none for
+  the comb).
+* The harness: `tests/harness/patches.ts` 39 to 84 (the flagship: three saws, a 24 dB lowpass at `resonance` 2, two
+  envelopes, two LFOs, nine routes, one of them `lfo2.uni` on saw 2's detune where a pulse width would be, decision
+  196), `references.ts` 60 (`LFO_RANDOM_SHAPE = 4`), `alloc.ts` 505.
+* The browser: `pulse/modulation-routes.smoke.spec.ts` binds a knob to `param:resonance`.
+
+**The measuring machinery.** `npm run measure` runs one file at a time by path; no runner filters rows. The node
+runner makes a row per registered type (`tests/harness/cpu-nodes.ts` 311 to 381), the modulated-parameter runner a
+constant and a moved row per parameter with their ratio (`cpu-modulation.ts`), the presets runner the flagship's
+`preset/reference/flagship/per-voice` (11.6 to 11.9 µs in I4b's four runs; 45.8 to 46.6 at four lanes, 91.6 to
+93.2 at eight; the baselines' I4b entry does not hold it). The probe takes every registered type, plain and under
+a curve, and its extra cases are appended last (`alloc.ts` 2069 to 2161). The golden harness compares in three
+modes (`golden.ts`: exact within 1e-6; settled, 28 third-octave bands within 1 dB; stochastic, the average
+spectrum within 6 dB, for 33 of the 61 renders); the manifest is `docs/measurements/engine-pi-i4b/references.json`
+(`MEASUREMENTS_CAMPAIGN`, `references.ts` 249), retaken by `scripts/engine-harness/render-references.ts`, two sets
+compared by `compare-render-sets.ts`. `src/core/spectrum` has an FFT and an STFT with Hann and Blackman-Harris
+windows; `analysis/yin.ts` exports `estimatePitch`; the zipper test's Goertzel helpers are local to it
+(`zipper.test.ts` 40 to 113), and `secondDifference` is exported only from `use-differential-fixtures.ts` 40.
+There is no quality test and no `aa/` folder yet.
+
+**Denormals.** The reverb's tanks flush below 1e-20 (`reverb-tank.ts` 66); the compressor, the follower and the
+level meter snap below 1e-300; the Geiger flushes. The filter, the EQ and the comb have none, nor the feedback
+filters of the delay and the ping-pong. The machine the PI is measured on is an Apple M3 Pro, where a denormal
+costs nothing.
+
+**How hot code must be written** (`dev/gotchas.md`, "Measuring"): a double passed to or returned from a call V8
+does not inline is boxed; a helper stops inlining when its caller grows; a buffered branch inside a frame loop
+slows every instance; an imported constant read in a loop can stay a heap number. What has held: values in
+`Float64Array` elements, the buffered loop in its own method, a helper that fills a caller's array.
+
+## Design
+
+### The kit
+
+Three files under `src/core/dsp/aa/`, and two functions more in `fast-math.ts`. Every helper follows one shape, so
+that nothing boxes: it works on a block (it reads and fills typed arrays the caller owns, with a frame count), or
+it is a few lines of arithmetic small enough to inline, which the probe then proves; its state is a typed array
+the caller made in `create`. None reads a parameter, a context or a node.
+
+* **`blep.ts`**: the correction a band-limited step and a band-limited corner add around a discontinuity at a
+  fraction of a frame. A polynomial residual of four points, two frames each side of the edge, so the caller's
+  output runs one frame late (decision 4); the heights and slopes are the caller's, so one helper serves a wrap, a
+  pulse's two edges, a sync reset and a triangle's corners, forwards and backwards. A fixed three-tap correction
+  for the residual's droop at the top of the band is part of it, so the harmonics stay level.
+* **`adaa.ts`**: first-order antiderivative anti-aliasing for memoryless curves. It holds the antiderivatives
+  (`tanh`'s as `log cosh`, written so that it never overflows) and the rule for a difference too small to divide by
+  (the curve at the midpoint). I5 builds the one curve the filter's drive needs; a curve is added with its
+  antiderivative and its test.
+* **`halfband.ts`**: a 2× up and a 2× down, each a pair of allpass chains (polyphase IIR), and an oversampler that
+  wraps a core: up, the core at the higher rate, down; two in series for 4×. It rejects at least 70 dB from
+  28 kHz at a 48 kHz base rate and holds ±0.1 dB to 20 kHz. Its coefficients come from a design script committed
+  under `scripts/engine-harness/`, written out as constants. It reports a latency of 0 and shifts phase near the
+  top of the band (ADR-0011 rule 3).
+* **`fast-math.ts`** gains `sinTurn` (the sine of a phase in turns; its error under −120 dBFS, so the sine wave
+  has no harmonic above that) and `tanPi` (the `tan` the filter's coefficient needs, within a hundredth of a cent
+  of cutoff from 20 Hz to 20 kHz at 44.1, 48 and 96 kHz), each with an in-place form as `exp2At` has.
+
+Each helper gets a cost row from a small new runner (`tests/harness/cpu-kit.ts`, rows `kit/<name>`, µs per
+128 frames), and is measured there before a node uses it.
+
+### The quality setting
+
+* **In the project**: `quality?: 'draft' | 'normal' | 'high'`, absent meaning `normal`, written only when set, read
+  under v16 with no bump, as the tuning is. `setProjectQuality` beside the tuning's edit; a store action, one undo
+  step; a sanitizer that drops anything else with a warning.
+* **Which nodes read it.** A definition declares `oversampling`, the factor it runs at under `normal` (1 for the
+  oscillator and the filter; 2 one day for a ladder). The factor a node runs at: 1 under `draft`, the declared one
+  under `normal`, twice it under `high`, at most 4. The compiler writes the project's quality into the setups of
+  the definitions that declare it and `'normal'` into every other, so an install after a quality change rebuilds
+  only the nodes that read it (`install-match.ts` already compares the field) and keeps the delays, the reverbs
+  and their tails.
+* **A change** is a difference between two projects, so `diffProject` sees it: it sends a new plan for every graph
+  that holds a node declaring `oversampling`, and nothing for the others. The install is I4a's: by identity, in
+  slices, under the dip. A rebuilt oscillator restarts its phase and a rebuilt filter its state.
+* **The override.** `EngineSettings.quality` is optional and wins over the project's; only the bounce passes it
+  (`BounceOptions.quality`, set to `high` by *Export at high quality*). The host passes none. The library's preview
+  and the golden harness render at the project's quality.
+* **Until a node declares 2**, `draft` and `normal` are the same engine. The model, the file and the engine take
+  all three; the dialog offers *Normal* and *High* (decision 6).
+* **Oversampled nodes.** The oscillator under `high` runs its core at twice the rate and comes down through the
+  halfband; its inputs and its parameter buffers are stepped up by a line between frames. The filter under `high`
+  runs its drive and its filter at twice the rate, whatever the drive is set to, so nothing switches path when the
+  drive moves.
+
+### The oscillator
+
+| Parameter | Range, default | Notes |
+|---|---|---|
+| `waveform` | sine, saw, pulse, triangle; sine | Index 2 is relabelled from *square*: a pulse at width 0.5 is the square |
+| `pitch`, `detune` | as today | Audio rate |
+| `width` | 0.01 to 0.99; 0.5 | Audio rate. The pulse's high part; the other waves ignore it |
+| `phase` | 0 to 1; 0 | Where a cycle starts, shown in degrees (I3b's formatter). Read at a start, never ramped |
+| `retrigger` | free, note; free | *note*: the phase goes to `phase` at each note start of its voice (the `TRIGGER` fact); outside a voice it is *free* |
+| `lofi` | off, on; off | The naive waves, as before I5, at every quality (decision 12) |
+
+Inputs, in ADR-0003's order: `pm` (`phase`: a signal in turns, added to the phase, so 1 is a whole cycle), `fm`
+(`value`: a fraction of the frequency the pitch makes, added to it, so 1 doubles it and anything below −1 runs the
+wave backwards; decision 10), `sync` (`trigger`: a rise through 0 restarts the cycle, placed between two frames by
+a line through them). Output `out`.
+
+* The edges it makes itself are band-limited: the saw's wrap, the pulse's two edges, a sync reset (by the height
+  of the jump it makes), the triangle's corners (BLAMP). A frequency below 0 wraps downwards and is corrected the
+  same way. The sidebands that `fm` and `pm` make are not band-limited at 1×; `high` is what they have.
+* The sine goes through `sinTurn`. A moving pitch converts as today (`exp2At`).
+* **Lanes** (X22): a lane starts at `phase` plus its frequency times a time offset of the lane's own (the lane's
+  fixed draw times 50 ms, 0 for lane 0), worked out at the first frame it renders after a start, so two
+  oscillators of a lane keep their relation at any frequency ratio. `lanePhase` stays the draw.
+* The four-point correction makes the output one frame late, in every wave, so a change of wave moves nothing in
+  time; *Lo-fi* has no delay. It is not declared as latency: a generator has no input to line up with.
+* The constant path and the buffered path stay two methods, as now.
+
+### The filter
+
+| Parameter | Range, default | Notes |
+|---|---|---|
+| `mode` | the eight, in today's order | Indices kept |
+| `cutoff` | 20 Hz to 20 kHz; 2000 | Audio rate, read per frame |
+| `res` | 0 to 1; 0.3 | Replaces `resonance`. Q is `0.5 / (1 − res)`: 0.3 is Q 0.71, 0.75 is 2, 0.95 is 10, and 1 self-oscillates |
+| `keyTrack`, `gain`, `slope` | as today | |
+| `drive` | 0 to 1; 0 | New. 0 is exactly clean; 1 is +36 dB into the curve |
+
+* **One structure for all eight modes**: Simper's trapezoidal state-variable filter with its mixing coefficients
+  for the notch, the peak, the shelves and the all-pass; two in a row at 24 dB, on the same coefficients, as now.
+  The biquad stays in the EQ only (ADR-0011 rule 5). At rest each mode's response is the biquad's (both are the
+  same analog shape through the same transform); the filter step checks it against `designBiquadInto`.
+* **Per frame.** Under a buffer on the cutoff, `res`, the gain or the key the coefficient is worked out every
+  frame (`tanPi`, one division); without one, once per block. The 16-frame stretch and its lines at 3000 Hz go
+  (X8), and the engine's 128-frame table is read whole (X20). A large step of the cutoff no longer thumps: the
+  state of this structure is the signal's own level.
+* **Self-oscillation.** At `res` 1 the loop's damping is 0 and a saturation inside the loop bounds it, worked out
+  from the frame before so that nothing is solved by iteration. Once anything has excited it, it rings on at the
+  cutoff, level with the input it had or at about −6 dBFS, whichever is higher; from digital silence it stays
+  silent. Its tail then reaches the cap, so it neither sleeps nor goes forward dormant (ADR-0005's `tailSeconds`).
+* **Drive.** `tanh(g·x) / g` before the filter, `g` from 0 to 63, so small signals keep their level and `g` near 0
+  is the identity; first-order ADAA (ADR-0011 rule 2). At 0 the stage is left out; it joins and leaves over one
+  stretch of 16 frames by a crossfade, since ADAA is half a frame late.
+* Key tracking reads the voice's pitch as now. The flush of rule 4 is in the state update. `tailSeconds` keeps
+  `designRing`, with Q from `res`.
+* **The content** is converted in the filter's step, value by value: a static `resonance` Q becomes
+  `res = 1 − 0.5 / Q`, and so do the ends of every knob and range bound to it; the ids in wires, module ports and
+  knobs follow. The signatures of the graphs that wire it change and are pinned again, with their count in the
+  ledger.
+
+### The envelope
+
+Parameters, in this order: `delay` (0 to 4 s; 0), `attack`, `hold` (0 to 4 s; 0), `decay`, `sustain`, `release`
+(the four as today), `attackCurve`, `decayCurve`, `releaseCurve` (−1 to 1; 0), `loop` (off, on; off), `velocity`
+(0 to 1; 0).
+
+* **A curve per moving segment.** 0 is today's straight line, by today's arithmetic, bit for bit. Above 0 the
+  segment moves fast first and slow at its end (the shape of a capacitor), below 0 the other way; at ±1 it has
+  covered about 99% of its way after a fifth of its time. A segment still takes its whole time and ends exactly
+  on its target, and a retrigger still starts from the level it finds. The step per frame is one multiply and one
+  add; the constants of a segment are worked out at the block's start, and under a buffer once per 16 frames
+  (ADR-0005 rule 3).
+* **Delay and hold** wait at 0 and at 1. **Loop**: while the gate is held, the end of the decay starts the attack
+  again from the sustain level (delay left out), so the envelope cycles; the gate's fall releases from wherever it
+  is.
+* **Velocity**: the output is scaled by `1 − velocity · (1 − v)`, `v` being the voice's velocity fact; outside a
+  voice `v` is 1. As key tracking does, it reads a fact where a route would need a wire in every patch.
+* Block mode stays bit for bit with the full render. `tailSeconds` is the release, as now.
+
+### The LFO
+
+Parameters, in this order: `shape` (sine, triangle, saw, square, random, **smooth**), `rate`, `sync`, `depth` (as
+today), `phase` (0 to 1; 0), `fade` (0 to 10 s; 0), `retrigger` (note, free, one shot; note), `seed` (whole
+numbers; 1), `voices` (differ, same; same).
+
+* `retrigger` says what a rise on the `gate` input does: *note* restarts the cycle (today's behaviour, and nothing
+  when the gate is unwired); *free* ignores it; *one shot* restarts, runs one cycle and holds its last value. A
+  restart goes to `phase` and starts the fade.
+* `fade` scales the output from 0 to its depth over its time after a restart, a reset or the node's creation.
+* *smooth* draws one value a cycle, as *random* does, and moves between them on a smooth curve.
+* `seed` and `voices` are the Random node's (`voicesParam`): with *same* and seed 1 the sequence is today's, in
+  every voice; *differ* mixes in the voice's salt (ADR-0012 rule 1).
+* A synced rate stays cycles per beat. An LFO is not locked to the transport's position; that goes to the backlog.
+* The sine stays `Math.sin`, so every default LFO renders bit for bit as today; block mode stays bit for bit with
+  the full render.
+
+### What *bar* means
+
+A synced division is a note value: 1/1 is four beats whatever a project's time signature will be (G7). The
+delay's and the ping-pong's `1 bar`, `2 bars` and `4 bars`, with their dotted and triplet forms, are relabelled
+`1/1`, `2/1` and `4/1`; no index moves and nothing in the engine changes. The LFO's words say "once in four beats"
+where they said "once a bar".
+
+### The comb
+
+Parameters, in this order: `pitch`, `transpose`, `feedback`, `damping`, `mix` (as today), `dispersion` (0 to 1; 0),
+`position` (0 to 1; 0).
+
+* **In tune.** The line is read with third-order interpolation and the loop's own delay (its lowpass and its
+  dispersion chain) is taken off the period, so the note it rings at is the one asked for, within ±3 cents from
+  30 Hz to 4 kHz.
+* **Dispersion** is a chain of allpasses in the loop that makes the upper partials sharp, as a stiff string's are;
+  at 0 the chain is out. **Position** is where the string is struck: a feed-forward comb on what enters the loop,
+  which thins every partial with a node there; at 0 it is out.
+* **A pitch change glides** (X26): the period moves to its new value over 5 ms, so the read never jumps.
+* Rule 4's flush and guard are in the loop. `tailSeconds` is today's.
+
+### Denormals
+
+A feedback state that falls below 1e-20 is set to 0, at a block's end where the state lives in locals and in the
+loop where it is a line's filter. The filter and the comb get it in their own steps; the EQ, the delay's and the
+ping-pong's loop filters in step 10. The cost is measured here, where it should be nothing; the measurement on an
+Intel machine, where denormals cost, stays open (decision 24).
+
+### Tables a node owns (EG25)
+
+Written into ADR-0011 by the last step, not built: a node's factory tables are made by its `create` and kept in a
+cache of its type, keyed by the sample rate; `warmNodeCreates` fills the cache when the engine starts, so no build
+on the audio thread ever makes one; `buildUnits` declares what is left. A user's table comes through the sample
+bank, a WAV of N times 2048 frames. The mipmap builder is written with the first node that has a table.
+
+### Goldens, and listening
+
+The sound changes on purpose in three steps: the oscillator's (every render with a saw, a pulse or a triangle),
+the filter's (every render with a moved cutoff) and the conversion of the content's FM in the oscillator's step.
+The envelope's and the LFO's steps change no render, and the comb is in no shipped patch.
+
+* After each step that moves renders, `compare-render-sets.ts` lists every render against the set before, with its
+  largest difference and its settled or stochastic verdict; `review-dsp` reads the list against what the step
+  should have changed; then the working set is retaken at the step's commit, so the next step is checked exactly.
+  The set lives in `docs/measurements/engine-pi-i5/` from the first retake.
+* The owner listens twice (decision 26): after step 6, the oscillator and the filter together, and before the
+  landing. Each time a page in the campaign folder lists the pairs to play (I4b's render and the new one, as
+  files) and what to listen for: at least the six Starters, the busiest scene of each example and the ten renders
+  that moved most. I4b's set stays on disk for it.
+
+### The UI (coarse proposal)
+
+*Sound quality…* in the File menu under *Project tuning…*, a small dialog with *Normal* and *High* and a line on
+what each costs; *Export at high quality* as a checkbox in the export dialog's *File* group, off by default. The
+new parameters appear as rows by the registry, `phase` in degrees. The oscillator's picture draws the pulse at its
+width, the envelope's its delay, hold and curves, the filter's all eight modes from the node's own arithmetic, the
+LFO's its phase and the smooth shape. Refined in the review after the PI.
+
+### Risks, and what happens then
+
+| Risk | What the plan does |
+|---|---|
+| The four-point correction misses 50 dB at C7, or its top end is uneven | The oscillator's step stops with the figures; the owner chooses between a lower floor and an oscillator that runs at 2× under `normal` |
+| The filter's bounded self-oscillation is not stable or not in tune after two rework rounds | `res` tops out at Q 50 without self-oscillation, the tuning is measured on the ring, and the owner is told; the step is not patched a third time (the rule for a mechanism that keeps failing: an analysis first) |
+| The filter per frame costs far more than 1.2× under a moving cutoff | Recorded, not a gate (decision 17); over 2× the step tries the coefficient at every fourth frame with a line between, and reports both |
+| The flagship passes 40 µs | The cost pass of step 10; if it still does, the owner chooses between the budget and what the nodes do |
+| A helper boxes or stops inlining inside a node | Each helper is measured alone first, then every node is in the probe plain, under a curve and wired |
+
+## Steps
+
+Each step is a commit; `npm run typecheck`, the unit suite, the link check and `npm run golden` run before each.
+Steps 1 to 4 and 7 to 9 leave every reference render exact. Steps 5, 6 and 10 move renders and end with the list
+and the retake described under "Goldens, and listening". Each node's step rewrites its `node-docs.ts` entry and
+keeps its preview drawing; every ADR sentence a decision row names is edited by the step that builds it. Steps 2
+and 3 can run side by side, and so can 7, 8 and 9, each in a worktree: they share no file but the registry's
+tests.
+
+Nothing is cut until the owner says so (decision 1), and the work is ordered so that a cut stays cheap. Where 7,
+8 and 9 do not run side by side they run in that order, the comb last. Inside step 8 *one shot* and *fade* are
+built last, and inside step 9 `dispersion` and `position` are, each after the rest of its step passes its check,
+so leaving one out takes nothing else with it. At every stop for the owner the coordinator says where the run
+stands (steps done, days taken, rework rounds) and, when it sees one due, recommends a cut.
+
+1. **The measures, and the figures before.** `tests/harness/quality.ts`: the aliasing figure (65536 frames after a
+   settle, a Blackman-Harris window, the strongest component off the harmonic grid between 20 Hz and 16 kHz
+   against the fundamental, and the same over the whole band), the worst frame of it under a sweep, the harmonic
+   levels against the ideal wave's, a tone's frequency in cents, the level at a frequency (the zipper test's
+   Goertzel, moved here and imported back). `tests/quality/` with one file per node, in `npm test`. The kit's cost
+   runner with no rows yet. The flagship's per-voice figures put into the baselines. Nothing under `src/` changes
+   but that import.
+   *Check:* the measures agree with a sine, a naive saw and a saw built from its harmonics to within 0.5 dB and
+   0.1 cent; today's oscillator and filter measured and written to
+   `docs/measurements/engine-pi-i5/before.md` (the naive saw at C7, the pulse, the triangle; the filter's lines at
+   the multiples of 375 and 3000 Hz, its thump); golden exact; the zipper test unchanged in what it asserts.
+2. **The kit: the band-limited edges, the sine and the tan.** `aa/blep.ts`, `sinTurn`, `tanPi`, as the Design says.
+   *Check:* a saw, a pulse and a triangle built in the test from the helper alone: aliasing at C7 at least 50 dB
+   down between 20 Hz and 16 kHz, the harmonics of a 110 Hz saw within ±1 dB of 1/k up to 10 kHz and no more than
+   3 dB down at 16 kHz; an edge at any fraction of a frame, forwards and backwards, and two edges in one frame;
+   `sinTurn` and `tanPi` within their bounds over their whole ranges, each bit for bit its in-place form; rows
+   `kit/blep-saw`, `kit/sin-turn`, `kit/tan-pi`; the probe's cases for them at 0 bytes; golden exact.
+3. **The kit: ADAA and the halfband.** `aa/adaa.ts` with the `tanh` curve, `aa/halfband.ts` with the pair, the
+   oversampler and the design script.
+   *Check:* a 5 kHz sine at +18 dB through the curve: the aliasing figure at least 20 dB better than plain `tanh`,
+   both written down; finite for inputs up to 1e6 and for two equal frames; the halfband's rejection at least
+   70 dB from 28 kHz and its passband within ±0.1 dB to 20 kHz, at 44.1 and 48 kHz; a 1 kHz sine up and down
+   within 0.01 dB; 4× by two in series; a reset leaves no state; the script reproduces the constants; rows
+   `kit/adaa-tanh`, `kit/halfband-2x`, `kit/halfband-4x`; 0 bytes; golden exact.
+4. **The quality setting, model to setup.** The project's field, its edit, store action and sanitizer; the format
+   line; `NodeDefinition.oversampling` and the factor's rule; the compiler's setups; `diffProject`'s replace of the
+   graphs that hold such a node; `EngineSettings.quality` and `BounceOptions.quality`; ADR-0005's table gains
+   `oversampling` and ADR-0011 rule 3 the sentence on which nodes are rebuilt. No node declares it yet; a test
+   node does. No UI.
+   *Check:* a project with and without the field saves and loads as it is, and an invalid value is dropped with a
+   warning; with a test node that declares `oversampling`, a quality change sends a plan for its graph and for no
+   other, the install rebuilds that node and keeps a delay beside it with its tail (a counter and the tail's
+   samples), and a held note sounds on under the dip; the node's setup reads `draft`, `normal` and `high`, and its
+   factor 1, 1, 2 for a declared 1 and 1, 2, 4 for a declared 2; every other node's setup reads `normal` at every
+   quality; the bounce with `quality: 'high'` renders the test node at 2× from a project stored at `normal`; one
+   undo step; the 272 signatures hold; golden exact.
+5. **The oscillator.** The Design's parameters, ports and behaviour, 2× under `high`; `oversampling: 1`; the
+   lanes' time offset; the two FM patches of the content rewired to the new `fm` (the multiply by the note's
+   frequency goes, the index stays); the flagship's saw 2 becomes a pulse with `lfo2.uni` on its width; its tests
+   rewritten against the Design (the bit-for-bit reference stays for *Lo-fi*), the positions and lists the
+   Inventory names updated, the randomize fixture retaken; ADR-0003's lines on `fm`, `pm` and `sync`, ADR-0014's
+   row.
+   *Check:* at `normal`, the saw at C7, the pulse at 2 kHz with its width swept from 0.1 to 0.9, the triangle at C7
+   and a saw hard-synced at ratios 1.5 and 2.7: aliasing at least 50 dB down between 20 Hz and 16 kHz, each figure
+   and its whole-band twin written down; at `high` at least 70 dB; the harmonics of a 110 Hz saw within ±1 dB to
+   10 kHz; the sine's harmonics under −120 dBFS; the pitch within 0.01 cent from C0 to C8; `fm` at 1 doubles the
+   frequency on every note and through 0 runs backwards within ±1; `pm` of 1 turn is one cycle; a sync at a
+   fraction of a frame lands there; *note* restarts at `phase` on a note start and *free* runs on; *Lo-fi* is the
+   old oscillator bit for bit; two oscillators of a lane at a 2:1 ratio start in the same relation in every lane;
+   the two FM patches within 1 dB of their renders before in every band; `node/oscillator` and its curve, route,
+   `pm`, `sync` and `high` rows recorded, the plain row at most 2.5 µs; 0 bytes in the probe, plain, curved,
+   wired and at `high`; the list of moved renders, reviewed; the working set retaken.
+6. **The filter.** The Design's filter; `oversampling: 1`; the content's `resonance` converted; the signatures
+   pinned again; its tests rewritten (the modes' file keeps its thresholds; `derives.test.ts` and
+   `effects-tails.test.ts` read no private field of it any more); the smoke spec's `param:res`; ADR-0014's row and
+   its rule 2's example, ADR-0011 rule 5.
+   *Check:* every mode's response at 31 frequencies within 0.1 dB of the biquad's design at the same cutoff, Q and
+   gain (the shelves within 0.5 dB, listed); a cutoff swept ±4 octaves at 0.5 Hz: every multiple of 375 Hz and of
+   3000 Hz under −80 dBFS; the random-notes probe of X8: the output's peak no higher than the input's; an
+   audio-rate cutoff (a 5 kHz sine, ±4 octaves, `res` 0.9) stays finite and under +12 dBFS; at `res` 1 after one
+   impulse, a tone within ±5 cents of the cutoff at 100 Hz, 440 Hz, 1 kHz, 4 kHz and 8 kHz, between −12 and
+   0 dBFS, finite for an input of +24 dBFS, silent from silence; the drive: a 5 kHz sine at drive 1, the aliasing
+   figure written down at `normal` and at least 20 dB better at `high`; drive moved from 0 to 0.2 and back on the
+   110 Hz sine at −20 dBFS keeps the largest second difference under −60 dBFS; at drive 0 the output is the
+   filter's alone, bit for bit; key tracking as its tests have it; the tail's tests pass, and a filter at `res` 1
+   never sleeps; `node/filter` at most 1.0 µs, its cutoff rows and ratios recorded; 0 bytes; the list of moved
+   renders, reviewed; the working set retaken. **Then the owner's first listening check.**
+7. **The envelope.** The Design's envelope; ADR-0014's row.
+   *Check:* with its defaults every reference render is exact, and block mode is bit for bit the full render at
+   128, 100, 7 and mixed blocks, curves, delay, hold and loop included; each segment ends on its target at its
+   time within one frame, at curves −1, 0 and 1; a retrigger in every stage starts from the level it finds (the
+   largest step under −60 dBFS on a 1 kHz carrier); a loop cycles while the gate is held and releases at its fall;
+   velocity 1 at a note of velocity 0.5 gives half the level, and outside a voice the level is whole; a curve under
+   a buffer within 1e-4 of the same curve set; `node/envelope` at most 0.35 µs; 0 bytes.
+8. **The LFO, and the words for a bar.** The Design's LFO; the delay's and the ping-pong's labels; BACKLOG G7's
+   paragraph; the transport lock as a backlog item.
+   *Check:* with its defaults every reference render is exact and block mode is bit for bit; `LFO_RANDOM_SHAPE`
+   still 4; *note*, *free* and *one shot* on a gate; a restart at `phase`; the fade's level at a quarter, a half
+   and the whole of its time; *smooth* has no step larger than a sine's at its rate and repeats for a seed; two
+   voices differ under *differ* and agree under *same*; a render repeats (ADR-0012); the delay's division indices
+   and seconds unchanged, three labels changed; `node/lfo` at most 2.8 µs; 0 bytes.
+9. **The comb.** The Design's comb.
+   *Check:* the pitch within ±3 cents at 30 Hz, 110 Hz, 440 Hz, 1760 Hz and 4 kHz, at damping 0, 0.5 and 0.9 and
+   with dispersion on; an octave of pitch change leaves the first echo under −60 dBFS (−39.9 before); dispersion
+   at 1 puts the tenth partial at least 20 cents sharp and at 0 leaves it within 3; position at 0.5 takes the even
+   partials down by 20 dB; a NaN frame leaves a finite loop; with `dispersion` and `position` at 0 the tail's tests
+   pass; `node/comb` at most 1.6 µs; 0 bytes; golden exact.
+10. **Denormals, and the cost pass.** The flush in the EQ and in the delay's and the ping-pong's loop filters; the
+    harness, the modulated-parameter runner and the probe in full, twice, against I4b's code in the same session;
+    what the five nodes cost sorted in the ledger, and what can be had back taken where it is plain.
+    *Check:* the renders the flush moves differ by less than −200 dBFS and are listed; a filter, a comb and an EQ
+    fed one impulse and then silence hold no value under 1e-20 after ten seconds; the flagship at one lane at or
+    under 40 µs at `normal`, its figure at `high` recorded; no node row but the five's moves by more than 10%; the
+    scenes' and presets' rises listed with the node that causes each; the modulated-parameter rows of the five
+    before and after; the working set retaken.
+11. **The UI rows.** The *Sound quality…* command and dialog; the export dialog's checkbox and `optionsOf`; the
+    four previews as the proposal says; the tooltips and row tests the Inventory names.
+    *Check:* the dialog's choice is stored, undone in one step and kept across a reload; the checkbox reaches the
+    bounce as `quality: 'high'`; a preview for each new parameter's ends; the smoke groups *pulse*, *workbench* and
+    *timeline*, with a new spec for the dialog.
+12. **Docs, baselines, the last listen.** `architecture/` in the present tense for the five nodes, the kit and the
+    quality setting; `reference/limits.md` (the oscillators' line goes; what FM at 1×, a self-oscillating filter
+    and a quality change give up); `reference/baselines.md` and the campaign's README; `dev/common-changes.md` (a
+    new oscillator, filter or shaper has a quality test) and `dev/verification.md` (the quality tests, the kit's
+    runner); EG25's paragraph in ADR-0011; ADR-0011's Consequences on the mipmap builder; BACKLOG (X4, X8, X20,
+    X22's lanes item, X26 and X29 as they stand; the Intel measurement; the LFO's transport lock; the mipmap
+    builder with the wavetable node); STATUS; I6's outline brought up to date (the parameters its rebuild may now
+    use); the worklet's `steady` runs.
+    *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification; **the
+    owner's second listening check**, then `render-references.ts --verify` against the last set.
+
+## Behavior changes
+
+Saws, pulses and triangles no longer alias: a high note is clean where it rang with tones below it, and the very
+top of a bright wave is a little softer than the naive one's. *Square* is called *pulse* and has a width. An
+oscillator can restart at each note, and has `pm` and `sync` inputs; `fm` is a fraction of the note's frequency,
+not Hz, so an FM sound keeps its colour across the keyboard and a patch that fed it Hz must drop its multiply. The
+filter follows a fast cutoff smoothly and does not thump on a jump; its resonance is a knob from 0 to 1 that
+whistles at the top, and a saved `resonance` falls back to the default; it has a drive. An envelope has a delay, a
+hold, curves, a loop and a velocity amount, and sounds as before until they are set. An LFO has a phase, a
+fade-in, a smooth random shape, a one-shot mode and a seed. The comb is in tune at high notes, bends to a new
+pitch where it clicked, and has stiffness and a pick position. A project has a sound quality, and an export can be
+made at the high one; changing it while playing dips the sound for 10 ms and restarts the oscillators' and the
+filters' state. `1 bar` in a delay's list reads `1/1`. Nothing in the shipped content uses a new parameter; I6's
+rebuild does.
+
+## Verification
+
+* The exit criteria above, by the quality tests in `npm test`.
+* The harness after step 10 against I4b's code in one session: the flagship at or under 40 µs; no node row but the
+  five's more than 10% slower; every rise of a scene or a preset named by its node in the ledger; the
+  modulated-parameter rows of the five listed.
+* The allocation probe: every scene at I4b's figures or below, every new row at 0.
+* Golden: exact against the working set of the step before, at every step; the lists of moved renders of steps 5,
+  6 and 10 in the campaign folder.
+* The two listening checks, each with its page of pairs and the owner's notes.
+* The worklet trace: five `steady` runs, the first callback under 2.127 ms (read by hand, P7).
+* Every smoke group and the audio specs before the last commit.
+* Not verified: denormals on an Intel machine; the worklet on another machine and in Firefox and Safari; the
+  sound of `high` against `normal` beyond the tests' figures; the new parameters in a shipped patch (I6).
+
+## Decisions to sign off
+
+Signed off on 2026-12-04, every row as recommended; row 1 with the owner's addition, written into the row.
+Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
+with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
+changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
+row: the helpers' block shape; the halfband's figures; inputs stepped up by a line under `high`; the lanes' time
+offset of 50 ms; the oscillator's one frame of delay, undeclared; the drive stage joining by a crossfade;
+`res`' default of 0.3; the content's conversion in the filter's step; the comb's 5 ms glide.
+
+| # | Decision | Recommendation | Alternative |
+|---|---|---|---|
+| 1 | What I5 drops, and who says so | Nothing is cut until the owner says so (the owner, 2026-12-04). The work is ordered as if a cut could come (the Steps' second paragraph), and the coordinator reminds the owner to keep to the core and recommends a cut when it sees one due. The order of a cut: the comb's dispersion and pick position (its tuning, glide and flush stay); the LFO's one shot and fade; then the comb's step whole. Never the kit, the quality setting, the oscillator, the filter, the envelope or the quality tests: the flagship's first voice needs all of them | The outline's: the comb and all the LFO's extras together; or the coordinator cutting by the order on its own |
+| 2 | The mipmap builder | Out of I5, into the plan of the wavetable oscillator, the first node with a table; ADR-0011 rule 1 keeps its rule and its Consequences say where the builder is written; EG25's design is written down here. No I5 node would use it, so nothing here could show that its shape is right | Built now with tests against an FFT: about a step, and a guess at what the wavetable node will want |
+| 3 | How clean an oscillator must be at *Normal* | The strongest component off the harmonic grid between 20 Hz and 16 kHz, at least 50 dB under the fundamental, for the saw and the triangle at C7, the pulse at 2 kHz under a width sweep and hard sync; the whole band measured and written down without a floor (what folds back just under 24 kHz is not heard); 70 dB at *High*; harmonics within ±1 dB to 10 kHz. Each test's threshold is set 3 dB under what was measured and never under the floor. ADR-0011 rule 4 gains the band and the floors | Every component up to Nyquist at 50 dB: no correction at 1× reaches it at C7, so every oscillator would run at 2×, about twice its cost |
+| 4 | The edge correction | Four points with a fixed correction for its top end, one frame late. By its arithmetic it reaches about 55 dB at C7 where two points reach about 41; step 2 measures both | Two points, no delay: cheaper, and under the floor at C7 |
+| 5 | What oversamples | The oscillator and the filter declare 1: *Normal* runs them at 1×, *High* at 2× (the filter whole, drive and filter). The envelope, the LFO and the comb declare nothing and never change with the quality. ADR-0011 rule 3 lists them | The filter's drive alone at 2×: a path that switches when the drive leaves 0 |
+| 6 | *Draft* | Valid in the file and the engine; the same as *Normal* until a node declares 2 (the ladder); the dialog offers *Normal* and *High* until then | Three choices now, one of which does nothing |
+| 7 | Where the quality lives, and what a change rebuilds | `project.quality`, optional, absent is `normal`, no bump; only definitions that declare `oversampling` get it in their setup, so a change rebuilds those nodes and keeps every delay, reverb and tail; `EngineSettings.quality` is the bounce's override. ADR-0005 gains `oversampling`; ADR-0011 rule 3 the sentence | In the engine's settings only: `diffProject` never sees a change. Or in every setup, as now: a change rebuilds every node and cuts every tail |
+| 8 | *Export at high quality* | Off by default: the file is what was heard (ADR-0012 rule 3). The library's previews render at the project's quality | On by default: the export differs from what was heard unless the project is at *High* |
+| 9 | The oscillator's list | `waveform` (sine, saw, pulse, triangle), `pitch`, `detune`, `width`, `phase`, `retrigger` (free, note), `lofi`; inputs `pm`, `fm`, `sync`. *square* becomes *pulse* at the same index. ADR-0014's row | *square* kept beside *pulse*: two names for one wave |
+| 10 | `fm`'s unit | A fraction of the frequency the pitch makes (1 doubles it), so an index means the same on every note; both shipped FM patches lose a multiply. ADR-0003's "Pitch" says so where it says "Hz added" | Hz, as I3b left it: every FM patch multiplies its modulator by the note's frequency by hand, as both do now |
+| 11 | `pm`'s unit | Turns: 1 is a whole cycle, ADR-0003's `phase` meaning | Radians: a second unit for a phase |
+| 12 | *Lo-fi* | A switch: the naive waves exactly as before I5, at every quality, never oversampled. A sound choice, not a compatibility mode (ADR-0014 rule 3) | A reduced phase resolution or sample rate: a new effect to design, and the crusher's job |
+| 13 | The filter's structure | One state-variable filter for all eight modes; the biquad only in the EQ. ADR-0014's row reads "all eight modes" | The peak and the shelves kept on the biquad, as the outline said: two engines in one node, and a mode change that swaps them under a note |
+| 14 | `resonance` becomes `res` | 0 to 1, Q `0.5 / (1 − res)`, default 0.3, self-oscillation at 1; the content converted, a saved `resonance` dropped (ADR-0002). ADR-0014 rule 2 names this very change | The id kept with a new range: an old value of 2 would read as 1 and whistle |
+| 15 | Self-oscillation | At `res` 1, bounded by a saturation in the loop, in tune within ±5 cents from 100 Hz to 8 kHz, silent from silence; such a filter never sleeps. If it is not stable after two rework rounds, `res` tops out at Q 50 and the owner is told | No self-oscillation: O5's measure has nothing to measure |
+| 16 | The drive | `tanh` before the filter with first-order ADAA, 0 exactly clean, up to +36 dB, small signals at their level | After the filter, or inside its loop: another sound, and ADAA inside a loop is open research (the flagship report's last list) |
+| 17 | The cutoff per frame, and the 1.2× | The filter works its coefficient out every frame under a buffer; X8's lines and X20's stride go. Its cost under a moving cutoff is recorded against 1.2×, not held to it (decision 210's rule); over 2× the step tries every fourth frame with a line between | Every 16 frames with a line between: cheaper, and a cutoff moved by an audio-rate source folds above 1.5 kHz |
+| 18 | The envelope's curve model | A curve per moving segment, −1 to 1, three parameters | One choice of fixed shapes for the whole envelope: fewer rows, and no envelope with a snappy decay and a slow release |
+| 19 | The curves' defaults | 0, the straight line: the envelope's step changes no render and can be checked bit for bit; I6's rebuild sets curves by ear | A curved decay and release by default: every note of every render changes length, before the content is rebuilt |
+| 20 | Loop and velocity | Loop cycles attack, hold and decay while the gate is held; `velocity` scales the output from the voice's fact, as key tracking reads the pitch | Velocity as a route onto a new `level` parameter: a wire in every patch |
+| 21 | The LFO's list | `shape` gains *smooth* last; `phase`, `fade`, `retrigger` (note, free, one shot), `seed`, `voices`. A restart is a rise on the gate input, as today | Restart from the voice's note start with nothing wired: an LFO in a voice could not free-run across notes without a parameter change |
+| 22 | What *bar* means | Fixed note values, 1/1 being four beats; three labels change, no index and no engine code; G7 can add a time signature later without touching a synced rate | The project's bar: a 3/4 project's *1 bar* delay is three beats, and every synced rate moves when the signature does |
+| 23 | The comb | Third-order interpolation with the loop's delay taken off, `dispersion`, `position`, a 5 ms glide of the period (X26) | Tuning and glide only: row 1's first cut |
+| 24 | Denormals without an Intel machine | Flushed by rule in every feedback state; the cost measured here; the Intel measurement an open item in the backlog | Wait for a machine: X4 stays open through the merge |
+| 25 | The flagship reference voice | Saw 2 becomes a pulse with the LFO on its width (decision 196), `resonance` 2 becomes `res` 0.75; held to 40 µs at one lane at *Normal*; its rows are a new series from I5 | The patch as it is: the budget would be met without the pulse it was written for |
+| 26 | When the owner listens | Twice: after the filter's step, and before the landing; a page of pairs each time, about half an hour. Between them the reviewer reads each list of moved renders | Once at the end: a dislike of the oscillator's top end would be found six steps late |
+| 27 | Cost | Gates: the flagship at 40 µs; each node's plain row under the figure in its step; no other node row more than 10% slower; the first callback under 2.127 ms; 0 bytes. The scenes' and presets' rises are recorded with their cause, not held to 10%: three of the five nodes do more than they did | The 10% rule on scenes and presets: every scene with a saw would trip it |
+| 28 | Where the quality tests live | `tests/quality/`, in `npm test`, on helpers in `tests/harness/quality.ts`; ADR-0005 rule 6 names the folder | Beside each node: the measures would be copied per file, as `secondDifference` was |
+| 29 | The UI | The coarse proposal above; *Sound quality…* its own small dialog | A project settings dialog now, with the tuning moved in: the UI review's call |
+| 30 | EG25 | A paragraph in ADR-0011, as the Design says; nothing built | A table cache built now with nothing to put in it |
 
 ## Changes made while implementing
 

@@ -226,8 +226,8 @@ Things that shipped without the check their plan asked for.
   [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
   [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
   [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)); I5, the DSP kit
-  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), a draft outline whose full plan is written next), is next; I6 is an outline. Open: what I5 drops if time runs
-  short, decided before I5. It covers P2 in part (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback
+  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), the full plan, signed off on 2026-12-04), is next; I6 is an outline. Nothing is cut from I5 until the
+  owner says so; the order of a cut is the plan's decision 1. It covers P2 in part (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback
   pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
