@@ -6,6 +6,7 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i5](engine-pi-i5/README.md) | 2026-12-04 | I5, the oscillator's and the filter's figures before the kit: the naive saw at C7 −24.1 dB in the band, the square −24.6, the triangle −49.2 (a square at exactly 2000 Hz reads clean while its folds sit on the grid), the filter's lines at the multiples of 3000 Hz −77.9 to −105 dBFS, and its thump, the output's peak 8 to 27 times the input's |
 | [engine-pi-i4b](engine-pi-i4b/README.md) | 2026-12-03 | I4b, the folder's overview: what `cost-pass/`, `x23/`, `fingerprints/`, `references.json`, `changed-renders.md`, `final/` and `worklet/` hold |
 | [engine-pi-i4b/final](engine-pi-i4b/final/README.md) | 2026-12-03 | I4b step 11, the engine after I4b against I4a's code in one session (interleaved I4a, tree, tree, I4a): scenes 0.975, presets 1.005 (one idle row over 10%), the allocation probe (*Drop* and *arrangement* above I4a's), the 0 µs pairs, note-on blocks and walk, and the build, slower than I4a's |
 | [engine-pi-i4b/worklet](engine-pi-i4b/worklet/README.md) | 2026-12-03 | I4b step 11, the worklet trace: five `steady` runs of Low Light *Drop*, first callback 1.116 to 1.325 ms, and five after the build fixes, 1.204 to 1.259 ms (limit 2.127), no underrun |

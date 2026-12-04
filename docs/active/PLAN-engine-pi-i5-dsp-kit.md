@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). No step has started."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Step 1 is done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -38,7 +38,7 @@ refined in the review after the PI.
 * **What *bar* means** for synced rates: fixed note values, 1/1 being four beats.
 * **EG25's design** written down: where a node's tables are made and kept.
 
-Exit criteria (the report's I5 row): O5's measures, as decision 3 defines them: a saw at C7 and a 2 kHz pulse under
+Exit criteria (the report's I5 row): O5's measures, as decision 3 defines them: a saw at C7 and a 2000.5 Hz pulse under
 a width sweep with aliasing at least 50 dB below the fundamental between 20 Hz and 16 kHz at `normal`; the filter's
 self-oscillation within ±5 cents from 100 Hz to 8 kHz; the drive's ADAA test. O1's zipper criterion held at every
 multiple of 375 Hz and of 3000 Hz (X8). The flagship reference voice at or under 40 µs per voice per block at
@@ -404,7 +404,7 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    but that import.
    *Check:* the measures agree with a sine, a naive saw and a saw built from its harmonics to within 0.5 dB and
    0.1 cent; today's oscillator and filter measured and written to
-   `docs/measurements/engine-pi-i5/before.md` (the naive saw at C7, the pulse, the triangle; the filter's lines at
+   `docs/measurements/engine-pi-i5/README.md` (the naive saw at C7, the pulse, the triangle; the filter's lines at
    the multiples of 375 and 3000 Hz, its thump); golden exact; the zipper test unchanged in what it asserts.
 2. **The kit: the band-limited edges, the sine and the tan.** `aa/blep.ts`, `sinTurn`, `tanPi`, as the Design says.
    *Check:* a saw, a pulse and a triangle built in the test from the helper alone: aliasing at C7 at least 50 dB
@@ -414,7 +414,7 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    `kit/blep-saw`, `kit/sin-turn`, `kit/tan-pi`; the probe's cases for them at 0 bytes; golden exact.
 3. **The kit: ADAA and the halfband.** `aa/adaa.ts` with the `tanh` curve, `aa/halfband.ts` with the pair, the
    oversampler and the design script.
-   *Check:* a 5 kHz sine at +18 dB through the curve: the aliasing figure at least 20 dB better than plain `tanh`,
+   *Check:* a 5003 Hz sine at +18 dB through the curve: the aliasing figure at least 20 dB better than plain `tanh`,
    both written down; finite for inputs up to 1e6 and for two equal frames; the halfband's rejection at least
    70 dB from 28 kHz and its passband within ±0.1 dB to 20 kHz, at 44.1 and 48 kHz; a 1 kHz sine up and down
    within 0.01 dB; 4× by two in series; a reset leaves no state; the script reproduces the constants; rows
@@ -437,7 +437,7 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    rewritten against the Design (the bit-for-bit reference stays for *Lo-fi*), the positions and lists the
    Inventory names updated, the randomize fixture retaken; ADR-0003's lines on `fm`, `pm` and `sync`, ADR-0014's
    row.
-   *Check:* at `normal`, the saw at C7, the pulse at 2 kHz with its width swept from 0.1 to 0.9, the triangle at C7
+   *Check:* at `normal`, the saw at C7, the pulse at 2000.5 Hz with its width swept from 0.1 to 0.9, the triangle at C7
    and a saw hard-synced at ratios 1.5 and 2.7: aliasing at least 50 dB down between 20 Hz and 16 kHz, each figure
    and its whole-band twin written down; at `high` at least 70 dB; the harmonics of a 110 Hz saw within ±1 dB to
    10 kHz; the sine's harmonics under −120 dBFS; the pitch within 0.01 cent from C0 to C8; `fm` at 1 doubles the
@@ -453,10 +453,10 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    its rule 2's example, ADR-0011 rule 5.
    *Check:* every mode's response at 31 frequencies within 0.1 dB of the biquad's design at the same cutoff, Q and
    gain (the shelves within 0.5 dB, listed); a cutoff swept ±4 octaves at 0.5 Hz: every multiple of 375 Hz and of
-   3000 Hz under −80 dBFS; the random-notes probe of X8: the output's peak no higher than the input's; an
+   3000 Hz under −80 dBFS; the random-notes probe of X8: the output's peak at most 1.1 times the input's; an
    audio-rate cutoff (a 5 kHz sine, ±4 octaves, `res` 0.9) stays finite and under +12 dBFS; at `res` 1 after one
    impulse, a tone within ±5 cents of the cutoff at 100 Hz, 440 Hz, 1 kHz, 4 kHz and 8 kHz, between −12 and
-   0 dBFS, finite for an input of +24 dBFS, silent from silence; the drive: a 5 kHz sine at drive 1, the aliasing
+   0 dBFS, finite for an input of +24 dBFS, silent from silence; the drive: a 5003 Hz sine at drive 1, the aliasing
    figure written down at `normal` and at least 20 dB better at `high`; drive moved from 0 to 0.2 and back on the
    110 Hz sine at −20 dBFS keeps the largest second difference under −60 dBFS; at drive 0 the output is the
    filter's alone, bit for bit; key tracking as its tests have it; the tail's tests pass, and a filter at `res` 1
@@ -539,6 +539,11 @@ rebuild does.
 ## Decisions to sign off
 
 Signed off on 2026-12-04, every row as recommended; row 1 with the owner's addition, written into the row.
+After step 1's review the owner changed three checks (2026-12-04): the test tones that divide 48 kHz move off it,
+since the aliasing figure cannot see a fold that lands on a harmonic (the pulse of decision 3 and step 5 at 2000.5 Hz
+in place of 2 kHz, step 3's tone at 5003 Hz in place of 5 kHz, and so step 6's drive tone); and step 6's random-notes
+probe holds the output's peak to at most 1.1 times the input's, since a correct trapezoidal filter overshoots by about
+3% on it.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -550,7 +555,7 @@ offset of 50 ms; the oscillator's one frame of delay, undeclared; the drive stag
 |---|---|---|---|
 | 1 | What I5 drops, and who says so | Nothing is cut until the owner says so (the owner, 2026-12-04). The work is ordered as if a cut could come (the Steps' second paragraph), and the coordinator reminds the owner to keep to the core and recommends a cut when it sees one due. The order of a cut: the comb's dispersion and pick position (its tuning, glide and flush stay); the LFO's one shot and fade; then the comb's step whole. Never the kit, the quality setting, the oscillator, the filter, the envelope or the quality tests: the flagship's first voice needs all of them | The outline's: the comb and all the LFO's extras together; or the coordinator cutting by the order on its own |
 | 2 | The mipmap builder | Out of I5, into the plan of the wavetable oscillator, the first node with a table; ADR-0011 rule 1 keeps its rule and its Consequences say where the builder is written; EG25's design is written down here. No I5 node would use it, so nothing here could show that its shape is right | Built now with tests against an FFT: about a step, and a guess at what the wavetable node will want |
-| 3 | How clean an oscillator must be at *Normal* | The strongest component off the harmonic grid between 20 Hz and 16 kHz, at least 50 dB under the fundamental, for the saw and the triangle at C7, the pulse at 2 kHz under a width sweep and hard sync; the whole band measured and written down without a floor (what folds back just under 24 kHz is not heard); 70 dB at *High*; harmonics within ±1 dB to 10 kHz. Each test's threshold is set 3 dB under what was measured and never under the floor. ADR-0011 rule 4 gains the band and the floors | Every component up to Nyquist at 50 dB: no correction at 1× reaches it at C7, so every oscillator would run at 2×, about twice its cost |
+| 3 | How clean an oscillator must be at *Normal* | The strongest component off the harmonic grid between 20 Hz and 16 kHz, at least 50 dB under the fundamental, for the saw and the triangle at C7, the pulse at 2000.5 Hz under a width sweep and hard sync; the whole band measured and written down without a floor (what folds back just under 24 kHz is not heard); 70 dB at *High*; harmonics within ±1 dB to 10 kHz. Each test's threshold is set 3 dB under what was measured and never under the floor. ADR-0011 rule 4 gains the band and the floors | Every component up to Nyquist at 50 dB: no correction at 1× reaches it at C7, so every oscillator would run at 2×, about twice its cost |
 | 4 | The edge correction | Four points with a fixed correction for its top end, one frame late. By its arithmetic it reaches about 55 dB at C7 where two points reach about 41; step 2 measures both | Two points, no delay: cheaper, and under the floor at C7 |
 | 5 | What oversamples | The oscillator and the filter declare 1: *Normal* runs them at 1×, *High* at 2× (the filter whole, drive and filter). The envelope, the LFO and the comb declare nothing and never change with the quality. ADR-0011 rule 3 lists them | The filter's drive alone at 2×: a path that switches when the drive leaves 0 |
 | 6 | *Draft* | Valid in the file and the engine; the same as *Normal* until a node declares 2 (the ladder); the dialog offers *Normal* and *High* until then | Three choices now, one of which does nothing |
@@ -581,4 +586,35 @@ offset of 50 ms; the oscillator's one frame of delay, undeclared; the drive stag
 
 ## Changes made while implementing
 
-(none yet)
+Step 1: the measures and the figures before (junior; two rework rounds). `tests/harness/quality.ts` holds the
+aliasing figure (the strongest off-grid component in 20 Hz to 16 kHz and over the whole band, against the
+fundamental, a 4-term Blackman-Harris window over 65536 frames, each component read by its main lobe), the worst
+window under a sweep, the harmonic levels against an ideal wave (`against`) and against the fundamental
+(`relative`, where the ideal is 0), `frequencyOf` (a least-squares fit of the tone around the spectrum's peak:
+under 1e-5 cent from C0 to C8), and the zipper test's two Goertzels, moved and imported back (`zipper.test.ts`
+asserts what it did). `tests/harness/quality-drive.ts` drives one node alone and holds the thump probe;
+`tests/quality/` has the oscillator's and the filter's files, in `npm test`; the kit's runner
+(`tests/harness/cpu-kit.ts`, `engine-kit.measure.test.ts`) has no rows; the flagship's per-voice figures are in the
+baselines' I4b entry (11.64 to 11.87 µs at one lane, 45.78 to 46.56 at four, 91.55 to 93.15 at eight; I4a's beside
+them). Today's figures are in [the campaign's README](../measurements/engine-pi-i5/README.md): the naive saw at C7
+−24.1 dB in the band (−21.6 whole), the square at 2000.5 Hz −24.6, the triangle at C7 −49.2; the harmonics of the
+110 Hz waves within 0.03 dB of their ideal; the filter's lines at the multiples of 375 Hz under −184 dBFS and at
+those of 3000 Hz −77.9 to −80.4; the thump 8 to 27 times the input's peak.
+
+What the reviews found and the rework changed: the node's harmonic test measured a saw built in the test (now the
+node's); a pitch sweep smears its aliases, so the sweep figure read 4 to 8 dB better than the same notes held, and
+`aliasingUnderSweep` is now for a fixed fundamental only (a width sweep, sync resets), which is all the plan's checks
+sweep; the figure is blind where 48000 / f is whole (2000 Hz, 1500 Hz), so it reports `hidden`, the loudest fold of
+a 1/k series it cannot see; an alias within about 5 bins (3.7 Hz) of a harmonic is under-read (pinned at 7 bins);
+`harmonicLevels` subtracts the fitted fundamental, so a harmonic at −125 dBFS reads within 1 dB from C0 to C8, and
+throws below 8 bins of fundamental; the kit's trials last at least `MIN_TRIAL_MS`. The thump probe is new (X8's was
+never committed): two sines at 55 and 220 Hz through cutoff jumps between 80 Hz and 12 kHz; a textbook trapezoidal
+SVF reads about 1.03 on it. The owner's calls after the review are under "Decisions to sign off": the pulse at
+2000.5 Hz, the test tones at 5003 Hz, the thump at most 1.1×.
+
+Left: `secondDifference` stays in `use-differential-fixtures.ts` (moving it would change `src/` beyond an import;
+step 6 imports it from there). For step 2: the kit's measure file asserts no row count while it has none, and its
+self-test checks an empty list; both want a row check with the first case. Nits kept: two doc comments in
+`quality.ts` give "a pulse at 2000 Hz" as `hidden`'s example where the test uses a saw (the figure does not depend
+on the wave). Gate: typecheck clean, `npm test` 7738 passed, golden 184 exact, links resolve; `before.json`
+reproduced exactly at every round. Commit: in the next ledger commit.

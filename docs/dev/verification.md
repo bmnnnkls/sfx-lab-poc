@@ -120,7 +120,7 @@ dependency caching and smaller individual chunks, not lazy loading. The default 
 
 `npm run measure` is `MEASURE=1 vitest run --config vitest.measure.config.ts`: every file under `tests/measure/` runs,
 one at a time and each in its own process, so the cost of one measurement does not leak into the next. Pass a file to run
-one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the eight
+one (`npm run measure -- tests/measure/engine-nodes.measure.test.ts`). The library is `tests/harness/`; each of the nine
 engine runners prints one JSON object (the environment, the load average before and after, whether the run is a
 baseline, and its rows), except `engine-dormancy`, which prints four (one for each of its measurements), `engine-build`, three
 (`builds`, `build-slices`, `build-garbage`), and `engine-note-on`, two, and `MEASURE_OUT_DIR=<folder>` also writes it to `<folder>/cpu-<section>.json`.
@@ -136,6 +136,7 @@ baseline, and its rows), except `engine-dormancy`, which prints four (one for ea
 | `engine-modulation` | µs per block for every node type with each numeric parameter under a curve against the same node with none, its ratio and the extra µs (ADR-0005 rule 3's 1.2× target), the math types again with no input wired, the four executor rows (`automation/...`), kept from the earlier runner, and the audio-rate parameters under a route (`route/...`: the filter's `cutoff`, the oscillator's `pitch` and `detune`, the gain's `gain`, and the sampler's and the comb's `pitch`); the modulated-parameter runner, below |
 | `engine-dormancy` | µs per block of a branch that does not run against the same graph without it, the **0 µs pairs** (a branch switched off, dormant because its only reader is off, wired to nothing, or the unselected branch of a selector made of `active` bindings), a return's reverb asleep against the empty return, a voice-stage branch dormant at 8 voices × 4 lanes, and the **walk** on the flagship reference at 32 × 4 (`tests/harness/cpu-dormancy.ts`, [switching parts off](#switching-parts-off)) |
 | `engine-note-on` | µs for a note-on and the block its voice starts in, for a voice of four oscillators or four module uses with three switched off (stored, or by a wire from the velocity) against the voice with one and with all four (`tests/harness/cpu-note-on.ts`, [switching parts off](#switching-parts-off)) |
+| `engine-kit` | µs per block for each helper of the DSP kit, one row each, `kit/<name>` (`tests/harness/cpu-kit.ts`); no rows until the kit has helpers, and the file does not assert that it measured something |
 | `timeline-automation` | the engine's ms per block with automation lanes on the timeline and in clips, and the cost of compiling and signing them on an edit ([baselines](../reference/baselines.md#audio-engine)) |
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot

@@ -4,6 +4,7 @@ import { MAX_BLOCK_FRAMES, requireNodeDefinition } from '../dsp'
 import type { Patch, PatchConnection, PatchNode } from '../patch'
 import { SampleBank } from '../sample'
 import { createNonFiniteCount } from './sanitize'
+import { levelAt, levelsAtMultiples } from '../../../tests/harness/quality'
 
 /*
  * O1's zipper test (I2 exit criteria): a slow sweep of a parameter leaves no energy at the block rate's multiples
@@ -36,28 +37,13 @@ const render = (patch: Patch): Float32Array => {
   return out
 }
 
-/** The level of `frequency` in the signal, in dBFS of a sine's amplitude: a Hann-windowed Goertzel over the whole render. */
-const levelAt = (signal: Float32Array, frequency: number): number => {
-  const w = (2 * Math.PI * frequency) / RATE
-  let re = 0
-  let im = 0
-  let sum = 0
-  for (let n = 0; n < signal.length; n++) {
-    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (signal.length - 1))
-    re += signal[n]! * window * Math.cos(w * n)
-    im -= signal[n]! * window * Math.sin(w * n)
-    sum += window
-  }
-  return 20 * Math.log10((2 * Math.hypot(re, im)) / sum + 1e-30)
-}
-
 /**
  * The loudest level near the block rate's first ten multiples: a sweep at f stepped once per block has its images at
  * k × 375 ± f (here 0.5 Hz), so each multiple is searched 1 Hz either side, in halves of the render's 0.25 Hz resolution.
  */
 const zipper = (signal: Float32Array): number => {
   let loudest = -Infinity
-  for (let k = 1; k <= 10; k++) for (let d = -1; d <= 1; d += 0.125) loudest = Math.max(loudest, levelAt(signal, BLOCK_RATE * k + d))
+  for (let k = 1; k <= 10; k++) for (let d = -1; d <= 1; d += 0.125) loudest = Math.max(loudest, levelAt(signal, RATE, BLOCK_RATE * k + d))
   return loudest
 }
 
@@ -106,36 +92,8 @@ describe('an audio-rate parameter leaves none either: the gain, the formula at e
   })
 })
 
-/**
- * Levels at every multiple of 375 Hz up to the Nyquist frequency (k = 1 to 63), each the loudest within 1 Hz of it in steps
- * of 0.125 Hz, as `zipper` searches the first ten: Goertzel's recurrence over the Hann-windowed render, worked out once.
- */
-const multiples = (signal: Float32Array): number[] => {
-  const windowed = new Float64Array(signal.length)
-  let sum = 0
-  for (let n = 0; n < signal.length; n++) {
-    const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (signal.length - 1))
-    windowed[n] = signal[n]! * window
-    sum += window
-  }
-  const at = (frequency: number): number => {
-    const w = (2 * Math.PI * frequency) / RATE
-    const c = 2 * Math.cos(w)
-    let s1 = 0
-    let s2 = 0
-    for (let n = 0; n < windowed.length; n++) {
-      const s0 = windowed[n]! + c * s1 - s2
-      s2 = s1
-      s1 = s0
-    }
-    return 20 * Math.log10((2 * Math.hypot(s1 - s2 * Math.cos(w), s2 * Math.sin(w))) / sum + 1e-30)
-  }
-  return Array.from({ length: 63 }, (_, index) => {
-    let loudest = -Infinity
-    for (let d = -1; d <= 1; d += 0.125) loudest = Math.max(loudest, at(BLOCK_RATE * (index + 1) + d))
-    return loudest
-  })
-}
+/** Levels at every multiple of 375 Hz up to the Nyquist frequency (k = 1 to 63): `levelsAtMultiples`, the loudest within 1 Hz of each. */
+const multiples = (signal: Float32Array): number[] => levelsAtMultiples(signal, RATE, BLOCK_RATE, 63)
 
 /** The multiples of 375 Hz that are also multiples of 3000 Hz, the rate at which the filter takes a new design under a buffer (every 16 frames). */
 const STRETCH_MULTIPLE = 8
