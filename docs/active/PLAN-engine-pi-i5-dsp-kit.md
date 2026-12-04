@@ -617,4 +617,4 @@ step 6 imports it from there). For step 2: the kit's measure file asserts no row
 self-test checks an empty list; both want a row check with the first case. Nits kept: two doc comments in
 `quality.ts` give "a pulse at 2000 Hz" as `hidden`'s example where the test uses a saw (the figure does not depend
 on the wave). Gate: typecheck clean, `npm test` 7738 passed, golden 184 exact, links resolve; `before.json`
-reproduced exactly at every round. Commit: in the next ledger commit.
+reproduced exactly at every round. Commit `d2c4ea7`.
