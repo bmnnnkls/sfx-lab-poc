@@ -29,10 +29,11 @@
  * (a step and a corner together, at the fraction of the frame where the node's sync input crosses) is an edge like the
  * others: it comes out two frames after the frame in which the node saw the crossing, as everything else the node renders
  * does, so its resets stay where they belong in its own wave (a master that is itself an oscillator of the kit is two frames
- * late already, so the slave's output sits two frames behind the master's). A wave with no edge at all, the sine, skips `applyEdges` (its
+ * late already, so the slave's output sits two frames behind the master's). A wave with no edge of its own, the sine, skips `applyEdges` (its
  * taps would lift its top, which no residual drooped) and must delay itself by the same two frames, holding its last two
  * frames in its state, or a change of waveform jumps two frames and a mix of a sine with another wave of the node moves in
- * phase.
+ * phase. A reset of such a wave adds its residuals to its own frames with no taps (`edgeResidualsAt`), so only the reset's
+ * top droops.
  *
  * **The shape** (the kit's: nothing boxes). The caller renders its naive wave into its output block, notes each edge it
  * makes in an edge list (a `Float64Array` of records, written out in its loop, no call per edge), then calls `applyEdges`
@@ -121,8 +122,10 @@ export const applyEdges = (signal: Float32Array, frames: number, edges: Float64A
   let x2 = state[4] as number
   let x3 = state[5] as number
   let e = 0
+  // A whole number of frames, held as one (`| 0`): a local that takes `NONE` on one path and a double read from the list on
+  // another can be kept boxed by a lower tier, a heap number per edge.
   let next = NONE
-  if (count > 0) next = edges[0] as number
+  if (count > 0) next = (edges[0] as number) | 0
   for (let j = 0; j < frames; j++) {
     const naive = signal[j] as number
     // The edges between frames j and j + 1: their four frames are j − 1 to j + 2.
@@ -143,7 +146,7 @@ export const applyEdges = (signal: Float32Array, frames: number, edges: Float64A
       w3 += slope * (v4 * v * HUNDRED_TWENTIETH) - step * (v4 * TWENTY_FOURTH)
       e++
       next = NONE
-      if (e < count) next = edges[e * 4] as number
+      if (e < count) next = (edges[e * 4] as number) | 0
     }
     const x1 = held + w0
     // The symmetric taps around frame j − 2, the newest final frame j − 1 on one side and j − 3 on the other.
@@ -162,4 +165,25 @@ export const applyEdges = (signal: Float32Array, frames: number, edges: Float64A
   state[3] = w2
   state[4] = x2
   state[5] = x3
+}
+
+/**
+ * The four corrections of the edge whose record starts at `edges[at]`, as `applyEdges` sums them before its taps: for the frames
+ * `EDGE_FRAME − 2` to `EDGE_FRAME + 1`, into `into[slot]` to `into[slot + 3]`. For a wave that adds them to its own frames with no
+ * taps (the oscillator's sine at a reset: its own signal has no droop for the taps to put back, so only the reset's top droops).
+ * Only indices cross the call, no double. Allocates nothing. Held equal to `applyEdges`' sums by `blep.test.ts`.
+ */
+export const edgeResidualsAt = (edges: Float64Array, at: number, into: Float64Array, slot: number): void => {
+  const d = edges[at + 1] as number
+  const step = edges[at + 2] as number
+  const slope = edges[at + 3] as number
+  const v = 1 - d
+  const d2 = d * d
+  const d4 = d2 * d2
+  const v2 = v * v
+  const v4 = v2 * v2
+  into[slot] = step * (d4 * TWENTY_FOURTH) + slope * (d4 * d * HUNDRED_TWENTIETH)
+  into[slot + 1] = step * (0.5 - TWO_THIRDS * v + THIRD * v2 * v - EIGHTH * v4) + slope * (SEVEN_THIRTIETHS - 0.5 * v + THIRD * v2 - TWELFTH * v4 + FORTIETH * v4 * v)
+  into[slot + 2] = step * (-0.5 + TWO_THIRDS * d - THIRD * d2 * d + EIGHTH * d4) + slope * (SEVEN_THIRTIETHS - 0.5 * d + THIRD * d2 - TWELFTH * d4 + FORTIETH * d4 * d)
+  into[slot + 3] = slope * (v4 * v * HUNDRED_TWENTIETH) - step * (v4 * TWENTY_FOURTH)
 }

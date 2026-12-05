@@ -20,8 +20,9 @@ export const CHANCE = 'glass-rain-chance'
  * low and rise, the way a drop of water sounds. Release equals decay, so a note rings its whole length however short the gate is.
  *
  * The ratios are pitches: the modulator's ratio and the carrier's bend (`1 − Bend · fall²`, a ratio of the frequency) each go
- * through *Ratio to semitones* and are added to the pitch. The modulation is linear FM in Hz into the carrier's `fm` input: the
- * modulator times the pitch in Hz times the index, falling with the envelope.
+ * through *Ratio to semitones* and are added to the pitch. The modulation is linear FM into the carrier's `fm` input, a share of
+ * the carrier's frequency (I5 step 5): the modulator times the index, falling with the envelope, so the index means the same on
+ * every note.
  */
 const mallet = (): ModuleDefinition =>
   moduleOf({
@@ -37,11 +38,9 @@ const mallet = (): ModuleDefinition =>
       { id: 'ratioSt', type: 'ratioToSemitones', name: 'Ratio in semitones' },
       { id: 'modPitch', type: 'add', name: 'Modulator pitch' },
       { id: 'mod', type: 'oscillator', name: 'Modulator', params: { waveform: 0 } },
-      { id: 'hz', type: 'midiToHz', name: 'Pitch in Hz' },
       { id: 'indexEnv', type: 'envelope', name: 'Brightness fall', params: { attack: 0.001, sustain: 0 } },
       { id: 'indexShape', type: 'multiply', name: 'Brightness fall (squared)' },
       { id: 'swing', type: 'multiply', name: 'How far it bends' },
-      { id: 'depth', type: 'multiply', name: 'Index in Hz' },
       { id: 'depthEnv', type: 'multiply', name: 'Index over time' },
       { id: 'wobble', type: 'multiply', name: 'Modulation' },
       { id: 'flatten', type: 'multiply', name: 'Starts low' },
@@ -68,11 +67,8 @@ const mallet = (): ModuleDefinition =>
       'decay.out>ampEnv.param:release',
       'indexEnv.out>indexShape.a',
       'indexEnv.out>indexShape.b',
-      // How far the carrier is pushed, in Hz: the pitch times the index, shaped by the falling envelope.
-      'pitch.out>hz.note',
-      'hz.out>depth.a',
-      'index.out>depth.b',
-      'depth.out>depthEnv.a',
+      // How far the carrier is pushed, a share of its frequency: the index, shaped by the falling envelope.
+      'index.out>depthEnv.a',
       'indexShape.out>depthEnv.b',
       'mod.out>wobble.a',
       'depthEnv.out>wobble.b',

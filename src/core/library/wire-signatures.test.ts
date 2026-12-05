@@ -127,14 +127,17 @@ describe('signatures of frozen graphs as a lane and as an instrument', () => {
  * pitch CVs) and pitch bindings in them and gave two tracks more voices. Before it (taken at I2 step 2, when no graph of the
  * examples had a route) they were Low Light ab441199f7ae2eac / 867f07a50867323f and Glass Rain 939890e8e1acef65 /
  * 9e0d5381efd94811. A change that moves one moves a saved link or preset of the examples: change these on purpose only.
+ * I5 step 5 rewired the Mallet's FM to the oscillator's new `fm` (a share of the frequency: the multiply by the note's frequency
+ * went), and every preset of Glass Rain carries the project's modules, so its shapes moved (6becf4bc08029628 before); its lane,
+ * and everything of Low Light, held.
  */
 const AT_I3B_STEP_5: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
   'low-light': { graphs: 29, shapes: '0698bdbcc318f94e', lane: 'ee2bd0c7d8227c9b' },
-  'glass-rain': { graphs: 20, shapes: '6becf4bc08029628', lane: '0d8b4a626acf9ef9' },
+  'glass-rain': { graphs: 20, shapes: '452d7d2689735763', lane: '0d8b4a626acf9ef9' },
 }
 
 describe('signatures of the examples', () => {
-  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them', (example) => {
+  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them (Glass Rain\'s shapes, I5 step 5)', (example) => {
     const project = example.create()
     expect({ graphs: payloadsOf(project).length, shapes: shapes(project), lane: laneSignature(project) }).toEqual(AT_I3B_STEP_5[example.id])
   })

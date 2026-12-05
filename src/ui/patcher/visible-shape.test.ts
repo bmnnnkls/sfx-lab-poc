@@ -50,7 +50,7 @@ describe('visibleShape', () => {
   })
 
   it('keeps the socket of a main-input parameter (a pitched node’s pitch) in its place with Sockets off, wired or not', () => {
-    for (const [type, expected] of [['oscillator', ['param:pitch', 'fm']], ['sampler', ['param:pitch', 'gate']], ['comb', ['in', 'param:pitch']]] as const) {
+    for (const [type, expected] of [['oscillator', ['param:pitch', 'pm', 'fm', 'sync']], ['sampler', ['param:pitch', 'gate']], ['comb', ['in', 'param:pitch']]] as const) {
       const node = createNode(type, 0, 0)
       const patch: Patch = { nodes: [node], connections: [] }
       expect(visibleShape(describeNode(node)!, node.id, patch, false).inputs.map((port) => port.id), type).toEqual(expected)

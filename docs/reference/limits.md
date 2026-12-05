@@ -40,7 +40,10 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   `decodeAudioData` resamples to 48 kHz, and the sample's reported rate is that decoded rate.
 * Sample hashing needs a secure context (https or localhost).
 * A node's stage is decided by its type (`shared`) and wiring; there is no per-node override.
-* Oscillators are naive (alias at high pitches); no band-limiting or oversampling. Filter cutoff has a linear slider over 20 Hz–20 kHz.
+* The oscillator is band-limited (its edges and corners corrected, two frames late; ADR-0011 rule 1) and runs at 2× when the
+  project's quality is *High* (stored in the project file; the app has no control for it yet). Its *Lo-fi* switch plays the naive
+  waves from before I5, which alias at high pitches. The sidebands its `fm` and `pm` inputs make are not band-limited: *High* folds fewer of them, not none.
+  The filter and every other node run at 1× with no band-limiting. Filter cutoff has a linear slider over 20 Hz–20 kHz.
 * Launch quantisation is fixed at one bar; no audio/note recording or plugin hosting.
 * Note sync reaches nodes that run per voice and read the pitch fact (the filter's key tracking); the Comb takes its
   pitch as a parameter (bind it to `Note.pitch`), and the shared Delay and Ping-pong only know the tempo, not which note

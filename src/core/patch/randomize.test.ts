@@ -115,6 +115,21 @@ describe('mutating', () => {
 })
 
 describe('what randomizing leaves alone', () => {
+  it('the oscillator’s *Lo-fi*, on or off: a deliberate sound choice, not a variation (the owner, 2026-12-05); its `retrigger` rolls', () => {
+    for (const lofi of [0, 1]) {
+      const patch = setNodeParam(addNode({ nodes: [], connections: [] }, { ...createNode('oscillator', 0, 0), id: 'o' }), 'o', 'lofi', lofi)
+      const retriggers = new Set<number>()
+      for (let seed = 0; seed < 40; seed++) {
+        for (const amount of [1, 0.25]) {
+          const params = randomizeParams(patch, [], { seed, amount }).nodes[0]!.params
+          expect(params.lofi, `lofi ${lofi}, seed ${seed}, amount ${amount}`).toBe(lofi)
+          retriggers.add(params.retrigger as number)
+        }
+      }
+      expect([...retriggers].sort()).toEqual([0, 1])
+    }
+  })
+
   it('a locked node, and unlocking it makes it fair game again', () => {
     const patch = createDefaultPatch()
     const filter = byType(patch, 'filter')
@@ -218,7 +233,10 @@ describe('the switch (ADR-0008 rule 1)', () => {
   /**
    * Sound nodes with and without a switch, a module use and a note graph of effects, randomized and mutated at four seeds. The
    * expectation is what the code at 80bc277, before any definition had `active`, gave for the same patches and seeds
-   * (`fixtures/randomize-seeds.json`): skipping the switch before anything is drawn leaves every draw where it was.
+   * (`fixtures/randomize-seeds.json`): skipping the switch before anything is drawn leaves every draw where it was. Retaken at I5
+   * step 5, when the oscillator gained `width`, `phase`, `retrigger` and `lofi` after its first three: its waveform, pitch and
+   * detune draw as before at every seed, the notes' graph is unchanged, and the draws after the oscillator's move along the stream;
+   * and again when Randomize left `lofi` alone (the owner, 2026-12-05), one draw fewer (two with an amount under 1) after `retrigger`.
    */
   it('Randomize and Mutate give every seed the result they gave before the switch, and never set it', () => {
     const { definition } = exampleModules[1]!

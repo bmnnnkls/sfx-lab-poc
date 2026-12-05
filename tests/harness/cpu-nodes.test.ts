@@ -19,7 +19,7 @@ describe('node cpu harness', () => {
   it('names what every input port was given', () => {
     const oscillator = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')
     // Its pitch is a parameter since I3b step 5, played at its default (57, 220 Hz): the 220 Hz its `freq` input was fed.
-    expect(oscillator?.row.inputs).toEqual({ fm: 'unconnected' })
+    expect(oscillator?.row.inputs).toEqual({ pm: 'unconnected', fm: 'unconnected', sync: 'unconnected' })
     expect(440 * 2 ** ((requireNodeDefinition('oscillator').params.find((spec) => spec.id === 'pitch')!.default - 69) / 12)).toBe(220)
     expect(cases.find((nodeCase) => nodeCase.id === 'node/envelope')?.row.inputs).toEqual({ gate: 'gate 2 Hz' })
     expect(cases.find((nodeCase) => nodeCase.id === 'node/gain')?.row.inputs).toEqual({ in: 'noise -12 dBFS', cv: 'constant 0.5' })
@@ -65,15 +65,23 @@ describe('node cpu harness', () => {
     }
   })
 
-  it('runs the oscillator with its `fm` wired in a case of its own, after the others: the plain row leaves it unconnected', () => {
+  it('runs the oscillator with its `fm`, `pm` and `sync` each wired in a case of its own, and at `high`, after the others: the plain row leaves them unconnected', () => {
     const wired = wiredCases()
-    expect(wired.map((nodeCase) => nodeCase.id)).toEqual(['node/oscillator/fm'])
-    expect(wired[0]?.row.inputs).toEqual({ fm: 'sine 220 Hz -12 dBFS' })
+    expect(wired.map((nodeCase) => nodeCase.id)).toEqual(['node/oscillator/fm', 'node/oscillator/pm', 'node/oscillator/sync', 'node/oscillator/high'])
+    const sine = 'sine 220 Hz -12 dBFS'
+    expect(wired.map((nodeCase) => nodeCase.row.inputs)).toEqual([
+      { pm: 'unconnected', fm: sine, sync: 'unconnected' },
+      { pm: sine, fm: 'unconnected', sync: 'unconnected' },
+      { pm: 'unconnected', fm: 'unconnected', sync: sine },
+      { pm: 'unconnected', fm: 'unconnected', sync: 'unconnected' },
+    ])
     const plain = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')!
     plain.run(RING_BLOCKS)
-    wired[0]!.run(RING_BLOCKS)
-    expect(wired[0]!.finite).toBe(true)
-    expect(Array.from(wired[0]!.outputs[0]!)).not.toEqual(Array.from(plain.outputs[0]!))
+    for (const nodeCase of wired) {
+      nodeCase.run(RING_BLOCKS)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

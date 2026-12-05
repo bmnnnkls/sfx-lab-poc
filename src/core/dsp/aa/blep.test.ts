@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EdgeWave, PULSE, SAW, TRIANGLE } from '../../../../tests/harness/kit-edges'
 import { FRAMES, SETTLE, aliasing, harmonicLevels, hzOf, sawIdeal } from '../../../../tests/harness/quality'
-import { BLEP_STATE_SIZE, EDGE_FIELDS, TOP_BOOST, TOP_TAPS, applyEdges, createBlepState, createEdgeList, resetBlep } from './blep'
+import { BLEP_STATE_SIZE, EDGE_FIELDS, TOP_BOOST, TOP_TAPS, applyEdges, createBlepState, createEdgeList, edgeResidualsAt, resetBlep } from './blep'
 
 /*
  * The band-limited edges (ADR-0011 rule 1, the plan's decision 4), against an independent reference and by the plan's
@@ -125,6 +125,19 @@ describe('applyEdges against the smoothed step and corner', () => {
     expect(found[22]).toBeCloseTo(-0.25 * side + -0.25 * centre + 0.5 * side, 6)
     expect((found[21] as number) - 0.5).toBeCloseTo(-((found[22] as number) + 0.25), 6)
     expect(found[39]).toBeCloseTo(-0.25, 6)
+  })
+
+  it('gives one edge’s four corrections alone, before the taps (`edgeResidualsAt`, the sine’s resets): the smoothed wave less the naive one', () => {
+    const into = new Float64Array(6)
+    for (const fraction of FRACTIONS)
+      for (const [step, slope] of [[-2, 0], [0.37, 0], [0, 0.3], [-1.4, 0.05]] as const) {
+        const edge = { frame: 10, fraction, step, slope }
+        const naive = naiveOf([edge], 16)
+        const smoothed = (n: number): number => step * smoothStep(n - (10 - fraction)) + slope * smoothRamp(n - (10 - fraction))
+        edgeResidualsAt(Float64Array.of(0, 10, fraction, step, slope), 1, into, 2)
+        for (let k = 0; k < 4; k++) expect(Math.abs((into[2 + k] as number) - (smoothed(8 + k) - (naive[8 + k] as number))), `fraction ${fraction}, step ${step}, slope ${slope}, frame ${8 + k}`).toBeLessThan(1e-6)
+        expect([into[0], into[1]]).toEqual([0, 0])
+      }
   })
 })
 

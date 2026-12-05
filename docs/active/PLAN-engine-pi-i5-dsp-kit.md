@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 4 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 5 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -444,7 +444,8 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    figure and its whole-band twin written down, the widths 0.1 and 0.9 and the rate 44.1 kHz written down and held 3 dB
    under what they measure; at `high` at least 70 dB; the harmonics of a 110 Hz saw within ±1 dB to
    10 kHz; the sine's harmonics under −120 dBFS; the pitch within 0.01 cent from C0 to C8; `fm` at 1 doubles the
-   frequency on every note and through 0 runs backwards within ±1; `pm` of 1 turn is one cycle; a sync at a
+   frequency on every note and through 0 runs backwards and stays finite, the sine and *Lo-fi* within ±1 and the
+   corrected waves within their forward peak; `pm` of 1 turn is one cycle; a sync at a
    fraction of a frame lands there; *note* restarts at `phase` on a note start and *free* runs on; *Lo-fi* is the
    old oscillator bit for bit; two oscillators of a lane at a 2:1 ratio start in the same relation in every lane;
    the two FM patches within 1 dB of their renders before in every band; `node/oscillator` and its curve, route,
@@ -553,6 +554,17 @@ is BACKLOG X32); a pulse is held to 50 dB at widths 0.2 to 0.8, the thin widths 
 ratcheted (X33); the floors hold at 48 kHz, 44.1 kHz recorded and ratcheted (the saw at C7 reads −49.0 there); and
 the edge correction's top-end taps are symmetric, two frames late, so its peaks are the ideal saw's (1.11, against
 1.26 for the one-frame taps).
+When step 5 stopped at the risk table's first row the owner made two more calls (2026-12-05): hard sync is recorded
+and ratcheted (at *Normal* −43.3 dB in band at ratio 2.7 and C7, −49.0 at ratio 1.5 and 2000.5 Hz, the same within
+0.3 dB as an exact synced saw built in the test; BACKLOG X34; the tripwire is the listening check after step 6), so
+decision 3's 50 dB holds for the saw, the triangle and the pulse at widths 0.2 to 0.8; and the pinned signatures of
+the two FM graphs step 5 rewires are retaken, every other one held.
+After step 5's review the owner made four more (2026-12-05): the two FM patches are accepted outside 1 dB with
+their causes recorded (the *FM bell* 1.2 dB in one band at the strike, its modulator two frames behind its index
+envelope; *Drops* 1.3 dB, its `fm` now a share of the bent frequency, decision 10's meaning, so the depth bends with
+the pitch); the corrected waves' higher peaks at *High* (a saw 1.42 against 1.11 at *Normal*, the halfband's phase;
+the harmonic levels are right) are recorded (BACKLOG X35); step 5's check on `fm` through 0 reads each wave against
+its own forward peak, the sine and *Lo-fi* against ±1; and *Randomize* leaves `lofi` alone.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -705,3 +717,38 @@ track (`readsQuality` per node), one-off main-thread work. The allocation probe:
 resolve, every smoke group (283) and the audio specs (37) passed after the rework. Nits kept: the insert test's
 bit-for-bit claim rests on the last differing frame falling inside the dip (the comparison after it holds by
 construction), and it keeps the live `runs` arrays where the instrument test copies them. Commit `91613eb`.
+
+Step 5: the oscillator (senior; the first stopped at the risk table's first row, a fresh senior finished it, a
+third did one rework round). The node as the Design has it: `waveform` (sine, saw, pulse, triangle), `pitch`,
+`detune`, `width`, `phase`, `retrigger`, `lofi` (structural: switching it rebuilds the node under the install's
+dip, so a sounding note never jumps two frames); inputs `pm`, `fm`, `sync`; `oversampling: 1`. Every wave is two
+frames late, the sine included (its corrections are residuals with no taps, `edgeResidualsAt` in `aa/blep.ts`); a
+wave change at a block's start, a *note* restart and a sync reset are corrected edges; `waveform` is read once a
+block (an enum). Lanes start at `phase` plus the lane's draw times 50 ms times the frequency. Under `high` a 2× core
+with inputs stepped up by a line (`pm` across its wrap) and down through the halfband. The two FM patches lose their
+multiply; the flagship's saw 2 is a pulse with `lfo2.uni` on its width. *Randomize* skips `lofi` (the owner).
+Figures at 48 kHz, in band (whole band): saw at C7 −54.57 (−33.52), triangle at C7 −86.42 (−60.11), pulse at
+2000.5 Hz −56.67 at 0.5, −50.41 at 0.2 and 0.8, −50.15 under the sweep (a 0.15 dB margin); recorded and ratcheted:
+widths 0.1 and 0.9 −40.65, hard sync at C7 −53.04 (1.5) and −43.33 (2.7), at 2000.5 Hz −49.01 and −45.71, 44.1 kHz
+saw at C7 −48.96; *High* −76.1 to −91.3 (the test holds 70 at 44.1 kHz too). 110 Hz saw within ±0.16 dB to 10 kHz;
+the sine's harmonics −172 dB; pitch 8e-6 cent from C0 to C8; *Lo-fi* reproduces `before.json` bit for bit. Cost, µs
+a block: plain (a sine) 0.27, `fm` 0.75, `pm` 0.81, `sync` 1.40, `high` 1.71, saw 0.43 (0.17 before), pulse 0.54 to
+0.69, triangle 0.54; the flagship per voice 11.70 → 15.55 (+33%, the edge correction on three routed oscillators and
+the pulse's width), drums +29 to 31%, unison-7 +26%, pad +13%; every probe case 0 B. Renders: of 61, 10 identical,
+42 within the golden check, 9 beyond, every moved one two frames late but demo scene 3 (its square's folds gone);
+[the list](../measurements/engine-pi-i5/step-5-moved-renders.md) read by `review-dsp`. Pinned signatures: the 38 of
+graphs with a wire into `fm` retaken in an overlay fixture, every other held.
+
+What the reviews found and the rework changed: under `high` a wrapping `pm` stepped up through its midpoint, a
+half-cycle glitch at each wrap (now across the wrap); the sine passed the top-end taps with `sync` wired and in a
+restart block (+2.4 dB at 10 kHz; now untapped); the start of a voice boxed doubles (*steal* 1.81 → 0.85 B a block,
+I4b's figure); `limits.md`, two sentences of `graphs-and-nodes.md` and ADR-0003's `trigger` row were made true. The
+owner's six calls are above the decisions table (hard sync X34, the signatures, the FM patches, the peaks at *High*
+X35, the check on `fm` through 0, *Randomize*). Left for step 10: a corrected wave's start from rest (0 to −1) is not
+band-limited, a first peak of 1.22, which also makes the `fm`-through-0 test's bound loose (a steady backwards wave
+peaks 1.103 against 1.096 forwards); the sine branches left in `edgesVarying` and `crossings` are unreachable.
+Recorded: dropping a signal wire on an oscillator lands on `pm` (ADR-0003's order); a *High* sine with `sync` peaks
+1.16 to 1.24 (X35's halfband phase); `module-latency.ts` still compiles at `normal` and no node's latency depends on
+its factor. Gate: typecheck clean, `npm test` 7880 passed, golden 133 exact and the 51 listed renders moved, links
+resolve, every smoke group (283) and the audio specs (37) passed after the rework. The working set is retaken at
+this commit in the next one. Commit `COMMIT`.

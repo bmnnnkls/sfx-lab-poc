@@ -34,16 +34,22 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   oscillator: {
     category: 'Sources',
-    description: 'Makes a tone: a sine, saw, square or triangle wave at a pitch.',
-    keywords: ['synth', 'wave', 'sine', 'saw', 'square', 'triangle', 'tone', 'vco', 'fm'],
+    description: 'Makes a tone: a sine, saw, pulse or triangle wave at a pitch, clean at high notes, or rough with Lo-fi.',
+    keywords: ['synth', 'wave', 'sine', 'saw', 'pulse', 'square', 'pwm', 'triangle', 'tone', 'vco', 'fm', 'pm', 'sync', 'hard sync'],
     inputs: {
-      fm: 'Linear FM: Hz added to the frequency, frame by frame. Wire a modulator here, scaled to the swing in Hz; below 0 Hz the wave runs backwards.',
+      pm: 'Phase modulation, in cycles: a signal added to where the wave is, so 1 is a whole cycle. Wire a sine here for FM-style tones.',
+      fm: 'Linear FM, as a share of the frequency: 1 doubles it, −1 stops the wave, and below that it runs backwards. Its colour stays the same on every note.',
+      sync: 'Hard sync: each time the signal rises through 0 the wave starts its cycle again, at that point between two frames.',
     },
-    outputs: { out: 'The tone.' },
+    outputs: { out: 'The tone, about 0.04 ms late (two frames), the same in every wave.' },
     params: {
-      waveform: 'The shape of the wave: sine is pure, saw and square are bright, triangle is in between.',
+      waveform: 'The shape of the wave: sine is pure, saw is bright, pulse is hollow (a square at width 0.5), triangle is soft.',
       pitch: 'The note it plays, as a note number (69 is A4, 440 Hz). Wire the Note\'s Pitch here to play notes; route an LFO into it for vibrato, its depth in semitones.',
       detune: 'Shifts the pitch in cents (hundredths of a semitone), to tune or thicken.',
+      width: 'How much of each cycle the pulse is high: 0.5 is a square, near either end a thin, nasal pulse. Route an LFO here for pulse-width modulation.',
+      phase: 'Where a cycle starts, from 0 to 1 of a cycle: read when the oscillator starts and, with Retrigger on Note, at each note.',
+      retrigger: 'Free runs on from note to note; Note starts the wave again at Phase on every note of its voice, so each attack is the same.',
+      lofi: 'On: the plain waves of before, which fold back harsh tones at high notes, with no delay. A sound of its own; changing it rebuilds the oscillator.',
     },
   },
   sampler: {

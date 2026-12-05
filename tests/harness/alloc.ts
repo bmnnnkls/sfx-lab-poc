@@ -2116,7 +2116,9 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const bentStill = bentStillScene()
   rows.push(await measureSceneAllocation(bentStill))
   // The inputs the node rows leave unconnected, wired (the oscillator's `fm`, I3b step 4), after everything, so every row above keeps its place.
-  const wired = wiredCases()
+  // The oscillator's other wired cases and its `high` (I5 step 5) come before the kit's, below.
+  const [fmCase, ...oscillatorCases] = wiredCases()
+  const wired = [fmCase as NodeCase]
   const wiredRows = await measureNodeAllocations(wired)
   rows.push(...wiredRows)
   // The unison scene (I3b step 6) and its twin with live sets, after everything, so every row above keeps its place.
@@ -2158,17 +2160,20 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(power))
   const powerUnread = powerScene(false)
   rows.push(await measureSceneAllocation(powerUnread))
+  // The oscillator with its `pm` and its `sync` wired, and at `high` (I5 step 5), after everything but the kit's, so every row above keeps its place.
+  const oscillatorRows = await measureNodeAllocations(oscillatorCases)
+  rows.push(...oscillatorRows)
   // The DSP kit's helpers alone (I5 step 2 on), after everything, so every row above keeps its place.
   const kit = kitProbeCases()
   const kitRows = await measureNodeAllocations(kit)
   rows.push(...kitRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...kit]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...kitRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...kit]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...kitRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...kit].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...kit].map((nodeCase) => nodeCase.id), inlining }
 }

@@ -93,7 +93,7 @@ interface NodeSetup {
   readonly quality: 'draft' | 'normal' | 'high'
   /** The voice's slot plus 64 × its unison lane, 0 outside a voice: only seeded sources read it (ADR-0012), so lane 0's is the slot. */
   readonly voiceSalt: number
-  /** The instance's unison lane in its voice (ADR-0007 rule 3), ordered from the centre outwards; 0 outside a voice and without unison. An oscillator starts, and restarts after `reset()`, at its lane's fixed phase, 0 for lane 0. */
+  /** The instance's unison lane in its voice (ADR-0007 rule 3), ordered from the centre outwards; 0 outside a voice and without unison. An oscillator starts, and restarts after `reset()`, at its `phase` plus its frequency times the lane's time offset (the lane's fixed draw times 50 ms, 0 for lane 0), so oscillators of a lane keep their relation at any frequency ratio. */
   readonly lane: number
 }
 ```

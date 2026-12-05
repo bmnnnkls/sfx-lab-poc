@@ -66,7 +66,7 @@ describe('the channel override', () => {
 describe('channel counts', () => {
   it('a source makes what its definition says: one for the mono sources, a declared count for the others', () => {
     const counts = channelCounts(patchOf([node('o', 'oscillator'), node('q', 'quad'), node('p', 'pan')], []), definitions)
-    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1], outputs: [1] }) // its `fm` (I3b step 5)
+    expect(counts.get('o')).toEqual({ channels: 1, inputs: [1, 1, 1], outputs: [1] }) // its `pm`, `fm` and `sync` (I5 step 5)
     expect(counts.get('q')?.outputs).toEqual([4])
     expect(counts.get('p')).toEqual({ channels: 1, inputs: [1], outputs: [2] }) // Pan declares both its ports
   })

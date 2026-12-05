@@ -2,7 +2,7 @@ import { FRAMES, SETTLE, aliasing, centsBetween, frequencyOf, harmonicLevels, hz
 import { SAMPLE_RATE, cutoffThump, drive } from '../harness/quality-drive'
 
 /*
- * The figures of today's nodes, as a function: the oscillator's aliasing and harmonics, the filter's lines at the block rate and
+ * The figures of the nodes before I5, as a function (the oscillator's naive waves are its *Lo-fi* since step 5): the oscillator's aliasing and harmonics, the filter's lines at the block rate and
  * its thump. `before.test.ts` prints them as JSON (`QUALITY_BEFORE=1`), the numbers in
  * docs/measurements/engine-pi-i5/README.md; the node's quality test asserts against them loosely. Rendered through the nodes
  * themselves (`quality-drive.ts`), at 48 kHz.
@@ -11,7 +11,8 @@ import { SAMPLE_RATE, cutoffThump, drive } from '../harness/quality-drive'
 const LENGTH = SETTLE + FRAMES
 const WAVEFORMS = { sine: 0, saw: 1, square: 2, triangle: 3 } as const
 
-const rendered = (waveform: keyof typeof WAVEFORMS, hz: number): Float32Array => drive({ type: 'oscillator', frames: LENGTH, params: { waveform: WAVEFORMS[waveform], pitch: noteOf(hz) } })
+/** The naive waves of the oscillator before I5, its *Lo-fi* since step 5 (bit for bit): so `before.test.ts` gives before.json again. */
+const rendered = (waveform: keyof typeof WAVEFORMS, hz: number): Float32Array => drive({ type: 'oscillator', frames: LENGTH, params: { waveform: WAVEFORMS[waveform], pitch: noteOf(hz), lofi: 1 } })
 
 const rounded = (value: number, places = 2): number => Math.round(value * 10 ** places) / 10 ** places
 

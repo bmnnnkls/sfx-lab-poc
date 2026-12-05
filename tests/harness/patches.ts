@@ -7,17 +7,17 @@ import { type NodeSpec, octaves, patchOf } from '../../src/core/examples/builder
  */
 
 /**
- * The flagship reference voice (Decision 9): 3 saws through a 24 dB filter, 2 envelopes, 2 LFOs and six modulation chains
+ * The flagship reference voice (Decision 9): 2 saws and a pulse through a 24 dB filter, 2 envelopes, 2 LFOs and six modulation chains
  * of routes (ADR-0004), onto cutoff, level, pitch and pulse width. It is O7's starting point: the harness measures its µs
  * per voice per block, and ADR-0015 budgets 40 µs for it. ADR-0013 puts a 3-oscillator, 24 dB voice at about 11 µs per block
  * before any modulation.
  *
  * Each chain is one route per source (`source>node.param:id@depth`), a depth in units of the parameter's full travel
- * (ADR-0004: value = denorm(clamp01(norm(base) + depth × shape(source)))). Each saw's `pitch` is bound to the Note's (I3b
+ * (ADR-0004: value = denorm(clamp01(norm(base) + depth × shape(source)))). Each oscillator's `pitch` is bound to the Note's (I3b
  * step 5; until then the Note's frequency on its `freq` input), and pitch is routed on `detune`, as it was before `pitch` was a
- * parameter, so the figure stays the one it was. The oscillator has no pulse width (a square is fixed at 50%), so the pulse-width chain drives the
- * closest thing it has: the second saw's `detune`, a slow sweep of ±12 cents that makes the three saws beat against each
- * other, the supersaw's own timbre movement. The chains, with their arithmetic:
+ * parameter, so the figure stays the one it was. Until I5 step 5 the oscillator had no pulse width, and the pulse-width chain drove
+ * the second saw's `detune` in its place; since then the second oscillator is a pulse and the chain drives its `width` (I5
+ * decision 25; its rows are a new series from I5). The chains, with their arithmetic:
  *
  *   1. cutoff: LFO 1 (±1) and the filter envelope (0..1). The knob spans log2(20000 / 20) = 9.966 octaves, so 3 octaves
  *      (the envelope's full reach) are 3 / 9.966 = 0.301 of its travel and ±1.2 octaves (the LFO's) are 0.1204.
@@ -26,11 +26,12 @@ import { type NodeSpec, octaves, patchOf } from '../../src/core/examples/builder
  *      The knob rests at 170.5 Hz, the cutoff with the envelope, velocity and both LFOs at 0.
  *   3. level:  LFO 1 (0..1) onto Level's `gain` (linear 0..2, so a depth of 0.0125 is a gain of 0.025): 0.075 at the
  *      LFO's bottom, 0.1 at its top.
- *   4. pitch:  LFO 1 (±1) onto Saw 1's and Saw 2's `detune` (±1200 cents, a travel of 2400): ±12 cents is a depth of 0.005.
+ *   4. pitch:  LFO 1 (±1) onto Saw 1's and the pulse's `detune` (±1200 cents, a travel of 2400): ±12 cents is a depth of 0.005.
  *   5. pitch:  LFO 2 (±1) onto Saw 3's `detune`: ±6 cents is 0.0025.
- *   6. "pulse width": LFO 2 (0..1) onto Saw 2's `detune`, a swing of 24 cents (0.01 unipolar) from the knob's -12 up to +12.
+ *   6. pulse width: LFO 2 (0..1) onto the pulse's `width` (0.01 to 0.99, a travel of 0.98): 0.3 of it sweeps the width from
+ *      0.5 (a square) to 0.794, inside the 0.2 to 0.8 its aliasing is held to (decision 3).
  *
- * Its render differs from the chains' (peak 0.175 at 4.045 s, rms of the difference -46.5 dBFS) only in the cutoff; the level,
+ * In I2, before the pulse, its render differed from the chains' (peak 0.175 at 4.045 s, rms of the difference -46.5 dBFS) only in the cutoff; the level,
  * pitch and pulse-width routes match the chains to -160 dBFS and below. Two designed differences: the route clamps the cutoff
  * at the parameter's 20 kHz top, where the chains' `cutoff` input reached about 38 kHz at note onsets and the biquad held it
  * at 0.45 × fs (about -48 dBFS of the difference); and the filter reads its `cutoff` input at a 16-frame stretch's first frame
@@ -41,7 +42,7 @@ export const flagshipPatch = (): Patch =>
     [
       { id: 'note', type: 'note' },
       { id: 'osc1', type: 'oscillator', name: 'Saw 1', params: { waveform: 1, detune: -9 } },
-      { id: 'osc2', type: 'oscillator', name: 'Saw 2', params: { waveform: 1, detune: -12 } },
+      { id: 'osc2', type: 'oscillator', name: 'Pulse', params: { waveform: 2, detune: -12 } },
       { id: 'osc3', type: 'oscillator', name: 'Saw 3', params: { waveform: 1, detune: 9 } },
       { id: 'filt', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 170.5, resonance: 2 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.3, release: 0.3 } },
@@ -69,8 +70,8 @@ export const flagshipPatch = (): Patch =>
       'lfo1.out>osc1.param:detune@0.005',
       'lfo1.out>osc2.param:detune@0.005',
       'lfo2.out>osc3.param:detune@0.0025',
-      // 6: pulse width, as detune
-      'lfo2.uni>osc2.param:detune@0.01',
+      // 6: pulse width
+      'lfo2.uni>osc2.param:width@0.3',
       // the voice
       'osc1.out>filt.in',
       'osc2.out>filt.in',

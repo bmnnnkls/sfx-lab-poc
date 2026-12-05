@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type ControlOwner, controlGraph } from '../control'
+import type { ModuleDefinition, Patch } from '../patch'
 import { exampleProjects, loadFactoryModule } from '../examples'
 import { type AssetPayload, assetSignature } from '../preset'
 import { type Project, addTrack, busGroups, createAudioTrack, createDemoProject, createEmptyProject, createReturnTrack, createTrack, groupTrack } from '../project'
@@ -18,6 +19,10 @@ import { graphShape } from './clips'
  * Written again at I3b step 5, which rewired the content (signatures hold port ids): 131 of the 272 moved, the graphs holding a
  * bound or routed oscillator or a routed cutoff, every asset of the two examples (an asset carries the project's modules, and the
  * Organ, the Mallet and *Scale note* were rewired), and their Factory revisions; the Pad's and the Stab's voice count went to 16.
+ * I5 step 5 rewired the two FM graphs, the Mallet module and the FM bell Starter, to the oscillator's new `fm` (a share of the
+ * frequency, so the multiply by the note's frequency went): only the signatures of what holds one of them were retaken, in a
+ * fixture of their own (`fixtures/shipped-signatures-i5-step5.json`, 38 of the 272), and the test shows that every other one holds
+ * as the fixture above has it. The oscillator's new parameters and ports moved none: a signature holds wires, not a definition.
  */
 
 /** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */
@@ -43,7 +48,7 @@ const ownersOf = (project: Project): Array<[string, ControlOwner]> => [
 ]
 
 /** The signatures of every graph of a project, by `project/owner/domain/signature kind`. */
-const projectSignatures = (name: string, project: Project): Array<[string, string]> => {
+const projectSignatures = (name: string, project: Project, fm?: Set<string>): Array<[string, string]> => {
   const found: Array<[string, string]> = []
   for (const [at, owner] of ownersOf(project)) {
     const track = owner.kind === 'track' ? project.tracks.find((candidate) => candidate.id === owner.trackId) : undefined
@@ -51,16 +56,24 @@ const projectSignatures = (name: string, project: Project): Array<[string, strin
       const shape = graphShape(project, owner, domain)
       if (!shape) continue
       found.push([`${name}/${at}/${domain}/graph`, sha(shape.signature)])
+      const graph = domain === 'patch' && track?.kind === 'instrument' ? track.patch : controlGraph(project, owner, domain)
+      if (graph && holdsFm(graph, project.modules)) fm?.add(`${name}/${at}/${domain}/graph`)
       // A preset holds the graph as the project has it (modules not flattened), with the project's modules.
       const payload: AssetPayload =
         domain === 'patch' && track?.kind === 'instrument'
           ? { kind: 'instrument', patch: track.patch, noteGraph: track.noteGraph, voices: track.voices, modules: project.modules, sampleIds: [] }
           : { kind: domain === 'notes' ? 'note-effect' : 'audio-effect', graph: controlGraph(project, owner, domain)!, modules: project.modules, sampleIds: [] }
       found.push([`${name}/${at}/${domain}/asset`, sha(assetSignature(payload))])
+      if ((graph && holdsFm(graph, project.modules)) || project.modules.some((module) => holdsFm(module.patch, project.modules))) fm?.add(`${name}/${at}/${domain}/asset`)
     }
   }
   return found
 }
+
+/** Whether a graph has a wire into an oscillator's `fm`, itself or in a module it uses (the two FM graphs of I5 step 5). */
+const holdsFm = (graph: Patch, modules: readonly ModuleDefinition[], depth = 0): boolean =>
+  graph.connections.some((wire) => wire.to.port === 'fm') ||
+  (depth < 16 && graph.nodes.some((node) => node.type === 'module' && modules.some((module) => module.id === node.moduleId && holdsFm(module.patch, modules, depth + 1))))
 
 /** A project of the graphs a new instrument, audio and return track, a bus group and the master start with. */
 const defaultsProject = (): Project => {
@@ -100,13 +113,35 @@ const shippedSignatures = async (): Promise<Record<string, string>> => {
 
 const FIXTURE = new URL('./fixtures/shipped-signatures.json', import.meta.url)
 
+const RETAKEN = new URL('./fixtures/shipped-signatures-i5-step5.json', import.meta.url)
+
+/** The keys of the signatures whose graph, or the modules an asset carries, holds a wire into `fm`; and the Factory revisions of one. */
+const fmKeys = async (): Promise<Set<string>> => {
+  const fm = new Set<string>()
+  for (const example of exampleProjects) projectSignatures(example.id, built(example.create), fm)
+  projectSignatures('demo', built(createDemoProject), fm)
+  const factory = await loadFactoryModule()
+  projectSignatures('starters', built(factory.createStarters), fm)
+  projectSignatures('default', built(defaultsProject), fm)
+  factory.createFactoryCatalog().revisions.forEach((revision, at) => {
+    const payload = revision.payload
+    const graphs = payload.kind === 'instrument' ? [payload.patch, payload.noteGraph] : [payload.graph]
+    if ([...graphs, ...payload.modules.map((module) => module.patch)].some((graph) => holdsFm(graph, payload.modules))) fm.add(`factory/revisions/${at}/signature`)
+  })
+  return fm
+}
+
 describe('the shipped graphs', () => {
-  it('sign as they did before the channel override replaced the stereo flag', async () => {
+  it('sign as they did before the channel override replaced the stereo flag, but for what I5 step 5 retook', async () => {
     const signatures = await shippedSignatures()
-    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(FIXTURE, `${JSON.stringify(signatures, null, 1)}\n`)
-    const expected = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>
+    const pinned = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>
+    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(RETAKEN, `${JSON.stringify(Object.fromEntries(Object.entries(signatures).filter(([key, value]) => pinned[key] !== value)), null, 1)}\n`)
+    const retaken = JSON.parse(readFileSync(RETAKEN, 'utf8')) as Record<string, string>
     expect(Object.keys(signatures).length).toBeGreaterThan(100)
-    expect(signatures).toEqual(expected)
+    expect(signatures).toEqual({ ...pinned, ...retaken })
+    // Every retaken one moved, and none but those of what holds an FM graph: every other is the pinned one.
+    for (const [key, value] of Object.entries(retaken)) expect(value, key).not.toBe(pinned[key])
+    expect(Object.keys(retaken).sort()).toEqual([...(await fmKeys())].sort())
   })
 })
 

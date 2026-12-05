@@ -35,6 +35,8 @@ describe('the reference patches', () => {
     const types = flagshipPatch().nodes.map((node) => node.type)
     const count = (type: string) => types.filter((t) => t === type).length
     expect(count('oscillator')).toBe(3)
+    // Two saws and a pulse (I5 decision 25).
+    expect(flagshipPatch().nodes.filter((node) => node.type === 'oscillator').map((node) => node.params.waveform)).toEqual([1, 2, 1])
     expect(count('envelope')).toBe(2)
     expect(count('lfo')).toBe(2)
     expect(count('mapRange')).toBe(0)
@@ -42,7 +44,7 @@ describe('the reference patches', () => {
     expect(flagshipPatch().nodes.find((node) => node.type === 'filter')?.params.slope).toBe(1)
   })
 
-  it('the flagship voice has six chains of nine routes, and no binding but the saws’ pitch on the Note’s', () => {
+  it('the flagship voice has six chains of nine routes, and no binding but the oscillators’ pitch on the Note’s', () => {
     const connections = flagshipPatch().connections
     const routes = connections.filter((wire) => wire.role === 'route')
     const target = (wire: (typeof routes)[number]) => `${wire.to.node}.${wire.to.port}`
@@ -55,7 +57,7 @@ describe('the reference patches', () => {
         'n_lfo1.uni>n_level.param:gain@0.0125',
         'n_lfo2.out>n_osc3.param:detune@0.0025',
         'n_lfo2.uni>n_filt.param:cutoff@0.1204',
-        'n_lfo2.uni>n_osc2.param:detune@0.01',
+        'n_lfo2.uni>n_osc2.param:width@0.3',
         'n_note.velocity>n_filt.param:cutoff@0.301',
       ].sort(),
     )

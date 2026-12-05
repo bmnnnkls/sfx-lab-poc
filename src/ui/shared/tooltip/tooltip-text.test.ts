@@ -18,7 +18,7 @@ describe('tooltip text', () => {
   })
 
   it('an enum lists its options and its default by name', () => {
-    expect(paramFacts(spec('oscillator', 'waveform'))).toBe('Options: sine, saw, square, triangle · default sine')
+    expect(paramFacts(spec('oscillator', 'waveform'))).toBe('Options: sine, saw, pulse, triangle · default sine')
   })
 
   it('a MIDI note parameter is shown by note name', () => {

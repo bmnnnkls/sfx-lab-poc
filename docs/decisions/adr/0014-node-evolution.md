@@ -20,7 +20,7 @@ deciders: project owner
 
    | Node | Becomes |
    |---|---|
-   | `oscillator` | Band-limited VA oscillator (ADR-0011): PWM, sync, `fm` and `pm` inputs; a `pitch` parameter, without the `frequency` parameter and the `freq` and pitch-CV inputs (ADR-0003, ADR-0004) |
+   | `oscillator` | Band-limited VA oscillator (ADR-0011): sine, saw, pulse and triangle (the pulse at *square*'s index); `width`, `phase`, `retrigger` (free, note) and `lofi` (the naive waves, ADR-0011 rule 1); `pm`, `fm` and `sync` inputs; a `pitch` parameter, without the `frequency` parameter and the `freq` and pitch-CV inputs (ADR-0003, ADR-0004) |
    | `filter` | ZDF SVF with drive (ADR-0011), the static shelves and peak kept; key tracking as a pitch amount |
    | `envelope` | Curved DAHDSR with loop and velocity |
    | `lfo` | Adds phase, fade-in, smooth random and retrigger modes |

@@ -54,7 +54,7 @@ a mismatch, but never refuses. Modulation routes take their default polarity fro
 | `bipolar` | −1..+1 | Rests in the middle, swings both ways: LFO `out`, bend, random, Perlin. |
 | `unipolar` | 0..1 | Rests at 0, pushes one way: envelopes, velocity, pressure, CCs, macros, LFO `uni`. |
 | `gate` | 0 or 1; "on" is > 0.5 | Held for the note's length. |
-| `trigger` | a rise through 0.5 | A one-frame pulse, or a gate's onset. |
+| `trigger` | a rise through 0.5 | A one-frame pulse, or a gate's onset. The oscillator's `sync` reads a rise through 0, since its source is an audio wave ("Pitch" below). |
 | `phase` | 0..1, wraps | For phase-driven nodes (the oscillator's `pm` from I5, a future phasor). |
 | `value` | any, in the port's unit | Knobs, math, conversions, readouts. Read raw by a route. |
 
@@ -80,8 +80,11 @@ track, later a table) are typed settings with their own setters (ADR-0005), neve
   change of tuning is heard from the next note: sounding notes keep their pitch.
 * **Oscillators, the sampler, the comb or string, and key tracking read `pitch` only.** An oscillator's `pitch` is an
   audio-rate **parameter** (ADR-0004): its stored value sounds when nothing is wired (a drone), and `Note.pitch` is its
-  usual binding. There is no Hz input. Linear FM goes through the `fm` input, Hz added to the frequency the pitch makes
-  (from I3), and phase modulation through `pm` (from I5, ADR-0014).
+  usual binding. There is no Hz input. Linear FM goes through the `fm` input (`value`): a share of the frequency the pitch
+  makes, added to it, so 1 doubles it, below −1 the wave runs backwards, and an index means the same on every note (from I5;
+  Hz added from I3 to I5). Phase modulation goes through `pm` (`phase`: turns added to the phase, 1 a whole cycle), and hard
+  sync through `sync` (`trigger`, read there as a rise through 0, since its source is an audio wave; the restart is placed
+  between two frames by a line through them), both from I5 (ADR-0014).
 * **Pitch modulation is a route** on `pitch`, its depth shown in semitones (ADR-0004), not a scaled CV input. The
   oscillator's `pitchAmount` and `pitch` input and the filter's `cvAmount` and `cutoff` input go (I3).
 * **Key tracking** is a pitch amount around C4 (60): 1 means the cutoff follows the note one to one.

@@ -12,7 +12,9 @@ import type { TrackRuntime } from './track-runtime'
 
 /*
  * The quality setting from the project to the engine (I5 step 4, ADR-0011 rule 3): which graphs `diffProject` sends again when it
- * changes, what the install rebuilds and keeps, and the bounce's override. A test node declares `oversampling` (no shipped node does).
+ * changes, what the install rebuilds and keeps, and the bounce's override. A test node declares `oversampling`; the sound source is a
+ * noise, which declares none (the oscillator declares 1 since I5 step 5, so it would be rebuilt beside the test node). One test plays a
+ * shipped oscillator alone, with no test node.
  */
 
 const RATE = 48000
@@ -24,25 +26,25 @@ afterEach(() => {
   unregister = undefined
 })
 
-/** A sine through the test node, an enveloped gain and a shared delay into the Output. */
+/** A noise through the test node, an enveloped gain and a shared delay into the Output. */
 const withNode = (): Patch =>
   noteGraphFrom(
     [
       { id: 'note', type: 'note' },
-      { id: 'osc', type: 'oscillator', params: { waveform: 0 } },
+      { id: 'src', type: 'noise' },
       { id: 'os', type: OVERSAMPLED_TYPE },
       { id: 'env', type: 'envelope', params: { attack: 0.01, decay: 0.2, sustain: 0.8, release: 0.1 } },
       { id: 'amp', type: 'gain', params: { gain: 0.3 } },
       { id: 'room', type: 'delay', params: { time: 0.05, feedback: 0.5, mix: 0.4 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>os.in', 'os.out>amp.in', 'env.out>amp.cv', 'amp.out>room.in', 'room.out>out.in'],
+    ['note.gate>env.gate', 'src.out>os.in', 'os.out>amp.in', 'env.out>amp.cv', 'amp.out>room.in', 'room.out>out.in'],
   )
 
 const without = (): Patch =>
   noteGraphFrom(
-    [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'amp', type: 'gain', params: { gain: 0.3 } }, { id: 'out', type: 'output' }],
-    ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>out.in'],
+    [{ id: 'note', type: 'note' }, { id: 'src', type: 'noise' }, { id: 'amp', type: 'gain', params: { gain: 0.3 } }, { id: 'out', type: 'output' }],
+    ['src.out>amp.in', 'amp.out>out.in'],
   )
 
 const fxWithNode = (): Patch =>
@@ -87,7 +89,7 @@ describe('which graphs a change of quality sends again', () => {
     const nodes = [...command.plan.global.nodes, ...command.plan.shared.nodes, ...command.plan.voice.nodes]
     const qualities = (id: string) => new Set(nodes.find((node) => node.id === id)?.setups.map((setup) => setup.quality))
     expect(qualities('os')).toEqual(new Set(['high']))
-    for (const id of ['osc', 'env', 'amp', 'room']) expect(qualities(id), id).toEqual(new Set(['normal']))
+    for (const id of ['src', 'env', 'amp', 'room']) expect(qualities(id), id).toEqual(new Set(['normal']))
   })
 
   it('the settings\' override wins: a project\'s change under it sends nothing, the override against the project\'s own sends the plans', () => {
@@ -144,22 +146,65 @@ describe('the install after a change of quality', () => {
     const tail = render(edited, 200)
     const unedited = render(twin, 200)
 
-    // The node was built again, at high, a declared 1 now running at 2; the delay and the oscillator are the instances they were.
+    // The node was built again, at high, a declared 1 now running at 2; the delay and the noise are the instances they were.
     const rebuilt = created.slice(createdBefore)
     expect(rebuilt.length).toBeGreaterThan(0)
     expect(rebuilt.every((entry) => entry.quality === 'high' && entry.factor === 2)).toBe(true)
     const afterRuns = instrumentRuns(instrumentOf(edited, a.id))
     expect(afterRuns.get('os')![0]).not.toBe(beforeRuns.get('os')![0])
-    for (const id of ['room', 'osc', 'env', 'amp']) {
+    for (const id of ['room', 'src', 'env', 'amp']) {
       expect(afterRuns.get(id)).toHaveLength(beforeRuns.get(id)!.length)
       afterRuns.get(id)!.forEach((node, k) => expect(node, `${id} ${k}`).toBe(beforeRuns.get(id)![k]))
     }
-    // Held: the note is still held, and sounds after the dip. A held note's peak over the last 50 blocks is 0.26 with this patch, a
-    // released note's delay tail 1.7e-3, so 0.05 tells them apart.
+    // Held: the note is still held, and sounds after the dip. A held note's peak over the last 50 blocks is 0.12 with this patch
+    // (0.26 with the sine it had before I5 step 5); a released note leaves only the delay's tail, released 0.1 s before that window.
     expect(instrumentOf(edited, a.id).voiceNotes()).toHaveLength(1)
     expect(Math.max(...tail.subarray(tail.length - 50 * BLOCK).map(Math.abs))).toBeGreaterThan(0.05)
     // The dip is there: somewhere in the first 20 ms the output is under the unedited one's.
     expect(tail.subarray(0, 2 * 240 + BLOCK).some((value, i) => Math.abs(value) < Math.abs(unedited[i] as number) - 1e-6)).toBe(true)
+  })
+
+  it('a shipped oscillator (it declares 1) gets `high` in its setup and is rebuilt; the envelope, the gain and the delay are kept', () => {
+    const patch = noteGraphFrom(
+      [
+        { id: 'note', type: 'note' },
+        { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
+        { id: 'env', type: 'envelope', params: { attack: 0.01, decay: 0.2, sustain: 0.8, release: 0.1 } },
+        { id: 'amp', type: 'gain', params: { gain: 0.3 } },
+        { id: 'room', type: 'delay', params: { time: 0.05, feedback: 0.5, mix: 0.4 } },
+        { id: 'out', type: 'output' },
+      ],
+      ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>room.in', 'room.out>out.in'],
+    )
+    const a = createTrack('A', 1, patch)
+    const normal = projectOf(a)
+    const high = setProjectQuality(normal, 'high')
+    const commands = plan(normal, high)
+    const [command] = commands
+    expect(typesOf(commands)).toEqual([`track/setPatch:${a.id}`])
+    if (command?.type !== 'track/setPatch' || !command.plan) throw new Error('no plan')
+    const nodes = [...command.plan.global.nodes, ...command.plan.shared.nodes, ...command.plan.voice.nodes]
+    const qualities = (id: string) => new Set(nodes.find((node) => node.id === id)?.setups.map((setup) => setup.quality))
+    expect(qualities('osc')).toEqual(new Set(['high']))
+    for (const id of ['env', 'amp', 'room']) expect(qualities(id), id).toEqual(new Set(['normal']))
+
+    const engine = new Engine(RATE)
+    for (const next of plan(null, normal)) engine.apply(next)
+    engine.apply({ type: 'track/noteOn', trackId: a.id, note: { sourceId: 'keys', channel: 0, noteId: 'n' }, pitch: 57, velocity: 0.9 })
+    render(engine, 40)
+    const beforeRuns = instrumentRuns(instrumentOf(engine, a.id))
+    for (const next of commands) engine.apply(next)
+    const tail = render(engine, 100)
+    const afterRuns = instrumentRuns(instrumentOf(engine, a.id))
+    expect(afterRuns.get('osc')!.length).toBeGreaterThan(0)
+    afterRuns.get('osc')!.forEach((node, k) => expect(node, `osc ${k}`).not.toBe(beforeRuns.get('osc')![k]))
+    for (const id of ['room', 'env', 'amp']) {
+      expect(afterRuns.get(id)).toHaveLength(beforeRuns.get(id)!.length)
+      afterRuns.get(id)!.forEach((node, k) => expect(node, `${id} ${k}`).toBe(beforeRuns.get(id)![k]))
+    }
+    // The held note sounds on through the rebuilt oscillator.
+    expect(instrumentOf(engine, a.id).voiceNotes()).toHaveLength(1)
+    expect(Math.max(...tail.subarray(tail.length - 50 * BLOCK).map(Math.abs))).toBeGreaterThan(0.05)
   })
 
   it('keeps the delay\'s tail: with the note released and the delay ringing, the output is the unedited render bit for bit once the dip is over', () => {
@@ -202,8 +247,8 @@ describe('the install after a change of quality', () => {
       )
     // An envelope that ends the voice with the note, so nothing but the delay's tail is left to hear.
     const voice = noteGraphFrom(
-      [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'env', type: 'envelope', params: { attack: 0.01, decay: 0.2, sustain: 0.8, release: 0.05 } }, { id: 'amp', type: 'gain', params: { gain: 0.3 } }, { id: 'out', type: 'output' }],
-      ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+      [{ id: 'note', type: 'note' }, { id: 'src', type: 'noise' }, { id: 'env', type: 'envelope', params: { attack: 0.01, decay: 0.2, sustain: 0.8, release: 0.05 } }, { id: 'amp', type: 'gain', params: { gain: 0.3 } }, { id: 'out', type: 'output' }],
+      ['note.gate>env.gate', 'src.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
     )
     const a = { ...createTrack('A', 1, voice), fx: fx() }
     const normal = projectOf(a)

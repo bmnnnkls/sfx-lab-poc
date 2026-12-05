@@ -225,7 +225,9 @@ export interface NodeSetup {
   readonly voiceSalt: number
   /**
    * The instance's unison lane in its voice, 0 to the lane count − 1, ordered from the centre outwards (ADR-0007 rule 3); 0 outside a
-   * voice and without unison. An oscillator starts at its lane's phase (`lanePhase`, `dsp/random.ts`), 0 for lane 0.
+   * voice and without unison. An oscillator starts, and restarts after `reset()`, at its `phase` plus its frequency times the lane's
+   * time offset (the lane's fixed draw, `lanePhase` in `dsp/random.ts`, times 50 ms; 0 for lane 0), so oscillators of a lane keep
+   * their relation at any frequency ratio.
    */
   readonly lane: number
 }

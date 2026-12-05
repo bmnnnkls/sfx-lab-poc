@@ -38,7 +38,7 @@ describe('parameter sockets in a patch', () => {
 
   it('draws the socket of a main-input parameter (a pitch, `ParamSpec.mainInput`) in that input’s place: after the audio inputs, before the rest (ADR-0003 "Port order" rule 1)', () => {
     const ids = (type: string) => describeNode(build(type).nodes[0]!)!.inputs.map((port) => port.id)
-    expect(ids('oscillator')).toEqual(['param:pitch', 'fm', 'param:detune', 'param:active'])
+    expect(ids('oscillator')).toEqual(['param:pitch', 'pm', 'fm', 'sync', 'param:detune', 'param:width', 'param:phase', 'param:active'])
     expect(ids('sampler')).toEqual(['param:pitch', 'gate', 'param:root', 'param:start', 'param:tune', 'param:active'])
     expect(ids('comb').slice(0, 3)).toEqual(['in', 'param:pitch', 'param:transpose'])
     // Every main-input parameter of the registry is a pitch with a socket, and nothing else moves.

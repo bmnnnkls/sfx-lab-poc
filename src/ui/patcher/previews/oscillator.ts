@@ -1,6 +1,7 @@
 import { type Preview, type Values, clamp } from './types'
 import { wavePoints } from './waves'
 
+/** The waves by index (`waveform`): index 2 is the pulse since I5 step 5, drawn as the square, its width of 0.5 (I5 step 11 draws the width). */
 const SHAPES = ['sine', 'saw', 'square', 'triangle'] as const
 
 /** Pitch in cycles across the picture: one at the bottom of the range, eight near the top (octaves, not Hz, so it reads as pitch). */

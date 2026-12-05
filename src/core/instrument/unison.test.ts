@@ -288,13 +288,14 @@ describe('a unison set on the running instrument', () => {
 })
 
 describe('the lanes’ seeds and phases', () => {
-  it('starts each lane’s oscillators at its own fixed phase, 0 for lane 0, the same in two builds', () => {
-    const phases = Array.from({ length: 8 }, (_, lane) => lanePhase(lane))
-    expect(phases[0]).toBe(0)
-    expect(new Set(phases).size).toBe(8)
-    for (const phase of phases) expect(phase >= 0 && phase < 1).toBe(true)
-    // A saw's first frame is 2 · phase − 1: each lane's own, read through a hard-spread pair's two channels.
-    const saw = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>out.in'])
+  it('starts each lane’s oscillators at its own time offset, its fixed draw times 50 ms (0 for lane 0), the same in two builds', () => {
+    const draws = Array.from({ length: 8 }, (_, lane) => lanePhase(lane))
+    expect(draws[0]).toBe(0)
+    expect(new Set(draws).size).toBe(8)
+    for (const draw of draws) expect(draw >= 0 && draw < 1).toBe(true)
+    // A Lo-fi saw's first frame is 2 · phase − 1 (no correction, no delay), the phase the frequency times the lane's offset
+    // (I5 step 5, X22): each lane's own, read through a hard-spread pair's two channels.
+    const saw = noteGraphFrom([{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1, lofi: 1 } }, { id: 'out', type: 'output' }], ['note.pitch>osc.param:pitch', 'osc.out>out.in'])
     const build = () => {
       const instrument = instrumentOf(saw, 2, unison(2, 0, 1))
       instrument.noteOn(60)
@@ -302,9 +303,14 @@ describe('the lanes’ seeds and phases', () => {
     }
     const [first, second] = [build(), build()]
     expect(same(first[0]!, second[0]!) && same(first[1]!, second[1]!)).toBe(true)
+    const start = (lane: number): number => {
+      const turns = 440 * 2 ** ((60 - 69) / 12) * lanePhase(lane) * 0.05
+      return turns - Math.floor(turns)
+    }
     // Lane 0 is right of centre in a pair, lane 1 left; the level 1/√2 and the balance's √2 at a hard side make 1.
-    expect(first[1]![0]).toBeCloseTo(2 * lanePhase(0) - 1, 5)
-    expect(first[0]![0]).toBeCloseTo(2 * lanePhase(1) - 1, 5)
+    expect(first[1]![0]).toBeCloseTo(2 * start(0) - 1, 5)
+    expect(first[0]![0]).toBeCloseTo(2 * start(1) - 1, 5)
+    expect(start(1)).not.toBeCloseTo(lanePhase(1), 2)
   })
 
   it('draws each lane’s noise from its own salt, lane 0 the slot’s', () => {

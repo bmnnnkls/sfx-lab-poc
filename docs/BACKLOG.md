@@ -548,6 +548,20 @@ Things that shipped without the check their plan asked for.
   fundamental is weak and its folding harmonics strong. A longer kernel (six points or more) or the oscillator at 2×
   under *Normal* would fix it, at a cost in CPU and delay. Accepted by the owner on 2026-12-05 and recorded with a
   ratchet (I5 steps 2 and 5).
+- **X34 Hard sync aliases more.** At *Normal* a saw hard-synced at ratio 2.7 reads −43.3 dB in band at C7 and −45.7
+  at 2000.5 Hz, and at ratio 1.5 −49.0 at 2000.5 Hz, against the 50 dB floor; *High* reads −76 to −82. An independent
+  synced saw built in the test with exact reset times reads the same within 0.3 dB: a synced wave's fundamental is
+  the master's, about 9 dB under its loudest harmonic, and the figure is taken against the fundamental (against the
+  loudest harmonic C7 at 2.7 reads about −52). Fixes: the oscillator at 2× while `sync` is wired (wiring it already
+  rebuilds the node; about 3.2 µs a block against 1.7), or a longer kernel. Accepted by the owner on 2026-12-05 and
+  recorded with a ratchet (I5 step 5); the tripwire is the listening check after step 6: if synced leads sound
+  harsh, 2× while `sync` is wired.
+- **X35 Higher peaks at *High*.** Under *High* the oscillator's 2× core comes down through the polyphase IIR
+  halfband, whose phase shift near the top of the band raises the corrected waves' peaks: a saw at 110 Hz 1.42
+  against 1.11 at *Normal*, a pulse about 1.45, 1.59 on a wave switch; the harmonic levels are within 0.15 dB of
+  1/k. An export at *High* of a mix near 0 dBFS can clip where *Normal* does not. Recorded by the owner on
+  2026-12-05 (I5 step 5); the tripwire is an export at *High* that clips where *Normal* does not, and the fix a
+  linear-phase downsampler for the bounce.
 
 ## Effects and audio editing
 

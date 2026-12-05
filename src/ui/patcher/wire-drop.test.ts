@@ -10,11 +10,11 @@ describe('targetInput', () => {
   it('a signal goes into a node\'s own input, not into a setting', () => {
     expect(into('filter', 'signal')).toBe('in')
     expect(into('gain', undefined)).toBe('in')
-    expect(into('oscillator', 'signal')).toBe('fm') // its own input since I3b step 5 (its pitch is a parameter)
+    expect(into('oscillator', 'signal')).toBe('pm') // its first own input: `pm`, `fm`, `sync` since I5 step 5 (its pitch is a parameter since I3b step 5)
   })
 
   it('a control with no input of its own to go to lands on a setting socket', () => {
-    expect(into('oscillator', 'control')).toBe('fm') // a control also fits a signal input
+    expect(into('oscillator', 'control')).toBe('pm') // a control also fits a signal input
     expect(into('control', 'control')).toBeUndefined() // a control has no inputs at all
     expect(into('envelope', 'control')).toBe('gate')
   })

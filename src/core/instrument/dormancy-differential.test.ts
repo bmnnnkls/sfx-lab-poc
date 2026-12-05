@@ -71,6 +71,9 @@ const rngOf = (seed: number): (() => number) => {
 /** The click bound: the largest second difference on the 110 Hz sine at −20 dBFS (`module-scopes.test.ts`). */
 const CLICK = -60
 
+/** The frames of the oscillator's own onset: two of its delay, then its sine from 0 (I5 step 5). */
+const ONSET = 4
+
 /** The node types that keep nothing from block to block: their wake from dormancy changes nothing heard. */
 const STATELESS: ReadonlySet<string> = new Set(['trackIn', 'trackOut', 'output', 'gain', 'pan', 'add', 'compare', 'control', 'display', 'send'])
 
@@ -123,7 +126,9 @@ describe('the module-use cells, walked and not', () => {
       if (walked.wokeAt === cell.total) whole++
       // From a stateful wake on the renders part (a phase, a line), but what woke comes in over a fade: no step (the click bound of
       // `module-scopes.test.ts` on the 110 Hz sine at −20 dBFS; measured, the worst cell −84.0 dBFS against −84.4 without the walks).
-      const click = walked.wokeAt < cell.total ? secondDifference(walked.out, walked.wokeAt - 2) : -Infinity
+      // Never before frame 4: the voice's sine starts from 0 two frames late (I5 step 5), a corner of its own at frame 3 that a wake
+      // there (with blocks of one frame, a part asleep while the sine's first frames are 0) does not make.
+      const click = walked.wokeAt < cell.total ? secondDifference(walked.out, Math.max(ONSET, walked.wokeAt - 2)) : -Infinity
       if (click > CLICK) failures.push(`${cell.family}: ${cell.name}: a step after the wake, ${click.toFixed(1)} dBFS`)
       dormant += walked.dormant
       compared += walked.wokeAt

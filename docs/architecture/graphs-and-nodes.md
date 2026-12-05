@@ -302,9 +302,9 @@ parameter.
   with `format: 'midiNote'`, which makes their socket carry `pitch`), defaulting to 57 (220 Hz) on the oscillator and
   the comb and 60 on the sampler. Bound to `Note.pitch` they play the notes, and the bend and the glide with them;
   unwired, at their stored value, a drone. There is no Hz input. The oscillator's frequency is `440 · 2^((pitch − 69)/12
-  + detune/1200)` plus its `fm` input; the sampler plays at `2^((pitch − root)/12)` times Tune's ratio and the sample's
-  rate ratio, exactly 1 at a pitch equal to the root; the comb rings at `pitch + transpose` (±36 semitones), held to 20
-  Hz to 8 kHz.
+  + detune/1200)` times `1 + fm`, its `fm` input a share of the frequency the pitch makes (ADR-0003); the sampler
+  plays at `2^((pitch − root)/12)` times Tune's ratio and the sample's rate ratio, exactly 1 at a pitch equal to the
+  root; the comb rings at `pitch + transpose` (±36 semitones), held to 20 Hz to 8 kHz.
 * **Conversion.** The exponential is worked out with `2 **` while no buffer feeds the parameter and per frame through `exp2`
   or `exp2At` ([ADR-0005](../decisions/adr/0005-node-contract.md) rule 7) when one does. The oscillator and the sampler do it
   only when the pitch, the detune or the root differs from the last one converted; the comb's per-block `derive` converts
@@ -441,8 +441,8 @@ output you wire into another node's input.
   echo returns use it (0.75 beats, and a *Time* knob from an eighth of a beat to two beats in steps of an eighth of a beat).
 * **Oscillator pitch** is a parameter, a note number (0 to 135, default 57, 220 Hz; ADR-0003), bound to `Note.pitch` to play notes,
   its modulation a route in semitones (one over the knob's 135 per semitone); it converts once per block while it holds still and per
-  frame through `exp2` while it moves (ADR-0005 rule 7). Its `fm` input is linear FM, Hz added to the frequency per frame; below 0 Hz
-  the phase runs backwards, wrapped into 0 to 1. Its socket is drawn first, in the main input's place (`ParamSpec.mainInput`).
+  frame through `exp2` while it moves (ADR-0005 rule 7). Its `fm` input is linear FM, a share of the frequency the pitch makes added to it
+  per frame, so 1 doubles it and an index means the same on every note; below −1 the phase runs backwards, wrapped into 0 to 1. Its socket is drawn first, in the main input's place (`ParamSpec.mainInput`).
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always

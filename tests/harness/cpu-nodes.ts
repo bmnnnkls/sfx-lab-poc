@@ -2,7 +2,7 @@ import { GROUP_IN_TYPE, MASTER_IN_TYPE, RETURN_IN_TYPE, SEND_TYPE, TRACK_AUDIO_T
 import { MAX_BLOCK_FRAMES } from '../../src/core/dsp/block'
 import { createRng } from '../../src/core/dsp/random'
 import { voiceFacts } from '../../src/core/dsp/voice-facts'
-import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext } from '../../src/core/dsp/types'
+import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, PortSpec, ProcessContext, Quality } from '../../src/core/dsp/types'
 import { CONTROL_PORTS } from '../../src/core/patch'
 import { type SampleData, SampleBank } from '../../src/core/sample'
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
@@ -46,10 +46,11 @@ const FILL_NAMES: Readonly<Record<Fill, string>> = {
 
 /**
  * The oscillator has no Hz input since I3b step 5: its pitch is a parameter, and the row plays it at its default, 57 (220 Hz),
- * the operating point a constant 220 Hz on its old `freq` input gave it (decision 194). `fm` (its linear FM, I3b step 4) is left
- * unconnected, as most patches leave it, so the row is the plain oscillator; `wiredCases` runs it wired.
+ * the operating point a constant 220 Hz on its old `freq` input gave it (decision 194). Its `pm`, `fm` and `sync` (I5 step 5) are
+ * left unconnected, as most patches leave them, so the row is the plain oscillator; `wiredCases` runs each wired.
  */
-const FM_PORT = 'fm'
+const UNWIRED_PORTS: readonly string[] = ['fm', 'pm', 'sync']
+const UNWIRED: ReadonlySet<string> = new Set(UNWIRED_PORTS.map((port) => `oscillator:${port}`))
 /** The ports that carry a gate or a trigger. */
 const GATE_PORTS: ReadonlySet<string> = new Set(['gate', 'trigger', 'roll'])
 /**
@@ -67,7 +68,7 @@ const fillOf = (definition: NodeDefinition, port: PortSpec): Fill => {
   if (port.kind === 'notes') return 'none'
   // A control port (an indicator's input) and a modulation input (one channel in a node that runs one copy per channel).
   if (CONTROL_PORTS[type]?.includes(port.id) === true || (port.channels === 1 && (definition.channels ?? 'lift') === 'lift')) return 'half'
-  if (port.id === FM_PORT) return 'none'
+  if (UNWIRED.has(`${type}:${port.id}`)) return 'none'
   if (GATE_PORTS.has(port.id) || GATE_INPUTS.has(`${type}:${port.id}`)) return 'gate'
   if (port.id === RESET_PORT) return 'reset'
   return 'noise'
@@ -285,14 +286,14 @@ export class NodeCase {
 const channelsOf = (port: PortSpec, width: number): number => (port.kind === 'notes' ? 1 : (port.channels ?? width))
 
 /** The node, as the plan executor makes one: created, its parameters at their defaults, its sample and track chosen. `channel` is a lifted copy's. */
-const makeDsp = (definition: NodeDefinition, channels: number, channel = 0): DspNode => {
+const makeDsp = (definition: NodeDefinition, channels: number, channel = 0, quality: Quality = 'normal'): DspNode => {
   const dsp = definition.create({
     sampleRate: SAMPLE_RATE,
     structural: Float64Array.from(definition.params, (spec) => (spec.structural === true ? spec.default : 0)),
     channels,
     layout: layoutOf(channels),
     channel,
-    quality: 'normal',
+    quality,
     voiceSalt: 0,
     lane: 0,
   })
@@ -308,7 +309,7 @@ const GRAPH_ENDS: ReadonlySet<string> = new Set(['trackOut', 'returnIn', 'groupI
  * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
  * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made. `reads`: the outputs something reads, by id (all of them).
  */
-export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}, reads?: readonly string[]): NodeCase => {
+export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}, reads?: readonly string[], quality: Quality = 'normal'): NodeCase => {
   const policy = definition.channels ?? 'lift'
   // The ends of a graph run at two channels, the default layout, as their ports declared before I3a step 6 (I2's baseline rows), whatever the case's name says.
   const count = stereo === true ? 2 : stereo === false ? (GRAPH_ENDS.has(definition.type) ? 2 : 1) : stereo
@@ -338,7 +339,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
     })
     const values = Float64Array.from(definition.params, (spec) => spec.default)
     return {
-      dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? count : 1, lifted ? copy : 0),
+      dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? count : 1, lifted ? copy : 0, quality),
       io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)), read },
       frame: { values, buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) },
       moving,
@@ -353,7 +354,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}${reads === undefined ? '' : `/reads-${reads.join('-')}`}`,
+    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}${reads === undefined ? '' : `/reads-${reads.join('-')}`}${quality === 'normal' ? '' : `/${quality}`}`,
     ctx,
     copies,
   )
@@ -367,11 +368,15 @@ export const nodeCases = (): NodeCase[] => {
 
 /**
  * The inputs the plain rows leave unconnected, wired, each a case of its own after the others so every earlier row keeps its
- * place: the oscillator's `fm` (I3b step 4) on the 220 Hz sine at -12 dBFS, ±0.25 Hz of linear FM, `node/oscillator/fm`.
+ * place, then the oscillator at `high` (I5 step 5): its `fm` on the 220 Hz sine at -12 dBFS (`node/oscillator/fm`; a quarter of
+ * the frequency each way since I5, ±0.25 Hz of it in Hz before), its `pm` on the same sine (a quarter of a cycle each way,
+ * `node/oscillator/pm`), and its `sync` on it (a reset once a cycle of the 220 Hz it plays itself, every reset through the
+ * correction, `node/oscillator/sync`); then the plain oscillator at 2× (`node/oscillator/high`).
  */
 export const wiredCases = (): NodeCase[] => {
   const ctx = nodeContext()
-  return nodeDefinitions.filter((definition) => definition.inputs.some((port) => port.id === FM_PORT)).map((definition) => caseOf(definition, false, ctx, { [FM_PORT]: 'sine' }))
+  const oscillator = requireNodeDefinition('oscillator')
+  return [...UNWIRED_PORTS.map((port) => caseOf(oscillator, false, ctx, { [port]: 'sine' })), caseOf(oscillator, false, ctx, {}, undefined, 'high')]
 }
 
 /** The outputs of the Note node a usual voice reads: an oscillator's pitch, an envelope's gate, a gain's velocity. */

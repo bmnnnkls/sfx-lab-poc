@@ -25,8 +25,16 @@ const VALUE_PARAMS: Readonly<Record<string, readonly string[]>> = { value: ['val
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value))
 
 /**
+ * Settings Randomize leaves as they are, by node type: a deliberate sound choice, not a variation (the oscillator's *Lo-fi*, the naive
+ * waves before I5; the owner, 2026-12-05). Left out before anything is drawn, as the switch is. Named one by one: the general rule
+ * that would take it in, every structural setting, would also stop rolling the downmix's layout and the reverb's spread, which roll.
+ */
+const SOUND_CHOICES: Readonly<Record<string, readonly string[]>> = { oscillator: ['lofi'] }
+
+/**
  * The settings `randomizeParams` would touch: numbers within a knob-sized range and choices, on nodes that are not locked, leaving
- * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, switches and indicators (a switch is for pressing), and every part's `active` (Randomize never switches a part off).
+ * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, switches and indicators (a switch is for pressing), every part's `active` (Randomize never switches a part off), and the
+ * sound choices of `SOUND_CHOICES` (the oscillator's `lofi`).
  */
 export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: RandomizeOptions): Patch => {
   const amount = clamp(Number.isFinite(options.amount ?? 1) ? (options.amount ?? 1) : 1, 0, 1)
@@ -45,6 +53,7 @@ export const randomizeParams = (patch: Patch, modules: ModuleLibrary, options: R
     for (const spec of shape.params) {
       // A switch is no setting to roll (ADR-0008 rule 1): left out before anything is drawn, so every seed gives what it gave before.
       if (spec.id === ACTIVE_PARAM) continue
+      if (SOUND_CHOICES[node.type]?.includes(spec.id) === true) continue
       if (allowed && !allowed.includes(spec.id)) continue
       if (bound.has(spec.id)) continue
       const live = resolveSpec(node, spec)

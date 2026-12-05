@@ -65,9 +65,9 @@ const FAST = 2 ** -24 + 5e-9
 const sine = (frames: number, hz: number, at = 0, amplitude = 1) => Float32Array.from({ length: frames }, (_, i) => amplitude * Math.sin((2 * Math.PI * hz * (at + i)) / RATE))
 
 describe('the audio-rate parameters', () => {
-  it('are the four of decision 4 (the oscillator’s pitch in place of its frequency since I3b step 5) and the pitches of the sampler and the comb (I3b step 4), and no other parameter of the registry', () => {
+  it('are the four of decision 4 (the oscillator’s pitch in place of its frequency since I3b step 5), the pitches of the sampler and the comb (I3b step 4) and the oscillator’s width (I5 step 5), and no other parameter of the registry', () => {
     const audio = nodeDefinitions.flatMap((definition) => definition.params.filter((spec) => spec.rate === 'audio').map((spec) => `${definition.type}.${spec.id}`))
-    expect(audio.sort()).toEqual(['comb.pitch', 'filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.pitch', 'sampler.pitch'])
+    expect(audio.sort()).toEqual(['comb.pitch', 'filter.cutoff', 'gain.gain', 'oscillator.detune', 'oscillator.pitch', 'oscillator.width', 'sampler.pitch'])
     const plan = compileGraphPlan({ nodes: [node('g', 'gain'), node('p', 'pan'), node('k', 'trackIn')], connections: [wire('a', 'k.out', 'g.param:gain'), wire('b', 'k.out', 'p.param:pan')] }, { sampleRate: RATE })
     expect(plan.stage.nodes.flatMap((planNode) => planNode.tables.map((table) => `${planNode.id}:${table.rate}`))).toEqual(['g:audio', 'p:block'])
   })
@@ -312,6 +312,7 @@ describe('a source that moves: the formula at every frame', () => {
  * output's own float32 rounding. Nothing looser: the per-frame errors could all fall one way.
  */
 describe('a route on the oscillator’s frequency and on its detune follows a reference sweep', () => {
+  const LATE = 2
   const SECONDS = 1.5
   const BLOCKS = Math.round((SECONDS * RATE) / FRAMES)
 
@@ -321,7 +322,10 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
     const out = new Float32Array(BLOCKS * FRAMES)
     for (let block = 0; block < BLOCKS; block++) out.set(graph.process([source.subarray(block * FRAMES, (block + 1) * FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), block * FRAMES)
     const frequencies = Float64Array.from(source, (s) => frequencyAt(s))
-    return { out, frequencies }
+    // The oscillator runs two frames late in every wave (I5 step 5, its edge correction's delay; the sine delays itself the same):
+    // its frame n + 2 is the reference's frame n. Its first two frames are the silence it starts from.
+    expect(Array.from(out.subarray(0, LATE))).toEqual([0, 0])
+    return { out: out.subarray(LATE), frequencies }
   }
 
   /**
@@ -365,7 +369,7 @@ describe('a route on the oscillator’s frequency and on its detune follows a re
     })
     const rampedOut = reference(ramped).ref
     let rampedOff = 0
-    for (let n = 0; n < out.length; n++) rampedOff = Math.max(rampedOff, Math.abs(rampedOut[n]! - ref[n]!) / bound[n]!)
+    for (let n = 0; n < frequencies.length; n++) rampedOff = Math.max(rampedOff, Math.abs(rampedOut[n]! - ref[n]!) / bound[n]!)
     return { worst, error, rampedOff }
   }
 

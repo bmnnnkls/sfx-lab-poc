@@ -2843,7 +2843,9 @@ describe('one stop, one wake: when a node last ran, and where its parameters sta
       renderOf(instrument, 4)
       expect(filter.resets()).toBe(1)
       expect(filter.calls()).toBe(ran + 3)
-      expect(filter.click()).toBeLessThan(-60)
+      // From the second block: the sine's own onset at the voice's start (from 0, a corner of −42.9 dBFS two frames into what the
+      // filter takes, since the oscillator runs two frames late from I5 step 5) is not the wake's.
+      expect(filter.click(BLOCK)).toBeLessThan(-60)
     })
   })
 })

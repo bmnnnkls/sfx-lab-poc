@@ -51,7 +51,8 @@ const basicSynth = (): Patch =>
 /**
  * Two-operator FM: a modulator at `Ratio` times the pitch bends the pitch of a sine carrier, by an amount (the index) that falls
  * with an envelope, so the note strikes bright and rings out pure. The ratio goes in as semitones above the note's pitch; the
- * modulation is linear FM, Hz into the carrier's `fm` input: the modulator times the note's frequency times the index.
+ * modulation is linear FM into the carrier's `fm` input, a share of the carrier's frequency (I5 step 5): the modulator times the
+ * index, so the index means the same on every note.
  */
 const fmBell = (): Patch =>
   patchOf(
@@ -60,7 +61,6 @@ const fmBell = (): Patch =>
       { id: 'ratioSt', type: 'ratioToSemitones', name: 'Ratio in semitones' },
       { id: 'modPitch', type: 'add', name: 'Modulator pitch' },
       { id: 'mod', type: 'oscillator', name: 'Modulator', params: { waveform: 0 } },
-      { id: 'indexHz', type: 'multiply', name: 'Index in Hz' },
       { id: 'indexEnv', type: 'envelope', name: 'Brightness fall', params: { attack: 0.001, decay: 0.6, sustain: 0, release: 0.6 } },
       { id: 'indexNow', type: 'multiply', name: 'Index over time' },
       { id: 'wobble', type: 'multiply', name: 'Modulation' },
@@ -79,12 +79,10 @@ const fmBell = (): Patch =>
       'ratio.out>ratioSt.ratio',
       'ratioSt.out>modPitch.b',
       'modPitch.out>mod.param:pitch',
-      'note.frequency>indexHz.a',
-      'index.out>indexHz.b',
       'note.gate>indexEnv.gate',
       'fall.out>indexEnv.param:decay',
       'fall.out>indexEnv.param:release',
-      'indexHz.out>indexNow.a',
+      'index.out>indexNow.a',
       'indexEnv.out>indexNow.b',
       'mod.out>wobble.a',
       'indexNow.out>wobble.b',

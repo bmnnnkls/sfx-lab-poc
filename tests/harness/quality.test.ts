@@ -250,9 +250,9 @@ describe('the harmonics of a pulse and a sine', () => {
 })
 
 describe('the node driver and the thump probe', () => {
-  it('renders the oscillator’s naive saw as the saw computed here, to a thousandth', () => {
+  it('renders the oscillator’s naive saw (*Lo-fi* since I5 step 5, a structural parameter the driver passes to `create`) as the saw computed here, to a thousandth', () => {
     const hz = hzOf(96)
-    const rendered = drive({ type: 'oscillator', frames: LENGTH, params: { waveform: 1, pitch: 96 } })
+    const rendered = drive({ type: 'oscillator', frames: LENGTH, params: { waveform: 1, pitch: 96, lofi: 1 } })
     const own = naiveSaw(hz)
     let worst = 0
     for (let n = 0; n < 4096; n++) worst = Math.max(worst, Math.abs((rendered[n] as number) - (own[n] as number)))

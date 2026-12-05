@@ -30,7 +30,12 @@ const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, v) => sum + 
 describe('dsp nodes', () => {
   it('oscillator produces the requested frequency', () => {
     // 480 Hz as a pitch: 69 + 12 · log2(480 / 440).
-    const out = run('oscillator', null, { pitch: 69 + 12 * Math.log2(480 / 440), waveform: 0 })
+    // In blocks of 128, the most the engine hands a node (`MAX_BLOCK_FRAMES`): the oscillator's scratch is that long (I5 step 5).
+    const node = probeOf(requireNodeDefinition('oscillator'), SAMPLE_RATE)
+    node.set('pitch', 69 + 12 * Math.log2(480 / 440))
+    node.set('waveform', 0)
+    const out = new Float32Array(1024)
+    for (let at = 0; at < out.length; at += 128) node.process(context(128), [null], [out.subarray(at, at + 128)])
     let crossings = 0
     for (let i = 1; i < out.length; i++) if (out[i - 1]! < 0 && out[i]! >= 0) crossings++
 

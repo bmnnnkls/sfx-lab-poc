@@ -18,8 +18,12 @@ export interface Drive {
   readonly quality?: 'draft' | 'normal' | 'high'
   /** Frames to render; made up to whole blocks inside, and returned as asked. */
   readonly frames: number
-  /** The signal on the node's first input; the node's other inputs are unconnected. */
+  /** The signal on the node's first input; the node's other inputs are unconnected unless `inputs` names them. */
   readonly input?: ArrayLike<number>
+  /** Signals on inputs by id (the oscillator's `fm`, `pm`, `sync`), each frame by frame from the first. */
+  readonly inputs?: Readonly<Record<string, ArrayLike<number>>>
+  /** The node's unison lane (`NodeSetup.lane`). Default 0. */
+  readonly lane?: number
   /** Parameters held at a value, by id. */
   readonly params?: Readonly<Record<string, number>>
   /** Parameters given as a buffer of frame-by-frame values, by id: `(frame) => value`. */
@@ -30,20 +34,22 @@ export interface Drive {
 
 /** The first output of the node over `frames` frames. */
 export const drive = (spec: Drive): Float32Array => {
-  const { type, sampleRate = SAMPLE_RATE, quality = 'normal', frames, input, params = {}, perFrame = {}, perBlock = {} } = spec
+  const { type, sampleRate = SAMPLE_RATE, quality = 'normal', frames, input, inputs: named = {}, lane = 0, params = {}, perFrame = {}, perBlock = {} } = spec
   const definition = requireNodeDefinition(type)
   const index = (id: string): number => {
     const found = definition.params.findIndex((param) => param.id === id)
     if (found < 0) throw new Error(`${type} has no parameter ${id}`)
     return found
   }
-  const dsp = definition.create({ sampleRate, structural: Float64Array.from(definition.params, (param) => params[param.id] ?? param.default), channels: 1, layout: 'mono', channel: 0, quality, voiceSalt: 0, lane: 0 })
+  const dsp = definition.create({ sampleRate, structural: Float64Array.from(definition.params, (param) => params[param.id] ?? param.default), channels: 1, layout: 'mono', channel: 0, quality, voiceSalt: 0, lane })
   const values = Float64Array.from(definition.params, (param) => param.default)
   for (const [id, value] of Object.entries(params)) values[index(id)] = value
   const buffers: Array<Float32Array | null> = definition.params.map(() => null)
   const frame = { values, buffers, latched: new Uint16Array(definition.params.length) }
   const context = { frames: MAX_BLOCK_FRAMES, sampleRate, hop: 1, tempo: 120, samples: new SampleBank() }
   const slot = new Float32Array(MAX_BLOCK_FRAMES)
+  for (const id of Object.keys(named)) if (!definition.inputs.some((port) => port.id === id)) throw new Error(`${type} has no input ${id}`)
+  const slots = definition.inputs.map((port) => (named[port.id] === undefined ? null : new Float32Array(MAX_BLOCK_FRAMES)))
   const block = new Float32Array(MAX_BLOCK_FRAMES)
   const buffered = Object.fromEntries(Object.keys(perFrame).map((id) => [id, new Float32Array(MAX_BLOCK_FRAMES)]))
   const out = new Float32Array(Math.ceil(frames / MAX_BLOCK_FRAMES) * MAX_BLOCK_FRAMES)
@@ -56,7 +62,12 @@ export const drive = (spec: Drive): Float32Array => {
       buffers[index(id)] = buffer
     }
     for (let i = 0; i < MAX_BLOCK_FRAMES; i++) slot[i] = input === undefined ? 0 : ((input[start + i] as number | undefined) ?? 0)
-    const inputs = definition.inputs.map((_, i) => (i === 0 && input !== undefined ? [slot] : null))
+    definition.inputs.forEach((port, i) => {
+      const into = slots[i]
+      const from = named[port.id]
+      if (into && from) for (let k = 0; k < MAX_BLOCK_FRAMES; k++) into[k] = (from[start + k] as number | undefined) ?? 0
+    })
+    const inputs = definition.inputs.map((_, i) => (slots[i] ? [slots[i] as Float32Array] : i === 0 && input !== undefined ? [slot] : null))
     dsp.process(context, { inputs, outputs: [[block], ...definition.outputs.slice(1).map(() => [new Float32Array(MAX_BLOCK_FRAMES)])], read }, frame)
     // A buffered parameter's value is where its buffer ended, as the executor leaves it.
     for (const id of Object.keys(perFrame)) values[index(id)] = (buffered[id] as Float32Array)[MAX_BLOCK_FRAMES - 1] as number

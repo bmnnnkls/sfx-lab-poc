@@ -17,7 +17,8 @@ import { type GraphPlan, type InstrumentPlan, type PlanStage, compileGraphPlan, 
  * node with more than one instance or more than one channel in its setup; none had an input that the downmix table takes.
  * Written again at I3b step 5, which rewired the content to the oscillator's `pitch` and routes on the cutoffs: 44 graphs moved,
  * each by mono buffers only (a filter's `cvAmount`, an oscillator's `frequency` and `pitchAmount` for its `pitch`, the rewire's
- * math nodes), no width and no wide node.
+ * math nodes), no width and no wide node. Written again at I5 step 5 (the oscillator's four new parameters, `width`, `phase`,
+ * `retrigger` and `lofi`, and the two FM rewires' math nodes fewer): 24 graphs moved, each by mono buffers only, no wide node.
  */
 
 const SETTINGS = { sampleRate: 48000 }

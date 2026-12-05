@@ -343,6 +343,7 @@ export const ROUTED: ReadonlyArray<{ readonly type: string; readonly param: stri
   { type: 'filter', param: 'cutoff' },
   { type: 'oscillator', param: 'pitch' },
   { type: 'oscillator', param: 'detune' },
+  { type: 'oscillator', param: 'width' },
   { type: 'sampler', param: 'pitch' },
   { type: 'comb', param: 'pitch' },
 ]
@@ -353,8 +354,11 @@ const ROUTE_DEPTH = 0.1
 /** The executor rows' graph with an LFO (1 Hz, sine) and a bipolar knob at 0 beside the node, one of them routed into the parameter: the LFO when it moves. */
 const routedGraphOf = (type: string, param: string, moving: boolean): Patch => {
   const graph = graphOf(type)
+  // The oscillator's width shapes only its pulse (I5 step 5): that row plays one, at 880 Hz so that every block holds its edges;
+  // the others play the 220 Hz sine they always have.
+  const shaped = type === 'oscillator' && param === 'width' ? graph.nodes.map((node) => (node.id === 'n' ? { ...node, params: { ...node.params, waveform: 2, pitch: 81 } } : node)) : graph.nodes
   return {
-    nodes: [...graph.nodes, { id: 'l', type: 'lfo', x: 0, y: 0, params: { rate: 1, depth: 1 } }, { id: 'k', type: 'control', x: 0, y: 0, params: { value: 0, min: -1, max: 1 } }],
+    nodes: [...shaped, { id: 'l', type: 'lfo', x: 0, y: 0, params: { rate: 1, depth: 1 } }, { id: 'k', type: 'control', x: 0, y: 0, params: { value: 0, min: -1, max: 1 } }],
     connections: [...graph.connections, { id: 'route', from: { node: moving ? 'l' : 'k', port: 'out' }, to: { node: 'n', port: `param:${param}` }, role: 'route', depth: ROUTE_DEPTH }],
   }
 }
