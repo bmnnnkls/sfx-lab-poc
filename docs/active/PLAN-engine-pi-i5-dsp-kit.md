@@ -670,4 +670,4 @@ only while no state is under 1e-20; *Lo-fi* has no delay while the corrected wav
 of *Lo-fi* on a sounding note jumps two frames (step 5 decides); step 5's sweep measure uses 65536-frame windows;
 nodes call `sinTurnAt` and `tanPiAt`, never the scalar forms, in a frame loop. Gate: typecheck clean, `npm test`
 7805 passed, golden 184 exact, links resolve. Both steps land in one commit, since they meet in the kit runner and
-the probe: commit in the next ledger commit.
+the probe: commit `0f145cc`.
