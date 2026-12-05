@@ -750,5 +750,6 @@ peaks 1.103 against 1.096 forwards); the sine branches left in `edgesVarying` an
 Recorded: dropping a signal wire on an oscillator lands on `pm` (ADR-0003's order); a *High* sine with `sync` peaks
 1.16 to 1.24 (X35's halfband phase); `module-latency.ts` still compiles at `normal` and no node's latency depends on
 its factor. Gate: typecheck clean, `npm test` 7880 passed, golden 133 exact and the 51 listed renders moved, links
-resolve, every smoke group (283) and the audio specs (37) passed after the rework. The working set is retaken at
-this commit in the next one. Commit `COMMIT`.
+resolve, every smoke group (283) and the audio specs (37) passed after the rework. Commit `e509a4a`; the campaign moved to
+`docs/measurements/engine-pi-i5` in `c158333` and the working set retaken there in `2c8dcac` (61 of 61 hashes verified,
+golden 184 exact).
