@@ -704,4 +704,4 @@ track (`readsQuality` per node), one-off main-thread work. The allocation probe:
 (`scene/sleep-knob` 7.947 as in I4b). Gate: typecheck clean, `npm test` 7825 passed, golden 184 exact, links
 resolve, every smoke group (283) and the audio specs (37) passed after the rework. Nits kept: the insert test's
 bit-for-bit claim rests on the last differing frame falling inside the dip (the comparison after it holds by
-construction), and it keeps the live `runs` arrays where the instrument test copies them. Commit `COMMIT`.
+construction), and it keeps the live `runs` arrays where the instrument test copies them. Commit `91613eb`.
