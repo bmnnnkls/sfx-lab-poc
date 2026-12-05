@@ -36,8 +36,10 @@ deciders: project owner
      delay compensation. Any latency is reported through `latencySamples` (ADR-0005).
    * Nodes that default to 2×: the nonlinear ladder, the wavefolder at high fold, FM stacks with feedback.
    * **The quality setting** `quality: 'draft' | 'normal' | 'high'` is per project. `draft` runs every node at 1×,
-     `normal` at its declared default, `high` one step above it (4× where the default is 2×). A node reads it from
-     `NodeSetup` (ADR-0005); a change is a structural change (ADR-0010).
+     `normal` at its declared default, `high` one step above the declared factor (2× for a declared 1, 4× for a declared 2,
+     never above 4×). A node reads it from `NodeSetup` (ADR-0005); a change is a structural change (ADR-0010). Only nodes
+     whose definitions declare `oversampling` read it, so a change rebuilds those and keeps every other node, its delays
+     and their tails.
    * The bounce renders at the project's quality, so it matches what was heard (ADR-0012). *Export at high quality*
      is an explicit option.
 4. **Quality is tested.** Each oscillator and nonlinear node has a test that renders a sweep or a high note and

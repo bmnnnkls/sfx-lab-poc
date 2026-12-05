@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 3 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 4 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -671,3 +671,37 @@ of *Lo-fi* on a sounding note jumps two frames (step 5 decides); step 5's sweep 
 nodes call `sinTurnAt` and `tanPiAt`, never the scalar forms, in a frame loop. Gate: typecheck clean, `npm test`
 7805 passed, golden 184 exact, links resolve. Both steps land in one commit, since they meet in the kit runner and
 the probe: commit `0f145cc`.
+
+Step 4: the quality setting, model to setup (junior; one rework round). `Project.quality?` (`draft`, `normal`,
+`high`; absent is `normal`, read under v16 with no bump), `core/project/quality-edit.ts` (`readQuality`,
+`qualityOf`, `setProjectQuality`, which drops the field for `normal`), `persistence/sanitize-quality.ts` (anything
+else dropped with a warning), the store's `setProjectQuality` (one undo step; the setting the project already has
+is no edit). `NodeDefinition.oversampling?: 1 | 2 | 4` and `oversamplingFactor(declared, quality)` in
+`dsp/types.ts`: 1 under `draft`, the declared factor under `normal`, twice it under `high`, never above 4, and 1 at
+every quality for a node that declares none. The compiler (`PlanSettings.quality`) writes the project's quality
+into the setups of declaring definitions and `normal` into every other; `install-match.ts` already compared it.
+`diffProject` works out the quality before and after (`EngineSettings.quality`, the bounce's override, else the
+project's) and, when it changed, replaces every graph that holds a declaring node through `track/setPatch`,
+`track/setFx` and `master/setFx` (a voice change in the same edit carries the plan on `track/setVoices`); a graph
+without one sends nothing, and a project with none sends `[]`. `BounceOptions.quality` reaches every plan the
+bounce compiles. A test-only `registerTestNodeDefinition` in `dsp/registry.ts` adds to the lookup only, never to
+`nodeDefinitions`; the test node is `tests/harness/oversampled-node.ts`. ADR-0005's table has `oversampling`,
+ADR-0011 rule 3 the factor stated per declared factor and the sentence on which nodes are rebuilt, the format
+reference the `quality` line. The check's tests are in `dsp/oversampling.test.ts`, `engine/quality-install.test.ts`
+(an instrument's patch and an insert graph: the test node rebuilt by its counter, the delay the same instance and
+the output bit for bit the unedited twin's after the 608-frame dip; a held note sounds on through the dip, peak
+0.26 where a released note's delay tail reads 1.7e-3), `persistence/quality.test.ts` and the store's test.
+
+What the reviews found and the rework changed: an undeclared node read 2× under `high` (now 1); a test title said
+the opposite of its assertion; the held-note check passed on a released note's tail too (now 0.05); the insert
+graph's install had no test; ADR-0011's "one step above" and ADR-0005's "twice it" said the factor differently.
+Recorded for later: the in-process `PatchForm` (`engine/patch-form.ts`, tests only) compiles at `normal`, so
+`plan-form.golden.test.ts` would diverge once a node declares `oversampling` and a compared project stores a
+quality; `module-latency.ts` compiles at `normal`, to recheck in step 5 if a node's latency depends on its factor;
+the library preview renders its own fresh project, so at `normal` (step 11 says whether it should follow the open
+project); a file's explicit `"normal"` is kept as read while the edit removes it; a quality change walks every
+track (`readsQuality` per node), one-off main-thread work. The allocation probe: every kit row 0 B and no row moved
+(`scene/sleep-knob` 7.947 as in I4b). Gate: typecheck clean, `npm test` 7825 passed, golden 184 exact, links
+resolve, every smoke group (283) and the audio specs (37) passed after the rework. Nits kept: the insert test's
+bit-for-bit claim rests on the last differing frame falling inside the dip (the comparison after it holds by
+construction), and it keeps the live `runs` arrays where the instrument test copies them. Commit `COMMIT`.

@@ -196,3 +196,32 @@ describe('project store tuning', () => {
     expect(track().tuning).toEqual({ kind: '12tet', a4: 440 })
   })
 })
+
+describe('project store quality', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    store().resetProject(createDemoProject())
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('sets the quality in one undo step, and choosing what the project already has is no edit', () => {
+    const before = store().history
+    store().setProjectQuality('normal')
+    expect(store().history).toBe(before)
+    store().setProjectQuality('high')
+    expect(store().project.quality).toBe('high')
+    const set = store().history
+    store().setProjectQuality('high')
+    expect(store().history).toBe(set)
+    store().setProjectQuality('draft')
+    expect(store().project.quality).toBe('draft')
+    store().undo()
+    expect(store().project.quality).toBe('high')
+    store().undo()
+    expect(store().project.quality).toBeUndefined()
+    expect(selectCanUndo(store())).toBe(false)
+    store().redo()
+    expect(store().project.quality).toBe('high')
+  })
+})

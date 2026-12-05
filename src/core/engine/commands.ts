@@ -4,6 +4,7 @@ import type { LiveNoteAddress } from './live-notes'
 import type { ExpressionControl } from '../midi'
 import type { GraphPlan, InstrumentPlan } from '../instrument'
 import type { EngineNoteGraph, Patch, UseScope } from '../patch'
+import type { Quality } from '../dsp'
 import type { TuningData } from '../tuning'
 import type { ArrangementClip, AudioClip, Clip, EndLayout, SendLevels, VoiceSettings } from '../project'
 import type { SampleData, SampleLoop } from '../sample'
@@ -17,10 +18,15 @@ export type CountInStart =
 
 /**
  * What the plans of a graph are compiled with, beside the graph (ADR-0010 rule 1, the I4a plan's decision 2): the engine's sample rate.
- * The command builder is given them (`diffProject`): the host from its context, the bounce from its options. I5 adds the quality.
+ * The command builder is given them (`diffProject`): the host from its context, the bounce from its options.
  */
 export interface EngineSettings {
   readonly sampleRate: number
+  /**
+   * Overrides the project's quality setting (ADR-0011 rule 3) when set: only the bounce passes it (*Export at high quality*); the
+   * host passes none, and the project's is played.
+   */
+  readonly quality?: Quality
 }
 
 /*

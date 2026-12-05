@@ -31,6 +31,7 @@ import { sanitizePins } from './sanitize-pins'
 import { sanitizePatch } from './sanitize-patch'
 import { sanitizeSamples } from './sanitize-samples'
 import { readSends, repairSendLevels } from './sanitize-sends'
+import { sanitizeQuality } from './sanitize-quality'
 import { sanitizeTuningChoice, sanitizeTunings } from './sanitize-tunings'
 
 const sanitizeTrack = (
@@ -166,6 +167,7 @@ export const sanitizeProject = (raw: unknown, warn: Warn): Project | null => {
   const modules = sanitizeModules(raw.modules, sampleIds, warn)
   const tunings = sanitizeTunings(raw.tunings, warn)
   const tuning = sanitizeTuningChoice(raw.tuning, tunings ?? [], 'The project', warn)
+  const quality = sanitizeQuality(raw.quality, warn)
 
   const usedTrackIds = new Set<string>()
   const read = rawTracks
@@ -190,6 +192,7 @@ export const sanitizeProject = (raw: unknown, warn: Warn): Project | null => {
     name: nonEmptyText(raw.name, 'Untitled', MAX_NAME_LENGTH),
     ...(tunings && { tunings }),
     ...(tuning && { tuning }),
+    ...(quality && { quality }),
     tempo: clamp(finiteNumber(raw.tempo, 120), MIN_TEMPO, MAX_TEMPO),
     sceneCount,
     ...(sceneNames && { sceneNames }),

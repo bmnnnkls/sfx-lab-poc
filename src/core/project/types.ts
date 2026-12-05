@@ -224,6 +224,11 @@ export interface Project {
   /** The project's tuning; absent is 12-TET at A4 = 440 Hz. */
   readonly tuning?: import('./tuning-settings').TuningChoice
   /**
+   * The project's quality setting (ADR-0011 rule 3); absent is `normal`. Only nodes that declare `oversampling` read it. Read under
+   * v16 with no bump, written only when set.
+   */
+  readonly quality?: import('../dsp').Quality
+  /**
    * The master bus's layout and the device output's channel count (ADR-0006 rule 5). Only `stereo`, the default, can be chosen
    * in the PI, so it is never saved: the field is sanitized to it.
    */

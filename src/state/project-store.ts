@@ -83,6 +83,7 @@ import {
   type TuningResult,
   importTuning,
   removeTuning,
+  setProjectQuality,
   setProjectTuning,
   setTrackTuning,
   setTrackLayout,
@@ -118,7 +119,7 @@ import {
   unpinPanel,
 } from '@core'
 import { create } from 'zustand'
-import type { ArrangementChanges, AudioClip, VoiceSettings } from '@core'
+import type { ArrangementChanges, AudioClip, Quality, VoiceSettings } from '@core'
 import { useSelectionStore } from './selection-store'
 
 const DEFAULT_CLIP_BEATS = 4
@@ -220,6 +221,8 @@ interface ProjectActions {
    */
   updateAudioClip(ref: ClipRef, changes: AudioClipChanges): void
   setTrackVoices(trackId: string, voices: VoiceSettings): void
+  /** Sets the project's quality setting (`normal` is the same as none). One undo step; the same setting is no edit. */
+  setProjectQuality(quality: Quality): void
   /** Sets the project's tuning, or (undefined) puts it back to 12-TET at 440 Hz; a choice the core refuses leaves the project as it was. One undo step. */
   setProjectTuning(choice: TuningChoice | undefined): void
   /** Sets an instrument track's own tuning, or (undefined) lets it follow the project's. One undo step. */
@@ -463,6 +466,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // An absent tuning is 12-TET at 440 Hz, so choosing that is not an edit.
     setProjectTuning: (choice) =>
       edit((project) => (sameTuningChoice(project.tuning ?? DEFAULT_TUNING, choice ?? DEFAULT_TUNING) ? project : setProjectTuning(project, choice))),
+    setProjectQuality: (quality) => edit((project) => setProjectQuality(project, quality)),
     setTrackTuning: (trackId, choice) => edit((project) => setTrackTuning(project, trackId, choice)),
     importTuning: (name, scl, kbm) => {
       const result = importTuning(get().project, name, scl, kbm)

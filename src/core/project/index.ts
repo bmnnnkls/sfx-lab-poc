@@ -273,4 +273,5 @@ export {
   type ResolvedTuning,
   type TuningChoice,
 } from './tuning-settings'
+export { QUALITIES, qualityOf, readQuality, setProjectQuality } from './quality-edit'
 export { MAX_TUNING_NAME, importTuning, removeTuning, setProjectTuning, setTrackTuning } from './tuning-edit'

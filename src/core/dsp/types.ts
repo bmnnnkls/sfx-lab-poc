@@ -213,8 +213,11 @@ export interface NodeSetup {
    * `spread`); 0 for every other node.
    */
   readonly channel: number
-  /** The project's quality setting (ADR-0011). */
-  readonly quality: 'draft' | 'normal' | 'high'
+  /**
+   * The project's quality setting (ADR-0011), for a node whose definition declares `oversampling`; `normal` for every other, so a
+   * change of the setting rebuilds only the nodes that read it (ADR-0005, `install-match.ts`).
+   */
+  readonly quality: Quality
   /**
    * The voice's slot plus 64 times the unison lane's index (ADR-0007 rule 3), 0 outside a voice: only seeded sources read it
    * (ADR-0012), so lane 0 has the slot as its salt and every lane of every voice its own.
@@ -266,6 +269,19 @@ export type NodeCategory = (typeof NODE_CATEGORIES)[number]
 
 /** How a node handles N channels (ADR-0006): one channel (the engine downmixes), one state per channel (the default), or the layout itself. */
 export type ChannelPolicy = 'mono' | 'lift' | 'layout'
+
+/** The project's quality setting (ADR-0011 rule 3): `draft` runs nodes at 1x, `normal` at their declared factor, `high` at twice it, never above 4x. */
+export type Quality = 'draft' | 'normal' | 'high'
+
+/**
+ * The factor a node runs at, from the one its definition declares (`NodeDefinition.oversampling`) and the quality it is given:
+ * 1 under `draft`, the declared one under `normal`, twice it under `high`, at most 4. A node that declares none runs at 1.
+ */
+export const oversamplingFactor = (declared: 1 | 2 | 4 | undefined, quality: Quality): 1 | 2 | 4 => {
+  // A node that declares none does not read the quality: 1 at every one.
+  if (declared === undefined || quality === 'draft') return 1
+  return quality === 'high' ? (Math.min(4, declared * 2) as 1 | 2 | 4) : declared
+}
 
 /** Everything the app needs to know about a node type: its shape, what it declares, and how to build it. */
 export interface NodeDefinition {
@@ -319,6 +335,12 @@ export interface NodeDefinition {
   readonly paramSockets?: false
   /** Default `'lift'`. */
   readonly channels?: ChannelPolicy
+  /**
+   * The factor the node runs at under `normal` quality (ADR-0011 rule 3): 1 for a node that does not oversample by default, 2 for
+   * a ladder. Declaring it makes the node read the project's quality (`NodeSetup.quality`, `oversamplingFactor`), so a change of
+   * the quality rebuilds it; a node that does not declare it is always given `normal`.
+   */
+  readonly oversampling?: 1 | 2 | 4
   /** What the node delays its signal by, in samples (0 by default). */
   readonly latencySamples?: (setup: NodeSetup) => number
   /**

@@ -2,9 +2,10 @@ import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
 import { ACTIVE_PARAM, ACTIVE_SPEC, findNodeDefinition } from '../dsp'
 import type { EngineCommand, EngineSettings } from '../engine'
+import type { Quality } from '../dsp'
 import { type GraphPlan, type InstrumentPlan, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
 import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, type ScopedPatch, type UseScope, engineNoteGraph, flattenScopes, playedChannels, routeDepth, routeTail, switchesOf } from '../patch'
-import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
+import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, qualityOf, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
 import { tuningDataOf, tuningTableOf } from '../tuning'
 
 /**
@@ -45,18 +46,29 @@ interface Sides {
   readonly samplesBefore: SampleChannels
   readonly samplesAfter: SampleChannels
   readonly settings?: EngineSettings
+  /**
+   * The quality the engine holds the graphs at, and the one they are to be at (the settings' override, else the project's): when
+   * they differ, a graph that holds a node declaring `oversampling` is sent again (ADR-0011 rule 3). Absent before: no quality moved.
+   */
+  readonly qualityBefore?: Quality
 }
 
+/** Whether a flat patch holds a node whose definition declares `oversampling`: one that reads the project's quality. */
+const readsQuality = (patch: Patch): boolean => patch.nodes.some((node) => findNodeDefinition(node.type)?.oversampling !== undefined)
 
+
+
+/** The quality a plan is compiled with (`PlanSettings.quality`), when the settings name one. */
+const qualityField = (settings: EngineSettings): { readonly quality?: Quality } => (settings.quality === undefined ? {} : { quality: settings.quality })
 
 /** An instrument's plan, compiled for its voices (`voiceWidthOf`) as the engine builds it. */
 const instrumentPlanOf = (flat: ScopedPatch, voices: VoiceSettings, samples: SampleChannels, settings: EngineSettings): InstrumentPlan =>
-  compileInstrumentPlan(flat.patch, { sampleRate: settings.sampleRate, samples, voiceWidth: voiceWidthOf(voices), ...scopesOf(flat) })
+  compileInstrumentPlan(flat.patch, { sampleRate: settings.sampleRate, ...qualityField(settings), samples, voiceWidth: voiceWidthOf(voices), ...scopesOf(flat) })
 
 /** An insert graph's plan, compiled for what its owner hands it and its owner's layout (`insertWidths`). */
 const insertPlanOf = (flat: ScopedPatch, owner: InsertOwner, samples: SampleChannels, settings: EngineSettings): GraphPlan => {
   const { input, output } = insertWidths(owner)
-  return compileGraphPlan(flat.patch, { sampleRate: settings.sampleRate, samples, ...scopesOf(flat) }, input, output)
+  return compileGraphPlan(flat.patch, { sampleRate: settings.sampleRate, ...qualityField(settings), samples, ...scopesOf(flat) }, input, output)
 }
 
 /** A plan's scopes (`PlanSettings.scopes`), absent with no use: a patch without one compiles as it always did. */
@@ -82,16 +94,20 @@ const diffPatch = (
   trackId: string,
   prevPatch: Patch,
   nextPatch: Patch,
-  { before: prevModules, after: nextModules, samplesBefore, samplesAfter }: Sides,
+  { before: prevModules, after: nextModules, samplesBefore, samplesAfter, settings, qualityBefore }: Sides,
   /** The command that replaces the graph when its structure changed. */
   replace: Replace,
   /** Replace it whatever changed: an insert graph whose instrument's width changed (its plan is compiled for that width). */
   forced = false,
 ): EngineCommand[] => {
   if (forced) return [replace(flattenScopes(nextPatch, nextModules))]
-  if (prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
+  // A change of quality is a difference between two projects: a graph that holds a node reading it is replaced, its plan carrying the
+  // new setting, and the install keeps every node whose setup did not change (`install-match.ts`).
+  const qualityMoved = qualityBefore !== undefined && settings?.quality !== undefined && qualityBefore !== settings.quality
+  if (!qualityMoved && prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
   const prevScoped = flattenScopes(prevPatch, prevModules)
   const nextScoped = flattenScopes(nextPatch, nextModules)
+  if (qualityMoved && readsQuality(nextScoped.patch)) return [replace(nextScoped)]
   const prev = prevScoped.patch
   const next = nextScoped.patch
   if (prev === next && samplesBefore === samplesAfter) return []
@@ -405,9 +421,21 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
   const listed = prev?.samples === next.samples ? samplesAfter : sampleChannels(prev)
   // The graphs are looked at again for their samplers only when a sample's played count changed (one was added, or left).
   const samplesChanged = [...listed.keys(), ...samplesAfter.keys()].some((id) => playedChannels(id, listed) !== playedChannels(id, samplesAfter))
-  const sides: Sides = { before: prev?.modules ?? [], after: next.modules, samplesBefore: samplesChanged ? listed : samplesAfter, samplesAfter, ...(settings && { settings }) }
+  // The quality the plans are compiled at: the settings' override (the bounce's), else the project's. The host passes none, so a change
+  // of the project's reaches the engine as new plans for the graphs that read it (`diffPatch`).
+  const qualityNow = settings && (settings.quality ?? qualityOf(next))
+  const qualityBefore = settings && prev ? (settings.quality ?? qualityOf(prev)) : undefined
+  const sides: Sides = {
+    before: prev?.modules ?? [],
+    after: next.modules,
+    samplesBefore: samplesChanged ? listed : samplesAfter,
+    samplesAfter,
+    ...(settings && { settings: { ...settings, quality: qualityNow as Quality } }),
+    ...(qualityBefore && { qualityBefore }),
+  }
+  const qualityMoved = qualityBefore !== undefined && qualityBefore !== qualityNow
   if (prev?.tempo !== next.tempo) commands.push({ type: 'transport/setTempo', bpm: next.tempo })
-  const master: Replace = (flat) => (settings ? { type: 'master/setFx', plan: insertPlanOf(flat, { kind: 'master' }, samplesAfter, settings) } : { type: 'master/setFx', graph: flat.patch, ...scopesOf(flat) })
+  const master: Replace = (flat) => (sides.settings ? { type: 'master/setFx', plan: insertPlanOf(flat, { kind: 'master' }, samplesAfter, sides.settings) } : { type: 'master/setFx', graph: flat.patch, ...scopesOf(flat) })
   commands.push(
     ...(prev === null
       ? [master(flattenScopes(next.master.fx, next.modules))]
@@ -444,7 +472,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
       commands.push({ type: 'track/remove', trackId: track.id }, addTrackCommand(track, routeOf(track.id), sides, track.kind === 'instrument' ? tuningTableFor(next, track) : undefined))
       continue
     }
-    if (existing !== track || before !== next.modules || samplesChanged) commands.push(...diffTrack(existing, track, sides))
+    if (existing !== track || before !== next.modules || samplesChanged || qualityMoved) commands.push(...diffTrack(existing, track, sides))
     // The tuning a track plays by: its own, the project's, or the default; a change is a new table, whichever of them moved.
     if (existing.kind === 'instrument' && track.kind === 'instrument' && (existing.tuning !== track.tuning || prev?.tuning !== next.tuning || prev?.tunings !== next.tunings)) {
       const was = resolveTuning(prev ?? {}, existing)
@@ -459,7 +487,7 @@ export const diffProject = (prev: Project | null, next: Project, syncAutomation 
       commands.push(addBusCommand(group, routeOf(group.id), sides))
       continue
     }
-    if (existing !== group || before !== next.modules || samplesChanged) commands.push(...diffBus(existing, group, sides))
+    if (existing !== group || before !== next.modules || samplesChanged || qualityMoved) commands.push(...diffBus(existing, group, sides))
     commands.push(...diffRoute(group.id, prevRoutes.get(group.id) ?? NO_ROUTE, routeOf(group.id)))
   }
   commands.push(...diffLoops(prev, next))

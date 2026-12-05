@@ -4,6 +4,7 @@ import {
   type NodeDefinition,
   type NodeSetup,
   type ParamSpec,
+  type Quality,
   type ScaleCurve,
   downmixMatrix,
   findNodeDefinition,
@@ -404,6 +405,11 @@ export interface GraphPlan extends PlanBase {
 export interface PlanSettings {
   readonly sampleRate: number
   /**
+   * The project's quality setting (ADR-0011 rule 3), written into the setups of the nodes whose definitions declare `oversampling`;
+   * every other node's says `normal`, so a change of it rebuilds only the nodes that read it. Absent is `normal`.
+   */
+  readonly quality?: Quality
+  /**
    * The project's samples (`SampleInfo` by id): a sampler's output has its sample's played count (`playedChannels`, ADR-0006),
    * worked out here. Absent, every sampler plays one channel.
    */
@@ -695,7 +701,7 @@ const compileStage = (
       channels: setupChannels,
       layout: layoutOf(setupChannels),
       channel,
-      quality: 'normal',
+      quality: definition.oversampling === undefined ? 'normal' : (settings.quality ?? 'normal'),
       voiceSalt: 0,
       lane: 0,
     }))

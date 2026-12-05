@@ -1,3 +1,4 @@
+import type { Quality } from '../dsp'
 import type { Project } from '../project'
 import { arrangementEnd } from '../project'
 import { DEFAULT_BEATS_PER_BAR } from '../shared'
@@ -50,6 +51,11 @@ export interface BounceOptions {
    * project has a time signature (BACKLOG G7), when the bounce takes it from the project.
    */
   readonly beatsPerBar?: number
+  /**
+   * The quality the nodes are built at, over the project's own (ADR-0011 rule 3): *Export at high quality* passes `high`. Default: the
+   * project's, as it was heard.
+   */
+  readonly quality?: Quality
   /** The most seconds of tail to add after the last bar. Default 10; 0 for none. */
   readonly maxTail?: number
   /** Scale the peak to -1 dBFS. Default off. Silence is left silent. */
@@ -174,7 +180,7 @@ export class Bounce {
     this.engine.setBeatsPerBar(barLength(options.beatsPerBar))
     // The same commands that build the live engine from an empty one: tempo, master graph, every track.
     // `diffProject` carries `arrangement/set`, so the timeline is already in place for that scope.
-    for (const command of diffProject(null, project, true, { sampleRate })) this.engine.apply(command)
+    for (const command of diffProject(null, project, true, { sampleRate, ...(options.quality !== undefined && { quality: options.quality }) })) this.engine.apply(command)
     // An export renders the whole timeline once, whatever the loop.
     this.engine.apply({ type: 'arrangement/setLoop', loop: null })
     for (const sample of samples) this.engine.apply({ type: 'sample/add', sample })

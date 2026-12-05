@@ -144,3 +144,16 @@ export const requireNodeDefinition = (type: string): NodeDefinition => {
   if (!definition) throw new Error(`Unknown node type: ${type}`)
   return definition
 }
+
+/**
+ * Test only: makes `definition` findable by its type (`findNodeDefinition`, `requireNodeDefinition`) without adding it to
+ * `nodeDefinitions`, so the palette, the docs and the pinned signatures never see it. Returns what takes it out again. Used by
+ * the tests of a setting that no shipped node reads yet (`oversampling`, I5 step 4).
+ */
+export const registerTestNodeDefinition = (definition: NodeDefinition): (() => void) => {
+  if (byType.has(definition.type)) throw new Error(`Node type already registered: ${definition.type}`)
+  byType.set(definition.type, definition)
+  return () => {
+    byType.delete(definition.type)
+  }
+}
