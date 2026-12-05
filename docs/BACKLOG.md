@@ -537,6 +537,17 @@ Things that shipped without the check their plan asked for.
     2.77 µs): their full cost is flat or lower. The oscillator rows' full cost rose by 0.07 to 0.1 µs
     ([README](measurements/engine-pi-i4b/final/README.md));
   * the sleeping return costs +0.12 µs a block over the empty one.
+- **X32 Second-order ADAA for the drive.** I5's drive (the filter's `tanh` stage) uses first-order ADAA, which takes
+  aliasing about 10 dB below plain `tanh` at *Normal* (a 5003 Hz sine at +18 dB: −19.5 to −29.8 dB in band) and
+  about 37 dB through *High*'s 2× (−56.1); the plan had asked 20 dB at 1×, which first-order ADAA cannot reach (its
+  one-frame average is −9.7 dB at the 7th harmonic's 35 kHz). Second-order ADAA measured −44.1 (24.6 dB better) in
+  float64; it needs a dilogarithm for `tanh`'s second antiderivative, two fallbacks for small steps, more cost per
+  frame, and ADR-0011 rule 2 extended. The owner accepted first-order on 2026-12-05 and keeps this for later (I5 step 3).
+- **X33 Thin pulses alias more.** With I5's four-point edge correction a pulse at width 0.2 to 0.8 meets the 50 dB
+  floor at 2000.5 Hz, but at 0.1 or 0.9 it reads about −41 dB against its fundamental (−44.8 at C7): a thin pulse's
+  fundamental is weak and its folding harmonics strong. A longer kernel (six points or more) or the oscillator at 2×
+  under *Normal* would fix it, at a cost in CPU and delay. Accepted by the owner on 2026-12-05 and recorded with a
+  ratchet (I5 steps 2 and 5).
 
 ## Effects and audio editing
 

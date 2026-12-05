@@ -321,6 +321,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   at 8 509 bytes a block, where the scene alone read 176); reads moved into a small function of their own with a
   typed-array input and output (`readBetween`, `readRegionAt`) held. A site report taken after the debugger toggle can
   miss such a state, since the toggle reoptimises; sample without it to see it. *(engine PI I1, steps 3 to 9)*
+* **The scalar fast-math helpers can box in a frame loop.** `sinTurn`, `tanPi` and `exp2` take and return a double; called per
+  frame inside a node-like loop, `out[j] = sinTurn(p)` allocated 790 to 940 bytes a block in steady state (V8 left the call out
+  of line, so the double boxed both ways), where the in-place forms read 0. A node calls `sinTurnAt`, `tanPiAt`
+  and `exp2At`, which write into a `Float64Array` it owns and pass no double; the scalar forms are for setup and tests. The
+  node's own row in the allocation probe is the check, not the helper's kit row. *(engine PI I5, step 2)*
 * **Setup code can make a per-frame helper allocate.** A function's feedback is shared by all its callers: when the plan
   compiler called `isLogarithmic` on the specs of every node, the lanes that call it every frame (`fromSliderAt`) saw many
   shapes of spec and boxed a double per frame (2 048 bytes a block per lane, seen in *Drop* only; the scene without the compiler's call read clean).

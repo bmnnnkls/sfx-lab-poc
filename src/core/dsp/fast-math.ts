@@ -1,14 +1,21 @@
 /*
- * The shared conversions an inner loop makes per frame (ADR-0005 rule 7): `exp2` and `log2` here, the rest of the kit to
- * come (I5). Each is a polynomial on a reduced range, accurate to a thousandth of a cent or better over the input range it
- * states, which its test checks (`fast-math.test.ts`), so every node converts a moving pitch the same way and within the
+ * The shared conversions an inner loop makes per frame (ADR-0005 rule 7): `exp2` and `log2`, and the DSP kit's two (I5):
+ * `sinTurn`, the sine of a phase in turns, and `tanPi`, the `tan` a filter's coefficient takes. Each is a polynomial (`tanPi`
+ * a polynomial over one division) on a reduced range, accurate to the bound it states over the input range it states, which
+ * its test checks (`fast-math.test.ts`), so every node converts a moving pitch the same way and within the
  * same bound, and the engine's audio-rate parameters map a knob's logarithmic scale per frame through them
  * (`param-scale.ts`'s `normLane` and `denormLane`; ADR-0004 "Rates and smoothing" rule 2). It is not faster than V8's own:
  * measured alone, `exp2` took 6.7 ns a call and `2 **` 4.7. `Math.pow`, `2 **`, `Math.log` and `midiToFrequency` stay for
- * setup, for values worked out once per block, and for tests.
+ * setup, for values worked out once per block, and for tests. `sinTurn` and `tanPi` are also the same on every JavaScript
+ * engine, where `Math.sin` and `Math.tan` may differ in the last bits (ADR-0012 rule 3).
  *
  * A double passed to or returned from a call V8 doesn't inline is boxed (ADR-0005 rule 1), so these are small enough to be
- * inlined where they are called, and the allocation probe checks the nodes and the parameter tables that call them.
+ * inlined where they are called, and the allocation probe checks the nodes and the parameter tables that call them. Whether
+ * they are inlined is V8's call, made again at each tier: in a node's frame loop take the in-place form (`exp2At`,
+ * `sinTurnAt`, `tanPiAt`), which passes no double. Measured (I5 step 2): `out[j] = sinTurn(p)` in a block function read about
+ * 1 KB a block in the probe's harness while Maglev and TurboFan traded the function, 0 under either tier alone, and the step's
+ * performance review reproduced 790 to 940 B a block in steady state in a node-like loop; `sinTurnAt` and `tanPiAt` read 0 in
+ * every order tried.
  */
 
 /**
@@ -106,4 +113,81 @@ export const log2 = (x: number): number => {
   const t = (m - 1) / (m + 1)
   const t2 = t * t
   return exponent + t * (L1 + t2 * (L3 + t2 * (L5 + t2 * (L7 + t2 * L9))))
+}
+
+/*
+ * sin(2πz) on z ∈ [−¼, ¼] as z·s(z²), s of degree 4, odd, so the sine of 0 and of ½ turn is 0 exactly: the minimax fit of the
+ * absolute error, a Remez exchange in u = z² (`tests/harness/fast-math-fit.ts`, printed by
+ * `scripts/engine-harness/fit-fast-math.ts`). Its largest error is 3.34e-9 (−169.5 dBFS), under float32's resolution and far
+ * under the −120 dBFS the plan asks of the sine wave's harmonics (a degree-7 fit reaches only −117).
+ */
+const S1 = 6.2831851600894755
+const S3 = -41.34165503141587
+const S5 = 81.60100407324131
+const S7 = -76.54978229321206
+const S9 = 39.53670606329529
+
+/** S1 to S9 as a list, for the test that the fit gives them (`fast-math.test.ts`); the loops read the constants above. */
+export const SIN_TURN_COEFFICIENTS: readonly number[] = [S1, S3, S5, S7, S9]
+
+/**
+ * The sine of `x` turns, sin(2πx), within 3.4e-9 (−169 dBFS) of the sine of the exact phase for |x| up to 2^20 turns (a
+ * node keeps its phase in [0, 1)); NaN and ±Infinity give NaN. The phase is brought to the quarter-wave around the peak (the
+ * cosine of `x` − ¼ turn, which is even) with no branch: y = x − ¼ less its nearest whole number, then z = ¼ − |y| in
+ * [−¼, ¼]. Taking the whole number off is exact; the subtraction of ¼ rounds by |x|·2^-53 turns at most, nothing below 1.
+ */
+export const sinTurn = (x: number): number => {
+  const shifted = x - 0.25
+  const z = 0.25 - Math.abs(shifted - Math.round(shifted))
+  const z2 = z * z
+  return z * (S1 + z2 * (S3 + z2 * (S5 + z2 * (S7 + z2 * S9))))
+}
+
+/**
+ * `sinTurn` of `values[at]`, written back in its place: the same arithmetic, written out, with no double passed to the call or
+ * returned from it (as `exp2At`, for a loop V8 may leave out of line). Bit for bit `sinTurn` (`fast-math.test.ts`).
+ */
+export const sinTurnAt = (values: Float64Array, at: number): void => {
+  const shifted = (values[at] as number) - 0.25
+  const z = 0.25 - Math.abs(shifted - Math.round(shifted))
+  const z2 = z * z
+  values[at] = z * (S1 + z2 * (S3 + z2 * (S5 + z2 * (S7 + z2 * S9))))
+}
+
+/*
+ * tan(πx) for |x| < ½ as x·t(x²) / (¼ − x²): the factor ¼ − x² holds the poles at ±½, so t is smooth on the whole range (the
+ * next poles, at ±3/2, are far) and of degree 4 in x² it fits tan(πx)·(¼ − x²)/x to a relative error of 3.8e-8, the minimax
+ * fit of the relative error (a Remez exchange on a grid, `tests/harness/fast-math-fit.ts`, printed by
+ * `scripts/engine-harness/fit-fast-math.ts`). A relative error e in the coefficient g = tan(π·fc/fs) is at most e in the
+ * cutoff it gives (the cutoff moves by e·sin(2πx)/(2πx) of itself), so 3.8e-8 is 6.5e-5 cent, 150 times inside the hundredth
+ * of a cent the plan asks of a filter's cutoff (the degree-3 fit gives 2.2e-3 cent).
+ */
+const T0 = 0.7853981337778875
+const T1 = -0.557730676809363
+const T2 = -0.13493945762226942
+const T3 = -0.05083175495337616
+const T4 = -0.03013272518281572
+
+/** T0 to T4 as a list, for the test that the fit gives them (`fast-math.test.ts`); the loops read the constants above. */
+export const TAN_PI_COEFFICIENTS: readonly number[] = [T0, T1, T2, T3, T4]
+
+/**
+ * tan(πx), within a relative error of 4e-8 for |x| < ½: the coefficient g = tan(π·fc/fs) of a trapezoidal filter, whose `x`
+ * is the cutoff over the sample rate (20 Hz to 20 kHz at 44.1 kHz is 4.5e-4 to 0.4535), with one division. ¼ − x² is taken
+ * as (½ − x)(½ + x), whose first factor is exact near the pole, so the bound holds to it. Odd, 0 at 0; ±½ gives ±Infinity,
+ * and past ±½ it is not `tan`. NaN gives NaN.
+ */
+export const tanPi = (x: number): number => {
+  const u = x * x
+  return (x * (T0 + u * (T1 + u * (T2 + u * (T3 + u * T4))))) / ((0.5 - x) * (0.5 + x))
+}
+
+/**
+ * `tanPi` of `values[at]`, written back in its place: the same arithmetic, written out, with no double passed to the call or
+ * returned from it (as `exp2At`). Bit for bit `tanPi` (`fast-math.test.ts`).
+ */
+export const tanPiAt = (values: Float64Array, at: number): void => {
+  const x = values[at] as number
+  const u = x * x
+  values[at] = (x * (T0 + u * (T1 + u * (T2 + u * (T3 + u * T4))))) / ((0.5 - x) * (0.5 + x))
 }

@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Step 1 is done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 3 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -174,9 +174,10 @@ the caller made in `create`. None reads a parameter, a context or a node.
 
 * **`blep.ts`**: the correction a band-limited step and a band-limited corner add around a discontinuity at a
   fraction of a frame. A polynomial residual of four points, two frames each side of the edge, so the caller's
-  output runs one frame late (decision 4); the heights and slopes are the caller's, so one helper serves a wrap, a
+  output runs two frames late with the top-end correction (decision 4); the heights and slopes are the caller's, so one helper serves a wrap, a
   pulse's two edges, a sync reset and a triangle's corners, forwards and backwards. A fixed three-tap correction
-  for the residual's droop at the top of the band is part of it, so the harmonics stay level.
+  for the residual's droop at the top of the band is part of it, so the harmonics stay level; its taps are
+  symmetric, so a saw peaks where an ideal band-limited saw does (about 1.11).
 * **`adaa.ts`**: first-order antiderivative anti-aliasing for memoryless curves. It holds the antiderivatives
   (`tanh`'s as `log cosh`, written so that it never overflows) and the rule for a difference too small to divide by
   (the curve at the midpoint). I5 builds the one curve the filter's drive needs; a curve is added with its
@@ -240,7 +241,7 @@ a line through them). Output `out`.
 * **Lanes** (X22): a lane starts at `phase` plus its frequency times a time offset of the lane's own (the lane's
   fixed draw times 50 ms, 0 for lane 0), worked out at the first frame it renders after a start, so two
   oscillators of a lane keep their relation at any frequency ratio. `lanePhase` stays the draw.
-* The four-point correction makes the output one frame late, in every wave, so a change of wave moves nothing in
+* The four-point correction makes the output two frames late, in every wave, so a change of wave moves nothing in
   time; *Lo-fi* has no delay. It is not declared as latency: a generator has no input to line up with.
 * The constant path and the buffered path stay two methods, as now.
 
@@ -414,7 +415,8 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    `kit/blep-saw`, `kit/sin-turn`, `kit/tan-pi`; the probe's cases for them at 0 bytes; golden exact.
 3. **The kit: ADAA and the halfband.** `aa/adaa.ts` with the `tanh` curve, `aa/halfband.ts` with the pair, the
    oversampler and the design script.
-   *Check:* a 5003 Hz sine at +18 dB through the curve: the aliasing figure at least 20 dB better than plain `tanh`,
+   *Check:* a 5003 Hz sine at +18 dB through the curve: the aliasing figure at least 7 dB better than plain `tanh` at 1×
+   and at least 20 dB better through the 2× oversampler (against plain `tanh` at 1×),
    both written down; finite for inputs up to 1e6 and for two equal frames; the halfband's rejection at least
    70 dB from 28 kHz and its passband within ±0.1 dB to 20 kHz, at 44.1 and 48 kHz; a 1 kHz sine up and down
    within 0.01 dB; 4× by two in series; a reset leaves no state; the script reproduces the constants; rows
@@ -437,9 +439,10 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    rewritten against the Design (the bit-for-bit reference stays for *Lo-fi*), the positions and lists the
    Inventory names updated, the randomize fixture retaken; ADR-0003's lines on `fm`, `pm` and `sync`, ADR-0014's
    row.
-   *Check:* at `normal`, the saw at C7, the pulse at 2000.5 Hz with its width swept from 0.1 to 0.9, the triangle at C7
-   and a saw hard-synced at ratios 1.5 and 2.7: aliasing at least 50 dB down between 20 Hz and 16 kHz, each figure
-   and its whole-band twin written down; at `high` at least 70 dB; the harmonics of a 110 Hz saw within ±1 dB to
+   *Check:* at `normal`, the saw at C7, the pulse at 2000.5 Hz with its width swept from 0.2 to 0.8, the triangle at C7
+   and a saw hard-synced at ratios 1.5 and 2.7: aliasing at least 50 dB down between 20 Hz and 16 kHz at 48 kHz, each
+   figure and its whole-band twin written down, the widths 0.1 and 0.9 and the rate 44.1 kHz written down and held 3 dB
+   under what they measure; at `high` at least 70 dB; the harmonics of a 110 Hz saw within ±1 dB to
    10 kHz; the sine's harmonics under −120 dBFS; the pitch within 0.01 cent from C0 to C8; `fm` at 1 doubles the
    frequency on every note and through 0 runs backwards within ±1; `pm` of 1 turn is one cycle; a sync at a
    fraction of a frame lands there; *note* restarts at `phase` on a note start and *free* runs on; *Lo-fi* is the
@@ -544,11 +547,17 @@ since the aliasing figure cannot see a fold that lands on a harmonic (the pulse 
 in place of 2 kHz, step 3's tone at 5003 Hz in place of 5 kHz, and so step 6's drive tone); and step 6's random-notes
 probe holds the output's peak to at most 1.1 times the input's, since a correct trapezoidal filter overshoots by about
 3% on it.
+After steps 2 and 3's review the owner made four more calls (2026-12-05): first-order ADAA is kept, about 10 dB
+better than plain `tanh` at 1× and about 37 dB through 2×, where the plan had asked 20 dB at 1× (second-order ADAA
+is BACKLOG X32); a pulse is held to 50 dB at widths 0.2 to 0.8, the thin widths (about −41 dB at 0.1) recorded and
+ratcheted (X33); the floors hold at 48 kHz, 44.1 kHz recorded and ratcheted (the saw at C7 reads −49.0 there); and
+the edge correction's top-end taps are symmetric, two frames late, so its peaks are the ideal saw's (1.11, against
+1.26 for the one-frame taps).
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
 row: the helpers' block shape; the halfband's figures; inputs stepped up by a line under `high`; the lanes' time
-offset of 50 ms; the oscillator's one frame of delay, undeclared; the drive stage joining by a crossfade;
+offset of 50 ms; the oscillator's two frames of delay, undeclared; the drive stage joining by a crossfade;
 `res`' default of 0.3; the content's conversion in the filter's step; the comb's 5 ms glide.
 
 | # | Decision | Recommendation | Alternative |
@@ -556,7 +565,7 @@ offset of 50 ms; the oscillator's one frame of delay, undeclared; the drive stag
 | 1 | What I5 drops, and who says so | Nothing is cut until the owner says so (the owner, 2026-12-04). The work is ordered as if a cut could come (the Steps' second paragraph), and the coordinator reminds the owner to keep to the core and recommends a cut when it sees one due. The order of a cut: the comb's dispersion and pick position (its tuning, glide and flush stay); the LFO's one shot and fade; then the comb's step whole. Never the kit, the quality setting, the oscillator, the filter, the envelope or the quality tests: the flagship's first voice needs all of them | The outline's: the comb and all the LFO's extras together; or the coordinator cutting by the order on its own |
 | 2 | The mipmap builder | Out of I5, into the plan of the wavetable oscillator, the first node with a table; ADR-0011 rule 1 keeps its rule and its Consequences say where the builder is written; EG25's design is written down here. No I5 node would use it, so nothing here could show that its shape is right | Built now with tests against an FFT: about a step, and a guess at what the wavetable node will want |
 | 3 | How clean an oscillator must be at *Normal* | The strongest component off the harmonic grid between 20 Hz and 16 kHz, at least 50 dB under the fundamental, for the saw and the triangle at C7, the pulse at 2000.5 Hz under a width sweep and hard sync; the whole band measured and written down without a floor (what folds back just under 24 kHz is not heard); 70 dB at *High*; harmonics within ±1 dB to 10 kHz. Each test's threshold is set 3 dB under what was measured and never under the floor. ADR-0011 rule 4 gains the band and the floors | Every component up to Nyquist at 50 dB: no correction at 1× reaches it at C7, so every oscillator would run at 2×, about twice its cost |
-| 4 | The edge correction | Four points with a fixed correction for its top end, one frame late. By its arithmetic it reaches about 55 dB at C7 where two points reach about 41; step 2 measures both | Two points, no delay: cheaper, and under the floor at C7 |
+| 4 | The edge correction | Four points with a fixed correction for its top end, two frames late (one frame until step 2's review; the owner, 2026-12-05). By its arithmetic it reaches about 55 dB at C7 where two points reach about 41; step 2 measures both | Two points, no delay: cheaper, and under the floor at C7 |
 | 5 | What oversamples | The oscillator and the filter declare 1: *Normal* runs them at 1×, *High* at 2× (the filter whole, drive and filter). The envelope, the LFO and the comb declare nothing and never change with the quality. ADR-0011 rule 3 lists them | The filter's drive alone at 2×: a path that switches when the drive leaves 0 |
 | 6 | *Draft* | Valid in the file and the engine; the same as *Normal* until a node declares 2 (the ladder); the dialog offers *Normal* and *High* until then | Three choices now, one of which does nothing |
 | 7 | Where the quality lives, and what a change rebuilds | `project.quality`, optional, absent is `normal`, no bump; only definitions that declare `oversampling` get it in their setup, so a change rebuilds those nodes and keeps every delay, reverb and tail; `EngineSettings.quality` is the bounce's override. ADR-0005 gains `oversampling`; ADR-0011 rule 3 the sentence | In the engine's settings only: `diffProject` never sees a change. Or in every setup, as now: a change rebuilds every node and cuts every tail |
@@ -618,3 +627,47 @@ self-test checks an empty list; both want a row check with the first case. Nits 
 `quality.ts` give "a pulse at 2000 Hz" as `hidden`'s example where the test uses a saw (the figure does not depend
 on the wave). Gate: typecheck clean, `npm test` 7738 passed, golden 184 exact, links resolve; `before.json`
 reproduced exactly at every round. Commit `d2c4ea7`.
+
+Step 2: the band-limited edges, the sine and the tan (senior, in parallel with step 3; one rework round by a fresh
+senior for both). `aa/blep.ts` corrects a step and a corner at a fraction of a frame with a four-point residual of
+the cubic B-spline, then a fixed three-tap top-end filter (−c, 1 + 2c, −c), c = 0.22, so the output is two frames
+late in every wave: the caller notes each edge as `[frame, fraction, step, slope]` in a `Float64Array` in its loop
+and calls `applyEdges` once a block; a sine skips it and delays itself to match. Built first with minimum-phase
+taps to stay one frame late; their peaks were 1.26 against the ideal saw's 1.11, and the owner chose the symmetric
+taps (decision 4 reads two frames). At C7, 48 kHz, in band: saw −54.6 dB (two-point polyBLEP −41.3, as decision 4
+said), pulse 0.5 −61.8, 0.3 −57.4, triangle −86.4; the 110 Hz saw within ±0.16 dB to 10 kHz and −2.17 at 16 kHz;
+peaks 1.109 (saw), 1.114 (pulse). The pulse at 2000.5 Hz reads −50.4 at widths 0.2 and 0.8 (a 0.41 dB margin) and
+−40.7 at 0.1 and 0.9; at 44.1 kHz the saw at C7 reads −49.0. `sinTurn` (minimax, degree 9: 3.3e-9, the sine's
+harmonics under −173 dBFS) and `tanPi` (6.5e-5 cent from 20 Hz to 20 kHz at 44.1, 48 and 96 kHz), each with its
+in-place form; their fits committed (`tests/harness/fast-math-fit.ts`, `scripts/engine-harness/fit-fast-math.ts`)
+and checked bit for bit in `npm test`. The scalar `sinTurn` called per frame in a node-like loop allocated 790 to
+940 B a block in the probe while the in-place forms read 0: a gotcha, and nodes call the in-place forms. The
+probe's kit cases run last, after the power scenes; the full probe kept every earlier row at I4b's figures.
+`aliasingUnderSweep` now defaults to 65536 frames and reports the worst `hidden` (at 16384 the pulse's fold at
+15 992 Hz fell inside the guard and read 11.7 dB optimistic).
+
+Step 3: ADAA and the halfband (senior, in a worktree, merged by hand; one rework round shared with step 2).
+`aa/adaa.ts`: `tanh` through first-order ADAA, `log cosh` as |x| + log1p(expm1(−2|x|)/2), the midpoint under a
+difference of 1e-5, a block form and an in-place form, the state a `Float64Array(2)`. `aa/halfband.ts`: a 2× up and
+down of two allpass chains, six coefficients designed for the 44.1 kHz mirror of 20 kHz (78.2 dB from 24.1 kHz
+there and from 28 kHz at 48; the passband flat to 7e-8 dB to 20 kHz), a three-coefficient second stage for 4×
+(83.3 dB), an `Oversampler` that wraps a core (`run(core, …)`, the node passing itself), the state flushed under
+1e-20 and cleared of NaN at a block's end, latency declared 0: the round trip is an allpass of 2.3 frames at low
+frequencies, so a node mixing a dry path with an oversampled one runs the dry path through the same chains. The
+design is `tests/harness/halfband-design.ts`, printed by `scripts/engine-harness/design-halfband.ts`, checked in
+`npm test`. A 5003 Hz sine at +18 dB, in band: plain `tanh` −19.5 dB, ADAA −29.8 at 1× (10.3 dB better), −56.1
+through 2× (36.6 better than plain at 1×, 19.0 better than plain at 2×), −89.5 at 4×. The step asked 20 dB at 1×,
+which first-order ADAA cannot reach (a second-order reference measured −44.1); the owner kept first-order
+(BACKLOG X32) and the check reads 7 dB at 1× and 20 dB through 2×.
+
+Steps 2 and 3, shared: the owner's four calls of 2026-12-05 are under "Decisions to sign off" (and X32, X33 in the
+BACKLOG). The kit's rows, µs a block on this machine: `kit/blep-saw` 0.48, `sin-turn` 0.17, `tan-pi` 0.14,
+`adaa-tanh` 2.4 (it wanders 4 to 6% between processes), `adaa-tanh-at` 2.8, `halfband-2x` 0.67, `halfband-4x` 1.89;
+all seven at 0 B in the probe. Every figure and its command are in [the campaign's
+README](../measurements/engine-pi-i5/README.md). Recorded for later steps: an `Oversampler` at 4× holds about 12 KB
+(size it against voices × nodes in steps 5 and 6); the halfband's flush makes "bit for bit at any block size" hold
+only while no state is under 1e-20; *Lo-fi* has no delay while the corrected waves are two frames late, so a switch
+of *Lo-fi* on a sounding note jumps two frames (step 5 decides); step 5's sweep measure uses 65536-frame windows;
+nodes call `sinTurnAt` and `tanPiAt`, never the scalar forms, in a frame loop. Gate: typecheck clean, `npm test`
+7805 passed, golden 184 exact, links resolve. Both steps land in one commit, since they meet in the kit runner and
+the probe: commit in the next ledger commit.

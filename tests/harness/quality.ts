@@ -197,12 +197,22 @@ export interface SweepAliasing {
   readonly worstFrame: number
   readonly worstCoverage: number
   readonly worstWholeBand: number
-  /** Every window's figures, in order. */
+  /**
+   * The loudest `hidden` of any window, in dB against the fundamental (−Infinity when no window hides a fold): what the figure
+   * cannot see because a fold of the 1/k series lands within the guard of a harmonic. It depends on the window's size (the
+   * guard is five bins), so a shorter window can hide a fold the default one reads; each window's own is in `windows`.
+   */
+  readonly worstHidden: number
+  /** Every window's figures, in order, each with its own `hidden`. */
   readonly windows: readonly (Aliasing & { readonly frame: number })[]
 }
 
 export interface SweepOptions {
-  /** The window, a power of two. Default 16384. */
+  /**
+   * The window, a power of two. Default 65536, the size `aliasing` reads: at 16384 the guard is 14.6 Hz wide, and a pulse at
+   * 2000.5 Hz folds to 15 992 Hz, 12 Hz from its 8th harmonic, where a shorter window does not read it (about 10 dB optimistic
+   * under a width sweep).
+   */
   readonly size?: number
   /** Frames from one window's start to the next's. Default half the window. */
   readonly hop?: number
@@ -216,15 +226,23 @@ export interface SweepOptions {
  * The worst window of a signal whose fundamental holds still while something else moves (a pulse's width, a sync ratio's resets):
  * the signal cut into windows, each read as `aliasing` reads one, against `fundamental` (Hz), and the worst of them taken. A pitch
  * sweep is not measured by it: a moving fundamental smears each alias of order k over k times what it moves in a window, past
- * the lobe the figure reads, and the figure reads low.
+ * the lobe the figure reads, and the figure reads low. Look at `worstHidden` beside the figure: a fold within a harmonic's guard is
+ * not in it.
  */
 export const aliasingUnderSweep = (signal: ArrayLike<number>, sampleRate: number, fundamental: number, options: SweepOptions = {}): SweepAliasing => {
-  const { size = 16384, hop = size / 2, from = 0, to = signal.length } = options
+  const { size = FRAMES, hop = size / 2, from = 0, to = signal.length } = options
   const windows: (Aliasing & { readonly frame: number })[] = []
   for (let frame = from; frame + size <= to; frame += hop) windows.push({ ...aliasingOf(spectrumOf(signal, sampleRate, frame, size), fundamental, sampleRate), frame })
   if (windows.length === 0) throw new Error('no window fits the signal')
   const worst = windows.reduce((most, window) => (window.inBand > most.inBand ? window : most))
-  return { worstInBand: worst.inBand, worstFrame: worst.frame, worstCoverage: worst.coverage, worstWholeBand: Math.max(...windows.map((window) => window.wholeBand)), windows }
+  return {
+    worstInBand: worst.inBand,
+    worstFrame: worst.frame,
+    worstCoverage: worst.coverage,
+    worstWholeBand: Math.max(...windows.map((window) => window.wholeBand)),
+    worstHidden: Math.max(...windows.map((window) => window.hidden)),
+    windows,
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

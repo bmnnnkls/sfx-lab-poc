@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EdgeWave, PULSE } from './kit-edges'
 import { FRAMES, SETTLE, aliasing, aliasingUnderSweep, centsBetween, frequencyOf, harmonicLevels, hzOf, levelAt, levelsAtMultiples, noteOf, sawIdeal, squareIdeal } from './quality'
 import { cutoffThump, drive } from './quality-drive'
 
@@ -145,7 +146,8 @@ describe('the worst window of a signal whose fundamental holds still', () => {
   it('reads an alias switched on in the middle third, in that window and not in the windows outside it', () => {
     const frames = 6 * 16384
     const signal = Float32Array.from(additiveSaw(2000.5, frames), (value, n) => (n >= frames / 3 && n < (2 * frames) / 3 ? value + (2 / Math.PI) * 0.001 * Math.sin((2 * Math.PI * 12040 * n) / RATE) : value))
-    const result = aliasingUnderSweep(signal, RATE, 2000.5)
+    // Windows of 16384, so the middle third holds a whole one and the outer thirds do too.
+    const result = aliasingUnderSweep(signal, RATE, 2000.5, { size: 16384 })
     expect(Math.abs(result.worstInBand - -60)).toBeLessThan(1)
     expect(result.worstFrame).toBeGreaterThanOrEqual(frames / 3 - 16384)
     expect(result.worstFrame).toBeLessThanOrEqual((2 * frames) / 3)
@@ -162,6 +164,22 @@ describe('the worst window of a signal whose fundamental holds still', () => {
     expect(swept.worstCoverage).toBeGreaterThan(0.9)
     expect(Math.abs(swept.worstInBand - fixed.inBand)).toBeLessThan(6)
     expect(swept.worstInBand).toBe(Math.max(...swept.windows.map((window) => window.inBand)))
+  })
+
+  it('reads a static corrected pulse at width 0.1 as `aliasing` does, within 0.5 dB, and a short window says what it hides', () => {
+    // A pulse built from the kit's edges, the width held: every window is the same wave, so the worst window is the static figure.
+    const pulse = new EdgeWave(PULSE, 2000.5 / RATE, 0.1, 0.123).renderAll(SETTLE + 2 * FRAMES)
+    const fixed = aliasing(pulse, RATE, 2000.5)
+    const swept = aliasingUnderSweep(pulse, RATE, 2000.5, { from: SETTLE })
+    expect(swept.windows).toHaveLength(3)
+    expect(Math.abs(swept.worstInBand - fixed.inBand)).toBeLessThan(0.5)
+    expect(fixed.hidden).toBe(-Infinity)
+    expect(swept.worstHidden).toBe(-Infinity)
+    // At 16384 frames the fold at 15 992 Hz is inside the guard of the 8th harmonic: the figure reads optimistic, and `hidden` says so.
+    const short = aliasingUnderSweep(pulse, RATE, 2000.5, { from: SETTLE, size: 16384 })
+    expect(short.worstHidden).toBeGreaterThan(-Infinity)
+    expect(short.windows.every((window) => window.hidden === short.worstHidden)).toBe(true)
+    expect(short.worstInBand).toBeLessThan(fixed.inBand - 5)
   })
 })
 

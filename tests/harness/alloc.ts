@@ -15,6 +15,7 @@ import { BufferPool, BufferTable, type PlanBuffer } from '../../src/core/instrum
 import { SampleBank } from '../../src/core/sample'
 import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
+import { kitCases } from './cpu-kit'
 import { curvedCases } from './cpu-modulation'
 import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
 import { LATENT_TYPE } from './latent-node'
@@ -1871,6 +1872,13 @@ export const stereoVoiceCase = (): ProbeCase => {
 }
 
 /**
+ * The DSP kit's helpers alone (I5), each run as its cost row runs it (`cpu-kit.ts`'s `kitCases`): `alloc/kit/<name>`, measured as a
+ * node row is. Each must read 0.
+ */
+export const kitProbeCases = (): ProbeCase[] =>
+  kitCases().map((kitCase) => ({ id: kitCase.id, row: { type: 'kit', stereo: false, inputs: {}, needsEngine: false, indicator: false }, run: (blocks: number) => kitCase.run(blocks) }))
+
+/**
  * Every case of the node harness alone, on the same non-zero inputs as the CPU rows (a node that allocates only when a
  * signal reaches it must see one). Every case first runs `MIN_WARM_UP_BLOCKS` in the order of the harness, so the call to
  * `process` has seen every type; then, in that order again, each is settled and measured: three windows of ten rings.
@@ -2150,13 +2158,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   rows.push(await measureSceneAllocation(power))
   const powerUnread = powerScene(false)
   rows.push(await measureSceneAllocation(powerUnread))
+  // The DSP kit's helpers alone (I5 step 2 on), after everything, so every row above keeps its place.
+  const kit = kitProbeCases()
+  const kitRows = await measureNodeAllocations(kit)
+  rows.push(...kitRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...kit]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...kitRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...kit].map((nodeCase) => nodeCase.id), inlining }
 }

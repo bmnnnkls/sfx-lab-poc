@@ -1,11 +1,14 @@
 import { BLOCK_SIZE, SAMPLE_RATE } from './cpu'
+import { edgeKitCases } from './kit-edges'
+import { shaperKitCases } from './kit-shapers'
 import { TRIALS, TRIAL_BLOCKS, WARM_UP_BLOCKS, trialBlocks } from './cpu-nodes'
 import { type MeasuredRow, measuredRow, timeInterleaved } from './timing'
 
 /*
  * The cost of the DSP kit's helpers (the band-limited step and ramp, the sine turn, the saturator, the halfband and the rest), as µs per 128-frame block, in Node on the native
  * runner like `cpu-nodes.ts`: a row for each helper, `kit/<name>`, each running the helper over a block of seeded input and
- * nothing else. The rows come with the helpers; this is the runner they join, with none yet.
+ * nothing else. Each file of helpers gives its cases (`kit-edges.ts`: the band-limited edges, the sine, the tan;
+ * `kit-shapers.ts`: the saturator's ADAA and the halfbands).
  */
 
 export { BLOCK_SIZE, SAMPLE_RATE }
@@ -27,8 +30,8 @@ export interface KitRow extends MeasuredRow {
   readonly blocksPerTrial: number
 }
 
-/** The kit's cases. None yet. */
-export const kitCases = (): KitCase[] => []
+/** The kit's cases, in the order of their rows. */
+export const kitCases = (): KitCase[] => [...edgeKitCases(), ...shaperKitCases()]
 
 /**
  * Every case warmed up, each probed for the blocks a trial needs to last at least `MIN_TRIAL_MS` (`trialBlocks`, as the node
