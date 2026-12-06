@@ -60,6 +60,8 @@ alone that the reference set does not have, and each is a pair whose "before" is
 | 32 | `32-bandpass-res-sweep` | White noise through a bandpass at 1 kHz, `res` 0.9 to 1 over 4 s. One file | A smooth rise into a whistle in the last second, no jump | |
 | 33 | `33-drive` (+ `33-drive-mid.wav`) | A -12 dBFS 110 Hz saw, lowpass at 2 kHz: before is drive 0, mid is 0.5, after is 1 | Quiet signals keep their level and loud ones are squashed, so drive 1 is quieter (-17 against -36 dBFS RMS). A problem: it sounds only like a volume knob | |
 
+**The owner's verdict (2026-12-06):** listened, all fine; no notes on any row or question.
+
 ## The owner's questions
 
 1. **Hard sync (X34, rows 24 and 25):** are the synced leads acceptable at *Normal*, or does the harshness want a fix before the landing?

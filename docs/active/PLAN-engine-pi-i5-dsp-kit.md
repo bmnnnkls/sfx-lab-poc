@@ -833,3 +833,7 @@ works `tanPiAt` out per frame in `processVarying` while the cutoff holds still. 
 passed, golden 151 exact and the 33 listed renders moved, links resolve, every smoke group (283) and the audio specs
 (37) passed after the last change. Commit `2fd3a1d`; the working set retaken at it in `f2ab6a9` (61 of 61 hashes
 verified, golden 184 exact).
+
+The owner's first listening check: [its page](../measurements/engine-pi-i5/listening-1.md) of 33 rows and the script
+that lays out its pairs and renders its demos in `463e04a`; the owner listened on 2026-12-06 and found it all fine, with
+no notes, so X34's and the swell's tripwires did not trip.
