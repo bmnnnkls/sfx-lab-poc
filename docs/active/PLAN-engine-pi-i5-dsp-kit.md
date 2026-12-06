@@ -831,4 +831,5 @@ loud note's level falls to −6 dBFS; a top-level control bound to `drive` is st
 `before.json`'s filter figures no longer reproduce, the old filter being gone. Left for step 10: `fillCoefficients`
 works `tanPiAt` out per frame in `processVarying` while the cutoff holds still. Gate: typecheck clean, `npm test` 7934
 passed, golden 151 exact and the 33 listed renders moved, links resolve, every smoke group (283) and the audio specs
-(37) passed after the last change.
+(37) passed after the last change. Commit `2fd3a1d`; the working set retaken at it in `f2ab6a9` (61 of 61 hashes
+verified, golden 184 exact).
