@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "commit": "c158333cc945168eed645028752e5403a1b9e0a2",
+  "commit": "2fd3a1d22ca4ebe29befe762073fe8a37cdb0088",
   "renders": [
     {
       "id": "low-light/scene-1-intro",
@@ -15,8 +15,8 @@
       },
       "stochastic": true,
       "frames": 560640,
-      "peakDb": -2.7112999223949172,
-      "sha256": "ea8a88c0d5d12b5ff3c747a8b00f63968921e19c10f1c21ce015c4bbe534ac1f",
+      "peakDb": -2.8551360416433083,
+      "sha256": "f74242d7720c617dbc5e299441d408ece9e1cc92a6419a27fa8bea7d1c2a0b7f",
       "fingerprint": "fingerprints/low-light/scene-1-intro.json"
     },
     {
@@ -32,8 +32,8 @@
       },
       "stochastic": true,
       "frames": 536628,
-      "peakDb": -2.8725661312662676,
-      "sha256": "798e04ec794e12f7fbcfeddf193390c70d3b27cad5c9bf2cb81e31ba92831528",
+      "peakDb": -2.8840767258316973,
+      "sha256": "e967e49bf053ef929061274c76f838f219ff84e3ed358a823b7760974cd410fc",
       "fingerprint": "fingerprints/low-light/scene-2-groove.json"
     },
     {
@@ -49,8 +49,8 @@
       },
       "stochastic": true,
       "frames": 536675,
-      "peakDb": -2.7904571978705714,
-      "sha256": "41102614b81a20c337a8e8b01bb2bc84f66a298e199f0786e1d7ac12abd0a49e",
+      "peakDb": -2.801257578061171,
+      "sha256": "298cc228af97b7995dafd48c6e864b5d52dfe59665d1f650797a55cb900c2b70",
       "fingerprint": "fingerprints/low-light/scene-3-stab.json"
     },
     {
@@ -66,8 +66,8 @@
       },
       "stochastic": true,
       "frames": 536655,
-      "peakDb": -2.639720523370247,
-      "sha256": "7c45d3c23c8f5008f1ff8cad7dfe875bd37d7f3e65dfa2f8989ef570a12740f8",
+      "peakDb": -2.6875689907307967,
+      "sha256": "894f934f0f3a750b4e7bb12887931c6439966443cead0d0a2bf9bdc7e183d98a",
       "fingerprint": "fingerprints/low-light/scene-4-hook.json"
     },
     {
@@ -83,8 +83,8 @@
       },
       "stochastic": true,
       "frames": 560640,
-      "peakDb": -6.275464487071739,
-      "sha256": "aad3292bef4d722bd72ad46c1b4a1fcd92434abcdf65fa4cdd22e490830fb416",
+      "peakDb": -6.2754698184288396,
+      "sha256": "b76d0d96f0eb20a80b1898dc22c6661010b38214dcaf89b950d15050740d0150",
       "fingerprint": "fingerprints/low-light/scene-5-break.json"
     },
     {
@@ -100,8 +100,8 @@
       },
       "stochastic": true,
       "frames": 560640,
-      "peakDb": -2.7215964368473227,
-      "sha256": "e8b223ea051a625b2f0ebab9410436041afa3ee4713f6e7e8c05e5ee4d6fd299",
+      "peakDb": -2.775843079214578,
+      "sha256": "a2bf99dee4f6c949cc729f74827abb06a51ec4fe19c788715d49a4b5248d0f99",
       "fingerprint": "fingerprints/low-light/scene-6-build.json"
     },
     {
@@ -117,8 +117,8 @@
       },
       "stochastic": true,
       "frames": 536972,
-      "peakDb": -2.49222770507948,
-      "sha256": "61c4382be7b41225117d5384c451e30e96b6aa6ffe5ba401759b07161420a968",
+      "peakDb": -2.5016882550571724,
+      "sha256": "ae84fd2dca8d9ed209f876858fe879d0946ecd119ecfeb3d78a08f4ae3c262e4",
       "fingerprint": "fingerprints/low-light/scene-7-drop.json"
     },
     {
@@ -134,8 +134,8 @@
       },
       "stochastic": true,
       "frames": 560640,
-      "peakDb": -2.704778812980205,
-      "sha256": "80d2413fe31e38717a1b020df6af8d90c786e39e06ce713ece7346eda4ce152d",
+      "peakDb": -2.7581264449877962,
+      "sha256": "7d7b9b12bdefb2097e7eb4fe6100a1002560a5b2c1338811003a60d7f92ba93b",
       "fingerprint": "fingerprints/low-light/scene-8-outro.json"
     },
     {
@@ -151,8 +151,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -11.578362573381273,
-      "sha256": "5542c1b9926cafe98cd200d7d19de5eb9b2105481ba2ed34556566ed6f84d5e9",
+      "peakDb": -11.578460744784413,
+      "sha256": "2c08b5d932cb9b3af0baa0dc491daf5c30caa9b7619d0e97b907bdb0adc4d0f2",
       "fingerprint": "fingerprints/glass-rain/scene-1-fog.json"
     },
     {
@@ -168,8 +168,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -7.043286283713285,
-      "sha256": "fe0f79525a0d389ead24fb9572b1871bfd6422e894a05ddf25c9e79570344f06",
+      "peakDb": -7.043300261561517,
+      "sha256": "e2dd4413c2a5e09758369b0acc24612bf1cfef1dbef6bdb253431c6aa8bcc69a",
       "fingerprint": "fingerprints/glass-rain/scene-2-rain.json"
     },
     {
@@ -185,8 +185,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -4.320683020903101,
-      "sha256": "fac309645946fa56330b28bb77fa2432edf2dd0b446620741800c21d83bf332d",
+      "peakDb": -4.36931151419718,
+      "sha256": "1fab25b6f38afec0e92ccd5729149d22edd5e3c3999275f777e4e4c37ad1db0e",
       "fingerprint": "fingerprints/glass-rain/scene-3-glass.json"
     },
     {
@@ -202,8 +202,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -2.677214767993974,
-      "sha256": "6157b79690eda05c9b2fca73b8fa85037f00c8fb156652cd47e3156436759254",
+      "peakDb": -2.7184503414210774,
+      "sha256": "365a84d6eff5e689b50d823b676811ffcc72122def376e343c8f61bfbbf06e19",
       "fingerprint": "fingerprints/glass-rain/scene-4-garden.json"
     },
     {
@@ -219,8 +219,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -1.8426806312538475,
-      "sha256": "b4bb089193a2b743d34d8912ee14bdcd4ef35bf7057a0f7ca44859db7ea7ad68",
+      "peakDb": -1.8691430491583652,
+      "sha256": "4e0036422f46751c78ea86f9ccd8c572fb9038c7e8aa4be634703be16f6e10e2",
       "fingerprint": "fingerprints/glass-rain/scene-5-storm.json"
     },
     {
@@ -236,8 +236,8 @@
       },
       "stochastic": true,
       "frames": 692870,
-      "peakDb": -8.952407355398648,
-      "sha256": "14061e3b3636d38a972d1abcca96346daaf1ff3ed6f328b0f3c15854705515e4",
+      "peakDb": -8.952506034721008,
+      "sha256": "7f138bcf60507a51d22aca8ae05bd7736cbf5a41589993d5c89cfaae32c92a1d",
       "fingerprint": "fingerprints/glass-rain/scene-6-clearing.json"
     },
     {
@@ -253,8 +253,8 @@
       },
       "stochastic": false,
       "frames": 545925,
-      "peakDb": -5.687443622857387,
-      "sha256": "b8b255ca45db0eac468efe89502a07a4c325c2ba82cd8884e407ce15161cb9c0",
+      "peakDb": -5.678017099975112,
+      "sha256": "e361c6b15017b304e263894e97d3d08bbcc8e60d5fdc77c95511b85c58d1b0c1",
       "fingerprint": "fingerprints/demo/scene-1.json"
     },
     {
@@ -269,9 +269,9 @@
         "normalize": false
       },
       "stochastic": false,
-      "frames": 545122,
-      "peakDb": -7.120081209209657,
-      "sha256": "ebbd59f16bce2b74cc0e7df35f049339a3f1ec02951c740c8879047894c088f7",
+      "frames": 545123,
+      "peakDb": -7.117208995798075,
+      "sha256": "cbf394309482b5cf0497257904296ce21b476ad9e1724bcc854a13d48c99cdae",
       "fingerprint": "fingerprints/demo/scene-2.json"
     },
     {
@@ -287,8 +287,8 @@
       },
       "stochastic": false,
       "frames": 523049,
-      "peakDb": -10.883180861236887,
-      "sha256": "6a00c99386f1c0df8dfbe1cfb7d9935a971624be294f3e806182eb86c7fd75ed",
+      "peakDb": -10.856891082681521,
+      "sha256": "32718dac6d405f30ec42ffa1248e2e6ba067c86a633327baf94a9857f07ff3df",
       "fingerprint": "fingerprints/demo/scene-3.json"
     },
     {
@@ -304,8 +304,8 @@
       },
       "stochastic": false,
       "frames": 587827,
-      "peakDb": -0.18074215923723141,
-      "sha256": "5a54e130372cf902976753b5ca61385a576694b49a10491b46783b79ff0f4917",
+      "peakDb": -0.18075960322987966,
+      "sha256": "452f112c18241073d17085689ca4b14e1bd7250fc81188954820e87c678c2be4",
       "fingerprint": "fingerprints/starters/basic-synth.json"
     },
     {
@@ -339,7 +339,7 @@
       "stochastic": true,
       "frames": 584187,
       "peakDb": -7.068055348991226,
-      "sha256": "a3c0464918bceceaa938fd5e77ccc483d370519699f5b1100c4d4b3399b65d77",
+      "sha256": "e9257b762e0efae53dc4895efafec8fa0a03d48a4bc787146cef006dae8a16f0",
       "fingerprint": "fingerprints/starters/noise-sweep.json"
     },
     {
@@ -372,8 +372,8 @@
       },
       "stochastic": false,
       "frames": 590512,
-      "peakDb": -1.409389244853068,
-      "sha256": "b6bbccf49e1c071dfe3a14e16f3387c7f2f779c6fe96361ef15a58c1170ebe41",
+      "peakDb": -1.4111138919342943,
+      "sha256": "0da81666196cf25fbdbaaeaaafd03c6d940fcc276648959fb4f6b8c5bfd17520",
       "fingerprint": "fingerprints/starters/expressive-lead.json"
     },
     {
@@ -390,7 +390,7 @@
       "stochastic": false,
       "frames": 767982,
       "peakDb": -1.1756843546398383,
-      "sha256": "233480a9eace7c4e8c4601723686513b547ecce9519bc34ff968c364a64a7fe8",
+      "sha256": "33d3b2c724379b21a977a52d13bc99d4ee4d359989a5a94ea273ee05c2a58728",
       "fingerprint": "fingerprints/starters/synced-delay.json"
     },
     {
@@ -407,7 +407,7 @@
       "stochastic": false,
       "frames": 580526,
       "peakDb": -0.5001800066545029,
-      "sha256": "fda8810f8c097366566bc094f45a0d41831c296a234579a00dd4a600f3b31ebc",
+      "sha256": "5ea0d677fb4f47e2c17ab935371213b02a88d86c454bcc29d2a81ce4a4ea2a6a",
       "fingerprint": "fingerprints/starters/low-cut.json"
     },
     {
@@ -439,9 +439,9 @@
         "normalize": false
       },
       "stochastic": true,
-      "frames": 584521,
+      "frames": 584039,
       "peakDb": -0.603656540647513,
-      "sha256": "2d1ca2f3ac50bf43fdf590fdcb21b60bb91838f0ec6c10a88d7463a0a7c6c899",
+      "sha256": "07fc3569742b384ba878c8fe4ce7c0b2303821cd0e8d51d82f10fce9b86ddf73",
       "fingerprint": "fingerprints/factory/drums/kick.json"
     },
     {
@@ -458,7 +458,7 @@
       "stochastic": true,
       "frames": 577556,
       "peakDb": -3.8508226283569584,
-      "sha256": "93de53b54f0b19d1e6c925093c64d6e0eedbc6c6115886aef67d5e248382a6a6",
+      "sha256": "4f17874a017528387da8475514852411eddb3cb61ce342b53546cc8ab3929e86",
       "fingerprint": "fingerprints/factory/drums/clap.json"
     },
     {
@@ -475,7 +475,7 @@
       "stochastic": true,
       "frames": 576000,
       "peakDb": -2.4259088400792064,
-      "sha256": "a6a20b35440fa26c4d5566fbc03c100324f44cba8b0f0368a99c9603ff98792c",
+      "sha256": "4141a39d70fc8a803e0f5a765ca82169d79d1075289ae9beb175c10bd7c1043e",
       "fingerprint": "fingerprints/factory/drums/hat.json"
     },
     {
@@ -492,7 +492,7 @@
       "stochastic": true,
       "frames": 579449,
       "peakDb": -2.6296817310865976,
-      "sha256": "69714353c0cb897f18631e14772364dc42545f914b9ac8dd6bd07836c12f4ea3",
+      "sha256": "a1070a5ee356c850f1800234d14abc375345e3e6a711da7abfd5a6279910db7a",
       "fingerprint": "fingerprints/factory/drums/open-hat.json"
     },
     {
@@ -508,8 +508,8 @@
       },
       "stochastic": true,
       "frames": 576000,
-      "peakDb": -8.897704424909822,
-      "sha256": "a93f9c390c8e7efbc06481fc6582805ff3d61c3bb80d7ece75e05b3f8c55514b",
+      "peakDb": -8.897705145933712,
+      "sha256": "bcecaa76c5c5b3b78f7a867824c0019403f3ba15af3d28659472bf1411a9e711",
       "fingerprint": "fingerprints/factory/drums/shaker.json"
     },
     {
@@ -543,7 +543,7 @@
       "stochastic": true,
       "frames": 612693,
       "peakDb": -0.9598375619273563,
-      "sha256": "8b8949ba3561ca033dcd5a383ad7b48b0a63b3cd01a0ccaeb715700a57696e4f",
+      "sha256": "67c725a3b02f8fcbfeb20a4afb78ec1bdfaaeeab183b05d3f78a01fe6f82530f",
       "fingerprint": "fingerprints/factory/drums/crash.json"
     },
     {
@@ -558,9 +558,9 @@
         "normalize": false
       },
       "stochastic": false,
-      "frames": 581251,
-      "peakDb": -0.027224959884097132,
-      "sha256": "c3300f6c691a8c5e589b7763e23b323854b0ab80d2b31ab7862958246b3058b2",
+      "frames": 580795,
+      "peakDb": -0.0286917130007777,
+      "sha256": "a79a0f0d6cef37653c97365b2a2dd2b47b8145f1a6c76ed4c9bea3c8d6b06ce9",
       "fingerprint": "fingerprints/factory/drums/heart.json"
     },
     {
@@ -577,7 +577,7 @@
       "stochastic": false,
       "frames": 577352,
       "peakDb": -2.8089660580360425,
-      "sha256": "530b07ab457ced0f8e70f4923ac2970ca1bc6d06a1c0406b09d6291376c65ed2",
+      "sha256": "eaa3ea133803a7652c6534a1761142997a967fe9038b7efe2cd84df13a02b349",
       "fingerprint": "fingerprints/factory/bass/bass.json"
     },
     {
@@ -610,8 +610,8 @@
       },
       "stochastic": true,
       "frames": 577953,
-      "peakDb": -0.21292452151482688,
-      "sha256": "42d917c7b6e63274dcd35a4241c9141b55bc7e5032678f74148d439f9001eb27",
+      "peakDb": -0.21293194946289049,
+      "sha256": "565cb4b935713aefae1ff284aad615cfd0d10caeaf40a83e1af605f3cbc62456",
       "fingerprint": "fingerprints/factory/keys-and-synths/organ-stab.json"
     },
     {
@@ -627,8 +627,8 @@
       },
       "stochastic": true,
       "frames": 581387,
-      "peakDb": -1.2034270853061944,
-      "sha256": "7178d4867260d23a2f6a9309c2aa453fbc95f3dfeb5b5ac5d49dde3f0cbe6ff6",
+      "peakDb": -1.2040871784871174,
+      "sha256": "56a7950b4b0c616f57c8f291d22bfd79c9498133f86ba22304d3c598bbf472a8",
       "fingerprint": "fingerprints/factory/keys-and-synths/pluck.json"
     },
     {
@@ -644,8 +644,8 @@
       },
       "stochastic": false,
       "frames": 584772,
-      "peakDb": -4.994669121310239,
-      "sha256": "1e6c1ec8c5cb2dfd31ec962feebbb4a513ec94b5affeb3ff218d82e122fd47e9",
+      "peakDb": -4.99465163971619,
+      "sha256": "70d2c8b30f540965b1cc9b24e37d9b213e8ca34dcd4076d4d70381400cbceee8",
       "fingerprint": "fingerprints/factory/keys-and-synths/pad.json"
     },
     {
@@ -696,7 +696,7 @@
       "stochastic": true,
       "frames": 576000,
       "peakDb": -0.6433142272449743,
-      "sha256": "82b5c96088aa1cfeb43e102e54a24401bdab31fe58f9c8a0dbbce60b62b1202e",
+      "sha256": "0afd8114c233494ecd05a75daa91f5b8bea3a7ac2f51b5ebaae0e4a70e5810f1",
       "fingerprint": "fingerprints/factory/generative/ticks.json"
     },
     {
@@ -712,8 +712,8 @@
       },
       "stochastic": true,
       "frames": 581945,
-      "peakDb": -1.0250279737332781,
-      "sha256": "13ffdd5cfeaf5208d83ee0f1836fb4b566b8136c2b7c9028a48e6d4ec458a428",
+      "peakDb": -1.0250163224029785,
+      "sha256": "0f05805b70518b6f122c09c62b3c6699bf21701be57578e9d650480e257e5984",
       "fingerprint": "fingerprints/factory/textures/drone.json"
     },
     {
@@ -730,7 +730,7 @@
       "stochastic": true,
       "frames": 576000,
       "peakDb": -3.354131214420382,
-      "sha256": "a703f5490614877628f40182ccb5b42b6ce7f5c62518c220b4006b77d7e7235a",
+      "sha256": "47fafdbf0e656113351508697a346c96657583a3ac252acc45054aa5bf128173",
       "fingerprint": "fingerprints/factory/textures/riser.json"
     },
     {
@@ -747,7 +747,7 @@
       "stochastic": true,
       "frames": 581925,
       "peakDb": -11.372199956982659,
-      "sha256": "9b765ad144b22b1c3265f660267daa7fe8ca587230be25bf1d33660c4a09a03f",
+      "sha256": "c0b87db9491462bc2d2fedad8b7943a66f55111faa439b5c43ee6c3b022c84d5",
       "fingerprint": "fingerprints/factory/textures/dust.json"
     },
     {
@@ -764,7 +764,7 @@
       "stochastic": true,
       "frames": 628780,
       "peakDb": -1.364139957895061,
-      "sha256": "d3bf49c822fb46a698f1a6e5ec40d268698709186996226f9684062e0e2d1c74",
+      "sha256": "6702f5e9b4ba16f7bb35bc47c13419ea5ecf91d86c5610b66500d7e5f7fe935a",
       "fingerprint": "fingerprints/factory/textures/rain.json"
     },
     {
@@ -780,8 +780,8 @@
       },
       "stochastic": true,
       "frames": 741917,
-      "peakDb": -28.96437949536682,
-      "sha256": "3c6841c5dc637fb6a27f0e6d5b6d3f48a93e48939a8b1238f6c01ebbb8681c8e",
+      "peakDb": -28.96526142651457,
+      "sha256": "bb60b3d63c355b8c8a2f6011fbd894998c78bd551754c567f0ad1d0ab03d8d65",
       "fingerprint": "fingerprints/factory/textures/wind.json"
     },
     {
@@ -815,7 +815,7 @@
       "stochastic": false,
       "frames": 580526,
       "peakDb": -0.5001800066545029,
-      "sha256": "fda8810f8c097366566bc094f45a0d41831c296a234579a00dd4a600f3b31ebc",
+      "sha256": "5ea0d677fb4f47e2c17ab935371213b02a88d86c454bcc29d2a81ce4a4ea2a6a",
       "fingerprint": "fingerprints/factory/effects/tracks/low-cut.json"
     },
     {
@@ -849,7 +849,7 @@
       "stochastic": false,
       "frames": 643826,
       "peakDb": -0.27946038638241305,
-      "sha256": "431955f71b418430bcc937a020938ac3c5f3d50b20be9e86eda290cd88aeb527",
+      "sha256": "c84d6dc0c00c9d603e725e6ad3e755da0e259b37d978c3aea44b20c6c52b82f3",
       "fingerprint": "fingerprints/factory/effects/returns/room.json"
     },
     {
@@ -866,7 +866,7 @@
       "stochastic": false,
       "frames": 768000,
       "peakDb": -0.05056551838180148,
-      "sha256": "4749e56289a371c626b725def27d919b9bc4c6059b15866c5b6afdfabc8f8878",
+      "sha256": "555de71a4b15c6d693b6a7a199606bf55d32343c9e8b4cedac1937c4533358d9",
       "fingerprint": "fingerprints/factory/effects/returns/hall-low-light.json"
     },
     {
@@ -883,7 +883,7 @@
       "stochastic": false,
       "frames": 768000,
       "peakDb": -0.08911032340884895,
-      "sha256": "78c46d12c85257b7ea11edf9079510d0b4bf5917eda4e659c8aebc6dcd10d1dc",
+      "sha256": "e0a731d44da472cf56c06b982d8db6e1ded4d040504b5da6c897cf409a25a4ec",
       "fingerprint": "fingerprints/factory/effects/returns/hall-glass-rain.json"
     },
     {
@@ -900,7 +900,7 @@
       "stochastic": false,
       "frames": 768000,
       "peakDb": -0.31121975951935343,
-      "sha256": "d713b734f8ba0f7fb449ffe83bc9eb25323619f24740d8c046796e4973bc13ac",
+      "sha256": "965915864bac669c89ec0b055bac15d2a878ddb78fad9088c12470adf10eadfd",
       "fingerprint": "fingerprints/factory/effects/returns/echo.json"
     },
     {
@@ -917,7 +917,7 @@
       "stochastic": false,
       "frames": 580938,
       "peakDb": -0.2835310758473997,
-      "sha256": "93b8ec3008d5721c82fa2b765e47bd2bd25d5b59bf7f0bbfd40229299521b679",
+      "sha256": "524670e9a8d8c8ff6dfdf6e7d6cc1b4f0bfafacf3b6170236849f762463cec5b",
       "fingerprint": "fingerprints/factory/effects/master/dj-filter.json"
     },
     {
@@ -934,7 +934,7 @@
       "stochastic": false,
       "frames": 580281,
       "peakDb": -0.3318757226245536,
-      "sha256": "e83eda921605f933c249eb9cef3d9f9541317000244b3e752f3e85392e6cd8b1",
+      "sha256": "51b2ac7840a537541ac6962bfdc604f054e871c119d63b52292883cda59a476f",
       "fingerprint": "fingerprints/factory/effects/master/haze-and-hush.json"
     },
     {
@@ -950,8 +950,8 @@
       },
       "stochastic": false,
       "frames": 587827,
-      "peakDb": -0.18074215923723141,
-      "sha256": "5a54e130372cf902976753b5ca61385a576694b49a10491b46783b79ff0f4917",
+      "peakDb": -0.18075960322987966,
+      "sha256": "452f112c18241073d17085689ca4b14e1bd7250fc81188954820e87c678c2be4",
       "fingerprint": "fingerprints/factory/starters/basic-synth.json"
     },
     {
@@ -985,7 +985,7 @@
       "stochastic": true,
       "frames": 584187,
       "peakDb": -7.068055348991226,
-      "sha256": "a3c0464918bceceaa938fd5e77ccc483d370519699f5b1100c4d4b3399b65d77",
+      "sha256": "e9257b762e0efae53dc4895efafec8fa0a03d48a4bc787146cef006dae8a16f0",
       "fingerprint": "fingerprints/factory/starters/noise-sweep.json"
     },
     {
@@ -1018,8 +1018,8 @@
       },
       "stochastic": false,
       "frames": 590512,
-      "peakDb": -1.409389244853068,
-      "sha256": "b6bbccf49e1c071dfe3a14e16f3387c7f2f779c6fe96361ef15a58c1170ebe41",
+      "peakDb": -1.4111138919342943,
+      "sha256": "0da81666196cf25fbdbaaeaaafd03c6d940fcc276648959fb4f6b8c5bfd17520",
       "fingerprint": "fingerprints/factory/starters/expressive-lead.json"
     },
     {
@@ -1036,7 +1036,7 @@
       "stochastic": false,
       "frames": 767982,
       "peakDb": -1.1756843546398383,
-      "sha256": "233480a9eace7c4e8c4601723686513b547ecce9519bc34ff968c364a64a7fe8",
+      "sha256": "33d3b2c724379b21a977a52d13bc99d4ee4d359989a5a94ea273ee05c2a58728",
       "fingerprint": "fingerprints/factory/starters/synced-delay.json"
     }
   ],
