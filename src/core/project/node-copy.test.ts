@@ -52,7 +52,7 @@ describe('pasteNodes', () => {
 
   it('keeps a route as a route, with its depth and polarity, and a binding as a binding', () => {
     const route = { id: 'wr', from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route' as const, depth: -0.4, polarity: 'bipolar' as const }
-    const binding = { id: 'wb', from: { node: 'lfo', port: 'uni' }, to: { node: 'filter', port: 'param:resonance' } }
+    const binding = { id: 'wb', from: { node: 'lfo', port: 'uni' }, to: { node: 'filter', port: 'param:res' } }
     const routed: Patch = { ...fx, connections: [...fx.connections, route, binding] }
     const { patch, nodeIds } = pasteNodes(routed, copyNodes(routed, ['filter', 'lfo']), { x: 0, y: 0 })
     const [pastedRoute, pastedBinding] = patch.connections.slice(-2)

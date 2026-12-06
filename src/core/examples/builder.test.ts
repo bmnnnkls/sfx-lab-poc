@@ -91,7 +91,7 @@ describe('patchOf', () => {
     expect(osc.params.active).toBeUndefined()
     const tuned = patchOf([{ id: 'f', type: 'filter', params: { cutoff: 300 } }], []).nodes[0]!
     expect(tuned.params.cutoff).toBe(300)
-    expect(tuned.params.resonance).toBeCloseTo(0.707)
+    expect(tuned.params.res).toBe(0.3)
   })
 
   it('refuses what the sound could not use, and says what is wrong', () => {

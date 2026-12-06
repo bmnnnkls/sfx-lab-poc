@@ -361,3 +361,320 @@ The list of every render against I4b's set is [step-5-moved-renders.md](step-5-m
 no oscillator), 42 moved within the golden check, 9 beyond it on purpose, among them the *FM bell* at 1.2 dB in one band at its
 first frame, from the sine's two frames of delay, not from the rewire, and *Drops* at 1.3 dB, its `fm` now a share of the bent
 frequency: both accepted by the owner (2026-12-05) with their causes recorded there. Rework round 1 moved no render.
+
+## The filter (step 6)
+
+The state-variable filter of the plan's Design (`src/core/dsp/nodes/filter.node.ts`): Simper's trapezoidal structure for all eight
+modes, with the mixing coefficients that make each one the cookbook biquad's shape, two in a row at 24 dB on the same coefficients;
+g = tan(π·cutoff / rate) through `tanPiAt` and one division, every frame under a buffer; `res` (Q = 0.5 / (1 − res)) self-oscillating
+at 1 in the lowpass, the highpass and the bandpass inside a bounded loop that over 0.95 takes back only what the knob adds there (never
+quieter than at 0.95), the other five modes stopping at Q 50 (`res` 0.99); the drive, `tanh(g·x) / g` with g = 2^(6·drive) − 1 through first-order ADAA, before the filter; `high`
+the drive and the filter at 2× through the halfband. Rendered alone through its own `process` in blocks of 128 (`quality-drive.ts`),
+deterministic, on the machine above. The figures are asserted by `tests/quality/filter.quality.test.ts` (in `npm test`), the
+behaviour by `filter.modes.test.ts`, `derives.test.ts`, `sync.test.ts`, `effects-tails.test.ts`, `sleep.test.ts` and
+`zipper.test.ts`.
+
+```sh
+npx vitest run tests/quality/filter.quality.test.ts
+QUALITY_FIGURES=1 npx vitest run tests/quality/filter.quality.test.ts -t 'the figures'   # every figure below, as JSON
+npm run measure -- tests/measure/engine-nodes.measure.test.ts
+npm run measure -- tests/measure/engine-modulation.measure.test.ts
+npm run measure -- tests/measure/engine-alloc.measure.test.ts
+```
+
+From this step `QUALITY_BEFORE=1`'s filter half measures this filter: the biquad of step 1's figures is gone, so `before.json`'s
+filter figures are not reproduced any more (its oscillator figures still are, from *Lo-fi*).
+
+### At rest: the biquad's response
+
+Each mode's impulse response against `designBiquadInto` at the same cutoff, Q and gain, its level at 31 frequencies (20 Hz to
+20 kHz, three to the octave): cutoffs 100 Hz, 1 kHz and 10 kHz; `res` 0, 0.3, 0.75 and 0.95 (Q 0.5, 0.71, 2, 10); gains −12 and
++12 dB for the peak and the shelves; 12 and 24 dB. The largest difference where the biquad is above −60 dB (below it, the filter is
+too: at most −60.1 dB):
+
+| Mode | Largest difference | Where |
+|---|---|---|
+| lowpass | 3.2e-4 dB | 1 kHz, `res` 0.95, 24 dB, at 3991 Hz |
+| highpass | 6.1e-4 dB | 1 kHz, `res` 0.95, 24 dB, at 200 Hz |
+| bandpass | 1.2e-4 dB | 10 kHz, `res` 0.75, 24 dB, at 796 Hz |
+| notch | 2.5e-4 dB | 100 Hz, `res` 0.95, 24 dB, at 100 Hz |
+| peak | 1.8e-5 dB | 100 Hz, `res` 0.95, +12 dB, 24 dB, at 80 Hz |
+| low shelf | 1.3e-3 dB | 10 kHz, `res` 0.95, +12 dB, 24 dB, at 12.6 kHz |
+| high shelf | 4.9e-4 dB | 10 kHz, `res` 0.95, −12 dB, 24 dB, at 12.6 kHz |
+| all-pass | 3.7e-7 dB | 1 kHz, `res` 0.3, 12 dB, at 12.6 kHz |
+
+The check holds 0.1 dB (the shelves 0.5, and 0.1 as measured): the two are the same analog shape through the same transform, so what
+is left is rounding and the float32 output. A static filter of the content renders within 2.9e-7 of the biquad's
+([the list](step-6-moved-renders.md)).
+
+### A moving cutoff
+
+* **The lines** (the zipper test's sweep through the 12 dB lowpass at 1 kHz, ±2 and ±4 octaves at 0.5 Hz, per frame, on a 1125 Hz
+  sine, read beside the tone): every multiple of 375 Hz under **−174.2 dBFS**, those of 3000 Hz under **−193.9** (−77.9 to −80.4
+  before, on a constant: the 16-frame stretches are gone). A constant comes out of this structure the same 1 at any cutoff (−194.6 dB
+  per frame and with the cutoff held per block alike), so it cannot hear a zipper; the tone's sidebands can. The same sweep with the
+  cutoff held per block reads **−64.3** and **−64.5** (the test holds it above −70: it hears the zipper), and held per 16 frames at
+  each stretch's last frame, the cadence before this step, −89.1 and −85.5 beside the tone: on this structure that cadence would also
+  pass −80, so the test holds the per-frame figures 3 dB under what they measure. `zipper.test.ts` sweeps the same tone through a route.
+* **The thump** (the random-notes probe, the output's peak over the input's; check 1.1): **1.038, 1.032, 1.039** (seeds 1 to 3, 80 Hz
+  to 12 kHz) and **1.026** (200 Hz to 5 kHz), where the biquad read 26.95, 16.27, 23.11 and 8.06; 1.057 at 24 dB; 1.607 at `res`
+  0.75, under the lowpass's own peak gain at Q 2 held still (2.07).
+* **An audio-rate cutoff** (a 5 kHz sine moving it ±4 octaves around 1 kHz, `res` 0.9; the check: finite and under +12 dBFS): at its
+  defaults (12 dB, a gain of 0), a 1 kHz sine at 0 dBFS peaks at **+5.31 dBFS** at worst (the lowpass; the highpass +3.42, the
+  all-pass +3.08, the notch +1.68, the bandpass −12.87, the peak and the shelves 0.00, their input), the thump's two sines at
+  −0.16; at `high` +4.54 at worst. At 24 dB, and a peak or a shelf at +12 dB, the check names no bound; the test holds each to the
+  peak the same filter reaches held still at the worst of 33 cutoffs over the range (a 1 kHz sine at 0 dBFS at the peak of Q 5 twice
+  is +28 dBFS), and the moved one stays under it.
+* **Full-scale noise** under the same moving cutoff stays finite, but +12 dBFS is no bound for it: the filter held still at Q 5 rings
+  its peaks up to +11.3 dBFS (lowpass) and +11.6 (highpass). The test holds the moved filter within 3 dB of the still one at the same
+  quality (the worst of 33 cutoffs):
+
+  | Mode | Moved, *Normal* | Still, *Normal* | Moved, *High* | Still, *High* |
+  |---|---|---|---|---|
+  | lowpass | +12.07 | +11.31 | +12.95 | +12.77 |
+  | highpass | **+13.85** | +11.60 | **+14.53** | +12.31 |
+  | bandpass | −2.15 | −2.63 | −1.08 | −0.99 |
+  | notch | +4.46 | +3.06 | +6.97 | +7.15 |
+  | peak, shelves (0 dB) | 0.00 | 0.00 | +6.58 | +6.58 |
+  | all-pass | +7.67 | +5.90 | +8.42 | +7.68 |
+
+  The most a moving cutoff adds is the highpass's 2.25 dB at *Normal* (2.22 at *High*). At *High* the halfband's round trip itself
+  puts full-scale white noise's peaks at +6.6 dBFS (the peak and the shelves at 0 dB pass their input).
+
+### Self-oscillation at `res` 1
+
+The owner's call (2026-12-05): at `res` 1 the lowpass, the highpass and the bandpass self-oscillate, the bandpass at the lowpass's
+level; the notch, the peak, the all-pass and the shelves stop at Q 50 (`res` 0.99), so any `res` above 0.99 reads as 0.99 for them:
+linear, the biquad's response at Q 50, with a ring that ends (`designRing`), so they sleep. Before the call the bandpass was silent at
+`res` 1 (its mix is k·band, k = 0 there), the notch, the peak and the all-pass passed their input bit for bit, and a low shelf at
++24 dB rang at +17.4 dBFS, tuned to cutoff/√A.
+
+One impulse of 1, the tone from 1 s on (`frequencyOf`, peak dBFS), 12 dB / 24 dB (rework round 2; round 1's 24 dB read −0.82 to
+−3.86, both sections bounded):
+
+| Cutoff | Cents (all three, both qualities) | Lowpass, *Normal* | Highpass, *Normal* | Bandpass, *Normal* | Lowpass, *High* | Bandpass, *High* |
+|---|---|---|---|---|---|---|
+| 100 Hz | 6.6e-5 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 |
+| 440 Hz | 6.5e-5 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 | −6.02 / −6.02 |
+| 1 kHz | 6.4e-5 | −6.04 / −6.05 | −6.04 / −6.04 | −6.04 / −6.04 | −6.03 / −6.03 | −6.03 / −6.03 |
+| 4 kHz | 4.5e-5 | −6.32 / −6.32 | −6.32 / −6.33 | −6.32 / −6.34 | −6.24 / −6.30 | −6.24 / −6.37 |
+| 8 kHz | 5.3e-5 | −8.51 / −7.28 | −8.51 / −7.27 | −7.27 / −7.27 | −6.36 / −7.55 | −7.14 / −7.46 |
+
+(The highpass at *High*: −6.02 to −6.36 at 12 dB, −6.02 to −7.31 at 24 dB.) The check: within ±5 cents, between −12 and 0 dBFS
+(the test also holds 0.01 cent, and −10 to −5 dBFS as measured: the analysis's hold, tighter than 3 dB around −8.51 to −6.02), in all
+three modes, both slopes, both qualities. With no damping the loop turns its state by the cutoff's angle each frame and keeps
+ic1eq² + ic2eq², so the ring is a sine at the cutoff to `tanPi`'s accuracy. A ring under its target (the louder of 0.5 and the input's
+level, a peak follower falling by e a second; the node's input after the drive, at 24 dB too) grows by a gain on that state, which scales the rotation without turning it, so the
+pitch is exact while it grows; over its ceiling the loop is damped back towards Q 10 (below). The highpass at 1 is x − low, so it rings
+at the low's level; the bandpass's share of the band reaches 1 at `res` 1 (below). At 24 dB only the second section rings; the first
+is a linear filter at Q 10 over 0.95 (the owner, 2026-12-06). An impulse of +24 dBFS rings finite: peak +23.9 dBFS at 12 dB, falling
+with the remembered level (+15.4 in the second second, +6.7 in the third), and at 24 dB +25.1, then +15.4 and +6.7 as at 12 dB (the
+first section's passband in the ceiling's room for the input now: +1.2 dB over the impulse). Before the step's review the 24 dB ring
+took its target from its own input, the first section's output at Q 10, and read +11.3 here; but after a −6 dBFS sine at the cutoff
+(440 Hz, 0.5 s) it rang at +9.8, +5.4, +1.0, −3.3 dBFS per 0.5 s where 12 dB reads −6.0 (+11.8 dBFS 1 s after a −1 dBFS note). The
+target now follows the node's input at both slopes: from 0.5 s after the sine stops, −5.40 then −6.02 dBFS at 24 dB (−5.96 then −6.02
+at 12 dB), and −6.02 1 s after the note, in all three modes (the test holds 3 dB either side). 12 dB renders bit for bit as before. From digital silence it is silent, at both slopes and qualities, with the drive in or out. At `res` 1 the three
+declare the 30 s cap as their tail, so they neither sleep nor go forward dormant; the other five declare their ring at Q 50 and sleep
+(`effects-tails.test.ts`, `sleep.test.ts`). At `res` 1 those five render what 0.99 does, bit for bit, and are the biquad's response at
+Q 50 within 0.1 dB at the 31 frequencies (cutoffs 100 Hz, 1 kHz and 10 kHz, both slopes; read on 4 s of impulse response, since at Q 50
+the slowest ring still holds 0.14 dB of its response after 2 s).
+
+The followers (the input's level remembered and now, and the ring's held peak) run only in the bounded loop; entering it from another
+path they start from 0 (S1 of the review: a +12 dBFS sine at `res` 1 for 0.5 s, `res` 0.9 for 3.5 s, then `res` 1 and an impulse of
+0.01 rang at +7.7 dBFS on the frozen level before the step's first rework; now −6.02, as a filter made then). They are flushed under
+1e-20 (ADR-0005 rule 4).
+
+### The top of `res`: never quieter than at 0.95
+
+**Rework round 2** (the step's last), built from an analysis of round 1's bound
+(its report and models: the coordinator's scratch, `bound-analysis/`; its recommendation, variant N3, is what the node now does).
+Round 1 held the ring over 0.95 under a ceiling of `headroom · target` that fell to the input's level at `res` 1 (the headroom
+`1 + 72000 · (1 − res)³`) and grew it at 1 by negative damping. That made more resonance quieter on anything with a partial at the
+cutoff (the linear filter at 0.95 is already 20 dB, at 24 dB 40 dB, louder there than the input), engaged the bound at ordinary levels
+frame by frame (intermodulation at −18 dBc on two tones at −18 dBFS), and scooped the ring's pitch as it started (−56 cents).
+
+Now, in the lowpass, the highpass and the bandpass, on every frame whose `res` is over **0.95** (Q 10): while the ring in the loop
+(ic1eq² + ic2eq², from the frame before) is under a ceiling, the filter is the linear one at the knob's setting; the ceiling is the
+node's input level remembered (after the drive) or −6 dBFS, whichever is louder, plus the bounded section's input level now
+(`NOW_SECONDS` 0.1). Over it the loop's damping slides back towards **Q 10**, whole at twice the ceiling (+6 dB, `KNEE` 3), **and never further**: over 0.95 the filter is never less
+resonant, nor quieter, than at 0.95, and the slide's reach is 0 at 0.95 itself, so there is no step there. At `res` exactly 1 a ring
+under its target grows by a gain on the state (`GROWTH` 0.25 per radian, 13.6 dB a cycle when far under), only while the held peak
+of the ring's energy is under the ceiling. At 24 dB only the second section is bounded; the first stays linear at Q 10 over 0.95. The
+highpass mixes with the damping the loop has (round 1's `−k` leaked the band into the stopband while it damped). At 0.95 and under, the
+filter is the biquad (the 31 frequencies), bit for bit the linear loop's arithmetic even inside the bounded one (the test: a block whose
+last frame crosses 0.95 renders its frames before the crossing as the linear filter, at both qualities). The three new constants are the
+analysis's; `TARGET_MIN` 0.5 and `RELEASE_SECONDS` 1 are round 1's.
+
+**The owner's three calls** (2026-12-06, on the analysis): above 0.95 the filter is **never quieter than at 0.95**, in place of "pulled
+down to the input's level" (a loud input with a partial at the cutoff sounds as at 0.95 until it decays; the ring left after it stops is
+level with it or about −6 dBFS, as decision 15 says); at 24 dB **only the second section is bounded** (two bounded sections ring at
++14 dBFS); and about **−30 dBc of intermodulation** on a loud chord at 0.98 is kept as character (none under about −30 dBFS a tone).
+
+The figures, the analysis's model (float64, `Math.tan`) beside the node (rendered, float32 out, `tanPi`), and round 1's node; the node's
+are what `filter.quality.test.ts` holds, each by decision 3's ratchet (3 dB from what was measured) or the analysis's own hold where that
+is the stricter, the test's comment saying which:
+
+| Figure | Round 1 | Model | **Node** | Held |
+|---|---|---|---|---|
+| Two tones, 440 + 523 Hz at −18 dBFS each, lowpass at 470: products at 357 / 606 Hz against the louder tone, `res` 0.97 / 0.98 / 0.99 / 1 (dBc) | −171 / −18.0 / −14.7 / −12.5 | −34.2 / −30.4 / −27.7 / −25.6 | **−34.1 / −30.3 / −27.6 / −25.6** | measured + 3 |
+| The same at −30 dBFS each, 0.96 to 0.99 | | −171 | **−171.0 to −172.6** (at 1: −40.9, the whistle) | < −100 |
+| −12 dBFS saw, cutoff swept 150 Hz to 4.5 kHz, 12 dB: peak at 0.95 → 0.97 → 0.99 → 1 (dBFS) | +0.3 → +3.5 → −2.8 → −3.0 | +0.3 → +2.2 → +3.2 → +3.4 | **+0.3 → +2.2 → +3.2 → +3.4** | no fall over 0.3 dB |
+| the same, 24 dB: RMS at 0.96 → 0.99; peak at 0.97 against 0.95 | +4.3 → −4.1; | +2.9 → +3.7; 0.0 dB | **+2.9 → +3.4; 0.0 dB** (+3.7 before the review's change) | ≥ 0; within 0.5 dB |
+| RMS from one step of `res` to the next, 0.95 to 1 (the four series below, lowpass, highpass and bandpass, both slopes), largest fall | 4.8 dB (the analysis's 192 series) | 0.00 dB | **0.00 dB** (and none along the route) | ≥ −0.3 dB |
+| the same series, peak against 0.95's | | at most +6.2 dB | **at most +5.5 dB** (the highpass's saw); the bandpass its share's rise (4 dB per 0.01, 20 dB at 1) and at most +6.75 dB more (its 24 dB saw at 1) | ≤ 0.95's + 8 dB, or 0 dBFS; the bandpass ≤ 0.95's + the rise + 9.75 dB, or 0 dBFS |
+| Sustained full-scale 110 Hz saw at its 10th harmonic, `res` 1 against 0.95 (peak, dBFS) | +4.5 against +8.6 | +12.8 | **+12.79 against +8.58** (+4.2 dB) | ≤ 0.95's + 6 dB |
+| Onset: `res` 1, impulse of 0.01, cents against the cutoff in the first six 4-cycle windows, 110 / 440 Hz | −56, −19 … | 0.0 | **within 0.013** | ±1 cent |
+| the same, cycles to within 1 dB of the level | 5 | 5 | **5 / 5** | ≤ 8 |
+| The whistle under a full-scale 110 Hz sine, cutoff 1100 Hz, `res` 1: pitch / level / the input's 3rd harmonic | +13.6 c / −5.4 dBFS / −30.1 dBc | 0.00 c / +0.4 / −91 (cutoff 1045) | **+0.002 c / +0.39 dBFS / −98.7 dBc** | ±2 c; −2.6 to +3 dBFS; measured + 3 |
+| The ring after a loud hit (a full-scale 1 kHz sine for 100 ms, cutoff 1 kHz, `res` 0.99), peak 30 to 100 ms after | −15.3 dBFS | −6.1 | **−6.09** (linear at 0.99: +17.6; at 0.95: −83) | measured − 3 |
+| Bandpass, a −60 dBFS sine at the cutoff: gain at 0.9501 / 0.96, then per 0.01 to 0.99 (dB) | +0.2 / +10.4, +6.9, +6.5, +8.3 | +0.1 / +5.9, +6.5, +7.6, +10.0 | **+0.06 / +5.94, +6.50, +7.52, +10.02** | < 0.3 / 4 to 7; 5 to 11 |
+| the same two octaves above the cutoff, per 0.01 | +8.4, +4.4, +3.0, +2.3 | +4.0 | **+4.00** throughout | 4.0 ± 0.2 |
+| Small signals over the bound (an impulse of 0.01 at 0.97 and 0.99) against the biquad, 31 frequencies | within 0.1 dB | exact | **within 3.6e-4 dB** (24 dB: the biquad at Q 10 times the biquad at Q) | 0.1 dB |
+| A route of `res` 0.9 → 1 → 0.9 in 6, 2 and 0.2 s on two sines: largest second difference in 5 ms against its neighbours | | 1.00 to 1.07; bandpass 2.96 | **1.00 to 1.01; bandpass 2.94 to 2.97 (12 dB), 1.05 to 1.07 (24 dB)** | < 1.5; bandpass < 4 |
+| Stress: `res` and the cutoff at audio rate, 20 Hz, 20 kHz, 20 kHz key-tracked by C7 to the hold at 21.6 kHz (g 6.3) at `normal` and `high`, 44.1 kHz, +60 dBFS, 1e-12, three modes × two slopes | | 72 rows finite | **84 rows finite** | finite |
+
+The bandpass's share of the band over 0.95 is `K_BOUND · 2^(log2(1 / K_BOUND) · u)`, u = (res − 0.95) / 0.05 (`0.1 · 10^u`, exactly 1
+at `res` 1 through `exp2At`): **4.0 dB per 0.01 on the skirt** (two octaves above the cutoff) from 0.95 to 1, and at the cutoff, where
+the gain is the share over the damping and the damping goes to 0 at 1, **+5.9 dB in the first 0.01**, steeper towards 1 (the owner's
+"rises smoothly, about 4 dB per 0.01, no step at 0.95"; round 1's share in a straight line gave +10.4 in the first 0.01).
+
+**Never quieter**, held at each step for 2 s (peak / RMS over the second second, dBFS) and routed from 0.95 into 1 over 1 s:
+
+| Mode, slope, input | 0.95 | 0.96 | 0.97 | 0.98 | 0.99 | 0.995 | 0.999 | 1 |
+|---|---|---|---|---|---|---|---|---|
+| lowpass 12, full-scale saw at 1100 Hz | 8.6 / −1.7 | 9.0 / −1.0 | 9.6 / 0.1 | 10.6 / 1.8 | 11.9 / 4.0 | 12.4 / 4.7 | 12.7 / 5.2 | 12.8 / 5.3 |
+| lowpass 12, −6 dBFS sine at 440 Hz | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 | 14.0 / 11.0 |
+| lowpass 12, −26 dBFS sine at 440 Hz | −6.0 / −9.0 | −4.3 / −7.3 | −2.9 / −5.9 | −1.9 / −4.9 | −1.3 / −4.3 | −1.1 / −4.1 | −1.0 / −4.0 | −0.9 / −3.9 |
+| lowpass 12, full-scale noise at 1 kHz | 6.1 / −6.7 | 6.8 / −5.7 | 7.5 / −4.4 | 8.5 / −2.7 | 9.5 / −0.3 | 10.0 / 1.0 | 10.3 / 2.2 | 10.4 / 2.4 |
+| highpass 12, saw | 6.3 / −4.6 | 6.7 / −3.3 | 7.4 / −1.6 | 8.6 / 0.8 | 10.5 / 3.3 | 11.3 / 4.2 | 11.7 / 4.7 | 11.8 / 4.8 |
+| highpass 12, noise | 9.4 / −2.7 | 9.9 / −2.2 | 10.4 / −1.6 | 10.9 / −0.7 | 11.8 / 1.0 | 12.2 / 2.0 | 12.5 / 2.9 | 12.6 / 3.2 |
+| lowpass 24, saw | 19.4 / 13.6 | 19.7 / 13.9 | 19.9 / 14.2 | 20.1 / 14.4 | 20.2 / 14.6 | 20.3 / 14.7 | 20.3 / 14.7 | 20.4 / 14.7 |
+| lowpass 24, −6 / −26 dBFS sine | 34.0 / 14.0 | (held: 34.0 / 14.0 throughout) | | | | | | |
+| lowpass 24, noise | 21.7 / 10.4 | 21.7 / 10.5 | 21.7 / 10.6 | 21.7 / 10.7 | 21.7 / 10.8 | 21.7 / 10.8 | 21.7 / 10.9 | 21.7 / 10.9 |
+| highpass 24, saw | 18.9 / 13.5 | 19.1 / 13.7 | 19.2 / 13.8 | 19.4 / 14.0 | 19.5 / 14.1 | 19.5 / 14.2 | 19.5 / 14.2 | 19.6 / 14.2 |
+| highpass 24, noise | 21.6 / 10.6 | 21.6 / 10.9 | 21.7 / 11.1 | 21.7 / 11.3 | 21.7 / 11.5 | 21.7 / 11.6 | 21.8 / 11.7 | 21.8 / 11.7 |
+| bandpass 12, saw | −14.4 / −24.6 | −9.9 / −19.4 | −5.1 / −13.6 | 0.2 / −7.2 | 6.1 / −0.7 | 8.8 / 2.2 | 10.9 / 4.3 | 11.4 / 4.8 |
+| bandpass 12 and 24, −6 dBFS sine | −6.0 / −9.0 | −2.0 / −5.0 | 2.0 / −1.0 | 6.0 / 3.0 | 10.0 / 7.0 | 12.0 / 9.0 | 13.6 / 10.6 | 14.0 / 11.0 |
+| bandpass 12 and 24, −26 dBFS sine | −26.0 / −29.0 | −20.3 / −23.3 | −14.9 / −17.9 | −9.9 / −12.9 | −5.3 / −8.3 | −3.1 / −6.1 | −1.4 / −4.4 | −0.9 / −3.9 |
+| bandpass 12, noise | −14.7 / −26.7 | −9.8 / −21.7 | −4.9 / −16.4 | 0.3 / −10.7 | 5.4 / −4.4 | 7.8 / −1.0 | 9.7 / 1.7 | 10.2 / 2.4 |
+| bandpass 24, saw | −21.1 / −26.6 | −15.6 / −20.7 | −9.8 / −14.5 | −4.0 / −8.4 | 1.0 / −3.2 | 3.4 / −0.8 | 5.2 / 1.1 | 5.7 / 1.6 |
+| bandpass 24, noise | −18.8 / −29.6 | −13.6 / −24.2 | −8.4 / −18.6 | −3.4 / −12.7 | 1.4 / −6.8 | 3.6 / −3.9 | 5.4 / −1.7 | 5.8 / −1.2 |
+
+The highpass's sines read as the lowpass's. The −6 dBFS sine at the cutoff reads +14.0 dBFS (+34 at 24 dB) from 0.95 to 1: the linear
+filter's level at Q 10, which the 31-frequency check requires at 0.95, and which round 1 pulled down to −2.1 at 1. Routed from 0.95
+into 1, no periodic input's RMS falls from one 100 ms window to the next, and the noise's never falls under the same window held at
+0.95 (by more than 0.3 dB; its RMS over 100 ms moves by itself). Round 1's peaks at each step, the same series (lowpass 12, saw):
+8.6 → 9.7 (0.97) → 4.5 at 1; sine 14.0 → −2.1; lowpass 24, saw 19.4 → 9.0; sine 34.0 → 1.8.
+
+**What it still does not do** (the analysis's list, condensed):
+
+1. Loud material with a partial at the cutoff sounds over 0.95 as it does at 0.95 until it decays; then the ring lengthens and, at 1,
+   stays. To hear more resonance on a hot signal, lower the signal. At `res` 1 a sustained input at the cutoff reads what 0.95 gives it
+   (+20 dB over the input at 12 dB, +40 at 24 dB); the ring left afterwards is level with the input's peak, falling by e a second to
+   −6 dBFS.
+2. Intermodulation while the ring crosses the ceiling: about −30 dBc at 0.98 and −27.6 at 0.99 for a minor third around the cutoff, from
+   about −20 dBFS a tone upwards; two tones a few Hz apart have their beat flattened (the analysis: −19.5 dBc at 0.98 for 20 Hz apart,
+   round 1 −12.0).
+3. At 24 dB over 0.95 small signals peak at 10·Q, not Q² (at 0.99, 54 dB instead of 68), and under a loud input the whistle is covered
+   by the forced resonance. The declared tail there counts both sections at Q: longer than the truth, never shorter.
+4. A loud input that never dips (a square at or over −6 dBFS) leaves no room for the ring to grow by itself; what rings is what its edges
+   excite (round 1 the same).
+5. Above 8 kHz the tone is quieter, as before (−8.5 dBFS at 8 kHz at 48 kHz; the analysis: −11.5 at 16 kHz), in tune there too.
+6. Growth needs `res` exactly 1: at 0.9999 a ring decays (by e in 3.6 s at 440 Hz). From digital silence it stays silent.
+7. A −6 dBFS floor is a level, not a loudness: quiet inputs gain up to 20 dB between 0.95 and 1 (the −26 dBFS sine above: −6.0 to
+   −0.9 dBFS peak), which is the point of the knob there.
+
+The listening page's tripwire (the analysis's): the saw sweep at 0.95 against 1 at 12 and 24 dB (the second never quieter), a minor
+third around the cutoff at 0.98 (no roughness at −30 dBFS a tone, a little at −18), and a ping at `res` 1 (no pitch blip, no drop-out
+after a loud note).
+
+### The drive
+
+A 5003 Hz sine through drive 1 (g = 63, +36 dB into the curve), the filter a peak at 0 dB (its input exactly), the aliasing figure in
+band (whole band in brackets):
+
+| Sine | *Normal* | *High* | *High* better by |
+|---|---|---|---|
+| 0 dBFS | −26.95 (−18.30) | −43.20 (−35.62) | 16.25 dB |
+| −6 dBFS | −27.10 (−18.37) | −43.99 (−36.23) | 16.89 dB |
+| −12 dBFS | −27.67 (−18.65) | −46.92 (−38.51) | 19.25 dB |
+| −18 dBFS (+18 dB into the curve, step 3's tone) | **−29.83** (−19.74) | **−56.14** (−41.59) | **26.31 dB** |
+| −24 dBFS | −36.79 (−23.58) | −79.16 (−45.21) | 42.37 dB |
+
+The check (written down at *Normal*, at least 20 dB better at *High*) names no level. Louder, the sine is nearly a square, and at
+2× its 17th harmonic (85 051 Hz) folds to 10 949 Hz, where first-order ADAA's one-frame box at 96 kHz takes off only 18 dB: 16 to
+19 dB better from −12 dBFS up. **The owner's call** (2026-12-05): the 20 dB holds at step 3's level, the −18 dBFS sine (+18 dB into
+the curve; step 3 measured −29.8 and −56.1 there), as the test has it; the louder figures (19.3 dB at −12 dBFS, 16.3 at 0 dBFS) are
+written down and held 3 dB under what they measure (decision 3's ratchet). The drive stays as decision 16 has it, `tanh(g·x) / g`,
+small signals at their level (at drive 1 a full-scale sine comes out 33 dB down; the listening page carries a drive pair as the
+tripwire).
+
+The drive moved from 0 to 0.2 and back on a 110 Hz sine at −20 dBFS (the check: the largest second difference under −60 dBFS): set
+at a block's start **−91.93 dBFS** at *Normal*, −92.41 at *High*; ramped over 10 ms −93.20 and −93.46; the sine alone −93.66. It
+joins and leaves by a crossfade over 16 frames, and at each frame whose gain moved the curve's state is primed at the new gain (a
+quotient across two gains read −56.9 dBFS on the ramp before that). At 0 the stage is left out: the output is a trapezoidal lowpass
+written out in the test, bit for bit, held still, under a moving cutoff and under a drive buffer holding 0. A sine at −60 dBFS keeps
+its level through drive 1 within 0.1 dB.
+
+### Cost
+
+µs per 128-frame block (native runner, Node v24.22.1, Apple M3 Pro). Rework round 1: the node runner once (load 7.0 / 7.2 / 4.8
+before it), the modulation runner after the last change to the code (load 1.9 / 3.1 / 3.7); the first figures of the step in brackets.
+Rework round 2 ran both once more (load 4.1 / 6.1 / 4.5 and 3.6 / 5.9 / 4.4 before them): `node/filter/res` fell from 3.33 to
+**2.62**; every other filter row within its spread of round 1's (`node/filter` 0.61, `/stereo` 1.22, `/drive` 4.99, `/high` 3.24;
+`modulation/filter/cutoff` 0.917 ×1.51, `/res` 1.930 ×3.18, `/keyTrack` 1.309 ×2.15, `/gain` 0.627 ×1.03, `/drive` 6.07 ×9.99;
+`automation/filter/automated` 1.920 ×1.32; `route/filter/cutoff` 4.885 ×2.93). What is left in `/res` is around the loop: the lanes,
+and `tanPiAt` per frame in `fillCoefficients` though the cutoff holds still (the analysis's benchmark: the bounded loop alone 0.74 µs
+at 12 dB).
+
+| Row | µs a block | Against |
+|---|---|---|
+| `node/filter` (lowpass at 2 kHz, `res` 0.3, on noise) | **0.61** (0.61) | the plan's 1.0; I4b's biquad 0.48 |
+| `node/filter/stereo` | 1.22 (1.23) | I4b 0.96 |
+| `node/filter/drive` (drive 0.5) | 4.97 (5.02) | ADAA's `log1p` and `expm1` a frame (`kit/adaa-tanh` 2.4) |
+| `node/filter/res` (`res` 1, the bounded loop) | **2.62** (round 1: 3.33; first: 2.97) | rework round 2's bound: one section bounded, its fall-back's and growth's divisions only on frames where they act |
+| `node/filter/high` (the plain filter at 2×) | 3.21 (3.22) | |
+| `modulation/filter/cutoff` (under a curve; constant 0.581) | 0.929 (**×1.60**; 0.925, ×1.53) | I4b ×1.51; recorded against 1.2× (decision 17) |
+| `modulation/filter/gain` | **0.600 (×1.03)** (1.98, ×3.28) | the gain moves nothing in the lowpass: its buffer is no buffer there |
+| `modulation/filter/keyTrack` | **1.32 (×2.27)** (1.77, ×2.93) | `processCutoff` now; the ratio through `exp2At` per frame (rule 7) |
+| `modulation/filter/res` | 1.93 (×3.32) (1.97, ×3.26) | |
+| `modulation/filter/drive` (0 to 0.2 and back) | 6.11 (×10.52) (6.20, ×10.24) | the stage joining, and its curve primed each frame |
+| `automation/filter/automated` (constant 1.463) | 1.931 (×1.32) | |
+| `route/filter/cutoff` (constant 1.666) | 4.891 (×2.94) | I4b 4.72 (×3.01) |
+
+A cutoff that moves alone at 1× has a loop of its own (`processCutoff`): g per frame, one division, the mix worked out once. Its ratio
+under a curve is 1.60, under the 2× at which decision 17 asks for a trial of every fourth frame, so none was made. The route's row
+is over 2×, but the filter's own share of it is the 0.35 µs of the curve row; the rest is the executor's per-frame route formula, as
+in I4b's 3.01 with the 16-frame filter.
+
+**The cost of a curve on `gain` or `keyTrack`** (2.3 to 2.7 times HEAD in the step's first figures): each sent the block down the
+general path, lanes of five parameters copied, the mix and the coefficient per frame and a second pass of the filter over them. The
+gain changes nothing outside the peak and the shelves, and key tracking nothing without a note, so a buffer on either there is now no
+buffer at all (the row's lowpass: ×1.03); key tracking with a note joins the cutoff's loop, its ratio multiplied into the cutoff's
+lane first, bit for bit the general path's arithmetic (×2.27: what is left is `exp2At` and `tanPiAt` per frame, the cutoff moving
+every frame because the key tracking does). A gain under a buffer in the peak or the shelves still takes the general path: its
+`10 ** (gain / 40)` (and a shelf's square root) per frame is the mix itself, and moving it to `exp2At` would part it from the
+constant path's arithmetic; not done.
+
+### Allocation
+
+The probe once, with its site report (`ALLOC_SITES=1`): **0 bytes a block** for `node/filter`, `/stereo`, `/curve`, `/4`, `/drive`,
+`/res` and `/high`. The scene rows as in the step's first run but *steal* 0.77 (0.85 in this round's run before the change) and the
+rest equal to the hundredth (*Drop* 4.74, *switch-bypass* 1.06). The site report before the change named the filter's `rest` (its
+reset, run on a stolen voice and on a wake) in *steal* (1.9 B a block, sampled) and *Drop* (0.9): it stored NaN in its last-seen
+settings; it stores −1 now, which no cutoff, drive or key tracking is, and the report names it nowhere. One sampled site is left in
+the filter, `fillCoefficients` in *sets* at 2.5 B a block sampled (one sample of the profiler's interval over the scene; the *sets*
+row itself reads 0), not chased further. Rework round 2, the probe once without the site report: **0 bytes a block** for every filter
+row (`node/filter`, `/stereo`, `/curve`, `/4`, `/drive`, `/res`, `/high`); the scene rows as before but *steal* 0.84 and *Drop* 0.66
+(*switch-bypass* 1.06, the rest equal to the step's first run to the hundredth), rows that move with V8's tiering (`gotchas.md`).
+
+### Renders
+
+The list of every render against step 5's set is [step-6-moved-renders.md](step-6-moved-renders.md): 11 identical, 49 moved within the
+golden check, 1 beyond it (the Factory's *heart*, 2.9 dB in its 40 to 100 Hz band near its end, a lowpass at Q 5 whose cutoff an
+envelope drops); the Factory's kick −1.26 dB and Low Light's scenes with it −0.69 to −1.14 dB, within the check. Both from the
+structure, not the cadence: the biquad added energy as its cutoff fell (X8's thump). Every static filter is within 2.9e-7. Rework
+round 1 (the bound over 0.95, the five modes at Q 50) moved no render: the set compared again reads the same, render by render
+(no filter of the content is over `res` 0.93 in the set). Nor did rework round 2 (the bound rebuilt from the analysis): all 61
+renders are bit for bit the step's first renders (no frame of the content's filters is over 0.95: the statics stop at 0.93, and the
+knobs that reach 0.969 sit at their stored values).

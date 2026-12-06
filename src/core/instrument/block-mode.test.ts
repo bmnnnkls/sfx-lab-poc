@@ -71,7 +71,7 @@ describe('the plan', () => {
   it('puts a modulator, a control and the math on them in block mode when only block-rate parameters read them', () => {
     const patch = chain(
       [node('l', 'lfo'), node('k', 'control'), node('m', 'multiply'), node('r', 'random'), node('e', 'envelope')],
-      [wire('l.out', 'm.a'), wire('k.out', 'm.param:b'), wire('m.out', 'p.param:pan'), wire('r.out', 'f.param:resonance', 0.2), wire('e.out', 'f.param:mode')],
+      [wire('l.out', 'm.a'), wire('k.out', 'm.param:b'), wire('m.out', 'p.param:pan'), wire('r.out', 'f.param:res', 0.2), wire('e.out', 'f.param:mode')],
     )
     expect(graphBlockMode(patch)).toEqual(['e', 'k', 'l', 'm', 'r'])
   })
@@ -90,7 +90,7 @@ describe('the plan', () => {
       [node('k', 'control'), node('l', 'lfo'), node('r', 'random'), node('l2', 'lfo'), node('l3', 'lfo'), node('s', 'smooth'), node('l4', 'lfo')],
       [
         wire('k.out', 'l.gate'), wire('l.out', 'p.param:pan'), // a gate wired: the LFO at full rate, the knob reading into it too
-        wire('l2.out', 'r.roll'), wire('r.out', 'f.param:resonance'), // a trigger wired
+        wire('l2.out', 'r.roll'), wire('r.out', 'f.param:res'), // a trigger wired
         wire('l3.out', 'g.cv'), // the gain's audio input (its VCA)
         wire('l4.out', 's.in'), wire('s.out', 'p.param:pan'), // a Smooth after the LFO: the plan's decision 6
       ],
@@ -126,8 +126,8 @@ describe('the plan', () => {
     const patch = patchOf(
       [node('n', 'note'), node('o', 'oscillator'), node('f', 'filter'), node('f2', 'filter'), node('out', 'output'), node('k', 'control'), node('l', 'lfo'), node('l2', 'lfo')],
       [
-        wire('n.pitch', 'o.param:pitch'), wire('o.out', 'f.in'), wire('f.out', 'f2.in'), wire('f2.out', 'out.in'), wire('k.out', 'f.param:resonance'),
-        wire('l.out', 'f.param:keyTrack', 0.3), wire('l2.out', 'f2.param:resonance', 0.2), // voice LFOs into voice parameters
+        wire('n.pitch', 'o.param:pitch'), wire('o.out', 'f.in'), wire('f.out', 'f2.in'), wire('f2.out', 'out.in'), wire('k.out', 'f.param:res'),
+        wire('l.out', 'f.param:keyTrack', 0.3), wire('l2.out', 'f2.param:res', 0.2), // voice LFOs into voice parameters
       ],
     )
     const plan = compileInstrumentPlan(patch, { sampleRate: RATE })
@@ -174,7 +174,7 @@ const busyGraph = (): Patch =>
       wire('in.out', 'f.in'), wire('f.out', 'd.in'), wire('d.out', 'p.in'), wire('p.out', 'w.in'), wire('w.out', 'out.in'),
       wire('l1.out', 'p.param:pan'), wire('l2.out', 'l1.param:rate', 0.3),
       wire('n.out', 'm.a'), wire('k1.out', 'm.param:b'), wire('m.out', 'd.param:mix'),
-      wire('k2.out', 'f.param:resonance'), wire('sw.out', 'd.param:feedback'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:keyTrack'),
+      wire('k2.out', 'f.param:res'), wire('sw.out', 'd.param:feedback'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:keyTrack'),
       wire('e.out', 'w.param:width', 0.2), wire('xy.out', 'f.param:gain'), wire('xy.y', 'd.param:time'),
       wire('l3.out', 'c.param:value'), wire('c.out', 'p.param:pan'), wire('l3.uni', 'a.a'), wire('a.out', 'w.param:width'),
       wire('l2.out', 'mx.a'), wire('n.uni', 'mx.a'), wire('mx.out', 'd.param:time', 0.1),
@@ -294,7 +294,7 @@ describe('an instrument renders the same with block mode on and off', () => {
       ],
       [
         wire('n.pitch', 'o.param:pitch'), wire('n.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
-        wire('k.out', 'f.param:resonance'), wire('l.out', 'f.param:resonance', 0.1), wire('kr.out', 'l.param:rate'),
+        wire('k.out', 'f.param:res'), wire('l.out', 'f.param:res', 0.1), wire('kr.out', 'l.param:rate'),
         wire('pn.uni', 'm.a'), wire('c.out', 'm.param:b'), wire('m.out', 'f.param:keyTrack'),
         wire('sw.out', 'env.param:decay'), wire('k2.out', 'mk.a'), wire('mk.out', 'env.param:sustain'),
       ],

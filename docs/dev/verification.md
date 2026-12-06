@@ -79,8 +79,9 @@ buffered path is compared bit for bit with the same node handed each frame as a 
 as a block (`derives.test.ts`, `oscillator.node.test.ts`), across a change of path in both directions. A depth set by
 command renders like a rebuild with it. A block-mode render is compared with the full one at blocks of 128, 100, 7 and
 mixed lengths, and the golden set renders both ways (`GOLDEN_BLOCK_MODE=1`). Zipper is measured as the energy at the
-multiples of 375 Hz (the block rate) on a slow sweep, below −80 dBFS (`zipper.test.ts`); on the filter's cutoff the
-multiples of 3000 Hz are its 16-frame redesign and are measured against the filter fed the same sweep directly.
+multiples of 375 Hz (the block rate) on a slow sweep, below −80 dBFS (`zipper.test.ts`); on the EQ's parameters the
+multiples of 3000 Hz are its 16-frame redesign, and the filter's cutoff, worked out every frame since I5, is heard on a tone
+beside its sidebands (a constant passes the trapezoidal filter unchanged at any cutoff).
 
 A change that must leave what every shipped graph compiles to as it was is held by a fixture written by the code
 before the change: the channel counts of the 115 shipped graphs (`shipped-channels.test.ts`, `WRITE_CHANNELS=1` writes

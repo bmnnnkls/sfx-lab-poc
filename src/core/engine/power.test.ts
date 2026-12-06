@@ -720,7 +720,7 @@ describe('read only', () => {
           [
             { id: 'note', type: 'note' },
             { id: 'oscA', type: 'oscillator', params: { waveform: 1 } },
-            { id: 'fA', type: 'filter', params: { cutoff: 1200, resonance: 0.7 } },
+            { id: 'fA', type: 'filter', params: { cutoff: 1200, res: 0.2857 } },
             { id: 'oscB', type: 'oscillator', params: { waveform: 2 } },
             { id: 'fB', type: 'filter', params: { cutoff: 800 } },
             { id: 'sel', type: 'audioSelector' },

@@ -99,12 +99,12 @@ test('a wire from an LFO is a route with a depth and a polarity, a wire from a k
   await expect.poll(async () => (await savedWires(page)).find((wire) => wire.role === 'route')).toMatchObject({ from: 'lfo.out', to: 'filter.param:cutoff', polarity: 'unipolar' })
   expect((await savedWires(page)).find((wire) => wire.role === 'route')?.depth).toBeCloseTo(octaves, 6)
 
-  // The knob's output into the resonance socket: a binding, so the row is driven and has no list of wires.
-  await draw(page, instrument.getByTestId('out-knob-out'), instrument.getByTestId('in-filter-param:resonance'))
-  const resonance = properties.locator('[data-param="resonance"]')
-  await expect(resonance).toHaveAttribute('data-driven', 'true')
-  await expect(resonance).toContainText('Driven by Control')
-  await expect(resonance.getByRole('list')).toHaveCount(0)
+  // The knob's output into the `res` socket: a binding, so the row is driven and has no list of wires.
+  await draw(page, instrument.getByTestId('out-knob-out'), instrument.getByTestId('in-filter-param:res'))
+  const res = properties.locator('[data-param="res"]')
+  await expect(res).toHaveAttribute('data-driven', 'true')
+  await expect(res).toContainText('Driven by Control')
+  await expect(res.getByRole('list')).toHaveCount(0)
   await expect(wiresOf(instrument, 'route')).toHaveCount(1)
   await expect(wiresOf(instrument, 'binding')).toHaveCount(1)
   await expect.poll(async () => (await savedWires(page)).map((wire) => wire.role ?? 'binding').sort()).toEqual(['binding', 'route'])
@@ -119,5 +119,5 @@ test('a wire from an LFO is a route with a depth and a polarity, a wire from a k
   await expect(reloaded.getByRole('checkbox', { name: /^Route from LFO.* into Cutoff$/ })).toBeChecked()
   await expect(reloaded.getByRole('textbox', { name: /^Depth of LFO.* on Cutoff$/ })).toHaveValue('2')
   await expect(reloaded.getByRole('combobox', { name: /^Polarity of LFO.* on Cutoff$/ })).toHaveValue('unipolar')
-  await expect(again.properties.locator('[data-param="resonance"]')).toContainText('Driven by Control')
+  await expect(again.properties.locator('[data-param="res"]')).toContainText('Driven by Control')
 })

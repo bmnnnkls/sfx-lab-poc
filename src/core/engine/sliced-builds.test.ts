@@ -167,7 +167,7 @@ describe('a budget of work per block', () => {
     const engine = engineWith([addInstrument(flagshipPatch(), voices)], BUILD_UNITS_PER_BLOCK)
     engine.apply({ type: 'track/setPatch', trackId: 't', patch: { ...flagshipPatch(), nodes: [...flagshipPatch().nodes, LOOSE] } })
     // Twenty targets a block: every numeric parameter of the oscillators, the filter and the envelopes, a new value each time.
-    const targets = flagshipPatch().nodes.flatMap((node) => ['detune', 'cutoff', 'resonance', 'attack', 'decay', 'sustain', 'release'].map((paramId) => [node.id, paramId] as const)).slice(0, 20)
+    const targets = flagshipPatch().nodes.flatMap((node) => ['detune', 'cutoff', 'res', 'attack', 'decay', 'sustain', 'release'].map((paramId) => [node.id, paramId] as const)).slice(0, 20)
     let blocks = 0
     while (engine.building.count > 0 && blocks < 3000) {
       targets.forEach(([nodeId, paramId], k) => engine.apply({ type: 'track/setParam', trackId: 't', graph: 'patch', nodeId, paramId, value: ((blocks + k) % 10) / 10 }))

@@ -50,7 +50,8 @@ export const responseDb = (mode: number, cutoff: number, q: number, hz: number):
 export const filterPreview = (values: Values): Preview => {
   const mode = Math.round(clamp(values.mode ?? 0, 0, MODES.length - 1))
   const cutoff = clamp(values.cutoff ?? 2000, LOW_HZ, HIGH_HZ)
-  const q = clamp(values.resonance ?? 0.707, 0.1, 20)
+  // The filter's Q is 0.5 / (1 − res) (I5); the picture stops at Q 50 (`res` 0.99): at 1 the filter rings on its own.
+  const q = 0.5 / (1 - clamp(values.res ?? 0.3, 0, 0.99))
   const top = MARGIN
   const bottom = PREVIEW_HEIGHT - MARGIN
   const y = (db: number) => round(bottom - ((clamp(db, BOTTOM_DB, TOP_DB) - BOTTOM_DB) / (TOP_DB - BOTTOM_DB)) * (bottom - top))

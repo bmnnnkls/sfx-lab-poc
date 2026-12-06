@@ -21,7 +21,7 @@ deciders: project owner
    | Node | Becomes |
    |---|---|
    | `oscillator` | Band-limited VA oscillator (ADR-0011): sine, saw, pulse and triangle (the pulse at *square*'s index); `width`, `phase`, `retrigger` (free, note) and `lofi` (the naive waves, ADR-0011 rule 1); `pm`, `fm` and `sync` inputs; a `pitch` parameter, without the `frequency` parameter and the `freq` and pitch-CV inputs (ADR-0003, ADR-0004) |
-   | `filter` | ZDF SVF with drive (ADR-0011), the static shelves and peak kept; key tracking as a pitch amount |
+   | `filter` | ZDF SVF (trapezoidal) for all eight modes, the peak and the shelves included; a `res` at which the lowpass, the highpass and the bandpass self-oscillate at 1 (the other modes stop at Q 50); a drive before it (ADR-0011); key tracking as a pitch amount |
    | `envelope` | Curved DAHDSR with loop and velocity |
    | `lfo` | Adds phase, fade-in, smooth random and retrigger modes |
    | `comb` | Extended Karplus-Strong (its `pitch` parameter comes earlier, in I3) |
@@ -31,8 +31,8 @@ deciders: project owner
    New *kinds* of node get new types: `wavetable`, `ladder`, `fm-op`, `modal`, `chorus`, `phaser`, `waveshaper`,
    `crusher`, `downmix` (ADR-0006), the routing nodes (ADR-0008), and others.
 2. **Parameters.** An id is kept where the meaning is kept and changed where it isn't (a `resonance` Q in 0.1..20
-   becomes `res` in 0..1). Enum lists may be reordered and pruned during the PI. After the PI the append-only rule
-   applies again, with migrations (ADR-0002).
+   becomes `res` in 0..1, Q = 0.5 / (1 − res)). Enum lists may be reordered and pruned during the PI. After the PI
+   the append-only rule applies again, with migrations (ADR-0002).
 3. **No legacy flags.** There is no "classic mode" that reproduces the old math (ADR-0002). A deliberately lo-fi
    option is a sound choice, not compatibility.
 4. **Replaced nodes go.** A node made redundant (*Stereo reverb*, *Mono sum*) is removed; nothing stays loadable

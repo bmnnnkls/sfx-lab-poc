@@ -22,8 +22,8 @@ describe('the factor a node runs at', () => {
     expect(QUALITIES.map((quality) => oversamplingFactor(undefined, quality))).toEqual([1, 1, 1])
   })
 
-  it('is declared by the oscillator alone, as 1 (I5 step 5, decision 5; the filter declares it in step 6)', () => {
-    expect(nodeDefinitions.filter((definition) => definition.oversampling !== undefined).map((definition) => [definition.type, definition.oversampling])).toEqual([['oscillator', 1]])
+  it('is declared by the oscillator and the filter, each as 1 (I5 steps 5 and 6, decision 5)', () => {
+    expect(nodeDefinitions.filter((definition) => definition.oversampling !== undefined).map((definition) => [definition.type, definition.oversampling]).sort()).toEqual([['filter', 1], ['oscillator', 1]])
   })
 })
 

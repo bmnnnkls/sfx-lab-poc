@@ -98,11 +98,11 @@ describe('a parameter socket exposed as a module input', () => {
     const inner: ModuleDefinition = {
       id: 'm2', name: 'F', patch: noteGraphFrom([{ id: 'f', type: 'filter' }], []), inputs: [], outputs: [], knobs: [],
     }
-    const definition = exposePort(inner, 'inputs', { node: 'f', port: 'param:resonance' }, 'Res')
+    const definition = exposePort(inner, 'inputs', { node: 'f', port: 'param:res' }, 'Res')
     const shape = describeNodeOf(definition)
     // Then the socket of the use's own switch (ADR-0008 rule 12).
-    expect(shape[0]).toEqual({ id: 'f:param:resonance', label: 'Res', kind: 'control' })
-    expect(shape.map((port) => port.id)).toEqual(['f:param:resonance', 'param:active'])
+    expect(shape[0]).toEqual({ id: 'f:param:res', label: 'Res', kind: 'control' })
+    expect(shape.map((port) => port.id)).toEqual(['f:param:res', 'param:active'])
   })
 })
 

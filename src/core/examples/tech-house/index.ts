@@ -1,6 +1,6 @@
 import type { ModuleLibrary, Patch } from '../../patch'
 import { type Clip, type Project, defaultVoiceSettings } from '../../project'
-import { patchOf } from '../builder'
+import { patchOf, resOfQ } from '../builder'
 import { chordNotes, clipOf, drumNotes, heldClip, lineNotes, noteAt, pitchOf } from '../score'
 import { type InstrumentSpec, projectOf } from '../tracks'
 import { clapPatch, hatPatch, kickPatch, noiseVoicePatch, openHatPatch, shakerPatch } from './drums'
@@ -260,7 +260,7 @@ const arpNotes = (): Patch =>
 
 /** The crash is the open hat's noise voice, left to ring for a second. */
 const crashPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Crash', { filter: 1, seed: 25, tone: 4200, body: 0.8, decay: 0.9, metal: 0.5, level: 0.7, range: { tone: [2500, 10000], body: [0.5, 1.6], decay: [0.4, 0.9], metal: [0, 1] } })
+  noiseVoicePatch(modules, 'Crash', { filter: 1, seed: 25, tone: 4200, body: resOfQ(0.8), decay: 0.9, metal: 0.5, level: 0.7, range: { tone: [2500, 10000], body: [resOfQ(0.5), resOfQ(1.6)], decay: [0.4, 0.9], metal: [0, 1] } })
 
 export const createLowLight = (): Project => {
   const modules: ModuleLibrary = techHouseModules()

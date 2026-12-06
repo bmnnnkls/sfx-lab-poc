@@ -157,7 +157,7 @@ the node in the patch (ADR-0008 rule 2).
 3. **Derived state** (filter coefficients, increments) is recomputed when a parameter's value differs from the last one
    the node saw. A parameter that enters the signal directly (a gain, a mix) is read per frame under a buffer. A derive
    that costs (a coefficient, an `exp`, a `sin`, a table) is redone at most every 16 frames (`MODULATION_BLOCK`: the
-   filter and the EQ under a parameter buffer), never only at the block's start, or
+   EQ under a parameter buffer; the filter works its coefficient out every frame), never only at the block's start, or
    ADR-0004's ramps would step again. The harness measures a node under a varying parameter against the same node
    under a constant; the target is 1.2×.
 4. Feedback state is guarded: denormals flushed (add and subtract a tiny offset, or snap below 1e-20 to 0), NaN reset

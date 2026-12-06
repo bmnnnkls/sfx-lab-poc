@@ -7,10 +7,10 @@ import { voiceFacts } from '../voice-facts'
 
 /*
  * What a node does under a parameter buffer since ADR-0005 rule 3 was applied to every node: a costly derive taken once per
- * stretch of `MODULATION_BLOCK` frames at the stretch's last frame (the filter, the EQ, pan, a math rule's sampled setting),
- * a direct setting per frame, the Send's one add, and the conversions that go back to v1's arithmetic after a buffer.
- * Each stretch loop is checked against the same node run without a buffer, one stretch at a time, with each stretch's
- * sampled value: equal to the bit.
+ * stretch of `MODULATION_BLOCK` frames at the stretch's last frame (the EQ, pan, a math rule's sampled setting), a direct setting
+ * per frame, the filter's coefficient every frame (I5 step 6), the Send's one add, and the conversions that go back to v1's
+ * arithmetic after a buffer. Each stretch loop is checked against the same node run without a buffer, one stretch at a time, with
+ * each stretch's sampled value, and each per-frame loop against the node handed each frame as a block of one: equal to the bit.
  */
 
 const SAMPLE_RATE = 48000
@@ -97,28 +97,6 @@ const againstStretches = (type: string, param: string, targets: readonly number[
 }
 
 describe('a derive once per stretch, at its last frame', () => {
-  it.each([128, 100, 7])('the filter designs each stretch for its last frame, and the block after it goes on unchanged (%i frames)', (frames) => {
-    const { buffered, a, b, last } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 1)
-    expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
-    // The design the next block found was for the value it was handed: nothing to design again (the filter's `seen`).
-    expect((buffered.dsp as unknown as { seen: Float64Array }).seen[1]).toBe(last)
-  })
-
-  it.each([128, 100, 7])('with key tracking in a voice, each stretch is designed for the settings at its last frame times the voice’s ratio (%i frames)', (frames) => {
-    // The `cutoff` input that modulated the stretches is gone (a route on `cutoff` reaches the node as this buffer); key tracking
-    // at 0.7 in a voice playing 79.5 moves every stretch's cutoff by the same ratio on both paths.
-    const voice = voiceFacts({ pitch: 79.5, gate: true })
-    const { a, b } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 1, (node) => {
-      node.values[indexOf(node, 'keyTrack')] = 0.7
-    }, voice)
-    expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
-    // And the tracking moved it: the same stretches without the voice render otherwise.
-    const { a: untracked } = againstStretches('filter', 'cutoff', [800, 4000, 1500, 9000], 300, frames, 1, (node) => {
-      node.values[indexOf(node, 'keyTrack')] = 0.7
-    })
-    expect(bits(a.subarray(0, frames))).not.toEqual(bits(untracked.subarray(0, frames)))
-  })
-
   it.each([128, 100, 7])('the EQ designs each stretch for its last frame (%i frames)', (frames) => {
     const { a, b } = againstStretches('eq', 'midGain', [6, -12, 3, 0], -18, frames, 1)
     expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
@@ -154,6 +132,66 @@ describe('a derive once per stretch, at its last frame', () => {
       fromLeft = toLeft
       fromRight = toRight
     }
+  })
+})
+
+describe('the filter works its coefficients out every frame under a buffer (I5 step 6)', () => {
+  /**
+   * The filter under a buffer on `param` (a value per frame, every frame another) against the same filter handed each frame as a
+   * block of one with that frame's value; then a block without a buffer at the value the executor holds (the buffer's last frame)
+   * on both. Output 0, channel 0.
+   */
+  const againstFrames = (param: string, values: (i: number) => number, frames: number, settings: Readonly<Record<string, number>> = {}, voice?: VoiceState) => {
+    const buffered = nodeOf('filter')
+    const reference = nodeOf('filter')
+    for (const node of [buffered, reference]) for (const [id, value] of Object.entries(settings)) node.values[indexOf(node, id)] = value
+    const p = indexOf(buffered, param)
+    const input = [[noise(2 * MAX_BLOCK_FRAMES, 1)]]
+    const a = [[new Float32Array(2 * MAX_BLOCK_FRAMES)]]
+    const b = [[new Float32Array(2 * MAX_BLOCK_FRAMES)]]
+    const buffer = Float32Array.from({ length: MAX_BLOCK_FRAMES }, (_, i) => values(i))
+    buffered.buffers[p] = buffer
+    run(buffered, frames, input, a, 0, undefined, voice)
+    for (let i = 0; i < frames; i++) {
+      reference.values[p] = buffer[i] as number
+      run(reference, 1, input, b, i, undefined, voice)
+    }
+    const last = buffer[frames - 1] as number
+    buffered.buffers[p] = null
+    buffered.values[p] = last
+    reference.values[p] = last
+    const second = input.map((port) => [port[0]!.subarray(frames)])
+    run(buffered, MAX_BLOCK_FRAMES, second, a.map((port) => [port[0]!.subarray(frames)]), 0, undefined, voice)
+    run(reference, MAX_BLOCK_FRAMES, second, b.map((port) => [port[0]!.subarray(frames)]), 0, undefined, voice)
+    return { a: a[0]![0]!, b: b[0]![0]! }
+  }
+  /** A cutoff that jumps about every frame, 300 Hz to 12 kHz. */
+  const jumping = (i: number): number => 300 * 40 ** (((i * 37) % 128) / 127)
+
+  it.each([128, 100, 7])('the cutoff: every frame its own coefficient, bit for bit, and the block after it goes on unchanged (%i frames)', (frames) => {
+    for (const settings of [{}, { slope: 1 }, { mode: 5, gain: 9 }, { mode: 6, gain: -7 }, { mode: 4, gain: 12, res: 0.8 }] as ReadonlyArray<Readonly<Record<string, number>>>) {
+      const { a, b } = againstFrames('cutoff', jumping, frames, settings)
+      expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES)), JSON.stringify(settings)).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
+    }
+  })
+
+  it.each([128, 100, 7])('`res` and the gain of a peak or a shelf: every frame its own mix, bit for bit (%i frames)', (frames) => {
+    const { a, b } = againstFrames('res', (i) => (i % 9) / 9, frames, { slope: 1 })
+    expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
+    for (const mode of [4, 5, 6]) {
+      const gains = againstFrames('gain', (i) => ((i * 7) % 49) - 24, frames, { mode, cutoff: 900, res: 0.6 })
+      expect(bits(gains.a.subarray(0, frames + MAX_BLOCK_FRAMES)), `mode ${mode}`).toEqual(bits(gains.b.subarray(0, frames + MAX_BLOCK_FRAMES)))
+    }
+  })
+
+  it.each([128, 100, 7])('with key tracking in a voice, each frame is the settings at that frame times the voice’s ratio (%i frames)', (frames) => {
+    // Key tracking at 0.7 in a voice playing 79.5 moves every frame's cutoff by the same ratio on both paths.
+    const voice = voiceFacts({ pitch: 79.5, gate: true })
+    const { a, b } = againstFrames('cutoff', jumping, frames, { keyTrack: 0.7 }, voice)
+    expect(bits(a.subarray(0, frames + MAX_BLOCK_FRAMES))).toEqual(bits(b.subarray(0, frames + MAX_BLOCK_FRAMES)))
+    // And the tracking moved it: the same frames without the voice render otherwise.
+    const { a: untracked } = againstFrames('cutoff', jumping, frames, { keyTrack: 0.7 })
+    expect(bits(a.subarray(0, frames))).not.toEqual(bits(untracked.subarray(0, frames)))
   })
 })
 

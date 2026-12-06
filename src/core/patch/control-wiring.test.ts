@@ -50,7 +50,7 @@ describe('parameter sockets in a patch', () => {
   it('a control can be wired into a socket and a signal too, but not a socket into a socket', () => {
     const { nodes, patch } = build('control', 'lfo', 'filter', 'gain')
     const [control, lfo, filter, gain] = nodes
-    const socket = { node: filter.id, port: 'param:resonance' }
+    const socket = { node: filter.id, port: 'param:res' }
     expect(canConnect(patch, { node: control.id, port: 'out' }, socket)).toBe(true)
     expect(canConnect(patch, { node: lfo.id, port: 'out' }, socket)).toBe(true)
     expect(canConnect(patch, { node: gain.id, port: 'out' }, socket)).toBe(true)

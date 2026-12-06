@@ -244,7 +244,7 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
   })
 
   it('filter: its slowest pole at the lowest cutoff its settings reach (key tracking at the lowest note); no gap', () => {
-    expect(gapAt('filter', { resonance: 20 })).toBe(0)
+    expect(gapAt('filter', { res: 0.975 })).toBe(0)
     // A lowpass at 2 kHz, Q 0.707: a few milliseconds.
     expect(tailAt('filter')).toBeLessThan(0.01)
     expect(tailAt('filter', { cutoff: 500 })).toBeGreaterThan(tailAt('filter'))
@@ -252,30 +252,56 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expect(tailAt('filter', { keyTrack: 1 })).toBeCloseTo(tailAt('filter', { cutoff: 2000 / 32 }), 12)
     expect(tailAt('filter', { keyTrack: 1 })).toBeGreaterThan(tailAt('filter'))
     expectWithinTail('filter', {}, noise(), 'loudest')
-    expectWithinTail('filter', { mode: 0, cutoff: 20, resonance: 20, slope: 1 }, sine(20), 'loudest', 2)
-    expect(expectWithinTail('filter', { mode: 4, cutoff: 20, resonance: 20, gain: 24, slope: 1 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
+    expectWithinTail('filter', { mode: 0, cutoff: 20, res: 0.975, slope: 1 }, sine(20), 'loudest', 2)
+    expect(expectWithinTail('filter', { mode: 4, cutoff: 20, res: 0.975, gain: 24, slope: 1 }, sine(20), 'loudest', 4)).toBeGreaterThan(8)
+    // Q 500, its ring as long as its poles say (`designRing` with Q from `res`), and the drive keeps no state of its own.
+    expectWithinTail('filter', { mode: 0, cutoff: 200, res: 0.999 }, sine(200), 'loudest', 2)
+    expectWithinTail('filter', { cutoff: 500, drive: 1 }, noise(), 'loudest')
+  })
+
+  it('filter: at `res` 1 it rings on by itself (I5 decision 15), so it declares the cap at every setting, and neither sleeps nor goes forward dormant', () => {
+    for (const params of [{ res: 1 }, { res: 1, cutoff: 20000, slope: 1 }, { res: 1, mode: 2 }, { res: 1, keyTrack: 1 }] as ReadonlyArray<Readonly<Record<string, number>>>) expect(tailAt('filter', params), JSON.stringify(params)).toBe(MAX_TAIL_SECONDS)
+    expect(tailAt('filter', { res: 0.999 })).toBeLessThan(MAX_TAIL_SECONDS)
+  })
+
+  it('filter: the notch, the peak, the all-pass and the shelves stop at Q 50 (`res` 0.99; the owner, 2026-12-05), so at `res` 1 their tail is that ring and ends; the bandpass over 0.95 counts the lowpass\'s', () => {
+    for (const mode of [3, 4, 5, 6, 7]) {
+      for (const params of [{ mode, res: 1 }, { mode, res: 1, cutoff: 20, gain: -24, slope: 1 }, { mode, res: 0.995, keyTrack: 1 }] as ReadonlyArray<Readonly<Record<string, number>>>) {
+        expect(tailAt('filter', params), JSON.stringify(params)).toBe(tailAt('filter', { ...params, res: 0.99 }))
+      }
+      // A ring that ends (a shelf at 20 Hz, Q 50, counted from +24 dB, may still reach the cap by its own arithmetic).
+      expect(tailAt('filter', { mode, res: 1 })).toBeLessThan(MAX_TAIL_SECONDS)
+    }
+    expectWithinTail('filter', { mode: 3, cutoff: 200, res: 1 }, sine(200), 'input', 2)
+    expectWithinTail('filter', { mode: 4, cutoff: 200, res: 1, gain: 12 }, sine(200), 'loudest', 2)
+    expectWithinTail('filter', { mode: 5, cutoff: 200, res: 1, gain: 24, slope: 1 }, sine(200), 'loudest', 2)
+    expectWithinTail('filter', { mode: 7, cutoff: 200, res: 1 }, sine(200), 'input', 2)
+    expect(tailAt('filter', { mode: 2, cutoff: 200, res: 0.97 })).toBe(tailAt('filter', { mode: 0, cutoff: 200, res: 0.97 }))
+    expectWithinTail('filter', { mode: 2, cutoff: 200, res: 0.99 }, sine(200), 'loudest', 2)
   })
 
   it('filter: a bell whose poles are real (Q under 1/(2A)) counts its gain at its frequency; an all-pass counts twice its input; a bell or a shelf turned down, to 0 included, rings out what its gain\'s top could have stored', () => {
-    // At +24 dB a bell's poles are real below Q 0.126: its top at 20 Hz never shows at DC, at Nyquist or at a pole's angle. A step into it
-    // has fallen 80 dB below the input by the declared tail, frame by frame (it was −40.7 dB with the bell's top left out).
-    expect(residueAt('filter', { mode: 4, cutoff: 20, resonance: 0.1, gain: 24, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    // At +24 dB a bell's poles are real below Q 0.126: its top at 20 Hz never shows at DC, at Nyquist or at a pole's angle (it was −40.7 dB
+    // with the bell's top left out). Since I5 the lowest Q is 0.5 (`res` 0), where a boost's poles are complex and a cut's are real
+    // (Q·A under 0.5): both, a step into each fallen 80 dB below the input by the declared tail, frame by frame.
+    expect(residueAt('filter', { mode: 4, cutoff: 20, res: 0, gain: 24, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    expect(residueAt('filter', { mode: 4, cutoff: 20, res: 0, gain: -24, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
     // An all-pass is 1 − 2·(a band-pass of peak 1): it rings from twice its input.
-    expect(residueAt('filter', { mode: 7, cutoff: 20, resonance: 0.707, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
-    expect(residueAt('filter', { mode: 7, cutoff: 20, resonance: 20 }, sine(20), 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    expect(residueAt('filter', { mode: 7, cutoff: 20, res: 0.2928, slope: 1 }, constant, 2)).toBeLessThanOrEqual(TAIL_LEVEL)
+    expect(residueAt('filter', { mode: 7, cutoff: 20, res: 0.975 }, sine(20), 2)).toBeLessThanOrEqual(TAIL_LEVEL)
     // At a gain of 0 a bell or a shelf hands on what arrives, but its state can still hold what a louder gain stored a moment before,
     // ringing at the poles it has now: it counts from the gain's top, +24 dB (it declared 0 s before the owner's call of 2026-11-29). A
     // gain turned from +24 dB to 0, to +0.5 dB or to −24 dB a few blocks before the input stops has fallen 80 dB below the input by the
     // tail it declares then (cut at −1.2 dBFS from a −20 dBFS input, and −62.3 dBFS, before).
     for (const mode of [4, 5, 6]) {
-      expect(tailAt('filter', { mode, cutoff: 20, resonance: 20, gain: 0 }), `mode ${mode}`).toBeGreaterThan(0)
-      expect(tailAt('filter', { mode, cutoff: 1000, resonance: 0.1, gain: 0, slope: 1 }), `mode ${mode}`).toBeGreaterThan(0)
+      expect(tailAt('filter', { mode, cutoff: 20, res: 0.975, gain: 0 }), `mode ${mode}`).toBeGreaterThan(0)
+      expect(tailAt('filter', { mode, cutoff: 1000, res: 0, gain: 0, slope: 1 }), `mode ${mode}`).toBeGreaterThan(0)
     }
     for (const gain of [0, 0.5, -24]) {
       for (const before of [3, 5, 8]) {
-        expect(residueAt('filter', { mode: 4, cutoff: 200, resonance: 20, gain }, sine(200), 2, { mode: 4, cutoff: 200, resonance: 20, gain: 24 }, before), `gain ${gain}, ${before} blocks`).toBeLessThanOrEqual(TAIL_LEVEL)
+        expect(residueAt('filter', { mode: 4, cutoff: 200, res: 0.975, gain }, sine(200), 2, { mode: 4, cutoff: 200, res: 0.975, gain: 24 }, before), `gain ${gain}, ${before} blocks`).toBeLessThanOrEqual(TAIL_LEVEL)
       }
-      expect(residueAt('filter', { mode: 5, cutoff: 20, resonance: 0.707, gain }, constant, 2, { mode: 5, cutoff: 20, resonance: 0.707, gain: 24 }, 4)).toBeLessThanOrEqual(TAIL_LEVEL)
+      expect(residueAt('filter', { mode: 5, cutoff: 20, res: 0.2928, gain }, constant, 2, { mode: 5, cutoff: 20, res: 0.2928, gain: 24 }, 4)).toBeLessThanOrEqual(TAIL_LEVEL)
     }
   })
 
@@ -311,7 +337,9 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
 
 describe('rule 4: after a frame that is not a finite number, finite output again within two blocks', () => {
   const STATEFUL: ReadonlyArray<readonly [string, Record<string, number>]> = [
-    ['filter', { resonance: 20, slope: 1 }],
+    ['filter', { res: 0.975, slope: 1 }],
+    ['filter', { res: 1, slope: 1 }],
+    ['filter', { cutoff: 900, drive: 1 }],
     ['comb', { pitch: 135, feedback: 0.995 }],
     ['comb', { pitch: 0, feedback: -0.995 }],
     ['delay', { time: 0.001, feedback: 0.95, mix: 1 }],
@@ -342,30 +370,22 @@ describe('rule 4: after a frame that is not a finite number, finite output again
     }
   })
 
-  it('a filter driven past what it can hold (its cutoff a buffer of noise over the knob’s top 6 octaves, Q 20, 24 dB) overflows, and recovers once the cutoff holds still', () => {
-    // The sweep a route on `cutoff` hands the node (the cutoff input, which reached this, is gone): every 16-frame stretch's design
-    // somewhere between 312 Hz and 20 kHz.
-    const run = driver('filter', { cutoff: 20000, resonance: 20, slope: 1 })
+  it('a filter under a wild cutoff (a buffer of noise over the knob’s top 6 octaves, Q 20, 24 dB) stays finite and in range: the state of the structure is the signal’s own level (the direct-form biquad before I5 overflowed here)', () => {
+    // The sweep a route on `cutoff` hands the node, every frame somewhere between 312 Hz and 20 kHz.
+    const run = driver('filter', { cutoff: 20000, res: 0.975, slope: 1 })
     const wild = noise(11)
     const sweep = new Float32Array(MAX_BLOCK_FRAMES)
-    const state = run.node as unknown as { z1: number; z2: number; z3: number; z4: number }
-    const largest = () => Math.max(Math.abs(state.z1), Math.abs(state.z2), Math.abs(state.z3), Math.abs(state.z4))
-    // The output overflows float32 long before the state overflows the doubles; the sweep goes on until the state has (its largest
-    // past 1e300) and the guard has put it back (small again), then stops.
-    let overflowed = false
-    let huge = false
-    let putBack = false
-    for (let b = 0; b < 2000 && !putBack; b++) {
+    let loudest = 0
+    for (let b = 0; b < 2000; b++) {
       for (let i = 0; i < MAX_BLOCK_FRAMES; i++) sweep[i] = 20000 * 2 ** (6 * (wild(0) - 1) / 2)
       run.buffer('cutoff', sweep)
-      if (Number.isNaN(run.block(noise(5)))) overflowed = true
-      if (largest() > 1e300) huge = true
-      else if (huge && largest() < 1e10) putBack = true
+      const level = run.block(noise(5))
+      expect(level, `block ${b}`).not.toBeNaN()
+      loudest = Math.max(loudest, level)
     }
-    expect([overflowed, huge, putBack]).toEqual([true, true, true])
+    // Q 20 twice is +52 dB at the peak held still; moved every frame it never builds that far.
+    expect(loudest).toBeLessThan(400)
     run.buffer('cutoff', null)
-    run.block(noise(5))
-    run.block(noise(5))
     for (let b = 0; b < 200; b++) expect(run.block(noise(5))).not.toBeNaN()
   })
 })

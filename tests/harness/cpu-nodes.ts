@@ -309,7 +309,7 @@ const GRAPH_ENDS: ReadonlySet<string> = new Set(['trackOut', 'returnIn', 'groupI
  * A case for one type, mono or as it runs at `PatchNode.channels` 2 (`true`), or at a channel count above two (a number: a
  * `lift` type's copies, `wideCases`), sharing the context `nodeContext` made. `reads`: the outputs something reads, by id (all of them).
  */
-export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}, reads?: readonly string[], quality: Quality = 'normal'): NodeCase => {
+export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx: ProcessContext, wired: Readonly<Record<string, Fill>> = {}, reads?: readonly string[], quality: Quality = 'normal', set: Readonly<Record<string, number>> = {}): NodeCase => {
   const policy = definition.channels ?? 'lift'
   // The ends of a graph run at two channels, the default layout, as their ports declared before I3a step 6 (I2's baseline rows), whatever the case's name says.
   const count = stereo === true ? 2 : stereo === false ? (GRAPH_ENDS.has(definition.type) ? 2 : 1) : stereo
@@ -337,7 +337,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
       inputs.push(ring[0] as readonly Float32Array[])
       if (new Set(channelRings.flat()).size > channelRings.length) moving.push({ index, ring })
     })
-    const values = Float64Array.from(definition.params, (spec) => spec.default)
+    const values = Float64Array.from(definition.params, (spec) => set[spec.id] ?? spec.default)
     return {
       dsp: makeDsp(definition, lifted ? 1 : wide && policy === 'layout' ? count : 1, lifted ? copy : 0, quality),
       io: { inputs, outputs: outputs.map((views, index) => pick(views, outChannels[index] as number)), read },
@@ -354,7 +354,7 @@ export const caseOf = (definition: NodeDefinition, stereo: boolean | number, ctx
       needsEngine: NEEDS_ENGINE.has(definition.type),
       indicator: definition.indicator === true,
     },
-    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}${reads === undefined ? '' : `/reads-${reads.join('-')}`}${quality === 'normal' ? '' : `/${quality}`}`,
+    `node/${definition.type}${count > 2 ? `/${count}` : stereo === true ? '/stereo' : ''}${Object.keys(wired).map((port) => `/${port}`).join('')}${Object.keys(set).map((id) => `/${id}`).join('')}${reads === undefined ? '' : `/reads-${reads.join('-')}`}${quality === 'normal' ? '' : `/${quality}`}`,
     ctx,
     copies,
   )
@@ -385,6 +385,18 @@ const NOTE_READS = ['pitch', 'gate', 'velocity']
 /** The Note node with only those read (`NodeIO.read`), beside its plain row where all eleven are: `node/note/reads-pitch-gate-velocity`. */
 export const readCases = (): NodeCase[] => [caseOf(requireNodeDefinition('note'), false, nodeContext(), {}, NOTE_READS)]
 
+/**
+ * The filter beyond its plain row (I5 step 6), after every other case so every row keeps its place: its drive at 0.5 (a gain of 7,
+ * +17 dB into the curve, through ADAA; `node/filter/drive`), its `res` at 1 (the bounded loop of step 6's last rework: the ring on
+ * the noise it is fed held to its ceiling by the fall-back towards Q 10, grown at 1 by a gain on the state; `node/filter/res`), and the plain filter at `high` (the drive's stage left out, the filter at 2× through the halfband;
+ * `node/filter/high`).
+ */
+export const filterCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  const filter = requireNodeDefinition('filter')
+  return [caseOf(filter, false, ctx, {}, undefined, 'normal', { drive: 0.5 }), caseOf(filter, false, ctx, {}, undefined, 'normal', { res: 1 }), caseOf(filter, false, ctx, {}, undefined, 'high')]
+}
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -403,7 +415,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases(), ...readCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

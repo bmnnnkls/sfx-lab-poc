@@ -80,7 +80,7 @@ describe('the match', () => {
   it('rewires a node whose wiring changed, carries its other tables, and ducks only when it is heard in either plan', () => {
     const running = instrument(voice({ routes: [route('r1', 'note.velocity', 'filt.param:cutoff')] }))
     // A route added into the filter's resonance: the filter is rewired; its cutoff table carries on, the resonance's starts afresh.
-    const next = instrument(voice({ routes: [route('r1', 'note.velocity', 'filt.param:cutoff'), route('r2', 'note.velocity', 'filt.param:resonance')] }))
+    const next = instrument(voice({ routes: [route('r1', 'note.velocity', 'filt.param:cutoff'), route('r2', 'note.velocity', 'filt.param:res')] }))
     const match = matchPlans(stagesOf(running), stagesOf(next))!
     const at = next.voice.nodes.findIndex((node) => node.id === 'filt')
     expect(match.stages[2]!.rewired[at]).toBe(1)

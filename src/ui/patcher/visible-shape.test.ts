@@ -6,7 +6,7 @@ const setup = () => {
   const control = createNode('control', 0, 0)
   const filter = createNode('filter', 0, 0)
   let patch: Patch = [control, filter].reduce(addNode, { nodes: [], connections: [] } as Patch)
-  patch = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:resonance' })
+  patch = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:res' })
   return { control, filter, patch, shape: describeNode(filter)! }
 }
 
@@ -14,7 +14,7 @@ describe('visibleShape', () => {
   it('hides unwired sockets, keeps wired ones and every ordinary port, in order', () => {
     const { filter, patch, shape } = setup()
     const shown = visibleShape(shape, filter.id, patch, false)
-    expect(shown.inputs.map((port) => port.id)).toEqual(['in', 'param:resonance'])
+    expect(shown.inputs.map((port) => port.id)).toEqual(['in', 'param:res'])
     expect(shown.outputs).toBe(shape.outputs)
   })
 
@@ -32,15 +32,15 @@ describe('visibleShape', () => {
   it('lists the driven parameters with what drives them', () => {
     const { filter, control, patch, shape } = setup()
     const titleOf = (id: string) => (id === control.id ? 'Control' : 'Other')
-    expect([...drivenParams(filter.id, shape, patch, titleOf)]).toEqual([['resonance', 'Control']])
+    expect([...drivenParams(filter.id, shape, patch, titleOf)]).toEqual([['res', 'Control']])
     expect(drivenParams(control.id, describeNode(control)!, patch, titleOf).size).toBe(0)
   })
 
   it('does not list a parameter that has only routes, though its socket is drawn', () => {
     const { filter, control, patch, shape } = setup()
     const routed = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' }, { role: 'route', depth: 0.5 })
-    expect([...drivenParams(filter.id, shape, routed, () => 'Control')]).toEqual([['resonance', 'Control']])
-    expect(visibleShape(shape, filter.id, routed, false).inputs.map((port) => port.id)).toEqual(['in', 'param:cutoff', 'param:resonance'])
+    expect([...drivenParams(filter.id, shape, routed, () => 'Control')]).toEqual([['res', 'Control']])
+    expect(visibleShape(shape, filter.id, routed, false).inputs.map((port) => port.id)).toEqual(['in', 'param:cutoff', 'param:res'])
   })
 
   it('names each driver once, however many wires it has', () => {

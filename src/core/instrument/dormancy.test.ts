@@ -335,7 +335,7 @@ describe('forward: nothing running feeds it at an audio input, its tail passed (
       [
         { id: 'in', type: 'trackIn' },
         { id: 'osc', type: 'oscillator', params: { waveform: 0 } },
-        { id: 'f', type: 'filter', params: { cutoff: 300, resonance: 4 } },
+        { id: 'f', type: 'filter', params: { cutoff: 300, res: 0.875 } },
         { id: 'l', type: 'lfo', params: { rate: 2 } },
         { id: 'out', type: 'trackOut' },
       ],
@@ -932,7 +932,7 @@ describe('waking: a node that keeps its input in its state wakes empty (rule 4)'
     }
     const nodes: PatchNode[] = []
     for (const time of [0.05, 0.003]) for (const feedback of [0, 0.5, 0.9]) nodes.push({ id: 'x', type: 'delay', x: 0, y: 0, params: { time, feedback, mix: 1 } })
-    nodes.push({ id: 'x', type: 'filter', x: 0, y: 0, params: { cutoff: 800, resonance: 15 } })
+    nodes.push({ id: 'x', type: 'filter', x: 0, y: 0, params: { cutoff: 800, res: 0.9667 } })
     let worst = -Infinity
     let worstGiven = -Infinity
     let where = ''
@@ -2647,8 +2647,8 @@ describe('one stop, one wake: when a node last ran, and where its parameters sta
       // note, so `x` is dormant when it ends; the third note is rendered, and compared with a new instrument's first. (The review's
       // other kinds, an EQ, a delay, a reverb, sit in the shared stage, which does not start with a voice.)
       const kinds: Array<[string, Record<string, number>]> = [
-        ['filter', { cutoff: 2000, resonance: 2 }],
-        ['filter', { cutoff: 300, resonance: 15 }],
+        ['filter', { cutoff: 2000, res: 0.75 }],
+        ['filter', { cutoff: 300, res: 0.9667 }],
         ['comb', { feedback: 0.7, damping: 0.2 }],
         ['comb', { feedback: 0.95, damping: 0 }],
       ]
@@ -2701,7 +2701,7 @@ describe('one stop, one wake: when a node last ran, and where its parameters sta
       // filter +3.8 and −28.2. Unfaded, the comb is the new voice's within a decibel; the filter's first peak moves with the sine's phase.
       const cells: Array<[string, Record<string, number>, number]> = [
         ['comb', { feedback: 0.7, damping: 0.2 }, 1],
-        ['filter', { cutoff: 300, resonance: 15 }, 9],
+        ['filter', { cutoff: 300, res: 0.9667 }, 9],
       ]
       for (const [type, params, within] of cells) {
         const enveloped = (): Instrument =>

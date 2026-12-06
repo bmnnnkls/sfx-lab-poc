@@ -82,7 +82,7 @@ const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, value) => su
 
 describe('filter key tracking', () => {
   const brightness = (note: number, keyTrack: number) =>
-    rms(render('filter', { mode: 0, cutoff: 500, resonance: 0.707, keyTrack }, noise(SAMPLE_RATE / 2), { note })[0]!.subarray(0, SAMPLE_RATE / 2))
+    rms(render('filter', { mode: 0, cutoff: 500, res: 0.2928, keyTrack }, noise(SAMPLE_RATE / 2), { note })[0]!.subarray(0, SAMPLE_RATE / 2))
 
   it('off, the cutoff is the same for every note', () => {
     expect(brightness(1046.5, 0)).toBeCloseTo(brightness(130.8, 0), 5)

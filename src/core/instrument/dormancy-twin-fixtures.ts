@@ -1994,7 +1994,7 @@ export const STATEFUL: ReadonlyArray<readonly [string, string, Record<string, nu
   ['a delay of 50 ms, feedback 0', 'delay', { time: 0.05, feedback: 0, mix: 1 }],
   ['a delay of 50 ms, feedback 0.5', 'delay', { time: 0.05, feedback: 0.5, mix: 1 }],
   ['a delay of 50 ms, feedback 0.95', 'delay', { time: 0.05, feedback: 0.95, mix: 1 }],
-  ['a resonant filter', 'filter', { cutoff: 800, resonance: 12 }],
+  ['a resonant filter', 'filter', { cutoff: 800, res: 0.9583 }],
   ['a reverb', 'reverb', {}],
   ['a comb', 'comb', { feedback: 0.9 }],
   ['a compressor', 'compressor', { threshold: -40, ratio: 10 }],
@@ -2106,7 +2106,7 @@ export const bypassCells = (frames: number): TwinCell[] => {
 export const forwardCells = (frames: number): TwinCell[] => {
   const cells: TwinCell[] = []
   const parts: ReadonlyArray<readonly [string, string, Record<string, number>]> = [
-    ['a filter', 'filter', { cutoff: 800, resonance: 4 }],
+    ['a filter', 'filter', { cutoff: 800, res: 0.875 }],
     ['a delay of 3 ms, feedback 0.5', 'delay', { time: 0.003, feedback: 0.5, mix: 1 }],
     ['a compressor, its gr unread', 'compressor', { threshold: -40, ratio: 10 }],
     ['a gain', 'gain', { gain: 0.5 }],
@@ -2284,7 +2284,7 @@ export const instrumentCells = (frames: number): TwinCell[] => {
     )
   }
   const notes = (blocks: Array<readonly [number, number, number?]>): TwinEvent[] => blocks.map(([block, pitch, velocity]) => (velocity === undefined ? { block, kind: 'noteOff', pitch } : { block, kind: 'noteOn', pitch, velocity }))
-  for (const [label, x] of [['a resonant filter', ['filter', { cutoff: 1200, resonance: 8 }]], ['a comb', ['comb', { feedback: 0.9 }]], ['a gain', ['gain', { gain: 0.8 }]]] as const) {
+  for (const [label, x] of [['a resonant filter', ['filter', { cutoff: 1200, res: 0.9375 }]], ['a comb', ['comb', { feedback: 0.9 }]], ['a gain', ['gain', { gain: 0.8 }]]] as const) {
     const patch = voice(x)
     // Two notes, two lanes; the voice gain off and on; the shared delay's reader off and on (the voice send dormant in every copy).
     cells.push({
@@ -2341,7 +2341,7 @@ export const instrumentCells = (frames: number): TwinCell[] => {
   // Velocity layers by `active` bound to velocity, each a filter (or a gain) on its oscillator, an LFO of its layer on the filter's cutoff
   // (the gain's level); a lane switch.
   for (const layered of ['filter', 'gain'] as const) {
-  const part = (cutoff: number): [string, Record<string, number>] => (layered === 'filter' ? ['filter', { cutoff, resonance: 4 }] : ['gain', { gain: 0.8 }])
+  const part = (cutoff: number): [string, Record<string, number>] => (layered === 'filter' ? ['filter', { cutoff, res: 0.875 }] : ['gain', { gain: 0.8 }])
   const param = layered === 'filter' ? 'cutoff' : 'gain'
   const layers = flatGraph(
     [
@@ -2410,7 +2410,7 @@ export const voiceStartCells = (frames: number): TwinCell[] => {
   const cells: TwinCell[] = []
   const parts: ReadonlyArray<readonly [string, string, Record<string, number>]> = [
     ['a comb', 'comb', { feedback: 0.9 }],
-    ['a resonant filter', 'filter', { cutoff: 1200, resonance: 12 }],
+    ['a resonant filter', 'filter', { cutoff: 1200, res: 0.9583 }],
   ]
   const short = frames === 1
   for (const [label, type, params] of parts) {
@@ -2480,7 +2480,7 @@ export const voiceStartCells = (frames: number): TwinCell[] => {
  */
 export const doubleStartCells = (frames: number): TwinCell[] => {
   const cells: TwinCell[] = []
-  for (const [label, type, params] of [['a comb', 'comb', { feedback: 0.9 }], ['a resonant filter', 'filter', { cutoff: 1200, resonance: 12 }]] as const) {
+  for (const [label, type, params] of [['a comb', 'comb', { feedback: 0.9 }], ['a resonant filter', 'filter', { cutoff: 1200, res: 0.9583 }]] as const) {
     const patch = flatGraph(
       [
         node('note', 'note'),
@@ -2524,7 +2524,7 @@ export const idleInstallCells = (frames: number): TwinCell[] => {
   const nodes = [
     node('note', 'note'),
     node('osc', 'oscillator', { waveform: 1, [ACTIVE_PARAM]: 0 }),
-    node('f', 'filter', { cutoff: 200, resonance: 20 }),
+    node('f', 'filter', { cutoff: 200, res: 0.975 }),
     node('env', 'envelope', { attack: 0.002, decay: 0.05, sustain: 0.8, release: 0.02 }),
     node('amp', 'gain', { gain: 0.1 }),
     node('out', 'output'),
@@ -2570,7 +2570,7 @@ const enveloped = (x: readonly [string, Record<string, number>], options: { read
 }
 
 const ENVELOPED_PARTS: ReadonlyArray<readonly [string, readonly [string, Record<string, number>]]> = [
-  ['a resonant filter', ['filter', { cutoff: 1200, resonance: 12 }]],
+  ['a resonant filter', ['filter', { cutoff: 1200, res: 0.9583 }]],
   ['a comb', ['comb', { feedback: 0.9 }]],
 ]
 

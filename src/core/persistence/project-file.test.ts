@@ -449,7 +449,7 @@ describe('sanitizing', () => {
 
   it('clamps params and numbers to valid ranges', () => {
     const patch = {
-      nodes: [{ id: 'f', type: 'filter', x: 'oops', y: 5, params: { cutoff: 1e9, resonance: 'x' } }],
+      nodes: [{ id: 'f', type: 'filter', x: 'oops', y: 5, params: { cutoff: 1e9, res: 'x' } }],
       connections: [],
     }
     const clip = { id: 'c', name: 'C', lengthBeats: 4, notes: [
@@ -464,11 +464,20 @@ describe('sanitizing', () => {
     expect(loaded.tempo).toBe(240)
     expect(loaded.tracks[0]?.volume).toBe(1)
     expect(node.x).toBe(0)
-    expect(node.params).toMatchObject({ cutoff: 20000, resonance: 0.707 })
+    expect(node.params).toMatchObject({ cutoff: 20000, res: 0.3 })
     expect((loaded.tracks[0] as InstrumentTrack).clips[0]?.notes).toEqual([
       { id: expect.stringMatching(/^note_/), pitch: 127, start: 0, duration: 1 / 16, velocity: 1 },
     ])
     expect(warnings.join('\n')).toMatch(/dropped 2 invalid note/)
+  })
+
+  it('drops a saved filter `resonance` (its Q before I5) and loads `res` at its default (ADR-0002; I5 decision 14)', () => {
+    const patch = { nodes: [{ id: 'f', type: 'filter', x: 0, y: 0, params: { cutoff: 800, resonance: 4 } }], connections: [] }
+    const { project: loaded } = parseOk(envelope(project({ tracks: [track(patch)] })))
+    const node = (loaded.tracks[0] as InstrumentTrack).patch.nodes[0]!
+
+    expect(node.params).not.toHaveProperty('resonance')
+    expect(node.params).toMatchObject({ cutoff: 800, res: 0.3 })
   })
 
   it('makes ids unique and fits clip slots to the scene count', () => {

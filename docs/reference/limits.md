@@ -43,7 +43,12 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * The oscillator is band-limited (its edges and corners corrected, two frames late; ADR-0011 rule 1) and runs at 2× when the
   project's quality is *High* (stored in the project file; the app has no control for it yet). Its *Lo-fi* switch plays the naive
   waves from before I5, which alias at high pitches. The sidebands its `fm` and `pm` inputs make are not band-limited: *High* folds fewer of them, not none.
-  The filter and every other node run at 1× with no band-limiting. Filter cutoff has a linear slider over 20 Hz–20 kHz.
+  The filter runs at 2× under *High* too, its drive and its filter together; at *Normal* its drive's aliasing is lowered by
+  first-order ADAA only, and every other node runs at 1× with no band-limiting. Filter cutoff has a linear slider over 20 Hz–20 kHz.
+* At `res` 1 the filter's lowpass, highpass and bandpass whistle at the cutoff (about −6 dBFS once their input stops) and never
+  sleep. Over `res` 0.95 a loud input is held back towards what 0.95 gives it (never quieter than there), so on a hot signal the top
+  of the knob adds little until the sound decays, and a loud chord around the cutoff gains some intermodulation (about −30 dBc at
+  0.98). At 24 dB only the second filter self-oscillates. The notch, peak, all-pass and shelves stop at Q 50.
 * Launch quantisation is fixed at one bar; no audio/note recording or plugin hosting.
 * Note sync reaches nodes that run per voice and read the pitch fact (the filter's key tracking); the Comb takes its
   pitch as a parameter (bind it to `Note.pitch`), and the shared Delay and Ping-pong only know the tempo, not which note

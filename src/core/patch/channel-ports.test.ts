@@ -34,7 +34,7 @@ describe('ports by channel count', () => {
     expect(canConnect(graph, ref('pan', 'out'), ref('filter', 'in'))).toBe(true)
     // A mono node's input, the oscillator's `fm` (this was the filter's one-channel `cutoff` input until I3b step 5).
     expect(canConnect(graph, ref('width', 'out'), ref('osc', 'fm'))).toBe(true)
-    expect(canConnect(graph, ref('width', 'out'), ref('filter', 'param:resonance'))).toBe(true)
+    expect(canConnect(graph, ref('width', 'out'), ref('filter', 'param:res'))).toBe(true)
     expect(canConnect(graph, ref('width', 'out'), ref('sum', 'in'))).toBe(true)
     expect(canConnect(graph, ref('sum', 'out'), ref('filter', 'in'))).toBe(true)
     const wired = connect(graph, ref('pan', 'out'), ref('filter', 'in'))

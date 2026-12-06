@@ -11,7 +11,7 @@ const filter = track.patch.nodes.find((node) => node.type === 'filter')!
 const withControl = () => {
   const control = { ...createNode('control', 0, 0), id: 'knob' }
   let patch = addNode(track.patch, control)
-  patch = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:resonance' })
+  patch = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:res' })
   return { control, project: setTrackPatch(project, track.id, patch) }
 }
 
@@ -33,9 +33,9 @@ describe('control nodes and the engine commands', () => {
   it('editing the stored value of the driven parameter is still just a setParam (the engine ignores it while the wire is there)', () => {
     const { project: wired } = withControl()
     const track2 = wired.tracks[0] as InstrumentTrack
-    const edited = setTrackPatch(wired, track.id, setNodeParam(track2.patch, filter.id, 'resonance', 5))
+    const edited = setTrackPatch(wired, track.id, setNodeParam(track2.patch, filter.id, 'res', 0.9))
     expect(diffProject(wired, edited)).toEqual([
-      { type: 'track/setParam', graph: 'patch', trackId: track.id, nodeId: filter.id, paramId: 'resonance', value: 5 },
+      { type: 'track/setParam', graph: 'patch', trackId: track.id, nodeId: filter.id, paramId: 'res', value: 0.9 },
     ])
   })
 

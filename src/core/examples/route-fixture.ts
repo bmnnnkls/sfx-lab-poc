@@ -3,7 +3,7 @@ import { moduleOf, patchOf, useModule } from './builder'
 
 /** Test fixtures for modulation routes (ADR-0004): small graphs written in the DSL, with and without a module. */
 
-/** An LFO routed into a filter's cutoff (depth 0.4, unipolar) and another into its resonance (-0.25, no polarity), and a binding into the pitch. */
+/** An LFO routed into a filter's cutoff (depth 0.4, unipolar) and another into its `res` (-0.25, no polarity), and a binding into the pitch. */
 export const routedPatch = (): Patch =>
   patchOf(
     [
@@ -13,10 +13,10 @@ export const routedPatch = (): Patch =>
       { id: 'filter', type: 'filter' },
       { id: 'out', type: 'output' },
     ],
-    ['osc.out>filter.in', 'filter.out>out.in', 'lfo.out>filter.param:cutoff@0.4u', 'lfo2.out>filter.param:resonance@-0.25', 'lfo2.uni>osc.param:detune'],
+    ['osc.out>filter.in', 'filter.out>out.in', 'lfo.out>filter.param:cutoff@0.4u', 'lfo2.out>filter.param:res@-0.25', 'lfo2.uni>osc.param:detune'],
   )
 
-/** A filter module: its cutoff is a module input, and an LFO inside it is routed into its resonance (0.3, bipolar). */
+/** A filter module: its cutoff is a module input, and an LFO inside it is routed into its `res` (0.3, bipolar). */
 export const filterModule = (): ModuleDefinition =>
   moduleOf({
     id: 'routed-filter',
@@ -25,7 +25,7 @@ export const filterModule = (): ModuleDefinition =>
       { id: 'filter', type: 'filter' },
       { id: 'lfo', type: 'lfo' },
     ],
-    wires: ['lfo.out>filter.param:resonance@0.3b'],
+    wires: ['lfo.out>filter.param:res@0.3b'],
     inputs: [
       { label: 'In', at: 'filter.in' },
       { label: 'Cutoff', at: 'filter.param:cutoff' },

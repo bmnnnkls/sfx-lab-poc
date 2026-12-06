@@ -11,9 +11,9 @@ describe('the wire fields in the DSL', () => {
   it('@depth makes a route, and u or b after it sets the polarity', () => {
     const patch = routedPatch()
     expect(wire(patch, 'lfo.out', 'filter.param:cutoff')).toMatchObject({ role: 'route', depth: 0.4, polarity: 'unipolar' })
-    expect(wire(patch, 'lfo2.out', 'filter.param:resonance')).toMatchObject({ role: 'route', depth: -0.25 })
-    expect(keys(wire(patch, 'lfo2.out', 'filter.param:resonance'))).toEqual(['depth', 'from', 'id', 'role', 'to'])
-    expect(wire(filterModule().patch, 'lfo.out', 'filter.param:resonance')).toMatchObject({ role: 'route', depth: 0.3, polarity: 'bipolar' })
+    expect(wire(patch, 'lfo2.out', 'filter.param:res')).toMatchObject({ role: 'route', depth: -0.25 })
+    expect(keys(wire(patch, 'lfo2.out', 'filter.param:res'))).toEqual(['depth', 'from', 'id', 'role', 'to'])
+    expect(wire(filterModule().patch, 'lfo.out', 'filter.param:res')).toMatchObject({ role: 'route', depth: 0.3, polarity: 'bipolar' })
   })
 
   it('a wire without @ is a binding and carries none of the fields', () => {
@@ -125,7 +125,7 @@ describe('the values a node works with', () => {
   const patch = (cutoffRole: 'binding' | 'route'): Patch => {
     let next = [knob('bound', 1000), knob('routed', 5000), { ...createNode('filter', 0, 0), id: 'filter' }].reduce(addNode, { nodes: [], connections: [] } as Patch)
     next = connect(next, { node: 'routed', port: 'out' }, { node: 'filter', port: 'param:cutoff' }, cutoffRole === 'route' ? { role: 'route', depth: 0.5 } : {})
-    return cutoffRole === 'route' ? connect(next, { node: 'bound', port: 'out' }, { node: 'filter', port: 'param:resonance' }) : next
+    return cutoffRole === 'route' ? connect(next, { node: 'bound', port: 'out' }, { node: 'filter', port: 'param:res' }) : next
   }
 
   it('sums bindings only: a route does not replace or add to what resolveParams shows', () => {
@@ -141,11 +141,11 @@ describe('randomizing', () => {
     const lfo = { ...createNode('lfo', 0, 0), id: 'lfo' }, filter = { ...createNode('filter', 0, 0), id: 'filter' }
     let patch = [lfo, filter].reduce(addNode, { nodes: [], connections: [] } as Patch)
     patch = connect(patch, { node: 'lfo', port: 'out' }, { node: 'filter', port: 'param:cutoff' }, { role: 'route', depth: 0.5 })
-    patch = connect(patch, { node: 'lfo', port: 'uni' }, { node: 'filter', port: 'param:resonance' })
+    patch = connect(patch, { node: 'lfo', port: 'uni' }, { node: 'filter', port: 'param:res' })
     const next = randomizeParams(patch, [], { seed: 5 })
     const filterOf = (p: Patch) => p.nodes.find((n) => n.id === 'filter')!.params
     expect(filterOf(next).cutoff).not.toBe(filterOf(patch).cutoff)
-    expect(filterOf(next).resonance).toBe(filterOf(patch).resonance)
+    expect(filterOf(next).res).toBe(filterOf(patch).res)
     expect(next.connections).toBe(patch.connections)
   })
 })
@@ -156,7 +156,7 @@ describe('expanding modules', () => {
   it('keeps a route inside a module definition, its ends moved to the inner nodes', () => {
     const module = filterModule()
     const flat = flattenPatch({ nodes: [{ ...createModuleUse(module, 0, 0), id: 'use' }], connections: [] }, [module])
-    expect(routesOf(flat)).toEqual([{ from: { node: 'use/lfo', port: 'out' }, to: { node: 'use/filter', port: 'param:resonance' }, role: 'route', depth: 0.3, polarity: 'bipolar' }])
+    expect(routesOf(flat)).toEqual([{ from: { node: 'use/lfo', port: 'out' }, to: { node: 'use/filter', port: 'param:res' }, role: 'route', depth: 0.3, polarity: 'bipolar' }])
   })
 
   it('keeps a route on a module input, pointed at the socket inside', () => {
@@ -174,7 +174,7 @@ describe('expanding modules', () => {
     expect(routesOf(inside.module.patch)).toEqual([{ from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route', depth: 0.4, polarity: 'unipolar' }])
     // lfo2 stays outside: its route into the filter crosses the group's edge.
     const crossing = routesOf(inside.patch)
-    expect(crossing).toEqual([{ from: { node: 'lfo2', port: 'out' }, to: { node: inside.use.id, port: 'filter:param:resonance' }, role: 'route', depth: -0.25 }])
+    expect(crossing).toEqual([{ from: { node: 'lfo2', port: 'out' }, to: { node: inside.use.id, port: 'filter:param:res' }, role: 'route', depth: -0.25 }])
     expect(routesOf(flattenPatch(inside.patch, [inside.module]))).toHaveLength(2)
   })
 })

@@ -36,12 +36,12 @@ describe('tooltip text', () => {
   })
 
   it('a socket describes its parameter and how to use it; wired, it says by what', () => {
-    const socket = port('filter', 'param:resonance')
-    const free = portTooltip(socket, spec('filter', 'resonance')).split('\n')
-    expect(free[0]).toBe(spec('filter', 'resonance').description)
+    const socket = port('filter', 'param:res')
+    const free = portTooltip(socket, spec('filter', 'res')).split('\n')
+    expect(free[0]).toBe(spec('filter', 'res').description)
     expect(free[1]).toMatch(/^Range /)
     expect(free[2]).toMatch(/^Wire a control here to set the value, or any other signal to add to it/)
-    expect(portTooltip(socket, spec('filter', 'resonance'), 'LFO').split('\n').at(-1)).toBe('Driven by LFO: the wire replaces the stored value.')
+    expect(portTooltip(socket, spec('filter', 'res'), 'LFO').split('\n').at(-1)).toBe('Driven by LFO: the wire replaces the stored value.')
   })
 
   it('a socket that takes no route promises no route: a bindings-only parameter, and every socket of a note graph', () => {

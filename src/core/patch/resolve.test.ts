@@ -54,13 +54,13 @@ describe('resolveParams', () => {
     const patch = patchOf(
       [
         { id: 'f', type: 'filter' },
-        { id: 'p', type: 'xyPad', params: { x: 1000, xMin: 20, xMax: 20000, y: 5, yMin: 0.1, yMax: 20 } },
+        { id: 'p', type: 'xyPad', params: { x: 1000, xMin: 20, xMax: 20000, y: 0.9, yMin: 0, yMax: 1 } },
         { id: 's', type: 'switch', params: { on: 1 } },
         { id: 'g', type: 'gain' },
       ],
-      ['p.out>f.param:cutoff', 'p.y>f.param:resonance', 's.out>g.param:gain'],
+      ['p.out>f.param:cutoff', 'p.y>f.param:res', 's.out>g.param:gain'],
     )
-    expect(resolveParams(patch, 'f').values).toMatchObject({ cutoff: 1000, resonance: 5 })
+    expect(resolveParams(patch, 'f').values).toMatchObject({ cutoff: 1000, res: Math.fround(0.9) })
     expect(resolveParams(patch, 'g').values.gain).toBe(1)
   })
 
@@ -89,7 +89,7 @@ describe('resolveParams', () => {
 
   it('an unknown node gives nothing, and a node whose parameter is not wired is untouched by other wires', () => {
     expect(resolveParams(patchOf([], []), 'nope')).toEqual({ values: {}, moving: new Set() })
-    const patch = patchOf([{ id: 'f', type: 'filter', params: { resonance: 3 } }, { id: 'k', type: 'control', params: { value: 0.5 } }], ['k.out>f.param:cutoff'])
-    expect(resolveParams(patch, 'f').values.resonance).toBe(3)
+    const patch = patchOf([{ id: 'f', type: 'filter', params: { res: 0.8333 } }, { id: 'k', type: 'control', params: { value: 0.5 } }], ['k.out>f.param:cutoff'])
+    expect(resolveParams(patch, 'f').values.res).toBe(0.8333)
   })
 })

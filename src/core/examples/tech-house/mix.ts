@@ -1,5 +1,5 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import { type NodeSpec, knob, meter, patchOf, readout, toggle, useModule } from '../builder'
+import { type NodeSpec, knob, meter, patchOf, readout, resOfQ, toggle, useModule } from '../builder'
 import { KICK_DUCK } from './modules'
 
 /**
@@ -18,7 +18,7 @@ export const duckHighpassFx = (modules: ModuleLibrary, depth: number, cutoff: nu
   patchOf(
     [
       { id: 'in', type: 'trackIn' },
-      { id: 'hp', type: 'filter', name: 'Low cut', params: { mode: 1, cutoff, resonance: 0.7 } },
+      { id: 'hp', type: 'filter', name: 'Low cut', params: { mode: 1, cutoff, res: resOfQ(0.7) } },
       duckUse(depth, release),
       { id: 'out', type: 'trackOut' },
       knob('low', 'Low cut', { value: cutoff, min: 20, max: 1200, unit: 'Hz', curve: 'log' }),
@@ -48,7 +48,7 @@ export const roomReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
-      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, resonance: 0.7 } },
+      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, res: resOfQ(0.7) } },
       { id: 'verb', type: 'reverb', name: 'Room', params: { size: 0.42, damping: 0.55, predelay: 0.012, mix: 1, spread: 1 } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.42, min: 0.05, max: 0.95 }),
@@ -68,8 +68,8 @@ export const echoReturn = (modules: ModuleLibrary): Patch =>
     [
       { id: 'in', type: 'returnIn' },
       { id: 'delay', type: 'pingPong', name: 'Dotted eighth', params: { time: 0.75, feedback: 0.52, mix: 1, sync: 1, division: 8 } },
-      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 3400, resonance: 0.7 } },
-      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 320, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 3400, res: resOfQ(0.7) } },
+      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 320, res: resOfQ(0.7) } },
       duckUse(0.45, 180),
       { id: 'out', type: 'trackOut' },
       knob('time', 'Time', { value: 0.75, min: 0.125, max: 2, step: 0.125, unit: 'beats' }),
@@ -88,7 +88,7 @@ export const hallReturn = (): Patch =>
     [
       { id: 'in', type: 'returnIn' },
       { id: 'verb', type: 'reverb', name: 'Hall', params: { size: 0.88, damping: 0.5, predelay: 0.03, mix: 1, spread: 1 } },
-      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 5200, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 5200, res: resOfQ(0.7) } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.88, min: 0.3, max: 0.98 }),
       knob('damp', 'Damping', { value: 0.5, min: 0, max: 1 }),
@@ -112,8 +112,8 @@ export const masterGraph = (): Patch =>
       { id: 'opening', type: 'max', name: 'Right half', params: { b: 0 } },
       { id: 'lpCut', type: 'mapRange', name: 'Low-pass cutoff', params: { inMin: -1, inMax: 0, outMin: 180, outMax: 20000, curve: 1 } },
       { id: 'hpCut', type: 'mapRange', name: 'High-pass cutoff', params: { inMin: 0, inMax: 1, outMin: 20, outMax: 3200, curve: 1 } },
-      { id: 'lp', type: 'filter', name: 'DJ low-pass', channels: 2, params: { mode: 0, cutoff: 20000, resonance: 1.1 } },
-      { id: 'hp', type: 'filter', name: 'DJ high-pass', channels: 2, params: { mode: 1, cutoff: 20, resonance: 1.1 } },
+      { id: 'lp', type: 'filter', name: 'DJ low-pass', channels: 2, params: { mode: 0, cutoff: 20000, res: resOfQ(1.1) } },
+      { id: 'hp', type: 'filter', name: 'DJ high-pass', channels: 2, params: { mode: 1, cutoff: 20, res: resOfQ(1.1) } },
       { id: 'wide', type: 'width', name: 'Width', params: { width: 1.12 } },
       { id: 'cutGlide', type: 'smooth', name: 'Glide (a few ms)', params: { mode: 0, time: 0.012 } },
       { id: 'cutVca', type: 'gain', name: 'Cut', channels: 2 },

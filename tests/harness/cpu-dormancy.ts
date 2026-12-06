@@ -68,7 +68,7 @@ const branch = (b: string, off: readonly string[], gain = true): { readonly node
     nodes: [
       node(`${b}osc`, 'oscillator', at('osc', { waveform: 1, pitch: 45 })),
       node(`${b}lfo`, 'lfo', at('lfo', { rate: 3 })),
-      node(`${b}flt`, 'filter', at('flt', { cutoff: 1200, resonance: 2 })),
+      node(`${b}flt`, 'filter', at('flt', { cutoff: 1200, res: 0.75 })),
       node(`${b}rev`, 'reverb', at('rev', {})),
       ...(gain ? [node(`${b}g`, 'gain', at('g', { gain: 0.3 }))] : []),
     ],
@@ -246,7 +246,7 @@ export const voicePairPatch = (branchOn: boolean, crossing = true): Patch => {
       ...patch.nodes,
       node('v_osc', 'oscillator', { waveform: 1 }),
       node('v_lfo', 'lfo', { rate: 3 }),
-      node('v_flt', 'filter', { cutoff: 1200, resonance: 2 }),
+      node('v_flt', 'filter', { cutoff: 1200, res: 0.75 }),
       ...(crossing ? [node('v_rev', 'reverb'), node('v_g', 'gain', off), node('v_out', 'output')] : [node('v_g', 'gain', off)]),
     ],
     connections: [

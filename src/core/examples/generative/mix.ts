@@ -1,5 +1,5 @@
 import type { Patch } from '../../patch'
-import { knob, meter, patchOf, readout, toggle } from '../builder'
+import { knob, meter, patchOf, readout, resOfQ, toggle } from '../builder'
 
 /**
  * The effects graphs of "Glass Rain": every instrument is mono, so its insert graph is where it gets a place in the stereo field
@@ -67,9 +67,9 @@ export const hallReturn = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'returnIn' },
-      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 180, resonance: 0.7 } },
+      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 180, res: resOfQ(0.7) } },
       { id: 'verb', type: 'reverb', name: 'Hall', params: { size: 0.93, damping: 0.5, predelay: 0.04, mix: 1, spread: 1 } },
-      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 6500, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 6500, res: resOfQ(0.7) } },
       { id: 'out', type: 'trackOut' },
       knob('size', 'Size', { value: 0.93, min: 0.4, max: 0.98 }),
       knob('damp', 'Damping', { value: 0.5, min: 0, max: 1 }),
@@ -85,8 +85,8 @@ export const echoReturn = (): Patch =>
     [
       { id: 'in', type: 'returnIn' },
       { id: 'delay', type: 'pingPong', name: 'Dotted eighth', params: { time: 0.75, feedback: 0.55, mix: 1, sync: 1, division: 8 } },
-      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 3600, resonance: 0.7 } },
-      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, resonance: 0.7 } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 3600, res: resOfQ(0.7) } },
+      { id: 'low', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 260, res: resOfQ(0.7) } },
       { id: 'out', type: 'trackOut' },
       knob('time', 'Time', { value: 0.75, min: 0.125, max: 2, step: 0.125, unit: 'beats' }),
       knob('feedback', 'Feedback', { value: 0.55, min: 0, max: 0.92 }),
@@ -105,7 +105,7 @@ export const masterGraph = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'masterIn' },
-      { id: 'haze', type: 'filter', name: 'Haze', channels: 2, params: { mode: 0, cutoff: 16000, resonance: 0.7 } },
+      { id: 'haze', type: 'filter', name: 'Haze', channels: 2, params: { mode: 0, cutoff: 16000, res: resOfQ(0.7) } },
       { id: 'wide', type: 'width', name: 'Width', params: { width: 1.15 } },
       { id: 'smooth', type: 'smooth', name: 'Glide', params: { mode: 0, time: 0.9 } },
       { id: 'hush', type: 'gain', name: 'Hush', channels: 2 },

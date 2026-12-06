@@ -129,15 +129,18 @@ describe('signatures of frozen graphs as a lane and as an instrument', () => {
  * 9e0d5381efd94811. A change that moves one moves a saved link or preset of the examples: change these on purpose only.
  * I5 step 5 rewired the Mallet's FM to the oscillator's new `fm` (a share of the frequency: the multiply by the note's frequency
  * went), and every preset of Glass Rain carries the project's modules, so its shapes moved (6becf4bc08029628 before); its lane,
- * and everything of Low Light, held.
+ * and everything of Low Light, held. I5 step 6 renamed the filter's `resonance` to `res`: every graph with a wire into it moved,
+ * Low Light's shapes and lane (0698bdbcc318f94e and ee2bd0c7d8227c9b before) and Glass Rain's shapes (452d7d2689735763); Glass
+ * Rain's lane held. Its rework wrote the curve the knobs bound to `res` over a range from 0 have (linear: a log curve needs a minimum
+ * above 0), so Low Light's shapes moved again (0882ff4944f040e2 after the rename); nothing else did.
  */
 const AT_I3B_STEP_5: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
-  'low-light': { graphs: 29, shapes: '0698bdbcc318f94e', lane: 'ee2bd0c7d8227c9b' },
-  'glass-rain': { graphs: 20, shapes: '452d7d2689735763', lane: '0d8b4a626acf9ef9' },
+  'low-light': { graphs: 29, shapes: '52eaf963382eda75', lane: '99757446bdb6cd7d' },
+  'glass-rain': { graphs: 20, shapes: '810a57aea725c222', lane: '0d8b4a626acf9ef9' },
 }
 
 describe('signatures of the examples', () => {
-  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them (Glass Rain\'s shapes, I5 step 5)', (example) => {
+  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them (Glass Rain\'s shapes, I5 step 5; both, I5 step 6)', (example) => {
     const project = example.create()
     expect({ graphs: payloadsOf(project).length, shapes: shapes(project), lane: laneSignature(project) }).toEqual(AT_I3B_STEP_5[example.id])
   })

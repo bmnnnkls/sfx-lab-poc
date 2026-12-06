@@ -62,7 +62,7 @@ describe('an insert graph’s plan', () => {
         { id: 'k', type: 'control' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' },
       ],
       // The LFO into the lifted VCA's one-channel `cv` (the filter's `cutoff` input was this modulation input until I3b step 5).
-      ['in.out>f.in', 'c.out>f.param:resonance', 'k.out>f.param:resonance', 'f.out>v.in', 'l.out>v.cv', 'v.out>out.in', 'in.out>g.in', 'g.out>out.in', 'l.out>g.param:gain'],
+      ['in.out>f.in', 'c.out>f.param:res', 'k.out>f.param:res', 'f.out>v.in', 'l.out>v.cv', 'v.out>out.in', 'in.out>g.in', 'g.out>out.in', 'l.out>g.param:gain'],
     ),
     ['f', 'v'],
   )
@@ -105,13 +105,13 @@ describe('an insert graph’s plan', () => {
 
   it('a bound socket is a table of every binding into it, in the patch’s order, with a buffer of its own; it takes no automation', () => {
     const filter = nodeOf(plan.stage.nodes, 'f')
-    const resonance = 2 // filter params: mode, cutoff, resonance, ...
+    const res = 2 // filter params: mode, cutoff, res, ...
     expect(filter.tables).toEqual([
       {
-        param: resonance,
+        param: res,
         bindings: [plan.outputs.get(bufferKey('c', 'out')), plan.outputs.get(bufferKey('k', 'out'))],
         routes: [],
-        scale: { curve: 'log', min: 0.1, max: 20, step: 0 }, // a wide positive range: logarithmic, as its knob
+        scale: { curve: 'linear', min: 0, max: 1, step: 0 }, // 0 to 1: straight, as its knob
         whole: false,
         rate: 'block',
         smoothMs: 10,
@@ -120,7 +120,7 @@ describe('an insert graph’s plan', () => {
       },
     ])
     expect(plan.buffers[filter.tables[0]!.buffer]).toMatchObject({ region: 'graph', channels: 1 })
-    expect(filter.automation[resonance]).toBe(-1)
+    expect(filter.automation[res]).toBe(-1)
     // Nor does the switch, its last parameter, which the node never reads (ADR-0008 rule 1).
     expect(filter.automation.at(-1)).toBe(-1)
     expect(filter.automation.filter((slot) => slot >= 0)).toHaveLength(filter.automation.length - 2)

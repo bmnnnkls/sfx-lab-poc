@@ -1,5 +1,6 @@
 import { MAX_BLOCK_FRAMES, requireNodeDefinition } from '../../src/core/dsp'
 import { createRng } from '../../src/core/dsp/random'
+import { voiceFacts } from '../../src/core/dsp/voice-facts'
 import { SampleBank } from '../../src/core/sample'
 
 /*
@@ -30,11 +31,13 @@ export interface Drive {
   readonly perFrame?: Readonly<Record<string, (frame: number) => number>>
   /** Parameters set once at the start of each block, by id: `(frame of the block's first) => value`. */
   readonly perBlock?: Readonly<Record<string, (frame: number) => number>>
+  /** The note (MIDI pitch) of the voice the node plays in, held (the filter's key tracking reads it). Absent: outside a voice. */
+  readonly pitch?: number
 }
 
 /** The first output of the node over `frames` frames. */
 export const drive = (spec: Drive): Float32Array => {
-  const { type, sampleRate = SAMPLE_RATE, quality = 'normal', frames, input, inputs: named = {}, lane = 0, params = {}, perFrame = {}, perBlock = {} } = spec
+  const { type, sampleRate = SAMPLE_RATE, quality = 'normal', frames, input, inputs: named = {}, lane = 0, params = {}, perFrame = {}, perBlock = {}, pitch } = spec
   const definition = requireNodeDefinition(type)
   const index = (id: string): number => {
     const found = definition.params.findIndex((param) => param.id === id)
@@ -46,7 +49,7 @@ export const drive = (spec: Drive): Float32Array => {
   for (const [id, value] of Object.entries(params)) values[index(id)] = value
   const buffers: Array<Float32Array | null> = definition.params.map(() => null)
   const frame = { values, buffers, latched: new Uint16Array(definition.params.length) }
-  const context = { frames: MAX_BLOCK_FRAMES, sampleRate, hop: 1, tempo: 120, samples: new SampleBank() }
+  const context = { frames: MAX_BLOCK_FRAMES, sampleRate, hop: 1, tempo: 120, samples: new SampleBank(), ...(pitch === undefined ? {} : { voice: voiceFacts({ pitch, velocity: 1, gate: true }) }) }
   const slot = new Float32Array(MAX_BLOCK_FRAMES)
   for (const id of Object.keys(named)) if (!definition.inputs.some((port) => port.id === id)) throw new Error(`${type} has no input ${id}`)
   const slots = definition.inputs.map((port) => (named[port.id] === undefined ? null : new Float32Array(MAX_BLOCK_FRAMES)))
@@ -96,7 +99,7 @@ export interface ThumpOptions {
   /** The range the cutoff steps between, in Hz, log-uniform. */
   readonly lowHz?: number
   readonly highHz?: number
-  /** The node's other parameters (the mode, the resonance). */
+  /** The node's other parameters (the mode, `res`). */
   readonly params?: Readonly<Record<string, number>>
 }
 

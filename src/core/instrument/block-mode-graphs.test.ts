@@ -55,7 +55,7 @@ const insertGraph = (): Patch => ({
     wire('in.out', 'f.in'), wire('f.out', 'd.in'), wire('d.out', 'p.in'), wire('p.out', 'w.in'), wire('w.out', 'out.in'),
     wire('kr.out', 'l0.param:rate'), wire('kr.out', 'l2.param:rate'), wire('kr.out', 'l4.param:rate'),
     wire('l0.out', 'p.param:pan'), wire('l1.out', 'w.param:width', 0.3), wire('l2.uni', 'd.param:mix'), wire('l3.out', 'f.param:gain', 0.4), wire('l4.out', 'f.param:keyTrack', 0.5),
-    wire('sw.out', 'p.param:pan'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:resonance'), wire('e.out', 'w.param:width', 0.2), wire('n.uni', 'd.param:feedback'),
+    wire('sw.out', 'p.param:pan'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:res'), wire('e.out', 'w.param:width', 0.2), wire('n.uni', 'd.param:feedback'),
   ],
 })
 
@@ -115,8 +115,8 @@ const voicePatch = (): Patch => ({
   connections: [
     wire('note.pitch', 'o.param:pitch'), wire('note.gate', 'env.gate'), wire('o.out', 'g.in'), wire('env.out', 'g.cv'), wire('g.out', 'f.in'), wire('f.out', 'out.in'),
     ...[0, 1, 2, 3, 4].map((shape) => wire('kr.out', `v${shape}.param:rate`)),
-    wire('v0.out', 'f.param:resonance', 0.3), wire('v1.uni', 'f.param:keyTrack'), wire('v2.out', 'f.param:gain', 0.4), wire('v3.uni', 'env.param:sustain'), wire('v4.out', 'f.param:resonance', 0.2),
-    wire('sw.out', 'env.param:decay'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:resonance'),
+    wire('v0.out', 'f.param:res', 0.3), wire('v1.uni', 'f.param:keyTrack'), wire('v2.out', 'f.param:gain', 0.4), wire('v3.uni', 'env.param:sustain'), wire('v4.out', 'f.param:res', 0.2),
+    wire('sw.out', 'env.param:decay'), wire('sel.out', 'f.param:mode'), wire('r.out', 'f.param:res'),
   ],
 })
 

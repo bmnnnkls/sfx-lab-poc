@@ -244,17 +244,17 @@ describe('switching a node off and on fades its outputs', () => {
   // filter). The 24 dB lowpass at 300 Hz takes a wider margin: any 5 ms envelope reaches its resonance and rings it, a raised cosine with
   // no corner included (about 18 dB over its render with no switch off and on, 23 dB off/on/off), and a linear fade 8 dB more.
   const resonant: ReadonlyArray<readonly [string, Patch, number, 'inputs' | 'outputs']> = [
-    ['filter at 150 Hz, resonance 15', insert('filter', { cutoff: 150, resonance: 15 }), 20, 'inputs'],
+    ['filter at 150 Hz, Q 15', insert('filter', { cutoff: 150, res: 0.9667 }), 20, 'inputs'],
     [
-      'gain after a filter at 150 Hz, resonance 15',
+      'gain after a filter at 150 Hz, Q 15',
       noteGraphFrom(
-        [{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 150, resonance: 15 } }, { id: 'x', type: 'gain' }, { id: 'out', type: 'trackOut' }],
+        [{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 150, res: 0.9667 } }, { id: 'x', type: 'gain' }, { id: 'out', type: 'trackOut' }],
         ['in.out>f.in', 'f.out>x.in', 'x.out>out.in'],
       ),
       20,
       'outputs',
     ],
-    ['24 dB filter at 300 Hz, resonance 8', insert('filter', { cutoff: 300, resonance: 8, slope: 1 }), 28, 'inputs'],
+    ['24 dB filter at 300 Hz, Q 8', insert('filter', { cutoff: 300, res: 0.9375, slope: 1 }), 28, 'inputs'],
     ['delay at 3 ms, feedback 0.9', insert('delay', { time: 0.003, feedback: 0.9 }), 20, 'inputs'],
   ]
   for (const [label, patch, margin, place] of resonant) {

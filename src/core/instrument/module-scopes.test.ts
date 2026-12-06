@@ -920,7 +920,7 @@ describe('review round 1: what an off or fading use leaves, at its edges', () =>
   })
 
   it('a node inside a use in its own fade off while the use fades too: its last frames reach the boundary, no corner above −60 dBFS', () => {
-    for (const [name, spec] of [['filter 150 Hz, resonance 15', { type: 'filter', params: { cutoff: 150, resonance: 15 } }], ['delay', { type: 'delay', params: { time: 0.05, mix: 0.5, feedback: 0.5 } }], ['reverb', { type: 'reverb', params: { mix: 0.5 } }]] as const) {
+    for (const [name, spec] of [['filter 150 Hz, Q 15', { type: 'filter', params: { cutoff: 150, res: 0.9667 } }], ['delay', { type: 'delay', params: { time: 0.05, mix: 0.5, feedback: 0.5 } }], ['reverb', { type: 'reverb', params: { mix: 0.5 } }]] as const) {
       const one = moduleOf('one', [{ id: 'x', ...spec }], [], [['in', 'x', 'in']], [['out', 'x', 'out']])
       for (const [x, u] of [[40, 41], [40, 40], [40, 42]] as const) {
         for (const whenInactive of [undefined, 'bypass'] as const) {

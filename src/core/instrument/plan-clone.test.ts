@@ -46,7 +46,7 @@ describe('a plan and its structured clone', () => {
     const fx = noteGraphFrom(
       [
         { id: 'in', type: 'trackIn' },
-        { id: 'f', type: 'filter', params: { cutoff: 1200, resonance: 3 } },
+        { id: 'f', type: 'filter', params: { cutoff: 1200, res: 0.8333 } },
         { id: 'd', type: 'delay', params: { time: 0.031, feedback: 0.6, mix: 0.5 } },
         { id: 'l', type: 'lfo', params: { rate: 3 } },
         { id: 'out', type: 'trackOut' },

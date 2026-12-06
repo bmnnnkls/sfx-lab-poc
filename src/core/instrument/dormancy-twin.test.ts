@@ -108,7 +108,7 @@ describe('2. the twin against hand-built renders', () => {
   // 11 (nothing reads it), `g`'s on is read at block 30's end and `x` wakes at 31, reset, its input in over one fade from frame 0 of 31.
   // By hand: no dormancy at all, `x` fed through a gain `w` switched on before block 30 (its fade, the switch's, from frame 0 of 31) and off
   // while nothing hears `x`, and `x` reset by hand before block 31.
-  for (const [label, type, params] of [['a delay of 50 ms, feedback 0.5', 'delay', { time: 0.05, feedback: 0.5, mix: 1 }], ['a comb', 'comb', { feedback: 0.9 }], ['a resonant filter', 'filter', { cutoff: 800, resonance: 12 }]] as const) {
+  for (const [label, type, params] of [['a delay of 50 ms, feedback 0.5', 'delay', { time: 0.05, feedback: 0.5, mix: 1 }], ['a comb', 'comb', { feedback: 0.9 }], ['a resonant filter', 'filter', { cutoff: 800, res: 0.9583 }]] as const) {
     const twin = fxCell(label, [{ id: 'in', type: 'trackIn' }, { id: 'x', type, params: { ...params } }, { id: 'g', type: 'gain' }, { id: 'o', type: 'trackOut' }], ['in.out>o.in', 'in.out>x.in', 'x.out>g.in', 'g.out>o.in'], 60, [[8, 'g', 0], [30, 'g', 1]])
     const byHand = fxCell(`${label} by hand`, [{ id: 'in', type: 'trackIn' }, { id: 'w', type: 'gain' }, { id: 'x', type, params: { ...params } }, { id: 'g', type: 'gain' }, { id: 'o', type: 'trackOut' }], ['in.out>o.in', 'in.out>w.in', 'w.out>x.in', 'x.out>g.in', 'g.out>o.in'], 60, [[8, 'g', 0], [14, 'w', 0], [30, 'g', 1], [30, 'w', 1]])
     const hand = renderPlain(byHand, 'off', (block, copies) => block === 31 && resetNode(copies, 'x'))
@@ -136,7 +136,7 @@ describe('2. the twin against hand-built renders', () => {
   // the oscillator is back in. It has no fade of its own at that wake: what arrives is the oscillator's own fade in, from silence. The one
   // stated tolerance: what it still rings is under its tail's −80 dB of its input (the oscillator at −20 dBFS: 1e-5); outside the stopped
   // blocks the two are the same within 1e-6.
-  for (const [label, type, params] of [['a filter', 'filter', { cutoff: 800, resonance: 4 }], ['a delay of 3 ms, feedback 0.5', 'delay', { time: 0.003, feedback: 0.5, mix: 1 }]] as const) {
+  for (const [label, type, params] of [['a filter', 'filter', { cutoff: 800, res: 0.875 }], ['a delay of 3 ms, feedback 0.5', 'delay', { time: 0.003, feedback: 0.5, mix: 1 }]] as const) {
     it(`by silence: ${label} after an oscillator off and on is the render with no dormancy, reset by hand at its wake, but for its residue while it is stopped`, () => {
       const nodes: Parameters<typeof flatGraph>[0] = [{ id: 'in', type: 'trackIn' }, { id: 'osc', type: 'oscillator', params: { waveform: 0, pitch: 57 } }, { id: 'pre', type: 'gain', params: { gain: 0.1 } }, { id: 'x', type, params: { ...params } }, { id: 'o', type: 'trackOut' }]
       const twin = fxCell(label, nodes, ['in.out>o.in', 'osc.out>pre.in', 'pre.out>x.in', 'x.out>o.in'], 180, [[8, 'osc', 0], [150, 'osc', 1]])
@@ -406,8 +406,8 @@ describe('2f. the stop by silence, block-exact against a count worked out here a
         expect(found.map((verdict) => verdict.cell.name), prefix).toHaveLength(1)
         return found[0] as Verdict
       }
-      const quiet = lone('a filter at 300 Hz, resonance 20, its cutoff routed from a running LFO, its input quiet from block 20 to ')
-      const off = lone('a filter at 300 Hz, resonance 20, its cutoff routed from a running LFO, its feeder off from block 20 to ')
+      const quiet = lone('a filter at 300 Hz, Q 20, its cutoff routed from a running LFO, its input quiet from block 20 to ')
+      const off = lone('a filter at 300 Hz, Q 20, its cutoff routed from a running LFO, its feeder off from block 20 to ')
       expect(stopped(quiet, 'x')).toEqual([])
       expect(stopped(off, 'x').length).toBeGreaterThan(20)
       expect(new Set(stopped(off, 'x').map((b) => off.schedule.silent[b]?.get('fx')?.get('x')))).toEqual(new Set(['stopped']))

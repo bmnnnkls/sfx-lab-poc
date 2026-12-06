@@ -131,7 +131,7 @@ const running = (patch: Patch, blockMode?: boolean) => {
 const bits = (view: Float32Array): number[] => Array.from(new Uint32Array(view.buffer, view.byteOffset, FRAMES))
 
 describe('a lifted node at four channels', () => {
-  const PARAMS = { f: { mode: 0, cutoff: 900, resonance: 3 }, d: { time: 0.004, feedback: 0.6, mix: 0.5 }, g: { gain: 0.7 } }
+  const PARAMS = { f: { mode: 0, cutoff: 900, res: 0.8333 }, d: { time: 0.004, feedback: 0.6, mix: 0.5 }, g: { gain: 0.7 } }
   // A mono noise into the filter beside the source (heard in every channel), and an LFO routed into the filter's cutoff (a socket:
   // one channel) and wired into the gain's one-channel `cv`, which every instance shares.
   const chain = (head: PatchNode): Patch => ({
@@ -316,7 +316,7 @@ describe('a wider signal into a parameter socket (I3a step 3)', () => {
     const { plan, run, output, planNode, view } = running(
       {
         nodes: [node('s', 'stereoSource'), node('n', 'noise', { seed: 3 }), node('g', 'gain'), node('f', 'filter')],
-        connections: [wire('n.out', 'g.in'), wire('s.out', 'g.param:gain'), wire('n.out', 'f.in'), wire('s.out', 'f.param:resonance'), { ...wire('s.out', 'f.param:cutoff'), role: 'route', depth: 0.25 }],
+        connections: [wire('n.out', 'g.in'), wire('s.out', 'g.param:gain'), wire('n.out', 'f.in'), wire('s.out', 'f.param:res'), { ...wire('s.out', 'f.param:cutoff'), role: 'route', depth: 0.25 }],
       },
       false,
     )
@@ -338,7 +338,7 @@ describe('a wider signal into a parameter socket (I3a step 3)', () => {
 
   it('a socket and a declared one-channel port read the same of a four-channel source (its first channel, the discrete rule)', () => {
     const { run, output, input, planNode, view } = running(
-      { nodes: [node('s', 'quadSource'), node('f', 'filter', { cutoff: 500 }), node('g', 'gain')], connections: [wire('s.out', 'g.cv'), wire('s.out', 'f.param:resonance')] },
+      { nodes: [node('s', 'quadSource'), node('f', 'filter', { cutoff: 500 }), node('g', 'gain')], connections: [wire('s.out', 'g.cv'), wire('s.out', 'f.param:res')] },
       false,
     )
     const socket = planNode('f').tables[0]!.bindings[0]!

@@ -126,7 +126,7 @@ const noiseHit = (): ModuleDefinition => {
       { label: 'Gate', at: 'env.gate' },
       { label: 'Velocity', at: 'hardness.b' },
       { label: 'Tone', at: 'filt.param:cutoff' },
-      { label: 'Body', at: 'filt.param:resonance' },
+      { label: 'Body', at: 'filt.param:res' },
       { label: 'Decay', at: 'time.in' },
       { label: 'Metal', at: 'metals.param:gain' },
       { label: 'Level', at: 'out.param:gain' },

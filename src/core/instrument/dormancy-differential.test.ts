@@ -275,7 +275,7 @@ const generate = (seed: number, instrument: boolean, blocks: number): Gen => {
       const which = random()
       const type = which < 0.3 ? 'filter' : which < 0.6 ? 'delay' : which < 0.8 ? 'reverb' : 'compressor'
       const params: Record<string, number> =
-        type === 'filter' ? { cutoff: 200 + Math.floor(random() * 2000), resonance: random() < 0.5 ? 1 : 12 }
+        type === 'filter' ? { cutoff: 200 + Math.floor(random() * 2000), res: random() < 0.5 ? 0.5 : 0.9583 }
         : type === 'delay' ? { time: pick([0.003, 0.01, 0.05]), feedback: pick([0, 0.5, 0.9, 0.95]), mix: 0.5 }
         : type === 'compressor' ? { threshold: -40, ratio: 10 }
         : {}

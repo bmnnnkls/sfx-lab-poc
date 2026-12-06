@@ -73,7 +73,7 @@ const voice = (): Patch =>
     [
       { id: 'note', type: 'note' },
       { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
-      { id: 'x', type: 'filter', params: { cutoff: 1200, resonance: 12 } },
+      { id: 'x', type: 'filter', params: { cutoff: 1200, res: 0.9583 } },
       { id: 'g', type: 'gain', params: { gain: 0.1 } },
       { id: 'env', type: 'envelope', params: { attack: 0.002, decay: 0.05, sustain: 0.8, release: 0.02 } },
       { id: 'amp', type: 'gain' },
@@ -165,7 +165,7 @@ describe('a voice that starts from silence after an install starts as with no in
           { id: 'note', type: 'note' },
           { id: 'osc', type: 'oscillator', params: { waveform: 0, [ACTIVE_PARAM]: 0 } },
           { id: 'amp', type: 'gain', params: { gain: 0.003 } },
-          { id: 'd', type: 'filter', params: { cutoff: 40, resonance: 12 } },
+          { id: 'd', type: 'filter', params: { cutoff: 40, res: 0.9583 } },
           { id: 'out', type: 'output' },
         ],
         ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>d.in', 'd.out>out.in'],
@@ -361,7 +361,7 @@ describe('the one wake in a first block', () => {
 
 describe('an install between a note-on and the voice\'s first block', () => {
   it('that makes a node heard, on an instrument that has rendered nothing: the note is a new instrument\'s of the new patch, bit for bit (the review\'s 0.853 apart, the filter under a wake fade)', () => {
-    const nodes: Parameters<typeof noteGraphFrom>[0] = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'x', type: 'filter', params: { cutoff: 1200, resonance: 12 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'out', type: 'output' }]
+    const nodes: Parameters<typeof noteGraphFrom>[0] = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'x', type: 'filter', params: { cutoff: 1200, res: 0.9583 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'out', type: 'output' }]
     const unheard = (): Patch => noteGraphFrom(nodes, ['note.pitch>osc.param:pitch', 'osc.out>x.in', 'osc.out>g.in', 'g.out>out.in'])
     const heard = (): Patch => noteGraphFrom(nodes, ['note.pitch>osc.param:pitch', 'osc.out>x.in', 'osc.out>g.in', 'x.out>g.in', 'g.out>out.in'])
     let instrument = instrumentOf(unheard())
@@ -377,7 +377,7 @@ describe('an install between a note-on and the voice\'s first block', () => {
   })
 
   it('a node the plan does not hear keeps that through a start: heard by an install in the middle of the note, it wakes as from dormancy, its input in over the wake fade', () => {
-    const nodes: Parameters<typeof noteGraphFrom>[0] = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'x', type: 'filter', params: { cutoff: 1200, resonance: 12 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'out', type: 'output' }]
+    const nodes: Parameters<typeof noteGraphFrom>[0] = [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'x', type: 'filter', params: { cutoff: 1200, res: 0.9583 } }, { id: 'g', type: 'gain', params: { gain: 0.5 } }, { id: 'out', type: 'output' }]
     const unheard = (): Patch => noteGraphFrom(nodes, ['note.pitch>osc.param:pitch', 'osc.out>x.in', 'osc.out>g.in', 'g.out>out.in'])
     const heard = (): Patch => noteGraphFrom(nodes, ['note.pitch>osc.param:pitch', 'osc.out>x.in', 'osc.out>g.in', 'x.out>g.in', 'g.out>out.in'])
     let instrument = instrumentOf(unheard())
@@ -435,7 +435,7 @@ describe('a first block has no fade and carries no dormancy from before the star
   const moduleOf = (kind: Kind): ModuleDefinition => ({
     id: 'held',
     name: 'Held',
-    patch: noteGraphFrom([kind === 'filter' ? { id: 'x', type: 'filter', params: { cutoff: 1200, resonance: 12 } } : kind === 'envelope' ? { id: 'x', type: 'envelope', params: { attack: 0.01, decay: 0.05, sustain: 0.6, release: 0.02 } } : { id: 'x', type: 'gain', params: { gain: 0.5 } }], []),
+    patch: noteGraphFrom([kind === 'filter' ? { id: 'x', type: 'filter', params: { cutoff: 1200, res: 0.9583 } } : kind === 'envelope' ? { id: 'x', type: 'envelope', params: { attack: 0.01, decay: 0.05, sustain: 0.6, release: 0.02 } } : { id: 'x', type: 'gain', params: { gain: 0.5 } }], []),
     inputs: [{ id: 'in', label: 'In', inner: { node: 'x', port: kind === 'envelope' ? 'gate' : 'in' } }],
     outputs: [{ id: 'out', label: 'Out', inner: { node: 'x', port: 'out' } }],
     knobs: [],

@@ -266,19 +266,20 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   // ---- Filters
   filter: {
     category: 'Filters',
-    description: 'Cuts the highs, the lows, or everything but a band around a chosen frequency, or boosts and cuts a band or a shelf.',
-    keywords: ['lowpass', 'highpass', 'bandpass', 'notch', 'peak', 'shelf', 'all-pass', 'eq', 'tone', 'vcf'],
+    description: 'Cuts the highs, the lows or all but a band, or boosts or cuts a band or a shelf. It follows a fast-moving cutoff smoothly, whistles at full Res, and has a drive.',
+    keywords: ['lowpass', 'highpass', 'bandpass', 'notch', 'peak', 'shelf', 'all-pass', 'eq', 'tone', 'vcf', 'svf', 'resonance', 'self-oscillation', 'drive', 'saturation'],
     inputs: {
       in: 'The sound to filter.',
     },
     outputs: { out: 'The filtered sound.' },
     params: {
       mode: 'Lowpass lets the lows through, highpass the highs, bandpass a band, notch removes a band, peak boosts or cuts one, the shelves lift or lower the lows or the highs, all-pass only shifts phase.',
-      cutoff: 'The frequency where the filter starts to cut (or the centre of a peak, or the corner of a shelf). Route an envelope or an LFO into it to sweep the sound, its depth in octaves.',
-      resonance: 'Emphasis around the cutoff: above 1 it rings, high values whistle.',
+      cutoff: 'The frequency where the filter starts to cut (or the centre of a peak, or a shelf\'s corner). Route an envelope or an LFO into it to sweep it, its depth in octaves.',
+      res: 'Emphasis around the cutoff, 0 to 1: higher rings; at 1 a lowpass, highpass or bandpass whistles at the cutoff once struck, at about −6 dBFS or its input\'s level. Other modes stop short.',
       keyTrack: 'How far the cutoff follows the note: 0 not at all, 1 fully (an octave up, an octave brighter; Cutoff is where it sits at middle C). Only in a voice, where there is a note.',
       gain: 'How much peak and the shelves boost or cut, in dB. The other modes ignore it.',
       slope: 'How steeply the pass filters cut: 12 dB per octave, or 24 dB with two filters in a row.',
+      drive: 'Saturation before the filter: 0 is clean, 1 pushes the sound 36 dB into a soft curve. Quiet sounds keep their level; loud ones are rounded off and gain overtones.',
     },
   },
   comb: {

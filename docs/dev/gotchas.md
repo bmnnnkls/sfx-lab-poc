@@ -266,10 +266,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A bound pitch outside a voice plays note 0.** `NO_VOICE` is all zeros, so `Note.pitch` there is MIDI 0 (8.18 Hz)
   where `Note.frequency` was 0 Hz and froze an oscillator or a sampler. No shipped graph plays a Note-bound pitch
   outside a voice (a sweep of 76), but a patch that does is a bug to look for here. *(engine PI I3b, steps 3 and 5)*
-* **A routed cutoff is read at each 16-frame stretch's last frame**, where the cutoff input it replaced read the
-  stretch's first. A kick's or the heart's resonant ring rendered +0.4 to +0.7 dB louder and 0.3 ms earlier, which the
-  owner accepted; with the read patched to the first frame the renders matched within 7.5e-7. A rewire that moves a
-  parameter from an input to a route moves its renders by this much before anything else. *(engine PI I3b, step 5)*
+* **A routed parameter of the EQ is read at each 16-frame stretch's last frame**, as the filter's cutoff was until I5
+  step 6 (it is read every frame since), where the cutoff input it replaced read the stretch's first. A kick's or the
+  heart's resonant ring rendered +0.4 to +0.7 dB louder and 0.3 ms earlier, which the owner accepted; with the read patched
+  to the first frame the renders matched within 7.5e-7. A rewire that moves a parameter from an input to a route on a node
+  that redesigns per stretch moves its renders by this much before anything else. *(engine PI I3b, step 5; I5, step 6)*
 * **A test of a branch the usual inputs never take passes without the branch.** The oscillator's phase wrap at 1 was
   tested at 128 frames and a triangle case, and both passed with the branch taken out; a phase that reaches 1 needs 1e30
   Hz or 48 kHz. Every test added with a fix is run once without the fix. *(engine PI I3b, steps 5 and 8)*
@@ -331,11 +332,13 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   shapes of spec and boxed a double per frame (2 048 bytes a block per lane, seen in *Drop* only; the scene without the compiler's call read clean).
   Code that runs once over many shapes doesn't share a helper with a hot path; it gets its own copy of the rule, held equal
   by a test (`scaleCurve`). *(engine PI I2, step 4)*
-* **A zipper search over the multiples of 375 Hz also finds the 16-frame stretches.** The filter and the EQ take one design
-  per 16 frames under a parameter buffer (ADR-0005 rule 3), a rate of 3000 Hz, the eighth multiple of the block rate: a
-  cutoff sweep leaves its staircase at k = 8, 16, 24, … whether the parameter ramps per block or moves per frame (−80.4 dBFS
-  at 3000 Hz for ±2 octaves at 0.5 Hz on a lowpass at 1 kHz, −77.9 for ±4). Tell the two apart by feeding the node the
-  same sweep per frame directly, as `zipper.test.ts` does. *(engine PI I2, step 5)*
+* **A zipper search over the multiples of 375 Hz also finds the 16-frame stretches.** The EQ takes one design per 16 frames
+  under a parameter buffer (ADR-0005 rule 3), a rate of 3000 Hz, the eighth multiple of the block rate: a sweep leaves its
+  staircase at k = 8, 16, 24, … whether the parameter ramps per block or moves per frame (measured on the filter while it
+  did the same, before I5 step 6: −80.4 dBFS at 3000 Hz for ±2 octaves at 0.5 Hz on a lowpass at 1 kHz, −77.9 for ±4). Tell
+  the two apart by feeding the node the same sweep per frame directly, as `zipper.test.ts` does. The filter works its
+  coefficient out every frame since, and a constant passes its trapezoidal structure unchanged at any cutoff, so a sweep of
+  it is heard on a tone, beside its sidebands. *(engine PI I2, step 5; I5, step 6)*
 * **A linear 0..2 knob hides a mapping applied where it shouldn't be.** The gain's `norm` then `denorm` is exact (a halving and
   a doubling), so a binding's sum sent through the knob's mapping passed a test on the gain inside its range; test a
   parameter rule on a logarithmic knob and past the knob's ends too. *(engine PI I2, step 5)*

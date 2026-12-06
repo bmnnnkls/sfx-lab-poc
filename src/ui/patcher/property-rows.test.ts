@@ -11,7 +11,7 @@ const row = (list: ReturnType<typeof rows>, id: string) => list.find((candidate)
 describe('property rows', () => {
   it('one row per parameter, with its stored value and a socket for numbers only', () => {
     const list = rows('filter')
-    expect(list.map((r) => r.spec.id)).toEqual(['mode', 'cutoff', 'resonance', 'keyTrack', 'gain', 'slope'])
+    expect(list.map((r) => r.spec.id)).toEqual(['mode', 'cutoff', 'res', 'keyTrack', 'gain', 'slope', 'drive'])
     expect(row(list, 'cutoff')).toMatchObject({ value: 2000, hasSocket: true, resetTo: 2000 })
     expect(row(list, 'mode').hasSocket).toBe(false)
   })
@@ -24,7 +24,7 @@ describe('property rows', () => {
   it('a driven parameter says by what', () => {
     const list = rows('filter', {}, new Map([['cutoff', 'Control']]))
     expect(row(list, 'cutoff').drivenBy).toBe('Control')
-    expect(row(list, 'resonance').drivenBy).toBeUndefined()
+    expect(row(list, 'res').drivenBy).toBeUndefined()
   })
 
   it('a parameter with wires listed carries them, and every other row has none', () => {
@@ -33,7 +33,7 @@ describe('property rows', () => {
     const list = rowsOf(node, describeNode(node)!, new Map(), new Map([['cutoff', [wire]]]))
     expect(row(list, 'cutoff').wires).toEqual([wire])
     expect(row(list, 'cutoff').drivenBy).toBeUndefined()
-    expect(row(list, 'resonance').wires).toEqual([])
+    expect(row(list, 'res').wires).toEqual([])
     expect(row(rows('filter'), 'cutoff').wires).toEqual([])
   })
 

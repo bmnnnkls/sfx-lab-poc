@@ -299,7 +299,7 @@ describe('an insert graph (rule 9)', () => {
 
   it('a filter whose cutoff a running LFO routes stays awake under a quiet input; its count paused, its tail not worked out, until the LFO stops; one bound to a still knob sleeps, and the knob runs on', () => {
     const patch = (source: 'lfo' | 'control', wire: string): Patch =>
-      graphOf([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 800, resonance: 4 } }, { id: 'm', type: source, params: source === 'lfo' ? { rate: 3 } : { value: 0.6 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in', wire])
+      graphOf([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 800, res: 0.875 } }, { id: 'm', type: source, params: source === 'lfo' ? { rate: 3 } : { value: 0.1667 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in', wire])
     // Routed from an LFO: one of its tables moves in every block, so it never sleeps (rule 9's never-list), and the LFO runs on; its count
     // is paused meanwhile.
     const routed = fxOf(patch('lfo', 'm.out>f.param:cutoff@0.2'))
@@ -331,9 +331,10 @@ describe('an insert graph (rule 9)', () => {
     } finally {
       tail.declare = declare
     }
-    // Bound to a knob that holds still: its table does not move, and it sleeps after its tail; the knob, which only it reads, runs on:
+    // Bound to a knob that holds still (at 0.1667, `res` for Q 0.6): its table does not move, and it sleeps after its tail; the knob,
+    // which only it reads, runs on:
     // the sleeping filter still reads it (ADR-0008 rule 7, the owner's call on 2026-11-29).
-    const bound = fxOf(patch('control', 'm.out>f.param:resonance'))
+    const bound = fxOf(patch('control', 'm.out>f.param:res'))
     const stage = stageOf(bound)
     const [still, knob] = ['f', 'm'].map((id) => spyOn(nodeOf(stage, id)))
     play(bound, 400, (b) => b < 10)
@@ -349,9 +350,9 @@ describe('an insert graph (rule 9)', () => {
   })
 
   it('an audio-rate table moved only where it handed the node a buffer: the first turn after the LFO stops whose cutoff hands none starts the count, though the value there is a hair off the last buffer\'s frame', () => {
-    // The twin's cell: a filter at 300 Hz, resonance 20, its cutoff routed from an LFO at depth 0.05, the input quiet from block 20, the
+    // The twin's cell: a filter at 300 Hz, Q 20, its cutoff routed from an LFO at depth 0.05, the input quiet from block 20, the
     // LFO switched off at block 50 (its fade over 240 frames).
-    const fx = fxOf(graphOf([{ id: 'in', type: 'trackIn' }, { id: 'x', type: 'filter', params: { cutoff: 300, resonance: 20 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'out', type: 'trackOut' }], ['in.out>x.in', 'x.out>out.in', 'l.out>x.param:cutoff@0.05']))
+    const fx = fxOf(graphOf([{ id: 'in', type: 'trackIn' }, { id: 'x', type: 'filter', params: { cutoff: 300, res: 0.975 } }, { id: 'l', type: 'lfo', params: { rate: 3 } }, { id: 'out', type: 'trackOut' }], ['in.out>x.in', 'x.out>out.in', 'l.out>x.param:cutoff@0.05']))
     const stage = stageOf(fx)
     const filter = nodeOf(stage, 'x')
     const calls = spyOn(filter)
@@ -379,19 +380,20 @@ describe('an insert graph (rule 9)', () => {
     expect(calls.calls()).toBe(Math.ceil(deadline / BLOCK))
   })
 
-  it('a bell turned from its top to 0 six blocks before its input falls quiet rings out what it stored: the render with sleep within −80 dBFS of the one without', () => {
-    // A filter's peak at +24 dB, Q 20, on the input's 110 Hz, and an EQ's mid band at +18 dB, Q 10, at its lowest, 200 Hz: turned to 0
-    // they hand on what arrives, but their state still rings after the input stops (cut there when a gain of 0 declared 0 s).
+  it('a bell turned down from its top six blocks before its input falls quiet rings out what it stored: the render with sleep within −80 dBFS of the one without', () => {
+    // A filter's peak at +24 dB, Q 20, on the input's 110 Hz, turned to −24 dB, and an EQ's mid band at +18 dB, Q 10, at its lowest,
+    // 200 Hz, turned to 0: their state still rings after the input stops (cut there when a gain of 0 declared 0 s). (The filter's bell at
+    // 0 dB hands on its input alone since I5, its band weighed k·(A² − 1), so what it stored is heard only at another gain.)
     const cases = [
-      { type: 'filter', params: { mode: 4, cutoff: 110, resonance: 20, gain: 24 }, gain: 'gain', rings: -30 },
-      { type: 'eq', params: { lowGain: 0, midFreq: 200, midQ: 10, midGain: 18, highGain: 0 }, gain: 'midGain', rings: -70 },
+      { type: 'filter', params: { mode: 4, cutoff: 110, res: 0.975, gain: 24 }, gain: 'gain', to: -24, rings: -30 },
+      { type: 'eq', params: { lowGain: 0, midFreq: 200, midQ: 10, midGain: 18, highGain: 0 }, gain: 'midGain', to: 0, rings: -70 },
     ] as const
-    for (const { type, params, gain, rings } of cases) {
+    for (const { type, params, gain, to, rings } of cases) {
       const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type, params }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
       const renders = (['walk', 'static'] as const).map((mode) => {
         const fx = fxOf(patch, mode)
         const out = play(fx, 600, (b) => b < 100, (b) => {
-          if (b === 94) fx.setParam('f', gain, 0)
+          if (b === 94) fx.setParam('f', gain, to)
         })
         return { fx, out }
       })
@@ -407,7 +409,7 @@ describe('an insert graph (rule 9)', () => {
 
   it('a node stops only once its last counted turn was under −80 dBFS: a bandpass at 200 Hz, Q 0.5, whose declared tail is short of its ring, is held until its output is quiet', () => {
     // A full-scale square at 100 Hz, then silence: the bandpass's two real poles near critical damping ring past what its tail declares.
-    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 2, cutoff: 200, resonance: 0.5 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
+    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 2, cutoff: 200, res: 0 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
     const stop = 400
     const blocks = 460
     const renders = (['walk', 'static'] as const).map((mode) => {
@@ -435,7 +437,7 @@ describe('an insert graph (rule 9)', () => {
 
   describe('an install over a node silence is counting (the owner\'s call, 2026-11-29: nothing stops by silence in the block after an adopt)', () => {
     // The bandpass above, every node kept by an install that adds a loose LFO before block `install` (−1: none).
-    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 2, cutoff: 200, resonance: 0.5 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
+    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 2, cutoff: 200, res: 0 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
     const stop = 400
     const blocks = 460
     const render = (mode: DormancyMode, install: number): { readonly out: Float32Array; readonly slept: number; readonly deadline: number } => {
@@ -492,7 +494,7 @@ describe('an insert graph (rule 9)', () => {
     // A sine at 1 kHz, at −20 dBFS for 40 blocks and then steady at 0.99e-5 (quiet to the scan, every frame under 1e-5), into a lowpass
     // at 1 kHz, Q 20, 24 dB: about +52 dB at its peak, so −48 dBFS comes out. Fed, it counts, its deadline passes, and every turn is too
     // loud to stop after (it was cut there before the guard). Never fed, with nothing to ring out, it would stop at once.
-    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 0, cutoff: 1000, resonance: 20, slope: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
+    const patch = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode: 0, cutoff: 1000, res: 0.975, slope: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in'])
     const fx = fxOf(patch)
     const filter = spyOn(nodeOf(stageOf(fx), 'f'))
     const blocks = 40 + Math.ceil(tailOf(stageOf(fx), 'f') / BLOCK) + 200
@@ -597,6 +599,27 @@ describe('an insert graph (rule 9)', () => {
     expect(delay.calls()).toBe(blocks)
   }, 60_000)
 
+  it('a filter at `res` 1 never sleeps: it declares the cap, and rings on under a silent input (I5 decision 15)', () => {
+    const fx = fxOf(noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { cutoff: 440, res: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']))
+    const filter = spyOn(nodeOf(stageOf(fx), 'f'))
+    const blocks = 10 + Math.ceil((31 * RATE) / BLOCK)
+    const out = play(fx, blocks, (b) => b < 10)
+    expect(stateOf(stageOf(fx), 'f')).toBe('running')
+    expect(filter.calls()).toBe(blocks)
+    // Still ringing at the end, at about −6 dBFS.
+    let peak = 0
+    for (let i = out.length - BLOCK; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i] as number))
+    expect(peak).toBeGreaterThan(0.25)
+  }, 60_000)
+
+  it('a notch, a peak, an all-pass or a shelf at `res` 1 sleeps: they stop at Q 50 and their ring ends (the owner, 2026-12-05)', () => {
+    for (const mode of [3, 4, 5, 6, 7]) {
+      const fx = fxOf(noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'f', type: 'filter', params: { mode, cutoff: 440, res: 1, gain: 12 } }, { id: 'out', type: 'trackOut' }], ['in.out>f.in', 'f.out>out.in']))
+      play(fx, 10 + Math.ceil((5 * RATE) / BLOCK), (b) => b < 10)
+      expect(stateOf(stageOf(fx), 'f'), `mode ${mode}`).toBe('sleeping')
+    }
+  }, 60_000)
+
   it('compiled without the walks (`static`, `off`) nothing sleeps', () => {
     for (const mode of ['static', 'off'] as const) {
       const fx = fxOf(noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'g', type: 'gain' }, { id: 'out', type: 'trackOut' }], ['in.out>g.in', 'g.out>out.in']), mode)
@@ -622,7 +645,7 @@ describe('in a voice and behind it (rules 8 and 9)', () => {
   it('two voices counting at different held values each keep their own tail cache: once their values hold still no declaration runs, though the other voice\'s values differ', () => {
     // A filter whose cutoff follows the note, after an oscillator switched off: both voices count their filter's tail, at notes 40 and 50.
     const patch = graphOf(
-      [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'f', type: 'filter', params: { resonance: 12 } }, { id: 'out', type: 'output' }],
+      [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'f', type: 'filter', params: { res: 0.9583 } }, { id: 'out', type: 'output' }],
       ['note.pitch>osc.param:pitch', 'osc.out>f.in', 'note.pitch>f.param:cutoff', 'f.out>out.in'],
     )
     // The build takes the declaration in (its tail cache), so it is watched from before the build.
@@ -643,7 +666,7 @@ describe('in a voice and behind it (rules 8 and 9)', () => {
       declare.mockRestore()
     }
     const copies = instrument.running().copies.map((stages) => stages[0] as RunningStage)
-    // Both still count (their tails are long at a low cutoff and resonance 12), each against the tail of its own values.
+    // Both still count (their tails are long at a low cutoff and Q 12), each against the tail of its own values.
     const slots = instrument.voiceNotes().map((voice) => voice.slot)
     expect(slots).toHaveLength(2)
     const tails = slots.map((slot) => tailOf(copies[slot]!, 'f'))
@@ -661,7 +684,7 @@ describe('in a voice and behind it (rules 8 and 9)', () => {
       [
         { id: 'note', type: 'note' }, { id: 'cA', type: 'compare' }, { id: 'cB', type: 'compare', params: { a: 0.5 } },
         { id: 'oscA', type: 'oscillator', params: { waveform: 1 } }, { id: 'oscB', type: 'oscillator', params: { waveform: 2 } },
-        { id: 'fA', type: 'filter', params: { cutoff: 1500, resonance: 4 } }, { id: 'fB', type: 'filter', params: { cutoff: 300, resonance: 4 } },
+        { id: 'fA', type: 'filter', params: { cutoff: 1500, res: 0.875 } }, { id: 'fB', type: 'filter', params: { cutoff: 300, res: 0.875 } },
         { id: 'env', type: 'envelope', params: { attack: 0.005, decay: 0.05, sustain: 0.5, release: 0.02 } },
         { id: 'amp', type: 'gain', params: { gain: 0.2 } }, { id: 'out', type: 'output' },
       ],
@@ -703,7 +726,7 @@ describe('in a voice and behind it (rules 8 and 9)', () => {
 
   it('a filter woken by its oscillator coming back takes the oscillator\'s fade alone: the render without the walks within −80 dBFS from the wake', () => {
     const patch = noteGraphFrom(
-      [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'f', type: 'filter', params: { cutoff: 400, resonance: 6 } }, { id: 'out', type: 'output' }],
+      [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } }, { id: 'f', type: 'filter', params: { cutoff: 400, res: 0.9167 } }, { id: 'out', type: 'output' }],
       ['note.pitch>osc.param:pitch', 'osc.out>f.in', 'f.out>out.in'],
     )
     const renders = (['walk', 'static'] as const).map((mode) => {

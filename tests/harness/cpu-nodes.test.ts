@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
-import { RING_BLOCKS, TRIAL_BLOCKS, nodeCases, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
+import { RING_BLOCKS, TRIAL_BLOCKS, filterCases, nodeCases, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -78,6 +78,18 @@ describe('node cpu harness', () => {
     const plain = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')!
     plain.run(RING_BLOCKS)
     for (const nodeCase of wired) {
+      nodeCase.run(RING_BLOCKS)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
+  })
+
+  it('runs the filter with its drive, at `res` 1 and at `high`, after the others: the plain row has none of them', () => {
+    const filters = filterCases()
+    expect(filters.map((nodeCase) => nodeCase.id)).toEqual(['node/filter/drive', 'node/filter/res', 'node/filter/high'])
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/filter')!
+    plain.run(RING_BLOCKS)
+    for (const nodeCase of filters) {
       nodeCase.run(RING_BLOCKS)
       expect(nodeCase.finite, nodeCase.id).toBe(true)
       expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))

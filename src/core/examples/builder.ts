@@ -250,6 +250,12 @@ export const octaves = (n: number): string => depthOf(n / CUTOFF_OCTAVES)
 /** The pitch (a note number, ADR-0003) that sounds at `hz`: `69 + 12 · log2(hz / 440)`. */
 export const pitchOfHz = (hz: number): number => 69 + 12 * Math.log2(hz / 440)
 
+/**
+ * The filter's `res` for a resonance Q (its Q is `0.5 / (1 − res)` since I5): `1 − 0.5 / q`. The content written in Q before I5
+ * converted value by value, so each filter keeps its Q (I6's rebuild sets `res` by ear). A Q of 0.5 or less has no `res` above 0.
+ */
+export const resOfQ = (q: number): number => (q > 0.5 ? 1 - 0.5 / q : 0)
+
 /** The semitones a frequency ratio is: `12 · log2(ratio)`, so an octave up is 12. */
 export const semitonesOf = (ratio: number): number => 12 * Math.log2(ratio)
 

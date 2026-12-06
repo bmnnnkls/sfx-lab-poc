@@ -8,7 +8,8 @@ import { exampleModules } from './example-modules'
 import { describeNode, resolveSpec } from './node-shape'
 import { noteGraphFrom } from './note-graph-builder'
 import { randomizeParams } from './randomize'
-import type { Patch } from './types'
+import type { ModuleDefinition } from './module-types'
+import type { Patch, PatchNode, PortRef } from './types'
 
 const paramsOf = (patch: Patch) => Object.fromEntries(patch.nodes.map((node) => [node.id, node.params]))
 const byType = (patch: Patch, type: string) => patch.nodes.find((node) => node.type === type)!
@@ -130,6 +131,147 @@ describe('what randomizing leaves alone', () => {
     }
   })
 
+  it('the filter’s `drive` (a sound choice), and `res` drawn no higher than 0.95 (Q 10), fresh and mutated (the owner, 2026-12-05)', () => {
+    for (const [drive, res] of [[0, 0.3], [0.6, 0.99], [0, 1]] as const) {
+      const patch = setNodeParam(setNodeParam(addNode({ nodes: [], connections: [] }, { ...createNode('filter', 0, 0), id: 'f' }), 'f', 'drive', drive), 'f', 'res', res)
+      const drawn: number[] = []
+      for (let seed = 0; seed < 60; seed++) {
+        for (const amount of [1, 0.25, 0.02]) {
+          const params = randomizeParams(patch, [], { seed, amount }).nodes[0]!.params
+          expect(params.drive, `drive ${drive}, seed ${seed}, amount ${amount}`).toBe(drive)
+          expect(params.res, `res ${res}, seed ${seed}, amount ${amount}`).toBeLessThanOrEqual(0.95)
+          if (amount === 1) drawn.push(params.res as number)
+        }
+      }
+      // A fresh draw spreads over the whole of 0 to 0.95.
+      expect(Math.max(...drawn)).toBeGreaterThan(0.9)
+      expect(Math.min(...drawn)).toBeLessThan(0.05)
+    }
+  })
+
+  it('a knob bound to a filter’s `res`, directly or through a module’s input, draws only the part of its range that keeps `res` at 0.95 or under, fresh and mutated (the owner, 2026-12-06)', () => {
+    const module: ModuleDefinition = {
+      id: 'hit',
+      name: 'Hit',
+      patch: { nodes: [{ ...createNode('filter', 0, 0), id: 'filt' }], connections: [] },
+      inputs: [{ id: 'filt:param:res', label: 'Body', inner: { node: 'filt', port: 'param:res' } }],
+      outputs: [],
+      knobs: [],
+    }
+    const knob = (id: string, value: number, min: number, max: number): PatchNode => ({ ...createNode('control', 0, 0), id, params: { ...createNode('control', 0, 0).params, value, min, max } })
+    const wire = (id: string, from: string, to: PortRef, role?: 'route') => ({ id, from: { node: from, port: 'out' }, to, ...(role === undefined ? {} : { role }) })
+    const patch: Patch = {
+      nodes: [{ ...createNode('filter', 0, 0), id: 'f' }, { ...createModuleUse(module, 0, 0), id: 'use' }, knob('direct', 0.969, 0, 1), knob('through', 0.97, 0.5, 0.99), knob('routed', 0.98, 0, 1), knob('above', 0.97, 0.96, 1)],
+      connections: [
+        wire('w1', 'direct', { node: 'f', port: 'param:res' }),
+        wire('w2', 'through', { node: 'use', port: 'filt:param:res' }),
+        // A route adds to the base: not a binding, so the knob keeps its range.
+        wire('w3', 'routed', { node: 'f', port: 'param:cutoff' }, 'route'),
+        // A range wholly over 0.95: nothing of it keeps `res` there, so Randomize leaves it alone.
+        wire('w4', 'above', { node: 'f', port: 'param:res' }),
+      ],
+    }
+    const drawn: Record<string, number[]> = { direct: [], through: [], routed: [] }
+    for (let seed = 0; seed < 60; seed++) {
+      for (const amount of [1, 0.25, 0.02]) {
+        const values = Object.fromEntries(randomizeParams(patch, [module], { seed, amount }).nodes.map((node) => [node.id, node.params.value]))
+        for (const id of ['direct', 'through']) expect(values[id], `${id}, seed ${seed}, amount ${amount}`).toBeLessThanOrEqual(0.95)
+        expect(values.above, `seed ${seed}, amount ${amount}`).toBe(0.97)
+        if (amount === 1) for (const id of ['direct', 'through', 'routed']) drawn[id]!.push(values[id] as number)
+      }
+    }
+    // Fresh draws spread over the part of the range that is left: 0 to 0.95, and 0.5 to 0.95 through the module.
+    expect(Math.max(...drawn.direct!)).toBeGreaterThan(0.9)
+    expect(Math.min(...drawn.direct!)).toBeLessThan(0.1)
+    expect(Math.max(...drawn.through!)).toBeGreaterThan(0.92)
+    expect(Math.min(...drawn.through!)).toBeGreaterThanOrEqual(0.5)
+    expect(Math.max(...drawn.routed!)).toBeGreaterThan(0.95)
+  })
+
+  describe('through a module use’s own knobs and the controls inside it, as on the node they set (I5 step 6’s review)', () => {
+    const control = (id: string, value: number): PatchNode => ({ ...createNode('control', 0, 0), id, params: { ...createNode('control', 0, 0).params, value, min: 0, max: 1 } })
+    // A module with a filter whose `res` and `drive` are knobs, an oscillator whose `lofi` is one, and a control bound to a second
+    // filter's `res`; and a module whose knob exposes the first one's `res` knob, a use inside a use.
+    const inner: ModuleDefinition = {
+      id: 'voice',
+      name: 'Voice',
+      patch: {
+        nodes: [{ ...createNode('filter', 0, 0), id: 'filt' }, { ...createNode('filter', 0, 0), id: 'body' }, { ...createNode('oscillator', 0, 0), id: 'osc' }, control('ctl', 0.9)],
+        connections: [{ id: 'c1', from: { node: 'ctl', port: 'out' }, to: { node: 'body', port: 'param:res' } }],
+      },
+      inputs: [],
+      outputs: [],
+      knobs: [
+        { id: 'filt:res', label: 'Resonance', node: 'filt', param: 'res' },
+        { id: 'filt:drive', label: 'Drive', node: 'filt', param: 'drive' },
+        { id: 'osc:lofi', label: 'Lo-fi', node: 'osc', param: 'lofi' },
+      ],
+    }
+    const outer: ModuleDefinition = {
+      id: 'stack',
+      name: 'Stack',
+      patch: { nodes: [{ ...createModuleUse(inner, 0, 0), id: 'v' }], connections: [] },
+      inputs: [],
+      outputs: [],
+      knobs: [{ id: 'v:filt:res', label: 'Resonance', node: 'v', param: 'filt:res' }],
+    }
+    const patch: Patch = {
+      nodes: [
+        { ...createModuleUse(inner, 0, 0), id: 'use', params: { 'filt:res': 0.98, 'filt:drive': 0.6, 'osc:lofi': 1, 'ctl:value': 0.98 } },
+        { ...createModuleUse(outer, 0, 0), id: 'nested', params: { 'v:filt:res': 0.99 } },
+      ],
+      connections: [],
+    }
+
+    it('a knob exposing an inner filter’s `res`, a control inside bound to one, and a knob exposing that knob one module further in draw no higher than 0.95, fresh and mutated', () => {
+      const drawn: number[][] = [[], [], []]
+      for (let seed = 0; seed < 60; seed++) {
+        for (const amount of [1, 0.25, 0.02]) {
+          const next = paramsOf(randomizeParams(patch, [inner, outer], { seed, amount }))
+          const values = [next.use!['filt:res']!, next.use!['ctl:value']!, next.nested!['v:filt:res']!]
+          for (const [i, name] of ['knob', 'control', 'nested knob'].entries()) expect(values[i], `${name}, seed ${seed}, amount ${amount}`).toBeLessThanOrEqual(0.95)
+          if (amount === 1) values.forEach((value, i) => drawn[i]!.push(value))
+        }
+      }
+      // A fresh draw spreads over 0 to 0.95.
+      for (const values of drawn) {
+        expect(Math.max(...values)).toBeGreaterThan(0.9)
+        expect(Math.min(...values)).toBeLessThan(0.1)
+      }
+    })
+
+    it('a knob exposing an inner filter’s `drive` or an oscillator’s `lofi` is left alone, as the node’s own setting is', () => {
+      for (let seed = 0; seed < 20; seed++) {
+        for (const amount of [1, 0.25]) {
+          const use = paramsOf(randomizeParams(patch, [inner, outer], { seed, amount })).use!
+          expect(use['filt:drive'], `seed ${seed}, amount ${amount}`).toBe(0.6)
+          expect(use['osc:lofi'], `seed ${seed}, amount ${amount}`).toBe(1)
+        }
+      }
+    })
+
+    it('ends at a module that reaches a use of itself (`topAt`’s stack): a knob bound to its input, which leads to a use of the same module inside it, draws over its whole range', () => {
+      // A malformed library: the use is locked, since describing a use of a module whose input leads to itself does not end
+      // (`describeNode`); Randomize leaves a locked node undescribed, and still follows the knob's wire into it.
+      const loop: ModuleDefinition = {
+        id: 'loop',
+        name: 'Loop',
+        patch: { nodes: [{ id: 'self', type: 'module', moduleId: 'loop', x: 0, y: 0, params: {} }], connections: [] },
+        inputs: [{ id: 'self:in', label: 'In', inner: { node: 'self', port: 'self:in' } }],
+        outputs: [],
+        knobs: [],
+      }
+      const looped: Patch = {
+        nodes: [{ id: 'use', type: 'module', moduleId: 'loop', x: 0, y: 0, params: {}, locked: true }, control('knob', 0.5)],
+        connections: [{ id: 'w', from: { node: 'knob', port: 'out' }, to: { node: 'use', port: 'self:in' } }],
+      }
+      const drawn: number[] = []
+      for (let seed = 0; seed < 200; seed++) drawn.push(paramsOf(randomizeParams(looped, [loop], { seed })).knob!.value!)
+      expect(Math.max(...drawn)).toBeGreaterThan(0.95)
+      expect(Math.min(...drawn)).toBeLessThan(0.1)
+    })
+  })
+
   it('a locked node, and unlocking it makes it fair game again', () => {
     const patch = createDefaultPatch()
     const filter = byType(patch, 'filter')
@@ -160,7 +302,7 @@ describe('what randomizing leaves alone', () => {
       const next = randomizeParams(patch, [], { seed })
       expect(next.nodes.find((node) => node.id === filter.id)!.params.cutoff).toBe(filter.params.cutoff)
     }
-    const other = new Set(Array.from({ length: 20 }, (_, seed) => randomizeParams(patch, [], { seed }).nodes.find((node) => node.id === filter.id)!.params.resonance))
+    const other = new Set(Array.from({ length: 20 }, (_, seed) => randomizeParams(patch, [], { seed }).nodes.find((node) => node.id === filter.id)!.params.res))
     expect(other.size).toBeGreaterThan(5)
   })
 
@@ -237,6 +379,9 @@ describe('the switch (ADR-0008 rule 1)', () => {
    * step 5, when the oscillator gained `width`, `phase`, `retrigger` and `lofi` after its first three: its waveform, pitch and
    * detune draw as before at every seed, the notes' graph is unchanged, and the draws after the oscillator's move along the stream;
    * and again when Randomize left `lofi` alone (the owner, 2026-12-05), one draw fewer (two with an amount under 1) after `retrigger`.
+   * Retaken at I5 step 6, when the filter's `resonance` (Q 0.1 to 20) became `res` (0 to 1) and it gained `drive` last: its mode and
+   * cutoff draw as before, `res` draws in its own range, and the draws after the drive's move along the stream; and again when
+   * Randomize left `drive` alone and drew `res` no higher than 0.95 (the owner, 2026-12-05): one draw fewer after `slope`.
    */
   it('Randomize and Mutate give every seed the result they gave before the switch, and never set it', () => {
     const { definition } = exampleModules[1]!

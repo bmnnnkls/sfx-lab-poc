@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 5 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 6 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -565,6 +565,27 @@ envelope; *Drops* 1.3 dB, its `fm` now a share of the bent frequency, decision 1
 the pitch); the corrected waves' higher peaks at *High* (a saw 1.42 against 1.11 at *Normal*, the halfband's phase;
 the harmonic levels are right) are recorded (BACKLOG X35); step 5's check on `fm` through 0 reads each wave against
 its own forward peak, the sine and *Lo-fi* against ±1; and *Randomize* leaves `lofi` alone.
+After step 6's review the owner made four more (2026-12-05): at `res` 1 the lowpass, the highpass and the bandpass
+self-oscillate (the bandpass at the lowpass's level), while the notch, the peak, the all-pass and the shelves stop at
+Q 50 (decision 15 holds for the three; for the other five their response is the input's shape, and a free tone there
+read +17 dBFS on a shelf); the drive stays as decision 16 has it, small signals at their level (at drive 1 a full-scale
+sine comes out 33 dB down; the listening page carries a drive pair as the tripwire); step 6's drive check holds 20 dB at
+step 3's level, a −18 dBFS sine (+18 dB into the curve), and the louder figures are written down and ratcheted (19.3 dB
+at −12 dBFS, 16.3 at 0 dBFS); and *Randomize* leaves `drive` alone and draws `res` no higher than 0.95 (Q 10).
+After step 6's first rework the owner made three more (2026-12-06): above `res` 0.95 the bandpass rises smoothly
+into its self-oscillation, about 4 dB per 0.01 of `res` with no step at 0.95, so the check's 0.1 dB holds the bandpass
+up to 0.95 and the rise is recorded; the bound in the loop above 0.95 (its intermodulation on two tones at 0.98, a
+24 dB sweep that grows quieter as `res` rises, a scoop in pitch as the ring starts) goes to an analysis first, and the
+step's last rework round is built from it (the rule for a mechanism whose fixes keep finding problems); and
+*Randomize*'s cap of 0.95 reaches through a knob bound to `res`.
+After that analysis (a bound that only takes back what `res` adds over 0.95: over a ceiling of the input's level or
+−6 dBFS the loop slides back towards Q 10 and never past it; at `res` 1 a ring under its target grows by a gain on the
+loop's state, so its pitch is exact) the owner made three more (2026-12-06): above 0.95 the filter is never quieter
+than at 0.95, in place of "pulled down to the input's level" (a loud input with a partial at the cutoff sounds as at
+0.95 until it decays; the ring left after the input stops is level with it or about −6 dBFS, as decision 15 says); at
+24 dB only the second section is bounded and goes on to self-oscillation, the first staying at Q 10 over 0.95 (two
+bounded sections read +14 dBFS); and about −30 dBc of intermodulation on a loud chord at 0.98 is kept as character
+(none under about −30 dBFS a tone).
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -753,3 +774,61 @@ its factor. Gate: typecheck clean, `npm test` 7880 passed, golden 133 exact and 
 resolve, every smoke group (283) and the audio specs (37) passed after the rework. Commit `e509a4a`; the campaign moved to
 `docs/measurements/engine-pi-i5` in `c158333` and the working set retaken there in `2c8dcac` (61 of 61 hashes verified,
 golden 184 exact).
+
+Step 6: the filter (senior; one review round with two blockers, a first rework by a fresh senior, an analysis of the
+bound, a second rework built from it by a fresh senior, then the reviews' last `should` items by a fresh senior). The
+node as the Design has it: Simper's trapezoidal SVF for all eight modes, two in a row at 24 dB; `mode`, `cutoff`,
+`res` (Q 0.5/(1 − res), default 0.3), `keyTrack`, `gain`, `slope`, `drive` (last, so every other index holds);
+`oversampling: 1`, the drive and the filter at 2× under *High*. The coefficient is worked out every frame under a
+buffer on the cutoff, `res` or the key, once a block without one (`processCutoff` fuses a moving cutoff, with or
+without key tracking; a gain buffer outside the peak and the shelves counts as none); X8's 16-frame stretch and X20's
+stride are gone from it. The drive is `tanh(g·x)/g` through first-order ADAA, g = 2^(6·drive) − 1, joined and left
+over a 16-frame crossfade. Above `res` 0.95 the lowpass, the highpass and the bandpass are bounded by the analysis's
+design (the owner's calls above the decisions table): over a ceiling of the input's level (or −6 dBFS) plus room for
+its passband part the loop slides back towards Q 10 and never past it; at exactly 1 a ring under its target grows by a
+gain on the loop's state, so its pitch is exact; at 24 dB only the second section is bounded, its target taken from
+the node's input; the bandpass's share rises geometrically from 0.95 into the ring. The notch, the peak, the all-pass
+and the shelves stop at Q 50. Frames at or under 0.95 are the linear filter bit for bit. The content's `resonance`
+converted value by value (`resOfQ`, `examples/builder.ts`; no Q under 0.5 in it; statics now reach 0.93, knobs 0.969);
+the knobs still marked `log` whose minimum became 0 now say `linear`, which they already were (their middles moved,
+the basic synth's *Resonance* at 50% from Q 2.24 to 0.95, the kick's *Ring* 5.66 to 3.39); the flagship's `res` 0.75.
+*Randomize* leaves `drive` alone and draws `res` to 0.95 at most, through bound knobs and module uses. 76 pinned
+signatures retaken in a step-6 overlay, exactly the graphs with a wire or a module port into `param:res`.
+
+Figures at 48 kHz: every mode within 6.1e-4 dB of `designBiquadInto` at 31 frequencies (the shelves 1.3e-3 and
+4.9e-4); a cutoff swept ±4 octaves at 0.5 Hz on a 1125 Hz tone, the multiples of 375 Hz at −174.2 dBFS and of 3000 Hz
+at −193.9 (a cutoff held per block reads −64.3 and fails; per 16 frames −85.5 would pass −80, so the figures are
+ratcheted); the thump probe 1.026 to 1.039 (8 to 27 before); an audio-rate cutoff at `res` 0.9 on sines at worst
++5.31 dBFS (*High* +4.54), on full-scale noise within 3 dB of the still filter (the highpass 13.85 against 11.60); at
+`res` 1 after one impulse within 6.6e-5 cent of the cutoff from 100 Hz to 8 kHz, −6.02 to −8.51 dBFS, finite at
++24 dBFS, silent from silence; the drive on a −18 dBFS 5003 Hz sine at drive 1, −29.83 dB at *Normal* and −56.14 at
+*High* (26.3 better), the louder figures ratcheted (19.3 dB at −12 dBFS, 16.3 at 0 dBFS); drive 0 to 0.2 and back,
+the largest second difference −91.9 dBFS; drive 0 bit for bit the filter alone; above 0.95, two tones at −18 dBFS
+each −30.3 dBc at 0.98 (−18.0 in the first rework, −171 under −30 dBFS a tone), never quieter as `res` rises, the
+ring's onset within 0.013 cent. Cost, µs a block: `node/filter` 0.61 (gate 1.0; 0.50 at HEAD), stereo 1.22, `drive`
+4.99, `res` 2.52, `high` 3.24; under a curve the cutoff ×1.51, key tracking ×2.15 (`exp2At` and `tanPiAt` per
+frame), gain ×1.03, `res` ×3.18, the routed cutoff ×2.93 (I4b ×3.01, the executor's route formula); the flagship per
+voice 15.36 → 16.05 µs (+4.5%), no preset over +8.4%, no scene or other node row over 10%; every filter case 0 B a
+block in the probe. Renders against `c158333`: of 61, 11 identical, 49 within the golden check, 1 beyond (the
+Factory's *heart*, 2.9 dB in one band), each moved one with a moving cutoff; the cause is X8's thump going (the kick's
+body about 4 dB weaker before its saturator, −1.26 dB in its render); a static filter lands on the same Q;
+[the list](../measurements/engine-pi-i5/step-6-moved-renders.md) read by `review-dsp`.
+
+What the reviews found and the rework changed: the first bound acted at exactly `res` 1 only, so 0.999 read +47.9 dBFS
+against −2.4 at 1 (blocker), and at 1 the bandpass was silent and the other modes passed their input (blocker); the
+first rework's bound made the bandpass jump at 0.95, intermodulated chords at −18 dBc, made a sweep quieter as `res`
+rose and started the ring 56 cents flat, which the analysis's design replaced; the input's level froze outside the
+bounded path; a missed conversion in `dormancy-twin-silence.ts`; the sweep check fed a constant this structure passes
+at any cutoff (now a tone); full-scale noise was left out of the audio-rate check; `rest()` boxed NaN on a stolen
+voice; nothing tested a saved `resonance` dropped; the 24 dB ring after a note sat at +9.8 dBFS (its target now the
+node's input); ADR-0005 rule 3's example, `gotchas.md`, `verification.md` and `limits.md` were made true. The owner's
+eleven calls are above the decisions table. Recorded for later: under *High* the halfband's phase notches an equal
+dry/wet mix near 10 kHz (BACKLOG X35); first-order ADAA takes 2 dB off at 10 kHz as soon as the drive leaves 0; a held
+resonant sound at 0.98 to 0.99 swells by 2 to 4 dB for about 600 ms after a loud transient (the remembered level
+raises the ceiling; the listening check's tripwire); a block under 0.95 restarts the followers, so a ring held up by a
+loud note's level falls to −6 dBFS; a top-level control bound to `drive` is still drawn by *Randomize*;
+`describeNode` (`node-shape.ts` 136) never returns on a module that contains a use of itself (found, not this step's);
+`before.json`'s filter figures no longer reproduce, the old filter being gone. Left for step 10: `fillCoefficients`
+works `tanPiAt` out per frame in `processVarying` while the cutoff holds still. Gate: typecheck clean, `npm test` 7934
+passed, golden 151 exact and the 33 listed renders moved, links resolve, every smoke group (283) and the audio specs
+(37) passed after the last change.

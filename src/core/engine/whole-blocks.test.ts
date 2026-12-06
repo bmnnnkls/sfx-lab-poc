@@ -163,7 +163,7 @@ describe('an instrument split at its own events', () => {
   )
   const patch: Patch = {
     ...bound,
-    connections: [...bound.connections, { id: 'route', from: { node: 'lfo', port: 'out' }, to: { node: 'f', port: 'param:resonance' }, role: 'route', depth: 0.3 }],
+    connections: [...bound.connections, { id: 'route', from: { node: 'lfo', port: 'out' }, to: { node: 'f', port: 'param:res' }, role: 'route', depth: 0.3 }],
   }
   const instrumentOf = (): Instrument => instrumentFromPatch(patch, RATE, 4, new SampleBank(), undefined, createTrackExpression(2), createNonFiniteCount())
   const voiceSum = (instrument: Instrument): Float32Array => (instrument as unknown as { voiceSum: Float32Array[] }).voiceSum[0] as Float32Array
@@ -206,7 +206,7 @@ describe('an instrument split at its own events', () => {
       // Whole: the curves for the block, its events at their frames.
       split.clearAutomation()
       split.setAutomationCurve('f', 'cutoff', cutoff)
-      split.setAutomationCurve('f', 'resonance', resonance)
+      split.setAutomationCurve('f', 'res', resonance)
       let k = 0
       while (k < events.length && events[k]!.at === 0) run(split, events[k++]!)
       let output: Float32Array
@@ -232,7 +232,7 @@ describe('an instrument split at its own events', () => {
       for (const edge of [...events.filter(({ at }) => at > 0).map(({ at }) => at), BLOCK]) {
         byHand.clearAutomation()
         byHand.setAutomationCurve('f', 'cutoff', cutoff.slice(cursor, edge))
-        byHand.setAutomationCurve('f', 'resonance', resonance.slice(cursor, edge))
+        byHand.setAutomationCurve('f', 'res', resonance.slice(cursor, edge))
         handOutput.set(byHand.render(edge - cursor)[0]!.subarray(0, edge - cursor), cursor)
         handSum.set(voiceSum(byHand).subarray(0, edge - cursor), cursor)
         // A segment after the last voice ended inside the block: the boundary holds.

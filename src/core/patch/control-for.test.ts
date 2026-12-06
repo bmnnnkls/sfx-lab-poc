@@ -32,7 +32,7 @@ describe('createControlFor', () => {
     expect(made.patch.connections.filter((c) => c.to.node === 'filter' && c.to.port === 'param:cutoff').map((c) => c.role)).toEqual(['route', undefined])
     expect(createControlFor(patch, [], 'osc', 'detune', { at: { x: 0, y: 0 } })).toBeUndefined()
     expect(createControlFor(made.patch, [], 'filter', 'cutoff', { at: { x: 0, y: 0 } })).toBeUndefined()
-    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'filter', port: 'resonance' }, { at: { x: 0, y: 0 } })).toBeDefined()
+    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'filter', port: 'res' }, { at: { x: 0, y: 0 } })).toBeDefined()
     expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'osc', port: 'detune' }, { at: { x: 0, y: 0 } })).toBeUndefined()
   })
 
@@ -50,9 +50,9 @@ describe('createControlFor', () => {
 
   it('the control it makes plays the same value: replacing the parameter with it changes nothing', () => {
     const { patch } = withFilter()
-    const made = createControlFor(patch, [], 'f', 'resonance', { at: { x: 0, y: 0 }, id: 'k' })!
+    const made = createControlFor(patch, [], 'f', 'res', { at: { x: 0, y: 0 }, id: 'k' })!
     const control = made.patch.nodes.find((node) => node.id === 'k')!
-    expect(control.params.value).toBe(patch.nodes[0]!.params.resonance)
+    expect(control.params.value).toBe(patch.nodes[0]!.params.res)
   })
 
   it('refuses (the same patch) an enum, a missing parameter, a missing node and a parameter that is already wired', () => {
@@ -63,7 +63,7 @@ describe('createControlFor', () => {
     expect(createControlFor(patch, [], 'nobody', 'cutoff', { at })).toBeUndefined()
     const once = createControlFor(patch, [], 'f', 'cutoff', { at })!.patch
     expect(createControlFor(once, [], 'f', 'cutoff', { at })).toBeUndefined()
-    expect(createControlFor(once, [], 'f', 'resonance', { at })).toBeDefined() // another parameter is fine
+    expect(createControlFor(once, [], 'f', 'res', { at })).toBeDefined() // another parameter is fine
   })
 
   it('a control node has no sockets, so nothing can be made for it', () => {

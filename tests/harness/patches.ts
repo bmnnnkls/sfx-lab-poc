@@ -44,7 +44,7 @@ export const flagshipPatch = (): Patch =>
       { id: 'osc1', type: 'oscillator', name: 'Saw 1', params: { waveform: 1, detune: -9 } },
       { id: 'osc2', type: 'oscillator', name: 'Pulse', params: { waveform: 2, detune: -12 } },
       { id: 'osc3', type: 'oscillator', name: 'Saw 3', params: { waveform: 1, detune: 9 } },
-      { id: 'filt', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 170.5, resonance: 2 } },
+      { id: 'filt', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 170.5, res: 0.75 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.3, release: 0.3 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.7, release: 0.3 } },
       { id: 'lfo1', type: 'lfo', name: 'LFO 1', params: { shape: 0, rate: 5.5 } },
@@ -98,8 +98,8 @@ export const unison7Patch = (): Patch => {
     [
       { id: 'note', type: 'note' },
       ...detunes.map((detune, index) => ({ id: `osc${index + 1}`, type: 'oscillator', name: `Saw ${index + 1}`, params: { waveform: 1, detune } })),
-      { id: 'low', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 1800, resonance: 1.2 } },
-      { id: 'high', type: 'filter', name: '24 dB high-pass', params: { mode: 1, slope: 1, cutoff: 80, resonance: 0.707 } },
+      { id: 'low', type: 'filter', name: '24 dB low-pass', params: { mode: 0, slope: 1, cutoff: 1800, res: 0.5833 } },
+      { id: 'high', type: 'filter', name: '24 dB high-pass', params: { mode: 1, slope: 1, cutoff: 80, res: 0.2928 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.4, sustain: 0.4, release: 0.3 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.7, release: 0.3 } },
       { id: 'amp', type: 'gain', name: 'Note shape' },
@@ -145,7 +145,7 @@ export const voice80Patch = (): Patch => {
       { id: 'out', type: 'output' },
       ...chains.flatMap((i): NodeSpec[] => [
         { id: `osc${i}`, type: 'oscillator', params: { waveform: 1, detune: (i - VOICE80_CHAINS / 2) * 2 } },
-        { id: `filt${i}`, type: 'filter', params: { mode: 0, slope: 0, cutoff: 800 + 100 * i, resonance: 1 } },
+        { id: `filt${i}`, type: 'filter', params: { mode: 0, slope: 0, cutoff: 800 + 100 * i, res: 0.5 } },
         { id: `env${i}`, type: 'envelope', params: { attack: 0.005 + 0.001 * i, decay: 0.3, sustain: 0.6, release: 0.3 } },
         { id: `amp${i}`, type: 'gain', params: { gain: 0.05 } },
       ]),

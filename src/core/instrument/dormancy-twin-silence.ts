@@ -40,8 +40,8 @@ const LONG_DELAY: Part = ['a delay of 50 ms, feedback 0.5', 'delay', { time: 0.0
 const SHORT_DELAY: Part = ['a delay of 3 ms, feedback 0.5', 'delay', { time: 0.003, feedback: 0.5, mix: 1 }]
 const GAP_DELAY: Part = ['a delay of 20 ms, no feedback', 'delay', { time: 0.02, feedback: 0, mix: 1 }]
 const TEN_DELAY: Part = ['a delay of 10 ms, feedback 0.5', 'delay', { time: 0.01, feedback: 0.5, mix: 1 }]
-const FILTER: Part = ['a resonant filter', 'filter', { cutoff: 800, resonance: 12 }]
-const LOW_FILTER: Part = ['a filter at 300 Hz, resonance 20', 'filter', { cutoff: 300, resonance: 20 }]
+const FILTER: Part = ['a resonant filter', 'filter', { cutoff: 800, res: 0.9583 }]
+const LOW_FILTER: Part = ['a filter at 300 Hz, Q 20', 'filter', { cutoff: 300, res: 0.975 }]
 const GAIN: Part = ['a gain', 'gain', { gain: 0.8 }]
 const COMPRESSOR: Part = ['a compressor', 'compressor', { threshold: -40, ratio: 10 }]
 
@@ -199,7 +199,7 @@ export const parameterShapes = (): Shape[] => {
       [['a delay of 10 ms, feedback 0.5, mix 0.5', 'delay', { time: 0.01, feedback: 0.5, mix: 0.5 }], 'mix', 0.2, false],
       [GAIN, 'gain', 0.1, false],
       [TEN_DELAY, 'mix', 0.2, 'block'],
-      [['a filter at 20 kHz, resonance 20', 'filter', { cutoff: 20000, resonance: 20 }], 'cutoff', 0.05, 'audio'],
+      [['a filter at 20 kHz, Q 20', 'filter', { cutoff: 20000, res: 0.975 }], 'cutoff', 0.05, 'audio'],
     ]
     for (const [[label, type, params], param, depth, pinned] of routed) {
       // The block-rate pinned table under a quiet cause: the count starts again in each pinned stretch (reading 14) and must outlast
@@ -255,8 +255,8 @@ export const parameterShapes = (): Shape[] => {
     const moves: ReadonlyArray<readonly [Part, string, number, number | 'between']> = [
       [TEN_DELAY, 'feedback', 0.8, 10],
       [TEN_DELAY, 'feedback', 0.2, 35],
-      [['a filter at 300 Hz, resonance 4', 'filter', { cutoff: 300, resonance: 4 }], 'resonance', 20, 6],
-      [LOW_FILTER, 'resonance', 4, 30],
+      [['a filter at 300 Hz, Q 4', 'filter', { cutoff: 300, res: 0.875 }], 'res', 0.975, 6],
+      [LOW_FILTER, 'res', 0.875, 30],
       [REVERB, 'size', 0.6, 300],
       [['a reverb, size 0.6', 'reverb', { size: 0.6 }], 'size', 0.2, 700],
       [['a delay of 10 ms, feedback 0.8', 'delay', { time: 0.01, feedback: 0.8, mix: 1 }], 'feedback', 0, 'between'],
@@ -294,7 +294,7 @@ export const parameterShapes = (): Shape[] => {
  */
 export const neverFedShapes = (): Shape[] => {
   const shapes: Shape[] = []
-  const [label, type, params] = ['a filter at 200 Hz, resonance 20', 'filter', { cutoff: 200, resonance: 20 }] as const
+  const [label, type, params] = ['a filter at 200 Hz, Q 20', 'filter', { cutoff: 200, res: 0.975 }] as const
   const tail = tail128(type, params)
   shapes.push({ family: 'never fed', name: `${label} straight after an oscillator stored off, on at block 40 and off at 60`, nodes: [IN, node('osc', 'oscillator', { waveform: 0, pitch: 57, [ACTIVE_PARAM]: 0 }), node('x', type, params), OUT], wires: ['in.out>o.in', 'osc.out>x.in', 'x.out>o.in'], blocks: 60 + tail + 30, events: [[40, 'osc', 1], [60, 'osc', 0]], kinds: ['stopped silence', 'never fed', 'sleep'] })
   // Behind a gain: the gain runs the first block, so the filter is fed by it and waits its tail out (reading 22).
@@ -400,9 +400,9 @@ export const checkShapes = (): Shape[] => {
   // resonance or the mode is lowered the declarations hold as they stand: the check is asked and finds the turn before under 1e-4.
   const filters: ReadonlyArray<readonly [string, Record<string, number>, Record<string, number>, (cause: 'quiet' | 'stopped', t: (block: number) => number, frames: number) => TwinEvent[], boolean]> = [
     [CHECKED[0], CHECKED[2], {}, () => [], true],
-    ['an all-pass 24 dB at 1 kHz, Q 0.5', { mode: 7, cutoff: 1000, resonance: 0.5, slope: 1 }, {}, () => [], true],
-    ['a lowpass at 20 Hz, Q 20, its resonance set to 0.707 four blocks of 128 frames before its input stops', { mode: 0, cutoff: 20, resonance: 20 }, { resonance: 0.707 }, (cause, t, frames) => [setAt(Math.ceil(((lastFed(cause, t, frames) + 1) * frames - 4 * 128) / frames), 'x', 0.707, 'resonance')], false],
-    ['a lowpass at 200 Hz, Q 20, switched to notch in the last block its input is not silent in', { mode: 0, cutoff: 200, resonance: 20 }, { mode: 3 }, (cause, t, frames) => [setAt(lastFed(cause, t, frames), 'x', 3, 'mode')], false],
+    ['an all-pass 24 dB at 1 kHz, Q 0.5', { mode: 7, cutoff: 1000, res: 0, slope: 1 }, {}, () => [], true],
+    ['a lowpass at 20 Hz, Q 20, its `res` set to 0.2928 (Q 0.707) four blocks of 128 frames before its input stops', { mode: 0, cutoff: 20, res: 0.975 }, { res: 0.2928 }, (cause, t, frames) => [setAt(Math.ceil(((lastFed(cause, t, frames) + 1) * frames - 4 * 128) / frames), 'x', 0.2928, 'res')], false],
+    ['a lowpass at 200 Hz, Q 20, switched to notch in the last block its input is not silent in', { mode: 0, cutoff: 200, res: 0.975 }, { mode: 3 }, (cause, t, frames) => [setAt(lastFed(cause, t, frames), 'x', 3, 'mode')], false],
   ]
   for (const [label, params, then, moves, held] of filters) {
     for (const cause of ['quiet', 'stopped'] as const) {
@@ -424,7 +424,7 @@ export const checkShapes = (): Shape[] => {
     }
   }
   // Quiet to the scan, loud at the filter's output: the check keeps it running through the sine, which no tail outlasts.
-  const params = { mode: 0, cutoff: 1000, resonance: 20, slope: 1 }
+  const params = { mode: 0, cutoff: 1000, res: 0.975, slope: 1 }
   const tail = tail128('filter', params)
   const end = QUIET_AT + tail + CHECK_ROOM
   const back = end + tail + CHECK_ROOM
@@ -442,7 +442,7 @@ export const checkShapes = (): Shape[] => {
 }
 
 /** The bandpass of the check's cells: the one the check holds past its deadline under a quiet cause at every block length. */
-const CHECKED: Part = ['a bandpass 12 dB at 200 Hz, Q 0.5', 'filter', { mode: 2, cutoff: 200, resonance: 0.5, slope: 0 }]
+const CHECKED: Part = ['a bandpass 12 dB at 200 Hz, Q 0.5', 'filter', { mode: 2, cutoff: 200, res: 0, slope: 0 }]
 
 /**
  * An install's first block stops nothing by silence (reading 24): the bandpass of `checkShapes`, its input quiet, an install that keeps
@@ -654,7 +654,7 @@ export const globalCells = (frames: number): TwinCell[] => {
         node('outShared', 'output'),
         node('u/k', 'control', { value: 0.5 }),
         node('x', 'gain', { gain: 0.1 }),
-        node('y', 'filter', { cutoff: 800, resonance: 4 }),
+        node('y', 'filter', { cutoff: 800, res: 0.875 }),
         node('yg', 'gain', { gain: 0.1 }),
         node('m', 'gain', { gain: 0.1 }),
       ],
@@ -768,9 +768,9 @@ export const layerCells = (frames: number): TwinCell[] => {
       node('cA', 'compare'),
       node('cB', 'compare', { a: 0.5 }),
       node('oscA', 'oscillator', { waveform: 0 }),
-      node('fA', 'filter', { cutoff: 300, resonance: 20 }),
+      node('fA', 'filter', { cutoff: 300, res: 0.975 }),
       node('oscB', 'oscillator', { waveform: 0 }),
-      node('fB', 'filter', { cutoff: 200, resonance: 20 }),
+      node('fB', 'filter', { cutoff: 200, res: 0.975 }),
       node('env', 'envelope', { attack: 0.005, decay: 0.05, sustain: 0.8, release: 0.02 }),
       node('amp', 'gain', { gain: 0.1 }),
       node('out', 'output'),

@@ -18,7 +18,7 @@ const withNodes = (): { text: string; project: typeof demo } => {
   const hz = { ...createNode('midiToHz', 20, 20), id: 'hz' }
   let patch = [control, hz].reduce(addNode, track.patch)
   patch = connect(patch, { node: control.id, port: 'out' }, { node: filter.id, port: 'param:cutoff' })
-  patch = connect(patch, { node: hz.id, port: 'out' }, { node: filter.id, port: 'param:resonance' })
+  patch = connect(patch, { node: hz.id, port: 'out' }, { node: filter.id, port: 'param:res' })
   patch = setNodeName(patch, filter.id, 'Bright filter')
   const project = setTrackPatch(demo, track.id, patch)
   return { project, text: serializeProject(project, 2) }

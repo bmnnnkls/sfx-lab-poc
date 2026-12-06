@@ -561,7 +561,11 @@ Things that shipped without the check their plan asked for.
   against 1.11 at *Normal*, a pulse about 1.45, 1.59 on a wave switch; the harmonic levels are within 0.15 dB of
   1/k. An export at *High* of a mix near 0 dBFS can clip where *Normal* does not. Recorded by the owner on
   2026-12-05 (I5 step 5); the tripwire is an export at *High* that clips where *Normal* does not, and the fix a
-  linear-phase downsampler for the bounce.
+  linear-phase downsampler for the bounce. The filter under *High* (I5 step 6) shows the same phase turn another
+  way: mixed in equal parts with its own dry input (the engine's 5 ms bypass fade, or a user's dry/wet patch) it
+  notches near 10 kHz (−2.9 dB at 5 kHz, −10.8 at 8 kHz, −21.9 at 10 kHz, for a filter that is itself flat), so a
+  dry/wet sound exported at *High* differs from *Normal* there. Same tripwire, plus a dry/wet patch that sounds dull
+  at *High*.
 
 ## Effects and audio editing
 

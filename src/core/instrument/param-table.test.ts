@@ -40,9 +40,12 @@ const plain = (id: string, value: number) => node(id, 'control', { value, min: 0
 
 const GAIN = requireNodeDefinition('gain').params[0]!
 const CUTOFF = requireNodeDefinition('filter').params.find((spec) => spec.id === 'cutoff')!
-/** Block-rate parameters, for the block's rules since the gain, the cutoff and the detune are audio rate: a pan (linear, 0.01 a step) and a resonance (logarithmic). */
+/**
+ * Block-rate parameters, for the block's rules since the gain, the cutoff and the detune are audio rate: a pan (linear, 0.01 a step)
+ * and a delay's time (logarithmic; the filter's resonance until I5 made it `res`, 0 to 1 and straight).
+ */
 const PAN = requireNodeDefinition('pan').params[0]!
-const RESONANCE = requireNodeDefinition('filter').params.find((spec) => spec.id === 'resonance')!
+const TIME = requireNodeDefinition('delay').params.find((spec) => spec.id === 'time')!
 /** Whether the engine snaps a parameter (ADR-0004 "The value of a parameter" rule 6): options, a boolean, a stepped count. */
 const means = (spec: typeof GAIN) => spec.options !== undefined || (spec.step !== undefined && spec.smoothMs === 0) || (spec.step === 1 && spec.min === 0 && spec.max === 1)
 /** The formula of ADR-0004 for one parameter, through `param-scale.ts`'s own functions. */
@@ -283,24 +286,24 @@ describe('the value of a parameter with routes (ADR-0004)', () => {
   })
 
   it('a curve on a routed block-rate parameter is its base frame by frame, and the routes’ sum ramps across the block (I2 decision 7)', () => {
-    expect(scaleCurve(RESONANCE)).toBe('log')
-    const graph = running({ nodes: [node('f', 'filter', { resonance: 2 }), uni('u', 0.2)], connections: [wire('r', 'u.out', 'f.param:resonance', { depth: 0.5 })] })
+    expect(scaleCurve(TIME)).toBe('log')
+    const graph = running({ nodes: [node('d', 'delay', { time: 0.75 }), uni('u', 0.2)], connections: [wire('r', 'u.out', 'd.param:time', { depth: 0.5 })] })
     graph.run()
     setStageParam(graph.stage, 'u', 'value', 0.6)
     const curve = Float64Array.from({ length: FRAMES }, (_, i) => 0.5 + 0.01 * i)
-    graph.automation.set('f', 'resonance', curve)
+    graph.automation.set('d', 'time', curve)
     graph.run()
-    const buffer = graph.node('f').buffers[2]!
+    const buffer = graph.node('d').buffers[0]!
     const [from, to] = [0.5 * Math.fround(0.2), 0.5 * Math.fround(0.6)]
     for (const i of [0, 1, 63, FRAMES - 1]) {
       const sum = from + ((to - from) * (i + 1)) / FRAMES
-      expect(buffer[i], `frame ${i}`).toBe(Math.fround(formula(RESONANCE, curve[i]!, sum)))
+      expect(buffer[i], `frame ${i}`).toBe(Math.fround(formula(TIME, curve[i]!, sum)))
     }
-    expect(graph.node('f').values[2]).toBe(formula(RESONANCE, curve[FRAMES - 1]!, to))
+    expect(graph.node('d').values[0]).toBe(formula(TIME, curve[FRAMES - 1]!, to))
     // Once the curve ends, its last frame is the base.
     graph.automation.clear()
     graph.run()
     graph.run()
-    expect(graph.node('f').values[2]).toBe(formula(RESONANCE, Math.fround(curve[FRAMES - 1]!), to))
+    expect(graph.node('d').values[0]).toBe(formula(TIME, Math.fround(curve[FRAMES - 1]!), to))
   })
 })

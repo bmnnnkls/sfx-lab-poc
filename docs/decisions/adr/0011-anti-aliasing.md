@@ -34,8 +34,8 @@ deciders: project owner
    its core.
    * The halfbands are polyphase IIR (allpass): near-zero latency at the cost of some phase shift, since there is no
      delay compensation. Any latency is reported through `latencySamples` (ADR-0005).
-   * Nodes that declare 1 (1× at `normal`, 2× at `high`): the oscillator (I5). Nodes that default to 2×: the nonlinear
-     ladder, the wavefolder at high fold, FM stacks with feedback.
+   * Nodes that declare 1 (1× at `normal`, 2× at `high`): the oscillator and the filter, its drive and its filter together
+     (I5). Nodes that default to 2×: the nonlinear ladder, the wavefolder at high fold, FM stacks with feedback.
    * **The quality setting** `quality: 'draft' | 'normal' | 'high'` is per project. `draft` runs every node at 1×,
      `normal` at its declared default, `high` one step above the declared factor (2× for a declared 1, 4× for a declared 2,
      never above 4×). A node reads it from `NodeSetup` (ADR-0005); a change is a structural change (ADR-0010). Only nodes
@@ -52,8 +52,9 @@ deciders: project owner
      at 2000.5 Hz with its width anywhere from 0.2 to 0.8) and 70 dB at *High*, at 48 kHz, and its harmonics within ±1 dB of
      the ideal wave's to 10 kHz. A test holds each figure 3 dB under what was measured, never under its floor; a figure with
      no floor (a thinner pulse, 44.1 kHz, hard sync at *Normal*) is recorded and held 3 dB under what it measures.
-5. **Linear filters are trapezoidal (ZDF/TPT)** and need no oversampling. The direct-form biquad remains only for
-   static EQs and is never modulated at audio rate.
+5. **Filters are trapezoidal (ZDF/TPT).** A linear one needs no oversampling; the filter node declares it (rule 3) for its
+   drive and for the level-dependent loop that bounds its self-oscillation and the top of its `res`, so *High* runs both at
+   2×. The direct-form biquad remains only for the static EQ and is never modulated at audio rate.
 
 ## Options considered
 

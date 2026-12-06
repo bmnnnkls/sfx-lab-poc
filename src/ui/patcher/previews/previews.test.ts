@@ -78,7 +78,7 @@ describe('the filter', () => {
 
   it('the curve falls where the cutoff says, and moves with it', () => {
     const edge = (cutoff: number) => {
-      const points = main(filterPreview({ mode: 0, cutoff, resonance: 0.707 }))
+      const points = main(filterPreview({ mode: 0, cutoff, res: 0.3 }))
       const half = (points[0]![1] + points.at(-1)![1]) / 2
       return points.findIndex(([, y]) => y > half)
     }
@@ -87,11 +87,11 @@ describe('the filter', () => {
   })
 
   it('draws a dim 0 dB line and keeps the curve inside the box, whatever the numbers', () => {
-    const preview = filterPreview({ mode: 0, cutoff: 2000, resonance: 20 })
+    const preview = filterPreview({ mode: 0, cutoff: 2000, res: 0.975 })
     expect(lines(preview, 'dim')).toHaveLength(1)
     expect(TOP_DB).toBeGreaterThan(0)
     expect(BOTTOM_DB).toBeLessThan(0)
-    for (const resonance of [0, 0.1, 20, 1e9, Number.NaN]) for (const mode of [0, 1, 2, 7]) expect(inside(filterPreview({ mode, cutoff: 1e6, resonance })), `${mode} ${resonance}`).toBe(true)
+    for (const res of [0, 0.3, 0.99, 1, 20, 1e9, -1, Number.NaN]) for (const mode of [0, 1, 2, 7]) expect(inside(filterPreview({ mode, cutoff: 1e6, res })), `${mode} ${res}`).toBe(true)
   })
 })
 

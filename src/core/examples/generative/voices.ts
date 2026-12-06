@@ -1,5 +1,5 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import { type NodeSpec, knob, led, octaves, patchOf, useModule, xyPad } from '../builder'
+import { type NodeSpec, knob, led, octaves, patchOf, resOfQ, useModule, xyPad } from '../builder'
 import { CHANCE, MALLET, SCALE_NOTE } from './modules'
 
 /**
@@ -146,9 +146,9 @@ export const rainPatch = (): Patch =>
     [
       { id: 'note', type: 'note' },
       { id: 'patter', type: 'geiger', name: 'Patter', params: { rate: 70, decay: 1.2, spread: 0.9, seed: 2 }, locked: false },
-      { id: 'patterHp', type: 'filter', name: 'Patter tone', params: { mode: 1, cutoff: 2800, resonance: 0.7 } },
+      { id: 'patterHp', type: 'filter', name: 'Patter tone', params: { mode: 1, cutoff: 2800, res: resOfQ(0.7) } },
       { id: 'splash', type: 'geiger', name: 'Splashes', params: { rate: 9, decay: 7, spread: 1, seed: 3 }, locked: false },
-      { id: 'splashLp', type: 'filter', name: 'Splash tone', params: { mode: 0, cutoff: 5200, resonance: 0.8 } },
+      { id: 'splashLp', type: 'filter', name: 'Splash tone', params: { mode: 0, cutoff: 5200, res: resOfQ(0.8) } },
       { id: 'splashLevel', type: 'gain', name: 'Splash level', params: { gain: 0.8 } },
       { id: 'mix', type: 'gain', name: 'Mix' },
       { id: 'fade', type: 'envelope', name: 'Fade', params: { attack: 1.4, decay: 0.2, sustain: 1, release: 1.8 } },
@@ -195,14 +195,14 @@ export const windPatch = (): Patch =>
       { id: 'noise', type: 'noise', name: 'Air', params: { colour: 2, level: 1, seed: 8 } },
       { id: 'gust', type: 'perlin', name: 'Gusts', params: { rate: 0.13, octaves: 3, persistence: 0.55, depth: 1, seed: 12 }, locked: false },
       { id: 'gustOct', type: 'multiply', name: 'Gusts in octaves' },
-      { id: 'filt', type: 'filter', name: 'Band of wind', params: { mode: 2, cutoff: 650, resonance: 3.2 } },
+      { id: 'filt', type: 'filter', name: 'Band of wind', params: { mode: 2, cutoff: 650, res: resOfQ(3.2) } },
       { id: 'fade', type: 'envelope', name: 'Fade', params: { attack: 2, decay: 0.2, sustain: 1, release: 3.5 } },
       { id: 'amp', type: 'gain', name: 'Fade shape' },
       { id: 'scene', type: 'multiply', name: 'Scene loudness (velocity)' },
       { id: 'level', type: 'gain', name: 'Level' },
       { id: 'out', type: 'output' },
       knob('pitch', 'Pitch', { value: 650, min: 150, max: 3000, unit: 'Hz', curve: 'log' }),
-      knob('howl', 'Howl', { value: 3.2, min: 0.7, max: 9, curve: 'log' }),
+      knob('howl', 'Howl', { value: resOfQ(3.2), min: resOfQ(0.7), max: resOfQ(9), curve: 'log' }),
       knob('sweep', 'Gust size', { value: 1.6, min: 0, max: 3.5, unit: 'oct', step: 0.1 }),
       knob('trim', 'Level', { value: 0.62, min: 0, max: 1, locked: true }),
     ],
@@ -212,7 +212,7 @@ export const windPatch = (): Patch =>
       'sweep.out>gustOct.b',
       `gustOct.out>filt.param:cutoff@${octaves(1)}`,
       'pitch.out>filt.param:cutoff',
-      'howl.out>filt.param:resonance',
+      'howl.out>filt.param:res',
       'note.gate>fade.gate',
       'filt.out>amp.in',
       'fade.out>scene.a',
@@ -240,7 +240,7 @@ export const padPatch = (): Patch =>
       { id: 'triMix', type: 'gain', name: 'Triangle', params: { gain: 0.4 } },
       { id: 'breath', type: 'lfo', name: 'Breath', params: { shape: 0, rate: 0.0625, sync: 1, depth: 1 } },
       { id: 'breathOct', type: 'multiply', name: 'Breath in octaves' },
-      { id: 'filt', type: 'filter', name: 'Warmth', params: { mode: 0, cutoff: 1300, resonance: 0.9 } },
+      { id: 'filt', type: 'filter', name: 'Warmth', params: { mode: 0, cutoff: 1300, res: resOfQ(0.9) } },
       { id: 'swell', type: 'envelope', name: 'Swell', params: { attack: 1.6, decay: 1, sustain: 0.85, release: 3.4 } },
       { id: 'amp', type: 'gain', name: 'Swell shape' },
       { id: 'scene', type: 'multiply', name: 'Soft or hard (velocity)' },
@@ -326,7 +326,7 @@ export const heartPatch = (): Patch => {
       { id: 'diveEnv', type: 'envelope', name: 'Dive time', params: { attack: 0.001, decay: 0.12, sustain: 0, release: 0.12 } },
       dive.node,
       { id: 'diveOct', type: 'multiply', name: 'Dive in octaves' },
-      { id: 'ring', type: 'filter', name: 'Ring', params: { mode: 0, cutoff: 55, resonance: 5 } },
+      { id: 'ring', type: 'filter', name: 'Ring', params: { mode: 0, cutoff: 55, res: resOfQ(5) } },
       { id: 'ampEnv', type: 'envelope', name: 'Length', params: { attack: 0.002, decay: 0.8, sustain: 0, release: 0.8 } },
       fall.node,
       { id: 'tail', type: 'gain', name: 'Tail' },
@@ -380,7 +380,7 @@ export const ticksPatch = (modules: ModuleLibrary): Patch => {
       { id: 'colour', type: 'random', name: 'Brightness of each tick', params: { min: 4500, max: 11000, step: 0, seed: 22 }, locked: false },
       { id: 'touch', type: 'random', name: 'How hard', params: { min: 0.25, max: 1, step: 0, seed: 23 }, locked: false },
       { id: 'noise', type: 'noise', name: 'Noise', params: { colour: 0, level: 1, seed: 24 } },
-      { id: 'hp', type: 'filter', name: 'High-pass', params: { mode: 1, cutoff: 7000, resonance: 1.1 } },
+      { id: 'hp', type: 'filter', name: 'High-pass', params: { mode: 1, cutoff: 7000, res: resOfQ(1.1) } },
       { id: 'env', type: 'envelope', name: 'Tick', params: { attack: 0.001, decay: 0.03, sustain: 0, release: 0.03 } },
       fall.node,
       { id: 'loud', type: 'multiply', name: 'Loudness' },

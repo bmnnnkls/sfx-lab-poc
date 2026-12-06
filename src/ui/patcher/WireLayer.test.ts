@@ -17,7 +17,7 @@ const paths = (html: string) => html.match(/<path[^>]*>/g) ?? []
 
 describe('wires in the layer', () => {
   const routed = drawWire(graph, { node: 'lfo', port: 'out' }, { node: 'filter', port: 'param:cutoff' })
-  const withKnob = drawWire(routed, { node: 'knob', port: 'out' }, { node: 'filter', port: 'param:resonance' })
+  const withKnob = drawWire(routed, { node: 'knob', port: 'out' }, { node: 'filter', port: 'param:res' })
 
   it('a route has the route class, says so, and carries its depth at the socket', () => {
     const html = render(routed)

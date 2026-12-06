@@ -17,7 +17,7 @@ import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { kitCases } from './cpu-kit'
 import { curvedCases } from './cpu-modulation'
-import { type NodeCase, RING_BLOCKS, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
+import { type NodeCase, RING_BLOCKS, filterCases, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
 import { LATENT_TYPE } from './latent-node'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
@@ -504,7 +504,7 @@ export const automationScene = (): SceneRun => {
     [
       { id: 'note', type: 'note' },
       { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
-      { id: 'filt', type: 'filter', params: { mode: 0, slope: 0, cutoff: 900, resonance: 1 } },
+      { id: 'filt', type: 'filter', params: { mode: 0, slope: 0, cutoff: 900, res: 0.5 } },
       { id: 'amp', type: 'gain', params: { gain: 0.1 } },
       { id: 'out', type: 'output' },
     ],
@@ -882,7 +882,7 @@ export const routedScene = (): SceneRun => {
       { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
       { id: 'lfo', type: 'lfo', params: { rate: 0.7 } },
       { id: 'drift', type: 'perlin', params: { rate: 0.5 } },
-      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.5 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, res: 0.6667 } },
       { id: 'amp', type: 'gain', params: { gain: 0.15 } },
       { id: 'out', type: 'output' },
     ],
@@ -950,12 +950,12 @@ export const setsScene = (): SceneRun => {
       { id: 'note', type: 'note' },
       { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
       { id: 'lfo', type: 'lfo', params: { rate: 0.9 } },
-      { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 1.2 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 1200, res: 0.5833 } },
       { id: 'amp', type: 'gain', params: { gain: 0.2 } },
       { id: 'knob', type: 'control', params: { value: 0.2, min: 0, max: 0.5 } },
       { id: 'out', type: 'output' },
     ],
-    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in', 'knob.out>amp.param:gain', 'lfo.out>filt.param:cutoff@0.2', 'lfo.out>osc.param:detune@0.01', 'lfo.out>filt.param:resonance@0.1'],
+    ['note.pitch>osc.param:pitch', 'osc.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in', 'knob.out>amp.param:gain', 'lfo.out>filt.param:cutoff@0.2', 'lfo.out>osc.param:detune@0.01', 'lfo.out>filt.param:res@0.1'],
     { prefix: 'st_' },
   )
   const fx = patchOf(
@@ -1026,13 +1026,13 @@ export const newestPatch = (prefix: string): Patch =>
       { id: 'env', type: 'envelope', params: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.4 } },
       { id: 'hz', type: 'mapRange', params: { inMin: 0, inMax: 1, outMin: 300, outMax: 3000 } },
       { id: 'delay', type: 'delay', params: { time: 0.09, feedback: 0.2, mix: 0.3 } },
-      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.2 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, res: 0.5833 } },
       { id: 'amp', type: 'gain', params: { gain: 0.2 } },
       { id: 'out', type: 'output' },
     ],
     [
       'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
-      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'env.out>amp.cv', 'env.out>delay.param:mix',
+      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:res@0.2', 'env.out>amp.cv', 'env.out>delay.param:mix',
     ],
     { prefix },
   )
@@ -1075,14 +1075,14 @@ export const telemetryScene = (): SceneRun => {
       { id: 'lfo', type: 'lfo', params: { rate: 0.8 } },
       { id: 'hz', type: 'mapRange', params: { inMin: 0, inMax: 1, outMin: 300, outMax: 3000 } },
       { id: 'delay', type: 'delay', params: { time: 0.09, feedback: 0.2, mix: 0.3 } },
-      { id: 'filt', type: 'filter', params: { cutoff: 900, resonance: 1.2 } },
+      { id: 'filt', type: 'filter', params: { cutoff: 900, res: 0.5833 } },
       { id: 'amp', type: 'gain', params: { gain: 0.2 } },
       { id: 'knob', type: 'control', params: { value: 0.2, min: 0, max: 0.5 } },
       { id: 'out', type: 'output' },
     ],
     [
       'note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>delay.in', 'delay.out>filt.in', 'filt.out>amp.in', 'amp.out>out.in',
-      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:resonance@0.2', 'knob.out>amp.param:gain',
+      'env.out>hz.in', 'hz.out>filt.param:cutoff', 'env.out>filt.param:res@0.2', 'knob.out>amp.param:gain',
       'lfo.out>osc.param:detune@0.01', 'env.out>lfo.param:rate@0.1',
     ],
     { prefix: 'tm_' },
@@ -1258,7 +1258,7 @@ export const switchScene = (bypass = false): SceneRun => {
       [
         { id: 'note', type: 'note' },
         { id: 'osc', type: 'oscillator', params: { waveform: 1 } },
-        { id: 'filt', type: 'filter', params: { cutoff: 1200, resonance: 2 } },
+        { id: 'filt', type: 'filter', params: { cutoff: 1200, res: 0.75 } },
         { id: 'lfo', type: 'lfo', params: { rate: 3 } },
         { id: 'pan', type: 'pan' },
         { id: 'amp', type: 'gain', params: { gain: 0.15 } },
@@ -1330,7 +1330,7 @@ export const useSwitchScene = (): SceneRun => {
     outputs: [{ id: 'out', label: 'Out', inner: { node: output[0], port: output[1] } }],
     knobs: [],
   })
-  const tone = module('switch_use_tone', [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'filt', type: 'filter', params: { cutoff: 1500, resonance: 1.5 } }], ['note.pitch>osc.param:pitch', 'osc.out>filt.in'], null, ['filt', 'out'])
+  const tone = module('switch_use_tone', [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 1 } }, { id: 'filt', type: 'filter', params: { cutoff: 1500, res: 0.6667 } }], ['note.pitch>osc.param:pitch', 'osc.out>filt.in'], null, ['filt', 'out'])
   const shade = module('switch_use_shade', [{ id: 'filt', type: 'filter', params: { cutoff: 900 } }, { id: 'amp', type: 'gain', params: { gain: 0.8 } }], ['filt.out>amp.in'], ['filt', 'in'], ['amp', 'out'])
   const echo = module('switch_use_echo', [{ id: 'late', type: LATENT_TYPE }, { id: 'echo', type: 'delay', params: { time: 0.1, feedback: 0.3, mix: 0.3 } }], ['late.out>echo.in'], ['late', 'in'], ['echo', 'out'])
   const use = (id: string, moduleId: string, whenInactive?: 'bypass'): PatchNode => ({ id, type: 'module', moduleId, x: 0, y: 0, params: {}, ...(whenInactive ? { whenInactive } : {}) })
@@ -1411,7 +1411,7 @@ export const dormancyScene = (): SceneRun => {
       { id: 'rev', type: 'reverb' },
       { id: 'g', type: 'gain', params: { gain: 0.3 } },
       { id: 'osc', type: 'oscillator', params: { waveform: 0, pitch: 57 } },
-      { id: 'f', type: 'filter', params: { cutoff: 300, resonance: 4 } },
+      { id: 'f', type: 'filter', params: { cutoff: 300, res: 0.875 } },
       { id: 'fg', type: 'gain', params: { gain: 0.05 } },
       { id: 'out', type: 'trackOut' },
     ],
@@ -1558,7 +1558,7 @@ export const sleepScene = (knob = false): SceneRun => {
       { id: 'trem', type: 'gain', params: { gain: 0.8 } },
       // `scene/sleep` only: a filter whose cutoff the LFO routes, which stays awake under the quiet input and counts (a table moves every
       // block), its tail never declared again while it does.
-      ...(knob ? [] : [{ id: 'shade', type: 'filter', params: { cutoff: 3000, resonance: 2 } }]),
+      ...(knob ? [] : [{ id: 'shade', type: 'filter', params: { cutoff: 3000, res: 0.75 } }]),
       { id: 'out', type: 'trackOut' },
     ],
     knob ? ['in.out>echo.in', 'echo.out>trem.in', 'trem.out>out.in', 'lfo.uni>trem.cv'] : ['in.out>echo.in', 'echo.out>trem.in', 'trem.out>shade.in', 'shade.out>out.in', 'lfo.uni>trem.cv', 'lfo.out>shade.param:cutoff@0.2'],
@@ -2163,14 +2163,18 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   // The oscillator with its `pm` and its `sync` wired, and at `high` (I5 step 5), after everything but the kit's, so every row above keeps its place.
   const oscillatorRows = await measureNodeAllocations(oscillatorCases)
   rows.push(...oscillatorRows)
+  // The filter with its drive, at `res` 1 and at `high` (I5 step 6), after the oscillator's, so every row above keeps its place.
+  const filtered = filterCases()
+  const filterRows = await measureNodeAllocations(filtered)
+  rows.push(...filterRows)
   // The DSP kit's helpers alone (I5 step 2 on), after everything, so every row above keeps its place.
   const kit = kitProbeCases()
   const kitRows = await measureNodeAllocations(kit)
   rows.push(...kitRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...kit]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...kitRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...filterRows, ...kitRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }

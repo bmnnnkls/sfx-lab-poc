@@ -23,6 +23,8 @@ import { graphShape } from './clips'
  * frequency, so the multiply by the note's frequency went): only the signatures of what holds one of them were retaken, in a
  * fixture of their own (`fixtures/shipped-signatures-i5-step5.json`, 38 of the 272), and the test shows that every other one holds
  * as the fixture above has it. The oscillator's new parameters and ports moved none: a signature holds wires, not a definition.
+ * I5 step 6 renamed the filter's `resonance` to `res` (decision 14): the signatures of what holds a wire into it, or a module port on
+ * it, were retaken in a second fixture (`fixtures/shipped-signatures-i5-step6.json`), over the two before; every other one holds.
  */
 
 /** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */
@@ -48,7 +50,7 @@ const ownersOf = (project: Project): Array<[string, ControlOwner]> => [
 ]
 
 /** The signatures of every graph of a project, by `project/owner/domain/signature kind`. */
-const projectSignatures = (name: string, project: Project, fm?: Set<string>): Array<[string, string]> => {
+const projectSignatures = (name: string, project: Project, fm?: Set<string>, res?: Set<string>): Array<[string, string]> => {
   const found: Array<[string, string]> = []
   for (const [at, owner] of ownersOf(project)) {
     const track = owner.kind === 'track' ? project.tracks.find((candidate) => candidate.id === owner.trackId) : undefined
@@ -58,6 +60,7 @@ const projectSignatures = (name: string, project: Project, fm?: Set<string>): Ar
       found.push([`${name}/${at}/${domain}/graph`, sha(shape.signature)])
       const graph = domain === 'patch' && track?.kind === 'instrument' ? track.patch : controlGraph(project, owner, domain)
       if (graph && holdsFm(graph, project.modules)) fm?.add(`${name}/${at}/${domain}/graph`)
+      if (graph && holdsRes(graph, project.modules)) res?.add(`${name}/${at}/${domain}/graph`)
       // A preset holds the graph as the project has it (modules not flattened), with the project's modules.
       const payload: AssetPayload =
         domain === 'patch' && track?.kind === 'instrument'
@@ -65,10 +68,22 @@ const projectSignatures = (name: string, project: Project, fm?: Set<string>): Ar
           : { kind: domain === 'notes' ? 'note-effect' : 'audio-effect', graph: controlGraph(project, owner, domain)!, modules: project.modules, sampleIds: [] }
       found.push([`${name}/${at}/${domain}/asset`, sha(assetSignature(payload))])
       if ((graph && holdsFm(graph, project.modules)) || project.modules.some((module) => holdsFm(module.patch, project.modules))) fm?.add(`${name}/${at}/${domain}/asset`)
+      if ((graph && holdsRes(graph, project.modules)) || project.modules.some((module) => moduleHoldsRes(module, project.modules))) res?.add(`${name}/${at}/${domain}/asset`)
     }
   }
   return found
 }
+
+/**
+ * Whether a graph has a wire into a filter's `res` (into `param:res`, or into a module use's port on one), itself or in a module it uses,
+ * or uses a module with a port on one (I5 step 6).
+ */
+const holdsRes = (graph: Patch, modules: readonly ModuleDefinition[], depth = 0): boolean =>
+  graph.connections.some((wire) => wire.to.port === 'param:res' || wire.to.port.endsWith(':param:res')) ||
+  (depth < 16 && graph.nodes.some((node) => node.type === 'module' && modules.some((module) => module.id === node.moduleId && moduleHoldsRes(module, modules, depth + 1))))
+
+const moduleHoldsRes = (module: ModuleDefinition, modules: readonly ModuleDefinition[], depth = 0): boolean =>
+  module.inputs.some((port) => port.inner.port === 'param:res') || holdsRes(module.patch, modules, depth)
 
 /** Whether a graph has a wire into an oscillator's `fm`, itself or in a module it uses (the two FM graphs of I5 step 5). */
 const holdsFm = (graph: Patch, modules: readonly ModuleDefinition[], depth = 0): boolean =>
@@ -115,6 +130,8 @@ const FIXTURE = new URL('./fixtures/shipped-signatures.json', import.meta.url)
 
 const RETAKEN = new URL('./fixtures/shipped-signatures-i5-step5.json', import.meta.url)
 
+const RETAKEN_STEP_6 = new URL('./fixtures/shipped-signatures-i5-step6.json', import.meta.url)
+
 /** The keys of the signatures whose graph, or the modules an asset carries, holds a wire into `fm`; and the Factory revisions of one. */
 const fmKeys = async (): Promise<Set<string>> => {
   const fm = new Set<string>()
@@ -131,17 +148,38 @@ const fmKeys = async (): Promise<Set<string>> => {
   return fm
 }
 
+/** The keys of the signatures whose graph, or the modules an asset carries, holds a wire or a module port into a filter's `res`; and the Factory revisions of one. */
+const resKeys = async (): Promise<Set<string>> => {
+  const res = new Set<string>()
+  for (const example of exampleProjects) projectSignatures(example.id, built(example.create), undefined, res)
+  projectSignatures('demo', built(createDemoProject), undefined, res)
+  const factory = await loadFactoryModule()
+  projectSignatures('starters', built(factory.createStarters), undefined, res)
+  projectSignatures('default', built(defaultsProject), undefined, res)
+  factory.createFactoryCatalog().revisions.forEach((revision, at) => {
+    const payload = revision.payload
+    const graphs = payload.kind === 'instrument' ? [payload.patch, payload.noteGraph] : [payload.graph]
+    if (graphs.some((graph) => holdsRes(graph, payload.modules)) || payload.modules.some((module) => moduleHoldsRes(module, payload.modules))) res.add(`factory/revisions/${at}/signature`)
+  })
+  return res
+}
+
 describe('the shipped graphs', () => {
-  it('sign as they did before the channel override replaced the stereo flag, but for what I5 step 5 retook', async () => {
+  it('sign as they did before the channel override replaced the stereo flag, but for what I5 steps 5 and 6 retook', async () => {
     const signatures = await shippedSignatures()
     const pinned = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>
-    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(RETAKEN, `${JSON.stringify(Object.fromEntries(Object.entries(signatures).filter(([key, value]) => pinned[key] !== value)), null, 1)}\n`)
     const retaken = JSON.parse(readFileSync(RETAKEN, 'utf8')) as Record<string, string>
+    const before = { ...pinned, ...retaken }
+    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(RETAKEN_STEP_6, `${JSON.stringify(Object.fromEntries(Object.entries(signatures).filter(([key, value]) => before[key] !== value)), null, 1)}\n`)
+    const step6 = JSON.parse(readFileSync(RETAKEN_STEP_6, 'utf8')) as Record<string, string>
     expect(Object.keys(signatures).length).toBeGreaterThan(100)
-    expect(signatures).toEqual({ ...pinned, ...retaken })
-    // Every retaken one moved, and none but those of what holds an FM graph: every other is the pinned one.
+    expect(signatures).toEqual({ ...before, ...step6 })
+    // Step 5's: every one moved from the pinned, and none but those of what holds an FM graph.
     for (const [key, value] of Object.entries(retaken)) expect(value, key).not.toBe(pinned[key])
     expect(Object.keys(retaken).sort()).toEqual([...(await fmKeys())].sort())
+    // Step 6's: every one moved from what step 5 left, and none but those of what holds a wire or a port into a filter's `res`.
+    for (const [key, value] of Object.entries(step6)) expect(value, key).not.toBe(before[key])
+    expect(Object.keys(step6).sort()).toEqual([...(await resKeys())].sort())
   })
 })
 
