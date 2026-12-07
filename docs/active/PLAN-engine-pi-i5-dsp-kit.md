@@ -934,4 +934,4 @@ gives a first block such a buffer is unchecked). For steps 11 and 12: the LFO's 
 smooth, and `control-nodes-and-panels.md`'s preview line says so; `graphs-and-nodes.md`'s LFO paragraph lists the old
 shapes; `limits.md` 140 still says G7 decides a bar for synced rates (now X36's). Gate: typecheck clean, `npm test` 7985
 passed (and the last test's file, 24), golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
-passed after the last change. Commit `STEP8HASH`.
+passed after the last change. Commit `b75ee9c`.
