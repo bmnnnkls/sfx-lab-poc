@@ -881,4 +881,4 @@ unbuffered parameters) and the constant row's 0.006 µs of headroom. Recorded: `
 is linear" and the preview's ADSR drawing are step 11's and 12's; the `velocity-ramp/block` row is synthetic (the
 executor never runs an envelope with a wired gate in block mode, and its one frame reads the ramp's target). Gate:
 typecheck clean, `npm test` 7955 passed, golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
-passed after the last change. Commit `STEP7HASH`.
+passed after the last change. Commit `44ef350`.
