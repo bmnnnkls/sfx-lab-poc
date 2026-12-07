@@ -566,6 +566,14 @@ Things that shipped without the check their plan asked for.
   notches near 10 kHz (−2.9 dB at 5 kHz, −10.8 at 8 kHz, −21.9 at 10 kHz, for a filter that is itself flat), so a
   dry/wet sound exported at *High* differs from *Normal* there. Same tripwire, plus a dry/wet patch that sounds dull
   at *High*.
+- **X36 An LFO locked to the transport's position.** A synced LFO (I5 step 8) runs at cycles per beat of the tempo, but its
+  phase counts from its own start (its creation, a reset, a restart by its gate), not from the song's beat: two synced
+  LFOs started at different times stay apart, and one heard from the middle of a loop is not where it was the last time
+  round. A lock would take the phase from the transport's beat (`rate` × beats since the song's start, plus `phase`),
+  so a synced wobble lands on the same part of the bar every pass, as in other DAWs; it needs the beat position in
+  `ProcessContext` (a block's start beat, as the scheduler has it) and an answer for a stopped transport and a loop
+  jump. Not reached by the shipped content, whose synced LFOs are free sines. From I5 decision 22
+  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)), which keeps a synced rate in cycles per beat.
 
 ## Effects and audio editing
 
@@ -634,8 +642,10 @@ Things that shipped without the check their plan asked for.
   in `core/shared`, set by `Engine.setBeatsPerBar`; the launches, count-in, metronome and bounce read it), and G7 gives
   it a command. Four beats to a bar is still hard-coded in the UI (`BEATS_PER_BAR` in the timeline, the piano roll's
   ruler and the position readout), in `state/touch-store.ts` (two `Math.ceil(beat / 4) * 4`) and in the preview of
-  `heard-notes.ts`. I5 decides what *bar* means for synced rates
-  ([engine gaps](active/REPORT-engine-gaps.md#iterations)). No format bump is needed.
+  `heard-notes.ts`. A synced rate or division is a note value, not a bar (I5 decision 22,
+  [engine gaps](active/REPORT-engine-gaps.md#iterations)): 1/1 is four beats whatever the signature, so the delay's and
+  the ping-pong's longest divisions read `1/1`, `2/1` and `4/1`, and an LFO's synced rate stays cycles per beat. G7
+  leaves synced rates alone; a division that follows the project's bar would be a new option. No format bump is needed.
 - **V15 MIDI expression checks left at unit level** (pitch bend, aftertouch and CC, part 3): that a recorded bend plays
   back at the beat it was played, within a render quantum, in the real worklet (the audio test reads levels from the
   tap's peaks; it needs a sample capture like `midi-recording.audio.spec.ts`'s); an overdub pass replacing only its

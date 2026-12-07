@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 7 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 8 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -589,6 +589,11 @@ bounded sections read +14 dBFS); and about −30 dBc of intermodulation on a lou
 After the first listening check (all fine, no notes) and step 7's review the owner made two more calls (2026-12-07):
 *Randomize* leaves the envelope's `delay`, `hold` and `loop` alone and draws its curves and `velocity`; and a curve's
 knob maps to its time constants by c·|c|, the strong shapes at the ends of its travel.
+After step 8's review the owner made four more (2026-12-07): *Randomize* draws the LFO's `phase` and `seed` and leaves
+`fade`, `retrigger` and `voices` alone; a restart with a fade set drops the level to 0 and fades in, as the Design says
+(a one-frame drop on a retriggered LFO's `uni` driving a gain is the I6 listening's tripwire); creation and a reset start a
+one-shot cycle, the gate wired or not; and the option is spelled `one-shot`, as the sampler's is, where the Design writes
+*one shot*.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -882,3 +887,51 @@ is linear" and the preview's ADSR drawing are step 11's and 12's; the `velocity-
 executor never runs an envelope with a wired gate in block mode, and its one frame reads the ramp's target). Gate:
 typecheck clean, `npm test` 7955 passed, golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
 passed after the last change. Commit `44ef350`.
+
+Step 8: the LFO and the words for a bar (senior, paused for the owner part-way and resumed; one review round with no
+blocker, one rework round by a fresh senior, then one test more). The node as the Design has it: `shape` (sine, triangle,
+saw, square, random, smooth), `rate`, `sync`, `depth`, `phase`, `fade`, `retrigger` (note, free, one-shot), `seed`,
+`voices` (the Random node's, `latch: 'set'`; *same* by default). A restart (a gate rise under *note* or *one-shot*, a reset,
+the node's creation) goes to `phase` and starts the fade, a straight line from 0 to the depth, under which `uni` rises
+from 0 too. *One-shot* runs one cycle and holds the frame its cycle ends on; a switch to it runs a fresh cycle from where
+it is. *Smooth* draws one value a cycle, as *random* does, and moves between them on a curve continuous in value and
+slope; at a restart it leaves from where it is. A set of `seed` or `voices` under *smooth* draws nothing: the running
+curve finishes its cycle and the wrap draws the new seed's first value, so a reseed does not click; under another shape
+it draws at once (*random* jumps to the new seed's first value). The start (phase, fade, seed) is taken at the first block
+that renders a frame, so a set before it counts as part of the start. Under a buffer only the buffered parameters are
+read again per frame, the fade's step only when its value moves. The delay's and the ping-pong's `1 bar`, `2 bars` and
+`4 bars` read `1/1`, `2/1` and `4/1`, their indices and seconds unchanged; the LFO's words say "once in four beats";
+BACKLOG G7 states decision 22, and X36 is the LFO locked to the transport. ADR-0014's `lfo` row as built. The owner's four
+calls are above the decisions table.
+
+Figures at 48 kHz: the defaults bit for bit with the node at `91c5147` (a hash over 1 542 296 frames: every old shape,
+synced and not, a wired gate, rate and depth under ramps, blocks of 1 to 128, 44.1 kHz, block mode); block mode bit for
+bit at 128, 100, 7 and mixed blocks for every new path, sets included; the fade at 0.25, 0.5 and 1.0 of its depth at a
+quarter, a half and the whole of its time; *smooth*'s largest frame step 0.470 of a sine's 2π·rate/sampleRate at 1, 5 and
+30 Hz (3/2π in theory), within it under gate rises and at a rate jump, its mean about 0, its extremes ±1, its RMS 0.50
+(3 dB under a sine); two voices differ under *differ* and agree under *same*, and a render repeats; `LFO_RANDOM_SHAPE`
+still 4, and `isStochasticNode` counts an LFO on shapes 4 and 5 only (its new `seed` would have made every LFO
+stochastic). Cost, µs a block: `node/lfo` 2.54 to 2.58 without the new cases in the process against 2.49 at HEAD (+3%;
+it reads 1.55 to 1.59 when they run, a tiering effect, so the figure is flattered there), the new cases `smooth` 0.825,
+`one-shot` 1.61 to 1.66, `fade` 1.61, `block` 0.168; under a buffer `rate` ×1.16, `depth` ×1.17, `phase` ×1.18 and `fade`
+×1.26 of the constant row, which is 5 to 8% above HEAD's (the larger loop); `node/smooth` (the math node, untouched) read
++11% on the review's pair and 0.51 to 0.53 over 18 fresh processes, an outlier near 0.8 with and without the new cases, so
+tiering; no other node row moved over 10%. The allocation probe: every LFO case 0 B a block, every scene at HEAD's figure
+(`switch-bypass` 1.055 → 0, X30's flake). Golden 184 exact. Retaken on purpose: `randomize-seeds.json` (the LFO's `phase`
+and `seed` now drawn, shape 4 became 5 at seeds 7 and 42, the draws after the LFO shifted; the oscillator's, the filter's
+and the notes' rows unchanged) and `shipped-channels.json` (four graphs, 5 mono slots each, one LFO apiece).
+
+What the reviews found and the rework changed: a switch one-shot → note → one-shot held at once; a reseed under *smooth*
+jumped (worst 1.71); the fade's step was divided per buffered frame; and four tests were missing, each shown by a mutant
+that passed (*smooth* leaving from where it is at a restart, the exact frame a one-shot holds, the seed sets, the reading
+of only buffered parameters). Doc wording (a round marker in `architecture/`, X36's link, the `voices` text, a gotcha).
+Left for step 10: `fade` under a buffer at ×1.26 (worked out every frame; every 16 would change what a curved fade
+renders). Recorded: a fade set to 0 mid-fade steps to the full level (no fade is full level); a restart under *smooth*
+with `phase` above 0 lands mid-curve, as every shape lands on its phase; a seed set under *smooth* then a switch to
+*random* holds the old seed's value until the wrap, and a one-shot holding under *smooth* hears a new seed at its next
+restart; the start reads `phase` and `fade` at the block's start, not a buffer's first frame (whether the executor ever
+gives a first block such a buffer is unchecked). For steps 11 and 12: the LFO's preview draws neither phase, fade nor
+smooth, and `control-nodes-and-panels.md`'s preview line says so; `graphs-and-nodes.md`'s LFO paragraph lists the old
+shapes; `limits.md` 140 still says G7 decides a bar for synced rates (now X36's). Gate: typecheck clean, `npm test` 7985
+passed (and the last test's file, 24), golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
+passed after the last change. Commit `STEP8HASH`.

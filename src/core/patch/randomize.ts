@@ -27,10 +27,11 @@ const clamp = (value: number, low: number, high: number): number => Math.min(hig
 
 /**
  * Settings Randomize leaves as they are, by node type: a deliberate sound choice, not a variation (the oscillator's *Lo-fi*, the naive
- * waves before I5, and the filter's drive, the owner, 2026-12-05; the envelope's delay, hold and loop, the owner, 2026-12-07). Left out before anything is drawn, as the switch is. Named one by one: the general rule
+ * waves before I5, and the filter's drive, the owner, 2026-12-05; the envelope's delay, hold and loop, the owner, 2026-12-07; the LFO's fade, retrigger and voices,
+ * proposed in I5 step 8 for the owner to confirm). Left out before anything is drawn, as the switch is. Named one by one: the general rule
  * that would take it in, every structural setting, would also stop rolling the downmix's layout and the reverb's spread, which roll.
  */
-const SOUND_CHOICES: Readonly<Record<string, readonly string[]>> = { oscillator: ['lofi'], filter: ['drive'], envelope: ['delay', 'hold', 'loop'] }
+const SOUND_CHOICES: Readonly<Record<string, readonly string[]>> = { oscillator: ['lofi'], filter: ['drive'], envelope: ['delay', 'hold', 'loop'], lfo: ['fade', 'retrigger', 'voices'] }
 
 /**
  * The highest a draw goes, by node type and setting, under the range's top: the filter's `res` stops at 0.95 (Q 10), where its
@@ -109,7 +110,7 @@ const judged = (patch: Patch, modules: ModuleLibrary, node: PatchNode, param: st
 /**
  * The settings `randomizeParams` would touch: numbers within a knob-sized range and choices, on nodes that are not locked, leaving
  * out what a binding drives (the wire's value wins anyway; a parameter with only routes is re-rolled, its knob is its base), a control's range, switches and indicators (a switch is for pressing), every part's `active` (Randomize never switches a part off), and the
- * sound choices of `SOUND_CHOICES` (the oscillator's `lofi`, the filter's `drive`, the envelope's `delay`, `hold` and `loop`); a setting of `DRAW_TOPS` draws no higher than its top,
+ * sound choices of `SOUND_CHOICES` (the oscillator's `lofi`, the filter's `drive`, the envelope's `delay`, `hold` and `loop`, the LFO's `fade`, `retrigger` and `voices`); a setting of `DRAW_TOPS` draws no higher than its top,
  * and so does a knob bound to one (`boundTop`). A module use's knob, or an inner control's value, is judged as the setting it reaches
  * (`judged`).
  */

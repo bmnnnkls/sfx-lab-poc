@@ -123,8 +123,11 @@ describe('which renders are stochastic', () => {
   it('is a node with a seed (noise, random, perlin, geiger), an LFO on its random shape or an arpeggiator on its random pattern', () => {
     for (const type of ['noise', 'random', 'perlin', 'geiger']) expect(isStochasticNode(type, { seed: 1 }), type).toBe(true)
     expect(isStochasticNode('lfo', { shape: 4 })).toBe(true)
+    expect(isStochasticNode('lfo', { shape: 5 })).toBe(true) // smooth (I5 step 8)
     expect(isStochasticNode('lfo', { shape: 0 })).toBe(false)
     expect(isStochasticNode('lfo', {})).toBe(false)
+    // The LFO's own seed (I5 step 8) is read by its random shapes only: another shape stays exact, whatever its seed.
+    expect(isStochasticNode('lfo', { shape: 1, seed: 7 })).toBe(false)
     expect(isStochasticNode('arpeggiator', { pattern: 4 })).toBe(true)
     expect(isStochasticNode('arpeggiator', { pattern: 1 })).toBe(false)
     for (const type of ['oscillator', 'filter', 'envelope', 'gain', 'reverb', 'output']) expect(isStochasticNode(type, {}), type).toBe(false)

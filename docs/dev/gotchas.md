@@ -307,10 +307,11 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   and trust the scene rows. *(engine PI I0, step 4)*
 * **Doubles box in code that runs every block** (native ESM, as the probe runs it). A double passed to or returned from
   a call V8 doesn't inline is boxed: a shared per-sample `fn(a, b, c)`, a `clamp` or `ratioOf` that inlines in one caller
-  and not in another, a draw in a rarely taken branch (`rng.next()`, the lfo's `draw`), beats passed to a scheduler; in
-  Maglev, `Math.min` and `Math.max` are called out of line and box their result. A variable or field boxes on every
-  store when it holds a number or null, or either a computed number or an object's field (`??`, a ternary: the
-  arpeggiator's `nextStep`, the clip launcher's cursor); a class field declared without an initializer starts
+  and not in another, a draw in a rarely taken branch (`rng.next()`, the LFO's `draw()` called from its loop, written
+  out in the loops since), beats passed to a scheduler; in Maglev, `Math.min` and `Math.max` are called out of line
+  and box their result. A variable or field boxes on every store when it holds a number or null, or either a computed
+  number or an object's field (`??`, a ternary: the arpeggiator's `nextStep`, the clip launcher's cursor); a class field
+  declared without an initializer starts
   undefined and keeps its number boxed (`ChannelStrip.volume`); a double field read from objects of many shapes is
   copied (`ParamSpec.step`). So is `x?.field ?? 0` on a double field and `buffer[i] ?? 0` on a typed array (read inside
   a bounds check instead), an imported constant read in a loop or a ternary arm (copy it to a module-local one), a

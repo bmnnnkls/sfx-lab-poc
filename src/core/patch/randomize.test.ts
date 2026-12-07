@@ -165,6 +165,24 @@ describe('what randomizing leaves alone', () => {
     }
   })
 
+  it('the LFO’s `fade`, `retrigger` and `voices` (sound choices, proposed in I5 step 8), fresh and mutated; its shape, rate, sync, depth, `phase` and `seed` roll', () => {
+    for (const [fade, retrigger, voices] of [[0, 0, 1], [2.5, 2, 0]] as const) {
+      let patch = addNode({ nodes: [], connections: [] }, { ...createNode('lfo', 0, 0), id: 'l' })
+      for (const [id, value] of Object.entries({ fade, retrigger, voices })) patch = setNodeParam(patch, 'l', id, value)
+      const rolled: Record<string, Set<number>> = { shape: new Set(), rate: new Set(), depth: new Set(), phase: new Set(), seed: new Set() }
+      for (let seed = 0; seed < 40; seed++) {
+        for (const amount of [1, 0.25]) {
+          const params = randomizeParams(patch, [], { seed, amount }).nodes[0]!.params
+          expect([params.fade, params.retrigger, params.voices], `seed ${seed}, amount ${amount}`).toEqual([fade, retrigger, voices])
+          for (const id of Object.keys(rolled)) rolled[id]!.add(params[id] as number)
+        }
+      }
+      // Every shape is drawn, smooth among them; the numbers spread.
+      expect([...rolled.shape!].sort()).toEqual([0, 1, 2, 3, 4, 5])
+      for (const id of ['rate', 'depth', 'phase', 'seed']) expect(rolled[id]!.size, id).toBeGreaterThan(30)
+    }
+  })
+
   it('a knob bound to a filter’s `res`, directly or through a module’s input, draws only the part of its range that keeps `res` at 0.95 or under, fresh and mutated (the owner, 2026-12-06)', () => {
     const module: ModuleDefinition = {
       id: 'hit',
@@ -434,6 +452,10 @@ describe('the switch (ADR-0008 rule 1)', () => {
    * Retaken at I5 step 6, when the filter's `resonance` (Q 0.1 to 20) became `res` (0 to 1) and it gained `drive` last: its mode and
    * cutoff draw as before, `res` draws in its own range, and the draws after the drive's move along the stream; and again when
    * Randomize left `drive` alone and drew `res` no higher than 0.95 (the owner, 2026-12-05): one draw fewer after `slope`.
+   * Retaken at I5 step 8, when the LFO gained *smooth* as a sixth shape and `phase`, `fade`, `retrigger`, `seed` and `voices` after
+   * its first four: its shape draws over six options (a draw that gave *random* at seeds 7 and 42 gives *smooth*), its rate, sync
+   * and depth draw as before, `phase` and `seed` draw (`fade`, `retrigger` and `voices` are left alone, proposed for the owner), and
+   * the draws after the LFO's move along the stream; the oscillator's, the filter's and the notes' graph are unchanged.
    */
   it('Randomize and Mutate give every seed the result they gave before the switch, and never set it', () => {
     const { definition } = exampleModules[1]!

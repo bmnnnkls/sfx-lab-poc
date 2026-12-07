@@ -7,11 +7,12 @@ export const MAX_DELAY_SECONDS = 8
 export const DELAY_CROSSFADE_SECONDS = 0.02
 
 /** Persisted enum indices: append only, never reorder. A quarter note is one beat.
- * Dotted multiplies by 3/2; triplet by 2/3. */
+ * Dotted multiplies by 3/2; triplet by 2/3. A division is a note value, whatever the project's time signature: 1/1 is four
+ * beats, 2/1 eight and 4/1 sixteen (I5 decision 22; they read `1 bar`, `2 bars` and `4 bars` before, at the same indices). */
 export const DELAY_DIVISIONS = [
   { label: 'Time in beats', beats: 0 },
   ...[1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16].flatMap((beats, index) => {
-    const label = ['1/32', '1/16', '1/8', '1/4', '1/2', '1 bar', '2 bars', '4 bars'][index]!
+    const label = ['1/32', '1/16', '1/8', '1/4', '1/2', '1/1', '2/1', '4/1'][index]!
     return [{ label, beats }, { label: `${label} dotted`, beats: beats * 1.5 }, { label: `${label} triplet`, beats: beats * 2 / 3 }]
   }),
 ] as const

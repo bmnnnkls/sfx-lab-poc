@@ -59,7 +59,7 @@ describe('lfo', () => {
     expect(crossings(out!)).toBeLessThanOrEqual(5)
   })
 
-  it.each([0, 1, 2, 3, 4])('shape %i stays within ±depth, and uni within 0..depth', (shape) => {
+  it.each([0, 1, 2, 3, 4, 5])('shape %i stays within ±depth, and uni within 0..depth', (shape) => {
     const [out, uni] = render('lfo', { shape, rate: 7, depth: 0.5 }, [null], ONE_SECOND)
     expect(Math.max(...out!)).toBeLessThanOrEqual(0.5 + 1e-6)
     expect(Math.min(...out!)).toBeGreaterThanOrEqual(-0.5 - 1e-6)

@@ -56,20 +56,28 @@ export interface ReferenceRender {
 
 // ---- Stochastic renders
 
-/** The `lfo` shape and `arpeggiator` pattern that draw random numbers (the last of their options). */
+/** The `lfo` shapes and the `arpeggiator` pattern that draw random numbers (the LFO's *random* and *smooth*, I5 step 8; the arpeggiator's last). */
 const LFO_RANDOM_SHAPE = 4
+const LFO_SMOOTH_SHAPE = 5
 const ARPEGGIATOR_RANDOM_PATTERN = 4
 
 /**
  * Whether a node draws random numbers: it has a `seed` parameter (noise, random, perlin, geiger: every user of `dsp/random.ts`), or it
- * is an LFO set to its random shape or an arpeggiator set to its random pattern, which draw from a generator of their own (ADR-0012
- * rule 1 moves those onto the note-on counter too). A reseed or that move changes such a render at every frame and no sound. It reads
- * the stored `shape` and `pattern` only: a switch to random that is wired in or automated is not seen (no content does that today).
+ * is an LFO set to its random or smooth shape or an arpeggiator set to its random pattern, which draw from a generator of their own
+ * (ADR-0012 rule 1 moves those onto the note-on counter too). A reseed or that move changes such a render at every frame and no sound.
+ * The LFO has a `seed` since I5 step 8, read by those two shapes only, so an LFO on another shape stays exact. It reads the stored
+ * `shape` and `pattern` only: a switch to random that is wired in or automated is not seen (no content does that today).
  */
-export const isStochasticNode = (type: string, params: Readonly<Record<string, number>> | undefined): boolean =>
-  (findNodeDefinition(type)?.params.some((param) => param.id === 'seed') ?? false) ||
-  (type === 'lfo' && Math.round(params?.shape ?? 0) === LFO_RANDOM_SHAPE) ||
-  (type === 'arpeggiator' && Math.round(params?.pattern ?? 0) === ARPEGGIATOR_RANDOM_PATTERN)
+export const isStochasticNode = (type: string, params: Readonly<Record<string, number>> | undefined): boolean => {
+  if (type === 'lfo') {
+    const shape = Math.round(params?.shape ?? 0)
+    return shape === LFO_RANDOM_SHAPE || shape === LFO_SMOOTH_SHAPE
+  }
+  return (
+    (findNodeDefinition(type)?.params.some((param) => param.id === 'seed') ?? false) ||
+    (type === 'arpeggiator' && Math.round(params?.pattern ?? 0) === ARPEGGIATOR_RANDOM_PATTERN)
+  )
+}
 
 const holdsRandomNode = (value: unknown): boolean => {
   if (value === null || typeof value !== 'object') return false

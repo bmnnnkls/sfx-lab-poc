@@ -14,7 +14,7 @@ test('delay divisions report limits at project tempo and survive undo/reload', a
   const timing = page.getByLabel('Delay timing', { exact: true })
   await expect(timing).toContainText('1/8 dotted · 0.450 s at 100 BPM')
   const division = page.getByRole('combobox', { name: 'Beat division', exact: true })
-  await division.selectOption({ label: '4 bars dotted' })
+  await division.selectOption({ label: '4/1 dotted' })
   await expect(timing).toContainText('Requested 14.400 s exceeds capacity; capped at 8 s')
   await page.screenshot({ path: testInfo.outputPath('delay-limit.png') })
   await page.getByRole('button', { name: 'Undo', exact: true }).click()

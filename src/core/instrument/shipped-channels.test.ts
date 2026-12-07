@@ -20,6 +20,8 @@ import { type GraphPlan, type InstrumentPlan, type PlanStage, compileGraphPlan, 
  * math nodes), no width and no wide node. Written again at I5 step 5 (the oscillator's four new parameters, `width`, `phase`,
  * `retrigger` and `lofi`, and the two FM rewires' math nodes fewer): 24 graphs moved, each by mono buffers only, no wide node.
  * Written again at I5 step 6 (the filter's `drive`, appended last): 35 graphs moved, each by mono buffers only, no wide node.
+ * Written again at I5 step 7 (the envelope's 7 new slots: 34 graphs moved) and step 8 (the LFO's 5 new slots: 4 graphs moved),
+ * each by mono buffers only, no wide node.
  */
 
 const SETTINGS = { sampleRate: 48000 }

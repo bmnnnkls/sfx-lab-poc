@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { VELOCITY, VELOCITY_DONE, VELOCITY_FROM } from '../../src/core/dsp/voice-facts'
-import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, envelopeCases, filterCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
+import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, envelopeCases, filterCases, lfoCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -127,6 +127,39 @@ describe('node cpu harness', () => {
     }
     expect(block.finite).toBe(true)
     expect(levels.size).toBeGreaterThan(50)
+  })
+
+  it('runs the LFO smooth, in one-shot, with a fade and in block mode, after the others: the plain row has none of them', () => {
+    const lfos = lfoCases()
+    expect(lfos.map((nodeCase) => nodeCase.id)).toEqual(['node/lfo/smooth', 'node/lfo/one-shot', 'node/lfo/fade', 'node/lfo/block'])
+    expect(lfos.map((nodeCase) => nodeCase.ctx.hop)).toEqual([1, 1, 1, 128])
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/lfo')!
+    // A second and 50 blocks: the last block a little after a rise of the 2 Hz gate.
+    plain.run(RING_BLOCKS + 50)
+    for (const nodeCase of lfos.slice(0, 3)) {
+      nodeCase.run(RING_BLOCKS + 50)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
+    // One-shot holds: over a second of blocks, many end on the same value as the block before.
+    const oneShot = lfos[1]!
+    let same = 0
+    let before = Number.NaN
+    for (let b = 0; b < RING_BLOCKS; b++) {
+      oneShot.run(1)
+      if (oneShot.outputs[0]![127] === before) same++
+      before = oneShot.outputs[0]![127]!
+    }
+    expect(same).toBeGreaterThan(100)
+    // In block mode one frame a call: over a second of blocks the sine moves through its range.
+    const block = lfos[3]!
+    const levels = new Set<number>()
+    for (let b = 0; b < RING_BLOCKS; b++) {
+      block.run(1)
+      levels.add(block.outputs[0]![0]!)
+    }
+    expect(block.finite).toBe(true)
+    expect(levels.size).toBeGreaterThan(300)
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

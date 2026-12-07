@@ -179,7 +179,7 @@ describe('the declared tails hold at the settings: the output is 80 dB down by t
     expect(SLOWEST_TEMPO).toBe(MIN_TEMPO)
     expect(gapAt('delay', { time: 0.3 })).toBeCloseTo(0.3, 12)
     expect(gapAt('delay', { time: 0.1 })).toBeCloseTo(0.1, 12)
-    // A quarter note synced: 1.5 s at 40 BPM; 4 bars dotted: the line's 8 s.
+    // A quarter note synced: 1.5 s at 40 BPM; 4/1 dotted: the line's 8 s.
     expect(gapAt('delay', { sync: 1, division: 10 })).toBeCloseTo(1.5, 12)
     expect(gapAt('delay', { sync: 1, division: 23 })).toBe(8)
     expect(tailAt('delay')).toBeLessThan(5)

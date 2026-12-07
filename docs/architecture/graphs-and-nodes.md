@@ -420,7 +420,7 @@ output you wire into another node's input.
   a seeded generator so voices agree and tests are reproducible); *Rate* 0.05–30 Hz, *Depth*. Two outputs: `out` swings
   ±depth (vibrato, panning-style effects) and `uni` stays within 0..depth (tremolo, cutoff sweeps). The optional
   `gate` input restarts the cycle on a rising edge, so each note gets the same modulation; unconnected it free-runs.
-  *Sync* `beat` reads *Rate* in cycles per beat of the project's tempo (1 is once a beat, 0.25 once a bar) instead of hertz, so the LFO keeps
+  *Sync* `beat` reads *Rate* in cycles per beat of the project's tempo (1 is once a beat, 0.25 once in four beats) instead of hertz, so the LFO keeps
   time when the tempo changes (see "Tempo in the DSP"); the card's picture, which only knows hertz, shows a rough number of cycles then.
 * **Filter cutoff modulation** is a route on `cutoff` (ADR-0004): on its logarithmic knob, so a source routed at a depth of one octave
   per unit (1 over the knob's 9.97 octaves) raises it an octave at 1, the sum clamped to 20 Hz–20 kHz. Under it the coefficients are

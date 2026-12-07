@@ -257,8 +257,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   into their seed (`voiceSeed`: `seed + salt * 10007` with `voices` *differ*, the typed seed with *same*), through an enum parameter
   `voices` (`voicesParam`; `differ` is the default for Noise, Geiger and Random, `same` for Perlin, whose Retrig exists so that every note
   wanders alike). Slot 0 and any node outside a voice are the typed seed either way, so a single note sounds as it did. A slot depends only
-  on the order of the notes (the pool hands out the lowest free one), so a render is still the same every time. The LFO's random shape is
-  not salted: its voices agree on purpose. *Noise*: white, pink
+  on the order of the notes (the pool hands out the lowest free one), so a render is still the same every time. The LFO's random and smooth
+  shapes take a `seed` and `voices` too, `same` by default, so its voices agree as they always did. *Noise*: white, pink
   (Kellet's three-pole filter, gain 0.11 so its peak stays under 1) or brown (leaky random walk, clamped), with a level. *Perlin
   noise*: fractal 1D gradient noise (`gradientNoise`, `fractalNoise`: octaves, persistence, quintic fade), outputs `out` and `uni`
   like the LFO, optional `Retrig` input restarts the wander. *Geiger*: a Poisson process (each sample has the chance

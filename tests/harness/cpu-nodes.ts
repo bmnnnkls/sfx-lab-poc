@@ -422,6 +422,28 @@ export const envelopeCases = (): NodeCase[] => {
   ]
 }
 
+/**
+ * The LFO beyond its plain row (I5 step 8), after the envelope's so every row keeps its place, each on the plain row's 2 Hz gate (a
+ * restart every half second): the smooth shape (a draw a cycle and the curve between, the restart leaving from where it is;
+ * `node/lfo/smooth`); one-shot at 5 Hz, which runs a cycle from each rise and holds for the rest of the half second
+ * (`node/lfo/one-shot`); a fade of a quarter second from each rise, so half of every block is fading (`node/lfo/fade`); and the
+ * plain LFO in block mode, one rendered frame standing for a block of 128 (`renderHops`; `node/lfo/block`; the executor keeps a
+ * node whose gate is wired at full rate, ADR-0005, so the gate is not read there and the row times the hop loop). *Differ* has no
+ * row: it moves the seed at a start, and nothing per frame.
+ */
+export const lfoCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  const lfo = requireNodeDefinition('lfo')
+  const named = (nodeCase: NodeCase, id: string): NodeCase => new NodeCase(nodeCase.row, id, nodeCase.ctx, nodeCase.copies)
+  const block: ProcessContext = { ...ctx, frames: 1, hop: BLOCK_SIZE }
+  return [
+    named(caseOf(lfo, false, ctx, {}, undefined, 'normal', { shape: 5 }), 'node/lfo/smooth'),
+    named(caseOf(lfo, false, ctx, {}, undefined, 'normal', { retrigger: 2, rate: 5 }), 'node/lfo/one-shot'),
+    named(caseOf(lfo, false, ctx, {}, undefined, 'normal', { fade: 0.25 }), 'node/lfo/fade'),
+    named(caseOf(lfo, false, block), 'node/lfo/block'),
+  ]
+}
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -440,7 +462,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases(), ...lfoCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

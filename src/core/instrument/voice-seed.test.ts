@@ -53,3 +53,32 @@ describe('noise in a chord', () => {
     }
   })
 })
+
+/** lfo -> output: the LFO's smooth random shape heard directly, in every voice of a chord (I5 step 8). */
+const lfoPatch = (voices: 'differ' | 'same', seed = 1): Patch => {
+  const lfo = createNode('lfo', 0, 0)
+  const out = createNode('output', 0, 0)
+  let patch = [lfo, out].reduce(addNode, { nodes: [], connections: [] } as Patch)
+  for (const [id, value] of Object.entries({ shape: 5, rate: 9, depth: 0.5, voices: voices === 'differ' ? 0 : 1, seed })) patch = setNodeParam(patch, lfo.id, id, value)
+  return connect(patch, { node: lfo.id, port: 'out' }, { node: out.id, port: 'in' })
+}
+
+describe('an LFO on its random shapes in a chord (I5 step 8)', () => {
+  it('with Voices on same every voice moves alike, exactly twice the level for two; on differ the voices move apart', () => {
+    const same = lfoPatch('same')
+    expect(play(same, [60, 64])).toEqual(play(same, [60]).map((v) => v * 2))
+    const differ = lfoPatch('differ')
+    const two = play(differ, [60, 64])
+    expect(two).not.toEqual(play(differ, [60]).map((v) => v * 2))
+    // The first voice is slot 0, which keeps the typed seed: one note sounds as under same.
+    expect(play(differ, [60])).toEqual(play(same, [60]))
+  })
+
+  it('renders the same every time for the same notes and seed, and another seed differs (ADR-0012)', () => {
+    for (const voices of ['differ', 'same'] as const) {
+      const patch = lfoPatch(voices, 23)
+      expect(play(patch, [60, 64, 67])).toEqual(play(patch, [60, 64, 67]))
+      expect(play(patch, [60, 64, 67])).not.toEqual(play(lfoPatch(voices, 24), [60, 64, 67]))
+    }
+  })
+})
