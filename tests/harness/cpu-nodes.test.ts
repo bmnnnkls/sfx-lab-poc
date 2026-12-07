@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
-import { RING_BLOCKS, TRIAL_BLOCKS, filterCases, nodeCases, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
+import { VELOCITY, VELOCITY_DONE, VELOCITY_FROM } from '../../src/core/dsp/voice-facts'
+import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, envelopeCases, filterCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -94,6 +95,38 @@ describe('node cpu harness', () => {
       expect(nodeCase.finite, nodeCase.id).toBe(true)
       expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
     }
+  })
+
+  it('runs the envelope with its curves at 1 and −1 and with `velocity` 1 on a ramping velocity, full rate and in block mode, after the others: the plain row has none of them', () => {
+    const envelopes = envelopeCases()
+    expect(envelopes.map((nodeCase) => nodeCase.id)).toEqual(['node/envelope/curves=1', 'node/envelope/curves=-1', 'node/envelope/velocity-ramp', 'node/envelope/velocity-ramp/block'])
+    expect(envelopes.map((nodeCase) => nodeCase.ctx.hop)).toEqual([1, 1, 1, 128])
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/envelope')!
+    // A second and 110 blocks: every stage passed, and the last block in the release (the gate falls 0.25 s into each half second).
+    plain.run(RING_BLOCKS + 110)
+    for (const nodeCase of envelopes.slice(0, 3)) {
+      nodeCase.run(RING_BLOCKS + 110)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
+    // The ramp case takes the ramping path: its voice is mid-ramp at every block (the fact never arrives), and its output is not
+    // that of the same case with the velocity held at the ramp's target (the plain context's voice, 0.8).
+    const ramp = envelopes[2]!
+    const facts = ramp.ctx.voice!
+    expect([facts[VELOCITY_FROM], facts[VELOCITY], facts[VELOCITY_DONE]]).toEqual([0.2, 0.8, 0])
+    const arrived = caseOf(requireNodeDefinition('envelope'), false, nodeContext(), {}, undefined, 'normal', { velocity: 1 })
+    expect(arrived.ctx.voice![VELOCITY]).toBe(0.8)
+    arrived.run(RING_BLOCKS + 110)
+    expect(Array.from(ramp.outputs[0]!)).not.toEqual(Array.from(arrived.outputs[0]!))
+    // In block mode one frame a call, the gate read at it: over a second of blocks the level rises and falls.
+    const block = envelopes[3]!
+    const levels = new Set<number>()
+    for (let b = 0; b < RING_BLOCKS; b++) {
+      block.run(1)
+      levels.add(block.outputs[0]![0]!)
+    }
+    expect(block.finite).toBe(true)
+    expect(levels.size).toBeGreaterThan(50)
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

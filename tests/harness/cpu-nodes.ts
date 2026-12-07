@@ -397,6 +397,31 @@ export const filterCases = (): NodeCase[] => {
   return [caseOf(filter, false, ctx, {}, undefined, 'normal', { drive: 0.5 }), caseOf(filter, false, ctx, {}, undefined, 'normal', { res: 1 }), caseOf(filter, false, ctx, {}, undefined, 'high')]
 }
 
+/**
+ * The envelope beyond its plain row (I5 step 7), after the filter's so every row keeps its place: its three curves at 1 and at −1
+ * (each segment's constants `M`, `ADD` and an anchor; `node/envelope/curves=1`, `/curves=-1`); its `velocity` at 1 in a voice whose
+ * velocity fact ramps from 0.2 to 0.8 and never arrives, so every block takes the path under a moving scale (`processVarying`,
+ * `fillScales` over the block; `node/envelope/velocity-ramp`); and the same in block mode, one rendered frame standing for a block of
+ * 128 (`renderHops`, `fillScales` once a rendered frame; `node/envelope/velocity-ramp/block`; its one rendered frame is the
+ * 128th of the ramp, so `fillScales` reads the target there, not a value along the way), its gate the 2 Hz one, read
+ * at each block's first frame. (The executor keeps a node whose gate is wired at full rate, ADR-0005; the row times the hop loop.)
+ */
+export const envelopeCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  const envelope = requireNodeDefinition('envelope')
+  const named = (nodeCase: NodeCase, id: string): NodeCase => new NodeCase(nodeCase.row, id, nodeCase.ctx, nodeCase.copies)
+  const curves = (curve: number) => ({ attackCurve: curve, decayCurve: curve, releaseCurve: curve })
+  const voice = voiceFacts({ frequency: NOTE_FREQUENCY, velocity: 0.8, velocityFrom: 0.2, velocityDone: 0, gate: true, trigger: 1 })
+  const ramping: ProcessContext = { ...ctx, voice }
+  const block: ProcessContext = { ...ramping, frames: 1, hop: BLOCK_SIZE }
+  return [
+    named(caseOf(envelope, false, ctx, {}, undefined, 'normal', curves(1)), 'node/envelope/curves=1'),
+    named(caseOf(envelope, false, ctx, {}, undefined, 'normal', curves(-1)), 'node/envelope/curves=-1'),
+    named(caseOf(envelope, false, ramping, {}, undefined, 'normal', { velocity: 1 }), 'node/envelope/velocity-ramp'),
+    named(caseOf(envelope, false, block, {}, undefined, 'normal', { velocity: 1 }), 'node/envelope/velocity-ramp/block'),
+  ]
+}
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -415,7 +440,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

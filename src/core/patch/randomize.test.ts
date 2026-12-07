@@ -149,6 +149,22 @@ describe('what randomizing leaves alone', () => {
     }
   })
 
+  it('the envelope’s `delay`, `hold` and `loop` (sound choices, the owner, 2026-12-07), fresh and mutated; its curves and `velocity` roll', () => {
+    for (const [delay, hold, loop] of [[0, 0, 0], [0.4, 1.5, 1]] as const) {
+      let patch = addNode({ nodes: [], connections: [] }, { ...createNode('envelope', 0, 0), id: 'e' })
+      for (const [id, value] of Object.entries({ delay, hold, loop })) patch = setNodeParam(patch, 'e', id, value)
+      const rolled: Record<string, Set<number>> = { attackCurve: new Set(), decayCurve: new Set(), releaseCurve: new Set(), velocity: new Set() }
+      for (let seed = 0; seed < 40; seed++) {
+        for (const amount of [1, 0.25]) {
+          const params = randomizeParams(patch, [], { seed, amount }).nodes[0]!.params
+          expect([params.delay, params.hold, params.loop], `seed ${seed}, amount ${amount}`).toEqual([delay, hold, loop])
+          for (const id of Object.keys(rolled)) rolled[id]!.add(params[id] as number)
+        }
+      }
+      for (const [id, values] of Object.entries(rolled)) expect(values.size, id).toBeGreaterThan(40)
+    }
+  })
+
   it('a knob bound to a filter’s `res`, directly or through a module’s input, draws only the part of its range that keeps `res` at 0.95 or under, fresh and mutated (the owner, 2026-12-06)', () => {
     const module: ModuleDefinition = {
       id: 'hit',
@@ -248,6 +264,42 @@ describe('what randomizing leaves alone', () => {
           expect(use['osc:lofi'], `seed ${seed}, amount ${amount}`).toBe(1)
         }
       }
+    })
+
+    it('a knob exposing an inner envelope’s `delay`, `hold` or `loop` is left alone, one module further in too; one exposing its curve rolls', () => {
+      const shaped: ModuleDefinition = {
+        id: 'shaped',
+        name: 'Shaped',
+        patch: { nodes: [{ ...createNode('envelope', 0, 0), id: 'env' }], connections: [] },
+        inputs: [],
+        outputs: [],
+        knobs: ['delay', 'hold', 'loop', 'attackCurve'].map((param) => ({ id: `env:${param}`, label: param, node: 'env', param })),
+      }
+      const wrapped: ModuleDefinition = {
+        id: 'wrapped',
+        name: 'Wrapped',
+        patch: { nodes: [{ ...createModuleUse(shaped, 0, 0), id: 's' }], connections: [] },
+        inputs: [],
+        outputs: [],
+        knobs: [{ id: 's:env:hold', label: 'Hold', node: 's', param: 'env:hold' }],
+      }
+      const uses: Patch = {
+        nodes: [
+          { ...createModuleUse(shaped, 0, 0), id: 'use', params: { 'env:delay': 0.2, 'env:hold': 0.3, 'env:loop': 1, 'env:attackCurve': 0 } },
+          { ...createModuleUse(wrapped, 0, 0), id: 'nested', params: { 's:env:hold': 0.7 } },
+        ],
+        connections: [],
+      }
+      const curves = new Set<number>()
+      for (let seed = 0; seed < 20; seed++) {
+        for (const amount of [1, 0.25]) {
+          const next = paramsOf(randomizeParams(uses, [shaped, wrapped], { seed, amount }))
+          expect([next.use!['env:delay'], next.use!['env:hold'], next.use!['env:loop']], `seed ${seed}, amount ${amount}`).toEqual([0.2, 0.3, 1])
+          expect(next.nested!['s:env:hold'], `seed ${seed}, amount ${amount}`).toBe(0.7)
+          curves.add(next.use!['env:attackCurve']!)
+        }
+      }
+      expect(curves.size).toBeGreaterThan(20)
     })
 
     it('ends at a module that reaches a use of itself (`topAt`’s stack): a knob bound to its input, which leads to a use of the same module inside it, draws over its whole range', () => {

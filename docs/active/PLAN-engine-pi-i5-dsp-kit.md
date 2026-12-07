@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 6 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 7 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -586,6 +586,9 @@ than at 0.95, in place of "pulled down to the input's level" (a loud input with 
 24 dB only the second section is bounded and goes on to self-oscillation, the first staying at Q 10 over 0.95 (two
 bounded sections read +14 dBFS); and about −30 dBc of intermodulation on a loud chord at 0.98 is kept as character
 (none under about −30 dBFS a tone).
+After the first listening check (all fine, no notes) and step 7's review the owner made two more calls (2026-12-07):
+*Randomize* leaves the envelope's `delay`, `hold` and `loop` alone and draws its curves and `velocity`; and a curve's
+knob maps to its time constants by c·|c|, the strong shapes at the ends of its travel.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -837,3 +840,45 @@ verified, golden 184 exact).
 The owner's first listening check: [its page](../measurements/engine-pi-i5/listening-1.md) of 33 rows and the script
 that lays out its pairs and renders its demos in `463e04a`; the owner listened on 2026-12-06 and found it all fine, with
 no notes, so X34's and the swell's tripwires did not trip.
+
+Step 7: the envelope (senior; one review round with no blocker, two rework rounds by a fresh senior, the second on tests
+only). The node as the
+Design has it: `delay`, `attack`, `hold`, `decay`, `sustain`, `release`, `attackCurve`, `decayCurve`, `releaseCurve`,
+`loop`, `velocity`, in that order (no reader outside the node takes its parameters by index). A curve c moves its
+segment through λ = 23.03·c·|c| time constants (23.03 = 5 ln 100): at +1 it has covered 99% of its way after a fifth of
+its time, at −1 it mirrors that (1% at four fifths; the Design's "at ±1" holds at +1 only); the square spreads the
+audible shapes over the knob (the owner kept it, 2026-12-07); under |λ| 1e-4 the segment is the straight line. Per frame
+one multiply and one add on a distance from an anchor (the target above 0, the start below, so a long segment keeps its
+precision), the constants from `expm1` worked out at the block's start when a value changed and every 16 frames under a
+buffer; curve 0 is the old arithmetic bit for bit (checked against it over a million frames). A segment entered part
+way (a retrigger, the loop's restart from the sustain) goes on along its own shape at its own rate, as the straight line
+did. Readings where the Design leaves room: a retrigger during a release lets that release run on through the delay (from
+silence the delay waits at 0); hold waits ⌈hold·rate⌉ frames; the loop restarts the attack from the sustain level without
+the delay, and switching it on in the sustain starts the cycle there; `velocity` reads the `VELOCITY` fact along its
+ramp, the Note node's arithmetic, so a mono retrigger does not step the scale; outside a voice it is 1. The level has no
+feedback, so no flush. *Randomize* leaves `delay`, `hold` and `loop` alone and draws the curves and `velocity` (the
+owner, 2026-12-07; a top-level control bound to them is still drawn, as for `drive`). `shipped-channels.json` retaken:
+34 patch lines grew by 7 mono parameter slots per envelope, nothing else moved; the pinned signatures hold.
+
+Figures at 48 kHz: segment ends at curves −1, 0 and 1 within one frame (attack 480 or 481 of 480, decay 960 or 961,
+release 1441 of 1440; the reviewers found the same at 44.1 and 96 kHz and over 6 s); a retrigger in every stage, curves
+−1, 0 and 1, loop off and on, the largest step −66.4 dBFS, at mid-level at ±1 −69.5 to −75.9 dBFS (the curve's own
+steepness, no step of its own); block mode bit for bit at 128, 100, 7 and mixed blocks with curves, delay, hold, loop and a
+ramping velocity; a constant buffer against the same value set 0 apart (the buffered path bit for bit the plain one);
+velocity 1 at a note of 0.5 exactly half. Cost, µs a block: `node/envelope` 0.344 (gate 0.35; 0.216 at HEAD, +57%: the
+per-block derive and the output scale), the new cases `curves=1` 0.350, `curves=-1` 0.337, `velocity-ramp` 0.913,
+`velocity-ramp/block` 0.275; under a buffer 2.60 to 3.09 times the constant row (I4b 2.15; 3.0 to 3.5 before the
+rework skipped the derive of a straight segment); no other node row more than 10% slower; every envelope case 0 B a
+block in the probe, and no scene moved beyond noise. Golden 184 exact.
+
+What the reviews found and the rework changed: a retrigger test at ±1 hit only where the level was pinned (now mid-level);
+the buffered path was held to 1e-4 where it is bit for bit (now exact); the harness ran the envelope only at its defaults
+(four cases now: curves ±1, a ramping velocity, block mode); a straight segment re-derived every 16 frames under a buffer
+for nothing; the second round added a test that alternates plain and buffered blocks while the curves switch between 0
+and curved (bit for bit with a plain-only twin; it fails when the skip writes the cache), and made the `velocity-ramp`
+case prove it ramps. Left for step 10: the rest of the cost under a buffer (the per-frame moves tests, `held.lane` for
+unbuffered parameters) and the constant row's 0.006 µs of headroom. Recorded: `example-projects.md`'s "the envelope node
+is linear" and the preview's ADSR drawing are step 11's and 12's; the `velocity-ramp/block` row is synthetic (the
+executor never runs an envelope with a wired gate in block mode, and its one frame reads the ramp's target). Gate:
+typecheck clean, `npm test` 7955 passed, golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
+passed after the last change. Commit `STEP7HASH`.

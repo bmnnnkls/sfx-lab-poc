@@ -36,8 +36,10 @@ vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('
  * row keeps its place) and the routing scene (`routingScene`: velocity layers, a router, a switch, a crossfader and a selector under a
  * fast LFO, I4b step 8), which must read 0. After the power scenes, the oscillator with its `pm` and its `sync` wired and at `high`
  * (`node/oscillator/pm`, `/sync`, `/high`, the rest of `wiredCases`, I5 step 5), and the filter with its drive, at `res` 1 and at `high`
- * (`node/filter/drive`, `/res`, `/high`, `cpu-nodes.ts`'s `filterCases`, I5 step 6), which must read 0. Last of all the DSP kit's helpers
- * alone as their cost rows run them (`alloc/kit/<name>`, `cpu-kit.ts`'s `kitCases`, I5 step 2 on), which must read 0.
+ * (`node/filter/drive`, `/res`, `/high`, `cpu-nodes.ts`'s `filterCases`, I5 step 6), which must read 0. Then the DSP kit's helpers
+ * alone as their cost rows run them (`alloc/kit/<name>`, `cpu-kit.ts`'s `kitCases`, I5 step 2 on), which must read 0. Last of all the
+ * envelope with its curves at ±1 and with `velocity` on a ramping velocity, at full rate and in block mode (`node/envelope/curves=1`,
+ * `/curves=-1`, `/velocity-ramp`, `/velocity-ramp/block`, `cpu-nodes.ts`'s `envelopeCases`, I5 step 7), which must read 0.
  * Since I4a step 6 note events are rows of reused lists with numeric identities, which allocate nothing in a range. A few scenes still
  * read a byte or two a block from paths that run once a note and stay at a lower tier (the parameter table and the Note node in a
  * block a note splits) and from the commands of the live scene, the state the owner accepted (BACKLOG X24).

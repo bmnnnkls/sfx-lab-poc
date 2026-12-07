@@ -22,7 +22,7 @@ deciders: project owner
    |---|---|
    | `oscillator` | Band-limited VA oscillator (ADR-0011): sine, saw, pulse and triangle (the pulse at *square*'s index); `width`, `phase`, `retrigger` (free, note) and `lofi` (the naive waves, ADR-0011 rule 1); `pm`, `fm` and `sync` inputs; a `pitch` parameter, without the `frequency` parameter and the `freq` and pitch-CV inputs (ADR-0003, ADR-0004) |
    | `filter` | ZDF SVF (trapezoidal) for all eight modes, the peak and the shelves included; a `res` at which the lowpass, the highpass and the bandpass self-oscillate at 1 (the other modes stop at Q 50); a drive before it (ADR-0011); key tracking as a pitch amount |
-   | `envelope` | Curved DAHDSR with loop and velocity |
+   | `envelope` | DAHDSR: `delay` and `hold` added around `attack`, `decay`, `sustain` and `release`; a curve per moving segment (`attackCurve`, `decayCurve`, `releaseCurve`, −1 to 1, 0 the straight line); a `loop` that cycles attack, hold and decay while the gate is held; a `velocity` amount that scales the output by the voice's velocity fact (as key tracking reads its pitch), whole outside a voice |
    | `lfo` | Adds phase, fade-in, smooth random and retrigger modes |
    | `comb` | Extended Karplus-Strong (its `pitch` parameter comes earlier, in I3) |
    | `reverb` | Lifted with a `spread` option; absorbs *Stereo reverb* (ADR-0006, I3) |
