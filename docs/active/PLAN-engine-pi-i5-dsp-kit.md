@@ -1114,4 +1114,4 @@ note). The gate installed Playwright's Chromium on this machine (`setup.md`'s on
 Gate: typecheck clean, `npm test` 8176 passed (the first full run under a load of 34 timed out six tests in files the
 step does not touch, which pass alone), golden 184 exact, links resolve, every smoke group (285) after the first rework
 and the audio specs (37) on the first build, *pulse* (52) after the second; after the spike's one-line fix `npm test` 8175 passed, two load timeouts again
-passing alone (16). Commit `d27e4a3`.
+passing alone (16). Commit `18acc02`.
