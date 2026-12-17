@@ -1,0 +1,763 @@
+{
+  "scenario": "low",
+  "scene": {
+    "index": 6,
+    "number": 7,
+    "name": "Drop",
+    "requested": "7"
+  },
+  "campaign": null,
+  "set": null,
+  "run": "1",
+  "seconds": 60,
+  "activity": "steady",
+  "check": {
+    "quantumMs": 2.6666666666666665,
+    "pass": true,
+    "underruns": {
+      "events": 0,
+      "duration": 0
+    },
+    "callbacksOverQuantum": 0,
+    "callbacksOverQuantumFromSlices": 0,
+    "gapsOverTwoQuanta": 2,
+    "wholeRun": {
+      "callbacksOverQuantum": 0,
+      "gapsOverTwoQuanta": 3
+    }
+  },
+  "swap": null,
+  "attribution": {
+    "fromSeconds": 2,
+    "quantumMs": 2.6666666666666665,
+    "callbacks": {
+      "withBuild": {
+        "count": 0,
+        "over": 0
+      },
+      "withoutBuild": {
+        "count": 21658,
+        "p50": 0.44,
+        "p99": 1.374,
+        "max": 2.207,
+        "over": 0
+      },
+      "slices": {
+        "count": 0,
+        "over": 0
+      },
+      "withoutSlices": {
+        "count": 21658,
+        "p50": 0.44,
+        "p99": 1.374,
+        "max": 2.207,
+        "over": 0
+      },
+      "overQuantum": []
+    },
+    "gaps": {
+      "limitMs": 5.333333333333333,
+      "over": [
+        {
+          "relativeSeconds": 0.029199,
+          "ms": 27.732,
+          "openingCallbackMs": 0.4,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 1.043
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 18.205154,
+          "ms": 5.334,
+          "openingCallbackMs": 0.16,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        },
+        {
+          "relativeSeconds": 27.085176,
+          "ms": 5.334,
+          "openingCallbackMs": 0.144,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        }
+      ],
+      "afterStart": 2,
+      "byCause": {
+        "command": 0,
+        "collection": 0,
+        "both": 0,
+        "none": 2
+      }
+    },
+    "commands": {
+      "count": 0,
+      "handlerMs": {
+        "count": 0,
+        "over": 0
+      }
+    },
+    "collections": {
+      "major": 0,
+      "minor": 31
+    }
+  },
+  "playout": {
+    "underrunDuration": 0,
+    "underrunEvents": 0,
+    "totalDuration": 59.1186,
+    "averageLatency": 0.028,
+    "minimumLatency": 0,
+    "maximumLatency": 0.028
+  },
+  "diagnostics": false,
+  "hookMode": "instance",
+  "scenes": [
+    {
+      "scene": 6,
+      "requestedBeat": 0,
+      "minimumPatternBeats": 16
+    }
+  ],
+  "harnessSHA256": "2ea2554f5ad24e12db1fc19e6d63f57a7de409bba3d247a48f60b6896a61dfe6",
+  "renderedAudioSeconds": 59.72266666666667,
+  "initialLoad": [
+    4.25439453125,
+    13.52099609375,
+    16.9228515625
+  ],
+  "finalLoad": [
+    4.9248046875,
+    11.9599609375,
+    16.0869140625
+  ],
+  "dataLossOccurred": false,
+  "cpu": "Apple M3 Pro",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "release": "27.3.0",
+    "arch": "arm64",
+    "memoryGB": 36,
+    "node": "v24.22.1"
+  },
+  "dirty": true,
+  "dirtyFiles": [
+    " M docs/BACKLOG.md",
+    " M docs/STATUS.md",
+    " M docs/active/PLAN-engine-pi-i6-release.md",
+    " M docs/active/REPORT-engine-gaps.md",
+    " M docs/active/REPORT-flagship-synth.md",
+    " M docs/architecture/control-nodes-and-panels.md",
+    " M docs/architecture/example-projects.md",
+    " M docs/architecture/graphs-and-nodes.md",
+    " M docs/decisions/README.md",
+    " M docs/decisions/adr/0011-anti-aliasing.md",
+    " M docs/dev/common-changes.md",
+    " M docs/dev/gotchas.md",
+    " M docs/dev/verification.md",
+    " M docs/measurements/INDEX.md",
+    " M docs/measurements/engine-pi-i5/README.md",
+    " M docs/measurements/engine-pi-i5/step-6-moved-renders.md",
+    " M docs/reference/baselines.md",
+    " M docs/reference/formats-and-versions.md",
+    " M docs/reference/limits.md",
+    " M src/core/dsp/nodes/comb.node.ts",
+    " M src/core/dsp/nodes/denormals.test.ts",
+    " M src/core/dsp/nodes/filter.node.ts",
+    " M src/core/dsp/nodes/math/smooth.node.ts",
+    " M src/core/engine/tail.test.ts",
+    " M src/core/engine/tail.ts",
+    " M src/core/instrument/sleep.test.ts",
+    " M src/core/instrument/zipper.test.ts",
+    " M tests/harness/cpu-nodes.test.ts",
+    " M tests/harness/cpu-nodes.ts",
+    " M tests/harness/quality-drive.ts",
+    " M tests/quality/comb.quality.test.ts",
+    " M tests/quality/figures.ts",
+    " M tests/quality/filter.quality.test.ts",
+    "?? docs/active/REPORT-pi-review-2026-12.md",
+    "?? docs/measurements/engine-pi-i5/listening-2.md",
+    "?? scripts/engine-harness/render-listening-2.ts"
+  ],
+  "traceFile": "docs/measurements/engine-pi-i5/worklet/steady-low-scene-7/run-1/trace.json.gz",
+  "elapsed": 62.002,
+  "browser": "156.0.8078.4",
+  "commit": "ff20af7b4c8a50f7dcfbcb07be53d624056f9905",
+  "bundles": {
+    "dist/assets/engine-processor-Bo7HOvp6.js": "c56111a4749baeba7c1170c9f0ade4a9ce659b5d90e6e6ed97b777328642b876"
+  },
+  "traffic": {
+    "statuses": 1723,
+    "clockAnchors": 1,
+    "probes": [
+      {
+        "kind": "capacity-probe",
+        "rate": 48000,
+        "performance": "undefined",
+        "preparation": true
+      }
+    ],
+    "report": {
+      "kind": "capacity-report",
+      "firstState": {
+        "tracks": 16,
+        "playing": true,
+        "automation": false
+      },
+      "frames": 2866688,
+      "quanta": [
+        128
+      ],
+      "nonfinite": 0,
+      "peak": 0.788741946220398,
+      "jump": 0.7795345485210419,
+      "rate": 48000
+    },
+    "latestStatus": {
+      "effective": {
+        "owner": "kick",
+        "revision": 1,
+        "values": {
+          "0": 0.41999998688697815,
+          "1": 0.41999998688697815,
+          "2": 0.30000001192092896,
+          "3": 55,
+          "4": 0.9285714030265808,
+          "5": 1.5,
+          "6": 1.0499999523162842
+        }
+      },
+      "power": {
+        "owner": "kick",
+        "revision": 1,
+        "codes": {
+          "0": 0,
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 0,
+          "10": 0,
+          "11": 0,
+          "12": 0,
+          "13": 0,
+          "14": 0,
+          "15": 0,
+          "16": 0,
+          "17": 0,
+          "18": 0,
+          "19": 0,
+          "20": 0,
+          "21": 0,
+          "22": 0,
+          "23": 0,
+          "24": 0,
+          "25": 0,
+          "26": 0,
+          "27": 0,
+          "28": 0,
+          "29": 0,
+          "30": 0,
+          "31": 0,
+          "32": 0,
+          "33": 0,
+          "34": 0
+        }
+      },
+      "tempo": 125,
+      "automationOverrides": [],
+      "automationOverrideRevision": 0,
+      "automation": [],
+      "playing": true,
+      "mode": "session",
+      "beat": 124.37222222225853,
+      "run": 1,
+      "lap": 0,
+      "peak": 0.12241479009389877,
+      "peaks": {
+        "kick": 0.020281893014907838,
+        "clap": 0,
+        "hat": 0.10100303428775868,
+        "open": 0,
+        "shaker": 0.09067439185361796,
+        "tok": 0,
+        "bass": 0,
+        "stab": 0,
+        "arp": 0.10876026296637424,
+        "drone": 0,
+        "riser": 0,
+        "crash": 0,
+        "dust": 0.0934749436378479,
+        "room": 0.010037687886506318,
+        "echo": 0.023692734241485595,
+        "hall": 3.370593276486033e-7
+      },
+      "nonFinite": 0,
+      "readouts": {
+        "kick": {
+          "n_beat": 0
+        },
+        "bass": {
+          "fx_duck/pump": 0.49046438932418823
+        },
+        "stab": {
+          "fx_duck/pump": 0.3228304386138916
+        },
+        "arp": {
+          "fx_duck/pump": 0.3587005138397217
+        },
+        "drone": {
+          "fx_duck/pump": 0.8046244978904724
+        },
+        "dust": {
+          "n_tick": 1
+        },
+        "echo": {
+          "fx_duck/pump": 0.37300747632980347
+        },
+        "master": {
+          "master_dB": -11.74570369720459,
+          "master_bars": -11.74570369720459
+        }
+      },
+      "tracks": {
+        "kick": {
+          "playingClipId": "kick-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "clap": {
+          "playingClipId": "clap-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "hat": {
+          "playingClipId": "hat-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "open": {
+          "playingClipId": "open-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "shaker": {
+          "playingClipId": "shaker-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "tok": {
+          "playingClipId": "tok-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "bass": {
+          "playingClipId": "bass-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "stab": {
+          "playingClipId": "stab-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "arp": {
+          "playingClipId": "arp-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "drone": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "riser": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "crash": {
+          "playingClipId": "crash-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "dust": {
+          "playingClipId": "dust-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "room": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "echo": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "hall": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        }
+      }
+    },
+    "preparation": [
+      {
+        "kind": "capacity-prepared",
+        "before": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "after": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "prepared": true
+      }
+    ],
+    "readyAfterNodeMs": 269.69999998807907,
+    "firstStatusAfterNodeMs": 273.30000001192093
+  },
+  "edits": 0,
+  "preparation": {
+    "count": 1,
+    "p50": 230.952,
+    "p95": 230.952,
+    "p99": 230.952,
+    "max": 230.952,
+    "overQuantum": 1,
+    "first": 230.952,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 0,
+        "ms": 230.952,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 0.849
+          },
+          {
+            "name": "MinorGC",
+            "ms": 1.011
+          },
+          {
+            "name": "MinorGC",
+            "ms": 1.313
+          },
+          {
+            "name": "MinorGC",
+            "ms": 1.697
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.196
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.16
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.164
+          }
+        ]
+      }
+    ],
+    "audioDeadlineApplies": false
+  },
+  "engine": {
+    "count": 22400,
+    "p50": 0.426,
+    "p95": 0.936,
+    "p99": 1.292,
+    "max": 2.187,
+    "overQuantum": 0,
+    "first": 1.047,
+    "afterFirstTwoSeconds": {
+      "count": 21658,
+      "p50": 0.426,
+      "p95": 0.939,
+      "p99": 1.299,
+      "max": 2.187,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "callback": {
+    "count": 22400,
+    "p50": 0.44,
+    "p95": 0.983,
+    "p99": 1.368,
+    "max": 2.207,
+    "overQuantum": 0,
+    "first": 1.443,
+    "afterFirstTwoSeconds": {
+      "count": 21658,
+      "p50": 0.44,
+      "p95": 0.987,
+      "p99": 1.374,
+      "max": 2.207,
+      "overQuantum": 0
+    },
+    "overruns": [],
+    "firstCallbackBaselineMs": 3.265
+  },
+  "callbackGaps": {
+    "count": 22399,
+    "limitMs": 5.333333333333333,
+    "p50": 2.255,
+    "p99": 5.148,
+    "max": 27.732,
+    "overTwoQuanta": 3,
+    "afterFirstTwoSeconds": {
+      "count": 21658,
+      "p99": 5.149,
+      "max": 5.334,
+      "overTwoQuanta": 2
+    },
+    "over": [
+      {
+        "relativeSeconds": 0.029199,
+        "ms": 27.732,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 1.043
+          }
+        ],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 18.205154,
+        "ms": 5.334,
+        "overlappingGC": [],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 27.085176,
+        "ms": 5.334,
+        "overlappingGC": [],
+        "builds": []
+      }
+    ]
+  },
+  "overhead": {
+    "count": 1000,
+    "p50": 0,
+    "p95": 0.001,
+    "p99": 0.001,
+    "max": 0.017,
+    "overQuantum": 0,
+    "first": 0.017,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "eventNames": [
+    "thread_name",
+    "process_name",
+    "process_uptime_seconds",
+    "ResourceWillSendRequest",
+    "MetaCharsetCheck",
+    "ParseHTML",
+    "EventDispatch",
+    "UpdateLayoutTree",
+    "PrePaint",
+    "Paint",
+    "Layerize",
+    "FrameStartedLoading",
+    "ResourceSendRequest",
+    "ResourceReceiveResponse",
+    "CommitLoad",
+    "ResourceReceivedData",
+    "HTMLDocumentParser::MaybeFetchQueuedPreloads",
+    "EvaluateScript",
+    "v8.compile",
+    "PreloadRenderBlockingStatusChange",
+    "ResourceFinish",
+    "ParseAuthorStyleSheet",
+    "BackgroundProcessor::MaybeStartProcessingResponse",
+    "BackgroundJSStreamManager::TryStartStreamingTask",
+    "BackgroundJSStreamManager::RunScriptStreamingTask",
+    "v8.parseOnBackground",
+    "v8.parseOnBackgroundParsing",
+    "BackgroundJSStreamManager::OnFinishStreaming",
+    "v8.compileModule",
+    "v8.parseOnBackgroundWaiting",
+    "BackgroundJSStreamManager::OnDataPipeReadable",
+    "Layout",
+    "firstMeaningfulPaintCandidate",
+    "firstPaint",
+    "v8.evaluateModule",
+    "V8.GC_HEAP_EXTERNAL_PROLOGUE",
+    "MinorGC",
+    "V8.GC_HEAP_PROLOGUE",
+    "V8.GC_TIME_TO_SAFEPOINT",
+    "V8.GC_SCAVENGER",
+    "V8.GC_HEAP_PROLOGUE_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY",
+    "ComputeWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE",
+    "Parallel scavenge started",
+    "V8.GC_SCAVENGER_SCAVENGE_ROOTS",
+    "V8.GC_SCAVENGER_BACKGROUND_SCAVENGE_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS",
+    "ClearWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_FINALIZE",
+    "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED",
+    "V8.GC_SCAVENGER_FREE_REMEMBERED_SET",
+    "V8.GC_SCAVENGER_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_RESIZE_NEW_SPACE",
+    "V8.GC_MINOR_MS_BACKGROUND_SWEEPING",
+    "V8.GC_BACKGROUND_YOUNG_ARRAY_BUFFER_SWEEP",
+    "V8.GC_HEAP_EPILOGUE_SAFEPOINT",
+    "ArrayBufferSweeper Finished",
+    "V8.GC_HEAP_EPILOGUE",
+    "V8.GC_HEAP_EXTERNAL_EPILOGUE",
+    "BeginRemoteFontLoad",
+    "TimerInstall",
+    "MarkDOMContent",
+    "RemoteFontLoaded",
+    "MarkLoad",
+    "V8.GC_BACKGROUND_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL",
+    "FunctionCall",
+    "RequestAnimationFrame",
+    "V8.GC_BACKGROUND_UNPARK",
+    "V8.GC_SCAVENGER_COMPLETE_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "CancelAnimationFrame",
+    "FireAnimationFrame",
+    "firstContentfulPaint",
+    "largestContentfulPaint::Candidate",
+    "firstMeaningfulPaint",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_RESET_PARALLEL",
+    "HitTest",
+    "TimerRemove",
+    "TimerFire",
+    "Responsiveness.Renderer.UserInteraction",
+    "TimeStamp",
+    "V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED",
+    "V8.GC_MC_INCREMENTAL_START",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_PROLOGUE",
+    "V8.GC_MC_MARK_EMBEDDER_PROLOGUE",
+    "V8.GC_MC_MARK_ROOTS",
+    "Major concurrent marking started",
+    "V8.GC_MC_BACKGROUND_MARKING",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_EPILOGUE",
+    "V8.GC_MC_INCREMENTAL",
+    "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING",
+    "ConcurrentMarking::RunMajor Finished",
+    "Major concurrent marking rescheduled",
+    "MajorGC",
+    "V8.GC_MARK_COMPACTOR",
+    "V8.GC_MC_PROLOGUE",
+    "V8.GC_MC_MARK",
+    "V8.GC_MC_MARK_FINISH_INCREMENTAL",
+    "V8.GC_MC_MARK_CLIENT_HEAPS",
+    "V8.GC_MC_MARK_RETAIN_MAPS",
+    "V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING",
+    "V8.GC_MC_MARK_EMBEDDER_TRACING",
+    "ConcurrentMarking::RunMajor Preempted",
+    "V8.GC_CONSERVATIVE_STACK_SCANNING",
+    "V8.GC_MC_MARK_FULL_CLOSURE_SERIAL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_LINEAR",
+    "V8.GC_MC_CLEAR",
+    "ClearStringTableJob started",
+    "ClearTrivialWeakRefJob started",
+    "ClearTrustedWeakRefJob started",
+    "ClearNonTrivialWeakRefs started",
+    "V8.GC_MC_CLEAR_JOIN_JOB",
+    "V8.GC_MC_CLEAR_WEAK_COLLECTIONS",
+    "V8.GC_MC_CLEAR_SWEEP_WASM_CODE_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_MAPS",
+    "V8.GC_MC_CLEAR_WEAK_LISTS",
+    "V8.GC_MC_CLEAR_FLUSHED_JS_FUNCTIONS",
+    "V8.GC_MC_CLEAR_EXTERNAL_STRING_TABLE",
+    "V8.GC_MC_CLEAR_STRING_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES",
+    "V8.GC_MC_CLEAR_JS_WEAK_REFERENCES",
+    "V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE",
+    "V8.GC_MC_CLEAR_FLUSHABLE_BYTECODE",
+    "V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_NON_TRIVIAL",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRUSTED",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRIVIAL",
+    "V8.GC_MC_SWEEP",
+    "V8.GC_MC_EVACUATE",
+    "V8.GC_MC_EVACUATE_PROLOGUE",
+    "V8.GC_MC_EVACUATE_COPY",
+    "PageEvacuationJob started",
+    "V8.GC_MC_EVACUATE_COPY_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_COPY",
+    "V8.GC_MC_BACKGROUND_SWEEPING",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_CLIENT_HEAPS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN",
+    "PointersUpdatingJob started",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_WEAK",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES",
+    "V8.GC_MC_EVACUATE_CLEAN_UP",
+    "V8.GC_MC_EVACUATE_EPILOGUE",
+    "V8.GC_MC_SWEEP_NEW_LO",
+    "V8.GC_MC_EVACUATE_REBALANCE",
+    "V8.GC_MC_FINISH",
+    "V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_MC_SWEEP_START_JOBS",
+    "V8.GC_MC_EPILOGUE",
+    "V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE",
+    "V8.GC_BACKGROUND_FULL_ARRAY_BUFFER_SWEEP",
+    "Sweeper::ConcurrentMajorSweeper Finished",
+    "V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES",
+    "V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS",
+    "V8.GC_MC_COMPLETE_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_MC_COMPLETE_SWEEPING",
+    "RequestIdleCallback",
+    "FireIdleCallback",
+    "AnimationFrame",
+    "AnimationFrame::FirstUIEvent",
+    "AnimationFrame::Render",
+    "AnimationFrame::StyleAndLayout",
+    "AnimationFrame::Presentation",
+    "AnimationFrame::Script::Compile",
+    "AnimationFrame::Script::Execute",
+    "EventTiming",
+    "Animation"
+  ]
+}

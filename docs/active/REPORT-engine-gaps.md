@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-11-07
-note: "Analysis and the engine PI (BACKLOG X1). Its rules are the ADR drafts in decisions/adr/, one consistent set since 2026-11-07; the decisions in §6 are settled. Open: what I5 drops if time runs short (decided before I5), and 12d and 13a reaching main."
+note: "Analysis and the engine PI (BACKLOG X1). Its rules are the ADR drafts in decisions/adr/, one consistent set since 2026-11-07; the decisions in §6 are settled. Open: 12d and 13a reaching main. I5 is built (one part cut by the owner, the comb's dispersion) and waits for its landing."
 ---
 # Engine gaps: analysis, fixes, and an engine-improvements PI
 
@@ -26,7 +26,8 @@ rebuilt from code.
   3. **The graph's life cycle.** Graphs are compiled on the audio thread; edits cut notes; there is no dormancy.
   4. **The node contract.** Parameters are scalars, there is no reset, tail, latency or stereo-native processing, and
      the hot paths allocate.
-  5. **DSP infrastructure and tooling.** There is no anti-aliasing kit, no quality tests and no CPU harness.
+  5. **DSP infrastructure and tooling.** There is no anti-aliasing kit, no quality tests and no CPU harness (since built:
+     the harness in I0, the kit and the quality tests in I5).
 * **The PI has seven iterations.** The first two leave the sound unchanged and the third changes only parameter ramps, so the refactor can be
   checked against today's hashes. The breaking ones follow, then a hardening iteration with the format bump and the rebuilt examples.
 
@@ -122,7 +123,7 @@ Project edit → diffProject ──cmd──► Engine.apply:  track/setPatch �
 | EG19 | Performance | Any event in any track splits the whole mix into segments | ●● | Per-track sample offsets for note events | C3 | M | — |
 | EG20 | Performance | Idle effects and muted tracks run (P2) | ●● | Declared-tail sleep for effects (in the PI); muted-track suspension (after the PI, P2) | C3 | M | 0008 |
 | EG21 | Robustness | NaN and denormal handling ad hoc | ●● | Sanitize at stage boundaries; guards in feedback nodes | C1 | S | 0003, 0005 |
-| EG22 | DSP | No anti-aliasing kit; naive oscillators | ●●● | BLEP, mipmaps, ADAA, halfband helpers; upgrade the core nodes | C3 | L | 0011, 0014 |
+| EG22 | DSP | No anti-aliasing kit; naive oscillators (built in I5) | ●●● | BLEP, mipmaps, ADAA, halfband helpers; upgrade the core nodes | C3 | L | 0011, 0014 |
 | EG23 | DSP | No latency reporting | ● | `latencySamples` in the contract; compensation later | C2 | S | 0005 |
 | EG24 | DSP | No tail reporting (the bounce special-cases delays) | ● | `tailSeconds` in the contract | C1 | S | 0005 |
 | EG25 | DSP | No node-owned data assets (wavetables, modal tables, IRs) | ●● | Procedural tables in `create()` now; user tables through the sample bank later | C2 | S (design) | — |

@@ -21,8 +21,8 @@ and merges `feat/engine-pi` into `main` once.
   are refused and the v1–v15 migration chain is gone since I2 (its decision 1).
 * **The content rebuilt** in the DSL: Low Light, Glass Rain, the Starters, the demo project and the Factory, on
   routes instead of *Add* and *Map range* chains, the waveshaper in place of the hand-built *Soft clip* module where it
-  landed, `spread` and *Downmix* where the returns used the removed nodes; structural tests kept, audio thresholds
-  retuned.
+  landed, `spread` and *Downmix* where the returns used the removed nodes, and I5's new parameters where a sound wants
+  them (below); structural tests kept, audio thresholds retuned.
 * **The listening pass**: I0's references against I6's renders, in pairs, every scene and item (or the reduced pass
   if time is short: the busiest scene of each example and the Factory starters); anything beyond "the same, cleaner"
   noted and fixed or accepted.
@@ -37,6 +37,37 @@ and merges `feat/engine-pi` into `main` once.
 
 Exit criteria (the report's I6 row): O6 and O7; all smoke groups and audio specs green; merged to `main`.
 
+## What I5 left for I6
+
+I5 ([plan](PLAN-engine-pi-i5-dsp-kit.md)) changed five nodes in place and left the shipped content on their defaults: no
+shipped patch uses a parameter I5 added, and its renders moved only where the oscillator's band-limited edges, the filter's
+structure and the content's conversions moved them. The rebuild may now use, by node:
+
+* **Oscillator**: *pulse* with `width` (audio rate, so an LFO or an envelope on it is pulse-width modulation; the flagship
+  reference already does), `phase`, `retrigger` (`free`, `note`), `lofi`; the inputs `pm` (turns) and `sync` (hard sync);
+  `fm` is a share of the frequency the pitch makes (the content's two FM patches already dropped their multiply).
+* **Filter**: `res` 0 to 1 (Q `0.5 / (1 − res)`, self-oscillation at 1 in the lowpass, the highpass and the bandpass;
+  the content was converted from Q value by value, its statics at most 0.93), `drive` 0 to 1, all eight modes on one
+  structure, a cutoff that may move at audio rate.
+* **Envelope**: `delay`, `hold`, `attackCurve`, `decayCurve`, `releaseCurve`, `loop`, `velocity`. The content's voices
+  that multiply an envelope by itself for a natural decay, and those that scale a gain by the note's velocity, can use a
+  curve and the velocity amount instead.
+* **LFO**: the *smooth* shape, `phase`, `fade`, `retrigger` (`note`, `free`, `one-shot`), `seed`, `voices`.
+* **Comb**: in tune over its range, `position` (no shipped patch has a comb).
+* **The project**: the sound quality (*Normal*, *High*) and *Export at high quality*.
+
+Open points from I5's UI rows (its ledger, step 11), for the UI review:
+
+* the filter's picture is the *Normal* response at every quality (at *High* more than 10 dB apart near 20 kHz for a cutoff
+  of 15 kHz); `filterResponseDb` at twice the rate matches *High*, so the picture would need the project's quality;
+* with degrees chosen, the automation editor's point field still reads and takes a phase in turns;
+* the phase rows' tooltips say "0 to 1 of a cycle" beside "0° to 360°";
+* *Randomize* leaves `drive` and the envelope's `delay`, `hold` and `loop` alone and caps `res` at 0.95, but a top-level
+  control bound to `drive` or to a curve is still drawn.
+
+A tripwire for the listening pass: a restart of an LFO with a fade set drops its level to 0 and fades in, so a retriggered
+LFO's `uni` driving a gain drops for one frame at each restart.
+
 ## Steps (sketch)
 
 v16's fixture and the catalog and bundle bump; the content rebuild, one project at a time, under the
@@ -46,7 +77,10 @@ numbers in `reference/baselines.md`; the merge.
 ## Decisions to sign off (to be filled in)
 
 The listening pass's scope; the UI review's scope (the coarse proposals of I2, I3a, I3b, I4 and I5 together); what
-goes to BACKLOG unfinished; the tag and release note for the merge.
+goes to BACKLOG unfinished; the tag and release note for the merge. Open from I5, for the owner: which of I5's new
+parameters the rebuild sets, and by whose ear; whether the filter's picture follows the project's quality; the phase unit in
+the automation editor and the phase tooltips; whether *Randomize* skips a top-level control bound to `drive` or a curve;
+what the listening pass does if the LFO's one-frame drop on a restart is heard.
 
 ## Changes made while implementing
 

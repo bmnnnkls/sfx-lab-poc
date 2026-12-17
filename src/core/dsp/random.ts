@@ -140,11 +140,10 @@ export const noteRandomInto = (target: Float64Array, index: number, note: number
 const LANE_PHASE_SEED = 127147
 
 /**
- * The phase in [0, 1) an oscillator of unison lane `lane` starts at, after its creation and after `reset()` (ADR-0007 rule 3, I3b
- * decision 13): 0 for lane 0, so one lane is as it always was, and for each other lane a fixed draw of the lane's own seed, the same
- * in every build and every voice, and for every oscillator of the lane. It is a fraction of a cycle, not a time: oscillators at one
- * frequency keep their relation in every lane, but a stack at other ratios (a 2:1 pair) starts at another relative phase in each
- * lane (a time offset per lane, which keeps it, is I5's to weigh). Drawn rather than spread evenly: N phases spread evenly cancel the
+ * The fixed draw in [0, 1) unison lane `lane` starts its oscillators from (ADR-0007 rule 3, I3b decision 13): 0 for lane 0, so one
+ * lane is as it always was, and for each other lane a draw of the lane's own seed, the same in every build and every voice, and for
+ * every oscillator of the lane. The oscillator reads it as a time, not a fraction of a cycle (the draw times 50 ms), so a stack at
+ * any ratio (a 2:1 pair) keeps its relative phase in every lane. Drawn rather than spread evenly: N phases spread evenly cancel the
  * fundamental of a unison's first cycles, where drawn ones add up as unrelated oscillators do.
  */
 export const lanePhase = (lane: number): number => {

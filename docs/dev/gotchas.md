@@ -369,10 +369,16 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   loop-variant for every instance: with I2's flagship in the process the oscillator's `process` ran 45% slower on
   presets with no buffer, and a preset's figure moved with which presets shared the process. Branch once before the loop:
   the no-buffer loop inline in `process` (a call there measured 10% slower in the filter), the buffered loop in a method
-  of its own (the filter's `processSampled`, the oscillator's `processVarying`; the LFO's and Perlin's `renderFrames` split
+  of its own (the filter's and the oscillator's `processVarying`; the LFO's and Perlin's `renderFrames` split
   off block mode for the same reason and still carry the in-loop branch).
-  Two inlined copies of the same hot loop in one `process` cost more than the branch they save. Sixteen nodes still have
+  Two inlined copies of the same hot loop in one `process` cost more than the branch they save. Other nodes still have
   the in-loop shape (BACKLOG X13). *(engine PI I2, steps 3, 7 and 11)*
+* **A per-frame test in a delay's loop made it 2.5 times as slow.** The delay's first denormal flush tested each value it wrote
+  into its line (`if (|y| < 1e-20) y = 0`, as the comb does in its loop): `node/delay` went from 1.32 to 3.28 µs a block, the
+  stereo row and the ping-pong alike, for a cause in V8's code generation that was not found. The pattern that costs nothing: track
+  the smallest magnitude written in the loop (`Math.min` of each `Math.abs`), and at the block's end, only when it is under 1e-20,
+  flush what the block wrote (`flushTiny` in `guard.ts`, which takes the line and two integers, so no double crosses the call).
+  Where the state lives in locals, flush it as it is written back at the block's end. Measure a flush in each node it goes into.
 * **A helper stops being inlined when its caller grows, and then its double boxes.** The strip called scalar
   `balanceLeft` and `balanceRight`, and their results boxed: *no-notes* went from 0 to 48 B a block. The sampler's
   `derive` called `midiToFrequency` and `centsToRatio` until `process` grew by the stereo path, and `node/sampler/curve`

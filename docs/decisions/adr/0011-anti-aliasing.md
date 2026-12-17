@@ -7,8 +7,9 @@ deciders: project owner
 
 ## Context
 
-* The oscillators are naive and alias at high pitches ([limits](../../reference/limits.md)). The planned shapers
-  (waveshaper, folder) alias under drive. The filters are linear biquads.
+* A naive oscillator (the raw saw, square and triangle) aliases at high pitches. Shapers (a waveshaper, a folder)
+  and a filter's drive stage alias when driven. A direct-form biquad has neither a drive nor a resonance that
+  self-oscillates in tune.
 * A flagship's first impression is a bright saw lead and a driven bass. Aliasing there reads as "cheap".
 * CPU is finite but not the blocker: a 3-oscillator voice costs about 11 µs per block
   ([flagship report §1](../../active/REPORT-flagship-synth.md#what-a-flagship-voice-costs-measured)).
@@ -27,6 +28,10 @@ deciders: project owner
    fractional reset for sync. Table-based waves use mipmaps: one level per octave, crossfaded, with tables of 2048
    frames built in `create` for the sample rate. There is no naive mode, except a deliberate *Lo-fi* option where
    aliasing is the point.
+   * **Tables a node owns** (EG25). A node's factory tables are made by its `create` and kept in a cache of its type,
+     keyed by the sample rate; `warmNodeCreates` fills the cache when the engine starts, so no build on the audio thread
+     ever makes one, and `buildUnits` declares what is left. A user's table comes through the sample bank, a WAV of N
+     times 2048 frames. The mipmap builder is written with the first node that has a table.
 2. **Memoryless nonlinearities use first-order ADAA**: the waveshaper's curves and the drive stages in filters. They
    fall back to the midpoint value when the input barely changes. The numerically safe antiderivatives (for example
    `log cosh` written without overflow) live in one shared module.
@@ -66,8 +71,9 @@ deciders: project owner
 
 ## Consequences
 
-* `src/core/dsp/aa/` holds the BLEP, mipmap, ADAA and halfband helpers, with their own tests.
-* Projects get a *Quality* setting. The bounce renders at it, or at `high` when asked.
+* `src/core/dsp/aa/` holds the BLEP, ADAA and halfband helpers, with their own tests. The mipmap builder is not among
+  them: it is written with the first node that has a table, the wavetable oscillator.
+* Projects have a sound quality setting. The bounce renders at it, or at `high` when asked.
 * The DSP of the oscillator and the shapers changes, so this depends on ADR-0002.
 
 ## Related

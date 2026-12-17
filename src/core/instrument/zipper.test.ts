@@ -145,7 +145,7 @@ describe('a route on the filter’s cutoff, audio rate (O1’s slow cutoff sweep
     return out
   }
 
-  it('leaves nothing at the block rate: below −80 dBFS at every multiple of 375 Hz to the Nyquist frequency, those of 3000 Hz included (X8), at ±2 and ±4 octaves, on a constant and beside a tone; held per block, far above it', () => {
+  it('leaves nothing at the block rate: below −80 dBFS at every multiple of 375 Hz to the Nyquist frequency, those of 3000 Hz included, at ±2 and ±4 octaves, on a constant and beside a tone; held per block, far above it', () => {
     for (const depth of [0.2, 0.4]) {
       expect(Math.max(...multiples(render(swept(depth, 'dc')))), `±${depth * 10} octaves, a constant`).toBeLessThan(-80)
       expect(Math.max(...besideTone(multiples(render(swept(depth, 'tone'))))), `±${depth * 10} octaves, the tone`).toBeLessThan(-80)

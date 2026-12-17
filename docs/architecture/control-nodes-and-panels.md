@@ -164,9 +164,9 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   when the base holds still; and a curve under routes is the base frame by frame (ADR-0004 "Rates and smoothing" rule 3). When every
   source holds still through the block (a knob, a chain of math on knobs; its frames the same float32, bit for bit) the value is the
   formula once, with the block functions, and the node gets no buffer, so a panel binding sounds as before, bit for bit, at the cost
-  of a scan of the block's frames. A frame whose base or routes' sum is not a number holds the frame before. The filter and the
-  EQ still take one design per 16 frames under a buffer (ADR-0005 rule 3), which leaves a staircase at the multiples of 3000 Hz on a
-  cutoff sweep, the same as under a block ramp.
+  of a scan of the block's frames. A frame whose base or routes' sum is not a number holds the frame before. The filter works its
+  coefficient out every frame under a buffer; the EQ still takes one design per 16 frames (ADR-0005 rule 3), which leaves a staircase
+  at the multiples of 3000 Hz on a frequency sweep, the same as under a block ramp.
 * **Smoothing** (ADR-0004 "Rates and smoothing" rule 4). A value set from outside the graph (`track/setParam`, `master/setParam`, an
   override, a lane handing its value back, at a stop or a reconfigure as inside a planning horizon) ramps from where the stored value
   is to the new one over the parameter's `smoothMs` (`PlanNode.smoothMs`, `PlanTable.smoothMs`: 10 ms by default, 0 for options,
@@ -465,11 +465,11 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   that moves (an LFO, a note, an oscillator into a socket) cannot be a constant: the stored value is kept and the parameter is listed as
   `moving`, which the card marks with a **~**. The pictures are pure geometry in a fixed 152 x 36 box (`nodePreview(type, values) ->
   shapes`: polylines, areas, rects, dots, tested for the numbers they must show and for staying inside the box with absurd values):
-  *Oscillator* its wave, with cycles following pitch and detune (one at 20 Hz up to eight), the pulse at its width and every wave from its start
-  phase; *Filter* the response of all eight modes, with the peak's and the shelves' gain and the 24 dB slope (`filterResponseDb` in core, the
-  node's own state-variable arithmetic held to its output within 0.1 dB; 20 Hz to 20 kHz on a log axis, -36 to +18 dB, a dim 0 dB line; the drive is not
-  drawn); *Envelope* the DAHDSR (times on a square-root scale so 10 ms and 2 s are both visible; the delay waits at 0, the hold at 1, each segment
-  on its curve, the node's capacitor shape; loop and velocity are not drawn); *LFO* its shape (smooth included) at its rate, from its phase, and as tall as its depth; *Gain* a bar with a tick at unity, *Pan* a dot, *Width* two
+  *Oscillator* its wave at its width and from its phase, one cycle at 20 Hz up to eight; *Filter* every mode's response with its gain and
+  slope, from the node's own arithmetic (`filterResponseDb`, held to the rendered node within 0.1 dB), at *Normal* whatever the project's
+  quality, 20 Hz to 20 kHz on a log axis, the drive not drawn; *Envelope* the DAHDSR with its curves and the release as the node runs it, on
+  a square-root time scale, loop and velocity not drawn; *LFO* its shape at its rate, from its phase, as tall as its depth, fade, retrigger
+  and seed not drawn; *Gain* a bar with a tick at unity, *Pan* a dot, *Width* two
   dots; *Delay* / *Ping-pong* the echoes (a time apart, each the feedback quieter, the first at the mix); *Reverb* the
   decay tail. `hasPreview(type)` says who has one; the card is `PREVIEW_AREA_HEIGHT` taller for it and `nodeHeight` takes that into
   account (wire ends, the marquee and `freeSpot` all use it). The audio-rate effect of a modulation input (an LFO into `cutoff`) is not

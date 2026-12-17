@@ -17,7 +17,7 @@ import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { kitCases } from './cpu-kit'
 import { curvedCases } from './cpu-modulation'
-import { type NodeCase, RING_BLOCKS, combCases, envelopeCases, filterCases, lfoCases, nodeCases, ringFor, wideCases, wiredCases } from './cpu-nodes'
+import { type NodeCase, RING_BLOCKS, combCases, envelopeCases, filterCases, lfoCases, nodeCases, ringFor, waveformCases, wideCases, wiredCases } from './cpu-nodes'
 import { LATENT_TYPE } from './latent-node'
 import { flagshipPatch } from './patches'
 import { type MeasuredRow, median, spread } from './timing'
@@ -2183,13 +2183,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const combed = combCases()
   const combRows = await measureNodeAllocations(combed)
   rows.push(...combRows)
+  // The oscillator as a saw and as a pulse at width 0.5 (I5 step 12), after the comb's, so every row keeps its place.
+  const waved = waveformCases()
+  const waveRows = await measureNodeAllocations(waved)
+  rows.push(...waveRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...filterRows, ...kitRows, ...envelopeRows, ...lfoRows, ...combRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...filterRows, ...kitRows, ...envelopeRows, ...lfoRows, ...combRows, ...waveRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved].map((nodeCase) => nodeCase.id), inlining }
 }

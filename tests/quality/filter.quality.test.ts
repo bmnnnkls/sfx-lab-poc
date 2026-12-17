@@ -59,7 +59,7 @@ describe('the filter at rest is the biquad’s response (decision 13)', () => {
   }, 60_000)
 })
 
-describe('a moving cutoff (BACKLOG X8, X20)', () => {
+describe('a moving cutoff', () => {
   const { sweeps, thumps } = filterFigures()
 
   // On a 1125 Hz sine (`SWEEP_TONE_HZ`): a constant comes out of this structure the same 1 at any cutoff, so it cannot hear a zipper.

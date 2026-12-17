@@ -654,12 +654,12 @@ export const renderComb: CombRender = (pitch, perFrame, frames, input) =>
 /** The comb's glide time, 99% of the way: `comb.node.ts`'s `GLIDE_SECONDS`. */
 export const COMB_GLIDE_SECONDS = 0.0076
 
-/** The note the jump leaves (A2, 110 Hz) and the sine played into the comb there: I4a's scenario (X26), a −40 dBFS sine at the note. */
+/** The note the jump leaves (A2, 110 Hz) and the sine played into the comb there: I4a's scenario, a −40 dBFS sine at the note. */
 export const JUMP_FROM = 45
 export const jumpInput = (frames: number): Float32Array => Float32Array.from({ length: frames }, (_, n) => 0.01 * Math.sin((2 * Math.PI * 110 * n) / SAMPLE_RATE))
 
 /**
- * The comb's own jump (BACKLOG X26), isolated: the comb rings on I4a's 110 Hz sine at its note for a second and more, then its pitch
+ * The comb's own jump, isolated: the comb rings on I4a's 110 Hz sine at its note for a second and more, then its pitch
  * goes to `to` at frame `at`; a twin on the same sine has its pitch at `to` throughout. What the jump writes into the comb's loop is
  * the difference of the two after it, and a step or a corner shows in that difference's second difference. `all` is the largest
  * over the quarter second from the jump; `firstEcho` from the first return of what the jump wrote, one new period after the glide is

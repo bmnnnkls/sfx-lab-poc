@@ -57,6 +57,9 @@ Things that shipped without the check their plan asked for.
   ticked with *Learn* under *Recorded CCs*.
 - **V6 Flaky smoke test**: `library.smoke.spec.ts`, the isolated preview case, reads the saved project right after
   loading the Starter, sometimes before the autosave has written it (2 failures in 5 runs on its own, round 8).
+  A second one, seen once in five rounds of the group (2026-12-17): *a clip's scenes* presses Delete on a clip that stays. Likely the
+  *Library actions* menu, closed by Escape just before, gives the focus back to its button after the test focused the clip. Wait for
+  the focus to be back before moving it.
 - **V7 What the tempo audio spec's fix left** (2026-11-13). `tempo.audio.spec.ts` failed 2 to 6 runs of 8 because
   Chromium now and then hands a worklet's `process` call the quantum before's `currentFrame`, while the audio is in
   order (9 of 24 instrumented runs, every one bit-equal to the offline render); the spec now counts quanta and sends
@@ -225,9 +228,9 @@ Things that shipped without the check their plan asked for.
   [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
   [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
   [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)); I5, the DSP kit
-  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), the full plan, signed off on 2026-12-04), is next; I6 is an outline. Nothing is cut from I5 until the
-  owner says so; the order of a cut is the plan's decision 1. It covers P2 in part (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback
-  pair (G5) are not in it.
+  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)), has its twelve steps built and waits for the owner's second listening
+  check and its landing (one part cut by the owner, the comb's `dispersion`, X37); I6 is an outline. It covers P2 in part
+  (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
 - **X3 Presses and per-set actions as sample-accurate events.** I1 keeps a switch's press and a source's reseed
@@ -236,9 +239,12 @@ Things that shipped without the check their plan asked for.
   its frame, be recorded, or come from MIDI with its timing. Analyse a press as an event (a command or typed setter with
   a frame offset, or the message transport of [the message-runtime idea](active/IDEA-message-runtime.md)), together
   with MIDI, recording panel gestures and sample accuracy; it changes the command protocol and the node interface.
-- **X4 Denormals in feedback state.** ADR-0005 rule 4 asks for a flush; I1 added only the non-finite guard, since a
-  flush changes output bits (decision 216). No node has one. Do it with I5's node upgrades, measured on an Intel
-  machine, where denormals cost.
+- **X4 Denormals on an Intel machine.** Feedback state that decays is flushed under 1e-20 (ADR-0005 rule 4; the
+  follower, the level meter and the compressor snap below 1e-300, *Geiger* below 1e-46), and ten seconds of silence after an impulse leave no state under
+  1e-20 in a filter, a comb, an EQ, a delay, a ping-pong or the math node's *Smooth* (`denormals.test.ts`). The cost was measured on an Apple M3
+  Pro, where a denormal costs nothing ([cost pass](measurements/engine-pi-i5/cost-pass/README.md)). Open: the same
+  measurement on an Intel machine, where denormals cost (I5 decision 24): the node rows of the five rebuilt nodes, the
+  EQ, the delay and the ping-pong fed an impulse and then silence, with and without the flush.
 - **X5 A per-node stage hint (EG16)**: `PatchNode.stage` for a node that may run per voice or shared, honoured by
   `planStages`. Not built in I1 (decision 217): `sanitize-patch.ts` rebuilds nodes from a whitelist, so it needs
   persistence, the structural signatures (`library/clips.ts`, `preset/assets.ts`) and `diff-project.ts`, about half a
@@ -264,18 +270,6 @@ Things that shipped without the check their plan asked for.
   with `smoothMs: 0` that isn't a count, can't be said. Reconsider an explicit `ParamSpec` field (`discrete: true`, ADR-0005's
   table) when a node needs it (the owner, 2026-11-14). Since I2 step 6 a control whose
   own `step` parameter is above 0 also counts, a per-instance mark the same field would carry.
-- **X8 The filter's cadence lines under a moving cutoff.** The filter and the EQ redesign once per 16 frames under a
-  parameter buffer (ADR-0005 rule 3, I2 decision 5), and a stretch rate of 3000 Hz is a multiple of the block rate's
-  375 Hz: a cutoff swept ±4 octaves at 0.5 Hz leaves lines at the multiples of 3000 Hz up to −77.9 dBFS (−80.4 at ±2
-  octaves), where every other multiple reads below −178. I2's zipper criterion (O1) leaves these lines out (the owner,
-  2026-11-14; `docs/measurements/engine-pi-i2/audio-rate/`). Remove them with I5's filter work (the SVF, or coefficients
-  interpolated across a stretch), then hold O1 at every multiple. The same work fixes a second artefact: since I2 step 8
-  a voice envelope on a shared filter's cutoff steps at each note-on (the newest voice switches), and the direct-form
-  biquad thumps on a large downward step (output peaks 2.9 to 4.2 against 2.0 to 2.5 before, in a random-notes probe; a
-  TPT state-variable filter stays at the input's level). Signals stay unsmoothed (ADR-0004 rule 5; the owner,
-  2026-11-15). Two more effects of the 16-frame redesign: the filter peaks higher on fast resonant 24 dB sweeps, and since every
-  cutoff set ramps for 10 ms, a render after a set depends on where it is split (ADR-0012), as one under a curve already
-  did.
 - **X9 Stillness as a fact of the producer.** An audio-rate parameter fed by a source that holds still hands its node no
   buffer, and the engine knows it by comparing every frame of the block (I2 step 5): about 1.6 to 2% of a scene, Low
   Light about 3%, mostly knobs bound to gains and cutoffs. A node that knows its output is a constant fill (a control,
@@ -304,10 +298,10 @@ Things that shipped without the check their plan asked for.
 - **X13 The buffered loop out of `process` in the other nodes.** A node whose `process` holds its buffered branch
   (`held.frame(i)` per frame) inside the frame loop is compiled with that branch live once any instance in the process
   runs under a parameter buffer, and its no-buffer path slows: I2 moved the oscillator's buffered loop into a method of its
-  own, branched once before the loop, with the no-buffer loop left inline (the filter's `processSampled` pattern), and the
+  own, branched once before the loop, with the no-buffer loop left inline (the pattern the filter's `processSampled` had), and the
   chord total of the 54 instrument presets went from 9.0% over I1's to 4.7%, the rows more than 10% slower from 108 to 19
   (`docs/measurements/engine-pi-i2/final/`). The same shape is in
-  `comb`, `control`, `compressor`, `delay`, `geiger`, `lfo`, `pingPong`, `perlin`, `reverb`, `sampler`, `selector`,
+  `control`, `compressor`, `delay`, `geiger`, `lfo`, `pingPong`, `perlin`, `reverb`, `sampler`, `selector`,
   `xyPad`, `follower`, `level` and `pitch`. Split them node by node, each checked with the node rows and
   `npm run golden` in exact mode.
 - **X14 An audio-rate parameter steps when a held source changes.** A source that holds still through a block hands an
@@ -388,18 +382,11 @@ Things that shipped without the check their plan asked for.
     or a panel kind); an outside change arriving while the Spread slider is dragged can leave it showing its draft
     until it loses focus (Chromium fires no `change` when a drag ends where it started), and the draft resets after
     paint, not during render.
-- **X20 A routed cutoff is worked out for 128 frames where the filter reads 8** (a sampling stride; about 3 µs a
-  block); decide it with the filter's per-frame read. Due: I5 (I4b decision 22). Its first half, the tails a node
-  declares worked out from stored values, is done (I4b step 7): the engine's switch reads a node's tail from the
-  values the node holds, where it stops and while its silent count runs, so a comb bound to `Note.pitch` playing C1
-  declares the tail of C1 (7.9 times the stored C4's at feedback 0.9), and `nodeTailSeconds` takes held values where a
-  caller has them. The bounce still asks only whether a gap is declared, at the stored values.
 - **X22 Small things I3b left**, none reached by shipped content or measured as a real cost:
   * lanes: with an even lane count lane 0 is detuned by `detune / (N − 1)`, so a shared node read from the newest voice (a
-    shared oscillator, a key-tracked shared filter) is that sharp; lane phases are a fraction of a cycle, so a stack at
-    another frequency ratio does not keep its relation (a per-lane time offset in place of a phase fraction, due: I5);
-    at detune 0 random lane phases sum a fixed comb in the harmonics, not √N; a gate-only patch clicks at its first
-    note's onset on lanes other than 0 (`lanes.ts`'s header);
+    shared oscillator, a key-tracked shared filter) is that sharp; at detune 0 the lanes' fixed start offsets sum a
+    fixed comb in the harmonics, not √N; a gate-only patch clicks at its first note's onset on lanes other than 0
+    (`lanes.ts`'s header);
   * tuning: a preset recall and the signatures hold no node's `tuningId` (as `trackId`), so a recall leaves a *Tuning*
     node on its file and a library item plays 12-TET in another project; a key held in a mono stack that a retune
     unmapped comes back at its own 12-TET pitch; a dangling `tuningId` after a file's removal plays 12-TET; keys
@@ -437,15 +424,16 @@ Things that shipped without the check their plan asked for.
   *Arrangement* reads 2.29 (1.56 at I4a; 4.09 in the probe before it ran the startup code), in all four runs, judged against the plan's 3.5.
   Counting runs kept in other folders and two not kept, *session-audio*, which must read 0, read 1.10 in 3 of 7 runs with the startup code and in none of 6 without it, and *switch* 0.43 in 1 of 7
   and none of 6; the runs are too few to say whether the code causes it, and the counts are in the folder. The owner accepted both readings.
+  Since I5 (from steps 1 to 9; step 10 changes nothing here), three scenes read above I4b's figures in the medians: *power*'s first
+  window reads 12.7 to 13.3 B a block in every run (I4b never), so its median reads 1.79 when a stray window lands second (I4b 1.64);
+  *steal* 1.10 in every run (I4b 0.84 and 0.85); *Drop* 4.74 (I4b 0.84 and 5.39). No site was found: the site report names none, and
+  *power* alone in a fresh process reads about 16 B a block on both codes
+  ([cost pass](measurements/engine-pi-i5/cost-pass/README.md#the-allocation-probe)).
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole
   blocks; found in step 5's review). Fix it where the horizon is planned, with a test that launches at a boundary just past a
   frame's midpoint.
-- **X26 A comb's period jumps at a pitch change.** The first echo behind a comb after an octave of tuning change reads −39.9 dBFS
-  (an install that counts the tuning as a change fades the comb's input, but the jump is written into the comb's own feedback
-  line, which any pitch jump on a comb makes). It needs a glide on the comb's pitch: a DSP change, for the owner to place
-  ([limits](reference/limits.md)).
 - **X27 Small things I4a left**, none reached by shipped content or measured as a real cost:
   * builds: a graph that keeps failing to compile freezes every engine update, with only a `console.error` (show it in the UI?);
     the patcher's width (`graphEnds`, `patchOutputChannels`) ignores the unison's spread, which `voiceWidthOf` counts (it predates
@@ -478,8 +466,13 @@ Things that shipped without the check their plan asked for.
   then, I4b step 6), the oscillator's running frame enters the empty node as a step and returns one period later: a second
   difference of −9.5 dBFS on a comb at feedback 0.95, where a new voice reads −46.0. A fade on the node's input there was
   tried in I4b step 6 and taken out: it softened the attack of every such note by 9 dB in its first 2 ms where the envelope
-  comes before the node. Candidates: a retrigger option on the oscillator; a declick of a few frames on a reset node's input
-  only where its first frame is not silent. Not reached by the shipped content, whose layers are not switched.
+  comes before the node. The oscillator now has a retrigger choice (I5): at *note* it restarts at its `phase` at each note
+  start, a band-limited edge one frame into the voice's first block, so from there the node behind it hears the wave from its
+  start, not from where it ran to. Not measured against the tick: the voice's first output frames still carry the old phase
+  (the restart is one frame in, and the output two frames late), and only a wave that is 0 at its `phase` (a sine at 0)
+  enters the empty node without a step. *free*, the default, is as before. Left: measure the tick with *note*, and the other
+  candidate, a declick of a few frames on a reset node's input only where its first frame is not silent. Not reached by the
+  shipped content, whose layers are not switched.
 - **X30 Small things I4b left**, none reached by shipped content or measured as a real cost:
   * voices: the audio differs between chunk sizes (by 0.27 to 0.39) when a pitch is struck again while its voice still releases.
     It was found in I4b step 5 and is not made by it (the commit before gives the same figures); a chord alone and clip note-ons
@@ -488,7 +481,8 @@ Things that shipped without the check their plan asked for.
     7.95 B a block. A `Float64Array` out-slot in place of the return would fix it and changes the contract (ADR-0005), so it goes
     with X24;
   * sleep: a switch off, or a walk, of a filter that is asleep wakes the reverb behind it inside a module use for about
-    1.5 s before the reverb stops again as unfed (the count starts again after another absence);
+    1.5 s before the reverb stops again as unfed (the count starts again after another absence); the bounce asks only
+    whether a gap is declared, at the stored values, where the engine's switch reads the tail from the values a node holds;
   * modules: a use's fade scaling a member's output before the stop check reads it (not verified); no test for an install over that
     check in an instrument's shared or voice stage; the crossfader's carried ramp overshoots by about 0.08 past an end; the `ended`
     bit keeps a left port live one block more; no test for a shared-stage latency line fed across voice to shared from inside a module
@@ -585,6 +579,30 @@ Things that shipped without the check their plan asked for.
   (I5 step 5): the first peak reads 1.22 where a corrected edge reads about 1.11. Left out of I5 (the orchestrator, by the
   owner's leave, 2026-12-17) because the fix moves renders after the first listen. Tripwire: a click heard at a note's
   start in a listening check, or the flagship report's next oscillator work.
+- **X39 The mipmap builder, with the wavetable oscillator.** ADR-0011 rule 1 band-limits a table's waves by mipmaps (one
+  level per octave, crossfaded, 2048 frames, built in `create`), and its "Tables a node owns" says where a node's tables are
+  made and kept. No node has a table yet, so the builder was left out of I5's kit (I5 decision 2): it is written in
+  `src/core/dsp/aa/` with the wavetable oscillator, the first node that has one (the flagship report's phases), with tests
+  against an FFT.
+- **X40 Small things I5 left**, none reached by shipped content or heard in the first listening check:
+  * the quality setting: the in-process `PatchForm` (`engine/patch-form.ts`) and `module-latency.ts` compile at `normal`, so
+    `plan-form.golden.test.ts` would diverge once a compared project stores another quality; a quality change walks every track
+    on the main thread;
+  * the oscillator: a signal wire dropped on it lands on `pm`; a *Lo-fi* switch on a sounding note jumps two frames; at *High* a
+    sine with `sync` peaks at 1.16 to 1.24 (X35 has the saw's and the pulse's);
+  * the filter: first-order ADAA takes 2 dB off at 10 kHz as soon as the drive leaves 0 (X32 would not); at `res` 0.98 to 0.99 a
+    held sound swells by 2 to 4 dB for about 600 ms after a loud transient; a block under 0.95 restarts the level followers, so a
+    ring a loud note held up falls to −6 dBFS;
+  * the LFO: a fade set to 0 while it fades steps to the full level; a restart under *smooth* with a `phase` above 0 lands
+    mid-curve; a seed set under *smooth*, then a switch to *random*, holds the old value until the wrap; a start reads `phase` and
+    `fade` at the block's start;
+  * the comb: a three-octave jump up leaves −55.0 dBFS above 8 kHz and a jump from note 33 to 21 −41.8, both outside the check;
+    under a buffered pitch with damping, blocks of 1 and 128 leave the read up to 1e-5 frames apart;
+  * cost: a delay or a ping-pong fed silence costs 11 to 13% more than I4b's until it sleeps (0.14 to 0.27 µs); the EQ's gain rows
+    under a curve 6 to 11% more; a 4× `Oversampler` holds about 12 KB; the row `node/envelope/velocity-ramp/block` times a path
+    the executor never runs;
+  * `describeNode` (`patch/node-shape.ts`) never returns on a module that contains a use of itself. The editor refuses such a
+    module and a file's is dropped on load, so nothing reaches it; a depth limit as `flatten.ts` has would close it.
 
 ## Effects and audio editing
 

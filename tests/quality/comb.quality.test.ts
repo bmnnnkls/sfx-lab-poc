@@ -165,7 +165,7 @@ const ninetyNineAt = (alpha: number) => {
   }
 }
 
-describe('a pitch change glides (X26): the read goes to its new period, 99% of the way in 7.6 ms, and never jumps', () => {
+describe('a pitch change glides: the read goes to its new period, 99% of the way in 7.6 ms, and never jumps', () => {
   // The comb rings on I4a's scenario (a −40 dBFS 110 Hz sine at its note, A2; feedback 0.9, damping 0, mix 1); its pitch goes an
   // octave up (57) or down (33), set at a block's start or inside a buffer, at four phases of the sine. Measured: the worst first
   // echo −80.6 dBFS (from where the glide is 99% there and a new period on), from the jump on −78.8. The comb before I5 step 9 read −23.2 and −15.2 by the same method (a copy of it run

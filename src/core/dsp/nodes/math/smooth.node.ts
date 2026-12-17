@@ -3,6 +3,8 @@ import { fixedUnits } from '../build-units'
 
 /** Below this the signal passes untouched: a time constant shorter than a sample is no smoothing. */
 const MIN_TIME = 1e-5
+/** ADR-0005 rule 4: a state under this in size is set to 0 at the end of each run of frames. Module-local, so the loop reads no heap number. */
+const TINY = 1e-20
 
 export const smoothNode = mathNode({
   type: 'smooth',
@@ -57,7 +59,14 @@ export const smoothNode = mathNode({
           }
           out[i] = y
         }
-        state[0] = y
+        // Rule 4: a state under 1e-20 is set to 0 at the end of each run of frames (a block, a stretch of 16 frames under a
+        // buffered `time`, a frame under a buffered `mode` or `rate`), so a `smooth` decaying in silence ends at 0 and does not
+        // creep through the doubles' smallest values, where it would stick (`y · coefficient` rounds to 0 there). Frames already
+        // written keep their value: a run cut elsewhere moves an output by under 1e-20 (ADR-0012 rule 3's float tolerance). An
+        // input held under 1e-20 is followed from 0 at each run's start, so the output stays between 0 and it. A `slew` moves by
+        // `limit` and lands on its target exactly, so it makes no such tail; it shares the state, and the flush with it, so the
+        // state is never under 1e-20 at a run's end whatever the mode (a buffer can switch the mode frame by frame).
+        state[0] = y >= TINY || y <= -TINY ? y : 0
       },
       reset: () => {
         state[0] = 0

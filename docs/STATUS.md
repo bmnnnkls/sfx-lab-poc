@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-12-04. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-12-17. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -16,7 +16,7 @@ Where the project stands, in one page. Updated 2026-12-04. Update it whenever a 
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
   executor, I2's modulation model (engine half, format v16), I3a's channels and layouts, I3b's voices, pitch and
-  tuning, I4a's graph life cycle and I4b's switching parts off. It merges to `main` once,
+  tuning, I4a's graph life cycle, I4b's switching parts off and I5's DSP kit (built, not landed). It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -27,6 +27,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 |---|---|---|
 | Session view, clip launcher, scenes | Shipped | [clips-and-arrangement](architecture/clips-and-arrangement.md) |
 | Instrument, effects and note graphs; modules; the DSP nodes (compressor, EQ and filter modes among them) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md) |
+| The DSP kit (band-limited edges, ADAA, the halfband oversampler), the project's sound quality, and the band-limited oscillator, the state-variable filter with drive and self-oscillation, the curved DAHDSR envelope, the LFO's phase, fade, smooth shape and modes, the comb in tune with a pick position and a glide | Built on `feat/engine-pi` (I5, not landed) | [graphs-and-nodes](architecture/graphs-and-nodes.md#anti-aliasing-and-the-sound-quality) |
 | Control nodes, front panels, pinned panels | Shipped | [control-nodes-and-panels](architecture/control-nodes-and-panels.md) |
 | Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
 | Voice settings (poly, mono and legato, glide, unison, up to 32 voices, stealing with a fade), pitch as a note number, project and track tuning (12-TET at a reference pitch, Scala files) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) |
@@ -145,7 +146,7 @@ probe reads under 2 bytes a block in the note scenes, *unison-sets* 7.0 from its
 code and fifteen `steady`), and the first callback is limited at 2.127 ms ([baselines](reference/baselines.md#engine-pi-i4a),
 [campaign](measurements/engine-pi-i4a/README.md)). What an edit while it plays leaves out is in
 [limits](reference/limits.md) ("Editing while it plays"). Not done: the trace's check does not read the first callback's
-limit (P7); a comb's period jump at a pitch change (X26); an audio track's clip automation dropped at a quantized launch
+limit (P7); a comb's period jump at a pitch change (done in I5); an audio track's clip automation dropped at a quantized launch
 in a frame's second half (X25); the small things in X27; the allocation residues (X24).
 
 **I4b, switching parts off, is done** (2026-12-04, landed the same day, on `feat/engine-pi`, not yet merged;
@@ -169,10 +170,31 @@ and the new scenes *switch*, *switch-use*, *sleep* and *routing* read 0 (*switch
 a p99 of about 0.6 ms, accepted for now (BACKLOG X31). No worklet run underran, and the first callback reads 1.204 to 1.259 ms
 over five `steady` runs, under the 2.127 ms limit ([baselines](reference/baselines.md#engine-pi-i4b),
 [campaign](measurements/engine-pi-i4b/README.md)). What a switched part gives up is in [limits](reference/limits.md)
-("Switching parts off"). Not done: the routed cutoff's 128-frame table (X20, I5); the presets' rows of X23 that have no cause
+("Switching parts off"). Not done: the routed cutoff's 128-frame table (done in I5); the presets' rows of X23 that have no cause
 found; the allocation residues (X24); a live set that survives an install back to the running plan's value (X28); a tick
 behind a free-running oscillator at a voice's start (X29); the small things in X30; the build's memory and the note-on
 cost of parts that are off (X31); the hand and device checks in V19.
+
+**I5, the DSP kit, is built** (2026-12-17, all twelve steps, on `feat/engine-pi`, not landed;
+[plan](active/PLAN-engine-pi-i5-dsp-kit.md)): it waits for the owner's second listening check
+([page](measurements/engine-pi-i5/listening-2.md)) and the landing. A kit in `src/core/dsp/aa/` (band-limited steps and
+corners, first-order ADAA, a polyphase halfband for 2× and 4×) and a project sound quality (*File → Sound quality…*: *Normal*
+or *High*, which runs the oscillator and the filter at 2×; *Export at high quality* in the export dialog). The oscillator is
+band-limited (a pulse with a width, hard sync, `pm`, `fm` as a share of the frequency, a start phase, a retrigger, *Lo-fi*); the
+filter is one state-variable filter for all eight modes, read per frame, with a drive and a `res` from 0 to 1 that
+self-oscillates in tune; the envelope has a delay, a hold, a curve per segment, a loop and a velocity amount; the LFO a phase, a
+fade, a smooth random shape, one-shot and a seed; the comb is in tune, has a pick position and glides to a new pitch (its
+`dispersion` was cut, X37). Feedback state that decays is flushed before it reaches denormals (under 1e-20 in most nodes). A synced *1 bar* is a note value, `1/1`.
+At *Normal* a saw at C7 reads −54.6 dB of aliasing in the band (−24.1 naive), the filter's self-oscillation within 0.0001 cent
+from 100 Hz to 8 kHz, and its cutoff lines at the multiples of 3000 Hz −194 dBFS (−78 before). The flagship voice costs 16.0 µs at
+one lane (I4b 11.8; the oscillator's edges) and 24.4 to 25.0 at *High*, under the 40 µs budget; fifteen presets rise over 10%,
+every one by the oscillator; no scene does ([baselines](reference/baselines.md#engine-pi-i5),
+[campaign](measurements/engine-pi-i5/README.md)). The owner's first listening check (after the filter) found it all fine; the
+renders the oscillator moved (51 of 61) and the filter moved (50) were listed, reviewed and retaken. No worklet run underran, and
+the first callback reads 1.239 to 1.568 ms over five `steady` runs. Nothing in the shipped content uses a new parameter; I6's
+rebuild does. Not done: the measurement on an Intel machine (X4); thin pulses, hard sync and the peaks at *High* recorded, not fixed (X33 to X35); a saw's
+first edge from rest (X38); second-order ADAA (X32); the LFO locked to the transport (X36); the mipmap builder (X39); the
+probe's *power*, *steal* and *Drop* above I4b's figures, no site found (X24).
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
@@ -181,10 +203,10 @@ cost of parts that are off (X31); the hand and device checks in V19.
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I5**, the DSP kit and the core upgrades
-   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md), the full plan, its decisions signed off on 2026-12-04; no step
-   started; nothing is cut from it until the owner says so, and the order of a cut is its decision 1). I6 is
-   planned ahead ([the plan list](active/REPORT-engine-gaps.md#iterations))
-   as an outline completed when I5 lands; the UI is left to coarse proposals in each plan and
+   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)): all twelve steps built, waiting for the owner's second listening
+   check and the landing. **Next: I6**, hardening and release
+   ([outline](active/PLAN-engine-pi-i6-release.md), [the plan list](active/REPORT-engine-gaps.md#iterations)),
+   its full plan written when I5 lands; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

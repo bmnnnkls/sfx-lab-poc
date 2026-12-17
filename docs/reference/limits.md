@@ -41,10 +41,17 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * Sample hashing needs a secure context (https or localhost).
 * A node's stage is decided by its type (`shared`) and wiring; there is no per-node override.
 * The oscillator is band-limited (its edges and corners corrected, two frames late; ADR-0011 rule 1) and runs at 2× when the
-  project's quality is *High* (stored in the project file; the app has no control for it yet). Its *Lo-fi* switch plays the naive
-  waves from before I5, which alias at high pitches. The sidebands its `fm` and `pm` inputs make are not band-limited: *High* folds fewer of them, not none.
+  project's quality is *High* (*File → Sound quality…*). Its *Lo-fi* switch plays the naive waves, which alias at high pitches.
+  At *Normal* the sidebands its `fm` and `pm` inputs make are not band-limited, so FM at 1× folds back (*High* folds fewer of
+  them, not none); a pulse thinner than 0.2 or wider than 0.8 and a hard-synced wave can alias more than the 50 dB the other waves
+  hold at 48 kHz (about −41 dB, and −43 to −53 dB by the ratio and the pitch; BACKLOG X33, X34); a saw or pulse started from rest has an uncorrected first
+  edge (BACKLOG X38). Under *High* the corrected waves peak higher (a saw 1.42 against 1.11), so an export at *High* near 0 dBFS
+  can clip where *Normal* does not (BACKLOG X35).
   The filter runs at 2× under *High* too, its drive and its filter together; at *Normal* its drive's aliasing is lowered by
   first-order ADAA only, and every other node runs at 1× with no band-limiting. Filter cutoff has a linear slider over 20 Hz–20 kHz.
+* A change of the sound quality is a structural edit of every graph that holds an oscillator or a filter: while it plays, those
+  graphs dip for about 10 ms, the oscillators restart their phase and the filters their state; every other node, its delays and
+  its tails, goes on. The dialog offers *Normal* and *High*; a file at *Draft* plays as *Normal*.
 * At `res` 1 the filter's lowpass, highpass and bandpass whistle at the cutoff (about −6 dBFS once their input stops) and never
   sleep. Over `res` 0.95 a loud input is held back towards what 0.95 gives it (never quieter than there), so on a hot signal the top
   of the knob adds little until the sound decays, and a loud chord around the cutoff gains some intermodulation (about −30 dBc at
@@ -77,8 +84,9 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   * **A few changes are not installs and stay outside the rule that no step enters a state:** a live `track/setSample` (the sampler
     switches at its playing position, −14.7 dBFS in the probe, replayed by a delay at −41.8 against −69.2) and an edit of a tuning file's
     data (`tuning/setFile`); a kept sampler's own switch falls at the bottom of the dip, and a one-shot past the new sample's end is
-    silent until its next note. A comb's own period jumps at a pitch change (an octave's tuning change reads −39.9 dBFS at the first
-    echo behind it: [BACKLOG](../BACKLOG.md) X26). A *Tuning* node's pitch output wired straight into a delay's or a filter's audio
+    silent until its next note. A comb's pitch change glides (99% of the way in 7.6 ms), so its loop does not step; a jump up rings
+    the shorter loop on what the old ring left in its line, which lifts a bright ring's highs for a moment (−20 to −27 dBFS above
+    8 kHz in the tests, against about −79 held). A *Tuning* node's pitch output wired straight into a delay's or a filter's audio
     input steps unfaded; nobody patches that for sound. Two mono-source cases with tones hotter than −20 dBFS read −58.1 to −59.6
     dBFS from the insert graph's duck, inside the rule's bound, which is relative to the dip's corner.
   * **An edit leaves garbage.** An edit of the 80-node patch at 32 voices allocates about 8 MB of heap and 2 MB of buffers and leaves
@@ -123,7 +131,8 @@ and uses no routing node, but the effects in its returns, buses and inserts do s
   and builds its tail again from the wake (a reverb read again after 100 ms is silent for its first 50 ms). At a voice's next start from
   silence it is reset too, with no fade there: a free-running oscillator straight into a comb or a resonant filter then enters it at its
   running phase, and the engine ticks (worst a second difference of −9.5 dBFS on a comb at feedback 0.95, where a new voice reads
-  −46.0; also where the node's own switch was off at the last note; BACKLOG X29).
+  −46.0; also where the node's own switch was off at the last note). An oscillator set to *Retrigger: note* restarts at its phase at
+  each note, one frame into the voice's first block; whether that takes the tick away is not measured (BACKLOG X29).
 * A loop that cancels itself in its steady state (a delay at mix 0.5) is up to 9.5 dB louder than a render with no walks until it has filled,
   for one loop time.
 * A node that wakes takes its wired parameters from their sources' frame 0 in that block, where a render with no walks is mid-ramp. A
@@ -137,7 +146,7 @@ and uses no routing node, but the effects in its returns, buses and inserts do s
 * A delay or a reverb in the shared stage whose reader is switched by a voice's velocity wakes a block late with its input faded: the
   echo's onset is missing for about 130 frames.
 * A free-running LFO or oscillator resumes at its frozen phase after its switch or its use's, or after dormancy, so a tempo-synced LFO is out of phase with
-  the transport afterwards ([BACKLOG](../BACKLOG.md) G7 holds what is left to decide about a bar for synced rates).
+  the transport afterwards: a synced LFO counts its cycles from its own start, not from the song's beat ([BACKLOG](../BACKLOG.md) X36).
 * A compressor that was dormant (backward dormancy, its own switch, a module use) resumes with its gain reduction frozen and swells back
   over about 300 ms: it declares no tail. A compressor that silence is about to stop stays awake until it has let go of its gain
   reduction instead: after 0 dBFS it stays awake 0.139, 3.317 and 13.816 s at release 5, 120 and 500 ms, and a quiet input that is not

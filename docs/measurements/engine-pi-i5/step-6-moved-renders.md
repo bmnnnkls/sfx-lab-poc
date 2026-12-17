@@ -24,7 +24,7 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
   shaker, the crash, the rain, the dust: 4.5e-8 to 2.9e-7, every band within 0.0 dB). At rest each mode is the biquad's response
   (the quality test: within 0.0013 dB at 31 frequencies, every mode).
 * **A cutoff that moves** (a route from an LFO or an envelope, a bound knob that moves) now gets its coefficient every frame where it
-  took one every 16 frames, at the stretch's last frame (BACKLOG X8, X20), and the state of the structure is the signal's level, where
+  took one every 16 frames, at the stretch's last frame (BACKLOG X8 and X20, both closed by this step), and the state of the structure is the signal's level, where
   the direct-form biquad's state put energy of its own in as its cutoff moved (X8's thump). Slow sweeps move by 1e-5 to 1e-4 (the
   pad, the drone, the wind, Glass Rain's fog, rain and clearing); swept resonant cutoffs by 1e-3 to 7e-2 at their attacks (the noise
   sweep twice, the ticks, the demo's three scenes, the break, the riser, Glass Rain's glass, garden and storm, the pluck, the organ

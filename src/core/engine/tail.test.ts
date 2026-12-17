@@ -43,7 +43,7 @@ describe('the declared tails and gaps the bounce reads', () => {
   })
 
 
-  it('reads them at the values a running node holds where it is given them: a comb bound to the note playing C1 declares the tail of C1 (BACKLOG X20)', () => {
+  it('reads them at the values a running node holds where it is given them: a comb bound to the note playing C1 declares the tail of C1', () => {
     const comb = node('comb', { feedback: 0.9, pitch: 60 })
     const stored = nodeTailSeconds(comb, RATE, 1)
     // The comb's parameters by index as its running node holds them: its pitch where the binding left it, C1.

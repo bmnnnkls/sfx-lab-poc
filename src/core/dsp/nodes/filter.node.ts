@@ -266,7 +266,7 @@ const mixAt = (mode: number, at: number): void => {
  * ratio changes (rule 3) and the loop runs inline in `process`. Under a buffer the coefficient is worked out every frame
  * (`tanPiAt` and one division): a cutoff that moves alone at 1× in a loop of its own (`processCutoff`), anything else under a
  * buffer on `res`, the gain, the key tracking or the drive in `processVarying`, through lanes of the parameters per frame. The
- * 16-frame stretch of I2 is gone (BACKLOG X8, X20). The paths are the same arithmetic, so a buffer that holds still renders bit for
+ * 16-frame stretch of I2 is gone. The paths are the same arithmetic, so a buffer that holds still renders bit for
  * bit what none does. Key tracking reads the voice's pitch fact (`PITCH`) once per block. Mode and slope are enums, read at the
  * block's start. Rule 4: at a block's end a state under 1e-20 is set to 0, and one that is not finite too.
  *

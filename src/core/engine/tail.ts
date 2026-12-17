@@ -6,7 +6,7 @@ import type { Patch, PatchNode } from '../patch'
  * definitions declare them at a node's parameter values; a type that declares none has none: a node that only passes its input on, a module use (whose inner nodes are in the project's module patches).
  * The values are the stored ones, as a bounce knows them; a caller that has a running node's values (every parameter by index, a bound
  * or a routed one where its table left it) passes those (`held`), as the engine's switch does for its own count and wake (ADR-0005
- * `tailSeconds`: the held ones at runtime, BACKLOG X20's first half), so a comb bound to the note playing C1 declares the tail of C1.
+ * `tailSeconds`: the held ones at runtime), so a comb bound to the note playing C1 declares the tail of C1.
  *
  * The bounce only asks whether any node declares a gap: gaps add up through nodes in series (two delays of 2 s echo at
  * 4 s), so a project with one renders its whole tail budget, as before (`hasDelay`). A gap is a delay's or a ping-pong's time,

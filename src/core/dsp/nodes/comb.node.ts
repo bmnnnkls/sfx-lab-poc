@@ -27,7 +27,7 @@ const MIX = 4
 const POSITION = 5
 
 /**
- * How long a change of the period takes (X26), 99% of the way: the read glides there, so it never jumps. Slow enough that a jump
+ * How long a change of the period takes, 99% of the way: the read glides there, so it never jumps. Slow enough that a jump
  * down, which lengthens the read, does not move it back through the line fast enough to lift a bright ring into the highs (the
  * class doc).
  */
@@ -135,7 +135,7 @@ const still = (state: Float64Array, base: number): boolean => {
  * the knob has no step there. Divided by 1 + g, the partials it keeps stay at their level. What enters is written to its line
  * every frame, position or not, so the tap reads what came in when it starts.
  *
- * A change of the period glides (X26): the read's delay goes to its new value through three one-pole smoothers in a row, each
+ * A change of the period glides: the read's delay goes to its new value through three one-pole smoothers in a row, each
  * frame `s1 += α(target − s1)`, `s2 += α(s1 − s2)`, `read += α(s2 − read)`, with a time constant τ of 0.904 ms (43.4 frames at 48
  * kHz) that takes it 99% of the way in 7.6 ms; once all three are within `NEAR` of the target they are set on it and the glide is
  * at rest (by about 23 ms). A jump leaves at rest and arrives at rest, so neither it nor a jump while gliding has a corner; a

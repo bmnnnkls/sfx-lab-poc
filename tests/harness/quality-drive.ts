@@ -104,7 +104,7 @@ export interface ThumpOptions {
 }
 
 /**
- * What a voice envelope on a shared filter's cutoff does at each note-on, when the newest voice switches it (BACKLOG X8): the
+ * What a voice envelope on a shared filter's cutoff does at each note-on, when the newest voice switches it: the
  * filter's cutoff takes a large step, up or down, at the start of a block, every 1 to 40 blocks, at random, log-uniform between
  * `lowHz` and `highHz` (no ramp: the harshest case). The input is two low sines (55 and 220 Hz, a peak of 0.964), whose
  * energy sits in a lowpass's state as its cutoff falls. `ratio` is the output's peak over the input's; a filter that adds

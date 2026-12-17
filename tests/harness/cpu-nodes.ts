@@ -463,6 +463,22 @@ export const combCases = (): NodeCase[] => {
   return [named(caseOf(comb, false, ctx, {}, undefined, 'normal', { position: 0.5 }), 'node/comb/position'), glide]
 }
 
+/**
+ * The oscillator's band-limited waves beyond its plain row, which is a sine (I5 step 12, the owner's call after step 10), after the
+ * comb's so every row keeps its place, each at the plain row's 220 Hz with its inputs unconnected: the saw (`waveform` 1; a fall by 2
+ * at every wrap, each through the edge correction; `node/oscillator/saw`) and the pulse at its default width, 0.5 (`waveform` 2; a
+ * rise at the wrap and a fall at the width, both edges of every cycle through the correction; `node/oscillator/pulse`).
+ */
+export const waveformCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  const oscillator = requireNodeDefinition('oscillator')
+  const named = (nodeCase: NodeCase, id: string): NodeCase => new NodeCase(nodeCase.row, id, nodeCase.ctx, nodeCase.copies)
+  return [
+    named(caseOf(oscillator, false, ctx, {}, undefined, 'normal', { waveform: 1 }), 'node/oscillator/saw'),
+    named(caseOf(oscillator, false, ctx, {}, undefined, 'normal', { waveform: 2, width: 0.5 }), 'node/oscillator/pulse'),
+  ]
+}
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -481,7 +497,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases(), ...lfoCases(), ...combCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases(), ...lfoCases(), ...combCases(), ...waveformCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()

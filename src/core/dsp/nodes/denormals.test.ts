@@ -6,11 +6,14 @@ import { requireNodeDefinition } from '../registry'
 import type { DspNode, Quality } from '../types'
 
 /*
- * ADR-0005 rule 4's flush, across the nodes with feedback state (I5 step 10, BACKLOG X4): each node fed one impulse and then
- * silence holds, after ten seconds, no value under 1e-20 but 0. Without the flush the decaying ones keep values far under it (the
- * EQ's peak at Q 10 and 200 Hz is near 1e-270 by then, a filter at Q 10 and 100 Hz near 1e-136) or stick in a float's smallest
- * values (a delay line at feedback 0.95, where 0.95 times the smallest float rounds back to it), and the test fails: with its
- * node's flush taken out every case fails but the EQ's defaults (all gains 0, an exact passthrough whose state stays 0).
+ * ADR-0005 rule 4's flush, across the nodes with feedback state (I5 step 10, BACKLOG X4; the math node `smooth` in step 12): each
+ * node fed one impulse and then silence holds, after ten seconds, no value under 1e-20 but 0. Without the flush the decaying ones
+ * keep values far under it (the EQ's peak at Q 10 and 200 Hz is near 1e-270 by then, a filter at Q 10 and 100 Hz near 1e-136, a
+ * `smooth` of 50 ms near 1e-87) or stick in a float's smallest values (a delay line at feedback 0.95, where 0.95 times the smallest
+ * float rounds back to it; a `smooth` of 1 ms in the doubles'), and the test fails: with its node's flush taken out every impulse
+ * case fails but the EQ's defaults (all gains 0, an exact passthrough whose state stays 0) and `slew` (which lands on 0 exactly).
+ * The cases of `smooth` on an input held under 1e-20 pass with it or without it: they hold what the flush does to such an input
+ * (the output stays finite and between 0 and the input), not that it is there.
  */
 
 const SAMPLE_RATE = 48000
@@ -19,7 +22,10 @@ const SECONDS = 10
 /**
  * The test's one reader of private fields: the arrays that hold each node's feedback state, by the names they have in the node
  * (`filter.node.ts`'s `state`, every slot of it; `comb.node.ts`'s `line` and its lowpass, `state[0]`; `eq.node.ts`'s `state`; the
- * delay's `line`; the ping-pong's `left` and `right`).
+ * delay's `line`; the ping-pong's `left` and `right`). `smooth` keeps its state in its rule's closure, out of reach: its stand-in
+ * is the math node's `lanes.out`, the doubles the rule wrote before they are rounded to the output's floats, which hold the state
+ * frame by frame (`y`, written to `out[i]` each frame). A run that starts from a flushed state writes 0s; one that starts from a
+ * state the flush missed writes that state's decay. (The output's floats would not tell: 1e-87 rounds to 0 in a float.)
  */
 const feedbackStateOf = (type: string, dsp: DspNode): ReadonlyArray<ArrayLike<number>> => {
   const inside = dsp as unknown as Record<string, Float32Array | Float64Array>
@@ -33,6 +39,8 @@ const feedbackStateOf = (type: string, dsp: DspNode): ReadonlyArray<ArrayLike<nu
       return [inside.line as Float32Array]
     case 'pingPong':
       return [inside.left as Float32Array, inside.right as Float32Array]
+    case 'smooth':
+      return [(dsp as unknown as { lanes: { out: Float64Array } }).lanes.out]
     default:
       throw new Error(`no feedback state known for ${type}`)
   }
@@ -182,5 +190,52 @@ describe('rule 4: one impulse, then ten seconds of silence, leaves no value unde
   )
   it.each(BUFFERED_CASES)('$type under a buffer on $buffered: $rate Hz, blocks of $block, time $time', ({ type, rate, block, time, buffered }) => {
     expectFlushed(impulseThenSilence(type, { time, feedback: 0.95 }, 'normal', { rate, block, buffered: [buffered] }).state)
+  })
+
+  // The math node `smooth` (step 12): a one-pole in `run`'s local `y`, flushed at the end of each run of frames. Its default time
+  // (50 ms, near 1e-87 at ten seconds without the flush), 1 ms (in the doubles' smallest values within a second, where it sticks:
+  // `y · coefficient` rounds to 0), and 200 ms (about 2e-22 at ten seconds, just under the line). `slew` passes without the flush:
+  // it moves by its rate and lands on 0 exactly, a second after the impulse at a rate of 1.
+  const SMOOTHS: ReadonlyArray<Readonly<Record<string, number>>> = [{}, { time: 0.001 }, { time: 0.2 }, { mode: 1, rate: 1 }]
+  it.each(SMOOTHS)('smooth: %o', (params) => {
+    expectFlushed(impulseThenSilence('smooth', params).state)
+  })
+
+  // Its runs of frames as the math node cuts them: the block (no buffer), stretches of 16 frames (`time` under a buffer, a costly
+  // setting), a frame at a time (`mode` under a buffer, a setting read per frame), at blocks of 1, 7, 100 and 128 and at both rates.
+  const SMOOTH_CASES = [44100, 48000].flatMap((rate) =>
+    [1, 7, 100, 128].flatMap((block) => [0.001, 0.05].flatMap((time) => ([[], ['time'], ['mode']] as const).map((buffered) => ({ rate, block, time, buffered })))),
+  )
+  it.each(SMOOTH_CASES)('smooth under a buffer on $buffered: $rate Hz, blocks of $block, time $time', ({ rate, block, time, buffered }) => {
+    expectFlushed(impulseThenSilence('smooth', { time }, 'normal', { rate, block, buffered }).state)
+  })
+
+  // An input that is itself under 1e-20, held for a second: the flush must not take the output anywhere else. `smooth` follows it
+  // from 0 after each run of frames (the flush) and from the input itself at the first frame (taken as it is), so every output lies
+  // between 0 and the input, off it by less than the input's own size; under `MIN_TIME` (0, and 5 µs) the input passes as it is,
+  // and so does `slew`, whose step is far over it. A float's subnormal (1e-40) as well.
+  const TINY_INPUTS = [1e-25, -3e-21, 1e-40].flatMap((input) =>
+    [{}, { time: 0 }, { time: 0.000005 }, { mode: 1, rate: 1 }].flatMap((params) => [7, 128].map((block) => ({ input, params, block }))),
+  )
+  it.each(TINY_INPUTS)('smooth on an input of $input held, $params, blocks of $block: finite, between 0 and the input', ({ input, params, block }) => {
+    const definition = requireNodeDefinition('smooth')
+    const dsp = definition.create({ sampleRate: SAMPLE_RATE, structural: new Float64Array(definition.params.length), channels: 1, layout: 'mono', channel: 0, quality: 'normal', voiceSalt: 0, lane: 0 })
+    const values = Float64Array.from(definition.params, (spec) => (params as Readonly<Record<string, number>>)[spec.id] ?? spec.default)
+    const frame = { values, buffers: definition.params.map(() => null), latched: new Uint16Array(definition.params.length) }
+    const inputs = [new Float32Array(block).fill(input)]
+    const outputs = [new Float32Array(block)]
+    const io = { inputs: [inputs], outputs: [outputs], read: new Uint8Array([1]) }
+    const context = { frames: block, sampleRate: SAMPLE_RATE, hop: 1, tempo: 120, samples: new SampleBank() }
+    const held = inputs[0]![0]!
+    const passes = 'mode' in params || (params as { time?: number }).time !== undefined
+    const out: number[] = []
+    for (let b = 0; b < Math.ceil(SAMPLE_RATE / block); b++) {
+      dsp.process(context, io, frame)
+      out.push(...outputs[0]!)
+    }
+    expect(out.every(Number.isFinite)).toBe(true)
+    expect(out.filter((value) => (held > 0 ? value < 0 || value > held : value > 0 || value < held))).toEqual([])
+    expect(out[0]).toBe(held)
+    if (passes) expect(out.filter((value) => value !== held)).toEqual([])
   })
 })

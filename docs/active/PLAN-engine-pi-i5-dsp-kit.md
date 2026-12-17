@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 11 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). All twelve steps are done; the owner's second listening check, then `render-references.ts --verify`, and the landing are left."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -1120,3 +1120,27 @@ and the audio specs (37) on the first build, *pulse* (52) after the second; afte
 passing alone (16). Commit `18acc02`. The owner's two calls after it (phase in degrees by default; the library's preview at the open
 project's quality, held by a spy on the `Bounce` in `library.test.ts`) are the commit after the ledger's: every smoke group
 (285) passed, `npm test` timed out 16 tests under a load of 34, each file passing when run again.
+
+Step 12: docs, baselines, the last listen's page (a senior for the code, a junior for the docs, in parallel, each in its own
+checkout; one review round by all four reviewers, one blocker, one rework). **The code**: the math node's *Smooth* sets its
+state to 0 under 1e-20 at the end of each run of frames (a block, a 16-frame stretch under a buffered `time`, a frame under
+a buffered `mode` or `rate`); *slew* carries the flush without needing it. Old against new at most 1e-20 apart over every
+mode, rate, block cut and buffer tried, and both example projects bit-identical (the review); the flush costs about 0.05 µs a
+block (0.62 against 0.57), and the row's slow mode (0.80 to 0.87) is older than it. The harness gains
+`node/oscillator/saw` and `/pulse` (0.42 and 0.53 µs beside the sine's 0.29, at 220 Hz), the allocation probe the same two,
+both 0. **The docs**: `graphs-and-nodes.md`, `control-nodes-and-panels.md`, `example-projects.md`, `limits.md`,
+`formats-and-versions.md`, `baselines.md`, the campaign's README, `common-changes.md`, `verification.md`, gotchas, ADR-0011
+(EG25, the mipmap builder in Consequences), STATUS, I6's outline, the two reports. BACKLOG: X8, X20 and X26 are built and
+gone, with their ids out of the code's comments; X39 is the mipmap builder; X40 holds what steps 1 to 10 recorded and had
+no home. **The worklet**: five `steady` runs of *Drop*, no underrun, the first callback 1.239 to 1.568 ms (limit 2.127).
+**The second listening check**: `listening-2.md`, 45 rows, and `render-listening-2.ts`, which makes its folder.
+
+What the reviews found and the rework changed: row 32's two files were swapped (*same* and *differ*; the blocker); row 45's
+restarts fell at four points of a block in turn, so its attacks were not alike (now 0.017 apart, 0.54 to 0.97 before); row 33
+restarted on its saw's own edge, which hid the click it asks about: on a sine a restart under a `fade` jumps by up to
+0.25 at a peak of 0.5, and the page now says so and asks; "every node flushes under 1e-20" was not true of the follower, the
+level meter, the compressor (1e-300) and *Geiger* (1e-46). Kept: the probe's *live-arp-held* 0.90 and *switch-bypass* 1.06 in
+one run of two (0 in the other, 0 collections; a window or two over 0, as in I4b). Left: the owner's listening check and
+`render-references.ts --verify` after it. Gate: typecheck clean, `npm test` 8256 passed, golden 184 exact, links resolve, the
+audio specs (37) passed, the smoke groups 284 of 285: one library test failed once and passed in eight reruns, three of them
+with its whole group (BACKLOG V6). Node 24 and the nine longer time limits are a commit of their own. Commit `@@@`.

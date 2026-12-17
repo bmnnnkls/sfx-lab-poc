@@ -379,7 +379,7 @@ the Low Light stab at 18.4; the cheapest the dust and the noise sweep at 2.8; an
 between the two runs themselves), `perlin` (2.03 to 2.24), and `filter` (0.795 to 0.957) and `filter/stereo` (1.604 to 1.922).
 The filter row is not the audio-rate flag on its cutoff (the node runner hands it no parameter table); it switches between a
 fast mode (about 0.80 to 0.83 µs) and slower ones (about 0.90 and 0.98) from process to process, I1's own tree reading 0.885 to
-0.977 in six runs on the same day; the cause is not understood (BACKLOG X8). `oscillator` 2.00 / 2.01 (I1 1.97), `gain` 0.12.
+0.977 in six runs on the same day; the cause is not understood (I5's filter replaced the biquad). `oscillator` 2.00 / 2.01 (I1 1.97), `gain` 0.12.
 
 **A modulated parameter** (the modulated-parameter runner, constant against a parameter under a curve, mean of two runs): of
 164 node rows 117 are above 1.2× and 62 above 2×, the geometric mean of the ratios 2.29, the same as after step 3's derives
@@ -593,11 +593,77 @@ side, tree against I4a.
   [measurements/engine-pi-i4b/worklet](../measurements/engine-pi-i4b/worklet/README.md).
 * **Golden**: `render-references.ts --verify` reproduces the 61 hashes of step 7's manifest at `4e735e5`; `npm run golden` 184 passed.
 
+## Engine PI, I5
+
+What the engine costs and how clean it sounds after the DSP kit and the core upgrades (the engine PI's I5: the band-limited
+oscillator, the state-variable filter with drive, the curved envelope, the LFO's extras, the comb in tune, the sound quality,
+the denormal flush), against [I4b](#engine-pi-i4b). Both codes ran in one session on 2026-12-17 from two folders of the same path
+length (I4b at `cc63c35`, the tree at `4b9e1df` with step 10's changes, committed as `23d4746`): the same Apple M3 Pro, Node v24.22.1,
+48 kHz, 128-frame blocks, through `npm run measure`, in the order I4b, tree, tree, I4b, each timing runner at a one-minute load of 2.9 to
+5.9. Full tables, the commands and the raw files: [measurements/engine-pi-i5/cost-pass](../measurements/engine-pi-i5/cost-pass/README.md);
+the quality figures and their commands: [measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md).
+
+* **Aliasing** (deterministic; dB of the strongest component off the harmonic grid between 20 Hz and 16 kHz against the
+  fundamental, at 48 kHz, *Normal*; ADR-0011 rule 4): the saw at C7 −54.6 (the naive one −24.1), the triangle at C7 −86.4 (−49.2),
+  the pulse at 2000.5 Hz −56.7 at width 0.5, −50.4 at 0.2 and 0.8, −50.2 under a sweep (the square −24.6); recorded without a floor:
+  widths 0.1 and 0.9 −40.7, hard sync at C7 −53.0 (ratio 1.5) and −43.3 (2.7), the saw at C7 at 44.1 kHz −49.0; *High* −76.1 to
+  −91.3. The 110 Hz saw's harmonics within ±0.16 dB of 1/k to 10 kHz; the sine's harmonics under −169 dBFS; the pitch within 1e-5
+  cent from C0 to C8.
+* **The filter** (deterministic): every mode within 6.1e-4 dB of the biquad's design at rest (the shelves 1.3e-3); a cutoff swept ±4
+  octaves at 0.5 Hz leaves the multiples of 375 Hz at −174.2 dBFS and of 3000 Hz at −193.9 (−77.9 to −80.4 before); the thump probe's
+  output peak 1.03 to 1.04 times the input's (8 to 27 before); at `res` 1 a ring within 6.6e-5 cent of the cutoff from 100 Hz to
+  8 kHz, at −6.0 to −8.5 dBFS; the drive at 1 on a −18 dBFS 5003 Hz sine −29.8 dB of aliasing at *Normal* and −56.1 at *High*.
+* **The kit** (µs a block alone, `engine-kit`, step 3's run): `kit/blep-saw` 0.48, `kit/sin-turn` 0.17, `kit/tan-pi` 0.14,
+  `kit/adaa-tanh` 2.4 (it wanders 4 to 6% between processes), `kit/adaa-tanh-at` 2.8, `kit/halfband-2x` 0.67, `kit/halfband-4x` 1.89;
+  0 B a block each.
+* **The five nodes' plain rows** (µs a block, the tree's two runs, I4b's in brackets): `node/oscillator` (a sine) 0.292, 0.294 (1.16,
+  1.20); `node/oscillator/fm` 0.950, 0.933 (1.22, 1.25); `node/filter` 0.634, 0.628 (0.479, 0.503); `node/filter/stereo` 1.25, 1.27;
+  `node/envelope` 0.344, 0.354 (0.216, 0.222); `node/lfo` 1.56, 1.58 (2.55, 2.56; not explained); `node/comb` 1.14, 1.18 (1.07, 1.08);
+  `node/comb/stereo` 2.70, 2.62 (2.14, 2.22). The new cases: `node/oscillator/pm` 1.09, `/sync` 1.02, `/high` 2.1; `node/filter/drive`
+  4.9, `/res` 2.46, `/high` 2.9; `node/comb/position` 1.31, `/glide` 4.1. The plain oscillator row times the sine, which has no edges.
+  No node row outside the five moves by more than 10% (`node/delay` 1.33 to 1.33, `node/eq` 0.53 to 0.53).
+
+* **Step 12's rows** (on `ff20af7` with step 12's changes in the tree, the same machine; µs a block at 220 Hz, where a 128-frame block
+  holds about 0.6 cycles): `node/oscillator/saw` 0.42 and `node/oscillator/pulse` 0.53 (width 0.5) beside the sine's 0.29, so at that
+  pitch a saw's edges add about 0.14 and a pulse's about 0.25 (nine processes in the review: 0.128 to 0.143 and 0.243 to 0.262).
+  `node/smooth` with its flush, against the code before in one process, interleaved: 0.62 against 0.57 (medians of nine processes). The
+  row sometimes runs in a slow mode of 0.80 to 0.87, as the code before did in step 10's campaign.
+
+* **The flagship reference voice, per voice** (row `preset/reference/flagship/per-voice`; its saw 2 is now a pulse whose width
+  LFO 2 drives, and its filter `res` 0.75): one lane at *Normal* **15.95 and 16.06 µs** (I4b 11.74 and 11.87), four lanes 62.93 and
+  62.89 (46.15, 47.04), eight lanes 124.6 and 127.8 (91.31, 95.63); at *High* 25.01 and 24.36 at one lane
+  (`scripts/flagship-quality.ts`). ADR-0015 rule 6's budget is 40 µs a voice. Of the rise at one lane, about 3.6 µs is the oscillator's
+  band-limited edges, 0.5 the content's route onto the width and 0.45 the filter (by swapping one node's file for I4b's).
+* **Presets** (`per-voice` rows): fifteen rise over 10%, every one by the oscillator: the ten metal drums of the Factory and Low Light
+  (6.62 to 7.08 to 8.44 to 8.94 µs, six squares each), Glass Rain's *pad* 1.12, the flagship at 1, 4 and 8 lanes 1.35 to 1.36,
+  *unison-7* 1.27. 77 preset rows fall by more than 10% (*knocks*, two sines, by the oscillator; the others not attributed).
+  **Scenes**: none over 10% in every pair; the demo's scenes 1 and 2 read 1.10 and 1.11 on the means, by the oscillator.
+* **Allocation** (bytes a block, the tree's two runs, I4b's in brackets): every row only the tree has (23: the oscillator's, the
+  filter's, the envelope's, the LFO's and the comb's new cases, the seven `kit/` rows) at 0; *sets* 0; *Drop* 0.594 (0.769),
+  *steal* 0.837 (0.837), *arrangement* 1.58 (2.29), *live-arp* 0.668 (0.868), *unison-sets* 7.01, *dormancy* 2.90, *sleep-knob* 7.90,
+  *power* 1.64 and 1.79 (1.64). The review's further runs read *power*'s first window at 12.7 to 13.3, *steal* 1.10 and *Drop* 4.74 in the
+  tree against I4b's 0.84 and 0.85, and 0.84 and 5.39, from steps 1 to 9; no site found (BACKLOG X24).
+* **Renders**: the oscillator moved 51 of the 61 reference renders (every moved one two frames late, demo scene 3's square's folds
+  gone), the filter 50 (each with a moving cutoff; the Factory's *heart* 2.9 dB in one band, the old filter's thump gone), the flush
+  none. The working set was retaken at `23d4746` in `0fd7d5e`: 61 of 61 hashes verified, `npm run golden` 184 exact.
+
+* **The worklet** (60 s of `steady`, five runs of Low Light *Drop*, step 12): no underrun, **the first callback 1.239 to 1.568 ms**,
+  under the 2.127 ms limit, p50 0.43 to 0.46, p99 1.29 to 1.40 (I4b's after its build fixes: 1.204 to 1.259, p99 1.23 to 1.32, at a lower load);
+  read by hand, the script does not check the limit. [measurements/engine-pi-i5/worklet](../measurements/engine-pi-i5/worklet/README.md).
+
+* **The listening checks**, the owner's: the pairs of the first (after the filter) in
+  [listening-1.md](../measurements/engine-pi-i5/listening-1.md), of the second (after the last step) in
+  [listening-2.md](../measurements/engine-pi-i5/listening-2.md).
+
 ## Bit-for-bit references
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
 the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I4b's set, the current one (taken at `3b943a0`), is in
+([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `23d4746`), is in
+[measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md) (51 renders moved by the band-limited oscillator, 50 by the
+state-variable filter, none by the denormal flush: [step 5](../measurements/engine-pi-i5/step-5-moved-renders.md),
+[step 6](../measurements/engine-pi-i5/step-6-moved-renders.md), [step 10](../measurements/engine-pi-i5/step-10-moved-renders.md));
+I4b's (taken at `3b943a0`) is in
 [measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md) (6 renders beyond 1e-6 against I4a's, all under -104 dBFS: the
 effects that now sleep once their input is silent); I4a's is in
 [measurements/engine-pi-i4a](../measurements/engine-pi-i4a/changed-renders.md) (15 renders changed from I3b's: where a

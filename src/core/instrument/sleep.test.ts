@@ -761,7 +761,7 @@ describe('in a voice and behind it (rules 8 and 9)', () => {
     expect(peak(walked.out.subarray(205 * BLOCK))).toBeGreaterThan(0.05)
   })
 
-  it('a comb bound to `Note.pitch` at C1 declares the tail of C1: the values it holds, not the stored ones (BACKLOG X20)', () => {
+  it('a comb bound to `Note.pitch` at C1 declares the tail of C1: the values it holds, not the stored ones', () => {
     const comb = { id: 'c', type: 'comb', params: { feedback: 0.9, pitch: 60 } }
     const patch = noteGraphFrom(
       [{ id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator' }, comb, { id: 'out', type: 'output' }],

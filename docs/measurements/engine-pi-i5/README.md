@@ -1,4 +1,26 @@
-# Engine PI, I5 step 1: the figures before
+# Engine PI, I5: the DSP kit and the core upgrades
+
+What the oscillator and the filter measure before and after I5's band-limited oscillator, state-variable filter and kit, what the
+envelope, the LFO and the comb measure after theirs, what the five nodes cost against I4b's, and the listening checks
+([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md); the rules are [ADR-0011](../../decisions/adr/0011-anti-aliasing.md) and
+[ADR-0005](../../decisions/adr/0005-node-contract.md)). Machine for every timing: Apple M3 Pro (12 cores), Node v24.22.1, 48 kHz,
+128-frame blocks; the quality figures are deterministic.
+
+| Path | What it holds |
+|---|---|
+| This page | Step 1's figures before, the kit (steps 2 and 3), the oscillator (step 5), the filter (step 6), the envelope, the LFO and the comb (steps 7 to 9), denormals (step 10) |
+| [before.json](before.json) | Step 1's figures of the naive oscillator and the old filter |
+| [step-5-moved-renders.md](step-5-moved-renders.md), [step-6-moved-renders.md](step-6-moved-renders.md), [step-10-moved-renders.md](step-10-moved-renders.md) | The renders each step moved, against the set before, read by `review-dsp` |
+| [listening-1.md](listening-1.md) | The owner's first listening check, after step 6: 33 rows, all fine (2026-12-06) |
+| [listening-2.md](listening-2.md) | The owner's second listening check, after the last step |
+| [cost-pass/](cost-pass/README.md) | Step 10, the five nodes against I4b's code (A, B, B, A), the presets that rise and their cause, the allocation probe |
+| [worklet/](worklet/README.md) | Step 12, five `steady` runs of the worklet in Chromium |
+| `references.json`, `fingerprints/` | The working set of 61 reference renders, retaken at `23d4746` (step 10) in `0fd7d5e`, which `npm run golden` compares against |
+
+The WAVs the manifest's hashes belong to are in `renders/`, which git ignores. The summary worth comparing against later is in
+[reference/baselines.md](../../reference/baselines.md#engine-pi-i5).
+
+## Step 1: the figures before
 
 **Question.** What do today's oscillator and filter measure, on the measures I5 will hold them to
 ([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md), step 1; decision 3)? These are the numbers the later steps are compared with.
@@ -14,7 +36,7 @@ QUALITY_BEFORE=1 QUALITY_BEFORE_OUT=docs/measurements/engine-pi-i5/before.json n
 
 The same figures are asserted loosely by `tests/quality/oscillator.quality.test.ts` and `filter.quality.test.ts` (in `npm test`).
 
-## What each figure is
+### What each figure is
 
 * **Aliasing, in band**: a window of 65536 frames after a settle of 8192, a Blackman-Harris window; the strongest component off the
   harmonic grid between 20 Hz and 16 kHz, against the fundamental, in dB. "Off the grid" is more than five bins (3.7 Hz) from a
@@ -39,12 +61,12 @@ The same figures are asserted loosely by `tests/quality/oscillator.quality.test.
 * **The filter's lines**: the zipper test's sweep (a constant 1 through the 12 dB lowpass at 1 kHz, Q 0.707, the cutoff swept ±2 and ±4
   octaves at 0.5 Hz, per frame, 4 s); the loudest of the 63 multiples of 375 Hz in dBFS, those of 3000 Hz (every eighth, the
   filter's own design rate) apart from the rest.
-* **The thump** (BACKLOG X8's probe, never committed before): 20 s of two sines (55 and 220 Hz, peak 0.964) through the filter
+* **The thump** (BACKLOG X8's probe, never committed before; X8 is closed by the filter of step 6): 20 s of two sines (55 and 220 Hz, peak 0.964) through the filter
   (lowpass, 12 dB, defaults), its cutoff taking a step at the start of every block it is due, every 1 to 40 blocks at random, log-uniform
   between two limits, no ramp. The figure is the output's peak over the input's. Seeds 1 to 3 with the limits at 80 Hz and 12 kHz
   (about 350 steps, the largest fall 6.5 to 6.9 octaves), and seed 1 between 200 Hz and 5 kHz.
 
-## Today's oscillator (naive waves)
+### Today's oscillator (naive waves)
 
 | Wave | Frequency | In band | At | Whole band | At | Coverage | Hidden |
 |---|---|---|---|---|---|---|---|
@@ -66,7 +88,7 @@ Harmonics of 110 Hz up to 16 kHz (145 of them) against the ideal's: the saw and 
 
 The frequency estimate on the oscillator's sine, C0 (16.35 Hz) to C8 (4186 Hz): the error is 3e-6 cent at worst.
 
-## Today's filter
+### Today's filter
 
 The lines of the zipper test's sweep, per frame (dBFS):
 
@@ -92,7 +114,7 @@ limits that was never kept: steps this large and frequent are the harshest case,
 replacement on the same probe, not with that note. A single step from 8 kHz to 80 Hz after a second on the same input peaks at 0.964 (no
 thump): it takes a run of steps to build one, as a run of notes does. Constant cutoffs read 0.54 (80 Hz) and 1.00 (8 kHz).
 
-## The measures against known signals
+### The measures against known signals
 
 `tests/harness/quality.test.ts`: against a sine, a naive saw computed in the test (its folded components found from the series, at C7
 and two lower notes) and a saw of its harmonics, the measures agree to within 0.5 dB and the frequency to 0.1 cent; the
@@ -679,6 +701,27 @@ round 1 (the bound over 0.95, the five modes at Q 50) moved no render: the set c
 renders are bit for bit the step's first renders (no frame of the content's filters is over 0.95: the statics stop at 0.93, and the
 knobs that reach 0.969 sit at their stored values).
 
+## The envelope, the LFO and the comb (steps 7 to 9)
+
+The figures are asserted by the nodes' tests and, for the comb, a quality file; they are in the plan's ledger entries for steps 7, 8
+and 9, and the comb's measures are in `tests/quality/figures.ts`. Deterministic, 48 kHz.
+
+```sh
+npx vitest run src/core/dsp/nodes/envelope.node.test.ts src/core/dsp/nodes/lfo.node.test.ts tests/quality/comb.quality.test.ts
+```
+
+* **The envelope** (step 7): each segment ends on its target within one frame at curves −1, 0 and 1; a retrigger in every stage
+  steps at most −66.4 dBFS on a 1 kHz carrier; block mode bit for bit at blocks of 128, 100, 7 and mixed; curve 0 the old straight
+  line bit for bit over a million frames; velocity 1 at a note of 0.5 exactly half. `node/envelope` 0.344 µs a block.
+* **The LFO** (step 8): the defaults bit for bit with the LFO before I5 (a hash over 1 542 296 frames); the fade at 0.25, 0.5 and 1.0
+  of its depth at a quarter, a half and the whole of its time; *smooth*'s largest frame step 0.470 of a sine's at 1, 5 and 30 Hz, its
+  RMS 0.50. `node/lfo` 2.54 to 2.58 µs a block alone (1.55 to 1.59 with the new cases in the process).
+* **The comb** (step 9): the heard pitch within 0.11 cent from 30 Hz to 4 kHz wherever a ring has one; the pole within 2.5 cents at
+  48 kHz where the ring loses under 12 dB a cycle (4 kHz at Damp 0.9 loses 18 to 29 dB a cycle, outside the check); an octave's
+  first echo −80.6 dBFS (−39.9 before the glide); a jump down 45 → 33 −69.9 dBFS above 8 kHz, a jump up 45 → 69 −20.0 (against about
+  −79 held); position 0.5 takes the even partials down by at least 40 dB at 110 and 440 Hz; random modulation of every parameter at
+  feedback ±0.995 grows 0 of 150 rings. `node/comb` 1.11 µs a block, `/glide` 4.14.
+
 ## Denormals and the cost pass (step 10)
 
 The flush of ADR-0005 rule 4 in the EQ's state and in what the delay and the ping-pong write into their lines moved no render: 61 of
@@ -686,3 +729,8 @@ The flush of ADR-0005 rule 4 in the EQ's state and in what the delay and the pin
 presets that rise with the node that causes each (the oscillator's band-limited edges, for every one), the modulated-parameter rows, the
 allocation probe, what was taken back and what was left: [cost-pass/README.md](cost-pass/README.md). The flagship at one lane reads
 15.95 and 16.06 µs a voice at `normal` (I4b 11.74 and 11.87), 25.01 and 24.36 at `high`.
+
+## The last listen and the worklet (step 12)
+
+The pairs of the owner's second listening check: [listening-2.md](listening-2.md). The worklet's five `steady` runs: the first callback 1.239 to 1.568 ms, under the 2.127 ms limit, no underrun
+([worklet](worklet/README.md)).

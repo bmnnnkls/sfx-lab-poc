@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { VELOCITY, VELOCITY_DONE, VELOCITY_FROM } from '../../src/core/dsp/voice-facts'
-import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, combCases, envelopeCases, filterCases, lfoCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
+import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, combCases, envelopeCases, filterCases, lfoCases, nodeCases, nodeContext, ringFor, trialBlocks, waveformCases, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -178,6 +178,31 @@ describe('node cpu harness', () => {
     expect(glide.copies[0]!.frame.buffers.some((buffer) => buffer !== null)).toBe(true)
     const state = (glide.copies[0]!.dsp as unknown as { state: Float64Array }).state
     expect(state[1] === state[2] && state[3] === state[2] && state[4] === state[2]).toBe(false)
+  })
+
+  it('runs the oscillator as a saw and as a pulse at width 0.5, after the others: the plain row is a sine', () => {
+    const waves = waveformCases()
+    expect(waves.map((nodeCase) => nodeCase.id)).toEqual(['node/oscillator/saw', 'node/oscillator/pulse'])
+    const oscillator = requireNodeDefinition('oscillator')
+    const at = (id: string) => oscillator.params.findIndex((spec) => spec.id === id)
+    expect(oscillator.params[at('waveform')]?.options).toEqual(['sine', 'saw', 'pulse', 'triangle'])
+    expect(waves.map((nodeCase) => nodeCase.copies[0]!.frame.values[at('waveform')])).toEqual([1, 2])
+    expect(waves[1]!.copies[0]!.frame.values[at('width')]).toBe(0.5)
+    const unconnected = { pm: 'unconnected', fm: 'unconnected', sync: 'unconnected' }
+    expect(waves.map((nodeCase) => nodeCase.row.inputs)).toEqual([unconnected, unconnected])
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/oscillator')!
+    plain.run(RING_BLOCKS)
+    for (const nodeCase of waves) {
+      nodeCase.run(RING_BLOCKS)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
+    // The waves are the ones asked for: a block of the pulse (128 frames at 220 Hz, about 218 a cycle) sits on its two levels but
+    // for the few frames the correction moves around an edge (7 to 14 values a block over a second of them), where every frame of
+    // the saw's differs (128).
+    const levels = (nodeCase: (typeof waves)[number]) => new Set(nodeCase.outputs[0]!).size
+    expect(levels(waves[1]!)).toBeLessThan(20)
+    expect(levels(waves[0]!)).toBeGreaterThan(100)
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

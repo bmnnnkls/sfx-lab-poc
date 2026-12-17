@@ -1,7 +1,7 @@
 # Graphs and nodes
 
-Voices, the keyboard's wheel, pressure and CCs, the modulation and effects nodes, modules (reusable sub-patches), the
-note graph, switching parts off (off, bypass, dormancy, sleep and the routing nodes) and tempo-synced delay timing.
+Voices, the keyboard's wheel, pressure and CCs, the sound, modulation and effects nodes, anti-aliasing and the sound
+quality, modules (reusable sub-patches), the note graph, switching parts off (off, bypass, dormancy, sleep and the routing nodes) and tempo-synced delay timing.
 
 ## Polyphony
 
@@ -107,8 +107,9 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
   three; with four, lane 0 is the first right of the centre, at +⅓, then −⅓, +1 and −1); their positions are spread evenly over −1 to 1 and are the `lane` fact. A lane's
   detune is `position × detune` cents, through the pitch's ramp, and its level is its weight (1 for the centre lane or
   pair, `blend` for the others) over the root of the sum of the squared weights, so `blend` 1 is 1/√N and 0 is the
-  centre alone. An oscillator starts, and starts again after `reset()`, at its lane's phase (`lanePhase`: 0 for lane 0,
-  then fixed fractions of a cycle). With more than one lane each voice adds its lanes into a sum buffer of its own, one
+  centre alone. An oscillator starts, and starts again after `reset()`, at its `phase` plus the lane's time offset times its
+  frequency (the lane's fixed draw, `lanePhase`, times 50 ms; 0 for lane 0), so two oscillators of a lane keep their relation
+  at any frequency ratio. With more than one lane each voice adds its lanes into a sum buffer of its own, one
   per sink and per `sum` boundary: at `spread` 0 at the stage's width, above 0 at two channels at least, each lane
   placed at `position × spread` on the balance curve ([mixing and routing](mixing-and-routing.md#channel-layouts-the-pan-curve-and-the-downmix-table)).
   `blend` and `spread` ramp the lane gains over 10 ms when set live.
@@ -307,8 +308,8 @@ parameter.
   root; the comb rings at `pitch + transpose` (±36 semitones), held to 20 Hz to 8 kHz.
 * **Conversion.** The exponential is worked out with `2 **` while no buffer feeds the parameter and per frame through `exp2`
   or `exp2At` ([ADR-0005](../decisions/adr/0005-node-contract.md) rule 7) when one does. The oscillator and the sampler do it
-  only when the pitch, the detune or the root differs from the last one converted; the comb's per-block `derive` converts
-  every block, and only its per-frame `deriveFrame` checks for a change. A node that takes a pitch does the same.
+  only when the pitch, the detune or the root differs from the last one converted; the comb converts once a block without a
+  buffer and, under one, each frame its pitch or transpose moved. A node that takes a pitch does the same.
 * **Where its socket is.** `ParamSpec.mainInput` marks the parameter whose socket takes the place of the node's main
   input; the patcher draws it after the audio inputs and before the gate, the trigger and `fm` (`drawnInputs` in
   `dsp/param-sockets.ts`), and keeps it with *Sockets* off.
@@ -416,33 +417,79 @@ An instrument track's patch hears what the keyboard does besides notes ([midi](m
 Every signal in a patch is an audio-rate buffer, so modulation needs no separate machinery: an LFO is a node whose
 output you wire into another node's input.
 
-* **LFO** (`dsp/nodes/lfo.node.ts`, per voice): shapes sine / triangle / saw / square / random (sample-and-hold, from
-  a seeded generator so voices agree and tests are reproducible); *Rate* 0.05–30 Hz, *Depth*. Two outputs: `out` swings
-  ±depth (vibrato, panning-style effects) and `uni` stays within 0..depth (tremolo, cutoff sweeps). The optional
-  `gate` input restarts the cycle on a rising edge, so each note gets the same modulation; unconnected it free-runs.
-  *Sync* `beat` reads *Rate* in cycles per beat of the project's tempo (1 is once a beat, 0.25 once in four beats) instead of hertz, so the LFO keeps
-  time when the tempo changes (see "Tempo in the DSP"); the card's picture, which only knows hertz, shows a rough number of cycles then.
+* **Oscillator** (`dsp/nodes/oscillator.node.ts`, per voice): *Wave* sine, saw, pulse or triangle, band-limited (ADR-0011
+  rule 1; "Anti-aliasing and the sound quality" below): each edge it makes (the saw's wrap, the pulse's two edges, the
+  triangle's corners, a reset) is corrected at the fraction of the frame where it lies, and every wave, the sine included,
+  comes out two frames late, so a change of wave moves nothing in time. *Width* (0.01 to 0.99, audio rate) is the pulse's
+  high part, 0.5 the square. *Phase* (0 to 1, shown in degrees) is where a cycle starts; *Retrigger* `free` runs on across
+  notes, `note` restarts at *Phase* at each note start of its voice (the `TRIGGER` fact; outside a voice it runs free).
+  *Lo-fi* plays the naive waves, which alias, with no delay, at every quality; it is structural, so switching it rebuilds
+  the node under the install's dip. Inputs, in ADR-0003's order: `pm` (a phase in turns added to its own, 1 a whole
+  cycle), `fm` (below) and `sync` (a rise through 0 restarts the cycle at *Phase*, placed between two frames by a line
+  through them, and corrected as an edge). An input acts on the step to the next frame, so the output answers three frames
+  later. The sidebands `pm` and `fm` make are not band-limited at 1×.
+* **Oscillator pitch** is a parameter, a note number (0 to 135, default 57, 220 Hz; ADR-0003), bound to `Note.pitch` to play notes,
+  its modulation a route in semitones (one over the knob's 135 per semitone); it converts once per block while it holds still and per
+  frame through `exp2` while it moves (ADR-0005 rule 7). Its `fm` input is linear FM, a share of the frequency the pitch makes added to it
+  per frame, so 1 doubles it and an index means the same on every note; below −1 the phase runs backwards, wrapped into 0 to 1 and
+  corrected the same way. Its socket is drawn first, in the main input's place (`ParamSpec.mainInput`).
+* **Filter** (`dsp/nodes/filter.node.ts`): one structure for all eight modes (lowpass, highpass, bandpass, notch, peak, low and
+  high shelf, all-pass), Simper's trapezoidal (zero-delay feedback) state-variable filter, two in a row on the same coefficients at
+  *Slope* 24 dB. At rest each mode's response is the cookbook biquad's (`biquad.ts` is the EQ's). *Cutoff* 20 Hz to 20 kHz (held
+  under 0.45 of the rate), audio rate; *Res* 0 to 1, Q `0.5 / (1 − res)` (0.3 is Q 0.71, 0.75 is 2, 0.95 is 10); *Gain* for the peak
+  and the shelves; *Drive*. The coefficient is `tan(π·cutoff / rate)` (`tanPiAt`) and one division: under a buffer on the cutoff,
+  `res`, the gain, the key tracking or the drive it is worked out every frame, without one when a setting or the key-tracking ratio
+  changes, by the same arithmetic. The structure's state is the signal's own level, so a cutoff that jumps adds nothing of its own.
+  * *Res* at 1: the lowpass, the highpass and the bandpass self-oscillate at the cutoff. Once excited they ring on, level with the
+    input they had or at about −6 dBFS, whichever is higher; from digital silence they stay silent. Over 0.95 a bound on the loop's
+    energy, read from the frame before, holds a loud input back towards what 0.95 gives it and never past it, so the filter is never
+    quieter than at 0.95; the bandpass's share of the band rises smoothly from 0.95 into the ring. At 24 dB only the second section is
+    bounded and self-oscillates, the first staying at Q 10. The notch, the peak, the all-pass and the shelves stop at Q 50. A filter at
+    `res` 1 in those three modes declares the tail cap, so it neither sleeps nor goes forward dormant; any other declares the ring of
+    the biquad at its Q (`designRing`).
+  * *Drive* is `tanh(g·x) / g` before the filter, g = 2^(6·drive) − 1 (+36 dB into the curve at 1), so small signals keep their level,
+    through first-order ADAA (ADR-0011 rule 2). At 0 the stage is left out and the output is the filter's alone, bit for bit; it joins
+    and leaves over 16 frames by a crossfade.
 * **Filter cutoff modulation** is a route on `cutoff` (ADR-0004): on its logarithmic knob, so a source routed at a depth of one octave
-  per unit (1 over the knob's 9.97 octaves) raises it an octave at 1, the sum clamped to 20 Hz–20 kHz. Under it the coefficients are
-  redesigned every 16 frames, for each stretch's last frame.
+  per unit (1 over the knob's 9.97 octaves) raises it an octave at 1, the sum clamped to 20 Hz–20 kHz. Under it the coefficient is
+  worked out every frame.
 * **Filter key tracking** (*Key track*, 0 to 1, default 0): the cutoff follows the voice's pitch, `cutoff × 2^(keyTrack · (pitch − 60) / 12)`, so
   at 1 an octave up is an octave brighter and *Cutoff* is where it sits at C4. It reads the voice's pitch fact (`PITCH`, the target at the
-  render's end), so it works in a voice; in a shared, global or insert stage there is no note and nothing moves. Coefficients are redesigned
-  only when the ratio changes.
+  render's end) once per block, so it works in a voice; in a shared, global or insert stage there is no note and nothing moves.
+* **Envelope** (`dsp/nodes/envelope.node.ts`, per voice): a DAHDSR on its `gate` input. A rise starts *Delay* (a release it interrupts
+  runs on through it; from silence it waits at 0), then *Attack* to 1 from the level it finds, *Hold* at 1, *Decay* to *Sustain*, held
+  while the gate is; a fall releases from wherever the envelope is. Each moving segment has a curve, −1 to 1: 0 is the straight line,
+  above 0 the segment moves fast first and slow at its end (a capacitor's shape), below 0 the mirror; a curve c moves it by
+  `23.03·c·|c|` time constants, so at +1 it is 99% of its way after a fifth of its time. A segment still takes its whole time and ends
+  on its target. *Loop*, while the gate is held, starts the attack again from the sustain level at the decay's end (the delay left
+  out), so attack, hold and decay cycle. *Velocity* scales the output by `1 − velocity · (1 − v)`, v the voice's velocity fact on its
+  ramp (1 outside a voice). The output is `unipolar`; the declared tail is the release.
+* **LFO** (`dsp/nodes/lfo.node.ts`, per voice): shapes sine, triangle, saw, square, random (a sample and hold: one value a cycle) and
+  smooth (one value a cycle, reached on a curve with no step in value or slope); *Rate* 0.05–30 Hz, *Depth*. Two outputs: `out` swings
+  ±depth (vibrato, panning-style effects) and `uni` stays within 0..depth (tremolo, cutoff sweeps). *Sync* `beat` reads *Rate* in cycles
+  per beat of the project's tempo (1 is once a beat, 0.25 once in four beats) instead of hertz, so the LFO keeps time when the tempo
+  changes (see "Tempo in the DSP"); it counts its cycles from its own start, not from the song's beat. A start puts the cycle at
+  *Phase* and the fade at 0: the node's creation, a reset, and a rise on the `gate` input under *Retrigger* `note` (the cycle restarts,
+  so each note gets the same modulation; unwired, nothing rises) or `one-shot` (one cycle, then it holds the frame the cycle ends on);
+  `free` ignores the gate. *Fade* (0 to 10 s) raises both outputs from 0 to the depth in a straight line after a start. Random and
+  smooth draw from a seeded generator (ADR-0012) with the Random node's *Seed* and *Voices*: with `same` and seed 1 every voice draws
+  one sequence, and `differ` mixes in the voice's salt; a set of either starts the sequence again (under smooth at the next wrap, so it
+  does not click). The card's picture, which only knows hertz, shows a rough number of cycles when synced.
 * **Comb** (`dsp/nodes/comb.node.ts`, Filters, per voice): a feedback comb whose delay is one period of a pitch, so it rings at that pitch and its
   harmonics: a short noise burst through it is a plucked string (Karplus-Strong), a drum a metallic ring. It rings at *Pitch* (a note
   number, audio rate; bound to `Note.pitch` it rings at the note, unwired at the stored pitch) shifted by *Transpose* semitones, held
   to 20 Hz–8 kHz; it reads no voice.
   *Feedback* −0.995..0.995 (negative rings an octave lower with odd harmonics only), *Damp* is a one-pole lowpass inside the loop,
-  *Mix*. Fractional delay by linear interpolation; the line is long enough for 20 Hz. Unnormalised: high feedback can get loud.
+  *Mix*. It is in tune: the line is read with four-point Lagrange (third-order) interpolation and the loop's own delay at its ring's
+  pole is taken off the period, so a ring is heard at the note asked for wherever it lasts long enough to have a pitch, and moving
+  *Feedback* retunes it as *Damp* does. *Position* (0 to 1) is where the string is struck: a feed-forward comb on what enters the loop
+  takes out every harmonic with a node there (at 0.5 the even ones); at 0 it is out. A change of the period glides on three one-pole
+  smoothers in a row, 99% of the way in 7.6 ms, so the read never jumps and never leaves the range of the periods it was given; a pitch
+  that keeps moving is followed about 2.7 ms behind. The line is long enough for 20 Hz. Unnormalised: high feedback can get loud.
 * **Delays in beats** (`dsp/nodes/time-sync.ts`): *Delay* and *Ping-pong* have *Sync* (`off` / `beat`). On `beat`, *Time* is in beats of the
   tempo the block is played at (0.75 is a dotted eighth), turned into seconds every block and capped at the 2 s line, so the echoes follow a
   change of tempo; the card's picture draws it at 120 BPM. *Time* shows no fixed unit for that reason (like the LFO's *Rate*). Both examples'
   echo returns use it (0.75 beats, and a *Time* knob from an eighth of a beat to two beats in steps of an eighth of a beat).
-* **Oscillator pitch** is a parameter, a note number (0 to 135, default 57, 220 Hz; ADR-0003), bound to `Note.pitch` to play notes,
-  its modulation a route in semitones (one over the knob's 135 per semitone); it converts once per block while it holds still and per
-  frame through `exp2` while it moves (ADR-0005 rule 7). Its `fm` input is linear FM, a share of the frequency the pitch makes added to it
-  per frame, so 1 doubles it and an index means the same on every note; below −1 the phase runs backwards, wrapped into 0 to 1. Its socket is drawn first, in the main input's place (`ParamSpec.mainInput`).
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always
@@ -450,6 +497,54 @@ output you wire into another node's input.
   shared, the tail rings on after notes end and one reverb serves all voices. Tests cover tail growth with size,
   damping darkening the tail, boundedness with loud noise at maximum settings and no NaN.
 * Added ports are appended and saved by id, so old files and patches load unchanged.
+
+## Anti-aliasing and the sound quality
+
+The oscillator and the filter are band-limited by a kit of helpers, and run at twice the rate when the project asks for it
+([ADR-0011](../decisions/adr/0011-anti-aliasing.md)).
+
+* **The kit** (`src/core/dsp/aa/`). A helper works on a block (it reads and fills typed arrays the caller owns) or on one
+  element in place, and its state is a typed array the caller made in `create`, so no double crosses a call and nothing
+  boxes (ADR-0005 rule 1); none reads a parameter, a context or a node.
+  * `blep.ts`, the band-limited step and corner. The caller renders its naive wave, notes each edge it makes (its frame, the
+    fraction of the frame, the height of the jump, the change of slope) in an edge list, and calls `applyEdges` once a block: a
+    four-point residual of the cubic B-spline around each edge, then a fixed symmetric three-tap filter (−c, 1 + 2c, −c, c = 0.22)
+    that puts back the kernel's droop at the top of the band. The output is two frames late, the same at any block size, and peaks
+    where the ideal band-limited wave does (a saw at 1.11). `edgeResidualsAt` gives an edge's residuals alone, for a wave that
+    skips the taps (the sine's reset).
+  * `adaa.ts`, first-order antiderivative anti-aliasing for a memoryless curve: the curve's mean over the line from the last
+    input to this one, `(F(x) − F(x₁)) / (x − x₁)`, and the curve at their midpoint when they differ by under 1e-5; half a frame
+    late. One curve, `tanh` (its antiderivative `log cosh`, written so that it never overflows), for the filter's drive; a curve
+    is added with its antiderivative and its test.
+  * `halfband.ts`, a 2× up and down, each two chains of first-order allpass sections (polyphase IIR): 78 dB of rejection from the
+    mirror of 20 kHz at 44.1 kHz, flat to 20 kHz; a second stage for 4×; and an `Oversampler` that wraps a node's core (up, the
+    core at the higher rate, down). The round trip is an allpass, about 2.3 frames at low frequencies and more near the top of the
+    band, declared as latency 0; a node that mixes a dry path with an oversampled one runs the dry side through the same chains.
+    Its states are flushed under 1e-20 at a block's end. The coefficients are the output of
+    `scripts/engine-harness/design-halfband.ts`, which a test reproduces.
+  * `fast-math.ts` has `sinTurn` (the sine of a phase in turns, the oscillator's sine; its harmonics under −169 dBFS) and `tanPi`
+    (the filter's coefficient, within 0.0001 cent of the cutoff from 20 Hz to 20 kHz at 44.1, 48 and 96 kHz), each with an
+    in-place form (`sinTurnAt`, `tanPiAt`). A frame loop calls the in-place forms: the scalar ones box there.
+* **The sound quality** (`Project.quality`: `draft`, `normal` or `high`; absent is `normal`, and `setProjectQuality` drops the
+  field for it; *File → Sound quality…* offers *Normal* and *High*, a choice one undo step). A definition that declares
+  `oversampling` reads it: its factor is 1 under `draft`, the declared one under `normal` and twice it under `high`, never above
+  4 (`oversamplingFactor`); a node that declares none runs at 1 at every quality. The oscillator and the filter declare 1, so they
+  run at 2× under *High*: the oscillator's core with its inputs and parameter buffers stepped up by a line between frames, the
+  filter's drive and filter together, both coming down through the halfband. Until a node declares 2, `draft` is the same engine as
+  `normal`.
+* **A change of quality** is a difference between two projects: the compiler writes the project's quality into the setups of the
+  declaring definitions and `normal` into every other, and `diffProject` sends a new plan for each graph that holds a declaring
+  node and nothing for the others. The install by identity (above) rebuilds those nodes under the dip and keeps every other node
+  with its state and its tail; a rebuilt oscillator restarts its phase and a rebuilt filter its state. `EngineSettings.quality`
+  overrides the project's; only the bounce passes it (*Export at high quality*, [audio export](audio-export.md)), and the
+  library's preview renders at the open project's quality ([library and presets](library-and-presets.md)).
+* **Denormals** (ADR-0005 rule 4). A feedback state that falls under 1e-20 is set to 0: at a block's end where the state lives in
+  locals (the filter, the comb's lowpass, the halfband's chains; the EQ and the math node's *Smooth* at the end of each run of
+  frames, which a buffered setting makes shorter than a block), in the loop where it is a line (the comb writes a value under 1e-20
+  as 0), and, for a delay and a ping-pong, whose loop is the line itself, over what a block wrote, at its end, only when it wrote
+  such a value (`flushTiny` in `guard.ts`). The reverb's tanks flush under 1e-20; the follower, the level meter and the compressor
+  snap below 1e-300, and *Geiger* below 1e-46. *Noise*'s filters need no flush: noise feeds them all the time.
+* **Tables a node owns**: no node has one yet; where they are made and kept is ADR-0011 rule 1's "Tables a node owns".
 
 ## Modules (reusable sub-patches)
 

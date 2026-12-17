@@ -23,8 +23,8 @@ scenes) and *Glass Rain* (a self-composing ambient piece, 92 BPM, six scenes). A
   range), a module's level is an *input* wired from a locked knob in the patch (a use is one node to Randomize: it moves all of the use's
   knobs, or none of them if the use is locked, and the `locked` flag of a node *inside* the module is not looked at), and a test rolls every instrument of both examples and requires finite, audible, un-blown-up sound.
 * **No samples.** Every drum is nodes (the kick is an impulse ringing a resonant low-pass whose cutoff dives, so every hit starts the same
-  way; the hats are noise plus six inharmonic squares), so the projects are self-contained and every sound has knobs. The envelope node is
-  linear, so a voice that should decay naturally multiplies an envelope by itself, and one that must ring its whole length whatever the note's
+  way; the hats are noise plus six inharmonic squares), so the projects are self-contained and every sound has knobs. The shipped envelopes
+  are straight lines (their curves at 0), so a voice that should decay naturally multiplies an envelope by itself, and one that must ring its whole length whatever the note's
   length sets *release equal to decay*.
 * **Real sidechain.** Low Light's *Kick duck* module takes the kick's sound with *Track audio*, follows its level with the envelope
   follower and turns that into a dip in a stereo Gain's CV; it is used by the bass, stab, arp, drone and echo, so it dips exactly where the
