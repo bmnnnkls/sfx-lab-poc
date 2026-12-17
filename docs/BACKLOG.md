@@ -183,6 +183,9 @@ Things that shipped without the check their plan asked for.
   `Math['random']`; the harness's `schmitt`, `smooth` and `quantize` rows jump between two values from run to run
   (flagged by `compare-runs.ts`); the allocation probe's *arrangement* row needs 60 000 warm-up blocks for the
   region-boundary path to optimise.
+- **T18 `dormancy-twin.test.ts` needs about 4 GB of heap** (6 GB resident): `verdicts()` keeps every cell's renders, schedules and
+  counters for the file's forty tests. It ran out on CI on 2026-12-17, so the workers' limit is 6 GB (`vite.config.ts`). Keep only
+  what the later tests read, or split the file, and drop the limit.
 - **T12 The golden check in CI.** I2's decision 12 put `npm run golden` in CI from the committed fingerprints; the owner
   kept it out on 2026-11-15, because the fingerprints are made on darwin arm64 and CI runs Linux x64. Run the check on
   Linux first (fingerprint mode, no WAVs), then add `npm run golden` to `.github/workflows/deploy-pages.yml`.

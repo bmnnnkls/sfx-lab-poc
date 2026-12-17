@@ -58,8 +58,10 @@ step, after the merge.
   tests never ran there. Nine are timeouts on a slower runner (eight at 5 s, one at 60 s). The tenth is real but not a
   sound fault: `fast-math.test.ts` refits two constants and wants every bit, and Node 22's `Math` gives one of them a
   different last bit (reproduced here on Node 22; Node 24 passes). The shipped constants are literals, so nothing the
-  engine plays changes. The owner made Node 24 the project's minimum the same day (`engines`, `.nvmrc`, CI). Open: a
-  longer limit on the nine by name; no comparison needs to be looser. The golden renders are not in CI (T12).
+  engine plays changes. The owner made Node 24 the project's minimum the same day (`engines`, `.nvmrc`, CI). The nine
+  have longer limits by name, no comparison is looser, and all ten pass in the second run. That run failed on memory:
+  `dormancy-twin.test.ts` needs about 4 GB of heap, Node's default limit (BACKLOG T18; the workers now get 6 GB). The smoke
+  tests have still never run in CI for this branch. The golden renders are not in CI (T12).
 * **The demo release does not exist.** The message for a file below v16 names it as the last build that reads the file,
   and no tag has been made (V9).
 * **The docs' weight.** The backlog has about 130 items, many of them lists of small things nobody will pick up, and

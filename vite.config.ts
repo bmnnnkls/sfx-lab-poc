@@ -38,5 +38,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    // `dormancy-twin.test.ts` keeps every cell's renders and needs about 4 GB of heap, Node's default limit (a little less on CI's
+    // runner than on a larger machine, where it ran out).
+    execArgv: ['--max-old-space-size=6144'],
   },
 })
