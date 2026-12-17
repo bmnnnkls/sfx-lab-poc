@@ -161,7 +161,8 @@ the node in the patch (ADR-0008 rule 2).
    ADR-0004's ramps would step again. The harness measures a node under a varying parameter against the same node
    under a constant; the target is 1.2×.
 4. Feedback state is guarded: denormals flushed (add and subtract a tiny offset, or snap below 1e-20 to 0), NaN reset
-   to 0.
+   to 0. A delay line may be flushed at the end of each block, over the frames that block wrote, in place of a test on
+   every frame.
 5. Determinism follows ADR-0012; tight feedback stays inside the node (ADR-0009).
 6. Every node has a docs entry (as today) and a test (shared test files are fine). Oscillators, filters and shapers
    also have a **quality test**: aliasing against a threshold, self-oscillation tuning, level (ADR-0011).

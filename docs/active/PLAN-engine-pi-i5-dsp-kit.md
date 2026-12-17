@@ -506,7 +506,8 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
     runner); EG25's paragraph in ADR-0011; ADR-0011's Consequences on the mipmap builder; BACKLOG (X4, X8, X20,
     X22's lanes item, X26 and X29 as they stand; the Intel measurement; the LFO's transport lock; the mipmap
     builder with the wavetable node); STATUS; I6's outline brought up to date (the parameters its rebuild may now
-    use); the worklet's `steady` runs.
+    use); the worklet's `steady` runs. The math node's `smooth` flushes its state under 1e-20; the CPU harness gains
+    `node/oscillator/saw` and `node/oscillator/pulse` rows (the owner's calls after step 10).
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification; **the
     owner's second listening check**, then `render-references.ts --verify` against the last set.
 
@@ -604,6 +605,12 @@ quality test. A stiff string goes to the modal or string node (the flagship repo
 first. On 2026-12-17 the owner amended the step's pitch check to rings that lose under 12 dB a cycle: at 4 kHz and damping
 0.9 the ring loses 18 to 29 dB a cycle and is gone in two or three, a click with no pitch to hear (the second listening
 check is the tripwire).
+After step 10 the owner left four calls to the orchestrator (2026-12-17): a saw or pulse started from rest, whose first
+edge is not corrected (a first peak of 1.22), goes to the backlog (X38), since fixing it moves renders after the first
+listen; the math node's `smooth` gains the flush in step 12, which keeps the Goal's "every node" (the follower already
+snaps below 1e-300); ADR-0005 rule 4 now allows a delay line's flush at the end of a block, as step 10 built it; and the
+CPU harness gains `node/oscillator/saw` and `node/oscillator/pulse` rows in step 12, so the band-limited edges' cost shows
+in the node rows and not only in the presets.
 The same day, after a third review round found a third case in the glide's cubic, the owner chose to replace it with three
 one-pole smoothers in a row ([REPORT-i5-comb-glide](REPORT-i5-comb-glide.md)); after its review, 99% of the way in 7.6 ms
 rather than 5, at rest by about 23, since at 5 ms a downward jump of an octave read the line backwards fast enough to burst in

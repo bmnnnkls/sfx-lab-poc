@@ -582,6 +582,10 @@ Things that shipped without the check their plan asked for.
   (the flagship report's N10 and N11), where each mode is a decaying rotation, stable whatever moves it, whose stretch
   follows a real string's and whose strike position is exact. Tripwire and rule: that node passes the comb's random-signal
   test (`tests/quality/comb.quality.test.ts`) before anything is built on it.
+- **X38 A saw or pulse started from rest.** The oscillator's first edge after a start from rest is not band-limited
+  (I5 step 5): the first peak reads 1.22 where a corrected edge reads about 1.11. Left out of I5 (the orchestrator, by the
+  owner's leave, 2026-12-17) because the fix moves renders after the first listen. Tripwire: a click heard at a note's
+  start in a listening check, or the flagship report's next oscillator work.
 
 ## Effects and audio editing
 
