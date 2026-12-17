@@ -1143,4 +1143,4 @@ level meter, the compressor (1e-300) and *Geiger* (1e-46). Kept: the probe's *li
 one run of two (0 in the other, 0 collections; a window or two over 0, as in I4b). Left: the owner's listening check and
 `render-references.ts --verify` after it. Gate: typecheck clean, `npm test` 8256 passed, golden 184 exact, links resolve, the
 audio specs (37) passed, the smoke groups 284 of 285: one library test failed once and passed in eight reruns, three of them
-with its whole group (BACKLOG V6). Node 24 and the nine longer time limits are a commit of their own. Commit `@@@`.
+with its whole group (BACKLOG V6). Node 24 and the nine longer time limits are a commit of their own. Commit `18b97af`.
