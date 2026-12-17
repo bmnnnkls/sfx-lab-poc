@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hasChannelOverride, nodeDefinitions, requireNodeDefinition } from '../../src/core/dsp'
 import { VELOCITY, VELOCITY_DONE, VELOCITY_FROM } from '../../src/core/dsp/voice-facts'
-import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, envelopeCases, filterCases, lfoCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
+import { RING_BLOCKS, TRIAL_BLOCKS, caseOf, combCases, envelopeCases, filterCases, lfoCases, nodeCases, nodeContext, ringFor, trialBlocks, wiredCases } from './cpu-nodes'
 import { reportPath, writeReport } from './report'
 
 describe('node cpu harness', () => {
@@ -160,6 +160,24 @@ describe('node cpu harness', () => {
     }
     expect(block.finite).toBe(true)
     expect(levels.size).toBeGreaterThan(300)
+  })
+
+  it('runs the comb with a pick position and a pitch gliding on a buffer, after the others: the plain row has neither', () => {
+    const combs = combCases()
+    expect(combs.map((nodeCase) => nodeCase.id)).toEqual(['node/comb/position', 'node/comb/glide'])
+    const plain = cases.find((nodeCase) => nodeCase.id === 'node/comb')!
+    plain.run(RING_BLOCKS + 3)
+    for (const nodeCase of combs) {
+      nodeCase.run(RING_BLOCKS + 3)
+      expect(nodeCase.finite, nodeCase.id).toBe(true)
+      expect(Array.from(nodeCase.outputs[0]!), nodeCase.id).not.toEqual(Array.from(plain.outputs[0]!))
+    }
+    // The glide's pitch is a buffer that jumps an octave inside every block: the read is re-aimed twice a block and is never at rest
+    // at a block's end (at rest its three stages, `comb.node.ts`'s state at 1, 3 and 4, are on its target at 2, `still`).
+    const glide = combs[1]!
+    expect(glide.copies[0]!.frame.buffers.some((buffer) => buffer !== null)).toBe(true)
+    const state = (glide.copies[0]!.dsp as unknown as { state: Float64Array }).state
+    expect(state[1] === state[2] && state[3] === state[2] && state[4] === state[2]).toBe(false)
   })
 
   it('runs a trial of at least the fewest blocks, and longer when the node is cheap', () => {

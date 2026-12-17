@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 8 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 9 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -30,7 +30,7 @@ refined in the review after the PI.
     with a drive stage and a resonance that reaches self-oscillation in tune;
   * `envelope`: delay, attack, hold, decay, sustain, release, a curve per moving segment, a loop and a velocity amount;
   * `lfo`: a start phase, a fade-in, a smooth random shape, retrigger modes, a seed and a Voices choice;
-  * `comb`: a string that is in tune over its range, with dispersion and a pick position, whose pitch glides.
+  * `comb`: a string that is in tune over its range, with a pick position, whose pitch glides (its dispersion cut in step 9).
 * **Quality tests** for the oscillator and the filter: aliased energy against a floor in dB, self-oscillation
   tuning in cents, the drive's aliasing; floors in this plan, each test's own threshold a ratchet under what was
   measured.
@@ -322,16 +322,15 @@ where they said "once a bar".
 
 ### The comb
 
-Parameters, in this order: `pitch`, `transpose`, `feedback`, `damping`, `mix` (as today), `dispersion` (0 to 1; 0),
-`position` (0 to 1; 0).
+Parameters, in this order: `pitch`, `transpose`, `feedback`, `damping`, `mix` (as today), `position` (0 to 1; 0).
+(`dispersion`, between `mix` and `position`, was cut in step 9: the owner's call above the decisions table.)
 
-* **In tune.** The line is read with third-order interpolation and the loop's own delay (its lowpass and its
-  dispersion chain) is taken off the period, so the note it rings at is the one asked for, within ±3 cents from
-  30 Hz to 4 kHz.
-* **Dispersion** is a chain of allpasses in the loop that makes the upper partials sharp, as a stiff string's are;
-  at 0 the chain is out. **Position** is where the string is struck: a feed-forward comb on what enters the loop,
-  which thins every partial with a node there; at 0 it is out.
-* **A pitch change glides** (X26): the period moves to its new value over 5 ms, so the read never jumps.
+* **In tune.** The line is read with third-order interpolation and the loop's own delay (its lowpass) is taken off
+  the period, so the note it rings at is the one asked for, within ±3 cents from 30 Hz to 4 kHz.
+* **Position** is where the string is struck: a feed-forward comb on what enters the loop, which thins every partial
+  with a node there; at 0 it is out.
+* **A pitch change glides** (X26): the period moves to its new value on three one-pole smoothers in a row, 99% of the
+  way in 7.6 ms (5 ms until step 9's review), so the read never jumps and never leaves the range of the targets it was given.
 * Rule 4's flush and guard are in the loop. `tailSeconds` is today's.
 
 ### Denormals
@@ -481,11 +480,12 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
    voices differ under *differ* and agree under *same*; a render repeats (ADR-0012); the delay's division indices
    and seconds unchanged, three labels changed; `node/lfo` at most 2.8 µs; 0 bytes.
 9. **The comb.** The Design's comb.
-   *Check:* the pitch within ±3 cents at 30 Hz, 110 Hz, 440 Hz, 1760 Hz and 4 kHz, at damping 0, 0.5 and 0.9 and
-   with dispersion on; an octave of pitch change leaves the first echo under −60 dBFS (−39.9 before); dispersion
-   at 1 puts the tenth partial at least 20 cents sharp and at 0 leaves it within 3; position at 0.5 takes the even
-   partials down by 20 dB; a NaN frame leaves a finite loop; with `dispersion` and `position` at 0 the tail's tests
-   pass; `node/comb` at most 1.6 µs; 0 bytes; golden exact.
+   *Check:* the pitch within ±3 cents at 30 Hz, 110 Hz, 440 Hz, 1760 Hz and 4 kHz, at damping 0, 0.5 and 0.9,
+   wherever the ring loses under 12 dB a cycle (so not at 4 kHz and 0.9; the owner, 2026-12-17); an octave of pitch
+   change leaves the first echo under −60 dBFS (−39.9 before); position at 0.5 takes the even partials down by 20
+   dB; a NaN frame leaves a finite loop; random modulation of every parameter at feedback ±0.995 grows no ring; with
+   `position` at 0 the tail's tests pass; `node/comb` at most 1.6 µs; 0 bytes; golden exact.
+   (The dispersion clauses were cut with `dispersion`, the owner's call of 2026-12-09.)
 10. **Denormals, and the cost pass.** The flush in the EQ and in the delay's and the ping-pong's loop filters; the
     harness, the modulated-parameter runner and the probe in full, twice, against I4b's code in the same session;
     what the five nodes cost sorted in the ledger, and what can be had back taken where it is plain.
@@ -520,7 +520,7 @@ filter follows a fast cutoff smoothly and does not thump on a jump; its resonanc
 whistles at the top, and a saved `resonance` falls back to the default; it has a drive. An envelope has a delay, a
 hold, curves, a loop and a velocity amount, and sounds as before until they are set. An LFO has a phase, a
 fade-in, a smooth random shape, a one-shot mode and a seed. The comb is in tune at high notes, bends to a new
-pitch where it clicked, and has stiffness and a pick position. A project has a sound quality, and an export can be
+pitch where it clicked, and has a pick position. A project has a sound quality, and an export can be
 made at the high one; changing it while playing dips the sound for 10 ms and restarts the oscillators' and the
 filters' state. `1 bar` in a delay's list reads `1/1`. Nothing in the shipped content uses a new parameter; I6's
 rebuild does.
@@ -594,12 +594,26 @@ After step 8's review the owner made four more (2026-12-07): *Randomize* draws t
 (a one-frame drop on a retriggered LFO's `uni` driving a gain is the I6 listening's tripwire); creation and a reset start a
 one-shot cycle, the gate wired or not; and the option is spelled `one-shot`, as the sampler's is, where the Design writes
 *one shot*.
+After step 9's two review rounds the owner made two more calls (2026-12-08 and 2026-12-09): the comb is tuned to where its
+ring is heard (its pole), not only to where its loop turns by one cycle, since a damped high note rang 3.54 cents flat at
+4 kHz and damping 0.5, so moving `feedback` retunes it too; and, after an analysis
+([REPORT-i5-comb-dispersion](REPORT-i5-comb-dispersion.md): any allpass in this loop lets a moving pitch, damping or
+dispersion grow the ring without bound, and no cheap form keeps the click check), `dispersion` is cut from I5 (decision 1's
+first cut), `position` stays, and a test that drives the comb with random modulation and fails if a ring grows is kept as a
+quality test. A stiff string goes to the modal or string node (the flagship report's N10 and N11), which passes that test
+first. On 2026-12-17 the owner amended the step's pitch check to rings that lose under 12 dB a cycle: at 4 kHz and damping
+0.9 the ring loses 18 to 29 dB a cycle and is gone in two or three, a click with no pitch to hear (the second listening
+check is the tripwire).
+The same day, after a third review round found a third case in the glide's cubic, the owner chose to replace it with three
+one-pole smoothers in a row ([REPORT-i5-comb-glide](REPORT-i5-comb-glide.md)); after its review, 99% of the way in 7.6 ms
+rather than 5, at rest by about 23, since at 5 ms a downward jump of an octave read the line backwards fast enough to burst in
+the high band (−37.9 dBFS above 8 kHz, against −63.9 for the cubic and −74.2 at 7.6 ms).
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
 row: the helpers' block shape; the halfband's figures; inputs stepped up by a line under `high`; the lanes' time
 offset of 50 ms; the oscillator's two frames of delay, undeclared; the drive stage joining by a crossfade;
-`res`' default of 0.3; the content's conversion in the filter's step; the comb's 5 ms glide.
+`res`' default of 0.3; the content's conversion in the filter's step; the comb's glide (5 ms, 7.6 ms since step 9's review).
 
 | # | Decision | Recommendation | Alternative |
 |---|---|---|---|
@@ -625,7 +639,7 @@ offset of 50 ms; the oscillator's two frames of delay, undeclared; the drive sta
 | 20 | Loop and velocity | Loop cycles attack, hold and decay while the gate is held; `velocity` scales the output from the voice's fact, as key tracking reads the pitch | Velocity as a route onto a new `level` parameter: a wire in every patch |
 | 21 | The LFO's list | `shape` gains *smooth* last; `phase`, `fade`, `retrigger` (note, free, one shot), `seed`, `voices`. A restart is a rise on the gate input, as today | Restart from the voice's note start with nothing wired: an LFO in a voice could not free-run across notes without a parameter change |
 | 22 | What *bar* means | Fixed note values, 1/1 being four beats; three labels change, no index and no engine code; G7 can add a time signature later without touching a synced rate | The project's bar: a 3/4 project's *1 bar* delay is three beats, and every synced rate moves when the signature does |
-| 23 | The comb | Third-order interpolation with the loop's delay taken off, `dispersion`, `position`, a 5 ms glide of the period (X26) | Tuning and glide only: row 1's first cut |
+| 23 | The comb | Third-order interpolation with the loop's delay taken off, `dispersion`, `position`, a 5 ms glide of the period (X26). `dispersion` cut in step 9 (the owner, 2026-12-09); the glide 99% of the way in 7.6 ms on three one-pole smoothers (the owner, 2026-12-17) | Tuning and glide only: row 1's first cut |
 | 24 | Denormals without an Intel machine | Flushed by rule in every feedback state; the cost measured here; the Intel measurement an open item in the backlog | Wait for a machine: X4 stays open through the merge |
 | 25 | The flagship reference voice | Saw 2 becomes a pulse with the LFO on its width (decision 196), `resonance` 2 becomes `res` 0.75; held to 40 µs at one lane at *Normal*; its rows are a new series from I5 | The patch as it is: the budget would be met without the pulse it was written for |
 | 26 | When the owner listens | Twice: after the filter's step, and before the landing; a page of pairs each time, about half an hour. Between them the reviewer reads each list of moved renders | Once at the end: a dislike of the oscillator's top end would be found six steps late |
@@ -935,3 +949,70 @@ smooth, and `control-nodes-and-panels.md`'s preview line says so; `graphs-and-no
 shapes; `limits.md` 140 still says G7 decides a bar for synced rates (now X36's). Gate: typecheck clean, `npm test` 7985
 passed (and the last test's file, 24), golden 184 exact, links resolve, every smoke group (283) and the audio specs (37)
 passed after the last change. Commit `b75ee9c`.
+
+Step 9: the comb (senior; two sessions. The first: a build, two review rounds each ending with a blocker in
+`dispersion`, a Fable analysis and the owner's cut, a rework that cut it and tuned the comb to its pole, a review of
+that, and a last pass that an API outage interrupted unreviewed. The second, on 2026-12-17: a review of that pass found
+a third case in the glide's cubic, a Fable analysis and the owner's rebuild of the glide by a fresh senior, one review
+round, two rework rounds by the same senior and a test fix by a junior). The node as the Design has it: `pitch`,
+`transpose`, `feedback`, `damping`, `mix`, `position`, in that order; `dispersion` was built and cut (the owner,
+2026-12-09; [REPORT-i5-comb-dispersion](REPORT-i5-comb-dispersion.md), BACKLOG X37). The line is read with four-point
+Lagrange interpolation, and the loop's own delay is taken off the period at the ring's pole, not only where the loop
+turns by one cycle (the owner, 2026-12-08): the loss per round |feedback| · |lowpass| gives the pole's distance inside
+the circle to first order, and the lowpass's phase is taken there with `atan2`; the loss counted is at most 12 dB a
+round (`LOSS_MAX`), the pole's radius at least Damp, so the read is never under three quarters of the period (half under
+negative feedback), and `feedback` retunes as `damping` does. Position is a feed-forward comb on what enters the loop,
+read from a line of its own that always holds what came in, its depth fading in within 0.1 of either end, divided by 1 +
+g so the kept partials hold their level. A change of the period glides (X26) on three one-pole smoothers in a row, 99%
+of the way in 7.6 ms, at rest by about 23 ms (the owner, 2026-12-17; [REPORT-i5-comb-glide](REPORT-i5-comb-glide.md)):
+each step an average, so the read and the tap never leave the range of the targets they were given, a re-aim only sets
+the target, and at Damp 0 the path does not depend on the block size; a glide within 1e-5 of its target is set to it. A
+period moved inside a stretch marks the seen period stale, so the next `retune` works every target out again. Four
+paths: the plain loop (`processPlain`), the position held (`processShaped`), Mix or Feedback at Damp 0 under a buffer
+with the read at rest (`processHeld`), and everything else per frame (`processMoving`: the period through `exp2At` each
+frame it moved, the tuning and the position once per 16-frame stretch). Rule 4's flush and guard are in the loop.
+
+Figures at 48 kHz (`tests/quality/comb.quality.test.ts`, the measures in `tests/quality/figures.ts`): heard pitch within
+0.11 cent from 30 Hz to 4 kHz wherever a ring has one (4 kHz at Damp 0.5 read −3.54 before the pole tuning, −0.03
+after); the pole within 2.5 cents at 48 kHz (3.2 at 44.1, recorded and ratcheted) where the ring loses under 12 dB a
+cycle, and 1760 Hz at Damp 0.9 −1.67 to −2.13; 4 kHz at Damp 0.9 loses 18 to 29 dB a cycle and its pole sits 51 to 158
+cents flat, outside the check as the owner amended it (2026-12-17). An octave's first echo −80.6 dBFS (−39.9 before;
+taken from where the glide is 99% there), from the jump on −78.8; a fifth −84.1, a semitone −93.2; a target just ahead
+of or behind a moving read −79.9 to −83.3; energy above 8 kHz on a band-limited saw's ring, the worst over eight jump
+moments (`combBurstWorst`), 45 → 33 −69.9 and 69 → 45 −68.6 against −80.5 and −74.5 for the new note held (a 5 ms glide
+reads −22.7 at worst), and upward, where the shorter loop rings on what the old ring left in the line whatever the
+glide's time, 45 → 57 −26.5 and 45 → 69 −20.0 against about −79, each bounded 3 dB over its worst. Position at 0.5 takes
+the even partials down by at least 40 dB at 110 and 440 Hz and 25 dB to the 6th at 1760 Hz, the odd within 0.5 dB;
+switching it on −110.4 to −71.4 dBFS. Feedback changes, as the engine's 10 ms ramp at Damp 0.9, −63.7 to −94.4 (a raw
+gain step reads −11.5 to −42.4 in any comb, the gain's own step coming round each period). Random modulation of every
+parameter at feedback ±0.995: 0 of 150 rings grow (a ring grows when a later second is 3 dB over the first after the
+burst, any second is over the burst's own, a second is over +20 dBFS, or a frame is not finite); the comb with
+`dispersion` read 11 of 150 held at 1, 19 modulated. A NaN frame leaves a finite loop; the tail's tests pass at
+`position` 0.
+
+Cost, µs a block (`node/comb` gated at 1.6): `node/comb` 1.11, `/stereo` 2.64, `/position` 1.29, `/glide` 4.14 (the
+engineer's last run, load 7.5; moving the plain loop out of `process` into `processPlain` took 0.15 back). Against HEAD
+(A,B,B,A, three trees, load 6 to 8, not a baseline), `node/comb/stereo` +16 to 20% (the four-tap read; mono hides it),
+and the comb's modulated rows about twice HEAD's (pitch 3.8 → 7.8, feedback 1.9 → 3.7, damping 1.9 → 5.0,
+`route/comb/pitch` 7.7 → 11.6; the per-frame glide and the tuning per stretch), recorded, not gated: no shipped patch
+has a comb. No other node row moved over 10% (`follower` swings 0.54 to 0.80 within one tree). The allocation probe:
+every comb row 0 B a block (`comb`, `/stereo`, `/curve`, `/4`, `/position`, `/glide`); *Drop* and *steal* swing between
+runs on HEAD's own code (1.96 or 4.74; 0.77 to 1.30), the same in a fresh process on both trees. Golden 184 exact.
+
+What the reviews found and the rework changed: `dispersion`'s growth (the analysis's report); the 4 kHz ring 3.54 cents
+flat (the pole tuning); the glide passing its target under a vibrato, then stopping dead at a target just ahead (−58.5
+dBFS), then passing a target just behind out of range (to −8.8 frames, held at the shortest read for 77 frames) and
+stretching a pitch glide when a position or feedback moved: the cubic replaced; at 5 ms the new glide burst on downward
+jumps, so 7.6 ms; a pitch that moved and came back inside a stretch left the read and the tap on the wrong period until
+it moved again (`retune` returned early on a stale seen period); the stability criterion missed a loop already blown up
+by its first second; a boxing local in the glide (134 B a block in the probe's curve row); the plain loop's 13% from
+`process`'s size (moved into its own method); tests of the held path with moving buffers, α at 44.1 and 96 kHz, a re-aim
+at the same target bit for bit, and the burst test, each shown to fail on the code it guards; the burst test's upward
+bounds taken over eight jump moments, since one moment read anywhere from −47.5 to −26.5. Left for step 10: the comb's
+modulated rows and the stereo row. For step 12: `limits.md` 80 and STATUS 148 still name X26's jump, BACKLOG X26 is now
+built, and `graphs-and-nodes.md`'s comb paragraph has neither the tuning, the position nor the glide. Recorded: a
+three-octave jump up reads −55.0 dBFS by the sine measure (−58.5 with the cubic), 33 → 21 −41.8 above 8 kHz against
+−72.0 held (the cubic −45.1), outside the check; at 96 kHz the longest move is at rest after about 23.5 ms; under a
+buffered pitch at Damp above 0 blocks of 1 and 128 leave the read up to 1e-5 frames apart (the tuning's stretches count
+from a block's start). Gate: typecheck clean, `npm test` 8036 passed, the comb's quality file 49 passed, golden 184
+exact, links resolve, every smoke group (283) and the audio specs (37) passed after the last code change. Commit `FILL`.

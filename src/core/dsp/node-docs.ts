@@ -296,16 +296,17 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
   },
   comb: {
     category: 'Filters',
-    description: 'Rings at its pitch, the note\'s when the Note\'s Pitch is wired to it: a tuned resonator. A short noise burst through it is a plucked string, a drum a metallic ring.',
+    description: 'Rings at its pitch, the note\'s when the Note\'s Pitch is wired to it: a tuned string. A short noise burst through it is a pluck, a drum a metallic ring. In tune at every pitch.',
     keywords: ['resonator', 'karplus', 'string', 'pluck', 'tuned', 'metallic', 'physical', 'delay'],
     inputs: { in: 'The sound that excites it: a click, a burst of noise, a drum.' },
     outputs: { out: 'The sound ringing at the pitch (it can get loud with high feedback: a Gain after it helps).' },
     params: {
-      pitch: 'The pitch it rings at, as a note number. Wire the Note\'s Pitch here to ring at the note being played.',
+      pitch: 'The pitch it rings at, as a note number. Wire the Note\'s Pitch here to ring at the note being played. A change glides there in a few milliseconds.',
       transpose: 'Semitones above or below Pitch (12 is an octave up).',
       feedback: 'How long it rings: near 1 for long, singing tones; negative rings an octave lower and hollow (odd harmonics only).',
-      damping: 'How quickly the highs die away in each round trip: more is darker, like a softer string.',
+      damping: 'How quickly the highs die away in each round trip: more is darker, like a softer string. The pitch stays where it is.',
       mix: 'How much of the ringing is heard against the dry sound.',
+      position: 'Where the string is struck, 0 to 1: 0.5, the middle, leaves out every second partial (hollow); 1/3 every third. 0 and 1 leave the sound as it is.',
     },
   },
 

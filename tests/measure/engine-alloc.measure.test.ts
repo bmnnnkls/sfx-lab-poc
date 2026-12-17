@@ -41,7 +41,8 @@ vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('
  * envelope with its curves at ±1 and with `velocity` on a ramping velocity, at full rate and in block mode (`node/envelope/curves=1`,
  * `/curves=-1`, `/velocity-ramp`, `/velocity-ramp/block`, `cpu-nodes.ts`'s `envelopeCases`, I5 step 7), which must read 0; and after
  * them the LFO's smooth shape, one-shot, a fade and block mode (`node/lfo/smooth`, `/one-shot`, `/fade`, `/block`, `cpu-nodes.ts`'s
- * `lfoCases`, I5 step 8), which must read 0.
+ * `lfoCases`, I5 step 8), which must read 0; and after them the comb with its pick position and a pitch gliding on a buffer
+ * (`node/comb/position`, `/glide`, `cpu-nodes.ts`'s `combCases`, I5 step 9), which must read 0.
  * Since I4a step 6 note events are rows of reused lists with numeric identities, which allocate nothing in a range. A few scenes still
  * read a byte or two a block from paths that run once a note and stay at a lower tier (the parameter table and the Note node in a
  * block a note splits) and from the commands of the live scene, the state the owner accepted (BACKLOG X24).

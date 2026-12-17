@@ -574,6 +574,14 @@ Things that shipped without the check their plan asked for.
   `ProcessContext` (a block's start beat, as the scheduler has it) and an answer for a stopped transport and a loop
   jump. Not reached by the shipped content, whose synced LFOs are free sines. From I5 decision 22
   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)), which keeps a synced rate in cycles per beat.
+- **X37 A stiff string.** I5 step 9 built the comb's `dispersion` as two allpasses in its loop, which make the upper
+  partials sharp as a stiff string's are, and cut it (the owner, 2026-12-09): an allpass in that loop lets a moving pitch,
+  damping or dispersion grow the ring without bound (15 to 17 of 150 random pitch modulations at feedback ±0.995, where the
+  plain comb grows in none of 600), and the one stable form found failed the click check and dips the level on every
+  downward pitch move ([the analysis](active/REPORT-i5-comb-dispersion.md)). Stiffness belongs in the modal or string node
+  (the flagship report's N10 and N11), where each mode is a decaying rotation, stable whatever moves it, whose stretch
+  follows a real string's and whose strike position is exact. Tripwire and rule: that node passes the comb's random-signal
+  test (`tests/quality/comb.quality.test.ts`) before anything is built on it.
 
 ## Effects and audio editing
 

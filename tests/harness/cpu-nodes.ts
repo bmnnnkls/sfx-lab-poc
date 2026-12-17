@@ -444,6 +444,25 @@ export const lfoCases = (): NodeCase[] => {
   ]
 }
 
+/**
+ * The comb beyond its plain row (I5 step 9), after the LFO's so every row keeps its place, each on the plain row's noise: its pick
+ * position at 0.5 (the feed-forward comb on what enters the loop, read from a line of its own; `node/comb/position`), and a pitch
+ * that jumps an octave and back in every block on a buffer (57 for the first 64 frames, 69 for the rest), so the glide is re-aimed twice
+ * a block and the block runs per frame through `processMoving`: the read's coefficients each frame, the period through `exp2At` at
+ * each jump, the tuning at the stretches the period moved in (`node/comb/glide`).
+ */
+export const combCases = (): NodeCase[] => {
+  const ctx = nodeContext()
+  const comb = requireNodeDefinition('comb')
+  const named = (nodeCase: NodeCase, id: string): NodeCase => new NodeCase(nodeCase.row, id, nodeCase.ctx, nodeCase.copies)
+  const glide = named(caseOf(comb, false, ctx), 'node/comb/glide')
+  const pitchAt = comb.params.findIndex((spec) => spec.id === 'pitch')
+  const frame = (glide.copies[0] as Copy).frame
+  ;(frame.buffers as Array<Float32Array | null>)[pitchAt] = Float32Array.from({ length: MAX_BLOCK_FRAMES }, (_, i) => (i < MAX_BLOCK_FRAMES / 2 ? 57 : 69))
+  ;(frame.values as Float64Array)[pitchAt] = 57
+  return [named(caseOf(comb, false, ctx, {}, undefined, 'normal', { position: 0.5 }), 'node/comb/position'), glide]
+}
+
 /** The channels the wide cases run at: the plan lifts a node to any N (ADR-0006 rule 2), and four is the step's check. */
 export const WIDE_CHANNELS = 4
 
@@ -462,7 +481,7 @@ export const trialBlocks = (ms: number, probe: number): number => Math.max(TRIAL
  * number is then fixed for the five trials. The trials run across all the cases, trial by trial (`timeInterleaved`).
  */
 export const measureNodes = (): NodeRow[] => {
-  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases(), ...lfoCases()]
+  const cases = [...nodeCases(), ...wiredCases(), ...readCases(), ...filterCases(), ...envelopeCases(), ...lfoCases(), ...combCases()]
   for (const nodeCase of cases) nodeCase.run(WARM_UP_BLOCKS)
   const blocks = cases.map((nodeCase) => {
     const start = performance.now()
