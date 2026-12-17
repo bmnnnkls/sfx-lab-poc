@@ -1015,4 +1015,4 @@ three-octave jump up reads −55.0 dBFS by the sine measure (−58.5 with the cu
 −72.0 held (the cubic −45.1), outside the check; at 96 kHz the longest move is at rest after about 23.5 ms; under a
 buffered pitch at Damp above 0 blocks of 1 and 128 leave the read up to 1e-5 frames apart (the tuning's stretches count
 from a block's start). Gate: typecheck clean, `npm test` 8036 passed, the comb's quality file 49 passed, golden 184
-exact, links resolve, every smoke group (283) and the audio specs (37) passed after the last code change. Commit `FILL`.
+exact, links resolve, every smoke group (283) and the audio specs (37) passed after the last code change. Commit `4e5a7ac`.
