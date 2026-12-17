@@ -1064,4 +1064,4 @@ pulse or a triangle, so the presets' cause was invisible in the node rows (a row
 whether ADR-0005 rule 4 should say a line may be flushed at the block's end over what it was given. For step 12: BACKLOG
 X4 ("No node has one") and the Intel measurement; a gotcha for the per-frame test's cost in the delay; the baselines'
 step-10 figures. Gate: typecheck clean, `npm test` 8151 passed, golden 184 exact, links resolve, every smoke group (283)
-and the audio specs (37) passed on the step's code (tests and comments changed since). Commit `<hash>`.
+and the audio specs (37) passed on the step's code (tests and comments changed since). Commit `23d4746`; the working set retaken at it in `0fd7d5e` (61 of 61 hashes verified, golden 184 exact).
