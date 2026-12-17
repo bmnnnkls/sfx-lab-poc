@@ -1,4 +1,4 @@
-import { seedState, voiceSeed, voicesDiffer, voicesParam } from '../random'
+import { VOICE_STRIDE, voicesParam } from '../random'
 import { type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamSpec, type ProcessContext, tempoOf } from '../types'
 import { HeldParams, everyParam } from './held-params'
 
@@ -141,10 +141,21 @@ class Lfo implements DspNode {
     if (Math.round(this.held.current[SHAPE] as number) !== SMOOTH) this.draw()
   }
 
-  /** The generator seeded from the seed and voices held and the voice's salt (ADR-0012 rule 1). */
+  /**
+   * The generator seeded from the seed and voices held and the voice's salt (ADR-0012 rule 1): `seedState(voiceSeed(seed, salt,
+   * voicesDiffer(voices)))` written out (held equal by the node's test), since a state over a small integer's range returned from a
+   * call that isn't inlined boxes (a recall of the seed allocated in the probe's *sets*, I5 step 10).
+   */
   private seedFromParams(): void {
     const current = this.held.current
-    this.seed[0] = seedState(voiceSeed(current[SEED] as number, this.salt, voicesDiffer(current[VOICES] as number)))
+    const salt = this.salt
+    let seed = current[SEED] as number
+    if (Math.round(current[VOICES] as number) === 0 && salt - salt === 0) {
+      const whole = Math.trunc(salt)
+      seed += (whole > 0 ? whole : 0) * VOICE_STRIDE
+    }
+    const whole = seed - seed === 0 ? Math.trunc(seed) : 0
+    this.seed[0] = Math.imul(whole ^ 0x9e3779b9, 0x85ebca6b) >>> 0 || 0x1234567
   }
 
   /** The next value of the sequence (`SeededRng.next()`'s arithmetic), mapped to -1..1. The loops have it written out where they draw. */

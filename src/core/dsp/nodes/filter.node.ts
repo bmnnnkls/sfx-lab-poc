@@ -690,7 +690,8 @@ class Filter implements DspNode {
   }
 
   /**
-   * g, k and the mix per frame into `GS`, `KS`, `M0S`, `M1S`, `M2S` from the lanes; returns whether a frame of the lowpass, the
+   * g, k and the mix per frame into `GS`, `KS`, `M0S`, `M1S`, `M2S` from the lanes (g once for the block while the cutoff and the
+   * key tracking hold still); returns whether a frame of the lowpass, the
    * highpass or the bandpass has its `res` over `RES_BOUND`, so the block runs the bounded loop. Without a buffer on `res`, or on
    * the gain in the peak and the shelves (the only modes it moves), the mix is worked out once.
    */
@@ -704,12 +705,23 @@ class Filter implements DspNode {
     const held = this.held
     const rate = sampleRate * factor
     const highest = 0.45 * sampleRate
-    for (let i = 0; i < n; i++) {
-      let hz = (CUTS[i] as number) * (TRACKS[i] as number)
+    if (held.isBuffered(CUTOFF) || (held.isBuffered(KEY_TRACK) && this.state[HAS_NOTE] === 1)) {
+      for (let i = 0; i < n; i++) {
+        let hz = (CUTS[i] as number) * (TRACKS[i] as number)
+        if (hz > highest) hz = highest
+        GS[i] = hz / rate
+      }
+      for (let i = 0; i < n; i++) tanPiAt(GS, i)
+    } else {
+      // The cutoff holds still (its lane and the ratio's are one value throughout): g once, at slot 0, and copied, the value each
+      // frame would have worked out (I5 step 10).
+      let hz = (CUTS[0] as number) * (TRACKS[0] as number)
       if (hz > highest) hz = highest
-      GS[i] = hz / rate
+      GS[0] = hz / rate
+      tanPiAt(GS, 0)
+      const g = GS[0] as number
+      for (let i = 1; i < n; i++) GS[i] = g
     }
-    for (let i = 0; i < n; i++) tanPiAt(GS, i)
     const shelf = mode === LOW_SHELF || mode === HIGH_SHELF
     if (held.isBuffered(RES) || (held.isBuffered(GAIN) && mode >= PEAK && mode <= HIGH_SHELF)) {
       for (let i = 0; i < n; i++) mixAt(mode, i)

@@ -1,0 +1,1354 @@
+[
+ {
+  "id": "preset/factory/drums/kick",
+  "voice": {
+   "Envelope": 4,
+   "Filter": 2,
+   "Gain": 7,
+   "Indicator": 1,
+   "MathNode": 8,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 7,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/clap",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/hat",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/open-hat",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/shaker",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/knocks",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 5,
+   "MathNode": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/crash",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/drums/heart",
+  "voice": {
+   "Envelope": 3,
+   "Filter": 1,
+   "Gain": 3,
+   "Indicator": 1,
+   "MathNode": 4,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/bass/bass",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 7,
+   "MathNode": 6,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 8,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/bass/sub",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/keys-and-synths/organ-stab",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 8,
+   "Lfo": 1,
+   "MathNode": 10,
+   "NoteSource": 1,
+   "Oscillator": 5,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 11,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/keys-and-synths/pluck",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 4,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 7,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/keys-and-synths/pad",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "Lfo": 1,
+   "MathNode": 2,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/generative/bells",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 6,
+   "Indicator": 1,
+   "MathNode": 20,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "Perlin": 1,
+   "RandomValue": 2
+  },
+  "once": {
+   "Control": 8,
+   "GraphIn": 1,
+   "MathNode": 4,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/factory/generative/drops",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 5,
+   "Geiger": 1,
+   "Indicator": 1,
+   "MathNode": 15,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "RandomValue": 2
+  },
+  "once": {
+   "Control": 7,
+   "GraphIn": 1,
+   "MathNode": 4,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/factory/generative/ticks",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 6,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1,
+   "RandomValue": 3
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/factory/textures/drone",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/textures/riser",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 5,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/textures/dust",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "Geiger": 1,
+   "Indicator": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/textures/rain",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 2,
+   "Gain": 4,
+   "Geiger": 2,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/factory/textures/wind",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/effects/tracks/wander",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/effects/tracks/low-cut",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "Filter": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/effects/tracks/widener",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "Width": 1
+  }
+ },
+ {
+  "id": "preset/factory/effects/returns/room",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Filter": 2,
+   "GraphIn": 2,
+   "Reverb": 2,
+   "TrackIn": 1,
+   "TrackOut": 3
+  }
+ },
+ {
+  "id": "preset/factory/effects/returns/hall-low-light",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Filter": 2,
+   "GraphIn": 2,
+   "Reverb": 2,
+   "TrackIn": 1,
+   "TrackOut": 3
+  }
+ },
+ {
+  "id": "preset/factory/effects/returns/hall-glass-rain",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Filter": 4,
+   "GraphIn": 2,
+   "Reverb": 2,
+   "TrackIn": 1,
+   "TrackOut": 3
+  }
+ },
+ {
+  "id": "preset/factory/effects/returns/echo",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Filter": 4,
+   "GraphIn": 2,
+   "PingPong": 1,
+   "TrackIn": 1,
+   "TrackOut": 3
+  }
+ },
+ {
+  "id": "preset/factory/effects/master/dj-filter",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "Downmix": 1,
+   "Filter": 4,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 2,
+   "LevelMeter": 1,
+   "MathNode": 5,
+   "Switch": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "Width": 1
+  }
+ },
+ {
+  "id": "preset/factory/effects/master/haze-and-hush",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "Downmix": 1,
+   "Filter": 2,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 2,
+   "LevelMeter": 1,
+   "MathNode": 1,
+   "Switch": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "Width": 1
+  }
+ },
+ {
+  "id": "preset/factory/starters/basic-synth",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/starters/fm-bell",
+  "voice": {
+   "Envelope": 2,
+   "Gain": 2,
+   "MathNode": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/starters/noise-sweep",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 1,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/starters/sine-sub",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/starters/expressive-lead",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 3,
+   "Lfo": 1,
+   "MathNode": 8,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 9,
+   "GraphIn": 1,
+   "MathNode": 2,
+   "MidiCC": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/factory/starters/synced-delay",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Delay": 2,
+   "Filter": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/kick",
+  "voice": {
+   "Envelope": 4,
+   "Filter": 2,
+   "Gain": 7,
+   "Indicator": 1,
+   "MathNode": 8,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 7,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/clap",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/hat",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/open",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/shaker",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/tok",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 5,
+   "MathNode": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/bass",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 7,
+   "MathNode": 6,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 10,
+   "Downmix": 1,
+   "EnvelopeFollower": 1,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 1,
+   "MathNode": 2,
+   "TrackAudio": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/stab",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 8,
+   "Lfo": 1,
+   "MathNode": 10,
+   "NoteSource": 1,
+   "Oscillator": 5,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 14,
+   "Downmix": 1,
+   "EnvelopeFollower": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 1,
+   "MathNode": 2,
+   "TrackAudio": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/arp",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 4,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 10,
+   "Downmix": 1,
+   "EnvelopeFollower": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 1,
+   "MathNode": 3,
+   "TrackAudio": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/drone",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 6,
+   "Downmix": 1,
+   "EnvelopeFollower": 1,
+   "Gain": 2,
+   "GraphIn": 1,
+   "Indicator": 1,
+   "MathNode": 3,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackAudio": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/riser",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 5,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/crash",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Oscillator": 6,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/low-light/dust",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "Geiger": 1,
+   "Indicator": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/glass-rain/pad",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 4,
+   "Lfo": 1,
+   "MathNode": 2,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Gain": 1,
+   "GraphIn": 1,
+   "Lfo": 1,
+   "MathNode": 4,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/glass-rain/sub",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/glass-rain/heart",
+  "voice": {
+   "Envelope": 3,
+   "Filter": 1,
+   "Gain": 3,
+   "Indicator": 1,
+   "MathNode": 4,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/glass-rain/bells",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 6,
+   "Indicator": 1,
+   "MathNode": 20,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "Perlin": 1,
+   "RandomValue": 2
+  },
+  "once": {
+   "Control": 10,
+   "GraphIn": 1,
+   "MathNode": 5,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/glass-rain/drops",
+  "voice": {
+   "Envelope": 3,
+   "Gain": 5,
+   "Geiger": 1,
+   "Indicator": 1,
+   "MathNode": 15,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1,
+   "RandomValue": 2
+  },
+  "once": {
+   "Control": 9,
+   "GraphIn": 1,
+   "MathNode": 5,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/glass-rain/rain",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 2,
+   "Gain": 4,
+   "Geiger": 2,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "Pan": 2,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/glass-rain/wind",
+  "voice": {
+   "Envelope": 1,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 2,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1,
+   "Perlin": 1
+  },
+  "once": {
+   "Control": 6,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/glass-rain/ticks",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 4,
+   "MathNode": 6,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1,
+   "RandomValue": 3
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "Pan": 1,
+   "Perlin": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "XYPad": 1
+  }
+ },
+ {
+  "id": "preset/starters/basic-synth",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/fm-bell",
+  "voice": {
+   "Envelope": 2,
+   "Gain": 2,
+   "MathNode": 3,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "MathNode": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/noise-sweep",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "MathNode": 1,
+   "Noise": 1,
+   "NoteSource": 1,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/sine-sub",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/expressive-lead",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 3,
+   "Lfo": 1,
+   "MathNode": 8,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 9,
+   "GraphIn": 1,
+   "MathNode": 2,
+   "MidiCC": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/synced-delay",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 5,
+   "Delay": 2,
+   "Filter": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/low-cut",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 4,
+   "Filter": 2,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/starters/widener",
+  "voice": {
+   "Envelope": 1,
+   "Gain": 4,
+   "MathNode": 1,
+   "NoteSource": 1,
+   "Oscillator": 2,
+   "Output": 1
+  },
+  "once": {
+   "Control": 3,
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2,
+   "Width": 1
+  }
+ },
+ {
+  "id": "preset/reference/flagship",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "Lfo": 2,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1
+  },
+  "once": {
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/reference/unison-7",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 2,
+   "Gain": 2,
+   "NoteSource": 1,
+   "Oscillator": 7,
+   "Output": 1
+  },
+  "once": {
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/reference/flagship-4-lanes",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "Lfo": 2,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1
+  },
+  "once": {
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ },
+ {
+  "id": "preset/reference/flagship-8-lanes",
+  "voice": {
+   "Envelope": 2,
+   "Filter": 1,
+   "Gain": 2,
+   "Lfo": 2,
+   "NoteSource": 1,
+   "Oscillator": 3,
+   "Output": 1
+  },
+  "once": {
+   "GraphIn": 1,
+   "TrackIn": 1,
+   "TrackOut": 2
+  }
+ }
+]

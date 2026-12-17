@@ -742,9 +742,10 @@ class Oscillator implements DspNode {
   }
 
   /**
-   * The waves under a buffer, with an input wired or a restart: per frame, the naive frame at the read phase, a jump of the pulse's
-   * width, the step by `INCS` plus `pm`'s change, and a reset by `sync` or a restart, each edge noted. A step of a whole cycle or more
-   * notes no crossing (the wave is past the rate there: nothing to band-limit). Returns the edges' count.
+   * The saw, the pulse and the triangle (the sine is `sineVarying`'s) under a buffer, with an input wired or a restart: per frame,
+   * the naive frame at the read phase, a jump of the pulse's width, the step by `INCS` plus `pm`'s change, and a reset by `sync` or a
+   * restart, each edge noted. A step of a whole cycle or more notes no crossing (the wave is past the rate there: nothing to
+   * band-limit). Returns the edges' count.
    */
   private edgesVarying(target: Float32Array, frames: number, shape: number, pm: Float32Array | null, sync: Float32Array | null, restart: number): number {
     const state = this.state
@@ -759,14 +760,10 @@ class Oscillator implements DspNode {
     let count = 0
     for (let j = 0; j < frames; j++) {
       let v: number
+      // Never the sine, which `sineVarying` renders.
       if (shape === SAW) v = 2 * r - 1
       else if (shape === PULSE) v = r < wl ? 1 : -1
-      else if (shape === TRIANGLE) v = r < 0.5 ? 4 * r - 1 : 3 - 4 * r
-      else {
-        seg[SEG_SINE] = r
-        sinTurnAt(seg, SEG_SINE)
-        v = seg[SEG_SINE] as number
-      }
+      else v = r < 0.5 ? 4 * r - 1 : 3 - 4 * r
       target[j] = v
       const inc = incs[j] as number
       let delta = inc
@@ -818,7 +815,7 @@ class Oscillator implements DspNode {
         continue
       }
       const b = r + delta
-      if (delta < 1 && delta > -1 && shape !== SINE) {
+      if (delta < 1 && delta > -1) {
         seg[SEG_A] = r
         seg[SEG_B] = b
         seg[SEG_RATE] = delta
@@ -920,6 +917,7 @@ class Oscillator implements DspNode {
     // The wave's points: the wrap (0, which is 1), where a saw falls by 2, a pulse rises by 2 and a triangle's slope turns up; and
     // a second one, the pulse's width (a fall by 2) or the triangle's peak (its slope turning down), crossed forwards. Backwards
     // a step is the other way and a turn of slope the same.
+    // The sine's resets (`sineVarying` through `resetStep`) come here too: it has no such points.
     if (shape === SINE) return count
     let step = -2
     let turn = 0

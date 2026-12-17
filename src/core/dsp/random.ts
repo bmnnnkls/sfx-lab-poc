@@ -15,6 +15,7 @@ export interface Rng {
 /**
  * The generator's 32-bit state for `seed`, for a node that keeps the state in its own typed array and writes the draw out in its
  * loop (`SeededRng`'s arithmetic, held equal by the node's test), where a call taken once in a while would run unoptimised and box.
+ * The LFO writes this out too, with `voiceSeed` (its state returned from a call boxed, I5 step 10); its test holds the two equal.
  */
 export const seedState = (seed: number): number => mix(seed)
 
@@ -90,7 +91,7 @@ export const hashSigned = (index: number, seed: number): number => {
 }
 
 /** Apart from any seed a user can type (0 to 9999), and prime, so two voices never land on each other's seed. */
-const VOICE_STRIDE = 10007
+export const VOICE_STRIDE = 10007
 
 /**
  * The seed a voice really uses. In a chord every voice has its own copy of a seeded node; started from one seed they would

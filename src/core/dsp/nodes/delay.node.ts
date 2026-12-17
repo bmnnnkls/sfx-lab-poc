@@ -2,13 +2,15 @@ import { SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { timeSyncParam } from './time-sync'
 import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, delayTailSeconds, longestDelaySeconds } from './delay-timing'
-import { scrubNonFinite } from './guard'
+import { flushTiny, scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { heldValue } from './tail'
 import { unitsAtRate } from './build-units'
 
 /** `MAX_DELAY_SECONDS` as this module's own constant, for the loop that reads it (an imported one is a load each time). */
 const LONGEST = MAX_DELAY_SECONDS
+/** Rule 4: a block that wrote a value under this into the line has the values it wrote under it set to 0 (`flushTiny`). */
+const TINY = 1e-20
 
 const PARAMS: readonly ParamSpec[] = [
   // In seconds, or in beats when Sync is `beat`; so no fixed unit is shown.
@@ -51,7 +53,11 @@ const timeOf = (values: Float64Array, channel: number): number =>
  * Mix read per frame; the two read heads crossfade to a new time as before (`DelayTap`), taking one only when their 20 ms fade
  * is done, so a time that keeps moving keeps them fading (two reads a frame instead of one). Lifted (ADR-0006 rule 2): one
  * instance per channel, and channel k's time is `time · (1 + k · spread · 0.1)` (`NodeSetup.channel`), capped at the line's
- * length; channel 0 keeps the time, and at Spread 0 every channel does, bit for bit as before Spread existed.
+ * length; channel 0 keeps the time, and at Spread 0 every channel does, bit for bit as before Spread existed. The loop is
+ * the line itself (no filter in it), so rule 4's flush is on what is written into it: a block that wrote a value under 1e-20 has
+ * every such value it wrote set to 0 at its end (`flushTiny`), so a fading echo ends in 0, not in a float's smallest values (where a
+ * feedback of 0.95 would hold it for good). A time under a block reads such a value once before the flush, less than 1e-20 of
+ * difference. After a frame that is not finite, the line's samples that are not finite go back to 0 (`scrubNonFinite`).
  */
 class Delay implements DspNode {
   /** Every setting enters the loop or the read heads directly: read per frame under a buffer. */
@@ -98,6 +104,8 @@ class Delay implements DspNode {
     let writeIndex = this.writeIndex
     /** NaN once an input frame or a sample read back was not finite (x · 0 is 0 only for a finite x). */
     let poison = 0
+    /** The smallest magnitude this block wrote into the line, for rule 4's flush (NaN after a frame that was not finite). */
+    let smallest = 1
     for (let i = 0; i < frames; i++) {
       tap.prepare(delaySamples)
       const delayed = tap.read(line, writeIndex)
@@ -105,12 +113,18 @@ class Delay implements DspNode {
 
       const x = input[i] as number
       poison += x * 0 + delayed * 0
-      line[writeIndex] = x + delayed * feedback
+      const y = x + delayed * feedback
+      line[writeIndex] = y
+      smallest = Math.min(smallest, Math.abs(y))
       writeIndex = (writeIndex + 1) % size
       out[i] = x * (1 - mix) + delayed * mix
     }
+    // Rule 4: what this block wrote under 1e-20 to 0, when it wrote such a value; after a frame that wasn't finite, the samples of
+    // the line that aren't finite go back to 0 before they come round. In a block with a frame that wasn't finite `smallest` is NaN
+    // and the flush is skipped (the scrub runs; a tiny value written earlier in that block is caught when the feedback writes it
+    // again). An exact 0 written opens the gate too (0 < 1e-20): the pass then runs over the block and changes nothing.
+    if (smallest < TINY) flushTiny(line, this.writeIndex, frames)
     this.writeIndex = writeIndex
-    // Rule 4: after a frame that wasn't finite, the samples of the line that aren't finite go back to 0 before they come round.
     if (poison !== poison) scrubNonFinite(line)
   }
 
@@ -133,6 +147,8 @@ class Delay implements DspNode {
     let mix = current[MIX] as number
     let writeIndex = this.writeIndex
     let poison = 0
+    /** The smallest magnitude this block wrote into the line, for rule 4's flush (NaN after a frame that was not finite). */
+    let smallest = 1
     const timeMoves = held.isBuffered(TIME) || held.isBuffered(SYNC) || held.isBuffered(DIVISION) || held.isBuffered(SPREAD)
     for (let i = 0; i < frames; i++) {
       held.frame(i)
@@ -153,10 +169,13 @@ class Delay implements DspNode {
 
       const x = input[i] as number
       poison += x * 0 + delayed * 0
-      line[writeIndex] = x + delayed * feedback
+      const y = x + delayed * feedback
+      line[writeIndex] = y
+      smallest = Math.min(smallest, Math.abs(y))
       writeIndex = (writeIndex + 1) % size
       out[i] = x * (1 - mix) + delayed * mix
     }
+    if (smallest < TINY) flushTiny(line, this.writeIndex, frames)
     this.writeIndex = writeIndex
     if (poison !== poison) scrubNonFinite(line)
   }

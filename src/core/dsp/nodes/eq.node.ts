@@ -29,6 +29,9 @@ const LOW_SHELF = FILTER_MODES.indexOf('low shelf')
 const PEAK = FILTER_MODES.indexOf('peak')
 const HIGH_SHELF = FILTER_MODES.indexOf('high shelf')
 
+/** Below this a state is set to 0 (ADR-0005 rule 4), a module-local constant so it never boxes in the loop. */
+const TINY = 1e-20
+
 /** The two state samples (transposed direct form II) of each band, for one channel. */
 const STATE_PER_CHANNEL = 6
 
@@ -41,8 +44,11 @@ const STATE_PER_CHANNEL = 6
  * (rule 3), into typed arrays made in `create`. Every setting is a coefficient's, so under a parameter buffer none is read
  * per frame: each stretch of 16 frames (`MODULATION_BLOCK`) takes the buffers' values at its last frame (`stretchEnd`) and
  * is designed once, as the filter is (rule 3; I1 designed every frame). Lifted, one instance per channel; handed two
- * channels in one instance (no engine path does that; its unit test does) it filters both with their own state. No
- * denormal flush on the state: it could change output bits against I0.
+ * channels in one instance (no engine path does that; its unit test does) it filters both with their own state. Rule 4: at
+ * the end of each run of frames (the block, or a stretch under a buffer) a state under 1e-20 is set to 0, and one that is not
+ * finite too; the flush moves an output by under about -370 dBFS (I5 step 10's review: 2.98e-19 at the ringiest settings on noise
+ * decaying 10 dB per 4800 frames; a flushed state keeps ringing through the filter, so not by the value's own size), and from silence
+ * the state is 0 and stays 0.
  */
 class Eq implements DspNode {
   /** Every setting makes the coefficients: sampled once per stretch under a buffer, none per frame. */
@@ -157,13 +163,13 @@ class Eq implements DspNode {
       hz2 = h2 * y1 - ha2 * y2
       out[i] = y2
     }
-    // Rule 4: a state that is not finite goes back to 0 (x − x is 0 only for a finite x); finite ones are untouched.
-    state[at] = lz1 - lz1 === 0 ? lz1 : 0
-    state[at + 1] = lz2 - lz2 === 0 ? lz2 : 0
-    state[at + 2] = mz1 - mz1 === 0 ? mz1 : 0
-    state[at + 3] = mz2 - mz2 === 0 ? mz2 : 0
-    state[at + 4] = hz1 - hz1 === 0 ? hz1 : 0
-    state[at + 5] = hz2 - hz2 === 0 ? hz2 : 0
+    // Rule 4, written out (a call with doubles boxes them): under 1e-20, or not finite (x − x is 0 only for a finite x), to 0.
+    state[at] = lz1 - lz1 === 0 && (lz1 >= TINY || lz1 <= -TINY) ? lz1 : 0
+    state[at + 1] = lz2 - lz2 === 0 && (lz2 >= TINY || lz2 <= -TINY) ? lz2 : 0
+    state[at + 2] = mz1 - mz1 === 0 && (mz1 >= TINY || mz1 <= -TINY) ? mz1 : 0
+    state[at + 3] = mz2 - mz2 === 0 && (mz2 >= TINY || mz2 <= -TINY) ? mz2 : 0
+    state[at + 4] = hz1 - hz1 === 0 && (hz1 >= TINY || hz1 <= -TINY) ? hz1 : 0
+    state[at + 5] = hz2 - hz2 === 0 && (hz2 >= TINY || hz2 <= -TINY) ? hz2 : 0
   }
 }
 

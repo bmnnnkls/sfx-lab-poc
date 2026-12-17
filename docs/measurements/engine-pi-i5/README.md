@@ -678,3 +678,11 @@ round 1 (the bound over 0.95, the five modes at Q 50) moved no render: the set c
 (no filter of the content is over `res` 0.93 in the set). Nor did rework round 2 (the bound rebuilt from the analysis): all 61
 renders are bit for bit the step's first renders (no frame of the content's filters is over 0.95: the statics stop at 0.93, and the
 knobs that reach 0.969 sit at their stored values).
+
+## Denormals and the cost pass (step 10)
+
+The flush of ADR-0005 rule 4 in the EQ's state and in what the delay and the ping-pong write into their lines moved no render: 61 of
+61 identical ([step-10-moved-renders.md](step-10-moved-renders.md)). The cost of the five nodes I5 rebuilt against I4b's, the scenes and
+presets that rise with the node that causes each (the oscillator's band-limited edges, for every one), the modulated-parameter rows, the
+allocation probe, what was taken back and what was left: [cost-pass/README.md](cost-pass/README.md). The flagship at one lane reads
+15.95 and 16.06 µs a voice at `normal` (I4b 11.74 and 11.87), 25.01 and 24.36 at `high`.

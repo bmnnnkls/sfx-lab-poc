@@ -513,6 +513,27 @@ describe('the LFO (I5 step 8)', () => {
       }
     })
 
+    it('its seeding, written out in the node (I5 step 10), is voiceSeed then the generator’s state, at a start and at a set, over every seed’s range and salt', () => {
+      // The node works `seedState(voiceSeed(seed, salt, voicesDiffer(voices)))` out in place; the first value random holds is the
+      // first draw of that state's sequence, as `SeededRng` (on the same `mix`) draws it.
+      const first = (seed: number, salt: number, voices: number) => Math.fround(new SeededRng(voiceSeed(seed, salt, voices === 0)).next() * 2 - 1)
+      let compared = 0
+      for (const seed of [0, 1, 2, 12, 404, 4096, 9998, 9999]) {
+        for (const salt of [0, 1, 3, 63, 64, 64 * 7 + 31, 511]) {
+          for (const voices of [0, 1]) {
+            expect(render({ shape: 4, rate: 10, seed, voices }, 1, null, salt).out[0], `start: seed ${seed}, salt ${salt}, voices ${voices}`).toBe(first(seed, salt, voices))
+            const probe = lfoWith({ shape: 4, rate: 10, seed: seed === 0 ? 1 : 0, voices: 1 - voices }, salt)
+            renderOf(probe, 300)
+            probe.set('seed', seed)
+            probe.set('voices', voices)
+            expect(renderOf(probe, 1).out[0], `set: seed ${seed}, salt ${salt}, voices ${voices}`).toBe(first(seed, salt, voices))
+            compared += 2
+          }
+        }
+      }
+      expect(compared).toBe(224)
+    })
+
     it('a render repeats (ADR-0012): the same settings and seed give the same frames', () => {
       const values = { shape: 5, rate: 6.5, phase: 0.3, fade: 0.2, retrigger: 2, seed: 404, voices: 0 }
       const gate = gateRising(48000, [3000, 21000, 40000])

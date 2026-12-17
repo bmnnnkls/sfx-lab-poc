@@ -2,13 +2,15 @@ import { SILENT_BLOCK } from '../block'
 import type { DspNode, NodeDefinition, NodeIO, NodeSetup, ParamFrame, ParamSpec, ProcessContext } from '../types'
 import { timeSyncParam } from './time-sync'
 import { DelayTap, MAX_DELAY_SECONDS, delayDivisionParam, delaySecondsInto, delayTailSeconds, longestDelaySeconds } from './delay-timing'
-import { scrubNonFinite } from './guard'
+import { flushTiny, scrubNonFinite } from './guard'
 import { HeldParams, everyParam } from './held-params'
 import { heldValue } from './tail'
 import { unitsAtRate } from './build-units'
 
 /** `MAX_DELAY_SECONDS` as this module's own constant, for the loop that reads it (an imported one is a load each time). */
 const LONGEST = MAX_DELAY_SECONDS
+/** Rule 4: a block that wrote a value under this into a line has the values it wrote under it set to 0 (`flushTiny`). */
+const TINY = 1e-20
 
 const PARAMS: readonly ParamSpec[] = [
   // In seconds, or in beats when Sync is `beat`; so no fixed unit is shown.
@@ -35,7 +37,9 @@ const timeOf = (values: Float64Array): number =>
  *
  * Node API v2 (ADR-0005): a `layout` node with two fixed channels in and out (the temporary form of v1's stereo ports until
  * I3a); the two lines are as long as the longest time (`MAX_DELAY_SECONDS`), allocated in `create`; the time is worked out
- * once per block, or per frame under a buffer on it, with Feedback and Mix read per frame, as in the mono delay.
+ * once per block, or per frame under a buffer on it, with Feedback and Mix read per frame, as in the mono delay. Its loop is the
+ * two lines (no filter in it): rule 4's flush is the mono delay's, what a block wrote under 1e-20 set to 0 at its end when it wrote
+ * such a value; after a frame that is not finite, the lines' samples that are not finite go back to 0.
  */
 class PingPong implements DspNode {
   /** Every setting enters the loop or the read heads directly: read per frame under a buffer. */
@@ -83,6 +87,8 @@ class PingPong implements DspNode {
     let writeIndex = this.writeIndex
     /** NaN once an input frame or a sample read back was not finite (x · 0 is 0 only for a finite x). */
     let poison = 0
+    /** The smallest magnitude this block wrote into either line, for rule 4's flush (NaN after a frame that was not finite). */
+    let smallest = 1
     // Under a buffer on the time: worked out per frame, the unsynced case written out with `delaySecondsInto`'s arithmetic
     // (the call per frame cost more than the rest of the frame's work); unbuffered, the time stays the block's.
     const timeMoves = varying !== 0 && (held.isBuffered(TIME) || held.isBuffered(SYNC) || held.isBuffered(DIVISION))
@@ -109,15 +115,25 @@ class PingPong implements DspNode {
       const dryLeft = inLeft[i] as number
       const dryRight = inRight[i] as number
       poison += dryLeft * 0 + dryRight * 0 + echoLeft * 0 + echoRight * 0
-      left[writeIndex] = (dryLeft + dryRight) * 0.5 + echoRight * feedback
-      right[writeIndex] = echoLeft * feedback
+      const intoLeft = (dryLeft + dryRight) * 0.5 + echoRight * feedback
+      const intoRight = echoLeft * feedback
+      left[writeIndex] = intoLeft
+      right[writeIndex] = intoRight
+      smallest = Math.min(smallest, Math.abs(intoLeft), Math.abs(intoRight))
       writeIndex = (writeIndex + 1) % size
 
       outLeft[i] = dryLeft * (1 - mix) + echoLeft * mix
       outRight[i] = dryRight * (1 - mix) + echoRight * mix
     }
+    // Rule 4: what this block wrote under 1e-20 to 0, when it wrote such a value; after a frame that wasn't finite, the samples of
+    // the lines that aren't finite go back to 0 before they come round. In a block with a frame that wasn't finite `smallest` is
+    // NaN and the flush is skipped (the scrub runs; a tiny value written earlier in that block is caught when the feedback writes
+    // it again). An exact 0 written opens the gate too (0 < 1e-20): the pass then runs over the block and changes nothing.
+    if (smallest < TINY) {
+      flushTiny(left, this.writeIndex, frames)
+      flushTiny(right, this.writeIndex, frames)
+    }
     this.writeIndex = writeIndex
-    // Rule 4: after a frame that wasn't finite, the samples of the lines that aren't finite go back to 0 before they come round.
     if (poison !== poison) {
       scrubNonFinite(left)
       scrubNonFinite(right)

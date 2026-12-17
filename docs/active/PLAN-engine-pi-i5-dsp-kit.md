@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 9 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 10 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -1016,3 +1016,52 @@ three-octave jump up reads −55.0 dBFS by the sine measure (−58.5 with the cu
 buffered pitch at Damp above 0 blocks of 1 and 128 leave the read up to 1e-5 frames apart (the tuning's stretches count
 from a block's start). Gate: typecheck clean, `npm test` 8036 passed, the comb's quality file 49 passed, golden 184
 exact, links resolve, every smoke group (283) and the audio specs (37) passed after the last code change. Commit `4e5a7ac`.
+
+Step 10: denormals and the cost pass (senior; two sessions, the first handing back before the final campaign, a fresh
+senior finishing it; one review round with no blocker, its should items reworked by a junior, tests and wording only). The
+EQ sets a state under 1e-20, or not finite, to 0 at the end of each run of frames (a block, or a 16-frame stretch under a
+buffer). The delay and the ping-pong have no filter in their loops, the loop being the `Float32Array` line, so the flush is on
+what the line is given: each frame keeps the smallest magnitude written, and at the block's end, only when it is under
+1e-20, `flushTiny` (`guard.ts`) sets what the block wrote under 1e-20 to 0. A test in the frame loop, as the comb has it,
+made the delay 2.5 times as slow (1.32 → 3.28 µs, a cause in V8's code generation not found). `denormals.test.ts`: a filter
+(Q 10 and 50, 12 and 24 dB, drive, `normal` and `high`), a comb, an EQ, a delay and a ping-pong fed one impulse and ten
+seconds of silence hold no state under 1e-20; the delay and the ping-pong also under a buffer on `time` or `feedback` at
+blocks of 1, 7, 100 and 128 (114 cases, each flush shown to fail its cases when taken out); at `res` 1 the filter rings
+on, finite, at −6.0 dBFS after the first second, and does not grow. The flush moved no render: 61 of 61 sha256 equal to
+the working set ([the list](../measurements/engine-pi-i5/step-10-moved-renders.md)); measured by the review on decaying
+noise, the outputs move under about −370 dBFS (the EQ at +18 dB and Q 10), and a block split now moves the three by up to
+3.2e-19 (ADR-0012 rule 3's float tolerance). Taken back, bit for bit: the filter works `tanPiAt` out once while the cutoff
+and key tracking hold still (`modulation/filter/res` 1.99 → 1.79 µs); the oscillator's unreachable sine branch in
+`edgesVarying` (nothing measurable; the one in `crossings` is reachable and stays). Outside the step's named files, kept
+because the Verification asks every scene at I4b's figure or below: step 8's LFO allocated 4.27 B a block in the probe's
+*sets* (`mix` from `reseed`); `seedFromParams` is written out (`random.ts` exports `VOICE_STRIDE`), held equal to
+`SeededRng(voiceSeed(...))` by a 224-comparison test, and *sets* reads 0.
+
+[The cost pass](../measurements/engine-pi-i5/cost-pass/README.md), A (`cc63c35`) B B A on 2026-12-17, load 2.9 to 5.9:
+the flagship at one lane 15.95 and 16.06 µs a voice at `normal` (I4b 11.74, 11.87), 25.01 and 24.36 at `high`; the
+review reproduced 16.1 to 17.5 and 25.1 to 26.1. No node row outside the five over 10% (delay 1.33 → 1.33, stereo
+2.67 → 2.71, ping-pong 2.21 → 2.26, EQ 0.52 → 0.53). The five's plain rows, B against A, sorted: envelope 1.59, filter and
+its stereo 1.28, comb stereo 1.22, comb 1.08, oscillator `fm` 0.76, LFO 0.62 (unexplained, no LFO arithmetic changed in
+this step; its modulated rows 1.03 to 1.07), oscillator (a sine) 0.25; the modulated rows A and B are on the page (the
+comb's damping 4.6× its constant, pitch 7.4×; the envelope's times 2.6×). Fifteen presets rise over 10% (the ten metal
+drums, Glass Rain's pad, the flagship at 1, 4 and 8 lanes, unison-7): the oscillator's band-limited edges, established by
+swapping one node file at a time for I4b's (clap 8.31 → 6.65 with I4b's oscillator, A 6.20; the flagship's 5.2 µs about
+3.6 the oscillator, 0.5 the content's route onto the width, 0.45 the filter); 77 preset rows fall, not attributed but
+*knocks*. No scene over 10% (demo 1 and 2 10.1% and 10.5% on the means, the oscillator by the swaps).
+
+Left for step 12 (the plan's Verification): the probe's scenes are not all at I4b's figures, from before this step. The
+review ran it three times on B, twice on A and once on HEAD: *power*'s first window reads 12.7 to 13.3 B a block in B and
+HEAD and never in A, so its median reads 1.79 when a stray window lands second (A 1.64); *steal* 1.104 in every B run and
+HEAD against 0.84 and 0.85 (step 5 had brought it to 0.85); *Drop* 4.74 against 0.84 and 5.39. No site found. Recorded:
+the gate opens on an exact 0, so a delay or a ping-pong fed silence costs 11 to 13% more than A's (0.14 to 0.27 µs an awake
+instance; a variant that skips zeros restores it and costs about 3.5% on noise; a delay sleeps after its tail); the EQ's
+gain rows under a curve rise 6 to 11% (`highGain` 1.24 → 1.38 in the review's run, +6% in the campaign's); in a block with
+a non-finite frame the delay's flush is skipped and the scrub runs; the envelope's per-frame tests, the LFO's per-frame
+`fade` and the comb's in-loop flush (about 0.04 µs) kept, each with its reason on the page; ADR-0005 rule 3's 1.2× is far
+from the comb's and the envelope's curve rows, as it was at I4b for the comb's damping (1.8×); no node row times a saw, a
+pulse or a triangle, so the presets' cause was invisible in the node rows (a row each is proposed). For the owner: the
+`smooth` math node (and perhaps `follower`) keeps feedback state without a flush, against the Goal's "every node"; and
+whether ADR-0005 rule 4 should say a line may be flushed at the block's end over what it was given. For step 12: BACKLOG
+X4 ("No node has one") and the Intel measurement; a gotcha for the per-frame test's cost in the delay; the baselines'
+step-10 figures. Gate: typecheck clean, `npm test` 8151 passed, golden 184 exact, links resolve, every smoke group (283)
+and the audio specs (37) passed on the step's code (tests and comments changed since). Commit `<hash>`.
