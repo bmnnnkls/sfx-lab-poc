@@ -615,6 +615,9 @@ The same day, after a third review round found a third case in the glide's cubic
 one-pole smoothers in a row ([REPORT-i5-comb-glide](REPORT-i5-comb-glide.md)); after its review, 99% of the way in 7.6 ms
 rather than 5, at rest by about 23, since at 5 ms a downward jump of an octave read the line backwards fast enough to burst in
 the high band (−37.9 dBFS above 8 kHz, against −63.9 for the cubic and −74.2 at 7.6 ms).
+After step 11 the owner made two more (2026-12-17): a phase is shown in degrees by default, as the Design says (I3b's
+default was turns; a browser that chose a unit keeps it); and the library's preview renders at the open project's quality,
+reading decision 8's "the project's quality" as the project being worked on, not the preview's own.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -1114,4 +1117,6 @@ note). The gate installed Playwright's Chromium on this machine (`setup.md`'s on
 Gate: typecheck clean, `npm test` 8176 passed (the first full run under a load of 34 timed out six tests in files the
 step does not touch, which pass alone), golden 184 exact, links resolve, every smoke group (285) after the first rework
 and the audio specs (37) on the first build, *pulse* (52) after the second; after the spike's one-line fix `npm test` 8175 passed, two load timeouts again
-passing alone (16). Commit `18acc02`.
+passing alone (16). Commit `18acc02`. The owner's two calls after it (phase in degrees by default; the library's preview at the open
+project's quality, held by a spy on the `Bounce` in `library.test.ts`) are the commit after the ledger's: every smoke group
+(285) passed, `npm test` timed out 16 tests under a load of 34, each file passing when run again.

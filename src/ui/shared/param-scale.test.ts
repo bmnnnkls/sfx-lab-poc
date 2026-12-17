@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ParamSpec } from '@core'
+import { DEFAULT_UNITS } from './display-units'
 import { displayValue, formatParam, fromDisplayValue } from './param-scale'
 
 const bend = (range: number): ParamSpec => ({ id: 'pitchBend', label: 'Pitch bend', min: -1, max: 1, default: 0, unit: 'st', format: 'bend', displayScale: range })
@@ -10,6 +11,7 @@ describe('a phase as the browser shows it', () => {
 
   it('as 0 to 1 or in degrees, by the unit', () => {
     expect(formatParam(phase, 0.25, { pitch: 'name', phase: 'turns' })).toBe('0.25')
+    expect(formatParam(phase, 0.25, DEFAULT_UNITS)).toBe('90°')
     expect(formatParam(phase, 0.25, { pitch: 'name', phase: 'degrees' })).toBe('90°')
   })
 })

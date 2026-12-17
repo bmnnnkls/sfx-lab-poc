@@ -1,8 +1,15 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addSamplerTrack, addSamples, bytesKeyOf, createEmptyProject, createHistory, createAudioTrack, createClip, createNote, saveProjectPreset, saveLibraryFolder, trashLibraryEntry, parseProject, serializeProject, type InstrumentTrack } from '@core'
 import { projectGraphItem, useProjectStore } from '@state'
 import { createMemoryLibraryStorage, createMemorySampleStorage, exportProject, importProject, sha256Hex } from '@storage'
 import { createPersonalLibrary } from './library'
+
+// The bounces the library starts, with the options they were given: the real `Bounce` underneath.
+const bounced = vi.hoisted(() => [] as { quality?: string }[])
+vi.mock('@core', async (original) => {
+  const core = await original<typeof import('@core')>()
+  return { ...core, Bounce: class extends core.Bounce { constructor(...args: ConstructorParameters<typeof core.Bounce>) { bounced.push(args[2] as { quality?: string }); super(...args) } } }
+})
 const setup = () => {
   const p = createEmptyProject(), track = p.tracks[0] as InstrumentTrack
   const scope = { owner: { kind: 'track' as const, trackId: track.id }, domain: 'patch' as const }
@@ -181,6 +188,37 @@ describe('a source catalog in place of storage', () => {
       await samples.put(bytesKeyOf(sample), bytes)
       expect(await library.preview(item, undefined, catalog)).toBe('started')
       library.stopPreview()
+    } finally { Object.assign(globalThis, previous) }
+  })
+
+  it('previews at the quality of the open project: High when it is at High, Normal when it is at Normal', async () => {
+    const bytes = Uint8Array.of(9, 8, 7, 6), sampleId = await sha256Hex(bytes)
+    const sample = { id: sampleId, name: 'Hit', extension: 'wav', durationSeconds: 0.01, sampleRate: 8000, channels: 1, bytes: 4 }
+    const project = addSamplerTrack(addSamples(createEmptyProject(), [sample]), sample)
+    const owner = { kind: 'track' as const, trackId: project.tracks.at(-1)!.id }
+    const { catalog, item } = projectGraphItem(project, owner, 'patch', 'Hit')
+    const samples = createMemorySampleStorage(), library = createPersonalLibrary(createMemoryLibraryStorage(), samples)
+    await samples.put(bytesKeyOf(sample), bytes)
+    class FakeContext {
+      state = 'running'; destination = {}
+      source = { buffer: undefined as unknown, disconnect: () => {}, stop: () => {}, connect: () => {}, start: () => {}, onended: undefined as unknown }
+      async resume() {}
+      async close() { this.state = 'closed' }
+      createBufferSource() { return this.source }
+      createBuffer() { return { copyToChannel: () => {} } }
+    }
+    class FakeOffline { async decodeAudioData() { return { duration: 0.01, numberOfChannels: 1, sampleRate: 8000, getChannelData: () => new Float32Array(80).fill(0.5) } } }
+    const previous = { AudioContext: globalThis.AudioContext, OfflineAudioContext: globalThis.OfflineAudioContext }
+    Object.assign(globalThis, { AudioContext: FakeContext, OfflineAudioContext: FakeOffline })
+    try {
+      for (const quality of ['high', 'normal'] as const) {
+        useProjectStore.getState().resetProject(project)
+        useProjectStore.getState().setProjectQuality(quality)
+        bounced.length = 0
+        expect(await library.preview(item, undefined, catalog)).toBe('started')
+        library.stopPreview()
+        expect(bounced.map((options) => options.quality), quality).toEqual([quality])
+      }
     } finally { Object.assign(globalThis, previous) }
   })
 })

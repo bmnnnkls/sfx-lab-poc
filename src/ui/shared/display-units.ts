@@ -25,7 +25,7 @@ export const PHASE_UNITS: readonly { readonly value: PhaseUnit; readonly label: 
   { value: 'degrees', label: 'Degrees' },
 ]
 
-export const DEFAULT_UNITS: DisplayUnits = { pitch: 'name', phase: 'turns' }
+export const DEFAULT_UNITS: DisplayUnits = { pitch: 'name', phase: 'degrees' }
 
 export const isPitchUnit = (value: unknown): value is PitchUnit => PITCH_UNITS.some((unit) => unit.value === value)
 export const isPhaseUnit = (value: unknown): value is PhaseUnit => PHASE_UNITS.some((unit) => unit.value === value)

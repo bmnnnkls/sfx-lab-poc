@@ -1,3 +1,4 @@
+import type { ParamSpec } from '@core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_UNITS, displayUnits, isKeyParam, pitchUnitFor, formatPhase, formatPitch, hzToNote, noteToHz, resetDisplayUnits, setPitchUnit } from './display-units'
 import { formatParam } from './param-scale'
@@ -60,6 +61,20 @@ describe('the unit a browser chose', () => {
     expect(stored.get('sfxlab:pitch-unit')).toBe('"hz"')
     resetDisplayUnits()
     expect(displayUnits().pitch).toBe('hz')
+  })
+
+  it('a stored phase unit wins over the default, and without one (or with a bad one) phases show in degrees', () => {
+    const quarter: ParamSpec = { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, format: 'phase' }
+    stubStorage({ 'sfxlab:phase-unit': '"turns"' })
+    expect(displayUnits().phase).toBe('turns')
+    expect(formatParam(quarter, 0.25)).toBe('0.25')
+    stubStorage({ 'sfxlab:phase-unit': '"degrees"' })
+    expect(displayUnits().phase).toBe('degrees')
+    stubStorage()
+    expect(displayUnits().phase).toBe('degrees')
+    expect(formatParam(quarter, 0.25)).toBe('90°')
+    stubStorage({ 'sfxlab:phase-unit': '"radians"' })
+    expect(displayUnits().phase).toBe('degrees')
   })
 
   it('falls back to the default when what was kept is not a unit, or storage is not there', () => {

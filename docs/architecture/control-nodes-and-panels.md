@@ -427,7 +427,7 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   or typed in Hz, since a key is a whole note and not a pitch (ADR-0003). The
   choice is per browser (`sfxlab:pitch-unit`, `sfxlab:phase-unit` in `localStorage`, read and written inside `try`, shared by every row through
   `useDisplayUnits`), read by `formatParam`. `formatPhase` shows a phase as 0 to 1 or in degrees: the phase rows of the oscillator and the LFO (`format: 'phase'`) have the select
-  (*Phase unit*) and are typed in degrees when those are chosen; the patch always holds 0 to 1 of a cycle.
+  (*Phase unit*) and are typed in degrees when those are chosen (degrees by default; a browser that chose keeps its choice); the patch always holds 0 to 1 of a cycle.
 * **Controls inside modules** (`core/patch/module-controls.ts`, `ModuleControl`). Two ways in, both from the plan. **Exposed inputs:** any inner
   socket, `param:` ones included, can be ticked in the module's interface (its row says *socket*); it becomes an input of kind `control` on
   the use, the parent wires a control or a signal into it, and flattening turns that into a wire into the inner node's socket (nothing

@@ -144,7 +144,7 @@ a link on one (below) lets Sounds offer the library sound's presets, but the pro
 and nothing updates a copy from the library. Loaded project revisions/presets/sample metadata are self-contained for reload/package export.
 
 `libraryPreviewProject` creates a temporary project with a test note/tone and the appropriate effect input. `app/library`
-renders it through a fresh `Bounce`/`Engine`, decodes its own samples and plays the bounded result on a separate
+renders it through a fresh `Bounce`/`Engine` at the open project's sound quality (read when the preview starts), decodes its own samples and plays the bounded result on a separate
 AudioContext/source. Generation tokens cancel asynchronous decoding/rendering; navigation stops/disconnects sources
 and closes contexts, including before source start. Preview resolves explicitly as started/canceled; stale failures
 resolve as canceled while current failures remain errors. The panel gates busy/status/catalog updates by operation

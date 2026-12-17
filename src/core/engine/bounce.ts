@@ -52,7 +52,7 @@ export interface BounceOptions {
    */
   readonly beatsPerBar?: number
   /**
-   * The quality the nodes are built at, over the project's own (ADR-0011 rule 3): *Export at high quality* passes `high`. Default: the
+   * The quality the nodes are built at, over the project's own (ADR-0011 rule 3): *Export at high quality* passes `high`, and the library's preview passes the open project's. Default: the
    * project's, as it was heard.
    */
   readonly quality?: Quality
