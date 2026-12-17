@@ -5,6 +5,15 @@ import { displayValue, formatParam, fromDisplayValue } from './param-scale'
 const bend = (range: number): ParamSpec => ({ id: 'pitchBend', label: 'Pitch bend', min: -1, max: 1, default: 0, unit: 'st', format: 'bend', displayScale: range })
 const cc: ParamSpec = { id: 'cc1', label: 'CC 1', min: 0, max: 1, default: 0, format: 'midi7' }
 
+describe('a phase as the browser shows it', () => {
+  const phase: ParamSpec = { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, format: 'phase' }
+
+  it('as 0 to 1 or in degrees, by the unit', () => {
+    expect(formatParam(phase, 0.25, { pitch: 'name', phase: 'turns' })).toBe('0.25')
+    expect(formatParam(phase, 0.25, { pitch: 'name', phase: 'degrees' })).toBe('90°')
+  })
+})
+
 describe('expression values as a musician reads them', () => {
   it('shows a bend in semitones at the track’s range, and a range of 0 as rest', () => {
     expect(formatParam(bend(2), 0.7)).toBe('+1.40 st')

@@ -22,7 +22,7 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'detune', label: 'Detune', min: -1200, max: 1200, default: 0, step: 1, unit: 'ct', rate: 'audio' },
   { id: 'width', label: 'Width', min: 0.01, max: 0.99, default: 0.5, step: 0.01, rate: 'audio' },
   // Read at a start only, so never ramped: a set lands at the next start whatever its ramp would have been.
-  { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, smoothMs: 0 },
+  { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, format: 'phase', smoothMs: 0 },
   { id: 'retrigger', label: 'Retrigger', min: 0, max: RETRIGGERS.length - 1, default: 0, step: 1, options: RETRIGGERS, smoothMs: 0 },
   // Structural: the naive path keeps no correction and is never oversampled, so a change rebuilds the node under the install's dip
   // rather than jump the two frames the corrected waves run late by (ADR-0010).

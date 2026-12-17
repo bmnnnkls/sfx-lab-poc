@@ -263,8 +263,7 @@ extras come before the FM module, and the filter modes before the auto-wah). Run
    the input again; a short crossfade at the seam. Slice in milliseconds, or in beats now that `ProcessContext.tempo` exists (the Clock's `beat`
    unit is the model). A *Switch* in trigger or momentary mode drives it.
 5. **More filter modes** (D3): notch, all-pass, peak, low shelf, high shelf, in the existing `filter` node. **Append** them to the mode list
-   (saved projects store the index) and add a `gain` parameter (dB, +-24, used by peak and shelves). The filter picture (`ui/patcher/previews/filter.ts`)
-   has its own copy of the mode list and `responseDb`: update both. A 24 dB slope (two biquads) is a possible follow-up.
+   (saved projects store the index) and add a `gain` parameter (dB, +-24, used by peak and shelves).
 
 **Oscillator and math**
 6. **Oscillator extras** (D4/D5): `width` (pulse width, 0.05 to 0.95, default 0.5 = today's square), a `pm` input (phase modulation, in cycles,

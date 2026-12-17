@@ -50,9 +50,9 @@ export interface ParamSpec {
   readonly options?: readonly string[]
   /**
    * How to show the value: `midiNote` renders 60 as "C4", `midiCC` renders 1 as "1 Mod wheel", `midi7` renders 0 to 1
-   * as 0 to 127, `bend` renders −1 to 1 as semitones at `displayScale` ("+1.40 st").
+   * as 0 to 127, `bend` renders −1 to 1 as semitones at `displayScale` ("+1.40 st"), `phase` renders 0 to 1 of a cycle as it is or in degrees (the browser's choice).
    */
-  readonly format?: 'midiNote' | 'midiCC' | 'midi7' | 'bend'
+  readonly format?: 'midiNote' | 'midiCC' | 'midi7' | 'bend' | 'phase'
   /** What a `bend` value is multiplied by when shown: the track's bend range in semitones. */
   readonly displayScale?: number
   /**

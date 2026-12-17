@@ -1,6 +1,8 @@
+import { FILTER_MODES, filterResponseDb, probeOf, requireNodeDefinition } from '@core'
+import { SampleBank } from '@core'
 import { describe, expect, it } from 'vitest'
-import { envelopePreview } from './envelope'
-import { BOTTOM_DB, TOP_DB, filterPreview, responseDb } from './filter'
+import { curveFraction, envelopePreview, releaseSeconds } from './envelope'
+import { BOTTOM_DB, TOP_DB, filterPreview } from './filter'
 import { hasPreview, nodePreview } from './index'
 import { lfoPreview } from './lfo'
 import { gainPreview, panPreview, widthPreview } from './level'
@@ -56,6 +58,9 @@ describe('the oscillator', () => {
     }
   })
 })
+
+/** The node's response at rest for a Q, as the old tests asked it: res = 1 − 0.5 / Q. */
+const responseDb = (mode: number, cutoff: number, q: number, hz: number) => filterResponseDb(mode, cutoff, 1 - 0.5 / q, 0, 0, 48000, hz)
 
 describe('the filter', () => {
   it('a lowpass passes the lows and cuts the highs, and is 3 dB down at the cutoff (Q 0.707)', () => {
@@ -293,4 +298,232 @@ it('delay preview follows actual tempo and dotted/triplet divisions, without dra
   expect(delayPreview({ sync: 1, division: 8, previewTempo: 90 })).toEqual(delayPreview({ time: 0.5 }))
   expect(delayPreview({ sync: 1, division: 12, previewTempo: 120 })).toEqual(delayPreview({ time: 1 / 3 }))
   expect(delayPreview({ sync: 1, division: 24, previewTempo: 40 }).shapes).toHaveLength(1)
+})
+
+describe('the parameters I5 added (step 11)', () => {
+  /** A node's parameter by id, from its definition: the ends come from there, not from the test. */
+  const spec = (type: string, id: string) => {
+    const found = requireNodeDefinition(type).params.find((param) => param.id === id)
+    if (!found) throw new Error(`${type} has no ${id}`)
+    return found
+  }
+  const ADDED: Readonly<Record<string, readonly string[]>> = {
+    oscillator: ['width', 'phase', 'retrigger', 'lofi'],
+    filter: ['res', 'drive', 'gain', 'slope'],
+    envelope: ['delay', 'hold', 'attackCurve', 'decayCurve', 'releaseCurve', 'loop', 'velocity'],
+    lfo: ['phase', 'fade', 'retrigger', 'seed', 'voices', 'shape'],
+  }
+
+  it('every picture is finite and inside its box at the lowest and the highest of each', () => {
+    for (const [type, ids] of Object.entries(ADDED)) {
+      for (const id of ids) {
+        for (const end of ['min', 'max'] as const) {
+          const preview = nodePreview(type, { [id]: spec(type, id)[end] })
+          expect(preview, `${type}.${id} at its ${end}`).toBeDefined()
+          expect(inside(preview!), `${type}.${id} at its ${end}`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('every mode of the filter draws, at the ends of gain, res and slope, and the highest shape of the LFO', () => {
+    for (const mode of FILTER_MODES.keys()) {
+      for (const gain of [spec('filter', 'gain').min, spec('filter', 'gain').max]) {
+        for (const slope of [spec('filter', 'slope').min, spec('filter', 'slope').max]) for (const res of [spec('filter', 'res').min, spec('filter', 'res').max]) expect(inside(filterPreview({ mode, gain, slope, res, cutoff: 20 })), `${mode} ${gain} ${slope} ${res}`).toBe(true)
+      }
+    }
+    expect(inside(lfoPreview({ shape: spec('lfo', 'shape').max, phase: 1, rate: 30 }))).toBe(true)
+  })
+
+  it('the pulse is high for its width: wider at 0.9 than at 0.1', () => {
+    const high = (width: number) => main(oscillatorPreview({ waveform: 2, pitch: pitchAt20, width })).filter(([, y]) => y < PREVIEW_HEIGHT / 2).length
+    expect(high(spec('oscillator', 'width').max)).toBeGreaterThan(high(spec('oscillator', 'width').min) * 3)
+    // The square the pulse was drawn as is the pulse at 0.5.
+    expect(high(0.5)).toBeGreaterThan(high(0.1))
+    expect(high(0.5)).toBeLessThan(high(0.9))
+  })
+  const pitchAt20 = 69 + 12 * Math.log2(20 / 440)
+
+  it('the oscillator starts at its phase: a saw at a half turn begins in the middle', () => {
+    const start = (phase: number) => main(oscillatorPreview({ waveform: 1, pitch: pitchAt20, phase }))[0]![1]
+    expect(start(0)).toBeGreaterThan(PREVIEW_HEIGHT / 2 + 5)
+    expect(start(0.5)).toBeCloseTo(PREVIEW_HEIGHT / 2, 0)
+  })
+
+  describe('the envelope', () => {
+    const area = (values: Record<string, number>) => {
+      const found = envelopePreview(values).shapes.find((shape) => shape.kind === 'area')
+      return found && found.kind === 'area' ? found.points : []
+    }
+
+    it('a delay waits at zero before the rise, a hold waits at the top after it', () => {
+      const plain = area({ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3 })
+      const delayed = area({ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3, delay: spec('envelope', 'delay').max })
+      expect(delayed[1]![1]).toBe(delayed[0]![1]) // still at the bottom after the delay
+      expect(delayed[1]![0]).toBeGreaterThan(plain[1]![0] + 20)
+      const held = area({ attack: 0.1, decay: 0.2, sustain: 0.5, release: 0.3, hold: spec('envelope', 'hold').max })
+      expect(held[2]![1]).toBe(held[1]![1]) // still at the top after the hold
+      expect(held[2]![0] - held[1]![0]).toBeGreaterThan(20)
+    })
+
+    it('a curve of +1 lies above the straight line on an attack, a curve of -1 below it, and 0 is the line', () => {
+      const lowest = spec('envelope', 'attackCurve')
+      // y is down: above the line is a smaller y. Compare the picture at a third of the way along the attack.
+      const at = (curve: number) => {
+        const points = area({ attack: 1, decay: 0.5, sustain: 0.5, release: 0.5, attackCurve: curve })
+        const first = points[0]!
+        const peak = points.find(([, y]) => y === 3)!
+        const x = first[0] + (peak[0] - first[0]) / 3
+        const after = points.findIndex(([px]) => px >= x)
+        const [x0, y0] = points[after - 1]!
+        const [x1, y1] = points[after]!
+        return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
+      }
+      expect(at(lowest.max)).toBeLessThan(at(0) - 5)
+      expect(at(lowest.min)).toBeGreaterThan(at(0) + 5)
+    })
+
+    it('the decay and the release follow their curves too', () => {
+      const base = { attack: 0.1, decay: 1, sustain: 0.2, release: 1 }
+      expect(area({ ...base, decayCurve: 1 }).length).toBeGreaterThan(area(base).length)
+      expect(area({ ...base, releaseCurve: -1 }).length).toBeGreaterThan(area(base).length)
+      // Half way along a decay at +1 the level is lower (a larger y) than the straight line's: fast first.
+      const middle = (curve: number) => {
+        const points = area({ ...base, decayCurve: curve })
+        const start = points.findIndex(([, y]) => y === 3)
+        const end = points.findIndex(([, y], i) => i > start && Math.abs(y - (33 - 0.2 * 30)) < 0.01)
+        const x = (points[start]![0] + points[end]![0]) / 2
+        const after = points.findIndex(([px], i) => i > start && px >= x)
+        const [x0, y0] = points[after - 1]!
+        const [x1, y1] = points[after]!
+        return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
+      }
+      expect(middle(1)).toBeGreaterThan(middle(0) + 3)
+      expect(middle(-1)).toBeLessThan(middle(0) - 3)
+    })
+
+    it('the release lasts as long as the node\'s does from the sustain level, at curves -1, 0 and +1', () => {
+      const RATE = 48000
+      const measured = (curve: number): number => {
+        const node = probeOf(requireNodeDefinition('envelope'), RATE)
+        for (const [id, value] of Object.entries({ attack: 0.1, decay: 0.1, sustain: 0.6, release: 1, releaseCurve: curve })) node.set(id, value)
+        const frames = 3 * RATE
+        const gate = new Float32Array(frames).fill(0, 0).fill(1, 0, RATE)
+        const out = new Float32Array(frames)
+        for (let start = 0; start < frames; start += 128) {
+          node.process({ frames: 128, sampleRate: RATE, samples: new SampleBank() }, [gate.subarray(start, start + 128)], [out.subarray(start, start + 128)])
+        }
+        let end = RATE
+        while (end < frames && (out[end] as number) > 0) end++
+        return (end - RATE) / RATE
+      }
+      for (const curve of [-1, 0, 1]) expect(releaseSeconds(1, 0.6, curve), `curve ${curve}`).toBeCloseTo(measured(curve), 2)
+      expect(releaseSeconds(1, 0.6, 0)).toBeCloseTo(0.6, 6)
+      // And the picture draws it so: the release (the points after the sustain's flat end, 12 when curved) is far shorter at -1 than at 0.
+      const releaseWidth = (curve: number) => {
+        const points = area({ attack: 0.1, decay: 0.1, sustain: 0.6, release: 1, releaseCurve: curve })
+        return points.at(-1)![0] - points.at(-1 - (curve === 0 ? 1 : 12))![0]
+      }
+      expect(releaseWidth(-1)).toBeLessThan(releaseWidth(0) / 2)
+      expect(releaseWidth(1)).toBeGreaterThan(releaseWidth(0))
+    })
+
+    it('stays finite and inside the box at a sustain of 0 and 1 over every curve from -1 to 1', () => {
+      for (const sustain of [0, 1]) {
+        for (let step = 0; step <= 200; step++) {
+          const curve = -1 + step / 100
+          const preview = envelopePreview({ sustain, attackCurve: curve, decayCurve: curve, releaseCurve: curve })
+          expect(inside(preview), `sustain ${sustain}, curve ${curve}`).toBe(true)
+        }
+      }
+    })
+
+    it('the curve is the node\'s: 99% of the way after a fifth of the time at +1, the mirror at -1, a line at 0', () => {
+      expect(curveFraction(1, 0.2)).toBeCloseTo(0.99, 2)
+      expect(curveFraction(-1, 0.8)).toBeCloseTo(0.01, 2)
+      expect(curveFraction(0, 0.37)).toBe(0.37)
+      expect(curveFraction(1, 0)).toBe(0)
+      expect(curveFraction(1, 1)).toBeCloseTo(1, 12)
+      expect(curveFraction(-1, 1)).toBeCloseTo(1, 12)
+    })
+  })
+
+  describe('the filter', () => {
+    const dbAt = (values: Record<string, number>, hz: number) => {
+      const points = main(filterPreview(values))
+      return points[Math.round((Math.log(hz / 20) / Math.log(1000)) * (points.length - 1))]![1]
+    }
+
+    it('draws every mode as the node answers: the notch dips at the cutoff, the peak rises, the shelves step, the all-pass is flat', () => {
+      const flat = dbAt({ mode: 7, cutoff: 2000, res: 0.3 }, 2000)
+      expect(dbAt({ mode: 7, cutoff: 2000, res: 0.3 }, 100)).toBe(flat)
+      expect(dbAt({ mode: 3, cutoff: 2000, res: 0.3 }, 2000)).toBeGreaterThan(flat + 10) // y down: a dip
+      expect(dbAt({ mode: 4, cutoff: 2000, res: 0.3, gain: 12 }, 2000)).toBeLessThan(flat - 5)
+      expect(dbAt({ mode: 5, cutoff: 500, res: 0.3, gain: 12 }, 20)).toBeLessThan(flat - 5)
+      expect(dbAt({ mode: 5, cutoff: 500, res: 0.3, gain: 12 }, 20000)).toBe(flat)
+      expect(dbAt({ mode: 6, cutoff: 2000, res: 0.3, gain: 12 }, 20000)).toBeLessThan(flat - 5)
+      expect(dbAt({ mode: 6, cutoff: 2000, res: 0.3, gain: 12 }, 20)).toBe(flat)
+    })
+
+    it('draws a narrow notch to the bottom and a narrow peak to its height, wherever the cutoff falls between the samples', () => {
+      const bottom = PREVIEW_HEIGHT - 3
+      const dbOf = (y: number) => BOTTOM_DB + ((bottom - y) / (bottom - 3)) * (TOP_DB - BOTTOM_DB)
+      for (const cutoff of [37, 1000, 1030, 1050, 1100, 7300, 15000, 20000]) {
+        const notch = main(filterPreview({ mode: 3, cutoff, res: 0.95 }))
+        expect(Math.max(...notch.map(([, y]) => y)), `notch at ${cutoff}`).toBe(bottom)
+        const peak = main(filterPreview({ mode: 4, cutoff, res: 0.95, gain: 12 }))
+        expect(dbOf(Math.min(...peak.map(([, y]) => y))), `peak at ${cutoff}`).toBeGreaterThan(11.5)
+        expect(dbOf(Math.min(...peak.map(([, y]) => y)))).toBeLessThan(12.5)
+        const xs = peak.map(([x]) => x)
+        expect(xs, 'in order along the axis').toEqual([...xs].sort((a, b) => a - b))
+      }
+    })
+
+    it('the 24 dB slope falls twice as far', () => {
+      const down = (slope: number) => dbAt({ mode: 0, cutoff: 500, res: 0.3, slope }, 1000) - dbAt({ mode: 0, cutoff: 500, res: 0.3, slope }, 20)
+      expect(down(1)).toBeGreaterThan(down(0) * 1.5)
+    })
+  })
+
+  describe('the LFO', () => {
+    it('starts at its phase: a saw at a half turn begins in the middle', () => {
+      const start = (phase: number) => main(lfoPreview({ shape: 2, rate: 0.05, depth: 1, phase }))[0]![1]
+      expect(start(0)).toBeGreaterThan(PREVIEW_HEIGHT / 2 + 5)
+      expect(start(0.5)).toBeCloseTo(PREVIEW_HEIGHT / 2, 0)
+    })
+
+    it('a triangle starts at the top, as the LFO\'s does, where the oscillator\'s starts at the bottom', () => {
+      expect(main(lfoPreview({ shape: 1, rate: 0.05, depth: 1 }))[0]![1]).toBeLessThan(PREVIEW_HEIGHT / 2 - 5)
+      expect(main(oscillatorPreview({ waveform: 3, pitch: pitchAt20 }))[0]![1]).toBeGreaterThan(PREVIEW_HEIGHT / 2 + 5)
+    })
+
+    it('draws a phase of 1 as a phase of 0, for the held and the smooth shapes too, and smooth leaves from 0', () => {
+      for (const rate of [2, 0.3407339276841777, 0.05, 7.3, 30]) {
+        for (const shape of [0, 1, 2, 3, 4, 5]) expect(main(lfoPreview({ shape, rate, depth: 1, phase: 1 })), `shape ${shape} at ${rate}`).toEqual(main(lfoPreview({ shape, rate, depth: 1, phase: 0 })))
+      }
+      expect(main(lfoPreview({ shape: 5, rate: 2, depth: 1 }))[0]![1]).toBeCloseTo(PREVIEW_HEIGHT / 2, 1)
+    })
+
+    it('draws smooth and random with no one-point spike, wherever a sample falls on a cycle edge', () => {
+      const spike = (points: readonly Point[]) => {
+        let worst = 0
+        for (let i = 1; i < points.length - 1; i++) {
+          const [before, here, after] = [points[i - 1]![1], points[i]![1], points[i + 1]![1]]
+          if ((here - before) * (here - after) > 0) worst = Math.max(worst, Math.min(Math.abs(here - before), Math.abs(here - after)))
+        }
+        return worst
+      }
+      const cases = [{ rate: 0.12469491812270764, phase: 0.75 }, { rate: 0.7755436646853536, phase: 0.25 }, { rate: 2, phase: 0.5 }, { rate: 0.05, phase: 0 }]
+      for (const { rate, phase } of cases) expect(spike(main(lfoPreview({ shape: 5, rate, depth: 1, phase }))), `smooth at ${rate}, ${phase}`).toBeLessThan(2)
+    })
+
+    it('draws smooth as steps with no jump: a value a cycle, joined on a curve', () => {
+      const points = main(lfoPreview({ shape: 5, rate: 2, depth: 1 }))
+      const random = main(lfoPreview({ shape: 4, rate: 2, depth: 1 }))
+      const biggestStep = (line: readonly Point[]) => Math.max(...line.slice(1).map((point, i) => Math.abs(point[1] - line[i]![1])))
+      expect(new Set(points.map(([, y]) => y)).size).toBeGreaterThan(20)
+      expect(biggestStep(points)).toBeLessThan(biggestStep(random) / 2)
+      expect(biggestStep(points)).toBeLessThan(6)
+    })
+  })
 })

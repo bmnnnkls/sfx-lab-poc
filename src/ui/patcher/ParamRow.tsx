@@ -1,6 +1,6 @@
 import { CC_NAMES, type ParamSpec, type RoutePolarity } from '@core'
 import { useEffect, useRef, useState } from 'react'
-import { PITCH_UNITS, hzToNote, isKeyParam, isPitchUnit, noteToHz, pitchUnitFor, setPitchUnit, useDisplayUnits } from '../shared/display-units'
+import { PHASE_UNITS, PITCH_UNITS, hzToNote, isKeyParam, isPhaseUnit, isPitchUnit, noteToHz, pitchUnitFor, setPhaseUnit, setPitchUnit, useDisplayUnits } from '../shared/display-units'
 import { Icon } from '../shared/icon'
 import { formatParam, fromSlider, snapToStep, toSlider } from '../shared/param-scale'
 import { paramTooltip } from '../shared/tooltip/tooltip-text'
@@ -173,6 +173,9 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, can
   const pitch = spec.format === 'midiNote'
   const unit = pitchUnitFor(spec, units.pitch)
   const inHz = pitch && unit === 'hz'
+  // A phase row's field is typed in degrees when the browser chose them; the patch holds 0 to 1 of a cycle either way.
+  const phase = spec.format === 'phase'
+  const inDegrees = phase && units.phase === 'degrees'
   return (
     <div className={styles.row} data-param={spec.id} data-driven={driven} data-tooltip={paramTooltip(spec, drivenBy)}>
       <span className={styles.rowLabel}>{spec.label}</span>
@@ -189,12 +192,12 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, can
           <NumberField
             className={styles.number}
             label={`${spec.label} value`}
-            value={inHz ? noteToHz(value) : value}
+            value={inHz ? noteToHz(value) : inDegrees ? Math.round(value * 360 * 1000) / 1000 : value}
             disabled={driven}
             onRelease={spec.structural === true}
             onChange={(next) => {
               if (inHz && !(next > 0)) return
-              onChange(clampToSpec(spec, inHz ? hzToNote(next) : next))
+              onChange(clampToSpec(spec, inHz ? hzToNote(next) : inDegrees ? next / 360 : next))
             }}
           />
           {spec.unit && !spec.format && <span className={styles.unit}>{spec.unit}</span>}
@@ -203,6 +206,17 @@ export const ParamRow = ({ row, onChange, onCreateControl, onUnwire, onWire, can
               {unit === 'name' && <span className={styles.unit}>{formatParam(spec, value, units)}</span>}
               <select aria-label={`${spec.label} unit`} data-tooltip="How pitches are shown in this browser. The value in the patch is a note number either way." value={unit} onChange={(event) => isPitchUnit(event.target.value) && setPitchUnit(event.target.value)}>
                 {PITCH_UNITS.filter((choice) => choice.value !== 'hz' || !isKeyParam(spec)).map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </span>
+          )}
+          {phase && (
+            <span className={styles.pitchUnit}>
+              <select aria-label={`${spec.label} unit`} data-tooltip="How phases are shown in this browser. The value in the patch is 0 to 1 of a cycle either way." value={units.phase} onChange={(event) => isPhaseUnit(event.target.value) && setPhaseUnit(event.target.value)}>
+                {PHASE_UNITS.map((choice) => (
                   <option key={choice.value} value={choice.value}>
                     {choice.label}
                   </option>

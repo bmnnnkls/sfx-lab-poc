@@ -1,7 +1,8 @@
 import { type ModuleDefinition, type NodeDomain, type NodeShape, type Patch, addNode, createNode, describeNode, drawWire, routesIgnoredInNotes, setWireRole, wiringDomain } from '@core'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resetDisplayUnits, setPhaseUnit } from '../shared/display-units'
 import { ParamRow, type WireActions } from './ParamRow'
 import { rowsOf } from './property-rows'
 import { wireRowsOf } from './route-rows'
@@ -141,5 +142,22 @@ describe('the row of a structural parameter', () => {
     const patch = addNode({ nodes: [], connections: [] }, { ...createNode('reverb', 0, 0), id: 'verb' })
     expect(render(patch, 'verb', 'spread')).toMatch(/<input[^>]*type="range"[^>]*data-commit="release"/)
     expect(render(patch, 'verb', 'size')).not.toContain('data-commit')
+  })
+})
+
+describe('the row of a phase', () => {
+  afterEach(() => {
+    setPhaseUnit('turns')
+    resetDisplayUnits()
+  })
+  const phaseRow = () => render(addNode(graph, { ...createNode('lfo', 0, 0), id: 'wobble', params: { ...createNode('lfo', 0, 0).params, phase: 0.25 } }), 'wobble', 'phase')
+
+  it('shows a quarter turn as 0.25, or as 90 in degrees, and offers the Phase unit either way', () => {
+    setPhaseUnit('turns')
+    expect(phaseRow()).toMatch(/aria-label="Phase value"[^>]*value="0\.25"|value="0\.25"[^>]*aria-label="Phase value"/)
+    expect(phaseRow()).toContain('aria-label="Phase unit"')
+    setPhaseUnit('degrees')
+    expect(phaseRow()).toMatch(/aria-label="Phase value"[^>]*value="90"|value="90"[^>]*aria-label="Phase value"/)
+    expect(phaseRow()).toContain('aria-label="Phase unit"')
   })
 })

@@ -11,6 +11,8 @@ export { DOWNMIX_TYPE, downmixLayout } from './nodes/downmix.node'
 export { type NodeDocs, documented } from './document'
 export { ACTIVE_PARAM, ACTIVE_SPEC, defaultValues, switchable, withActive } from './active'
 export { MAX_TAIL_SECONDS } from './nodes/tail'
+export { FILTER_MODES } from './nodes/biquad'
+export { filterResponseDb } from './nodes/filter-response'
 export { DEFAULT_TEMPO, LIVE_INPUTS, NODE_CATEGORIES, type NodeCategory, type Quality, oversamplingFactor, tempoOf } from './types'
 export { AUDIO_ROUTER_TYPE, AUDIO_SELECTOR_TYPE, AUDIO_SWITCH_TYPE, CROSSFADER_TYPE, ROUTING_PORTS } from './nodes/routing'
 export type {

@@ -17,7 +17,7 @@ const PARAMS: readonly ParamSpec[] = [
   { id: 'sync', label: 'Sync', min: 0, max: SYNCS.length - 1, default: 0, step: 1, options: SYNCS, smoothMs: 0 },
   { id: 'depth', label: 'Depth', min: 0, max: 1, default: 1, step: 0.01 },
   // Read at a start only (a restart, a reset, the node's creation), so never ramped: a set lands at the next start.
-  { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, smoothMs: 0 },
+  { id: 'phase', label: 'Phase', min: 0, max: 1, default: 0, format: 'phase', smoothMs: 0 },
   { id: 'fade', label: 'Fade', min: 0, max: 10, default: 0, unit: 's' },
   { id: 'retrigger', label: 'Retrigger', min: 0, max: RETRIGGERS.length - 1, default: 0, step: 1, options: RETRIGGERS, smoothMs: 0 },
   // The Random node's: every set starts the sequence again, the same seed included (the latch, ADR-0005).

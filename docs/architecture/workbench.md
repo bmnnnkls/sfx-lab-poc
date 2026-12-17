@@ -381,7 +381,7 @@ Everything the app can do from a menu can be found by name and run from the keyb
   subjects the keyboard focus is on. `STATE_COMMANDS` holds those that need only `state` (regions, maximize, reset,
   files, examples, transport, Touch, undo, adding tracks, the edit verbs, and `LIBRARY_COMMANDS`); `viewCommands(viewTitles)` makes the 13
   *Show …* commands; `ui/commands/ui-commands.ts` has those that move the DOM focus or open dialogs (F6's, the palette,
-  the shortcuts, *Save layout as…*, *Export audio*, *Project tuning*, the presets, the named layouts). `ui/commands/registry.ts` joins
+  the shortcuts, *Save layout as…*, *Export audio*, *Project tuning*, *Sound quality*, the presets, the named layouts). `ui/commands/registry.ts` joins
   them into `COMMANDS`.
 * **Subjects for keys.** `ActionMenu` records its subject on its trigger (a `WeakMap` in
   `ui/shared/menu/focus-subjects.ts`); `focusSubjects(element)` walks up from the focused element and returns the
@@ -416,7 +416,7 @@ Everything the app can do from a menu can be found by name and run from the keyb
 * **`CommandHost`** wraps the workspace: the bindings (read once, saved on each change), the listener, the services
   the commands run with, and `useKeyLabel(id)` and `withKey(text, label)` for tooltips ("Undo (⌘Z)", "Toggle panel
   (⌃⌘J)", flexlayout's *Maximize*, Session's and Arrangement's tabs). It renders only when the bindings change; its
-  `HostDialogs` owns which of the palette, *Save layout*, *Export audio*, *Project tuning* and *Keyboard shortcuts* is open
+  `HostDialogs` owns which of the palette, *Save layout*, *Export audio*, *Project tuning*, *Sound quality* and *Keyboard shortcuts* is open
   (`showDialog` in `ui/commands/dialogs.ts`).
 * **The palette** (`CommandPalette`, behaviour in `palette-model.ts`, rows in `palette-rows.ts`). A combobox owning a
   listbox at the top middle of the window. Rows: the commands that apply ("*Category: label*", one per choice: *Load

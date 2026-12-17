@@ -1,5 +1,5 @@
 import { type ParamSpec, ccLabel, fromSlider, isLogarithmic, snapToStep, toSlider } from '@core'
-import { type DisplayUnits, displayUnits, formatPitch, pitchUnitFor } from './display-units'
+import { type DisplayUnits, displayUnits, formatPhase, formatPitch, pitchUnitFor } from './display-units'
 
 // How a parameter's value maps onto a 0..1 slider position lives in core (`dsp/param-scale.ts`), since randomizing needs the same feel; the words stay here.
 export { fromSlider, isLogarithmic, snapToStep, toSlider }
@@ -21,6 +21,7 @@ export const fromDisplayValue = (spec: ParamSpec, shown: number): number =>
 export const formatParam = (spec: ParamSpec, value: number, units: DisplayUnits = displayUnits()): string => {
   if (spec.options) return spec.options[Math.round(value)] ?? String(value)
   if (spec.format === 'midiNote') return formatPitch(value, pitchUnitFor(spec, units.pitch))
+  if (spec.format === 'phase') return formatPhase(value, units.phase)
   if (spec.format === 'midiCC') return ccLabel(Math.round(value))
   if (spec.format === 'midi7') return String(displayValue(spec, value))
   if (spec.format === 'bend') {

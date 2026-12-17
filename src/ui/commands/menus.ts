@@ -10,6 +10,7 @@ export const FILE_MENU: readonly CommandMenuItem[] = [
   'file.import',
   SEPARATOR,
   'file.tuning',
+  'file.quality',
   SEPARATOR,
   'file.new',
   SEPARATOR,

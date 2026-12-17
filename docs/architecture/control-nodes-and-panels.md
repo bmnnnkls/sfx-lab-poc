@@ -426,8 +426,8 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   holds the note number. A key row (`midiNote` with `step: 1`: the sampler's root, *Range split*'s keys) is never shown
   or typed in Hz, since a key is a whole note and not a pitch (ADR-0003). The
   choice is per browser (`sfxlab:pitch-unit`, `sfxlab:phase-unit` in `localStorage`, read and written inside `try`, shared by every row through
-  `useDisplayUnits`), read by `formatParam`. `formatPhase` shows a phase as 0 to 1 or in degrees; no node has a phase parameter yet, so no row
-  offers the choice.
+  `useDisplayUnits`), read by `formatParam`. `formatPhase` shows a phase as 0 to 1 or in degrees: the phase rows of the oscillator and the LFO (`format: 'phase'`) have the select
+  (*Phase unit*) and are typed in degrees when those are chosen; the patch always holds 0 to 1 of a cycle.
 * **Controls inside modules** (`core/patch/module-controls.ts`, `ModuleControl`). Two ways in, both from the plan. **Exposed inputs:** any inner
   socket, `param:` ones included, can be ticked in the module's interface (its row says *socket*); it becomes an input of kind `control` on
   the use, the parent wires a control or a signal into it, and flattening turns that into a wire into the inner node's socket (nothing
@@ -465,9 +465,11 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   that moves (an LFO, a note, an oscillator into a socket) cannot be a constant: the stored value is kept and the parameter is listed as
   `moving`, which the card marks with a **~**. The pictures are pure geometry in a fixed 152 x 36 box (`nodePreview(type, values) ->
   shapes`: polylines, areas, rects, dots, tested for the numbers they must show and for staying inside the box with absurd values):
-  *Oscillator* its wave, with cycles following pitch and detune (one at 20 Hz up to eight); *Filter* the response (the same RBJ biquad as
-  the node, 20 Hz to 20 kHz on a log axis, -36 to +18 dB, a dim 0 dB line); *Envelope* the ADSR (times on a square-root scale so 10 ms and
-  2 s are both visible); *LFO* its shape at its rate and as tall as its depth; *Gain* a bar with a tick at unity, *Pan* a dot, *Width* two
+  *Oscillator* its wave, with cycles following pitch and detune (one at 20 Hz up to eight), the pulse at its width and every wave from its start
+  phase; *Filter* the response of all eight modes, with the peak's and the shelves' gain and the 24 dB slope (`filterResponseDb` in core, the
+  node's own state-variable arithmetic held to its output within 0.1 dB; 20 Hz to 20 kHz on a log axis, -36 to +18 dB, a dim 0 dB line; the drive is not
+  drawn); *Envelope* the DAHDSR (times on a square-root scale so 10 ms and 2 s are both visible; the delay waits at 0, the hold at 1, each segment
+  on its curve, the node's capacitor shape; loop and velocity are not drawn); *LFO* its shape (smooth included) at its rate, from its phase, and as tall as its depth; *Gain* a bar with a tick at unity, *Pan* a dot, *Width* two
   dots; *Delay* / *Ping-pong* the echoes (a time apart, each the feedback quieter, the first at the mix); *Reverb* the
   decay tail. `hasPreview(type)` says who has one; the card is `PREVIEW_AREA_HEIGHT` taller for it and `nodeHeight` takes that into
   account (wire ends, the marquee and `freeSpot` all use it). The audio-rate effect of a modulation input (an LFO into `cutoff`) is not

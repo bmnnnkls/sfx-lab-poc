@@ -16,6 +16,25 @@ describe('property rows', () => {
     expect(row(list, 'mode').hasSocket).toBe(false)
   })
 
+  it('the parameters I5 added are rows by the registry, in the order of their definitions, each with a tooltip', () => {
+    const ids = {
+      oscillator: ['waveform', 'pitch', 'detune', 'width', 'phase', 'retrigger', 'lofi'],
+      envelope: ['delay', 'attack', 'hold', 'decay', 'sustain', 'release', 'attackCurve', 'decayCurve', 'releaseCurve', 'loop', 'velocity'],
+      lfo: ['shape', 'rate', 'sync', 'depth', 'phase', 'fade', 'retrigger', 'seed', 'voices'],
+    }
+    for (const [type, expected] of Object.entries(ids)) {
+      const list = rows(type)
+      expect(list.map((r) => r.spec.id), type).toEqual(expected)
+      for (const r of list) expect(r.spec.description, `${type}.${r.spec.id}`).toBeTruthy()
+    }
+    // A phase is shown by the browser's unit (0 to 1 or degrees), the oscillator's and the LFO's alike.
+    expect(row(rows('oscillator'), 'phase').spec.format).toBe('phase')
+    expect(row(rows('lfo'), 'phase').spec.format).toBe('phase')
+    // The switches and enums are choices, not numbers: no socket.
+    expect(row(rows('envelope'), 'loop').hasSocket).toBe(false)
+    expect(row(rows('lfo'), 'retrigger').hasSocket).toBe(false)
+  })
+
   it('shows no row for the switch: the power control stands for it (ADR-0008 rule 1)', () => {
     expect(describeNode(createNode('filter', 0, 0))!.params.at(-1)!.id).toBe('active')
     expect(rows('filter', { params: { ...createNode('filter', 0, 0).params, active: 0 } }).some((r) => r.spec.id === 'active')).toBe(false)

@@ -97,6 +97,14 @@ export const UI_COMMANDS: readonly Command[] = [
     run: () => showDialog({ kind: 'tuning' }),
   },
   {
+    id: 'file.quality',
+    category: 'File',
+    title: 'Sound quality…',
+    tooltip: 'Normal, or High: oscillators and filters at twice the sample rate, for more CPU',
+    takesFocus: true,
+    run: () => showDialog({ kind: 'quality' }),
+  },
+  {
     id: 'view.theme',
     category: 'View',
     title: 'Theme',

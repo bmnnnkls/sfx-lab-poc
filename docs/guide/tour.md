@@ -145,5 +145,9 @@ one. Drag regions to move them and drag an edge to resize, then press **▶ Arra
 * **File → Project tuning…** sets the project's reference pitch (A4 from 400 to 480 Hz, 440 by default) or imports a Scala
   tuning (a `.scl` file, with its `.kbm` keyboard mapping if it has one) that every instrument then plays by; a file that
   is not a tuning is refused with the line that is wrong. A track can choose its own in **Voices**.
+* **File → Sound quality…** sets how finely the oscillators and filters are computed, for the whole project: *Normal*, or *High*, which
+  runs them at twice the sample rate for cleaner FM, sync and drive, at about 1.5 times the CPU. One undo step; changing it while the
+  music plays restarts the oscillators and filters, with a short dip.
 * **File → Export audio (WAV)…** renders the open clip or a scene offline to a stereo WAV (16-bit or 32-bit float,
-  44.1 or 48 kHz), with a tail and optional normalize. The same project always gives the same file.
+  44.1 or 48 kHz), with a tail and optional normalize. The same project always gives the same file, at the quality you heard it at; tick
+  **Export at high quality** to render at *High* whatever the project holds.

@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 10 are done."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 11 are done."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -1072,3 +1072,46 @@ whether ADR-0005 rule 4 should say a line may be flushed at the block's end over
 X4 ("No node has one") and the Intel measurement; a gotcha for the per-frame test's cost in the delay; the baselines'
 step-10 figures. Gate: typecheck clean, `npm test` 8151 passed, golden 184 exact, links resolve, every smoke group (283)
 and the audio specs (37) passed on the step's code (tests and comments changed since). Commit `23d4746`; the working set retaken at it in `0fd7d5e` (61 of 61 hashes verified, golden 184 exact).
+
+Step 11: the UI rows (junior; one review round with no blocker, two rework rounds by the same junior, the second on a
+NaN the first brought in). *File → Sound quality…* under *Project tuning…* (`ui/quality/SoundQualityDialog.tsx`,
+`quality-model.ts`, command `file.quality`): *Normal* and *High*, each with a line on its cost (*High* about 1.5 times
+the CPU, step 10's flagship 16 against 25 µs) and the dip on a change while playing; a file at `draft` shows neither
+checked and says so (decision 6); a choice is the store's `setProjectQuality`, one undo step. The export dialog's *File*
+group has *Export at high quality*, off by default (decision 8); `optionsOf` adds `quality: 'high'` only when it is
+ticked, and `export-audio.ts` hands the options to the `Bounce` as they are (traced by the review, held by
+`export-model.test.ts`). The previews: the oscillator draws the pulse at its width and every wave from its `phase`; the
+envelope its delay, hold and the three curves by the node's c·|c| arithmetic, and the release as the node runs it, from
+the sustain level along the 1-to-0 segment (0.98 s at curve +1, 0.60 at 0 and 0.04 at −1 for a 1 s release from 0.6,
+held against the rendered node; before, every release was drawn at its whole time); the filter all eight modes with
+gain and slope through `filterResponseDb` (`dsp/nodes/filter-response.ts`, exported from `@core`), the node's trapezoidal
+filter evaluated on the frequency axis with copies of its four constants, held to the rendered node within 0.1 dB in
+every mode, both slopes, `res` up to 0.995 and gains ±12 (worst 0.0056 dB, the highpass; the review found 0.030 at ±24),
+the cutoff and a point 1/24 octave each side sampled so a notch or a peak is drawn whole at any cutoff; the LFO its
+`phase` and *smooth* (a stand-in, continuous in value and slope, leaving from 0), its triangle from the top as the node's
+is (upside down before this step). `filter.node.ts` is unchanged: exporting its constants was taken back, since its frame
+loop reads them (gotchas, "Measuring"). Every parameter I5 added to the four nodes is drawn at its definition's ends,
+finite and inside the box, and the drawn ones differ between their ends. Rows: `ParamSpec.format: 'phase'` on the
+oscillator's and the LFO's `phase`, so the row, the card and the tooltip show I3b's phase unit, and the row has I3b's
+unit select, typed in degrees when they are chosen (no reader of `format` in core changes: `paramMeaning` tests only
+`midiNote`). New tests: the dialog's model, the filter response against the node, the previews' ends, the phase row in
+both units, `optionsOf`; `sound-quality.smoke.spec.ts` (the choice stored, one undo, kept across a reload; the export's
+box unticked, then ticked without *Normalize*). Docs: `workbench.md`, `control-nodes-and-panels.md` (the pictures, the
+phase rows), `audio-export.md` (the box, the option, "what you hear" unless ticked), `guide/tour.md`, `IDEAS.md` item 5.
+
+What the reviews found and the rework changed: the release's length; the LFO's triangle; a notch or a peak lost between
+samples (a notch at `res` 0.99 drawn anywhere from −36 to −0.2 dB as the cutoff moved); the checkbox and the degrees
+field untested; `filterResponseDb` infinite at `res` 1 on the cutoff (now held to 120 dB); *random* and *smooth* at
+phase 1 not drawn as at 0; then, from the first rework, NaN points at sustain 0 for 47 of 201 release curves (the curve's
+time a hair over 1; now held to 0 to 1, with a sweep over sustain 0 and 1 and every curve), and *smooth*'s
+one-point spike at a cycle's edge at two rates in 20,000 (its phase and its draw now from one floor). Recorded for the review after
+the PI: the filter's picture is the `normal` response at every quality (at `high`, more than 10 dB apart near 20 kHz for
+a cutoff of 15 kHz; `filterResponseDb` at twice the rate matches it within 0.0003 dB, so the fix is to hand the picture
+the project's quality); with degrees chosen, the automation editor's point field still reads and takes turns, and the
+phase rows' tooltips say "0 to 1 of a cycle" beside "0° to 360°". For the owner: the phase unit's default is still I3b's
+turns, where the Design says degrees; and the library's preview still renders its own project at `normal` (step 4's
+note). The gate installed Playwright's Chromium on this machine (`setup.md`'s once-only command).
+Gate: typecheck clean, `npm test` 8176 passed (the first full run under a load of 34 timed out six tests in files the
+step does not touch, which pass alone), golden 184 exact, links resolve, every smoke group (285) after the first rework
+and the audio specs (37) on the first build, *pulse* (52) after the second; after the spike's one-line fix `npm test` 8175 passed, two load timeouts again
+passing alone (16). Commit `d27e4a3`.

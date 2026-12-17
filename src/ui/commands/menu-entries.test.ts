@@ -26,11 +26,11 @@ afterEach(() => {
 describe('menus from commands', () => {
   it('build File in order, with the examples as a submenu and Restore previous disabled without a backup', () => {
     const entries = menuEntriesOf(FILE_MENU, context, keys)
-    expect(labels(entries)).toEqual(['Export to file…', 'Export audio (WAV)…', 'Import from file…', '—', 'Project tuning…', '—', 'New project', '—', 'Open example', '—', 'Restore previous'])
-    const examples = entries[8] as MenuSubmenu
+    expect(labels(entries)).toEqual(['Export to file…', 'Export audio (WAV)…', 'Import from file…', '—', 'Project tuning…', 'Sound quality…', '—', 'New project', '—', 'Open example', '—', 'Restore previous'])
+    const examples = entries[9] as MenuSubmenu
     expect(labels(examples.entries)).toEqual([...exampleProjects.map((example) => example.title), 'Starter'])
     expect((examples.entries[0] as MenuAction).tooltip).toBe(exampleProjects[0]!.tagline)
-    expect((entries[10] as MenuAction).disabled).toBe(true)
+    expect((entries[11] as MenuAction).disabled).toBe(true)
     expect((entries[1] as MenuAction).takesFocus).toBe(true)
   })
 

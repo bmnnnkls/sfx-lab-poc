@@ -7,6 +7,7 @@ export type HostDialog =
   | { readonly kind: 'save-layout' }
   | { readonly kind: 'export-audio' }
   | { readonly kind: 'tuning' }
+  | { readonly kind: 'quality' }
   | { readonly kind: 'shortcuts' }
 
 let open: HostDialog | null = null
