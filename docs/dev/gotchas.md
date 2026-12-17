@@ -293,7 +293,7 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   committed (V8).
 * **Vitest's module runner makes engine code about 2× slower.** It rewrites every import into a property lookup, and the
   hot loops pay for it: Low Light's *Intro* read 0.52 ms per block under `npm test`'s config against 0.23 native. Measure
-  through `npm run measure` (`vitest.measure.config.ts`, native modules, Node 22.15 or later), and never compare a figure
+  through `npm run measure` (`vitest.measure.config.ts`, native modules), and never compare a figure
   from one runner with the other's: `timeline-automation.measure.test.ts` reads 2 to 4× below its round-12c record, about
   2× of it the runner and the rest likely the load that record was taken at (13 to 25). *(engine PI I0, step 1)*
 * **zsh doesn't split a variable that holds flags.** `$LOADER` with `--experimental-transform-types --import …` reaches

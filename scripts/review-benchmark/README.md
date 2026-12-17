@@ -1,6 +1,6 @@
 # Review measurements
 
-Run from the repository root with Node 24.21.0 (or a Node release supporting
+Run from the repository root with the project's Node, 24 at least (the scripts use
 `registerHooks` and `--experimental-transform-types`). Uses installed repository
 code/dependencies; no global packages or machine-specific imports.
 

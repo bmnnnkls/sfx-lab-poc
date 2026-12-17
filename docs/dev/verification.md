@@ -3,7 +3,7 @@
 What the checks cover and how CI and the production build are set up. Commands are in [setup](setup.md).
 
 `npm test` runs unit tests and `tests/architecture.test.ts`; `npm run build` typechecks application and browser-test
-code and bundles production assets. Use `npm ci` to reproduce the lockfile on Node 22.12+ (including platform-specific
+code and bundles production assets. Use `npm ci` to reproduce the lockfile on Node 24, or 26 and later (including platform-specific
 optional native packages); see [gotchas](gotchas.md#environment) if a native binary fails to load.
 
 The browser tests under `tests/browser/` are Chromium Playwright projects: five smoke groups and the audio specs. `npm run
@@ -40,7 +40,7 @@ When to run what:
   when `core/engine`, `core/dsp`, `core/instrument` or `audio/` changed. Changes to `core/engine`, `core/dsp`,
   `core/persistence`, `storage`, `app`, the project store, `support/`, the configs or the lockfile run every group even
   before a commit.
-* **CI** runs every smoke group on pull requests and `main`.
+* **CI** runs `npm test` and every smoke group on pull requests and `main`, on the Node version `.nvmrc` names (24).
 * **Not at the same time**: two browser-test runs in one checkout, or unit tests beside a smoke run
   ([gotchas](gotchas.md#browser-tests)). A known flaky spec (BACKLOG V6) is rerun alone before it counts as a failure; no
   retries.
@@ -142,8 +142,8 @@ baseline, and its rows), except `engine-dormancy`, which prints four (one for ea
 
 **Why a config of its own.** Vitest's module runner rewrites every import into a property lookup, and the engine's hot
 loops pay about 2× for it. `vitest.measure.config.ts` turns the module runner off and loads native Node modules through
-`scripts/review-benchmark/loader.mjs`, as the review benchmark's scripts do, so the figures match plain Node. It needs
-Node 22.15 or later (the loader uses `module.registerHooks`); CI's Node 22 qualifies. `npm test` keeps `vite.config.ts`.
+`scripts/review-benchmark/loader.mjs`, as the review benchmark's scripts do, so the figures match plain Node.
+`npm test` keeps `vite.config.ts`.
 Every engine runner's JSON records its `runner`, and a run under the default config is never a baseline.
 
 **A baseline** is a run taken on a quiet machine: the 1-minute load average below half the cores, before and after

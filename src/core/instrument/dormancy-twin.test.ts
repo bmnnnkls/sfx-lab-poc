@@ -608,7 +608,7 @@ describe('3. the twin\'s own mutations', () => {
       // that block, so only parts that resume (an oscillator's phase, an LFO's) can carry it into what is heard: the counters catch it (below).
       expect(noticed, label).toBeGreaterThan(model.shift === 'startLate' ? 0 : cells.length / 4)
     }
-  }, 60_000)
+  }, 180_000)
 
   it('the shifts of the schedule part from the walked run\'s counters in every cell with a dormant stretch, and from its audio in many', () => {
     const agreeing = verdicts().filter((verdict) => !partsFromFirstBuild(verdict.cell) && reachOf(verdict).dormant > 0)

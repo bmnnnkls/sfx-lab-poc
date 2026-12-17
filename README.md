@@ -14,7 +14,7 @@ stand is in [docs/STATUS.md](docs/STATUS.md).
 ## Run it
 
 ```bash
-npm ci        # Node 22.12+
+npm ci        # Node 24, or 26 and later
 npm run dev   # http://localhost:5173, opens on the Low Light example; click a scene to start audio
 npm test      # unit and architecture tests
 ```

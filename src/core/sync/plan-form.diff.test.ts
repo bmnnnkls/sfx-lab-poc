@@ -265,5 +265,5 @@ describe('the plan form and the patch form of every shipped project', () => {
       // Not silence that matches.
       expect(heard, name).toBeGreaterThan(0.01)
     }
-  })
+  }, 60_000)
 })

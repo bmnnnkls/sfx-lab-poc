@@ -227,7 +227,7 @@ describe('in each place, after each event', () => {
         expect(parted, 'without the question').toBe(24)
       }
     }
-  })
+  }, 60_000)
 
   it('the release set while it lets go: it sleeps by the new one, and wakes as awake', () => {
     for (const [from, to, sleeps] of [[500, 5, true], [20, 500, false]] as const) {

@@ -7,8 +7,6 @@ import { defineConfig } from 'vitest/config'
  * the ms per block of plain Node. Here the files load as native Node modules, through the loader the review benchmark
  * scripts use (it resolves the extensionless `.ts` imports), so the numbers match `examples.mjs` and plain scripts.
  * The measure files and the code they reach import by relative path, so the `@` aliases of vite.config.ts aren't needed.
- *
- * Needs Node 24 here; CI's `node-version: 22` is enough from 22.15, since the loader uses `module.registerHooks`.
  */
 export default defineConfig({
   test: {

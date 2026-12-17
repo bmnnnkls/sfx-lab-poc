@@ -1,7 +1,7 @@
 # Setup and commands
 
 ```bash
-npm ci             # install the locked dependencies (Node 22.12+)
+npm ci             # install the locked dependencies (Node 24, or 26 and later; `npm ci` refuses an older one, and 25 for Vitest)
 npm run dev        # http://localhost:5173, opens on the Low Light example (?starter for the plain starter)
 npm test           # unit tests + tests/architecture.test.ts (layering) + tests/status-subscriptions.test.ts
 npm run typecheck  # tsc --noEmit
@@ -23,7 +23,7 @@ Which group to run when is in [verification](verification.md).
 On Linux, install the browser's system dependencies with `npx playwright install --with-deps chromium`. Failures keep
 screenshots and traces in `test-results/` and an HTML report in `playwright-report/`.
 
-The engine's harness runs in Node and only when asked (Node 22.15 or later; keep the machine quiet, see
+The engine's harness runs in Node and only when asked (keep the machine quiet, see
 [verification](verification.md#the-cpu-harness)):
 
 ```bash

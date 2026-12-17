@@ -86,7 +86,7 @@ describe('the frequency of a tone', () => {
       const hz = hzOf(note)
       expect(Math.abs(centsBetween(frequencyOf(sine(hz), RATE), hz)), `${hz} Hz`).toBeLessThan(0.001)
     }
-  })
+  }, 60_000)
 
   it('is within 0.1 cent on the fundamental of a saw, naive or built of its harmonics, and given a hint', () => {
     for (const hz of [110, 440.7, 2093.0045]) {

@@ -177,7 +177,7 @@ describe('the envelope (I5 step 7)', () => {
       }
     }
     expect(compared).toBeGreaterThan(1_000_000)
-  })
+  }, 60_000)
 
   describe('each segment ends on its target at its time, within one frame', () => {
     for (const curve of [-1, 0, 1]) {

@@ -169,8 +169,7 @@ Things that shipped without the check their plan asked for.
   0.2-beat notes). Not investigated: the harness's clip or the content. Its preset rows price a silent track from
   then on.
 - **T8 Noise the harness leaves unexplained.** `node/follower` moves ±10% between processes and not within one; one
-  automation window now and then reads about 5.6% high (the median absorbs it); on Node 22 `returnIn`, `masterIn` and
-  `groupIn` catch a stray collection that Node 24 does not.
+  automation window now and then reads about 5.6% high (the median absorbs it).
 - **T9 The harness's rows hold under its inputs only.** The allocation probe's list of 13 clean nodes is for non-zero
   noise and default parameters (`oscillator` is clean alone and allocates about 25 000 bytes per block in *Drop*), and
   `edge` never fires on noise at −12 dBFS. Add inputs and modes that reach the other paths when I1 ports a node.

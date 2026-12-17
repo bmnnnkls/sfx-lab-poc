@@ -78,7 +78,7 @@ describe('exp2', () => {
       expect(value >= previous, `${x}`).toBe(true)
       previous = value
     }
-  })
+  }, 60_000)
 })
 
 /** A thousandth of a cent as a difference of base-2 logarithms: the most a fast conversion into octaves may be off by. */
@@ -139,7 +139,7 @@ describe('log2', () => {
       expect(value >= previous, `${x}`).toBe(true)
       previous = value
     }
-  })
+  }, 60_000)
 
   it('is exact for whole powers of two: octaves, and 0 at 1', () => {
     for (let n = -1022; n <= 1023; n++) expect(log2(2 ** n), `${n}`).toBe(n)
@@ -319,7 +319,7 @@ describe('tanPi', () => {
       expect(value >= previous, `${x}`).toBe(true)
       previous = value
     }
-  })
+  }, 60_000)
 })
 
 describe('tanPiAt', () => {

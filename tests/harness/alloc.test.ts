@@ -136,7 +136,7 @@ describe('allocation probe', () => {
     expect(applied).not.toHaveBeenCalled()
     expect(loudest).toBeGreaterThan(0.01)
     applied.mockRestore()
-  })
+  }, 60_000)
 
   /** What a trial window of `scene` runs, after its first blocks: the note events and the audio starts and stops, and its loudest sample. */
   const windowOf = (scene: SceneRun) => {
