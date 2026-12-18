@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "commit": "23d4746d3cc21779f4541cd323942c82ac93a474",
+  "commit": "699f7639647f4f33f4019d9d81befdeebfa7ea42",
   "renders": [
     {
       "id": "low-light/scene-1-intro",
@@ -609,9 +609,9 @@
         "normalize": false
       },
       "stochastic": true,
-      "frames": 577953,
+      "frames": 577957,
       "peakDb": -0.21293194946289049,
-      "sha256": "565cb4b935713aefae1ff284aad615cfd0d10caeaf40a83e1af605f3cbc62456",
+      "sha256": "6afa6088847f6685b032022d6e8bc56ce4773bd8e9ecd95514f8036f740e2047",
       "fingerprint": "fingerprints/factory/keys-and-synths/organ-stab.json"
     },
     {

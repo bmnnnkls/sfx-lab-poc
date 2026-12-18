@@ -684,7 +684,8 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
     1.78, `/block` 0.158 → 0.164 to 0.172 (7 to 14% up in the node runner); the modulation and automation rows unchanged
     (`modulation/lfo/constant` 2.76 to 2.78 → 2.74 to 2.84). The allocation probe: every LFO row 0, `scene/power` 1.643.
   * Renders: *organ stab* alone moved, its stochastic check passing
-    ([step-13-moved-renders.md](../measurements/engine-pi-i5/step-13-moved-renders.md)).
+    ([step-13-moved-renders.md](../measurements/engine-pi-i5/step-13-moved-renders.md)). The working set was retaken at `699f763`:
+    `render-references.ts --verify` 61 of 61 hashes, `npm run golden` 184 exact; *organ stab*'s fingerprint the one that changed.
 
 * **The listening checks**, the owner's: the pairs of the first (after the filter) in
   [listening-1.md](../measurements/engine-pi-i5/listening-1.md), of the second (after the last step) in
@@ -694,10 +695,11 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
 the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `23d4746`), is in
+([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `699f763`, step 13), is in
 [measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md) (51 renders moved by the band-limited oscillator, 50 by the
-state-variable filter, none by the denormal flush: [step 5](../measurements/engine-pi-i5/step-5-moved-renders.md),
-[step 6](../measurements/engine-pi-i5/step-6-moved-renders.md), [step 10](../measurements/engine-pi-i5/step-10-moved-renders.md));
+state-variable filter, none by the denormal flush, *organ stab* by four spare voices: [step 5](../measurements/engine-pi-i5/step-5-moved-renders.md),
+[step 6](../measurements/engine-pi-i5/step-6-moved-renders.md), [step 10](../measurements/engine-pi-i5/step-10-moved-renders.md),
+[step 13](../measurements/engine-pi-i5/step-13-moved-renders.md));
 I4b's (taken at `3b943a0`) is in
 [measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md) (6 renders beyond 1e-6 against I4a's, all under -104 dBFS: the
 effects that now sleep once their input is silent); I4a's is in

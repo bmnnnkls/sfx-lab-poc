@@ -17,7 +17,7 @@ instrument or a small engine that the reference set does not have.
 **Before it can be played.** The folder has to be made once, at the commit of I5's last step, from the main checkout:
 
 ```sh
-# 1. Does the last step's code still render the working set (manifest at 23d4746)? Writes nothing.
+# 1. Does the last step's code still render the working set (manifest retaken at 699f763, step 13)? Writes nothing.
 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts --verify
 # 2. Lay out the pairs and render the demos (about a second; it copies 40 reference WAVs). Skips row 33 and rows 46 to 51.
 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-listening-2.ts 3b943a0ba36cf74bfade6701e4f829305197cd7c 23d4746d3cc21779f4541cd323942c82ac93a474
@@ -34,15 +34,17 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-listening-2.ts --step-13 after
 ```
 
-The folder holds 97 files, all as step 13's code renders them. Rows 1 to 45 but 28 and 33 were made before step 13, and step 13's
-code renders them byte for byte. Row 28's after was rendered again at step 13 (`--rows 28` after the command of step 2, its after
+The folder holds 97 files, all but step 13's seven -before files as step 13's code renders them. Rows 1 to 45 but 28 and 33 were
+made before step 13, and step 13's code renders them byte for byte. Row 28's after was rendered again at step 13 (`--rows 28` after the command of step 2, its after
 copied in): its vibrato's restart now crossfades, as row 33's tremolo does, and differs from the file before by at most −76.7
 dBFS, nothing to hear.
 
-If step 1 reports every hash equal, the set `renders/23d4746…` is the last step's sound and step 2 uses it as written. If any differs,
-render the set at the last step's commit (`render-references.ts` with no flag, on a clean tree; it writes `renders/<commit>/`) and
-give that folder's name as the second argument instead. No reference render has moved since the first check: steps 7 to 11 left
-every render exact, and the sets of `2fd3a1d` (the first check's "after"), step 10's work set and `23d4746` hold the same 61 hashes.
+If step 1 reports every hash equal, the set `renders/699f763…` is the last step's sound. Step 2 may take it or `renders/23d4746…`
+as its second argument: the two differ only in *organ stab*, which step 13 moved and step 2 does not copy (row 50 holds its pair).
+If any hash differs, render the set at the last step's commit (`render-references.ts` with no flag, on a clean tree; it writes
+`renders/<commit>/`) and give that folder's name as the second argument instead. Since the first check only step 13 has moved a
+reference render: steps 7 to 11 left every render exact, so the sets of `2fd3a1d` (the first check's "after"), step 10's work set
+and `23d4746` hold the same 61 hashes, and step 13's manifest holds 60 of them, *organ stab* alone differing.
 
 **What changed since the first check, in plain words.**
 
@@ -119,7 +121,7 @@ sharpest bend is. A click is a big step or a sharp corner. The figures are read 
 | 47 | `47-mute` | A track muted and unmuted three times, a second apart, each at a peak of the tone: 7 s of a 220 Hz sine at 0.8 (the engine's soft clip takes its peak to 0.66), then 7 s of a bright chord of four saws | Before: a click at each mute and unmute (the sine steps by 0.66 in one frame; the chord's level falls from full to nothing in one frame). After: no click; a fade of 5 ms (the sine's largest step at a switch 0.023, its own; the level changes by at most 0.0065 a frame) | |
 | 48 | `48-solo` | A 220 Hz sine at 0.5 on one track and a 330 Hz sine at 0.3 on another; the second is soloed and unsoloed three times, a second apart, so the low tone cuts out and comes back | Before: a click on the low tone each time (a step of 0.40 to 0.41). After: no click; the low tone fades out and in over 5 ms (largest step at a switch 0.027, the two tones' own) | |
 | 49 | `49-predelay-sweep` | A 220 Hz sine at 0.5 through the reverb (*Mix* 0.5), its predelay moving from 10 to 50 ms over half a second and back, three times | Before: a crackle or buzz while it moves (energy above 4 kHz over the sweeps −59.5 dBFS, with the predelay held −118.0). After: smooth (−115.5), with a slight bend in pitch while it moves, as a tape delay's time knob gives | |
-| 50 | `50-organ-stab` | The Factory's *organ stab*, the one reference render step 13 moved: before the working set's render (`23d4746`; the code before step 13 renders it byte for byte), after step 13's code | The clicks at 4.0 s and 8.0 s are gone (the sharpest corner over a change's first three frames −32.4 → −69.4 and −31.4 → −54.5 dBFS). The rest sounds the same, though its frames differ a little: its oscillators run free, so a note starts at the phase its voice's oscillators have, and a note that takes over a voice now plays in another | |
+| 50 | `50-organ-stab` | The Factory's *organ stab*, the one reference render step 13 moved: before the render in the set before step 13 (`23d4746`, which the code before step 13 renders byte for byte), after step 13's code (the working set retaken at `699f763` holds the same file) | The clicks at 4.0 s and 8.0 s are gone (the sharpest corner over a change's first three frames −32.4 → −69.4 and −31.4 → −54.5 dBFS). The rest sounds the same, though its frames differ a little: its oscillators run free, so a note starts at the phase its voice's oscillators have, and a note that takes over a voice now plays in another | |
 | 51 | `51-predelay-jump` | Through the reverb (*Mix* 0.5) while its predelay jumps between 0 and 100 ms once a second, six times: 7 s of a bright saw at 233 Hz, then 7 s of a high sine at 7.9 kHz. A jump like this comes from a preset change or a stepped automation curve, not from turning the knob by hand (row 49) | **Tripwire**, a question for you: which is worse? Before: a tick at each jump, heard in the reverb, which rings on for about half a second. After: no tick, but the reverb's sound swoops in pitch for about 0.3 s at each jump, and on the high sine it turns harsh for a moment (on a 100 → 0 ms jump the read runs up to 3.3 times as fast, so its highs fold back below 20 kHz; on 0 → 100 ms it runs backwards for 44 ms). Neither shows as a step in the wave: the jump reaches the output through the reverb. Measured as the energy off the tone's own frequencies (−68.8 dBFS for the saw, −92.0 for the sine with the predelay held), averaged over the six jumps: saw, 0 to 85 ms after a jump −37.5 before, −31.8 after; 85 to 171 ms −37.5 and −23.4; 256 to 341 ms −44.4 and −27.0; 0.5 s on −53.7 and −37.8. Sine, the same windows: −39.4 and −27.5; −38.9 and −17.6; −52.2 and −25.6; −67.8 and −40.3 | |
 
 **The owner's verdict:** (to be filled in)

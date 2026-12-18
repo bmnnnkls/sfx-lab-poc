@@ -1,7 +1,7 @@
 # Engine PI, I5 step 13: the renders four spare voices moved
 
 **What this is.** Every render of the reference set (61) rendered with step 13's working tree (its part *Four spare voices*:
-`SPARE_VOICES` 4, it was 2), compared with the working set (`references.json` here, commit `23d4746`), render by render: the largest
+`SPARE_VOICES` 4, it was 2), compared with the set before the step (the working set then, retaken at `23d4746`), render by render: the largest
 frame difference, and the golden harness's own check between the two. The part's check: the renders that move are listed; the review
 before the landing ([its fault 1](../../active/REPORT-pi-review-2026-12.md)) expected the Factory's *organ stab* only, the one render
 of the 61 whose chords ran out of spares (four cuts).
@@ -47,11 +47,11 @@ on `retrigger` *note* every window after 8.0 s falls to −138.5 dB (the order o
 the 8.00 s window keeps −23.3 dB, the cut against the fade itself. The verdict is the stochastic one because the patch holds a
 random source. Nothing moved before the
 first steal (frame 192000), and no render without a cut moved: the 15 other renders that steal (fades only, or cuts of victims that
-never sounded) are bit for bit the working set's, since a steal's first two spares are the same slots with two spares or four.
+never sounded) are bit for bit the set before the step's, since a steal's first two spares are the same slots with two spares or four.
 
 The render is 4 frames longer (577957 against 577953): the bounce ends a tail after its quiet stretch, and the last notes start at
 other phases.
 
-`npm run golden` against the working set: 183 of 184 pass; the one failure is *organ stab* in *exact* mode ("channel 0 moved most, by
-1.06e+0 at 10.131 s (frame 486280); limit 1e-6; rms -0.06 dB, residual -19.52 dB"), whose stochastic check passes. The set is retaken
-once the step's parts are merged.
+`npm run golden` against the set before the step: 183 of 184 pass; the one failure is *organ stab* in *exact* mode ("channel 0 moved most, by
+1.06e+0 at 10.131 s (frame 486280); limit 1e-6; rms -0.06 dB, residual -19.52 dB"), whose stochastic check passes. The working set was then
+retaken at `699f763`, step 13's commit: 61 of 61 hashes verified, `npm run golden` 184 exact.

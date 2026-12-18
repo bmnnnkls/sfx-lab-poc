@@ -1239,3 +1239,4 @@ failed once in four full runs (5 of about 2,900 readings under load, with the ol
 no CPU row and the probe's new rows are printed, not asserted (T19, T20); wording proposals for ADR-0007 and ADR-0008 (X41).
 Row 255's signing at I6 is reversed by row 350. Gate: typecheck clean, `npm test` 8305 passed, links resolve, the smoke groups
 (285) and the audio specs (37) passed, golden 183 of 184 before the retake (*organ stab*, as meant) and 184 exact after it.
+Commit `699f763`; the working set was retaken at it in the commit after (61 of 61 hashes verified, one fingerprint changed).

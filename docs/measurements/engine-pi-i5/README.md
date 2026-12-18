@@ -15,7 +15,7 @@ envelope, the LFO and the comb measure after theirs, what the five nodes cost ag
 | [listening-2.md](listening-2.md) | The owner's second listening check, after the last step: 51 rows, rows 33 and 46 to 51 step 13's, each against the code before it |
 | [cost-pass/](cost-pass/README.md) | Step 10, the five nodes against I4b's code (A, B, B, A), the presets that rise and their cause, the allocation probe |
 | [worklet/](worklet/README.md) | Step 12, five `steady` runs of the worklet in Chromium |
-| `references.json`, `fingerprints/` | The working set of 61 reference renders, retaken at `23d4746` (step 10) in `0fd7d5e`, which `npm run golden` compares against |
+| `references.json`, `fingerprints/` | The working set of 61 reference renders, retaken at `699f763` (step 13) in the commit after it, which `npm run golden` compares against |
 
 The WAVs the manifest's hashes belong to are in `renders/`, which git ignores. The summary worth comparing against later is in
 [reference/baselines.md](../../reference/baselines.md#engine-pi-i5).
