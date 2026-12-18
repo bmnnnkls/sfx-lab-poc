@@ -183,9 +183,13 @@ Things that shipped without the check their plan asked for.
   `Math['random']`; the harness's `schmitt`, `smooth` and `quantize` rows jump between two values from run to run
   (flagged by `compare-runs.ts`); the allocation probe's *arrangement* row needs 60 000 warm-up blocks for the
   region-boundary path to optimise.
-- **T18 `dormancy-twin.test.ts` needs about 4 GB of heap** (6 GB resident): `verdicts()` keeps every cell's renders, schedules and
-  counters for the file's forty tests. It ran out on CI on 2026-12-17, so the workers' limit is 6 GB (`vite.config.ts`). Keep only
-  what the later tests read, or split the file, and drop the limit.
+- **T18 Two test files are too heavy for CI**, so CI's `npm test` leaves them out (`CI_EXCLUDED_TESTS` in `vite.config.ts`); a
+  local `npm test` runs them. `dormancy-twin.test.ts` needs about 4.4 GB of heap (5.7 GB resident): `verdicts()` keeps every
+  cell's renders, schedules and counters for the file's forty tests. It took 331 s on CI on 2026-12-17 and ran out of heap in
+  the next run; the workers' limit is 6 GB, since under Node's default it takes twice as long here (71 s alone, not 34). Keep only what the later
+  tests read, or split the file, then drop the limit and bring it back to CI. `dormancy-differential.test.ts` needs 1.9 GB
+  resident and took 55 to 72 s on CI, the longest file after the twin: bring it back once no worker of it needs more than
+  about 1.5 GB (where its memory goes is not looked into; splitting the generated graphs into a file of their own is one way).
 - **T12 The golden check in CI.** I2's decision 12 put `npm run golden` in CI from the committed fingerprints; the owner
   kept it out on 2026-11-15, because the fingerprints are made on darwin arm64 and CI runs Linux x64. Run the check on
   Linux first (fingerprint mode, no WAVs), then add `npm run golden` to `.github/workflows/deploy-pages.yml`.

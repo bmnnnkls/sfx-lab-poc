@@ -41,6 +41,10 @@ When to run what:
   `core/persistence`, `storage`, `app`, the project store, `support/`, the configs or the lockfile run every group even
   before a commit.
 * **CI** runs `npm test` and every smoke group on pull requests and `main`, on the Node version `.nvmrc` names (24).
+  Its `npm test` leaves out the files in `CI_EXCLUDED_TESTS` (`vite.config.ts`, read when `CI` is set): they need more
+  memory or time than the runner (4 cores, 16 GB) has to spare. They are `dormancy-twin.test.ts` and
+  `dormancy-differential.test.ts` ([BACKLOG](../BACKLOG.md#testing-infrastructure) T18). A local `npm test` runs every
+  file, so the gate still runs them. The golden renders are not in CI either (T12).
 * **Not at the same time**: two browser-test runs in one checkout, or unit tests beside a smoke run
   ([gotchas](gotchas.md#browser-tests)). A known flaky spec (BACKLOG V6) is rerun alone before it counts as a failure; no
   retries.

@@ -61,7 +61,9 @@ step, after the merge.
   engine plays changes. The owner made Node 24 the project's minimum the same day (`engines`, `.nvmrc`, CI). The nine
   have longer limits by name, no comparison is looser, and all ten pass in the second run. That run failed on memory:
   `dormancy-twin.test.ts` needs about 4 GB of heap, Node's default limit (BACKLOG T18; the workers now get 6 GB). The smoke
-  tests have still never run in CI for this branch. The golden renders are not in CI (T12).
+  tests have still never run in CI for this branch. The golden renders are not in CI (T12). Since then CI's `npm test` leaves
+  out the two heaviest files, the twin and `dormancy-differential.test.ts` (1.9 GB, 55 to 72 s on the runner), and runs the
+  other 483; a local `npm test` and the gate still run all 485 (T18).
 * **The demo release does not exist.** The message for a file below v16 names it as the last build that reads the file,
   and no tag has been made (V9).
 * **The docs' weight.** The backlog has about 130 items, many of them lists of small things nobody will pick up, and

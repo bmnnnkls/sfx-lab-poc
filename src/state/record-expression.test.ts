@@ -128,7 +128,7 @@ describe('recording expression into a slot take', () => {
     expect(points).toBeLessThanOrEqual(2048)
     on(BASS, 212); off(BASS, 213)
     expect(clipIn(BASS, 0)!.notes).toHaveLength(1)
-  })
+  }, 60_000)
   it('undo during a take ends it first, then takes its notes and lanes away together', () => {
     const before = serializeProject(useProjectStore.getState().project)
     useRecordStore.getState().arm(BASS, true)

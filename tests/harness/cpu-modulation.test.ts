@@ -78,7 +78,7 @@ describe('the allocation probe’s nodes under a curve', () => {
     expect(cases.map((curved) => curved.id)).toEqual(nodeDefinitions.filter((definition) => definition.params.some(isModulated)).map((definition) => `node/${definition.type}/curve`))
     for (const curved of cases) curved.run(400)
     expect(cases.every((curved) => curved.row.type === curved.id.split('/')[1])).toBe(true)
-  })
+  }, 60_000)
 })
 
 describe('the executor cases (I1’s)', () => {

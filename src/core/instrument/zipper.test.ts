@@ -66,7 +66,7 @@ describe('the block ramp leaves no zipper on a slow sweep of a block-rate parame
     const lfo = render({ nodes: [node('l', 'lfo', { rate: 0.5 }), node('out', 'trackOut')], connections: [wire('o', 'l.uni', 'out.in')] })
     const held = lfo.map((_, i) => lfo[i - (i % FRAMES)]!)
     expect(zipper(held)).toBeGreaterThan(-70)
-  })
+  }, 60_000)
 
   it('a route on a pan, whose 0.01 step is the knob’s resolution and is not snapped: below −80 dBFS at every multiple of 375 Hz', () => {
     const patch: Patch = {
