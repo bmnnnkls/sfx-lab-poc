@@ -6,44 +6,79 @@
  * and the comb (steps 7 to 9, after the first check), and the tripwires the owner's calls left for this check.
  * `docs/measurements/engine-pi-i5/listening-2.md` lists the items in this order; keep them in step.
  *
+ * Row 33 and rows 46 to 51 are step 13's (the five faults the review before the landing found): each fix is inside the engine, so
+ * the same item renders its "before" with the code before the step (commit e479fac) and its "after" with the step's code. These rows
+ * use only what both have (the nodes, the instrument, the engine's commands, the reference set), and the first command skips them.
+ *
  * Demos are 32-bit float WAVs at 48 kHz like the reference set, not normalised: levels are as the nodes give them, scaled down where
  * a demo would otherwise reach 0 dBFS (each says so below), and the script stops if a demo reaches 0 dBFS. They are not part of
  * `npm test`.
  *
  * Run: node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-listening-2.ts <before set> <after set> [<folder>]
  *
- * The sets are paths or names under `renders/` (`SFX_RENDERS_DIR`); the folder defaults to `renders/listening-i5-2`. Imports only
- * relative paths: the loader does not resolve the @core aliases.
+ * and, for step 13's rows, once in each checkout (in the before one, a copy of this file, uncommitted; `git worktree add <path> e479fac`
+ * makes one):
+ *
+ *   node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-listening-2.ts --step-13 before [<folder>]
+ *   node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-listening-2.ts --step-13 after [<folder>]
+ *
+ * The first writes each row's `-before.wav` with the code of the checkout it runs in, the second its `-after.wav`; neither touches
+ * another file. `--rows 51` (or `--rows 33,51`) after any of the three commands renders only those rows. The sets are paths or names under
+ * `renders/` (`SFX_RENDERS_DIR`); the folder defaults to `renders/listening-i5-2`. Imports only relative paths: the loader does not
+ * resolve the @core aliases.
  */
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { MAX_BLOCK_FRAMES, requireNodeDefinition } from '../../src/core/dsp/index.ts'
 import { createRng } from '../../src/core/dsp/random.ts'
 import { TRIGGER, voiceFacts } from '../../src/core/dsp/voice-facts.ts'
+import { Engine } from '../../src/core/engine/engine.ts'
+import { instrumentFromPatch } from '../../src/core/instrument/from-patch.ts'
+import { createNonFiniteCount } from '../../src/core/instrument/sanitize.ts'
+import { noteGraphFrom } from '../../src/core/patch/index.ts'
 import { SampleBank } from '../../src/core/sample/index.ts'
 import { encodeWavChannels } from '../../src/core/sample/wav.ts'
 import { type Drive, SAMPLE_RATE, drive } from '../../tests/harness/quality-drive.ts'
-import { rendersDir, writeWav } from '../../tests/harness/references.ts'
+import { referenceRenders, renderReference, rendersDir, wavBytes, writeWav } from '../../tests/harness/references.ts'
 
-const [beforeArg, afterArg, outArg] = process.argv.slice(2)
-if (!beforeArg || !afterArg) {
-  console.error('Usage: render-listening-2.ts <before set> <after set> [<folder>]')
+const STEP_13 = '--step-13'
+const ROWS = '--rows'
+const given = process.argv.slice(2)
+const rowsAt = given.indexOf(ROWS)
+/** With `--rows 51,33`, only those rows are rendered (the others' files are left as they are). */
+const onlyRows = rowsAt < 0 ? undefined : new Set((given[rowsAt + 1] ?? '').split(',').map(Number))
+const args = rowsAt < 0 ? given : [...given.slice(0, rowsAt), ...given.slice(rowsAt + 2)]
+/** With `--step-13`, which side of step 13's rows this checkout renders; else the two sets the other rows are laid out from. */
+const step13 = args[0] === STEP_13 ? args[1] : undefined
+if (args[0] === STEP_13 ? step13 !== 'before' && step13 !== 'after' : !args[0] || !args[1]) {
+  console.error('Usage: render-listening-2.ts <before set> <after set> [<folder>] [--rows <n,...>]\n       render-listening-2.ts --step-13 before|after [<folder>] [--rows <n,...>]')
   process.exit(2)
 }
+const [beforeArg, afterArg, outArg] = step13 === undefined ? args : [undefined, undefined, args[2]]
 const setFolder = (arg: string): string => (isAbsolute(arg) || existsSync(arg) ? arg : join(rendersDir(), arg))
-const beforeSet = setFolder(beforeArg)
-const afterSet = setFolder(afterArg)
+const beforeSet = beforeArg === undefined ? '' : setFolder(beforeArg)
+const afterSet = afterArg === undefined ? '' : setFolder(afterArg)
 const out = outArg ?? join(rendersDir(), 'listening-i5-2')
 
 type Audio = Float32Array
 
 /** A side of an item: a reference render's id, or a function that renders the demo. */
 type Side = string | (() => Audio)
-interface Item {
+/** A pair the first command lays out: copied from the two sets, or two demos. */
+interface Pair {
   readonly name: string
   readonly before?: Side
   readonly after: Side
 }
+/**
+ * A row of step 13's: one side, which the checkout the script runs in renders (a demo, or a reference render's id rendered as
+ * `render-set.ts` renders it), the code before the step for the before and the step's code for the after.
+ */
+interface ByCheckout {
+  readonly name: string
+  readonly checkout: Side
+}
+type Item = Pair | ByCheckout
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The demos' material (as `render-listening.ts`'s)
@@ -246,6 +281,120 @@ const retriggered = (retrigger: number): Audio => {
   return scaled(times(saw, envelope), dbToGain(-6))
 }
 
+// Step 13: the review's faults, rendered by the checkout the script runs in.
+
+/** The chords of the step's chord test (`steal-chord.test.ts`): seventh chords, a new one every half second, each held 0.4 s. */
+const SEVENTHS = [[48, 52, 55, 59], [53, 57, 60, 64], [55, 59, 62, 65], [57, 60, 64, 67], [50, 53, 57, 60], [52, 55, 59, 62]]
+const CHORD_EVERY = seconds(0.5)
+/** A plain sine voice at full level: an envelope held at 1 with a 2 s release, so the chords before ring on and the 8 voices fill. */
+const sineVoice = () =>
+  noteGraphFrom(
+    [
+      { id: 'note', type: 'note' }, { id: 'osc', type: 'oscillator', params: { waveform: 0 } },
+      { id: 'env', type: 'envelope', params: { sustain: 1, release: 2 } },
+      { id: 'vel', type: 'gain' }, { id: 'amp', type: 'gain' }, { id: 'out', type: 'output' },
+    ],
+    ['note.pitch>osc.param:pitch', 'note.gate>env.gate', 'osc.out>vel.in', 'note.velocity>vel.cv', 'vel.out>amp.in', 'env.out>amp.cv', 'amp.out>out.in'],
+  )
+/**
+ * The test's six chords, twice, on 8 such voices (the default): once the pool is full, every note of a chord steals a voice still
+ * ringing. An eighth of the level, since eight voices can sound together.
+ */
+const fullPool = (): Audio => {
+  const instrument = instrumentFromPatch(sineVoice(), sr, 8, new SampleBank(), undefined, undefined, createNonFiniteCount())
+  const chords = [...SEVENTHS, ...SEVENTHS]
+  const audio = new Float32Array(chords.length * CHORD_EVERY + sr)
+  let at = 0
+  const renderTo = (frame: number): void => {
+    while (at < frame) {
+      const count = Math.min(MAX_BLOCK_FRAMES, frame - at)
+      audio.set((instrument.render(count)[0] as Float32Array).subarray(0, count), at)
+      at += count
+    }
+  }
+  chords.forEach((chord, c) => {
+    renderTo(c * CHORD_EVERY)
+    for (const key of chord) instrument.noteOn(key, 1)
+    renderTo(c * CHORD_EVERY + seconds(0.4))
+    for (const key of chord) instrument.noteOff(key)
+  })
+  renderTo(audio.length)
+  return scaled(audio, 1 / 8)
+}
+
+type Command = Parameters<Engine['apply']>[0]
+/** A track of its own playing `tone` from the first frame, as a looped clip of 16 beats (8 s at 120 BPM). */
+interface Played {
+  readonly id: string
+  readonly tone: Audio
+}
+/** An engine at 48 kHz and 120 BPM playing each tone on an audio track with an empty effect chain, as the step's mute test builds one. */
+const playing = (tracks: readonly Played[]): Engine => {
+  const engine = new Engine(sr)
+  engine.apply({ type: 'transport/setTempo', bpm: 120 })
+  const plainFx = () => noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'])
+  tracks.forEach(({ id, tone }, i) => {
+    const sampleId = String(i).repeat(64)
+    engine.apply({ type: 'sample/add', sample: { id: sampleId, sampleRate: sr, channels: [tone] } })
+    const clip = { id: 'clip', name: 'clip', sampleId, lengthBeats: 16, loop: true, warp: 'off' as const, gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0 }
+    engine.apply({ type: 'track/add', kind: 'audio', trackId: id, volume: 1, fx: plainFx(), clips: [clip], sends: {} })
+    engine.apply({ type: 'clip/launch', trackId: id, clipId: 'clip' })
+  })
+  return engine
+}
+/** The engine's left output over `frames`, each command applied at its frame: the render calls are cut there, so it lands mid-block. */
+const heard = (engine: Engine, frames: number, commands: ReadonlyMap<number, Command>): Audio => {
+  const audio = new Float32Array(frames)
+  const edges = [...commands.keys(), frames].sort((a, b) => a - b)
+  for (let at = 0; at < frames; ) {
+    const command = commands.get(at)
+    if (command !== undefined) engine.apply(command)
+    const n = Math.min(MAX_BLOCK_FRAMES, (edges.find((edge) => edge > at) as number) - at)
+    const left = new Float32Array(n)
+    engine.render(left, new Float32Array(n))
+    audio.set(left, at)
+    at += n
+  }
+  return audio
+}
+/** The frame nearest each whole second from 1 s to 6 s at which a 220 Hz sine peaks: where a switch that cuts steps the most. */
+const SWITCHES = [1, 2, 3, 4, 5, 6].map((t) => Math.round(((Math.round(t * 220) + 0.25) * sr) / 220))
+/** The commands at the switches: on, off, on, off, on, off. */
+const switching = (on: Command, off: Command): Map<number, Command> => new Map(SWITCHES.map((at, i) => [at, i % 2 === 0 ? on : off]))
+const MUTE_SECONDS = 7
+/** A bright chord: band-limited saws on A3, C#4, E4 and A4, 0.15 each. */
+const brightChord = (frames: number): Audio => scaled(sum(...[57, 61, 64, 69].map((pitch) => osc(frames, { waveform: 1, pitch }))), 0.15)
+/** A track muted and unmuted three times, a second apart: a 220 Hz sine at 0.8 (the engine's soft clip takes its peak to 0.66), then the chord. */
+const muted = (): Audio => {
+  const mute = (muted: boolean): Command => ({ type: 'track/setMute', trackId: 'a', muted })
+  const frames = seconds(MUTE_SECONDS)
+  const tone = (audio: Audio): Audio => heard(playing([{ id: 'a', tone: audio }]), frames, switching(mute(true), mute(false)))
+  return join2(tone(sine(seconds(8), 220, 0.8)), tone(brightChord(seconds(8))))
+}
+/** A 220 Hz sine at 0.5 on one track and a 330 Hz one at 0.3 on another, the second soloed and unsoloed three times a second apart. */
+const soloed = (): Audio => {
+  const solo = (soloed: boolean): Command => ({ type: 'track/setSolo', trackId: 'b', soloed })
+  const tracks = [{ id: 'a', tone: sine(seconds(8), 220, 0.5) }, { id: 'b', tone: sine(seconds(8), 330, 0.3) }]
+  return heard(playing(tracks), seconds(MUTE_SECONDS), switching(solo(true), solo(false)))
+}
+/** The predelay in ms: 10, then up to 50 over 0.5 s, held 0.5 s, back down over 0.5 s, held 0.5 s; three times, then held at 10. */
+const predelayAt = (frame: number): number => {
+  const t = frame / sr
+  const phase = t < 6 ? t % 2 : 0
+  return phase < 0.5 ? 10 : phase < 1 ? 10 + 80 * (phase - 0.5) : phase < 1.5 ? 50 : 50 - 80 * (phase - 1.5)
+}
+/** The review's probe, longer: a 220 Hz sine at 0.5 through the reverb (Mix 0.5), its predelay given frame by frame as a curve does. */
+const predelaySweep = (): Audio => drive({ type: 'reverb', frames: seconds(7), input: sine(seconds(7), 220, 0.5), params: { mix: 0.5 }, perFrame: { predelay: predelayAt } })
+/** The predelay in ms: 0, then 100 from 1 s, 0 from 2 s, and so on, a jump each second to 6 s, set at a block's start as a preset does. */
+const jumpingPredelay = (frame: number): number => (Math.floor(frame / sr) % 2 === 1 ? 100 : 0)
+const jumped = (input: Audio): Audio => drive({ type: 'reverb', frames: input.length, input, params: { mix: 0.5 }, perBlock: { predelay: jumpingPredelay } })
+/**
+ * Through the reverb (Mix 0.5) as its predelay jumps: 7 s of a band-limited saw at A#3 (233 Hz) at 0.3, then 7 s of a sine at B8
+ * (7902 Hz) at 0.3. Neither has a whole number of periods in 100 ms, so the line read 100 ms apart is not the same wave and a jump
+ * that cuts shows (at A3 and 8 kHz it would not).
+ */
+const predelayJumps = (): Audio => join2(jumped(scaled(osc(seconds(7), { waveform: 1, pitch: 58 }), 0.3)), jumped(sine(seconds(7), 440 * 2 ** (50 / 12), 0.3)))
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The items, in the page's order
 
@@ -274,7 +423,7 @@ const items: readonly Item[] = [
   { name: 'lfo-one-shot', before: () => sweep(0), after: () => sweep(2) },
   { name: 'lfo-seed', before: () => vibrato(lfo(seconds(5), { shape: 4, rate: 4, seed: 1 }), 69, 3), after: () => vibrato(lfo(seconds(5), { shape: 4, rate: 4, seed: 2 }), 69, 3) },
   { name: 'lfo-voices', before: () => twoVoices(1), after: () => twoVoices(0) },
-  { name: 'lfo-fade-retrigger', before: () => tremolo({ rate: 4, fade: 0 }, 0.75, plainSine()), after: () => tremolo({ rate: 4, fade: 0.3 }, 0.75, plainSine()) },
+  { name: 'lfo-fade-retrigger', checkout: () => tremolo({ rate: 4, fade: 0.3 }, 0.75, plainSine()) },
   // The comb.
   { name: 'comb-in-tune', before: sineNotes, after: combNotes },
   { name: 'comb-position', before: () => plucked(0), after: () => plucked(0.5) },
@@ -289,37 +438,61 @@ const items: readonly Item[] = [
   { name: 'pad-kick', after: padKick },
   { name: 'start-from-rest', before: () => fromRest(1), after: () => fromRest(0) },
   { name: 'osc-retrigger', before: () => retriggered(0), after: () => retriggered(1) },
+  // Step 13's faults, before and after the step (`--step-13`).
+  { name: 'steal-chord', checkout: fullPool },
+  { name: 'mute', checkout: muted },
+  { name: 'solo', checkout: soloed },
+  { name: 'predelay-sweep', checkout: predelaySweep },
+  { name: 'organ-stab', checkout: ref('factory/keys-and-synths/organ-stab') },
+  { name: 'predelay-jump', checkout: predelayJumps },
 ]
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /** The peak of the last demo written, printed with its item. */
 let lastPeak = 0
-const side = (set: string, which: Side, file: string): void => {
-  if (typeof which === 'function') {
-    const audio = which()
-    let peak = 0
-    for (const v of audio) {
-      if (!Number.isFinite(v)) throw new Error(`${file}: not finite`)
-      peak = Math.max(peak, Math.abs(v))
-    }
-    if (peak >= 1) throw new Error(`${file}: reaches 0 dBFS (peak ${peak.toFixed(3)})`)
-    writeWav(file, encodeWavChannels([audio], sr, 32))
-    lastPeak = Math.max(lastPeak, peak)
-    return
+const demo = (render: () => Audio, file: string): void => {
+  const audio = render()
+  let peak = 0
+  for (const v of audio) {
+    if (!Number.isFinite(v)) throw new Error(`${file}: not finite`)
+    peak = Math.max(peak, Math.abs(v))
   }
+  if (peak >= 1) throw new Error(`${file}: reaches 0 dBFS (peak ${peak.toFixed(3)})`)
+  writeWav(file, encodeWavChannels([audio], sr, 32))
+  lastPeak = Math.max(lastPeak, peak)
+}
+const side = (set: string, which: Side, file: string): void => {
+  if (typeof which === 'function') return demo(which, file)
   const from = join(set, `${which}.wav`)
   if (!existsSync(from)) throw new Error(`${from} is not there`)
   copyFileSync(from, file)
 }
+/** A side of step 13's rows, rendered by this checkout's code. */
+const byCheckout = (which: Side, file: string): void => {
+  if (typeof which === 'function') return demo(which, file)
+  const render = referenceRenders().find((candidate) => candidate.id === which)
+  if (render === undefined) throw new Error(`No reference render ${which}`)
+  writeWav(file, wavBytes(renderReference(render)))
+}
 
 mkdirSync(out, { recursive: true })
 const started = performance.now()
+let written = 0
 items.forEach((item, i) => {
   const number = String(i + 1).padStart(2, '0')
   lastPeak = 0
-  if (item.before !== undefined) side(beforeSet, item.before, join(out, `${number}-${item.name}-before.wav`))
-  side(afterSet, item.after, join(out, `${number}-${item.name}-after.wav`))
+  if (onlyRows !== undefined && !onlyRows.has(i + 1)) return
+  if ('checkout' in item) {
+    if (step13 === undefined) return console.log(`${number} ${item.name}: step 13's, made by ${STEP_13}`)
+    byCheckout(item.checkout, join(out, `${number}-${item.name}-${step13}.wav`))
+    written++
+  } else {
+    if (step13 !== undefined) return
+    if (item.before !== undefined) side(beforeSet, item.before, join(out, `${number}-${item.name}-before.wav`))
+    side(afterSet, item.after, join(out, `${number}-${item.name}-after.wav`))
+    written += item.before === undefined ? 1 : 2
+  }
   console.log(`${number} ${item.name}${lastPeak > 0 ? ` (demo peak ${(20 * Math.log10(lastPeak)).toFixed(1)} dBFS)` : ''}`)
 })
-console.log(`${items.length} items to ${out} in ${((performance.now() - started) / 1000).toFixed(1)} s`)
+console.log(`${written} files to ${out} in ${((performance.now() - started) / 1000).toFixed(1)} s`)

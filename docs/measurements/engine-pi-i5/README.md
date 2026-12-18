@@ -10,9 +10,9 @@ envelope, the LFO and the comb measure after theirs, what the five nodes cost ag
 |---|---|
 | This page | Step 1's figures before, the kit (steps 2 and 3), the oscillator (step 5), the filter (step 6), the envelope, the LFO and the comb (steps 7 to 9), denormals (step 10) |
 | [before.json](before.json) | Step 1's figures of the naive oscillator and the old filter |
-| [step-5-moved-renders.md](step-5-moved-renders.md), [step-6-moved-renders.md](step-6-moved-renders.md), [step-10-moved-renders.md](step-10-moved-renders.md) | The renders each step moved, against the set before, read by `review-dsp` |
+| [step-5-moved-renders.md](step-5-moved-renders.md), [step-6-moved-renders.md](step-6-moved-renders.md), [step-10-moved-renders.md](step-10-moved-renders.md), [step-13-moved-renders.md](step-13-moved-renders.md) | The renders each step moved, against the set before, read by `review-dsp` |
 | [listening-1.md](listening-1.md) | The owner's first listening check, after step 6: 33 rows, all fine (2026-12-06) |
-| [listening-2.md](listening-2.md) | The owner's second listening check, after the last step |
+| [listening-2.md](listening-2.md) | The owner's second listening check, after the last step: 51 rows, rows 33 and 46 to 51 step 13's, each against the code before it |
 | [cost-pass/](cost-pass/README.md) | Step 10, the five nodes against I4b's code (A, B, B, A), the presets that rise and their cause, the allocation probe |
 | [worklet/](worklet/README.md) | Step 12, five `steady` runs of the worklet in Chromium |
 | `references.json`, `fingerprints/` | The working set of 61 reference renders, retaken at `23d4746` (step 10) in `0fd7d5e`, which `npm run golden` compares against |
@@ -732,5 +732,6 @@ allocation probe, what was taken back and what was left: [cost-pass/README.md](c
 
 ## The last listen and the worklet (step 12)
 
-The pairs of the owner's second listening check: [listening-2.md](listening-2.md). The worklet's five `steady` runs: the first callback 1.239 to 1.568 ms, under the 2.127 ms limit, no underrun
+The pairs of the owner's second listening check: [listening-2.md](listening-2.md); step 13 added its rows 46 to 51 and made row 33
+a pair of the code before it and after it. The worklet's five `steady` runs: the first callback 1.239 to 1.568 ms, under the 2.127 ms limit, no underrun
 ([worklet](worklet/README.md)).

@@ -37,7 +37,7 @@ export interface InstrumentSettings extends PoolSettings {
  *
  * The plan (`plan.ts`) is run by the executor (`executor.ts`) over one buffer pool: the global
  * and shared stages' buffers, then per voice one region per unison lane and, with more than one lane, the voice's sums of its lanes
- * (`lanes.ts`, ADR-0007 rule 3): `(count + 2) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
+ * (`lanes.ts`, ADR-0007 rule 3): `(count + SPARE_VOICES) × lanes` copies of the voice stage. A spread unison (more than one lane, `spread`
  * above 0) makes the voice sum, the `sum` boundaries and the shared nodes behind them two channels at least (decision 8).
  *
  * Made from a build in slices, it is installed once its stages, the voices that sound, a voice a note takes and a spare are built
@@ -244,7 +244,7 @@ export class Instrument implements EffectiveSource, PowerSource {
     this.voices[slot] = voice
     this.placed[slot] = 1
     this.pool.built[slot] = 1
-    // A note that found no voice to steal took a spare (`VoicePool.allocate`): the spares are made two again.
+    // A note that found no voice to steal took a spare (`VoicePool.allocate`): the spares are made `SPARE_VOICES` again.
     this.pool.layoutSpares()
   }
 

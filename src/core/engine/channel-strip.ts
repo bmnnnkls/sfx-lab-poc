@@ -1,6 +1,7 @@
 import { balanceGains, type Channels, MAX_BLOCK_FRAMES, type SendSink } from '../dsp'
 import { LinearRamp, MIXER_SMOOTH_MS, RAMP_TO, smoothingFrames } from '../instrument'
 import type { AudioBoard } from './audio-board'
+import { MixFade } from './mix-fade'
 
 const NO_SENDS_BLOCKED: ReadonlySet<string> = new Set()
 
@@ -153,28 +154,158 @@ interface SendCurve {
   values: Float64Array | undefined
 }
 
+/** A return track a gate fades its sends to: blocked from or unblocked to while the track sends (I5 step 13). */
+class SendFade {
+  /** Where it goes: open (unblocked) or silent (blocked). */
+  open: boolean
+  readonly fade: MixFade
+
+  /** A send about to close (`closes`) fades from open, one about to open from silence. */
+  constructor(readonly returnId: string, sampleRate: number, closes: boolean) {
+    this.fade = new MixFade(sampleRate, closes)
+    this.open = !closes
+  }
+}
+
 /**
  * The send path of one track, with the mute/solo decision applied: hands sound to the engine's board except for the
  * return tracks the engine has blocked. Send nodes inside the track's insert graph and its send knobs both go through it.
+ *
+ * A return the track sends to that it is blocked from, or unblocked to, while it plays fades over 5 ms (`SendFade`, a switch's
+ * fade: `mix-fade.ts`), as the strip does; before the gate's first block, and for a send that was not there to be heard, the
+ * block is taken at once. `startBlock` moves the fades on before anything of the block is sent (the engine calls it, through the
+ * strip, before it mixes the block); while none moves the gate does what it did before the fades, bit for bit.
  */
 class SendGate implements SendSink {
   private board: AudioBoard | null = null
-  /** Return tracks that get nothing from this track right now (it is muted, or soloed out). */
+  /** Return tracks that get nothing from this track right now (it is muted, or soloed out), once their fades are over. */
   blocked: ReadonlySet<string> = NO_SENDS_BLOCKED
+  /** The return tracks this track sends to (its knobs' and its Send nodes'), as the engine last said. */
+  private targets: readonly string[] = []
+  /**
+   * A fade per return a change of what is blocked has reached while the gate ran, kept to fade the next change (each goes where the
+   * blocked set says, a block at a time); one at rest for a return the track no longer sends to is dropped at the next change.
+   */
+  private readonly fades: SendFade[] = []
+  /** A fade moves in the block `startBlock` started: `add` reads the fades. */
+  private moving = false
+  /** A block has been started: a change of what is blocked fades from now on. */
+  private started = false
+
+  constructor(private readonly sampleRate: number) {}
 
   open(board: AudioBoard): this {
     this.board = board
     return this
   }
 
+  /**
+   * What is blocked from now on, of the returns in `targets`: a return newly blocked that the track sent to fades out, one
+   * unblocked that it still sends to fades in, from the level its fade has reached; a send added or removed, or any change
+   * before the first block, is taken at once. Called where a mute or solo changes, never per block; once a return has a fade
+   * it allocates nothing (the probe's `strip/mute-fade` row sets it every 20 blocks).
+   */
+  setBlocked(blocked: ReadonlySet<string>, targets: readonly string[]): void {
+    const before = this.blocked
+    const beforeTargets = this.targets
+    const fades = this.fades
+    for (let f = 0; f < fades.length; f++) {
+      const fade = fades[f] as SendFade
+      fade.open = !blocked.has(fade.returnId)
+    }
+    if (this.started) {
+      for (let t = 0; t < targets.length; t++) {
+        const id = targets[t] as string
+        const closes = blocked.has(id)
+        if (closes === before.has(id)) continue
+        let fade = this.fadeOf(id)
+        // A send the track did not send through before: nothing was heard of it, so the change is taken at once.
+        if (!beforeTargets.includes(id)) {
+          if (fade !== null) fade.fade.snap(!closes)
+          continue
+        }
+        if (fade === null) {
+          fade = new SendFade(id, this.sampleRate, closes)
+          fades.push(fade)
+        }
+        fade.open = !closes
+      }
+      // A fade at rest for a return the track no longer sends to: dropped, in place.
+      let kept = 0
+      for (let f = 0; f < fades.length; f++) {
+        const fade = fades[f] as SendFade
+        if (targets.includes(fade.returnId) || fade.fade.moving || !(fade.open ? fade.fade.open : fade.fade.silent)) fades[kept++] = fade
+      }
+      if (kept < fades.length) fades.length = kept
+    }
+    this.blocked = blocked
+    this.targets = targets
+  }
+
+  /** The fade of the send to `returnId`, or null. */
+  private fadeOf(returnId: string): SendFade | null {
+    const fades = this.fades
+    for (let f = 0; f < fades.length; f++) if ((fades[f] as SendFade).returnId === returnId) return fades[f] as SendFade
+    return null
+  }
+
+  /** Moves every fade on by the block of `frames` to come; before the first block, takes the state at once. */
+  startBlock(frames: number): void {
+    const fades = this.fades
+    if (!this.started) {
+      this.started = true
+      for (let f = 0; f < fades.length; f++) {
+        const fade = fades[f] as SendFade
+        fade.fade.snap(fade.open)
+      }
+      this.moving = false
+      return
+    }
+    let moving = false
+    for (let f = 0; f < fades.length; f++) {
+      const fade = fades[f] as SendFade
+      fade.fade.step(fade.open, frames)
+      if (fade.fade.moving) moving = true
+    }
+    this.moving = moving
+  }
+
+  /** The fade of the send to `trackId` that moves in this block, or null. */
+  private movingFade(trackId: string): MixFade | null {
+    const fades = this.fades
+    for (let f = 0; f < fades.length; f++) {
+      const fade = fades[f] as SendFade
+      if (fade.returnId === trackId) return fade.fade.moving ? fade.fade : null
+    }
+    return null
+  }
+
   add(trackId: string, source: Channels, amount: number, frames: number, offset = 0): void {
+    if (this.moving) {
+      const fade = this.movingFade(trackId)
+      if (fade !== null) {
+        this.amount[0] = amount
+        this.board?.addFaded(trackId, source, this.amount, fade.gains, frames, offset)
+        return
+      }
+    }
     if (!this.blocked.has(trackId)) this.board?.add(trackId, source, amount, frames, offset)
   }
 
   /** `add` at offset 0 with the amount in `amount[0]` (`AudioBoard.addAmount`). */
   addAmount(trackId: string, source: Channels, amount: Float64Array, frames: number): void {
+    if (this.moving) {
+      const fade = this.movingFade(trackId)
+      if (fade !== null) {
+        this.board?.addFaded(trackId, source, amount, fade.gains, frames, 0)
+        return
+      }
+    }
     if (!this.blocked.has(trackId)) this.board?.addAmount(trackId, source, amount, frames)
   }
+
+  /** An amount handed to the board (a double passed to a call is boxed). */
+  private readonly amount = new Float64Array(1)
 }
 
 /**
@@ -205,11 +336,20 @@ export class ChannelStrip {
   pan = 0
   muted = false
   soloed = false
-  /** Whether the track is heard in the output. Decided by the engine from every track's mute and solo, not here. */
+  /**
+   * Whether the track is heard in the output. Decided by the engine from every track's mute and solo, not here. A change fades
+   * over 5 ms from the next block's start (`fade`), except before the strip's first block, which takes it at once.
+   */
   audible = true
   /** Whether the destination `mixInto` adds to is one channel (a mono group bus), set by the engine from the bus's layout before every mix. */
   monoDestination = false
-  private readonly gate = new SendGate()
+  private readonly gate: SendGate
+  /** The fade between heard and not (I5 step 13, a switch's fade: `mix-fade.ts`), moved a block on by `startBlock`. */
+  private readonly fade: MixFade
+  /** `startBlock` has run: the first block's takes `audible` at once. */
+  private fadeStarted = false
+  /** `startBlock` ran for the block `mixInto` mixes next (the engine's call); without it, `mixInto` starts the block itself. */
+  private blockStarted = false
   private peak = 0
   /** The fader's and the pan's ramps after a set from outside, and the block of each `mixInto` writes. */
   private readonly volumeRamp: LinearRamp
@@ -230,6 +370,8 @@ export class ChannelStrip {
 
   constructor(volume: number, sampleRate: number) {
     this.volume = volume
+    this.gate = new SendGate(sampleRate)
+    this.fade = new MixFade(sampleRate, true)
     const frames = smoothingFrames(MIXER_SMOOTH_MS, sampleRate)
     const io = this.io
     io[0] = volume
@@ -321,9 +463,27 @@ export class ChannelStrip {
     return true
   }
 
-  /** Return tracks this one must not send to (the engine updates it when a mute or solo changes). */
-  set blockedSends(ids: ReadonlySet<string>) {
-    this.gate.blocked = ids
+  /**
+   * Return tracks this one must not send to, of those it sends to (`targets`): the engine updates them when a mute or solo
+   * changes. A send it is blocked from or unblocked to while it plays fades over 5 ms (`SendGate`).
+   */
+  setBlockedSends(ids: ReadonlySet<string>, targets: readonly string[]): void {
+    this.gate.setBlocked(ids, targets)
+  }
+
+  /**
+   * Moves the fades on by the block of `frames` about to be mixed (I5 step 13): the strip's, toward `audible`, and its sends'. The
+   * engine calls it for every track before it mixes a block, whether the track then mixes or not (a track held while it builds),
+   * so a fade counts frames and a Send node in the insert graph, which sends before the strip mixes, reads this block's gains. The
+   * first call takes the state at once: a track made or loaded muted is silent from its first frame.
+   */
+  startBlock(frames: number): void {
+    this.blockStarted = true
+    if (!this.fadeStarted) {
+      this.fadeStarted = true
+      this.fade.snap(this.audible)
+    } else this.fade.step(this.audible, frames)
+    this.gate.startBlock(frames)
   }
 
   /** Where the track's Send nodes and send knobs deliver to: the engine's board behind this track's mute/solo gate. */
@@ -375,6 +535,14 @@ export class ChannelStrip {
     }
     this.volumeFrames = volumeCurve
     this.started = true
+    // A strip mixed without the engine (a test) starts its own block.
+    if (!this.blockStarted) this.startBlock(frames)
+    this.blockStarted = false
+    // Fading in or out: every frame through its gain. At rest the paths below, as before there was a fade.
+    if (this.fade.moving) {
+      this.mixFaded(left, right, offset, frames, signal, volumeCurve, panCurve)
+      return
+    }
     if (!this.audible) return
     if (this.monoDestination) {
       this.mixDown(left, offset, frames, signal, volumeCurve)
@@ -434,6 +602,47 @@ export class ChannelStrip {
       const l = heard * volume
       into[offset + i] = (into[offset + i] as number) + l
       peak = Math.max(peak, Math.abs(l))
+    }
+    this.peak = peak
+  }
+
+  /**
+   * `mixInto` while the strip fades (`fade.moving`): the same arithmetic as its paths, each frame then times the fade's gain, so a
+   * frame whose gain is 1 is what they add, bit for bit; the meter reads the faded signal. Into a mono destination as `mixDown`.
+   */
+  private mixFaded(left: Float32Array, right: Float32Array, offset: number, frames: number, signal: Channels, volumeCurve: Float64Array | undefined, panCurve: Float64Array | undefined): void {
+    const fades = this.fade.gains
+    const knobPan = this.pan, knobVolume = this.volume
+    const signalLeft = signal[0] as Float32Array
+    let peak = this.peak
+    if (this.monoDestination) {
+      const signalRight = signal[1]
+      for (let i = 0; i < frames; i++) {
+        const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
+        const heard = signalRight !== undefined ? Math.fround(((signalLeft[i] as number) + (signalRight[i] as number)) * 0.5) : (signalLeft[i] as number)
+        const l = heard * volume * (fades[i] as number)
+        left[offset + i] = (left[offset + i] as number) + l
+        peak = Math.max(peak, Math.abs(l))
+      }
+      this.peak = peak
+      return
+    }
+    const gains = this.panGains
+    balanceGains(knobPan, gains)
+    const leftGain = knobVolume * (gains[0] as number)
+    const rightGain = knobVolume * (gains[1] as number)
+    const signalRight = (signal[1] ?? signalLeft) as Float32Array
+    const curved = panCurve !== undefined || volumeCurve !== undefined
+    for (let i = 0; i < frames; i++) {
+      const pan = panCurve !== undefined ? (panCurve[i] as number) : knobPan
+      const volume = volumeCurve !== undefined ? (volumeCurve[i] as number) : knobVolume
+      if (curved) balanceGains(pan, gains)
+      const fade = fades[i] as number
+      const l = (signalLeft[i] as number) * (curved ? volume * (gains[0] as number) : leftGain) * fade
+      const r = (signalRight[i] as number) * (curved ? volume * (gains[1] as number) : rightGain) * fade
+      left[offset + i] = (left[offset + i] as number) + l
+      right[offset + i] = (right[offset + i] as number) + r
+      peak = Math.max(peak, Math.abs(l), Math.abs(r))
     }
     this.peak = peak
   }

@@ -76,6 +76,35 @@ export class AudioBoard implements SendSink {
     this.addInto(slot, source, amount, frames, offset)
   }
 
+  /**
+   * `add`, the amount in `amount[0]`, through a fade's gain at each frame (`gains[offset + i]` for the source's frame `i`, the block's
+   * frame it lands on): a send to a return track its sender is being blocked from or unblocked to (`SendGate`, I5 step 13). Where
+   * a gain is 1 the frame is what `add` adds, bit for bit.
+   */
+  addFaded(trackId: string, source: Channels, amount: Float64Array, gains: Float64Array, frames: number, offset: number): void {
+    const slot = this.slots.get(trackId)
+    const scale = amount[0]!
+    if (!slot || scale === 0) return
+    const sourceLeft = source[0] as Float32Array
+    if (slot.length === 1) {
+      const into = slot[0] as Float32Array
+      if (source.length > 1) {
+        const sourceRight = source[1] as Float32Array
+        for (let i = 0; i < frames; i++) into[offset + i] = (into[offset + i] as number) + Math.fround(((sourceLeft[i] as number) + (sourceRight[i] as number)) * 0.5) * scale * (gains[offset + i] as number)
+      } else {
+        for (let i = 0; i < frames; i++) into[offset + i] = (into[offset + i] as number) + (sourceLeft[i] as number) * scale * (gains[offset + i] as number)
+      }
+      return
+    }
+    const left = slot[0] as Float32Array, right = slot[1] as Float32Array
+    const sourceRight = (source.length > 1 ? source[1] : sourceLeft) as Float32Array
+    for (let i = 0; i < frames; i++) {
+      const gain = gains[offset + i] as number
+      left[offset + i] = (left[offset + i] as number) + (sourceLeft[i] as number) * scale * gain
+      right[offset + i] = (right[offset + i] as number) + (sourceRight[i] as number) * scale * gain
+    }
+  }
+
   /** `source` times `scale` into `slot` from `offset`, widened or downmixed to the slot's channels (mono and stereo, the layouts a track has). */
   private addInto(slot: Channels, source: Channels, scale: number, frames: number, offset: number): void {
     const sourceLeft = source[0] as Float32Array

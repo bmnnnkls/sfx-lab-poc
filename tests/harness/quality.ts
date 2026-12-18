@@ -475,3 +475,34 @@ export const levelsAtMultiples = (signal: ArrayLike<number>, sampleRate: number,
     return loudest
   })
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Energy in a band over a span (a moving delay's crackle)
+
+/**
+ * The energy of the signal above `fromHz` over the frames `[from, to)`, in dBFS of a sine's power (a full-scale sine wholly in the
+ * band reads 0 dB, one at half the amplitude −6): the mean of Blackman-Harris windows of `size` frames every half window, each the
+ * sum of its bins from `fromHz` to the Nyquist frequency. What a delay read at whole frames while its length moves adds to a low
+ * tone (each jump of a frame a click, the clicks at the rate the length moves by a frame), against the same render held still.
+ */
+export const energyAboveDb = (signal: ArrayLike<number>, sampleRate: number, fromHz: number, from: number, to: number, size = 1024): number => {
+  const window = windowOf('blackman-harris', size)
+  let squares = 0
+  for (let n = 0; n < size; n++) squares += (window[n] as number) ** 2
+  const fft = createFft(size)
+  const windowed = new Float64Array(size)
+  const re = new Float64Array(fft.bins)
+  const im = new Float64Array(fft.bins)
+  const first = Math.ceil((fromHz * size) / sampleRate)
+  let total = 0
+  let windows = 0
+  for (let at = from; at + size <= to; at += size / 2) {
+    for (let n = 0; n < size; n++) windowed[n] = (signal[at + n] as number) * (window[n] as number)
+    fft.forward(windowed, re, im)
+    for (let k = first; k < fft.bins; k++) total += (re[k] as number) ** 2 + (im[k] as number) ** 2
+    windows++
+  }
+  if (windows === 0) throw new Error(`no window of ${size} frames fits [${from}, ${to})`)
+  // A sine of amplitude A puts A² · size · squares / 4 into its lobe (`lobeScale`): a window's sum times 4 / (size · squares) is A².
+  return 10 * Math.log10((4 * total) / (windows * size * squares) + 1e-30)
+}

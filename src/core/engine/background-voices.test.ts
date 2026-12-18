@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DspNode } from '../dsp'
 import { AGE, GATE, LANE, RANDOM } from '../dsp'
-import { Instrument, type InstrumentBuild, compileInstrumentPlan, createNonFiniteCount, instrumentBuild, instrumentFromPatch } from '../instrument'
+import { Instrument, type InstrumentBuild, SPARE_VOICES, compileInstrumentPlan, createNonFiniteCount, instrumentBuild, instrumentFromPatch } from '../instrument'
 import { SampleBank } from '../sample'
 import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, createSamplerPatch, noteGraphFrom } from '../patch'
 import { type VoiceSettings, defaultVoiceSettings } from '../project'
@@ -197,7 +197,7 @@ describe('a change of the count keeps the notes that sound', () => {
     expect(instrumentOf(edited).voiceNotes()).toEqual(instrumentOf(twin).voiceNotes())
     for (const { slot } of instrumentOf(edited).voiceNotes()) expect(instrumentOf(edited).laneFacts(slot)[0]![AGE]).toBe(instrumentOf(twin).laneFacts(slot)[0]![AGE])
     // Every voice both pools have holds the twin's facts, the silent ones built after the install too.
-    for (let slot = 0; slot < Math.min(from, to) + 2; slot++) expect(instrumentOf(edited).laneFacts(slot), `slot ${slot}`).toEqual(instrumentOf(twin).laneFacts(slot))
+    for (let slot = 0; slot < Math.min(from, to) + SPARE_VOICES; slot++) expect(instrumentOf(edited).laneFacts(slot), `slot ${slot}`).toEqual(instrumentOf(twin).laneFacts(slot))
     // Its note-offs release the same voices, bit for bit, and the new count plays: `to` notes at once, none stolen.
     for (const engine of [edited, twin]) for (const [id] of CHORD) engine.apply(noteOff(id))
     expect(sameBits(render(edited, 200), render(twin, 200))).toBe(true)
@@ -207,39 +207,40 @@ describe('a change of the count keeps the notes that sound', () => {
     expect(instrumentOf(edited).voiceNotes().filter(({ fading }) => !fading)).toHaveLength(to)
   })
 
-  it('16 to 8 with twelve notes: those on the slots that remain go on, and the voices above the count fade out over 3 ms, as stolen voices', () => {
-    const notes = Array.from({ length: 12 }, (_, n) => [`n${n}`, 40 + n] as const)
+  it('16 to 8 with fourteen notes: those on the slots that remain go on, and the voices above the count fade out over 3 ms, as stolen voices', () => {
+    const notes = Array.from({ length: 14 }, (_, n) => [`n${n}`, 40 + n] as const)
     const [edited] = twins(defaultVoiceSettings(16), null, notes)
-    expect(instrumentOf(edited).voiceNotes().map(({ slot }) => slot)).toEqual(Array.from({ length: 12 }, (_, n) => n))
+    expect(instrumentOf(edited).voiceNotes().map(({ slot }) => slot)).toEqual(Array.from({ length: 14 }, (_, n) => n))
     const before = new Map(instances(instrumentOf(edited), 'env').map(({ slot, lanes }) => [slot, lanes[0]]))
     edited.apply(setVoices(defaultVoiceSettings(8)))
-    // Slots 10 and 11 are past the new pool's ten: their notes fade out before the install (two blocks with no budget); then ten sound
-    // where eight may, and the steal's order lets two more go, the oldest but the lowest and the highest (ADR-0007 rule 4).
-    expect(instrumentOf(edited).voiceNotes().filter(({ fading }) => fading).map(({ slot }) => slot)).toEqual([10, 11])
+    // Slots 12 and 13 are past the new pool's twelve (eight and the four spares): their notes fade out before the install (two blocks
+    // with no budget); then twelve sound where eight may, and the steal's order lets four more go, the oldest but the lowest and the
+    // highest (ADR-0007 rule 4).
+    expect(instrumentOf(edited).voiceNotes().filter(({ fading }) => fading).map(({ slot }) => slot)).toEqual([12, 13])
     // The install waits for their fades: 144 frames, then the block's edge after.
     render(edited, 2)
     expect(edited.building.count).toBe(1)
     render(edited, 1)
     expect(edited.building.count).toBe(0)
     const fading = instrumentOf(edited).voiceNotes().filter(({ fading }) => fading).map(({ slot }) => slot)
-    expect(fading).toEqual([1, 2])
+    expect(fading).toEqual([1, 2, 3, 4])
     render(edited, Math.ceil(FADE / BLOCK) + 1)
     const sounding = instrumentOf(edited).voiceNotes()
-    expect(sounding.map(({ slot }) => slot)).toEqual([0, 3, 4, 5, 6, 7, 8, 9])
+    expect(sounding.map(({ slot }) => slot)).toEqual([0, 5, 6, 7, 8, 9, 10, 11])
     expect(sounding.every(({ fading, released }) => !fading && !released)).toBe(true)
     // Those go on with their instances.
     for (const { slot, lanes } of instances(instrumentOf(edited), 'env')) expectSame(lanes[0], before.get(slot), `env ${slot}`)
   })
 
   it('a note-off for a note whose voice the count took away releases nothing else', () => {
-    const notes = Array.from({ length: 12 }, (_, n) => [`n${n}`, 40 + n] as const)
+    const notes = Array.from({ length: 14 }, (_, n) => [`n${n}`, 40 + n] as const)
     const [edited] = twins(defaultVoiceSettings(16), null, notes)
     edited.apply(setVoices(defaultVoiceSettings(8)))
     render(edited, 3 + Math.ceil(FADE / BLOCK) + 1)
     const held = instrumentOf(edited).voiceNotes()
     expect(held).toHaveLength(8)
-    // n11 was on slot 11, n10 on 10, n1 and n2 stolen: their note-offs find no voice.
-    for (const id of ['n11', 'n10', 'n1', 'n2']) edited.apply(noteOff(id))
+    // n13 was on slot 13, n12 on 12, n1 to n4 stolen: their note-offs find no voice.
+    for (const id of ['n13', 'n12', 'n1', 'n2', 'n3', 'n4']) edited.apply(noteOff(id))
     render(edited, 1)
     expect(instrumentOf(edited).voiceNotes()).toEqual(held)
     edited.apply(noteOff('n5'))
@@ -262,14 +263,15 @@ describe('a voice the count no longer has', () => {
   }
 
   it.each([
-    // Two voices held, the count from 2 to 1: the pool keeps three slots, both notes on them; at the install one of the two is above
-    // the count, and fades out there.
-    ['above the count at the install', [['a'], ['b']], [0, 1], 0],
-    // Two voices held, then two notes within 3 ms steal them: the second lands in slot 3, past the new pool's three, and fades out
-    // before the install.
-    ['past the new pool, before the install', [['a', 'b'], ['c', 'd']], [2, 3], 3],
-  ] as const)('%s: it fades out in 3 ms, with no corner above −60 dBFS (the steal’s bound)', (_, notes, slots, goes) => {
-    const engine = sines(2, notes.map((group) => [...group]))
+    // Two voices held, the count from 2 to 1: the pool keeps five slots (one and the four spares), both notes on them; at the install
+    // one of the two is above the count, and fades out there: the older, a in slot 0; b in slot 1 stays.
+    ['above the count at the install', 2, [['a'], ['b']], [0, 1], 1],
+    // Four voices held, then three notes within 3 ms steal three of them (the lowest, a, is kept): they land in the spares, slots 4, 5
+    // and 6, and the two in slots 5 and 6, past the new pool's five, fade out before the install; at the install a (slot 0), the older
+    // of the two left, is above the count and fades out there: e in slot 4 stays.
+    ['past the new pool, before the install', 4, [['a', 'b', 'c', 'd'], ['e', 'f', 'g']], [0, 4, 5, 6], 4],
+  ] as const)('%s: it fades out in 3 ms, with no corner above −60 dBFS (the steal’s bound)', (_, count, notes, slots, stays) => {
+    const engine = sines(count, notes.map((group) => [...group]))
     expect(instrumentOf(engine).voiceNotes().filter(({ fading }) => !fading).map(({ slot }) => slot)).toEqual(slots)
     // A block before the command in the window: with no budget the fade begins inside it, at the next frame.
     const before = render(engine, 1)
@@ -280,7 +282,7 @@ describe('a voice the count no longer has', () => {
     // One voice sounds, the other gone within the fade (and the install's two blocks before it, for a voice past the pool).
     const left = instrumentOf(engine).voiceNotes()
     expect(left).toHaveLength(1)
-    expect(left[0]!.slot).not.toBe(goes)
+    expect(left[0]!.slot).toBe(stays)
     expect(left[0]!.fading).toBe(false)
   })
 })
@@ -643,25 +645,25 @@ describe('the build in the background', () => {
       blocks++
     }
     expect(installedAt).toBeGreaterThanOrEqual(0)
-    // 34 voices of seven nodes: the install came after the units of two of them, the build after all.
+    // 36 voices of seven nodes (32 and the spares): the install came after the units of two of them, the build after all.
     expect(blocks).toBeGreaterThan(3 * (installedAt + 1))
-    expect(builtSlots(engine)).toEqual(Array.from({ length: 34 }, (_, slot) => slot))
+    expect(builtSlots(engine)).toEqual(Array.from({ length: 32 + SPARE_VOICES }, (_, slot) => slot))
   })
 
   it('a structural command makes no voice’s copies where it is applied: each voice’s are made when its turn in the counted steps comes', () => {
     const engine = track(32, [['a', 45], ['b', 52]])
     engine.apply({ type: 'track/setPatch', trackId: 't', patch: loose() })
     const build = buildOf(engine) as InstrumentBuild
-    // The command decided the build (the match) and placed nothing: none of the 34 voices' copies exists yet.
+    // The command decided the build (the match) and placed nothing: none of the 36 voices' copies exists yet.
     expect(build.copiesBegun).toBe(0)
     render(engine, 1)
     expect(engine.building.lastUnits).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
     expect(build.copiesBegun).toBeLessThan(5)
     renderBuilt(engine)
-    expect(build.copiesBegun).toBe(34)
+    expect(build.copiesBegun).toBe(32 + SPARE_VOICES)
   })
 
-  it('builds the copies in the order: the sounding voices, a voice a note takes, a spare, then the other spare and the others in slot order, the same in two runs', () => {
+  it('builds the copies in the order: the sounding voices, a voice a note takes, a spare, then the other spares and the others in slot order, the same in two runs', () => {
     const orderOf = (): readonly number[] => {
       // Six notes, then four released and let fall silent: slots 2 and 5 sound.
       const engine = track(8, [['a', 40], ['b', 42], ['c', 44], ['d', 46], ['e', 48], ['f', 50]])
@@ -676,17 +678,17 @@ describe('the build in the background', () => {
       return [...build.order]
     }
     const order = orderOf()
-    // Slots 2 and 5 sound; slot 0 is the voice a note takes after the install, slot 8 a spare; then the other spare and the rest.
-    expect(order).toEqual([2, 5, 0, 8, 9, 1, 3, 4, 6, 7])
+    // Slots 2 and 5 sound; slot 0 is the voice a note takes after the install, slot 8 a spare; then the other spares and the rest.
+    expect(order).toEqual([2, 5, 0, 8, 9, 10, 11, 1, 3, 4, 6, 7])
     expect(orderOf()).toEqual(order)
     // A track added while the engine renders: none sounds, so the first voice first (the voice a note takes), a spare, then the other
-    // spare and the others.
+    // spares and the others.
     const engine = new Engine(RATE)
     engine.setBuildBudget(BUILD_UNITS_PER_BLOCK)
     addInstrument(engine, voicePatch(), defaultVoiceSettings(4))
     const added = buildOf(engine) as InstrumentBuild
     renderBuilt(engine)
-    expect([...added.order]).toEqual([0, 4, 5, 1, 2, 3])
+    expect([...added.order]).toEqual([0, 4, 5, 6, 7, 1, 2, 3])
   })
 
   it.each([
@@ -694,11 +696,11 @@ describe('the build in the background', () => {
     ['an edit', 8, 3, 'edit', [0, 1, 2, 3, 8]],
     // Every voice of the count sounds: no voice is free to build, a spare still is.
     ['an edit with every voice sounding', 4, 4, 'edit', [0, 1, 2, 3, 4]],
-    // A change of the count, 8 to 16 (a build by identity that keeps every copy): the running spares stay where they are (8 and 9).
+    // A change of the count, 8 to 16 (a build by identity that keeps every copy): the running spares stay where they are (8 to 11).
     ['8 to 16 voices', 8, 3, 16, [0, 1, 2, 3, 8]],
-    // 16 to 8 with twelve notes: the ten slots of the new pool all sound (the two past it fade out), so no voice is free and none can be
-    // a spare: the voices the install lets go become the spares when their fades end, built.
-    ['16 to 8 voices', 16, 12, 8, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]],
+    // 16 to 8 with fourteen notes: the twelve slots of the new pool all sound (the two past it fade out), so no voice is free and none
+    // can be a spare: the voices the install lets go become the spares when their fades end, built.
+    ['16 to 8 voices', 16, 14, 8, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]],
   ] as const)('%s: before the install, the voices that sound, then the voice a note takes and a spare; nothing else', (_, count, held, change, before) => {
     const engine = track(count, Array.from({ length: held }, (_, n) => [`n${n}`, 40 + n] as const))
     engine.apply(change === 'edit' ? { type: 'track/setPatch', trackId: 't', patch: loose() } : setVoices(defaultVoiceSettings(change)))
@@ -712,7 +714,7 @@ describe('the build in the background', () => {
     expect([...build.order].slice(0, before.length)).toEqual(before)
     expect(wanted.every((slot) => (before as readonly number[]).includes(slot))).toBe(true)
     renderBuilt(engine)
-    expect(builtSlots(engine)).toEqual(Array.from({ length: (change === 'edit' ? count : change) + 2 }, (_, slot) => slot))
+    expect(builtSlots(engine)).toEqual(Array.from({ length: (change === 'edit' ? count : change) + SPARE_VOICES }, (_, slot) => slot))
   })
 
   it('a spare below the voice a note takes (moved there by a steal) is not built as that voice: the first note after the install takes a free one', () => {
@@ -739,7 +741,7 @@ describe('the build in the background', () => {
     expect(instrumentOf(engine).voiceNotes().map(({ slot, pitch, fading }) => [slot, pitch, fading])).toEqual([[0, 60, false], [2, 62, false]])
   })
 
-  it('a note during the build takes a built voice; with none free it steals one, faded in the spare built before the install, cut while no other spare is built', () => {
+  it('a note during the build takes a built voice; with none free it steals one, faded in the spare built before the install, cut while no second spare is built', () => {
     // A unit a block: a voice of the patch takes about eight blocks.
     const engine = new Engine(RATE)
     engine.setBuildBudget(1)
@@ -757,13 +759,13 @@ describe('the build in the background', () => {
     render(engine, 1)
     expect(builtSlots(engine)).toEqual([0, 8])
     expect(playing()).toEqual([[0, 45, true], [8, 52, false]])
-    // The next steal, while that fade lasts and the other spare is not built, cuts its victim: the note starts in its place (the fade
+    // The next steal, while that fade lasts and no second spare is built, cuts its victim: the note starts in its place (the fade
     // in slot 0 ends inside this block).
     engine.apply(noteOn('c', 55, 0.8))
     render(engine, 1)
     expect(builtSlots(engine)).toEqual([0, 8])
     expect(playing()).toEqual([[8, 55, false]])
-    // Once the other spare is built, a steal fades its victim out in a spare again (slot 0, a spare since its fade ended).
+    // Once a second spare is built, a steal fades its victim out in a spare again (slot 0, a spare since its fade ended).
     while (!builtSlots(engine).includes(9)) render(engine, 1)
     expect(builtSlots(engine)).toEqual([0, 8, 9])
     expect(playing()).toEqual([[8, 55, false]])
@@ -806,7 +808,7 @@ describe('the build in the background', () => {
   })
 
   it.each(['after the install', 'while the install waits'] as const)('with no voice sounding, the first voice built is not a spare: a note %s plays, and nothing throws', (when) => {
-    // One voice, two notes played and let go: the running pool's spares are slot 0 and slot 2 (a steal moved them), slot 1 free.
+    // One voice, two notes played and let go: the running pool's spares are slot 0 and slots 2 to 4 (a steal moved one), slot 1 free.
     const engine = new Engine(RATE)
     addInstrument(engine, sinePatchWithEnvelope(), defaultVoiceSettings(1))
     engine.apply(noteOn('a', 60, 0.5))
@@ -817,8 +819,8 @@ describe('the build in the background', () => {
     engine.apply(noteOff('a'))
     render(engine, 400)
     expect(instrumentOf(engine).voiceNotes()).toEqual([])
-    const spares = [0, 1, 2].filter((slot) => instrumentOf(engine).spareSlot(slot))
-    expect(spares).toHaveLength(2)
+    const spares = Array.from({ length: 1 + SPARE_VOICES }, (_, slot) => slot).filter((slot) => instrumentOf(engine).spareSlot(slot))
+    expect(spares).toEqual([0, ...Array.from({ length: SPARE_VOICES - 1 }, (_, k) => k + 2)])
     engine.setBuildBudget(2)
     // While it waits a heard edit ducks; after the install an unheard one is enough.
     const edit = when === 'while the install waits' ? { ...sinePatchWithEnvelope(), connections: [...sinePatchWithEnvelope().connections, ...noteGraphFrom([], ['note.velocity>amp.param:gain']).connections] } : { ...sinePatchWithEnvelope(), nodes: [...sinePatchWithEnvelope().nodes, { id: 'loose', type: 'lfo', x: 0, y: 0, params: {} }] }
@@ -844,9 +846,11 @@ describe('the build in the background', () => {
     engine.apply(noteOff('b'))
     engine.apply(noteOff('a'))
     render(engine, 400)
-    expect([0, 1, 2].filter((slot) => instrumentOf(engine).spareSlot(slot))).not.toEqual([1, 2])
+    const slots = Array.from({ length: 1 + SPARE_VOICES }, (_, slot) => slot)
+    const last = slots.slice(1)
+    expect(slots.filter((slot) => instrumentOf(engine).spareSlot(slot))).not.toEqual(last)
     engine.setBuildBudget(2)
-    // A node id twice in the plan: no match, a whole replacement, whose pool of three keeps its spares in slots 1 and 2.
+    // A node id twice in the plan: no match, a whole replacement, whose new pool keeps its spares in its last slots, 1 to 4.
     const plan = compileInstrumentPlan(sinePatchWithEnvelope(), { sampleRate: RATE })
     engine.apply({ type: 'track/setPatch', trackId: 't', plan: { ...plan, voice: { nodes: [...plan.voice.nodes, plan.voice.nodes[0]!] } } } as unknown as EngineCommand)
     const build = buildOf(engine) as InstrumentBuild
@@ -857,7 +861,7 @@ describe('the build in the background', () => {
     engine.apply(noteOn('c', 67, 0.5))
     render(engine, 2)
     expect(instrumentOf(engine).voiceNotes().map(({ slot, pitch }) => [slot, pitch])).toEqual([[0, 67]])
-    expect([0, 1, 2].filter((slot) => instrumentOf(engine).spareSlot(slot))).toEqual([1, 2])
+    expect(slots.filter((slot) => instrumentOf(engine).spareSlot(slot))).toEqual(last)
   })
 
   it('a voice that starts to sound after the sounding voices were built, before the install asks its gate, is built first (the build’s `before`)', () => {
@@ -915,11 +919,11 @@ describe('the build in the background', () => {
     const heard = render(a, 40)
     expect(sameBits(heard, render(c, 40))).toBe(true)
     expect(Math.max(...heard.map(Math.abs))).toBeGreaterThan(0.01)
-    // Every copy joined its targets once: a parameter's instances and a route's tables, one per copy of the 14 voices.
+    // Every copy joined its targets once: a parameter's instances and a route's tables, one per copy of the 16 voices (12 and the spares).
     const automation = (instrumentOf(a) as unknown as { automation: { targets: Map<string, Map<string, { nodes: unknown[] }>>; routes: Map<string, { tables: unknown[] }> } }).automation
-    expect(automation.targets.get('amp')!.get('gain')!.nodes).toHaveLength(14)
-    expect(new Set(automation.targets.get('amp')!.get('gain')!.nodes).size).toBe(14)
-    expect(automation.routes.get('r')!.tables).toHaveLength(14)
+    expect(automation.targets.get('amp')!.get('gain')!.nodes).toHaveLength(12 + SPARE_VOICES)
+    expect(new Set(automation.targets.get('amp')!.get('gain')!.nodes).size).toBe(12 + SPARE_VOICES)
+    expect(automation.routes.get('r')!.tables).toHaveLength(12 + SPARE_VOICES)
   })
 
   it('a sample set after the install reaches the voices built later: their notes play it, as an instrument built at once', () => {
@@ -952,19 +956,19 @@ describe('the build in the background', () => {
   })
 
   it('a change of the count dropped before its install gives the running pool back: its voices, and its spares laid out again', () => {
-    const engine = track(16, Array.from({ length: 12 }, (_, n) => [`n${n}`, 40 + n] as const), BUILD_UNITS_PER_BLOCK)
+    const engine = track(16, Array.from({ length: 14 }, (_, n) => [`n${n}`, 40 + n] as const), BUILD_UNITS_PER_BLOCK)
     engine.apply(setVoices(defaultVoiceSettings(8)))
     // Its wait begins: the voices past the new pool fade out, and the running pool hands out only what it built.
     while (engine.building.lastInstallsBegun === 0) render(engine, 1)
     expect(engine.building.lastInstalls).toBe(0)
-    expect(builtSlots(engine)).toEqual(Array.from({ length: 10 }, (_, slot) => slot))
-    expect(instrumentOf(engine).voiceNotes().filter(({ fading }) => fading).map(({ slot }) => slot)).toEqual([10, 11])
+    expect(builtSlots(engine)).toEqual(Array.from({ length: 8 + SPARE_VOICES }, (_, slot) => slot))
+    expect(instrumentOf(engine).voiceNotes().filter(({ fading }) => fading).map(({ slot }) => slot)).toEqual([12, 13])
     // Replaced by a build of the same count: nothing of the first is installed.
     engine.apply(setVoices(defaultVoiceSettings(16)))
     renderBuilt(engine)
     render(engine, 10)
-    expect(builtSlots(engine)).toEqual(Array.from({ length: 18 }, (_, slot) => slot))
-    // Sixteen notes sound at once: two spares held back, as a pool of sixteen has.
+    expect(builtSlots(engine)).toEqual(Array.from({ length: 16 + SPARE_VOICES }, (_, slot) => slot))
+    // Sixteen notes sound at once: the spares held back, as a pool of sixteen has.
     for (const id of instrumentOf(engine).voiceNotes().map(({ pitch }) => `n${pitch - 40}`)) engine.apply(noteOff(id))
     render(engine, 200)
     expect(instrumentOf(engine).voiceNotes()).toEqual([])
@@ -992,7 +996,7 @@ describe('the build in the background', () => {
     expect(engine.building.failures).toBe(1)
     expect(owner.pendingInstrument).toBeNull()
     expect(owner.duck.silent).toBe(false)
-    expect(builtSlots(engine)).toEqual(Array.from({ length: 10 }, (_, slot) => slot))
+    expect(builtSlots(engine)).toEqual(Array.from({ length: 8 + SPARE_VOICES }, (_, slot) => slot))
     expect(Math.max(...render(engine, 4).map(Math.abs))).toBeGreaterThan(0.05)
   })
 
@@ -1024,7 +1028,7 @@ describe('the build in the background', () => {
     out.push(...render(edited, 2))
     expect(edited.building.count).toBe(1)
     const partly = builtSlots(edited)
-    expect(partly.length).toBeLessThan(18)
+    expect(partly.length).toBeLessThan(16 + SPARE_VOICES)
     // The second: an edit nobody hears, over the instrument that runs, whose unbuilt voices are new in it. The first build's voices
     // stop being built: one build is left, the new one.
     edited.apply({ type: 'track/setPatch', trackId: 't', patch: loose() })
@@ -1038,7 +1042,7 @@ describe('the build in the background', () => {
     }
     expect(installs).toBe(1)
     expect(most).toBeLessThanOrEqual(12)
-    expect(builtSlots(edited)).toEqual(Array.from({ length: 18 }, (_, slot) => slot))
+    expect(builtSlots(edited)).toEqual(Array.from({ length: 16 + SPARE_VOICES }, (_, slot) => slot))
     expect(instrumentOf(edited).plan.voice.nodes.some(({ id }) => id === 'loose')).toBe(true)
     // The chord went on through both, bit for bit as the unedited render.
     expect(sameBits(Float32Array.from(out), render(twin, out.length / BLOCK))).toBe(true)
@@ -1186,8 +1190,9 @@ describe('nothing a note does holds an install whose wait has begun (ADR-0010 ru
   it.each([
     // Heard: it waits at the bottom of its duck. The chord's three voices sound; the voice a note takes is slot 3, the spare slot 32.
     ['a heard edit (the duck)', () => make(defaultVoiceSettings(32), 3), { type: 'track/setPatch', trackId: 't', patch: longVoice('filt_b') } as EngineCommand],
-    // 16 to 8 with slots 0, 1, 10 and 11 sounding: it waits for 10 and 11 to fade out; the voice a note takes is slot 2.
-    ['a change of the count (the voices letting go)', () => make(defaultVoiceSettings(16), 12, [2, 3, 4, 5, 6, 7, 8, 9]), setVoices(defaultVoiceSettings(8))],
+    // 16 to 8 with slots 0, 1, 12 and 13 sounding: it waits for 12 and 13, past the new pool's twelve, to fade out; the voice a note
+    // takes is slot 2.
+    ['a change of the count (the voices letting go)', () => make(defaultVoiceSettings(16), 14, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), setVoices(defaultVoiceSettings(8))],
     // 4 lanes to 3 at 8 voices: it waits for the lane taken away to ramp down over 10 ms, four blocks; a voice of three lanes is three
     // blocks of the budget.
     ['a change of the lanes (their ramp down)', () => make(withLanes(8, 4), 2), setVoices(withLanes(8, 3))],

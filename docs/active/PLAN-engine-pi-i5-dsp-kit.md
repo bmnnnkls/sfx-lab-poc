@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 12 are done. Step 13 (five faults a review found, added by the owner on 2026-12-18) is being built; then the owner's second listening check, `render-references.ts --verify`, and the landing are left."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 13 are built (step 13: five faults a review found, added by the owner on 2026-12-18). Left: the owner's second listening check, `render-references.ts --verify`, and the landing."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -571,9 +571,11 @@ filters' state. `1 bar` in a delay's list reads `1/1`. Nothing in the shipped co
 rebuild does.
 
 From step 13: a chord of up to four notes played on a full pool no longer clicks (the Factory's *organ stab* did,
-four times). Muting, unmuting and soloing a track fade over 5 ms. Moving the reverb's predelay bends the pitch for
-a moment where it crackled. A preset saved from a patch that already has one keeps its own voice mode, priority,
-glide and route depths. An LFO with a fade no longer clicks when a note restarts it.
+four times); a fifth note stolen in the same chord is still cut. Muting, unmuting and soloing a track fade over
+5 ms. Moving the reverb's predelay bends the pitch where it crackled; a jump of it is a swoop of about 0.3 s where it
+was one click. A preset saved in a project from a patch that already has one keeps its own voice mode, priority, glide
+and route depths; a sound saved to the library with its presets, and a preset added to a linked sound, still give
+every preset the sound's (BACKLOG L10, a format decision). An LFO with a fade no longer clicks when a note restarts it.
 
 ## Verification
 
@@ -672,6 +674,9 @@ After a review of the PI before the landing ([the report](REPORT-pi-review-2026-
 (2026-12-18): four spare voices, which changes ADR-0007 rule 4; a fade on mute and solo; a gliding predelay; a preset
 that keeps its own voice settings, the signature left as it is (the report's decision 3); and a restart under an LFO's
 fade without a click, which replaces the call of 2026-12-07 on it. The sampler's aliasing waits for the merge.
+The same day, from step 13's review, the owner approved an optional `silenced()` on ADR-0005's node interface: the
+executor calls it on every node of a voice that starts a note from silence, and the LFO, the only node that has it, then
+leaves from nothing; without it a restart's crossfade opened a reused voice's note with a burst.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -1198,3 +1203,39 @@ one run of two (0 in the other, 0 collections; a window or two over 0, as in I4b
 `render-references.ts --verify` after it. Gate: typecheck clean, `npm test` 8256 passed, golden 184 exact, links resolve, the
 audio specs (37) passed, the smoke groups 284 of 285: one library test failed once and passed in eight reruns, three of them
 with its whole group (BACKLOG V6). Node 24 and the nine longer time limits are a commit of their own. Commit `18b97af`.
+
+Step 13: the five faults the review found (three seniors in parallel, each in its own checkout: the spares; the mute fade and
+the presets; the predelay and the LFO; a junior for the docs and the listening page; one review round by all four reviewers,
+one blocker, one rework of the LFO, then a review of the rework with no blocker and a docs review with two). **Four spares**:
+on a full pool of 8, a chord of three and of four notes fades every voice it steals (−46.1 and −36.9 dBFS at the steal; −6.7
+and −2.9 with two spares); 16 × 8 is 160 copies (144), and every shape builds 6 to 18% slower (16 × 8 +9 to 18%, 32 × 4 +6 to
+12%, 8 × 1 +6 to 17%). **Mute and solo**: `MixFade`, the switch fade's rule (ADR-0008 rule 4), on the strip and on each send
+to a return the track is blocked from; the largest step at a mute 0.80 → 0.0053 (a send 0.0059), silent 239 frames after;
+the probe's `alloc/strip/mute-fade` 0. **The predelay** glides over 0.1 s (three one-poles, a four-point read); a sweep is
++0.7 dB above 4 kHz over the held value (+50 to +61 before); `modulation/reverb/predelay` costs 20.7% more (5.17 and 5.28 →
+6.18 and 6.44 µs). **Presets**: `saveProjectPreset` reuses a stored copy only when everything the preset's values do not
+restore is equal too, and drops a copy no preset uses. **The LFO** is not what the step's text says: a first version, the
+straight-line carry of the text, overshot the range (up to 1.8 times the depth) and opened a note on a reused voice with a
+burst (0.693 where a new voice gives 0.010; the blocker, found by the review and checked again by the orchestrator). The
+rework is a 5 ms raised-cosine crossfade from the value last heard into the new cycle, which stays in range, and an optional
+`silenced()` on the node interface (ADR-0005's listing, approved by the owner on 2026-12-18), called from `restartStage` on
+every node of a voice that starts from silence; a node cannot tell that case from a restart while sounding. With it a reused voice is 2.7e-7 from a new one. Row 33's
+steps at its restarts: 0.0063 to 0.0076 (0.066 to 0.249 before), −78.4 dBFS above 1 kHz around a restart (−29.3). The LFO
+costs 7 to 14% more in the node runner; the modulation rows are unchanged.
+
+What moved: of the 61 references *organ stab* only (its clicks at 4.0 s −32.4 → −69.4 dBFS, at 8.0 s −31.4 → −54.5;
+[the list](../measurements/engine-pi-i5/step-13-moved-renders.md)); `fade` 0 and every render without a restart are
+bit-identical to before the step (240 node runs and two instruments, the review). Three mixer tests now read after the fade.
+The listening page has 51 rows (33 rewritten as a pair, 46 to 50 for the step, 51 a tripwire), its folder 97 files, every
+*after* byte for byte the step's code.
+
+Left, each in the BACKLOG: the library's two other saves still share the sound's copy, which needs a decision on the bundle
+format (L10); a fifth and a sixth stolen note in one chord still cut (−0.8 and +3.2 dBFS, X42); the steal's fade is a
+straight line, which holds the four-note chord at −36.9 (X43); a predelay *jump* is now a 0.3 s swoop, 14 to 21 dB louder
+than the tick it replaces (X44, row 51 asks the owner); a mute of a sub-bass tone thumps at 5 ms (X45); `silenced()` is not
+called at a dormancy wake, and an LFO whose gate rises later than 5 ms into a reused voice's note plays the last note's cycle
+until then (0.294 against 0.008, the same before the step; X47); the build test's buffer floor reads the whole process and
+failed once in four full runs (5 of about 2,900 readings under load, with the old floor as with the new; T21); the strip has
+no CPU row and the probe's new rows are printed, not asserted (T19, T20); wording proposals for ADR-0007 and ADR-0008 (X41).
+Row 255's signing at I6 is reversed by row 350. Gate: typecheck clean, `npm test` 8305 passed, links resolve, the smoke groups
+(285) and the audio specs (37) passed, golden 183 of 184 before the retake (*organ stab*, as meant) and 184 exact after it.

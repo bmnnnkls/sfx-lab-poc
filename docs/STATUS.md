@@ -175,9 +175,14 @@ found; the allocation residues (X24); a live set that survives an install back t
 behind a free-running oscillator at a voice's start (X29); the small things in X30; the build's memory and the note-on
 cost of parts that are off (X31); the hand and device checks in V19.
 
-**I5, the DSP kit, is built** (2026-12-17, all twelve steps, on `feat/engine-pi`, not landed;
+**I5, the DSP kit, is built** (2026-12-18, all thirteen steps, on `feat/engine-pi`, not landed;
 [plan](active/PLAN-engine-pi-i5-dsp-kit.md)): it waits for the owner's second listening check
-([page](measurements/engine-pi-i5/listening-2.md)) and the landing. A kit in `src/core/dsp/aa/` (band-limited steps and
+([page](measurements/engine-pi-i5/listening-2.md)), `render-references.ts --verify` against the set retaken in step 13, and the
+landing. Step 13 fixed four of the five faults [the review before the landing](active/REPORT-pi-review-2026-12.md) found: a chord
+of up to four notes on a full pool fades every voice it steals (four spare voices, it was two); a mute or a solo fades over 5 ms;
+the reverb's predelay glides; a preset saved in a project keeps its own voice settings (the library's two other saves do not,
+L10); and an LFO with a fade no longer clicks when a note restarts it. The fifth, a sample played above its pitch aliasing, is
+not in I5 (BACKLOG X46). A kit in `src/core/dsp/aa/` (band-limited steps and
 corners, first-order ADAA, a polyphase halfband for 2× and 4×) and a project sound quality (*File → Sound quality…*: *Normal*
 or *High*, which runs the oscillator and the filter at 2×; *Export at high quality* in the export dialog). The oscillator is
 band-limited (a pulse with a width, hard sync, `pm`, `fm` as a share of the frequency, a start phase, a retrigger, *Lo-fi*); the
@@ -203,8 +208,8 @@ probe's *power*, *steal* and *Drop* above I4b's figures, no site found (X24).
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I5**, the DSP kit and the core upgrades
-   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)): all twelve steps built, waiting for the owner's second listening
-   check and the landing. **Next: I6**, hardening and release
+   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)): all thirteen steps built, waiting for the owner's second listening
+   check, `render-references.ts --verify` and the landing. **Next: I6**, hardening and release
    ([outline](active/PLAN-engine-pi-i6-release.md), [the plan list](active/REPORT-engine-gaps.md#iterations)),
    its full plan written when I5 lands; the UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library

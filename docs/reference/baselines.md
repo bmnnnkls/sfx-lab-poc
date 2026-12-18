@@ -651,6 +651,41 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
   under the 2.127 ms limit, p50 0.43 to 0.46, p99 1.29 to 1.40 (I4b's after its build fixes: 1.204 to 1.259, p99 1.23 to 1.32, at a lower load);
   read by hand, the script does not check the limit. [measurements/engine-pi-i5/worklet](../measurements/engine-pi-i5/worklet/README.md).
 
+* **Step 13's figures** (the five faults of [the review before the landing](../active/REPORT-pi-review-2026-12.md); on `e479fac` with
+  step 13's changes in the tree, 2026-12-18, the same Apple M3 Pro; the times, the builds and the probe were read with the code
+  before and after interleaved at a one-minute load of 5 to 9, so they are not baselines):
+  * Chords on a full pool (8 plain sine voices, a 2 s release; the largest second difference at a chord change, deterministic):
+    three notes −46.1 and four −36.9 dBFS with four spare voices, −6.7 and −2.9 with two. Five and six notes still cut, with four
+    spares as with two: −0.8 and +3.2 with four, +3.7 and +7.1 with two; six or eight spares read as four only on chords of up to
+    four. Over the 61 references 184 steals fade and 0 are cut (180 and 4 before), and 16 cut a victim that never sounded, which no
+    spare count changes.
+  * The builds with four spares (two runs each, before → after): 16 voices × 8 lanes 10.74 and 10.59 → 11.60 and 12.57 ms (+9 to
+    18%; 160 copies of the voice stage, not 144; buffers 3.55 → 3.94 MB, heap 11.36 → 12.64 MB, +11%); 32 × 4 8.65 and 8.69 → 9.68
+    and 9.21 ms (+6 to 12%; memory +6 to 7%); 8 × 1 1.58 and 1.43 → 1.72 and 1.67 ms (+6 to 17%; units 144 → 172, buffers +13%,
+    heap +16%). Every shape pays for the spares' copies. An edit while playing: the blocks before the install unchanged (3 for the
+    flagship at 32 × 4, 4 for the 80-node voice at 32 × 1), the blocks after it 39 → 42 and 60 → 64; over the 75 shipped plans
+    206 → 230 slices, the slice p99 unchanged (0.65 to 0.80 → 0.61 to 0.77 ms).
+  * Mute and solo (deterministic): a sine at 0.8 muted mid-block steps by at most 0.0053 between two frames (0.80 before; 0.0059 for
+    a send knob under another track's solo) and is exactly silent 239 frames after. The strip's `startBlock` costs about 8 ns; 32
+    strips at rest 25.3 and 25.9 → 26.2 and 25.9 µs; a strip costs about 1.9 times its rest cost for the two blocks of a fade. The
+    scenes' sum 3.465 → 3.401 ms, none over 10%; the flagship voice 17.12 and 17.05 → 17.30 and 17.08 µs; the note-on rows within
+    ±3.2%.
+  * The reverb's predelay swept from 10 to 50 ms over 0.5 s on a 220 Hz sine (deterministic): +0.7 dB above 4 kHz over a held
+    predelay (before +50.4 given as a buffer, +61.5 as values set per block). `modulation/reverb/predelay` 5.165 and 5.284 → 6.178
+    and 6.436 µs (+20.7%); the other reverb rows within 3%, the held reverb 4.24 → 4.23; while a glide runs after a knob move, about
+    +0.7 µs a block for about 0.3 s.
+  * The allocation probe (two runs a tree): `strip/mute-fade` 0 B a block in each; *steal* 1.104 and 1.104 → 3.84 and 1.248, its
+    lowest and highest trials the same (0.512, 7.893); *arrangement*'s middle trial 1.579 → 1.915 in both runs, at the same sites
+    (BACKLOG X24).
+  * The LFO's restart under a fade, a 5 ms crossfade (listening row 33's render, deterministic): the largest step from a restart
+    through 10 ms after it 0.0063 to 0.0076 (0.07 to 0.25 before; at `fade` 0 0.0092 to 0.0095, unchanged); above 1 kHz in 1024
+    frames around a restart, the loudest of seven, −78.4 dBFS (−29.3 before). Its cost, µs a block, interleaved at a load of 4 to 7:
+    `node/lfo` 1.58 → 1.69 to 1.73, `/smooth` 0.78 → 0.85 to 0.90, `/one-shot` 1.59 to 1.61 → 1.72 to 1.82, `/fade` 1.56 → 1.71 to
+    1.78, `/block` 0.158 → 0.164 to 0.172 (7 to 14% up in the node runner); the modulation and automation rows unchanged
+    (`modulation/lfo/constant` 2.76 to 2.78 → 2.74 to 2.84). The allocation probe: every LFO row 0, `scene/power` 1.643.
+  * Renders: *organ stab* alone moved, its stochastic check passing
+    ([step-13-moved-renders.md](../measurements/engine-pi-i5/step-13-moved-renders.md)).
+
 * **The listening checks**, the owner's: the pairs of the first (after the filter) in
   [listening-1.md](../measurements/engine-pi-i5/listening-1.md), of the second (after the last step) in
   [listening-2.md](../measurements/engine-pi-i5/listening-2.md).

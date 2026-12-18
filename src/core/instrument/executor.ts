@@ -360,6 +360,12 @@ export const restartStage = (stage: RunningStage, sounding = false): void => {
     if (stage.scopes !== null) refreshScopes(stage, stage.scopes)
     // A routing node takes its choice at frame 0 of its first block, at once (ADR-0008 rule 10): it starts as one just made.
     if (stage.routing !== null) restartRouting(stage)
+    // What a node last wrote was not heard: one that would leave from it (the LFO's restart) leaves from nothing.
+    const nodes = stage.nodes
+    for (let n = 0; n < nodes.length; n++) {
+      const runs = (nodes[n] as RunningNode).runs
+      for (let r = 0; r < runs.length; r++) (runs[r] as DspNode).silenced?.()
+    }
   }
 }
 

@@ -5,8 +5,11 @@ import { isMapped } from '../tuning'
 import { createTuneTable, tuneInto } from './tune-table'
 import { RUN_HAS_LAST, VoiceRun } from './voice-run'
 
-/** The voices held back for a stolen voice's fade (ADR-0007 rule 4): the pool has the instrument's count and these. */
-export const SPARE_VOICES = 2
+/**
+ * The voices held back for a stolen voice's fade (ADR-0007 rule 4): the pool has the instrument's count and these. Four, so a chord of up
+ * to four notes on a full pool fades every voice it steals (I5 step 13: with two, a chord's third and fourth steals were cut at full level).
+ */
+export const SPARE_VOICES = 4
 
 /** How the pool plays its notes: `VoiceSettings` without the count and the unison, which rebuild the instrument (decision 8). */
 export interface PoolSettings {
@@ -58,11 +61,11 @@ export interface PoolOptions {
  * * **Poly**: a note takes the first free voice that is not a spare. With none free it steals, in order, a released voice, the
  *   quietest first, else the oldest held one, leaving out the lowest and the highest held notes when more than two are held. The
  *   stolen voice fades out (`Voice.fadeOut`) while the note starts in a spare, which it takes the place of when its fade ends and it
- *   is reset (`fadeEnded`). With both spares fading, or a victim that has not rendered a frame since its note started (a chord on too
+ *   is reset (`fadeEnded`). With every spare fading, or a victim that has not rendered a frame since its note started (a chord on too
  *   few voices: that note never sounded), the victim is cut: reset and restarted in place.
  * * **Built voices only** (ADR-0010 rule 2): a voice not built yet (`built` 0: an instrument's voices are built in the background,
  *   after its install) is never handed out, as a free voice or as a spare: a note that finds no built voice free steals among the
- *   built ones, and until the spares are built a steal cuts. The spares and the fading voices are two together (`SPARE_VOICES`):
+ *   built ones, and until the spares are built a steal cuts. The spares and the fading voices are `SPARE_VOICES` together:
  *   `layoutSpares` keeps them so when the pool is laid out again (`adopt`).
  * * **Mono and legato** play one voice and a stack of held notes; the priority picks which sounds. Mono starts the voice again on
  *   every change of note (the gate dips, the ramps start afresh), legato changes only the key while a key is held. No fade, no reset.

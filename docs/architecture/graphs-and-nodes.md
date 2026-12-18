@@ -48,7 +48,7 @@ quality, modules (reusable sub-patches), the note graph, switching parts off (of
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
   `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `bypass` pairs, `latencySamples`, `fadeMs`, `wake`,
-  `routing` and, on the instance, `live` and `atRest` ("Switching parts off" below), `buildUnits` (the work its `create` is worth in a
+  `routing` and, on the instance, `live` and `atRest` ("Switching parts off" below) and `silenced` (the LFO's restart), `buildUnits` (the work its `create` is worth in a
   build's budget, declared when `create` is heavy, "Building and installing a graph"), `blockMode` (one frame can stand for a block of it,
   [control nodes](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)), on each parameter its `rate` (`block`, a ramp
   from the last frame of the sources, or `audio`, every frame), `smoothMs` and `bindingsOnly`, and on its ports
@@ -76,12 +76,13 @@ A track's `voices` is a `VoiceSettings` ([ADR-0007](../decisions/adr/0007-voice-
 `detune` 0 to 100 cents, `spread` and `blend` 0 to 1). The sanitizer clamps each field, falls back to the default for
 one of the wrong kind, and lowers the count so that count times lanes stays within 128 copies of the voice stage.
 
-* **The pool** (`voice-pool.ts`) holds `count + 2` voices, the last two **spares**. In poly mode a note takes the first
+* **The pool** (`voice-pool.ts`) holds `count + 4` voices, the last four **spares** (`SPARE_VOICES`), so a chord of up to four
+  notes on a full pool fades every voice it steals. In poly mode a note takes the first
   free voice that is not a spare. With none free it **steals**, in this order: a released voice, the quietest first (a
   peak window each sounding voice keeps over its last block or more, `Voice.level`); otherwise the oldest held voice,
   leaving out the lowest and the highest held notes when more than two are held. The victim fades out over 3 ms on a
   path of its own in the instrument's add (`addFading`) while the note starts in a spare; when the fade ends the victim
-  is `reset()` (every node, [ADR-0005](../decisions/adr/0005-node-contract.md)) and becomes the spare. With both spares
+  is `reset()` (every node, [ADR-0005](../decisions/adr/0005-node-contract.md)) and becomes the spare. With every spare
   fading, or a victim that never rendered a frame (a chord on too few voices), the victim is cut, reset and restarted in
   place. The pool keeps each voice's note identity (numbers, in typed arrays), so the note-off of a stolen note finds nothing.
 * **Mono and legato** play one voice and a stack of held notes (`NoteStack`, 64 entries, made once; the oldest is
@@ -240,12 +241,12 @@ on. At rest the executor checks one count per stage.
 
 * **Order.** The global and shared stages; the copies of every voice that sounds (the first voice when none does); then the voice
   the pool hands a note next (the lowest slot that does not sound and that the installed pool does not hold back as a spare) and
-  one spare; then the install; then the other spare and the other voices in slot order, into the instrument that runs, with what
+  one spare; then the install; then the other spares and the other voices in slot order, into the instrument that runs, with what
   the other builds leave of each block. So an edit of a 32-voice patch is heard after the sounding voices' blocks, and the first
   note after it takes a free voice, in the slot an instrument built whole gives it. Once the install's wait has begun (its duck,
   its fades down, the voices and lanes letting go) nothing a note does holds it up.
 * **The pool hands out built voices only.** A note that finds none free steals among the built ones by
-  [ADR-0007](../decisions/adr/0007-voice-architecture.md)'s rules; until the other spare is built, a steal made while the first
+  [ADR-0007](../decisions/adr/0007-voice-architecture.md)'s rules; until a second spare is built, a steal made while the first
   steal's victim fades cuts. With nothing to steal it takes a free built spare, and with no voice built it is not played.
   Nothing is built at a note-on.
 * **A count, lane or spread change** is a build in which every node of every voice copy both layouts have is kept, with its note; a shared node behind the lane sum whose width the change alters (a spread across 0) is made again, and loses its state and tail. The
@@ -471,7 +472,11 @@ output you wire into another node's input.
   changes (see "Tempo in the DSP"); it counts its cycles from its own start, not from the song's beat. A start puts the cycle at
   *Phase* and the fade at 0: the node's creation, a reset, and a rise on the `gate` input under *Retrigger* `note` (the cycle restarts,
   so each note gets the same modulation; unwired, nothing rises) or `one-shot` (one cycle, then it holds the frame the cycle ends on);
-  `free` ignores the gate. *Fade* (0 to 10 s) raises both outputs from 0 to the depth in a straight line after a start. Random and
+  `free` ignores the gate. *Fade* (0 to 10 s) raises both outputs from 0 to the depth in a straight line after a start. A restart
+  under a fade does not step: each output crossfades from the frame before it, as written, to the new cycle fading in, over 5 ms
+  on a raised cosine (ADR-0008 rule 4's shape), so it stays within the range both are in (a restart inside those 5 ms leaves from
+  where the output is then); with no fade a restart goes to *Phase* at once, and after a creation or a reset, from an output of 0 or
+  from one nothing reads, or in the first 5 ms of a voice that starts from silence (`DspNode.silenced`), it leaves from nothing. In block mode the crossfade moves on by the frames a rendered frame stands for. Random and
   smooth draw from a seeded generator (ADR-0012) with the Random node's *Seed* and *Voices*: with `same` and seed 1 every voice draws
   one sequence, and `differ` mixes in the voice's salt; a set of either starts the sequence again (under smooth at the next wrap, so it
   does not click). The card's picture, which only knows hertz, shows a rough number of cycles when synced.
@@ -493,7 +498,10 @@ output you wire into another node's input.
 * **Gain** already took a `cv` input (that is how the envelope drives the VCA); an LFO into it is tremolo.
 * **Reverb** (`dsp/nodes/reverb.node.ts`, **shared**): Freeverb: eight damped feedback combs in parallel, four allpasses
   in series, delay lengths scaled from 44.1 kHz to the engine's rate. Params *Size* (comb feedback 0.70–0.98, always
-  stable), *Damp* (lowpass in the loop), *Predelay* (0–100 ms), *Mix* (0 is an exact pass-through), *Spread* (see "Channels"). One tank per channel. Being
+  stable), *Damp* (lowpass in the loop), *Predelay* (0–100 ms), *Mix* (0 is an exact pass-through), *Spread* (see "Channels"). One tank per channel.
+  A held *Predelay* is read as one frame of its line, at the setting rounded to a whole frame; a change glides to the new length on
+  three one-pole smoothers in a row, as the comb's period does, 99% of the way in 0.1 s, reading between frames on the way (four-point
+  Lagrange), and lands on the whole frame, so a moving predelay bends the pitch of what passes and does not crackle. Being
   shared, the tail rings on after notes end and one reverb serves all voices. Tests cover tail growth with size,
   damping darkening the tail, boundedness with loud noise at maximum settings and no NaN.
 * Added ports are appended and saved by id, so old files and patches load unchanged.

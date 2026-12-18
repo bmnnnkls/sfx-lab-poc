@@ -9,11 +9,11 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * One clip plays per track.
 * Voices: at most 32 a track, and a track holds at most 128 copies of its voice stage, its voices times its unison lanes
   (1 to 8), so 32 voices go up to 4 lanes and 16 voices to 8; the sanitizer and the editor lower the count to keep it
-  there, and the two spare voices a steal fades into are on top. A build at the cap is about 7.1 to 7.2 ms of work at 32 × 4 and 6.5 at 16 × 8, done in slices
+  there, and the four spare voices a steal fades into are on top (144 copies at 32 × 4, 160 at 16 × 8). A build at the cap is about 7.1 to 7.2 ms of work at 32 × 4 and 6.5 at 16 × 8 (measured with two spares; the four have 6% and 11% more copies, and read 6 to 12% and 9 to 18% slower on a loaded machine), done in slices
   (a typical one about 0.1 ms; the budget is calibrated to a p99 of 0.3 ms on the flagship, which reads about 0.19; on the shipped content the p99 is about 0.6 ms, accepted for now, BACKLOG X31); a change of the voice count, of the lanes or of the spread across 0 with more than one lane keeps the
   notes that sound ("Editing while it plays" below). A steal takes a released voice, the quietest first, else the oldest held one
   with the lowest and the highest held notes kept when more than two are held; it fades over 3 ms while the note starts
-  in a spare, and with both spares fading it is cut. A mono or legato stack remembers 64 held notes. Expression is per
+  in a spare, so a chord of up to four notes on a full pool fades every voice it steals; with every spare fading (a fifth steal in one chord) it is cut. A mono or legato stack remembers 64 held notes. Expression is per
   track: the wheel, pressure and CC 74 reach every voice alike (no MPE).
 * Tuning: a project holds at most 64 tuning files, each text (`.scl`, `.kbm`) at most 65536 characters and a scale or
   mapping at most 1024 degrees; a 12-TET reference pitch is 400 to 480 Hz. A tuning is read at the note-on, so a change
@@ -23,6 +23,13 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * A preset recall and a library item hold no *Tuning* node's file (`tuningId`), so a recall leaves the node on its file
   and a library item plays 12-TET in another project; a node whose file was removed plays 12-TET. A key held in a mono
   or legato stack that a retune then unmapped comes back at its own 12-TET pitch.
+* A preset saved in a project keeps its own voice settings and route depths. Saving a sound to the library with its presets, and
+  adding a preset to a linked sound, still give every preset the sound's copy, so such a preset recalls the sound's voice mode,
+  priority, glide and route depths, not its own (BACKLOG L10).
+* A project holds at most 128 presets and 64 stored revisions of their graphs ("Project preset limit reached (128)", "Asset
+  revision limit reached (64)", `preset/assets.ts`). A preset whose voice settings or route depths differ from the stored copy's
+  takes a revision of its own, where presets of one patch used to share one, so the 64 revisions can run out before the 128
+  presets.
 * With an even lane count the lane 0 that a shared node follows is detuned by `detune / (N − 1)`.
 * Audio clips have no time-stretch (only re-pitch or original speed), no loop crossfade (a loop whose ends don't
   match will click unless you add fades) and no recording. Trim is non-destructive but there are no separate loop
@@ -56,6 +63,11 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   sleep. Over `res` 0.95 a loud input is held back towards what 0.95 gives it (never quieter than there), so on a hot signal the top
   of the knob adds little until the sound decays, and a loud chord around the cutoff gains some intermodulation (about −30 dBc at
   0.98). At 24 dB only the second filter self-oscillates. The notch, peak, all-pass and shelves stop at Q 50.
+* The reverb's predelay glides to a new value, 99% of the way in 0.1 s, so moving it bends the pitch of what passes through for a
+  moment, as a tape delay's time knob does. Under a curve or a route it trails the curve by about 36 ms. A jump (a preset change,
+  a stepped curve) comes to rest after about 0.3 s and swoops in pitch on the way; one of more than 40 ms runs the read backwards
+  for a moment or, downwards, folds its highs back (BACKLOG X44).
+* A mute, an unmute or a solo fades over 5 ms, so an exposed sub-bass muted at its peak still thumps softly (BACKLOG X45).
 * Launch quantisation is fixed at one bar; no audio/note recording or plugin hosting.
 * Note sync reaches nodes that run per voice and read the pitch fact (the filter's key tracking); the Comb takes its
   pitch as a parameter (bind it to `Note.pitch`), and the shared Delay and Ping-pong only know the tempo, not which note
@@ -69,13 +81,13 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   ([graphs and nodes](../architecture/graphs-and-nodes.md#building-and-installing-a-graph)); the notes and tails of what the
   edit did not change go on. What the edit leaves out:
   * **It is heard late, and a track added while playing is silent until it is built.** An 80-node patch at 32 voices takes about
-    160 ms to build in full; an edit is heard once the voices that sound are built, and edits faster than a build starve the voices built after the install (at an edit every 80 ms only 16 of 34 slots are built, and the other 18 stay unbuilt until the edits stop). A note played meanwhile steals
+    160 ms to build in full; an edit is heard once the voices that sound are built, and edits faster than a build starve the voices built after the install (measured with two spares, when the patch had 34 slots, not 36: at an edit every 80 ms only 16 were built, and the others stay unbuilt until the edits stop). A note played meanwhile steals
     earlier than the count suggests.
   * **A third note within about one voice's build of an install cuts, and a chord of four there loses a note.** The install
     builds one free voice and one spare before it: the first note after it takes the free voice, the second fades into the spare, the
-    third steals with a cut, at full level, until the other spare is built (3 blocks for the 80-node patch at 32 voices, 4 when
+    third steals with a cut, at full level, until a second spare is built (3 blocks for the 80-node patch at 32 voices, 4 when
     the edit was heard, 8 blocks, 21 ms, at 32 voices of 4 lanes). A chord of four new notes there plays 5 of 7 notes where an
-    instrument built whole plays 7: the fourth steals the first before it has sounded. Two steals in one block as a heard install's
+    instrument built whole plays 7: the fourth steals the first before it has sounded. These figures were measured with two spares. Two steals in one block as a heard install's
     duck rises read −57.0 dBFS at 48 kHz (−62.6 at 44.1, −76.4 at 96), over the steal's −60.
   * **Lanes added under a held note are new instances that attack** (an envelope starts, a sampler plays from its start); lanes added to
     a voice that has been released stay silent and lower its release tail by their lane gain (3 dB at 2 lanes, 6 dB at 4), where a

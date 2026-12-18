@@ -108,7 +108,7 @@ export const VoicesPopover = ({ track }: { track: InstrumentTrack }) => {
           <div className={styles.column}>
             <fieldset className={styles.group}>
               <legend>Notes</legend>
-              <Field label="Count" hint="How many notes sound at once. Two more voices are kept spare for steals.">
+              <Field label="Count" hint="How many notes sound at once. Four more voices are kept spare for steals.">
                 <Num label="Voice count" value={voices.count} {...VOICE_LIMITS.count} onCommit={(count) => change({ ...voices, count: Math.round(count) })} />
               </Field>
               <Field label="Mode" hint="Poly plays every note; mono plays one and restarts its envelopes; legato plays one and keeps them going.">

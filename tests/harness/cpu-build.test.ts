@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SPARE_VOICES } from '../../src/core/instrument'
 import { MAX_VOICE_COPIES } from '../../src/core/project'
 import { BUILD_SHAPES, buildRowId, measureBuild, shapeSettings } from './cpu-build'
 
@@ -14,11 +15,11 @@ describe('the build runner', () => {
 
   it('reports a shape’s copies, its cap, its times and the memory an instrument holds', () => {
     const row = measureBuild({ count: 2, lanes: 2 }, 2, 1, 2)
-    expect(row).toMatchObject({ id: 'build/flagship/2x2', unit: 'ms/build', count: 2, lanes: 2, copies: 8, withinCap: true })
+    expect(row).toMatchObject({ id: 'build/flagship/2x2', unit: 'ms/build', count: 2, lanes: 2, copies: (2 + SPARE_VOICES) * 2, withinCap: true })
     expect(row.trials).toHaveLength(2)
     expect(row.median).toBeGreaterThan(0)
     expect(row.planMs).toBeGreaterThan(0)
-    // The pool alone: the graph region and eight copies of the voice region, at least a block of float32 each.
-    expect(row.arrayBufferBytes).toBeGreaterThan(8 * 128 * 4)
+    // The pool alone: the graph region and a copy of the voice region per voice and spare and lane, at least a block of float32 each.
+    expect(row.arrayBufferBytes).toBeGreaterThan(row.copies * 128 * 4)
   })
 })

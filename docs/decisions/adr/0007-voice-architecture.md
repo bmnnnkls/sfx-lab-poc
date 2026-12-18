@@ -61,12 +61,14 @@ A flagship synth needs the voice behaviours players expect, and the voice-core c
      per-lane path works for any patch.
 4. **Stealing.** In order: a released voice, the quietest first (a voice already measures its peak); otherwise the
    oldest held voice, protecting the lowest and the highest held notes when more than two are held. A stolen voice
-   **fades out over 3 ms** in a spare slot while the new note starts; the pool keeps **two** hidden spare voices for
-   this, and when neither is free it cuts the voice, which is reset and restarted in place. A stolen voice's state is reset with
+   **fades out over 3 ms** in a spare slot while the new note starts; the pool keeps **four** hidden spare voices for
+   this, so a chord of up to four notes on a full pool fades every voice it steals, and when none is free it cuts the voice,
+   which is reset and restarted in place. A stolen voice's state is reset with
    `reset()` (ADR-0005), not inherited. In mono and legato modes a new note keeps the voice and its state.
 5. **Voice count** up to 32 (`MAX_VOICES` and the sanitizer; unison lanes don't count, but cost memory, point 3).
    `count × lanes` is at most 128 copies of the voice stage (32 voices up to 4 lanes, 16 at 8), with the spares' copies
-   on top; the sanitizer and the editor lower the count to keep it there. Allocation never allocates memory.
+   on top (four voices' lanes: 144 copies at 32 × 4, 160 at 16 × 8); the sanitizer and the editor lower the count to keep
+   it there. Allocation never allocates memory.
 6. **Per-voice facts.** The voice holds a `VoiceState` the Note node outputs:
 
    | Fact | Meaning (ADR-0003) | What it is |
@@ -107,8 +109,12 @@ A flagship synth needs the voice behaviours players expect, and the voice-core c
   wavetable and VA oscillators may take a fast path, handling lanes internally while the rest of the stage runs once
   (a "unison scope" boundary, designed when it is built).
 * The note graph is unaffected. Arpeggiators and chords still send notes.
+* The spares are built, kept and paid for like voices that never sound: four voices' lanes of memory and build time on
+  top of the count (160 copies at 16 × 8). A chord of up to four notes on a full pool of 8 fades every steal (three notes
+  −46.1 and four −36.9 dBFS in the largest second difference); a chord of five or more still cuts its fifth steal and those
+  after it (five notes −0.8 and six +3.2 dBFS).
 * Tests: note priority stacks, legato with no retrigger, glide times, no click on a single steal (a measured
-  discontinuity), deterministic unison phases.
+  discontinuity) nor at a chord of three or four notes on a full pool (`steal-chord.test.ts`), deterministic unison phases.
 
 ## Related
 

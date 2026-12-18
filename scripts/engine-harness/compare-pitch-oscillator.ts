@@ -113,7 +113,7 @@ const instrumentOf = (lib: Lib, nodes: readonly Spec[], wires: readonly string[]
   const first = list.length
   const instrument = new lib.instrument.Instrument({ ...graph, connections } as never, RATE, 1, new lib.sample.SampleBank(), undefined, expression as never, lib.sanitize.createNonFiniteCount())
   if (mono) (instrument as unknown as { setVoiceSettings: (s: unknown) => void }).setVoiceSettings({ mode: 'mono', priority: 'last', glide: { mode: 'always', time: 0.05, unit: 'seconds' } })
-  // Of the voice and its two spares, the first voice's oscillators (by id order of the patch): the first one made is `o`'s.
+  // Of the voice and its spares, the first voice's oscillators (by id order of the patch): the first one made is `o`'s.
   return { instrument, osc: () => list[first] as { phase: number } }
 }
 

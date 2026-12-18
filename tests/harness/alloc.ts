@@ -14,6 +14,8 @@ import type { PlanNode, PlanStage, PlanSum } from '../../src/core/instrument/pla
 import { BufferPool, BufferTable, type PlanBuffer } from '../../src/core/instrument/pool'
 import { SampleBank } from '../../src/core/sample'
 import { DEFAULT_BEATS_PER_BAR } from '../../src/core/shared'
+import { AudioBoard } from '../../src/core/engine/audio-board'
+import { ChannelStrip, SendKnobs } from '../../src/core/engine/channel-strip'
 import { BLOCK_SIZE, SAMPLE_RATE, sceneId } from './cpu'
 import { kitCases } from './cpu-kit'
 import { curvedCases } from './cpu-modulation'
@@ -1878,6 +1880,61 @@ export const stereoVoiceCase = (): ProbeCase => {
 export const kitProbeCases = (): ProbeCase[] =>
   kitCases().map((kitCase) => ({ id: kitCase.id, row: { type: 'kit', stereo: false, inputs: {}, needsEngine: false, indicator: false }, run: (blocks: number) => kitCase.run(blocks) }))
 
+/** The blocks of `stripMuteFadeCase`'s cycle: muted at its start, unmuted at a quarter, muted at half and unmuted a block later (a fade turned round). */
+export const STRIP_MUTE_CYCLE = 40
+
+/**
+ * A track's mute and its sends' fades (I5 step 13), as the engine runs them every block, alone: two strips (one into a stereo
+ * destination, one into a mono one, each with a post-fader send knob and a Send node's `add` through its gate), muted and unmuted on
+ * a cycle of `STRIP_MUTE_CYCLE` blocks, each change made from the same sets and lists, as the engine's mix state would hand them.
+ * `alloc/strip/mute-fade`, measured as a node row is; it must read 0. The engine's own mix state, worked out again at each change,
+ * allocates by design and is not in it.
+ */
+export const stripMuteFadeCase = (): ProbeCase => {
+  const board = new AudioBoard()
+  board.sync(['ret'])
+  const stereo = new ChannelStrip(0.8, SAMPLE_RATE), mono = new ChannelStrip(0.8, SAMPLE_RATE)
+  mono.monoDestination = true
+  const strips = [stereo, mono]
+  const knobs = new SendKnobs(SAMPLE_RATE)
+  knobs.set({ ret: 0.5 })
+  const signal = [new Float32Array(BLOCK_SIZE), new Float32Array(BLOCK_SIZE)]
+  for (let i = 0; i < BLOCK_SIZE; i++) {
+    ;(signal[0] as Float32Array)[i] = 0.5 * Math.sin(i * 0.05)
+    ;(signal[1] as Float32Array)[i] = 0.5 * Math.cos(i * 0.05)
+  }
+  const left = new Float32Array(BLOCK_SIZE), right = new Float32Array(BLOCK_SIZE), down = new Float32Array(BLOCK_SIZE)
+  const blocked: ReadonlySet<string> = new Set(['ret']), open: ReadonlySet<string> = new Set()
+  const targets: readonly string[] = ['ret']
+  for (const strip of strips) strip.setBlockedSends(open, targets)
+  const quarter = STRIP_MUTE_CYCLE / 4, half = STRIP_MUTE_CYCLE / 2
+  let block = 0
+  const run = (blocks: number): void => {
+    for (let b = 0; b < blocks; b++) {
+      const at = block % STRIP_MUTE_CYCLE
+      const change = at === 0 || at === quarter || at === half || at === half + 1
+      const muted = at === 0 || at === half
+      board.clear(BLOCK_SIZE)
+      for (let s = 0; s < strips.length; s++) {
+        const strip = strips[s] as ChannelStrip
+        if (change) {
+          strip.audible = !muted
+          strip.setBlockedSends(muted ? blocked : open, targets)
+        }
+        strip.startBlock(BLOCK_SIZE)
+        const gate = strip.sendsTo(board)
+        gate.add('ret', signal, 0.7, BLOCK_SIZE)
+        // The mono strip folds the stereo signal into its one channel (`monoDestination`).
+        if (s === 0) strip.mixInto(left, right, 0, BLOCK_SIZE, signal)
+        else strip.mixInto(down, down, 0, BLOCK_SIZE, signal)
+        strip.sendAll(gate, knobs, signal, BLOCK_SIZE)
+      }
+      block++
+    }
+  }
+  return { id: 'strip/mute-fade', row: { type: 'strip', stereo: true, inputs: {}, needsEngine: false, indicator: false }, run }
+}
+
 /**
  * Every case of the node harness alone, on the same non-zero inputs as the CPU rows (a node that allocates only when a
  * signal reaches it must see one). Every case first runs `MIN_WARM_UP_BLOCKS` in the order of the harness, so the call to
@@ -2187,13 +2244,17 @@ export const measureAllocations = async (mode: SitesMode): Promise<AllocReport> 
   const waved = waveformCases()
   const waveRows = await measureNodeAllocations(waved)
   rows.push(...waveRows)
+  // A track's mute and its sends' fades on the strip alone (I5 step 13), last, so every row keeps its place.
+  const muted = [stripMuteFadeCase()]
+  const muteRows = await measureNodeAllocations(muted)
+  rows.push(...muteRows)
   if (mode !== 'off') {
     for (const scene of [...scenes, ...late, routed, sets, newest, telemetry, bent, bentStill, unison, unisonSets, liveArp, liveArpHeld, switching, switchingBypass, switchingUses, dormant, sleeping, sleepingKnob, routing, power, powerUnread]) reports.push(await sampleSites(`alloc/${scene.id}`, (blocks) => scene.run(blocks), scene.trialBlocks))
-    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved]
-    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...filterRows, ...kitRows, ...envelopeRows, ...lfoRows, ...combRows, ...waveRows])) {
+    const all: ReadonlyArray<ProbeCase> = [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved, ...muted]
+    for (const id of worstNodes([...nodeRows, ...curvedRows, ...wideRows, ...wiredRows, ...routingRows, ...oscillatorRows, ...filterRows, ...kitRows, ...envelopeRows, ...lfoRows, ...combRows, ...waveRows, ...muteRows])) {
       const nodeCase = all.find((candidate) => `alloc/${candidate.id}` === id) as ProbeCase
       reports.push(await sampleSites(id, (blocks) => nodeCase.run(blocks), NODE_TRIAL_BLOCKS))
     }
   }
-  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved].map((nodeCase) => nodeCase.id), inlining }
+  return { rows, sites: reports, caseOrder: [...cases, ...curved, ...wide, ...wired, ...routingNodes, ...oscillatorCases, ...filtered, ...kit, ...enveloped, ...lfoed, ...combed, ...waved, ...muted].map((nodeCase) => nodeCase.id), inlining }
 }

@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-17
-note: "A review of the engine PI at ff20af7 (I0 to I5 step 11), made while I5 step 12 was built. Five faults, four decisions to revisit and an order of work, all for the owner; nothing here is decided."
+note: "A review of the engine PI at ff20af7 (I0 to I5 step 11), made while I5 step 12 was built. Faults 1, 2, 4 and 5 are fixed in I5 step 13; fault 3 the owner left for after the merge (BACKLOG X46); the four decisions to revisit and the rest are undecided."
 ---
 # The engine PI, reviewed before I5 lands
 
@@ -24,14 +24,14 @@ None is in the backlog as a fault. The PI's checks missed them because the shipp
 
 | # | Fault | Evidence | Fix, and its size |
 |---|---|---|---|
-| 1 | **A chord clicks once the voices run out.** Two spare voices fade two stolen notes; every further one in the same chord is cut at full level (ADR-0007 rule 4, `VoicePool.steal`) | Sine chords, 8 voices (the default), 2 s release, the largest second difference at a chord change: −1.5 dBFS with 4 notes, −6.9 with 3. Objective O2 asks −60. In the 61 reference renders only the Factory's *organ stab* does it (4 cuts, the loudest −23 dBFS) | Four spares: −38.0 and −45.7 dBFS. Six or eight read the same. The 16 × 8 build 10.4 → 11.5 ms, 8 × 1 unchanged. Small, but it changes an ADR rule, and *organ stab*'s render moves |
-| 2 | **Mute and solo click.** An inaudible track adds nothing from the next block on (`ChannelStrip.mixInto`), with no fade; blocked sends too | A sine at 0.8 steps by 0.79 at the mute | A fade of 5 ms on the strip and its sends, as a switch has. Small; the group bus tests read the level right after a mute |
+| 1 | **A chord clicks once the voices run out.** Two spare voices fade two stolen notes; every further one in the same chord is cut at full level (ADR-0007 rule 4, `VoicePool.steal`) | Sine chords, 8 voices (the default), 2 s release, the largest second difference at a chord change: −1.5 dBFS with 4 notes, −6.9 with 3. Objective O2 asks −60. In the 61 reference renders only the Factory's *organ stab* does it (4 cuts, the loudest −23 dBFS) | **Fixed in I5's step 13**: four spares, a chord of up to four notes fades every steal (three notes −46.1 dBFS, four −36.9). The review's estimate: four spares −38.0 and −45.7 dBFS, six or eight the same, the 16 × 8 build 10.4 → 11.5 ms and 8 × 1 unchanged; step 13 measured every shape 6 to 18% slower to build, 8 × 1 +6 to 17%. Small, but it changes an ADR rule, and *organ stab*'s render moves |
+| 2 | **Mute and solo click.** An inaudible track adds nothing from the next block on (`ChannelStrip.mixInto`), with no fade; blocked sends too | A sine at 0.8 steps by 0.79 at the mute | **Fixed in I5's step 13**: a 5 ms fade on the strip and its blocked sends (a step of 0.0053). A fade of 5 ms on the strip and its sends, as a switch has. Small; the group bus tests read the level right after a mute |
 | 3 | **A sample played above its pitch aliases.** The sampler reads between two frames with a line and has no band limit | A bright 220 Hz saw as a sample: energy off the harmonics −31 dB at +7 semitones, −23.5 at +12, −18 at +24 | Mipmapped samples (a half-rate copy per octave) and a four-point read. Medium: it costs memory, and an audio clip's re-pitch should be looked at with it |
-| 4 | **The reverb's predelay crackles while it moves.** It is rounded to whole frames (`reverb.node.ts`) | A sweep from 10 to 50 ms over half a second lifts the energy above 4 kHz by 41 dB | Read between frames and glide, as the comb does. Small |
-| 5 | **A library preset can bring another preset's voice settings.** The signature leaves out mode, priority and glide, so a second preset of the same patch reuses the first one's stored copy (`saveProjectPreset`) | Preset A saved mono with a glide, then B poly without: B inserted from the library is mono with a glide, and has A's route depth | See "Voice settings in the signature" below. Small to medium |
+| 4 | **The reverb's predelay crackles while it moves.** It is rounded to whole frames (`reverb.node.ts`) | A sweep from 10 to 50 ms over half a second lifts the energy above 4 kHz by 41 dB | **Fixed in I5's step 13**: the predelay glides in 0.1 s (+0.7 dB above 4 kHz). Read between frames and glide, as the comb does. Small |
+| 5 | **A library preset can bring another preset's voice settings.** The signature leaves out mode, priority and glide, so a second preset of the same patch reuses the first one's stored copy (`saveProjectPreset`) | Preset A saved mono with a glide, then B poly without: B inserted from the library is mono with a glide, and has A's route depth | **Fixed in I5's step 13** for a preset saved in a project (a copy of its own when its voice settings differ); saving a sound to the library with its presets, and adding one to a linked sound, still share the sound's copy (BACKLOG L10). See "Voice settings in the signature" below. Small to medium |
 
 Recommendation: 1, 2, 4 and 5 as one step before the second listening check, so the owner listens once. 3 is its own
-step, after the merge.
+step, after the merge. Done on 2026-12-18: 1, 2, 4 and 5 are I5's step 13; 3 is open.
 
 ## Decisions to revisit
 

@@ -342,8 +342,17 @@ describe('the LFO (I5 step 8)', () => {
     const { out, uni } = render({ shape: 3, rate: 0.05, depth: 0.8, fade }, frames, gateRising(frames, [60000]))
     const at = (start: number, part: number) => out[start + Math.round(part * fade * RATE)] as number
     for (const start of [0, 60000]) {
-      expect(out[start], `start ${start}`).toBe(0)
-      expect(uni[start], `start ${start}`).toBe(0)
+      if (start === 0) {
+        expect(out[start], `start ${start}`).toBe(0)
+        expect(uni[start], `start ${start}`).toBe(0)
+      } else {
+        // A restart under a fade crossfades from the frame before it into the new cycle over 5 ms (I5 step 13; until then both
+        // dropped to 0 at once): no step, and 5 ms on the fade alone, its level 240 steps up.
+        expect(out[start], `start ${start}`).toBe(out[start - 1])
+        expect(uni[start], `start ${start}`).toBe(uni[start - 1])
+        expect(out[start - 1], `start ${start}`).toBe(Math.fround(0.8))
+        expect(out[start + 240], `start ${start}`).toBeCloseTo((0.8 * 240) / RATE, 9)
+      }
       expect(at(start, 0.25)).toBeCloseTo(0.2, 6)
       expect(at(start, 0.5)).toBeCloseTo(0.4, 6)
       expect(at(start, 1)).toBeCloseTo(0.8, 6)
@@ -542,6 +551,251 @@ describe('the LFO (I5 step 8)', () => {
       expect(Array.from(second.out)).toEqual(Array.from(first.out))
       expect(Array.from(second.uni)).toEqual(Array.from(first.uni))
     })
+  })
+})
+
+describe('a restart under a fade does not step (I5 step 13)', () => {
+  // Until this step a restart with Fade above 0 dropped the level to 0 at once (the owner's call of 2026-12-07, replaced on 2026-12-18).
+  const CARRY = 240
+  /** An LFO made at `from` with the same settings: the new cycle a restart there begins, with nothing carried. */
+  const freshFrom = (values: Record<string, number>, frames: number) => render(values, frames)
+
+  /** The crossfade's weight on the held value `k` frames after a restart: a raised cosine from 1 to 0 over 240 frames. */
+  const kept = (k: number) => Math.cos((Math.PI * k) / (2 * CARRY)) ** 2
+
+  it('the first frame after a restart is the frame before it, on out and on uni; then a raised-cosine crossfade over 5 ms to the new cycle, then the new cycle alone, bit for bit', () => {
+    const frames = 24000
+    const rise = 10007
+    const settings: ReadonlyArray<Record<string, number>> = [
+      { shape: 0, rate: 3.3, fade: 0.3 },
+      { shape: 2, rate: 1.1, fade: 0.05, depth: 0.7, phase: 0.4 },
+      { shape: 5, rate: 6, fade: 2, seed: 9 },
+      { shape: 3, rate: 7, fade: 0.001, retrigger: 2 },
+    ]
+    for (const values of settings) {
+      const { out, uni } = render(values, frames, gateRising(frames, [rise], 500))
+      const name = JSON.stringify(values)
+      expect(out[rise], name).toBe(out[rise - 1])
+      expect(uni[rise], name).toBe(uni[rise - 1])
+      if (values.shape === 5) continue
+      // After the restart: the frame before it crossfaded to the new cycle, as an LFO made there renders it.
+      const fresh = freshFrom(values, frames - rise)
+      for (let k = 0; k < CARRY; k++) {
+        const w = kept(k)
+        expect(out[rise + k]!, `${name} out, ${k} after`).toBeCloseTo(w * (out[rise - 1] as number) + (1 - w) * (fresh.out[k] as number), 6)
+        expect(uni[rise + k]!, `${name} uni, ${k} after`).toBeCloseTo(w * (uni[rise - 1] as number) + (1 - w) * (fresh.uni[k] as number), 6)
+      }
+      expect(Array.from(out.subarray(rise + CARRY)), name).toEqual(Array.from(fresh.out.subarray(CARRY)))
+      expect(Array.from(uni.subarray(rise + CARRY)), name).toEqual(Array.from(fresh.uni.subarray(CARRY)))
+    }
+  })
+
+  it('a second restart inside the 5 ms carries on from the output as it is then', () => {
+    const frames = 12000
+    const values = { shape: 1, rate: 5, fade: 0.2, phase: 0.3 }
+    const { out, uni } = render(values, frames, gateRising(frames, [3000, 3100], 50))
+    for (const rise of [3000, 3100]) {
+      expect(out[rise], `rise ${rise}`).toBe(out[rise - 1])
+      expect(uni[rise], `rise ${rise}`).toBe(uni[rise - 1])
+    }
+    const fresh = freshFrom(values, frames - 3100)
+    expect(Array.from(out.subarray(3100 + CARRY))).toEqual(Array.from(fresh.out.subarray(CARRY)))
+    expect(largestStep(out, 2990, 3400)).toBeLessThan(0.01)
+  })
+
+  it('a crossfade stays in the outputs’ range: at fades of 1, 2 and 4 ms, every shape and two depths, over 400 restarts each, uni in [0, depth] and |out| at most depth', () => {
+    // Under the step's first rule (the difference added on top of the new cycle) a square at a fade of 1 ms reached 1.80.
+    const frames = 4 * RATE
+    const draw = createRng(0x5a17).next
+    const rises: number[] = []
+    for (let at = 300; at < frames - 1000; at += 20 + Math.floor(draw() * 400)) rises.push(at)
+    const gate = new Float32Array(frames)
+    for (const rise of rises) gate.fill(1, rise, rise + 1 + Math.floor(draw() * 15))
+    let checked = 0
+    for (const fade of [0.001, 0.002, 0.004]) {
+      for (let shape = 0; shape <= 5; shape++) {
+        for (const depth of [1, 0.37]) {
+          const { out, uni } = render({ shape, rate: 9, fade, depth, phase: 0.2, seed: 5 }, frames, gate)
+          const bound = Math.fround(depth) * (1 + 2 ** -22)
+          let outside = 0
+          for (let i = 0; i < frames; i++) {
+            const o = out[i] as number
+            const u = uni[i] as number
+            outside = Math.max(outside, Math.abs(o) - bound, u - bound, -u, Number.isNaN(o) || Number.isNaN(u) ? Infinity : 0)
+          }
+          expect(outside, `fade ${fade}, shape ${shape}, depth ${depth}: the furthest outside [−depth, depth] and [0, depth]`).toBeLessThanOrEqual(0)
+          checked++
+        }
+      }
+    }
+    expect(rises.length).toBeGreaterThan(400)
+    expect(checked).toBe(36)
+  })
+
+  it('an output nothing reads is not left from: each output alone crossfades from its own frame before; one read by nothing restarts from 0 as before the step', () => {
+    const values = { shape: 1, rate: 4, fade: 0.2, phase: 0.1 }
+    const frames = 6000
+    // On a block's first frame, so what it would leave from is the block before's last.
+    const rise = 4096
+    const gate = gateRising(frames, [rise], 300)
+    const both = render(values, frames, gate)
+    const alone = (port: 0 | 1) => {
+      const probe = lfoWith(values)
+      const signal = new Float32Array(frames)
+      for (let at = 0; at < frames; at += 128) {
+        const length = Math.min(128, frames - at)
+        const view = signal.subarray(at, at + length)
+        probe.process({ frames: length, sampleRate: RATE, samples, tempo: 120 }, [gate.subarray(at, at + length)], port === 0 ? [view] : [new Float32Array(0), view])
+      }
+      return signal
+    }
+    expect(Array.from(alone(0))).toEqual(Array.from(both.out))
+    expect(Array.from(alone(1))).toEqual(Array.from(both.uni))
+    // Both read by nothing, then read from the restart's block on: the restart leaves from 0, as an LFO before the step did.
+    const probe = lfoWith(values)
+    const blind = new Float32Array(frames)
+    const blindUni = new Float32Array(frames)
+    for (let at = 0; at < frames; at += 128) {
+      const length = Math.min(128, frames - at)
+      const outputs = at < rise ? [] : [blind.subarray(at, at + length), blindUni.subarray(at, at + length)]
+      probe.process({ frames: length, sampleRate: RATE, samples, tempo: 120 }, [gate.subarray(at, at + length)], outputs)
+    }
+    expect(blind[rise]).toBe(0)
+    expect(blindUni[rise]).toBe(0)
+    const fresh = freshFrom(values, frames - rise)
+    expect(Array.from(blind.subarray(rise))).toEqual(Array.from(fresh.out))
+    expect(Array.from(blindUni.subarray(rise))).toEqual(Array.from(fresh.uni))
+    // Read, the same restart leaves from the frame before.
+    expect(both.out[rise]).toBe(both.out[rise - 1])
+    expect(both.out[rise]).not.toBe(0)
+
+    // Mid-block, `out` written but read by nothing (`NodeIO.read` 0; the engine hands it a buffer all the same) at −Depth, `uni`
+    // read at 0 (a square's low half): from silence as far as anyone hears, so `uni` fades in from 0 as an LFO made there does.
+    const square = { shape: 3, rate: 4, fade: 0.05 }
+    const at = 8000
+    const node = lfoWith(square)
+    const unheard = new Float32Array(frames + 4000)
+    const heard = new Float32Array(frames + 4000)
+    const squareGate = gateRising(frames + 4000, [at], 300)
+    for (let start = 0; start < heard.length; start += 128) {
+      const length = Math.min(128, heard.length - start)
+      const io = { inputs: [[squareGate.subarray(start, start + length)]], outputs: [[unheard.subarray(start, start + length)], [heard.subarray(start, start + length)]], read: Uint8Array.of(0, 1) }
+      node.node.process({ frames: length, hop: 1, sampleRate: RATE, tempo: 120, samples }, io, node.frame)
+    }
+    expect(heard[at - 1]).toBe(0)
+    expect(unheard[at - 1]).toBe(-1)
+    expect(Array.from(heard.subarray(at, at + 600))).toEqual(Array.from(freshFrom(square, 600).uni))
+  })
+
+  it('after its voice starts from silence (`silenced`) a restart in the next 5 ms leaves from nothing, as a new LFO’s; one after them crossfades, and so does one with no start from silence', () => {
+    const values = { shape: 0, rate: 3, fade: 0.2, phase: 0.1 }
+    const frames = 20000
+    // A note, its end, and a note on the same LFO 8000 frames on: the gate dips on the note's first frame and rises on its second.
+    for (const [rise, quiet] of [[12001, true], [12000 + 239, true], [12000 + 240, false], [12000 + 600, false]] as const) {
+      const gate = gateRising(frames, [100, rise], 1000)
+      for (const silenced of [true, false]) {
+        const probe = lfoWith(values)
+        const out = new Float32Array(frames)
+        const uni = new Float32Array(frames)
+        // Blocks of 128 to frame 11904, one of 96, then 128 again: the voice's start from silence comes between blocks, at frame 12000.
+        for (let at = 0; at < frames; ) {
+          const length = Math.min(at === 11904 ? 96 : 128, frames - at)
+          if (at === 12000 && silenced) (probe.node as { silenced(): void }).silenced()
+          probe.process({ frames: length, sampleRate: RATE, samples, tempo: 120 }, [gate.subarray(at, at + length)], [out.subarray(at, at + length), uni.subarray(at, at + length)])
+          at += length
+        }
+        const name = `rise at ${rise}, ${silenced ? 'silenced' : 'not silenced'}`
+        if (silenced && quiet) {
+          expect(out[rise], name).toBe(0)
+          expect(uni[rise], name).toBe(0)
+        } else {
+          expect(out[rise], name).toBe(out[rise - 1])
+          expect(uni[rise], name).toBe(uni[rise - 1])
+          expect(out[rise], name).not.toBe(0)
+        }
+      }
+    }
+  })
+
+  it('the node’s creation and a reset carry nothing; a fade of 0 restarts at once, as before', () => {
+    const values = { shape: 0, rate: 3, fade: 0.1, phase: 0.25 }
+    const made = render(values, 2000, gateRising(2000, [0, 1000], 10))
+    expect(made.out[0]).toBe(0)
+    expect(made.uni[0]).toBe(0)
+    const probe = lfoWith(values)
+    renderOf(probe, 1500)
+    probe.reset()
+    expect(Array.from(renderOf(probe, 2000).out)).toEqual(Array.from(render(values, 2000).out))
+    // No fade: the restart goes to Phase at once (a sine at a quarter: 1, from about 0 half a cycle on).
+    const none = render({ shape: 0, rate: 3, phase: 0.25 }, 6000, gateRising(6000, [4000], 10)).out
+    expect(none[4000]).toBe(1)
+    expect(Math.abs(none[4000]! - none[3999]!)).toBeGreaterThan(0.99)
+  })
+
+  it('listening row 33: a 233 Hz sine at a peak of 0.5 through a 4 Hz tremolo restarted every 0.75 s, fade 0.3 s: the largest step at a restart under 0.01', () => {
+    // `render-listening-2.ts`'s `tremolo({ rate: 4, fade: 0.3 }, 0.75, plainSine())`: the oscillator's sine at A#3, −6 dB, times the
+    // LFO's uni, its gate rising every 0.75 s and held for half of that, in blocks of 128.
+    const frames = 6 * RATE
+    const oscillator = probeOf(requireNodeDefinition('oscillator'), RATE)
+    oscillator.set('waveform', 0)
+    oscillator.set('pitch', 58)
+    const carrier = new Float32Array(frames)
+    for (let at = 0; at < frames; at += MAX_BLOCK_FRAMES) oscillator.process({ frames: MAX_BLOCK_FRAMES, sampleRate: RATE, samples }, [null, null, null], [carrier.subarray(at, at + MAX_BLOCK_FRAMES)])
+    const gain = 10 ** (-6 / 20)
+    const rises = Array.from({ length: 8 }, (_, k) => Math.round(k * 0.75 * RATE))
+    const tremolo = (fade: number) => {
+      const { uni } = render({ rate: 4, fade }, frames, gateRising(frames, rises, Math.round(0.375 * RATE)))
+      return carrier.map((value, i) => value * gain * (uni[i] as number))
+    }
+    for (const fade of [0, 0.3]) {
+      const out = tremolo(fade)
+      // The steps from the frame before each restart through 10 ms after it (the carry's 5 ms and as long again).
+      const steps = rises.slice(1).map((rise) => largestStep(out, rise, rise + 480))
+      table.push(`row 33, fade ${fade}: the largest step from the frame before each restart through 10 ms after it ${steps.map((step) => step.toFixed(4)).join(', ')} (the sine's own at full gain ${((gain * 2 * Math.PI * 233.08) / RATE).toFixed(4)})`)
+      for (const step of steps) expect(step, `fade ${fade}`).toBeLessThan(0.01)
+    }
+  })
+
+  it('in block mode the carry moves on by the frames a rendered frame stands for: bit for bit the full render’s last frames, and a restart after it carries on from the rendered frame', () => {
+    const values = { shape: 0, rate: 2.7, fade: 0.25, phase: 0.6 }
+    for (const lengths of [[128], [100], [7], [7, 1, 33, 64, 2, 100, 128, 5]]) {
+      const full = lfoWith(values)
+      const block = lfoWith(values)
+      const gate = new Float32Array(MAX_BLOCK_FRAMES)
+      // 40 full blocks, the gate high from frame 50 to 100 of the 40th, so the carry of its rise runs into the blocks after it.
+      for (let b = 0; b < 40; b++) {
+        gate.fill(0)
+        if (b === 39) gate.fill(1, 50, 100)
+        const out = new Float32Array(MAX_BLOCK_FRAMES)
+        const outB = new Float32Array(MAX_BLOCK_FRAMES)
+        full.process({ frames: MAX_BLOCK_FRAMES, sampleRate: RATE, samples, tempo: 120 }, [gate], [out, new Float32Array(MAX_BLOCK_FRAMES)])
+        block.process({ frames: MAX_BLOCK_FRAMES, sampleRate: RATE, samples, tempo: 120 }, [gate], [outB, new Float32Array(MAX_BLOCK_FRAMES)])
+        expect(Array.from(outB)).toEqual(Array.from(out))
+      }
+      // The gate low from here, so no rise: the full render reads it, block mode does not.
+      gate.fill(0)
+      const out = new Float32Array(MAX_BLOCK_FRAMES)
+      const uni = new Float32Array(MAX_BLOCK_FRAMES)
+      const lastOut = new Float32Array(1)
+      const lastUni = new Float32Array(1)
+      let frames = 0
+      for (let b = 0; frames < 600; b++) {
+        const length = lengths[b % lengths.length] as number
+        full.process({ frames: length, sampleRate: RATE, samples, tempo: 120 }, [gate.subarray(0, length)], [out.subarray(0, length), uni.subarray(0, length)])
+        block.process({ frames: 1, hop: length, sampleRate: RATE, samples, tempo: 120 }, [null], [lastOut, lastUni])
+        expect(lastOut[0], `blocks of ${lengths.join()}, ${frames + length} frames on`).toBe(out[length - 1])
+        expect(lastUni[0], `blocks of ${lengths.join()}, ${frames + length} frames on`).toBe(uni[length - 1])
+        frames += length
+      }
+      // A restart at the first frame of a full block: both carry on from the last frame rendered, block mode's its one frame.
+      gate.fill(1)
+      const afterFull = new Float32Array(MAX_BLOCK_FRAMES)
+      const afterBlock = new Float32Array(MAX_BLOCK_FRAMES)
+      full.process({ frames: MAX_BLOCK_FRAMES, sampleRate: RATE, samples, tempo: 120 }, [gate], [afterFull, new Float32Array(MAX_BLOCK_FRAMES)])
+      block.process({ frames: MAX_BLOCK_FRAMES, sampleRate: RATE, samples, tempo: 120 }, [gate], [afterBlock, new Float32Array(MAX_BLOCK_FRAMES)])
+      expect(Array.from(afterBlock), `blocks of ${lengths.join()}`).toEqual(Array.from(afterFull))
+      expect(afterBlock[0], `blocks of ${lengths.join()}`).toBe(lastOut[0])
+    }
   })
 })
 

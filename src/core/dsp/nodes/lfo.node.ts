@@ -1,3 +1,4 @@
+import { sinTurnAt } from '../fast-math'
 import { VOICE_STRIDE, voicesParam } from '../random'
 import { type DspNode, type NodeDefinition, type NodeIO, type NodeSetup, type ParamFrame, type ParamSpec, type ProcessContext, tempoOf } from '../types'
 import { HeldParams, everyParam } from './held-params'
@@ -47,6 +48,28 @@ const SMOOTH = 5
 const FREE = 1
 const ONE_SHOT = 2
 
+/** How long a restart's crossfade from the held outputs takes (I5 step 13): 5 ms, the engine's fades'. */
+const CARRY_SECONDS = 0.005
+// The crossfade's slots in `Lfo.carry`: the `out` and `uni` it leaves from (the frame before the restart, as written), the frames it
+// has left, four times its length (the weight's denominator), the weight's scratch (`sinTurnAt` works in place), and the last
+// block's last `out` and `uni` as written (what a restart at a block's first frame leaves from).
+const CARRY_OUT = 0
+const CARRY_UNI = 1
+const CARRY_LEFT = 2
+const CARRY_SPAN = 3
+const CARRY_WEIGHT = 4
+const LAST_OUT = 5
+const LAST_UNI = 6
+// 1 from a start from silence (`silenced`) until a restart, or until 5 ms are written; and the frames written since that start.
+const QUIET = 7
+const QUIET_FRAMES = 8
+const CARRY_SIZE = 9
+// `Lfo.state`'s slots.
+const S_PHASE = 0
+const S_GATE = 1
+const S_LEVEL = 2
+const S_TRAVELLED = 3
+
 /**
  * Low-frequency oscillator for modulating other nodes. `out` swings both ways around zero (for pitch, vibrato), `uni` stays between
  * 0 and `depth` (for gain or cutoff). With `sync` on `beat` the rate is in cycles per beat of the project's tempo (1 is once a beat,
@@ -59,6 +82,16 @@ const ONE_SHOT = 2
  * creation or a reset. Switched to *one-shot* later (a change of `retrigger` to it, between blocks or under a buffer), it runs a
  * cycle from where it is, then holds, however often it held before. `fade` raises the output's scale from 0 to `depth` in a
  * straight line over its time after a start, both outputs together, so `uni` rises from 0 too.
+ *
+ * A restart under a fade (`fade` above 0 at the rise) does not step (I5 step 13; until then the output dropped to 0 at once, a
+ * click on a tremolo): each output crossfades from the value it had on the frame before the restart, as written to its buffer, to
+ * the new cycle fading in, over 5 ms (`CARRY_SECONDS`, counted in frames) on a raised cosine (ADR-0008 rule 4's shape: no corner
+ * where it starts or ends). The weight on the held value is 1 at the restart's frame, whose own output the fade's 0 makes 0, so
+ * that frame is the frame before it; a crossfade of two values in the outputs' range stays in it. A restart inside those 5 ms
+ * leaves from the output as it is then. With no fade a restart is as before: the cycle goes to `phase` at once. The node's
+ * creation and a reset carry nothing (there is no frame before them), nor does a restart from silence (each output at 0 or read by
+ * nothing, and no crossfade running): it fades in from 0 as before the step. An output nothing reads leaves from 0 (it was not
+ * heard, and its buffer may be another's, `NodeIO.read`).
  *
  * *Random* holds a value for a cycle, drawn at each wrap and at each restart; *smooth* moves from where it was to that value over the
  * cycle on a smoothstep (3p² − 2p³ of the phase p: no slope at either end, and its steepest step 1.5 times the distance a cycle, under
@@ -74,13 +107,17 @@ const ONE_SHOT = 2
  *
  * The increment is worked out at the block's start from the parameters held and the tempo, and per frame under a buffer on Rate or
  * Sync; the fade's step when Fade's value moves. Parameters are held inside their ranges, and a value that is not a finite number
- * keeps the last one. In block mode (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames: the phase, the fade and one-shot's count move on by the frames it stands for,
+ * keeps the last one. In block mode (`ctx.hop` above 1, ADR-0005) a rendered frame stands for `hop` frames: the phase, the fade, a restart's crossfade and one-shot's count move on by the frames it stands for,
  * wrapping and drawing as the full render does (`renderHops`).
  */
 class Lfo implements DspNode {
   /** Rate, Depth, Shape and Sync enter the increment and the wave directly, at the cost of a multiply; Phase and Fade are read at a start. */
   private readonly held = new HeldParams(PARAMS, everyParam(PARAMS))
-  private phase = 0
+  /**
+   * The phase, the gate's last frame, the fade's level and one-shot's count (the `S_*` slots), in a typed array rather than fields:
+   * a double stored in a field each block boxes where V8 has widened the field's representation, which depends on what ran before.
+   */
+  private readonly state = new Float64Array(4)
   /**
    * The generator's state and the two values the random shapes read, in typed arrays rather than locals or fields: a 32-bit unsigned
    * state is no small integer, and carried through the loop it made the loop box a number every frame (rule 1). `knots[1]` is the
@@ -90,15 +127,12 @@ class Lfo implements DspNode {
    */
   private readonly seed = new Uint32Array(1)
   private readonly knots = new Float64Array(2)
-  private previousGate = 0
-  /** The fade's scale, 0 to 1: 1 once the fade is done or with no fade. */
-  private level = 1
-  /** The cycles *one-shot* has run since the last start or the switch to it; 1 once it holds. Counted only under *one-shot*. */
-  private travelled = 0
   /** The `retrigger` of the last frame rendered (an index of `RETRIGGERS`), so a switch to *one-shot* starts its cycle afresh. */
   private retrigger = 0
   /** False until the first block that renders a frame after the node is made or reset, which takes the start's values (`start`). */
   private started = false
+  /** A restart's crossfade and the last block's last outputs (the `CARRY_*` slots), in a typed array as the seed is: no double in a field. */
+  private readonly carry = new Float64Array(CARRY_SIZE)
 
   constructor(private readonly salt: number) {
     this.reset()
@@ -106,15 +140,38 @@ class Lfo implements DspNode {
 
   reset(): void {
     this.held.reset()
-    this.phase = 0
+    this.state[S_PHASE] = 0
     this.seed[0] = 0
     this.knots[0] = 0
     this.knots[1] = 0
-    this.previousGate = 0
-    this.level = 1
-    this.travelled = 0
+    this.state[S_GATE] = 0
+    this.state[S_LEVEL] = 1
+    this.state[S_TRAVELLED] = 0
     this.retrigger = 0
     this.started = false
+    this.carry.fill(0)
+  }
+
+  /**
+   * Its voice starts a note from silence (`DspNode.silenced`): nothing it wrote before is heard, and what it writes until the note's
+   * gate rises (the frame its Note node dips the gate for) is the cycle it had when the voice went silent. A restart in the 5 ms
+   * from here leaves from nothing, as a new voice's does; one after them crossfades as any.
+   */
+  silenced(): void {
+    const carry = this.carry
+    carry[LAST_OUT] = 0
+    carry[LAST_UNI] = 0
+    carry[CARRY_LEFT] = 0
+    carry[QUIET] = 1
+    carry[QUIET_FRAMES] = 0
+  }
+
+  /** The frames written since a start from silence, until they reach 5 ms. */
+  private countQuiet(frames: number, sampleRate: number): void {
+    const carry = this.carry
+    const written = (carry[QUIET_FRAMES] as number) + frames
+    carry[QUIET_FRAMES] = written
+    if (written >= Math.round(CARRY_SECONDS * sampleRate)) carry[QUIET] = 0
   }
 
   /**
@@ -124,9 +181,9 @@ class Lfo implements DspNode {
   private start(): void {
     const current = this.held.current
     const phase = current[PHASE] as number
-    this.phase = phase - Math.floor(phase)
-    this.level = (current[FADE] as number) > 0 ? 0 : 1
-    this.travelled = 0
+    this.state[S_PHASE] = phase - Math.floor(phase)
+    this.state[S_LEVEL] = (current[FADE] as number) > 0 ? 0 : 1
+    this.state[S_TRAVELLED] = 0
     this.seedFromParams()
     this.knots[0] = 0
     this.draw()
@@ -180,8 +237,13 @@ class Lfo implements DspNode {
       this.start()
       this.started = context.frames > 0
     } else if ((latched[SEED] as number) > 0 || (latched[VOICES] as number) > 0) this.reseed()
-    if (context.hop > 1) this.renderHops(context, out, uni)
-    else this.renderFrames(context, out, uni, io.inputs[0]?.[0] ?? null, varying)
+    // What a restart leaves from is read back from an output only where something reads it: an unread one is not heard, and its
+    // buffer may be shared (`NodeIO.read`).
+    const read = io.read
+    const readOut = out !== undefined && read[0] === 1 ? 1 : 0
+    const readUni = uni !== undefined && read[1] === 1 ? 1 : 0
+    if (context.hop > 1) this.renderHops(context, out, uni, readOut, readUni)
+    else this.renderFrames(context, out, uni, io.inputs[0]?.[0] ?? null, varying, readOut, readUni)
   }
 
   /**
@@ -189,7 +251,7 @@ class Lfo implements DspNode {
    * third slower than before block mode in a process where no LFO had rendered in block mode (V8 optimised the two paths
    * together; the Perlin's loop lost an inline the same way).
    */
-  private renderFrames(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined, gate: Float32Array | null, varying: number): void {
+  private renderFrames(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined, gate: Float32Array | null, varying: number, readOut: number, readUni: number): void {
     const { frames, sampleRate } = context
     const tempo = tempoOf(context)
     const held = this.held
@@ -199,8 +261,15 @@ class Lfo implements DspNode {
     let depth = current[DEPTH] as number
     let fade = current[FADE] as number
     let fadeStep = fade > 0 ? 1 / (fade * sampleRate) : 1
-    const { knots, seed } = this
-    let { phase, previousGate, level, travelled, retrigger } = this
+    const { knots, seed, carry } = this
+    const state = this.state
+    let phase = state[S_PHASE] as number
+    let previousGate = state[S_GATE] as number
+    let level = state[S_LEVEL] as number
+    let travelled = state[S_TRAVELLED] as number
+    let retrigger = this.retrigger
+    // The crossfade's frames left, a whole count; the rest stays in `carry` (no double carried in the loop, rule 1).
+    let carryLeft = carry[CARRY_LEFT] as number
     // Under a buffer only what is under one is read again per frame: what is not holds its value for the block. Shape, Rate,
     // Sync and Depth enter the wave and the increment; Retrigger and Fade are read on a change (the fade's step costs a division).
     const shapeVaries = varying !== 0 && held.isBuffered(SHAPE)
@@ -236,11 +305,25 @@ class Lfo implements DspNode {
         const gateLevel = gate[i] as number
         if (gateLevel > 0.5 && previousGate <= 0.5 && retrigger !== FREE) {
           // A restart: *smooth* leaves from where it is, the cycle goes to Phase, the fade and one-shot's cycle begin, and a value is drawn.
+          // Under a fade the outputs crossfade from the frame before, as written (this block's, or the last block's last): none from silence.
           const from = knots[0] as number
           knots[0] = from + ((knots[1] as number) - from) * (phase * phase * (3 - 2 * phase))
           const start = current[PHASE] as number
           phase = start - Math.floor(start)
-          level = fade > 0 ? 0 : 1
+          if (fade > 0) {
+            level = 0
+            // Within 5 ms of a start from silence it leaves from nothing (`silenced`).
+            const quiet = carry[QUIET] === 1 && (carry[QUIET_FRAMES] as number) + i < Math.round(CARRY_SECONDS * sampleRate)
+            carry[QUIET] = 0
+            const heldOut = readOut === 0 || quiet ? 0 : i > 0 ? ((out as Float32Array)[i - 1] as number) : (carry[LAST_OUT] as number)
+            const heldUni = readUni === 0 || quiet ? 0 : i > 0 ? ((uni as Float32Array)[i - 1] as number) : (carry[LAST_UNI] as number)
+            if (heldOut !== 0 || heldUni !== 0 || carryLeft > 0) {
+              carry[CARRY_OUT] = heldOut
+              carry[CARRY_UNI] = heldUni
+              carryLeft = Math.round(CARRY_SECONDS * sampleRate)
+              carry[CARRY_SPAN] = 4 * carryLeft
+            }
+          } else level = 1
           travelled = 0
           // `draw()`, written out.
           const state = ((seed[0] as number) + 0x6d2b79f5) >>> 0
@@ -263,11 +346,23 @@ class Lfo implements DspNode {
         const from = knots[0] as number
         wave = from + ((knots[1] as number) - from) * (phase * phase * (3 - 2 * phase))
       } else wave = Math.sin(2 * Math.PI * phase)
-      // The fade scales both outputs; at its end `level` is 1 and the scale is `depth` exactly.
+      // The fade scales both outputs; at its end `level` is 1 and the scale is `depth` exactly. After a restart, the crossfade.
       const scale = depth * level
       const value = wave * scale
-      if (out) out[i] = value
-      if (uni) uni[i] = (value + scale) / 2
+      if (carryLeft > 0) {
+        // The weight on the held value, sin²(π/2 · left/length): 1 at the restart's frame, 0 a frame after the last (a raised cosine).
+        carry[CARRY_WEIGHT] = carryLeft / (carry[CARRY_SPAN] as number)
+        sinTurnAt(carry, CARRY_WEIGHT)
+        const sine = carry[CARRY_WEIGHT] as number
+        const kept = sine * sine
+        const taken = 1 - kept
+        if (out) out[i] = kept * (carry[CARRY_OUT] as number) + taken * value
+        if (uni) uni[i] = kept * (carry[CARRY_UNI] as number) + taken * ((value + scale) / 2)
+        carryLeft -= 1
+      } else {
+        if (out) out[i] = value
+        if (uni) uni[i] = (value + scale) / 2
+      }
 
       if (level < 1) {
         level += fadeStep
@@ -292,21 +387,28 @@ class Lfo implements DspNode {
         knots[1] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
       }
     }
-    this.phase = phase
-    this.previousGate = previousGate
-    this.level = level
-    this.travelled = travelled
+    state[S_PHASE] = phase
+    state[S_GATE] = previousGate
+    state[S_LEVEL] = level
+    state[S_TRAVELLED] = travelled
     this.retrigger = retrigger
+    carry[CARRY_LEFT] = carryLeft
+    if (carry[QUIET] === 1) this.countQuiet(frames, sampleRate)
+    // The last frame as written, read back once here rather than stored every frame (an unread output's as 0: nobody heard it).
+    if (frames > 0) {
+      carry[LAST_OUT] = readOut === 0 ? 0 : ((out as Float32Array)[frames - 1] as number)
+      carry[LAST_UNI] = readUni === 0 ? 0 : ((uni as Float32Array)[frames - 1] as number)
+    }
   }
 
   /**
    * Block mode: each rendered frame is the last of the `hop` frames it stands for, bit for bit the full render's: the phase, the
-   * fade and one-shot's count move on by the `hop − 1` frames before it, wrapping and drawing as the full render would, then the
+   * fade, a restart's crossfade and one-shot's count move on by the `hop − 1` frames before it, wrapping and drawing as the full render would, then the
    * frame is made, then one frame more. The executor hands a node in block mode no buffer and no gate (a wired gate keeps it at
    * full rate, ADR-0005), so the held parameters hold for the block and the gate is not read. Kept out of `process`, whose loop
    * stays as it is; the settings are read here again, not passed in (a double passed to a call is boxed).
    */
-  private renderHops(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined): void {
+  private renderHops(context: ProcessContext, out: Float32Array | undefined, uni: Float32Array | undefined, readOut: number, readUni: number): void {
     const { frames, hop, sampleRate } = context
     const current = this.held.current
     const shape = Math.round(current[SHAPE] as number)
@@ -316,12 +418,19 @@ class Lfo implements DspNode {
     const oneShot = retrigger === ONE_SHOT
     const fade = current[FADE] as number
     const fadeStep = fade > 0 ? 1 / (fade * sampleRate) : 1
-    const { knots, seed } = this
-    let { phase, level, travelled } = this
+    const { knots, seed, carry } = this
+    const state = this.state
+    let phase = state[S_PHASE] as number
+    let level = state[S_LEVEL] as number
+    let travelled = state[S_TRAVELLED] as number
+    // A carry left by a restart in a full block before (the gate is not read here, so none starts).
+    let carryLeft = carry[CARRY_LEFT] as number
     // A switch to one-shot starts its cycle from where it is, as the full render does.
     if (oneShot && this.retrigger !== ONE_SHOT) travelled = 0
     this.retrigger = retrigger
     for (let i = 0; i < frames; i++) {
+      // The carry's `hop − 1` frames before the rendered one at once: a whole count, so the same as one at a time.
+      if (carryLeft > 0) carryLeft = carryLeft > hop - 1 ? carryLeft - (hop - 1) : 0
       for (let k = 1; k < hop; k++) {
         if (level < 1) {
           level += fadeStep
@@ -357,8 +466,19 @@ class Lfo implements DspNode {
       } else wave = Math.sin(2 * Math.PI * phase)
       const scale = depth * level
       const value = wave * scale
-      if (out) out[i] = value
-      if (uni) uni[i] = (value + scale) / 2
+      if (carryLeft > 0) {
+        carry[CARRY_WEIGHT] = carryLeft / (carry[CARRY_SPAN] as number)
+        sinTurnAt(carry, CARRY_WEIGHT)
+        const sine = carry[CARRY_WEIGHT] as number
+        const kept = sine * sine
+        const taken = 1 - kept
+        if (out) out[i] = kept * (carry[CARRY_OUT] as number) + taken * value
+        if (uni) uni[i] = kept * (carry[CARRY_UNI] as number) + taken * ((value + scale) / 2)
+        carryLeft -= 1
+      } else {
+        if (out) out[i] = value
+        if (uni) uni[i] = (value + scale) / 2
+      }
       if (level < 1) {
         level += fadeStep
         if (level > 1) level = 1
@@ -382,9 +502,15 @@ class Lfo implements DspNode {
         knots[1] = (((t ^ (t >>> 14)) >>> 0) / 0x100000000) * 2 - 1
       }
     }
-    this.phase = phase
-    this.level = level
-    this.travelled = travelled
+    state[S_PHASE] = phase
+    state[S_LEVEL] = level
+    state[S_TRAVELLED] = travelled
+    carry[CARRY_LEFT] = carryLeft
+    if (carry[QUIET] === 1) this.countQuiet(frames * hop, sampleRate)
+    if (frames > 0) {
+      carry[LAST_OUT] = readOut === 0 ? 0 : ((out as Float32Array)[frames - 1] as number)
+      carry[LAST_UNI] = readUni === 0 ? 0 : ((uni as Float32Array)[frames - 1] as number)
+    }
   }
 }
 

@@ -221,6 +221,21 @@ Things that shipped without the check their plan asked for.
   field (one path today); no test pins the dropped-wire sentence for a file that holds the sampler's old `freq`; the
   probe's `noinline` pass was not run on the sampler's and the comb's per-frame `exp2`; `compare-pitch-nodes.ts`'s comb
   cases at the 20 Hz and 8 kHz clamps measure nothing (the worst case is unaffected).
+- **T19 The CPU harness has no rows for the channel strip.** Since I5 step 13 a mute, a solo and a blocked send fade on the
+  strip, and the allocation probe has a row for it (`alloc/strip/mute-fade`, 0 B), but nothing times the strip: rows for a strip
+  at rest, one fading and one whose sends fade would keep what the fade costs in view (step 13's review timed it by hand: a strip
+  costs about 1.9 times its rest cost for the two blocks of a fade; [baselines](reference/baselines.md#engine-pi-i5)).
+- **T20 The allocation probe asserts no row.** Every row, those that must read 0 among them (`alloc/strip/mute-fade`), is printed
+  as JSON by `npm run measure` (written to `cpu-alloc.json` with `MEASURE_OUT_DIR`) and read by hand into the campaign's README and
+  [baselines](reference/baselines.md); a row that stops reading 0 is caught only when someone reads it. Assert the rows that must
+  read 0.
+- **T21 The build test's buffer floor reads the whole process.** `tests/harness/cpu-build.test.ts` asserts
+  `arrayBufferBytes > copies * 128 * 4`, and `cpu-build.ts` takes that figure from the process-wide
+  `process.memoryUsage().arrayBuffers` before and after the build (lines 93 to 111). When earlier builds' buffers are freed inside
+  the measured window it reads 0 or less: 5 of about 2,900 measurements under four parallel workers (30 of 30 read 361916 alone).
+  It failed once in a full `npm test` during I5 step 13 and passes alone; the floor before the step (4096) fails the same as the
+  new one (6144), so the step did not cause it. Proposal: assert the instrument's own buffer sizes, and keep the process delta for
+  `npm run measure` only. Changing the assertion is the owner's call.
 
 ## Engine
 
@@ -436,6 +451,9 @@ Things that shipped without the check their plan asked for.
   *steal* 1.10 in every run (I4b 0.84 and 0.85); *Drop* 4.74 (I4b 0.84 and 5.39). No site was found: the site report names none, and
   *power* alone in a fresh process reads about 16 B a block on both codes
   ([cost pass](measurements/engine-pi-i5/cost-pass/README.md#the-allocation-probe)).
+  In I5 step 13 *steal*'s trials read 0.5 to 7.9 B a block, in runs with two spare voices and with four alike. *power* flips between
+  1.64 and 12.7 B a block with the shape of the LFO's code, though the LFO is dormant in that scene: a cheaper version of step 13's
+  LFO read 12.7, the one kept 1.643, and the site sampler names no site. The row is a fragile check for a change to a node.
 - **X25 An audio track's clip automation is dropped when a quantized launch's boundary falls in the second half of a frame.**
   The automation takes the clip in frame k, the start rounds to k + 1, and the horizon's `finish` runs with no clip playing,
   so the clip's lanes are finished before the clip plays. It predates I4a (the same through `mixSegment` before whole
@@ -602,14 +620,73 @@ Things that shipped without the check their plan asked for.
     ring a loud note held up falls to −6 dBFS;
   * the LFO: a fade set to 0 while it fades steps to the full level; a restart under *smooth* with a `phase` above 0 lands
     mid-curve; a seed set under *smooth*, then a switch to *random*, holds the old value until the wrap; a start reads `phase` and
-    `fade` at the block's start;
+    `fade` at the block's start. Since step 13 a restart under a fade crossfades from the value last heard; what a reused voice or
+    a wake leaves it to start from is X47. The test "the first frame after a restart is the frame before it" (`toBe`) holds only
+    because `sinTurnAt(0.25)²` is 1 + 6.7e-9, below float32's resolution, so a refit of the sine polynomial could break it;
+    setting the kept weight to exactly 1 on the restart frame would make it hold by construction;
   * the comb: a three-octave jump up leaves −55.0 dBFS above 8 kHz and a jump from note 33 to 21 −41.8, both outside the check;
     under a buffered pitch with damping, blocks of 1 and 128 leave the read up to 1e-5 frames apart;
   * cost: a delay or a ping-pong fed silence costs 11 to 13% more than I4b's until it sleeps (0.14 to 0.27 µs); the EQ's gain rows
     under a curve 6 to 11% more; a 4× `Oversampler` holds about 12 KB; the row `node/envelope/velocity-ramp/block` times a path
-    the executor never runs;
+    the executor never runs; since step 13 the reverb's predelay under a curve or a route costs 20.7% more
+    (`modulation/reverb/predelay` 6.18 and 6.44 µs against 5.17 and 5.28, loaded; a held reverb as before), and a glide after a
+    knob move about 0.7 µs a block more for about 0.3 s; the LFO 7 to 14% more in the node runner since step 13 (`node/lfo` 1.58 →
+    1.69 to 1.73 µs, the crossfade's bookkeeping), unchanged in the modulation runner;
+  * step 13's mute and solo fade: `engine/mix-fade.ts` copies the switch fade's curve because `src/core/instrument/index.ts` does
+    not export `fadeCurve` and `fadeTurn`; export them and share one. The first mute or solo of a track that sends allocates one
+    fade per return on the audio thread, about 1.1 KB, once: make it when the send is added;
+  * step 13's predelay glide runs the reverb's dearer loop for about 0.3 s, though the read is within 0.01 frame of its target
+    after 0.2 s;
+  * step 13's four spare voices: the build figures of the 128-copy cap in [limits](reference/limits.md) (7.1 to 7.2 ms at 32 × 4,
+    6.5 at 16 × 8) were measured with two spares. Four cost every shape more (interleaved, loaded): 16 × 8 +9 to 18% (160 copies of
+    the voice stage, not 144; heap +11%), 32 × 4 +6 to 12%, 8 × 1 +6 to 17% (heap +16%); an edit's blocks after the install 39 → 42
+    for the flagship at 32 × 4 ([baselines](reference/baselines.md#engine-pi-i5)). Retake them on a quiet machine;
   * `describeNode` (`patch/node-shape.ts`) never returns on a module that contains a use of itself. The editor refuses such a
     module and a file's is dropped on load, so nothing reaches it; a depth limit as `flatten.ts` has would close it.
+- **X41 What the ADRs could say after I5's step 13** (the owner's call, as every ADR change is):
+  * ADR-0012 rule 1 says per-note randomness is never seeded by the slot, but a source set to differ per voice is (rule 5's voice
+    salt, `voiceSeed`), so a change of allocation moves its render. Rule 1 should say so;
+  * a free-running oscillator (`retrigger` *free*) starts a note at whatever phase its slot's copy has, so a change of allocation
+    moves such renders too: four spare voices moved the Factory's *organ stab*, whose stealing notes now start in other slots
+    ([step 13's moved renders](measurements/engine-pi-i5/step-13-moved-renders.md)). ADR-0007 or ADR-0012 could say so;
+  * ADR-0008 rule 4 could name mute, solo and the send gates as users of the switch fade, and ADR-0014's `reverb` row the
+    predelay's glide (99% in 0.1 s).
+- **X42 A chord of five or more notes on a full pool still cuts.** Four spare voices (I5 step 13) fade up to four steals in one
+  chord; the fifth and later are cut at full level, with four spares as with two: chords of five and six notes on a full pool of 8
+  read −0.8 and +3.2 dBFS in the largest second difference (two spares +3.7 and +7.1; step 13's review). More spares cost every
+  shape memory and build time. A fix that costs no memory: hold the fifth and later stealers back by the fade's 3 ms, until a spare
+  is free.
+- **X43 The steal's fade is a straight line.** A stolen voice fades out over 3 ms on a straight line, and its corners are what hold
+  a four-note chord on a full pool at −36.9 dBFS in the largest second difference: four fades start and end on the same frames
+  (the same chords on 16 voices, where nothing steals, read −45.4). A raised cosine, as the switch fade has (decision 330), would
+  round them. ADR-0007 rule 4 and decision 256 give the 3 ms, not the shape, so no rule changes; it moves the 16 reference renders
+  that steal, so it goes with a retake.
+- **X44 The reverb's predelay on a jump.** Since I5 step 13 a predelay that jumps (a preset change, a stepped curve) glides there
+  in 0.1 s, so the reverb swoops in pitch for about 0.3 s where it ticked. Only jumps of 40 ms or less never move the read
+  backwards: 0 → 100 ms reads the line backwards for 44 ms, and 100 → 0 ms runs the read at up to 3.28 times speed, where the
+  four-point read has no band limit, so the highs fold back (a 15 kHz sine: −22 dBFS on average below 13 kHz, −11 in the loudest
+  window, −130 before). The review's option: crossfade two taps on a jump of more than a few ms, and glide only small or slow
+  moves. Tripwire: the owner's answer to [listening row 51](measurements/engine-pi-i5/listening-2.md) (the tick or the swoop).
+- **X45 An exposed sub-bass still thumps softly at a mute.** The 5 ms fade of a mute or a solo (I5 step 13) leaves a soft thump on
+  a low tone: a 40 Hz sine at 0.8 muted at its peak reads above 200 Hz −16.7 dBFS with no fade, −35.2 with 5 ms, −50.4 with 10
+  ms, −64.9 with 20 ms. Tripwire: a thump heard when a bass is muted or soloed out.
+- **X46 A sample played above its pitch aliases.** The sampler reads between two frames with a straight line and has no band
+  limit, so a bright sample played higher folds its highs back: a bright 220 Hz saw as a sample puts energy off its harmonics at
+  −31 dB at +7 semitones, −23.5 at +12 and −18 at +24 ([the review before the landing](active/REPORT-pi-review-2026-12.md#five-faults),
+  fault 3). The owner left it for after the merge. A fix needs mipmapped samples (a half-rate copy per octave, made when the sample
+  loads, which costs memory) and a four-point read, with a test against an FFT; an audio clip's re-pitch reads the same way and
+  should be looked at with it.
+- **X47 An LFO under a fade on a reused voice starts from the last note.** Since I5 step 13 `restartStage` calls `silenced()`
+  where a voice starts from silence, and the LFO then leaves from nothing for 5 ms of time: a gate that rises within them is
+  covered. One that rises later (an envelope's output as the gate, a delayed or derived gate) finds the previous note's cycle
+  playing at its old level until the rise, then drops to 0. The tremolo probe gated by `env.out` (a 1 ms attack) peaks at 0.294
+  in the first 5 ms on a reused voice against 0.008 on a fresh one, the same before step 13, so it is no regression. Proposal, not
+  built: `silenced()` also sets the fade's level to 0 when `fade` is above 0, as `start()` does, so a reused voice's LFO is silent
+  until its first restart as a new one is, and the 5 ms window can go. Its cost: a reused voice's first frames under a fade change
+  (a free LFO with a fade fades in again on a reused voice), so the golden set and the reference set need a recheck. With it, a
+  second proposal: call `silenced()` also when an LFO wakes (its own switch, a module use, backward dormancy; `resumeSwitch` in
+  `switch.ts` does not today), so a restart on a wake's first frame cannot leave from a value last heard long ago, which today only
+  the wake's own 5 ms fade covers.
 
 ## Effects and audio editing
 
@@ -644,6 +721,13 @@ Things that shipped without the check their plan asked for.
   (`library/clips.ts`) and `canonicalPortableSignature` test the node type against `'xy'`, but the type is `'xyPad'`,
   so a pad's range, step and curve never count: two graphs that differ only there match. Fixing it changes stored
   signatures, so it goes with the catalog bump at I6. Found while planning I2.
+- **L10 Two library saves give every preset its sound's copy.** Since I5 step 13 `saveProjectPreset` keeps a preset's own
+  voice settings: it reuses a stored copy only when the signature and everything the preset's values do not restore are equal
+  (the voice settings, the route depths, the parameters a snapshot does not capture, names, panels, the note graph, module
+  definitions), and stores a new copy under the same signature otherwise. Saving a sound to the library with its presets
+  (`captureLibraryAsset`) and adding a preset to a linked sound (`presetToLibrary`, `addPresetToSound`) still give each preset
+  the sound's copy, because the bundle validator requires a preset's `revisionId` to equal its sound's. Lifting that rule is a
+  format decision for the owner ([the review's fault 5](active/REPORT-pi-review-2026-12.md#five-faults)).
 
 ## Controls and panels
 

@@ -260,6 +260,12 @@ export interface DspNode {
    * 8 and 9): false, and it runs on and is asked again at its next silent turn. Without it, at rest. Allocates nothing.
    */
   atRest?(): boolean
+  /**
+   * Only for a node that leaves from what it last wrote (the LFO's restart under a fade): its voice starts a note from silence, so
+   * nothing it wrote since its last frame is heard; it leaves from nothing. Called where a voice that was not sounding starts
+   * (`restartStage`), never in a block. Allocates nothing.
+   */
+  silenced?(): void
 }
 
 /** `DspNode.live`'s first output bit: inputs take bits 0 to 15, outputs bits 16 to 29 (a mask stays a small integer). */

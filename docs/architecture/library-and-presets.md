@@ -20,7 +20,12 @@ configuration, channel override (signed as `stereo` for Auto and 2, with the cou
 a use is set to bypass when inactive (`whenInactive`) and a module's bypass pairs (signed only where it declares them),
 and the voice count (and the lane count when there is more than one lane) participate. The other voice settings (mode,
 priority, glide, the unison detune, spread and blend) are values, as a knob is: they travel in the payload of an insert,
-a save and *Duplicate*, break no link and no preset, and a preset recall leaves them as the track has them. A `voices`
+a save and *Duplicate*, break no link and no preset, and a preset recall leaves them as the track has them. A preset
+reuses a stored revision of its signature only when everything its own values and sample choices do not restore is equal
+(`saveProjectPreset`: the voice settings whole, every route's depth, the parameters it does not capture, names and panels;
+not positions or wire ids); otherwise it stores a revision of its own under the same signature, so a preset
+saved to the library and inserted brings its own voice settings and depths, never another preset's. Updating a preset drops
+the revision it leaves if no other preset uses it, as deleting one does. A `voices`
 that is a plain number, in a file, a revision or a stored catalog, is read as the count with the defaults
 (`readLegacyVoices` rewrites a revision before its comparison with its sanitized form, as `readLegacyChannels` does). A
 switch (`active`) is a value, not structure: it is stored once it is set, never filled and never signed, so a preset or a snapshot

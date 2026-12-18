@@ -5,6 +5,7 @@ import { SampleBank } from '../sample'
 import { Instrument } from './instrument'
 import { createNonFiniteCount } from './sanitize'
 import { FADE_SECONDS } from './voice'
+import { SPARE_VOICES } from './voice-pool'
 
 /*
  * Stealing (ADR-0007 rule 4) on real voices: the 3 ms fade measured as a discontinuity, the cuts, the order, and the reset.
@@ -89,20 +90,23 @@ describe('a steal fades the stolen voice out', () => {
     expect(Math.max(...results)).toBeGreaterThan(-70)
   })
 
-  it('a third steal within 3 ms, with both spares fading, cuts the voice it steals: a step as loud as the sine', () => {
+  it('a steal within 3 ms of as many steals as there are spares, every spare fading, cuts the voice it steals: a step as loud as the sine', () => {
     const instrument = instrumentOf(sinePatch(), 1)
     const out = new Float32Array(30 * BLOCK)
-    instrument.noteOn(45, 0.1)
+    instrument.noteOn(57, 0.1)
     let at = renderInto(instrument, out, 0, 20 * BLOCK)
-    instrument.noteOn(45, 0) // fades the first note out in spare 1's place
-    at = renderInto(instrument, out, at, 64)
-    instrument.noteOn(45, 0.1) // fades the silent second note: the last spare
-    at = renderInto(instrument, out, at, 64)
+    // One steal per spare, all inside the first one's fade: each fades its victim (silent and 220 Hz sines in turn, the last a sine) in a
+    // spare's place, so at the last every spare is fading.
+    const gap = Math.floor(FADE / (SPARE_VOICES + 1))
+    for (let steal = 0; steal < SPARE_VOICES; steal++) {
+      instrument.noteOn(57, steal % 2 === 0 ? 0 : 0.1)
+      at = renderInto(instrument, out, at, gap)
+    }
     const cutAt = at
-    instrument.noteOn(45, 0) // both spares fading: the third note is cut, its voice reset and restarted silent in place
-    expect(instrument.voiceNotes().map(({ slot, fading }) => [slot, fading])).toEqual([[0, true], [1, true], [2, false]])
+    instrument.noteOn(57, 0) // every spare fading: this note is cut, its voice reset and restarted silent in place
+    expect(instrument.voiceNotes().map(({ slot, fading }) => [slot, fading])).toEqual([...Array.from({ length: SPARE_VOICES }, (_, slot) => [slot, true]), [SPARE_VOICES, false]])
     renderInto(instrument, out, at, 8 * BLOCK)
-    // The cut voice was at about 0.08 (64 frames into its sine): the step's corner is near −20 dBFS, where a fade's is near −63.
+    // The cut voice was at about 0.07 (28 frames into a 220 Hz sine at 0.1): the step's corner is near −23 dBFS, where a fade's is near −63.
     expect(dbfs(largestSecondDifference(out, cutAt - 2, cutAt + 2))).toBeGreaterThan(-26)
     expect(out.subarray(cutAt + 2 * FADE).every((value) => value === 0)).toBe(true)
   })
@@ -113,7 +117,7 @@ describe('a steal fades the stolen voice out', () => {
     instrument.noteOn(64, 0.1) // 60 never sounded
     expect(instrument.voiceNotes()).toEqual([{ slot: 0, pitch: 64, number: 1, fading: false, released: false }])
     instrument.render(BLOCK)
-    instrument.noteOn(67, 0.1) // both spares still free: 64 fades in its place, 67 starts in the first spare
+    instrument.noteOn(67, 0.1) // every spare still free: 64 fades in its place, 67 starts in the first spare
     expect(instrument.voiceNotes().map(({ slot, pitch, fading }) => [slot, pitch, fading])).toEqual([[0, 64, true], [1, 67, false]])
   })
 })
@@ -307,11 +311,15 @@ describe('a stolen voice starts from reset()', () => {
     const instrument = instrumentOf(envelopePatch(), 1)
     instrument.noteOn(60, 1)
     for (let block = 0; block < 10; block++) instrument.render(BLOCK)
-    instrument.noteOn(62, 1)
-    instrument.render(32)
-    instrument.noteOn(64, 1)
-    instrument.render(32)
-    instrument.noteOn(67, 0.7) // both spares fading: 64's voice (slot 2) is cut, reset, and plays 67
+    // One steal per spare inside the first fade: 60, then each stealer but the last, fade out in the spares.
+    const gap = Math.floor(FADE / (SPARE_VOICES + 1))
+    for (let steal = 0; steal < SPARE_VOICES; steal++) {
+      instrument.noteOn(62 + steal, 1)
+      instrument.render(gap)
+    }
+    instrument.noteOn(67, 0.7) // every spare fading: the last stealer's voice (the last spare) is cut, reset, and plays 67
+    expect(instrument.voiceNotes().map(({ slot, pitch, fading }) => [slot, pitch, fading]).at(-1)).toEqual([SPARE_VOICES, 67, false])
+    expect(instrument.voiceNotes().filter(({ fading }) => fading)).toHaveLength(SPARE_VOICES)
     const cut = new Float32Array(6 * BLOCK)
     renderInto(instrument, cut, 0, cut.length)
     const fresh = instrumentOf(envelopePatch(), 1)

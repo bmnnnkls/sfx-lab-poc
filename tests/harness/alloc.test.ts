@@ -8,7 +8,7 @@ import { switchState } from '../../src/core/instrument/switch'
 import { effectiveParamKey, powerNodeKey } from '../../src/core/patch'
 import { POWER_BYPASS, POWER_IDLE, POWER_OFF, POWER_RUNNING, POWER_SLEEPING, POWER_UNHEARD, POWER_UNREAD, type PowerStatus } from '../../src/core/engine/power-report'
 import type { Engine } from '../../src/core/engine/engine'
-import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene, ROUTING_CYCLE, isRoutingCase, routingScene, POWER_OWNER, powerScene } from './alloc'
+import { DROP, type SceneRun, type Window, allocRow, arpScene, stereoVoiceCase, arrangementScene, automationScene, countInScene, DORMANCY_CYCLE, dormancyScene, downmixGraphCase, exampleScene, liftedGraphCase, measureWindow, newestPatch, newestScene, noNotesScene, sessionAudioScene, stealScene, sleepScene, switchScene, telemetryScene, unisonScene, useSwitchScene, ROUTING_CYCLE, isRoutingCase, routingScene, POWER_OWNER, powerScene, STRIP_MUTE_CYCLE, stripMuteFadeCase } from './alloc'
 
 // The node with a latency that `scene/switch-bypass` switches (`latent-node.ts`): added to the registry for this file.
 vi.mock('../../src/core/dsp/registry', async (importOriginal) => (await import('../harness/latent-node')).withLatentNode(await importOriginal<typeof import('../../src/core/dsp/registry')>(), (await import('../../src/core/dsp/active')).ACTIVE_SPEC))
@@ -502,5 +502,12 @@ describe('allocation probe', () => {
     const voice = stereoVoiceCase()
     expect(voice.row).toMatchObject({ type: 'graph', stereo: true })
     expect(() => voice.run(40)).not.toThrow()
+  })
+
+  it('runs the strip mute row: two strips muted, unmuted and turned round on its cycle', () => {
+    const mute = stripMuteFadeCase()
+    expect(mute.id).toBe('strip/mute-fade')
+    expect(mute.row).toMatchObject({ type: 'strip', stereo: true })
+    expect(() => mute.run(2 * STRIP_MUTE_CYCLE)).not.toThrow()
   })
 })

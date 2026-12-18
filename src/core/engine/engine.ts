@@ -1114,6 +1114,8 @@ export class Engine {
     const mix = this.mixContext
     // Tracks come after the ones they take sound from, so what they read from the boards is complete.
     if (this.mixStateStale) this.updateMixState()
+    // Every strip's fades move on by the block, heard or held, before anything of it is sent or mixed (I5 step 13).
+    for (let t = 0; t < tracks.length; t++) (tracks[t] as PlayableTrack).strip.startBlock(frames)
     this.sends.clear(frames)
     this.outputs.clear(frames)
     this.audioTaps.clear(frames)
@@ -1195,7 +1197,7 @@ export class Engine {
   /**
    * Works out, from every channel's mute and solo (the effective flags, through its groups), which channels are heard
    * and which sends are open (`mixState`, rules in docs/architecture/mixing-and-routing.md, "Mixer"). Done when something changes, never per
-   * sample.
+   * sample. A strip that starts or stops being heard, and a send that is blocked or unblocked, fade over the next 5 ms (`ChannelStrip`).
    */
   private updateMixState(): void {
     this.mixStateStale = false
@@ -1208,9 +1210,12 @@ export class Engine {
       sends: track.sendTargets(),
     }))
     const { heard, blocked } = mixState(channels)
-    for (const [id, track] of this.tracks) {
-      track.strip.audible = heard.has(id)
-      track.strip.blockedSends = blocked.get(id)!
+    for (let c = 0; c < channels.length; c++) {
+      const channel = channels[c] as MixChannel
+      const strip = this.tracks.get(channel.id)!.strip
+      // A change fades over 5 ms from the next block, on the strip and on each send it blocks or unblocks (I5 step 13).
+      strip.audible = heard.has(channel.id)
+      strip.setBlockedSends(blocked.get(channel.id)!, channel.sends)
     }
   }
 

@@ -52,6 +52,11 @@ interface DspNode {
    * about to stop it (ADR-0008 rules 8 and 9). Without it, a node is at rest. Allocates nothing.
    */
   atRest?(): boolean
+  /**
+   * Only for a node that leaves from what it last wrote (the LFO's restart under a fade): its voice starts a note from
+   * silence (`restartStage`), so nothing it wrote is heard; it leaves from nothing. Never called in a block. Allocates nothing.
+   */
+  silenced?(): void
 }
 /** Filled in place by the engine every block; never reallocated. Indexed by the order of `params` in the definition. */
 interface ParamFrame {

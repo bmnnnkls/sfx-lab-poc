@@ -1,6 +1,6 @@
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { Instrument, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
+import { Instrument, SPARE_VOICES, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
 import { compileInstrumentPlan } from '../../src/core/instrument/plan'
 import { MAX_VOICE_COPIES, defaultVoiceSettings } from '../../src/core/project'
 import type { VoiceSettings } from '../../src/core/project'
@@ -11,7 +11,7 @@ import { type MeasuredRow, measuredRow } from './timing'
 
 /*
  * What building an instrument costs (I3b step 6, decision 6): the flagship voice's instrument (`patches.ts`) at a voice count and a
- * unison lane count, `(count + 2) × lanes` copies of its voice stage (the two spares' too, ADR-0007 rule 4). A row is the time of
+ * unison lane count, `(count + SPARE_VOICES) × lanes` copies of its voice stage (the spares' too, ADR-0007 rule 4). A row is the time of
  * `instrumentFromPatch(...)` in ms (the plan compiled, every copy instantiated, the pool's one `ArrayBuffer` made), its trials one build
  * each after `BUILD_WARM_UP` untimed, with the plan's compile alone beside it (`planMs`), and the memory one instrument holds once
  * built: the typed arrays' backing stores (`arrayBufferBytes`, the buffer pool and every node's tables) and the JavaScript heap
@@ -45,7 +45,7 @@ export const BUILD_SHAPES: readonly BuildShape[] = [
 export interface BuildRow extends MeasuredRow {
   readonly count: number
   readonly lanes: number
-  /** Copies of the voice stage: `(count + 2) × lanes`. */
+  /** Copies of the voice stage: `(count + SPARE_VOICES) × lanes`. */
   readonly copies: number
   /** `count × lanes` is within the cap (`MAX_VOICE_COPIES`). */
   readonly withinCap: boolean
@@ -105,7 +105,7 @@ export const measureBuild = (shape: BuildShape, trials = BUILD_TRIALS, warmUp = 
     ...row,
     count: shape.count,
     lanes: shape.lanes,
-    copies: (shape.count + 2) * shape.lanes,
+    copies: (shape.count + SPARE_VOICES) * shape.lanes,
     withinCap: shape.count * shape.lanes <= MAX_VOICE_COPIES,
     planMs: sortedPlans[sortedPlans.length >> 1] as number,
     arrayBufferBytes: Math.round((arraysAfter - arraysBefore) / held),

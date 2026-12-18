@@ -15,8 +15,10 @@ and merges `feat/engine-pi` into `main` once.
 
 * **v16 finished**: the `v16-*.sfxlab.json` fixture of the final shape; the library catalog and bundle versions
   bumped (their graphs changed shape: I2 renamed four outputs and left both at 2; I3a kept the signatures' `stereo`
-  key and slot beside the new count, and the bump signs `channels` under its own key; I3b keeps `voices` as its count
-  alone while the other settings are the defaults, and the bump signs the settings whole), an older catalog moved to a
+  key and slot beside the new count, and the bump signs `channels` under its own key; `voices` stays signed as it is, the
+  count, with the lane count above one lane: a recall asks for an equal signature, so signing the other voice settings
+  would refuse a preset after a change of glide or mode, and since I5's step 13 a preset whose voice settings or route
+  depths differ from the stored copy's gets a copy of its own under the same signature), an older catalog moved to a
   backup key; BACKLOG L9's signature fix with that bump; `reference/formats-and-versions.md` updated. Project files below v16
   are refused and the v1–v15 migration chain is gone since I2 (its decision 1).
 * **The content rebuilt** in the DSL: Low Light, Glass Rain, the Starters, the demo project and the Factory, on
@@ -64,9 +66,6 @@ Open points from I5's UI rows (its ledger, step 11), for the UI review:
 * the phase rows' tooltips say "0 to 1 of a cycle" beside "0° to 360°";
 * *Randomize* leaves `drive` and the envelope's `delay`, `hold` and `loop` alone and caps `res` at 0.95, but a top-level
   control bound to `drive` or to a curve is still drawn.
-
-A tripwire for the listening pass: a restart of an LFO with a fade set drops its level to 0 and fades in, so a retriggered
-LFO's `uni` driving a gain drops for one frame at each restart.
 
 ## Steps (sketch)
 

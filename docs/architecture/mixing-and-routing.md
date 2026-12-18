@@ -393,6 +393,14 @@ slider (the same `track.volume`) and gains no other control; its header only str
   `mixState(channels)` (`engine/mix-state.ts`) is these rules as a pure function, with table tests;
   `Engine.updateMixState` calls it when a mute, solo, output, track, send or graph changes (`mixStateStale`), never per
   sample. The result is each strip's `audible` and its set of blocked send targets.
+* **Fades.** A strip that starts or stops being heard fades over 5 ms from the next block's start, and so does
+  each send it is blocked from or unblocked to (the gate's fade per return): a switch's fade (ADR-0008 rule 4, a raised
+  cosine, turned round from its level when the change is undone halfway; `engine/mix-fade.ts`). The engine moves every
+  strip's fades on by the block before it mixes it (`ChannelStrip.startBlock`, whether the track mixes or is held), so a
+  fade counts frames whatever the block cuts, and a Send node, which sends before the strip mixes, reads the block's gains.
+  The meter reads the faded signal. A strip's first block takes its state at once, so a project loaded, a track added or
+  a render started with a track muted is silent from its first frame; so is a send added to a track already blocked from
+  it. With no fade moving the strip and the gate run the paths they ran before, bit for bit.
 * **Buses in the engine.** A bus is a channel in the engine's track map, keyed by its group id: `GroupBusRuntime`, which
   shares the return's input, graph and taps code (`StereoBus`) and adds real send knobs. Each channel has an output (a
   bus id or none, in the engine's `routes`); `mixBlock` hands it its destination: the master's arrays at the block's

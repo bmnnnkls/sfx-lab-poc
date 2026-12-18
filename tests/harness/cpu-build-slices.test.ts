@@ -60,7 +60,8 @@ describe('the slice runner', () => {
       expect(row).toMatchObject({ id: 'build/slice/voice80/32x1@48', budget: 48 })
       expect(row.largestStep).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
       expect(row.slices).toBe(row.unitBlocks)
-      // 34 voices of 80 creates, their joins and the install, packed at most 48 a block: a few blocks over the units' share.
+      // 36 voices (32 and the spares) of 80 creates, their joins and the install, packed at most 48 a block: a few blocks over the units'
+      // share, at most 34.
       expect(row.slices).toBeLessThanOrEqual(Math.ceil(row.units / BUILD_UNITS_PER_BLOCK) + 34)
       // Installed after its first voice: about two blocks, where the whole build is some sixty.
       expect(row.installSlices).toBeLessThan(5)

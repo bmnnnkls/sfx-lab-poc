@@ -24,7 +24,7 @@ export interface InstrumentVoices {
   readonly unison: UnisonSettings
 }
 
-/** The voices of an instrument built for `voiceCount`: the count, and two spares a stolen voice fades out in while its stealer starts (ADR-0007 rule 4). */
+/** The voices of an instrument built for `voiceCount`: the count, and `SPARE_VOICES` spares a stolen voice fades out in while its stealer starts (ADR-0007 rule 4). */
 export const poolVoices = (voiceCount: number): number => Math.max(1, Math.floor(voiceCount)) + SPARE_VOICES
 
 /** The count and the unison of an instrument's voice settings (a count alone is one lane). */
@@ -476,7 +476,7 @@ class RestVoicesPart implements BuildPart {
  * The build of an instrument's plan (ADR-0010 rule 2): its buffer pool, sized for its voices and lanes (`BufferPool`), its lanes, and
  * its parts: the global stage (what the other two read), the shared stage, the first voice's copies of the voice stage (lane by lane,
  * then the voice put together), the automation over those, the other voices that sound now, a voice a note takes and a spare, the mix,
- * the replay and the install; then, after the install, the other voices (`VoiceSlots`, I4a decision 11): `(count + 2) × lanes` copies
+ * the replay and the install; then, after the install, the other voices (`VoiceSlots`, I4a decision 11): `(count + SPARE_VOICES) × lanes` copies
  * in all. A copy's salt is its slot and its lane: they depend only on the order of the notes, so a render is the same every time. Only
  * the count, the lanes and whether they spread decide what is built; the instrument made from the build takes the rest of the voice
  * settings when it is installed (`Instrument.setVoiceSettings`).

@@ -268,7 +268,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
       sync: 'Off: the rate is in hertz. Beat: the rate is in cycles per beat of the project tempo, so the LFO keeps time when the tempo changes. It follows the tempo, not the position in the song.',
       depth: 'How far the output swings.',
       phase: 'Where a cycle starts, from 0 to 1 of a cycle: read when the LFO starts and at each restart.',
-      fade: 'Time for the movement to grow from nothing to its full depth after the LFO starts or restarts. 0 is at once.',
+      fade: 'Time for the movement to grow from nothing to its full depth after the LFO starts or restarts. With a fade, a restart blends over 5 ms from where it was, so it does not click. 0 is at once.',
       retrigger: 'Note restarts the cycle at each rise of Retrig; free ignores it and runs on; one-shot restarts, runs one cycle and stays at its last value.',
       seed: 'The same seed always gives the same random values for random and smooth.',
       voices: 'Same (the default) gives every voice of a chord the same random values, so they move alike; differ gives each voice values of its own.',
@@ -346,7 +346,7 @@ export const nodeDocs: Readonly<Record<string, NodeDocs>> = {
     params: {
       size: 'The size of the room: a bigger one has a longer tail.',
       damping: 'How quickly the highs die away in the tail: more makes it darker.',
-      predelay: 'The gap before the reverb starts.',
+      predelay: 'The gap before the reverb starts. A change glides there, bending the pitch of the reverb a little as it moves.',
       mix: 'How much reverb is heard against the dry sound.',
       spread: 'On a stereo sound, how different the two sides\' rooms are: 0 is the same room on both, 1 makes the tail wide. Changing it rebuilds the graph it is in, so every tail there stops.',
     },

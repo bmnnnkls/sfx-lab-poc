@@ -11,6 +11,7 @@ import { VOICE_UNITS_PER_LANE, instrumentBuild, joinUnits } from './instrument-b
 import { compileGraphPlan, compileInstrumentPlan } from './plan'
 import { createNonFiniteCount } from './sanitize'
 import { nodeUnits } from './stage-build'
+import { SPARE_VOICES } from './voice-pool'
 
 /*
  * A build of a plan (ADR-0010 rule 2): its parts made step by step within a budget of units, the same nodes in the same order as a
@@ -44,7 +45,9 @@ describe('an instrument build', () => {
 
   it('counts every node’s units, each voice’s assembly, the automation over the instances, the mix and the install', () => {
     const build = instrumentBuild(plan, RATE, voices, new SampleBank())
-    const copies = (3 + 2) * 2
+    // The three voices and the spares, two lanes each.
+    const slots = 3 + SPARE_VOICES
+    const copies = slots * 2
     // The automation is wired over the first voice's lanes; each other voice joins it (I4a step 4: they are built after the install).
     const stage = (nodes: typeof plan.voice.nodes): number => nodes.reduce((sum, node) => sum + nodeUnits(node), 0)
     // The automation: a unit per `INSTANCES_PER_UNIT` instances, nodes of a stage grouped up to it, a node of more copies alone.
@@ -55,9 +58,9 @@ describe('an instrument build', () => {
       return units
     }
     const automation = wiring(plan.global.nodes.length, 1) + wiring(plan.shared.nodes.length, 1) + wiring(plan.voice.nodes.length, 2)
-    const joins = 4 * joinUnits(plan.voice.nodes.length, 2)
-    const install = 1 + Math.ceil(5 / INSTANCES_PER_UNIT)
-    expect(build.total).toBe(stage(plan.global.nodes) + stage(plan.shared.nodes) + copies * stage(plan.voice.nodes) + 5 * 2 * VOICE_UNITS_PER_LANE + automation + joins + 2 + install)
+    const joins = (slots - 1) * joinUnits(plan.voice.nodes.length, 2)
+    const install = 1 + Math.ceil(slots / INSTANCES_PER_UNIT)
+    expect(build.total).toBe(stage(plan.global.nodes) + stage(plan.shared.nodes) + copies * stage(plan.voice.nodes) + slots * 2 * VOICE_UNITS_PER_LANE + automation + joins + 2 + install)
   })
 
   it('places at most the budget a call, and a step bigger than the budget only alone: a single create', () => {

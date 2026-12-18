@@ -7,7 +7,7 @@
  * Run: node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/count-steals.ts [<out folder>]
  *
  * The counting wraps `VoicePool`'s steal and the LFO definition's `create` from here, in this process only: the engine carries no
- * counter. A steal is a *fade* (the victim fades out while the note starts in a spare), a *cut* (both spares fading) or an
+ * counter. A steal is a *fade* (the victim fades out while the note starts in a spare), a *cut* (every spare fading) or an
  * *unrendered* cut (a victim that had not rendered a frame of its note: a chord on too few voices). An LFO counts when it renders
  * a block on its random shape.
  *
