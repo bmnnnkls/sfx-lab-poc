@@ -634,6 +634,11 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
   62.89 (46.15, 47.04), eight lanes 124.6 and 127.8 (91.31, 95.63); at *High* 25.01 and 24.36 at one lane
   (`scripts/flagship-quality.ts`). ADR-0015 rule 6's budget is 40 µs a voice. Of the rise at one lane, about 3.6 µs is the oscillator's
   band-limited edges, 0.5 the content's route onto the width and 0.45 the filter (by swapping one node's file for I4b's).
+* **The walk** (the flagship, 32 × 4, `cpu-walk.json`; read at `91a9bfb` by step 13's performance review at a load of 4.8 to 5.1,
+  against I4b's [final run](../measurements/engine-pi-i4b/final/README.md), another day and another folder): a chord's note-on
+  **1101.6 µs, static 1061.1** (I4b 801 and 771, 37.5% more); a block with the switch toggled 540.4 µs, static 534.7 (406 and 403,
+  33% more). The review reads the rise as I5's oscillator and filter, not step 13: it matches the flagship voice's own rise,
+  16.05 / 11.74 = 1.37.
 * **Presets** (`per-voice` rows): fifteen rise over 10%, every one by the oscillator: the ten metal drums of the Factory and Low Light
   (6.62 to 7.08 to 8.44 to 8.94 µs, six squares each), Glass Rain's *pad* 1.12, the flagship at 1, 4 and 8 lanes 1.35 to 1.36,
   *unison-7* 1.27. 77 preset rows fall by more than 10% (*knocks*, two sines, by the oscillator; the others not attributed).
@@ -686,6 +691,20 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
   * Renders: *organ stab* alone moved, its stochastic check passing
     ([step-13-moved-renders.md](../measurements/engine-pi-i5/step-13-moved-renders.md)). The working set was retaken at `699f763`:
     `render-references.ts --verify` 61 of 61 hashes, `npm run golden` 184 exact; *organ stab*'s fingerprint the one that changed.
+  * Read again at `91a9bfb`, the step's last commit, a clean tree with the `silenced()` hook, by the performance review on
+    2026-12-18 (a one-minute load of 4 to 7.7, so these are not baselines either):
+    * The allocation probe, two runs: the same 220 rows, 11 of them not 0, none moved against the figures above.
+      `strip/mute-fade`, every LFO row, *live-arp-held* and *switch-bypass* read 0 in both. *Drop* reads 4.736 in both, the known
+      flip (BACKLOG X24: 0.594 and 4.74 have both been read).
+    * The scenes' sum 3.193 ms; the flagship voice 16.05, 63.3 and 126.0 µs at 1, 4 and 8 lanes.
+    * A start from silence (`restartStage`, ns a note, one voice's lanes): at 16 voices × 8 lanes 1287 to 1332, of which the
+      `silenced` loop is 1265 to 1278 (96 node runs a voice, 16 of them with the method) and the bare walk over the runs 430 to
+      458; at 16 × 1 121 to 130, the loop 116. That is 6 to 7% of the one-oscillator note-on block (1.84 µs in the same
+      session) and about 1% of a 16 × 8 voice's block (126 µs). BACKLOG X47 holds a way to make it cheaper.
+    * The worklet, five `steady` runs of 60 s on Low Light *Drop*: the first callback 1.377, 1.272, 1.427, 1.289 and 1.312 ms,
+      under the 2.127 ms limit (step 12 read 1.239 to 1.568); no underrun; p99 1.43 to 1.56 ms (step 12: 1.29 to 1.40 at a
+      load of 3.2 to 4.9). One callback in run 1 ran over the 2.667 ms quantum (2.744 ms wall time), with no build, command or
+      garbage collection in it ([the runs](../measurements/engine-pi-i5/worklet/README.md#under-load-at-91a9bfb)).
 
 * **The listening checks**, the owner's: the pairs of the first (after the filter) in
   [listening-1.md](../measurements/engine-pi-i5/listening-1.md), of the second (after the last step) in

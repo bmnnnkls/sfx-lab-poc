@@ -686,7 +686,12 @@ Things that shipped without the check their plan asked for.
   (a free LFO with a fade fades in again on a reused voice), so the golden set and the reference set need a recheck. With it, a
   second proposal: call `silenced()` also when an LFO wakes (its own switch, a module use, backward dormancy; `resumeSwitch` in
   `switch.ts` does not today), so a restart on a wake's first frame cannot leave from a value last heard long ago, which today only
-  the wake's own 5 ms fade covers.
+  the wake's own 5 ms fade covers. A third, from step 13's performance review (at `91a9bfb`): build a list per stage of the runs
+  that have `silenced`, when the stage is made, and call down it, not over every run. At 16 voices × 8 lanes that is 16 calls a
+  note instead of a check on each of 96 runs. The loop is about 96% of a start from silence today (1265 to 1278 of 1287 to 1332 ns
+  a note), about 13 ns a run, because the one call site sees every node type and so cannot be specialised by the JIT (the
+  just-in-time compiler). The whole start is about 1% of a 16 × 8 voice's block, so this is a small gain
+  ([baselines](reference/baselines.md#engine-pi-i5)).
 
 ## Effects and audio editing
 
