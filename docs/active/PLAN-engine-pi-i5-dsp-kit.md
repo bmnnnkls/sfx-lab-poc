@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). All twelve steps are done; the owner's second listening check, then `render-references.ts --verify`, and the landing are left."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 12 are done. Step 13 (five faults a review found, added by the owner on 2026-12-18) is being built; then the owner's second listening check, `render-references.ts --verify`, and the landing are left."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -510,6 +510,50 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
     `node/oscillator/saw` and `node/oscillator/pulse` rows (the owner's calls after step 10).
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification; **the
     owner's second listening check**, then `render-references.ts --verify` against the last set.
+13. **Five faults the review found.** Added by the owner on 2026-12-18 from
+    [the review before the landing](REPORT-pi-review-2026-12.md) (its faults 1, 2, 4 and 5, and listening row 33), so
+    that the second listening check hears them fixed. Fault 3 (a pitched sample aliases) is not in this step. Five parts
+    that share no code, built side by side:
+    * **Four spare voices.** `SPARE_VOICES` is 4 (it was 2), so a chord of up to four notes on a full pool fades every
+      voice it steals. ADR-0007 rule 4 says four, and rule 5 and `limits.md` count the spares' copies. *Check:* the
+      review's probe as a test: sine chords of three and of four notes, 8 voices, a 2 s release; the largest second
+      difference at a chord change is under −35 dBFS for both (the review read −45.7 and −38.0 with four spares, −6.9
+      and −1.5 with two). The build of 16 voices × 8 lanes and of 8 × 1 is measured before and after. The reference
+      renders that move are listed (`compare-render-sets.ts`; the review expects the Factory's *organ stab* only) and
+      the working set is retaken.
+    * **Mute and solo fade.** A track that stops or starts being heard (its mute, another track's solo, its group's)
+      fades over 5 ms on its strip, and so do its sends to the return tracks it is blocked from, as a switch's
+      crossfade does. A project loaded or a render started with a track muted has no fade: the track is silent from
+      the first frame. The meter follows the faded signal. *Check:* a sine at 0.8 muted and unmuted in the middle of
+      a block: the largest step between two frames is under 0.01 (it is 0.79 today), the track is exactly silent
+      from 5 ms after the mute, and the same for a solo on another track and for a send; the group bus tests that
+      read the level right after a mute read it after the fade. 0 bytes in the allocation probe's mute row.
+    * **The reverb's predelay glides.** A held predelay is read at whole frames as today, so no render moves. A
+      moved one glides to the new value and reads between frames on the way, as the comb's period does; it lands on
+      the whole frame. *Check:* the review's probe as a test: a 220 Hz sine through the reverb while the predelay goes
+      from 10 to 50 ms over half a second; the energy above 4 kHz is within 3 dB of a held predelay's (today 41 dB
+      over it). The same render cut into blocks of 1, 16, 128 and uneven sizes agrees within ADR-0012 rule 3's
+      tolerance. Golden exact.
+    * **A preset stores its own voice settings.** `saveProjectPreset` reuses a stored copy only when everything the
+      preset's values do not restore is equal (the voice mode, the priority, the glide, the routes' depths, and what
+      else the engineer finds); otherwise it stores a new copy under the same signature. The signature does not
+      change, so a preset is still recalled after a change of glide or mode (I3b's decision 11 and its test). No
+      format change. *Check:* preset A saved mono with a glide and preset B saved poly without, of the same patch:
+      B inserted from the library is poly with no glide and has its own route depths; A is still mono with a glide;
+      two presets that differ only in values still share one copy. I6's outline no longer has its version bump sign
+      the voice settings.
+    * **A restart under a fade does not click.** On an LFO with `fade` above 0, a restart carries the difference
+      between the last output and the first new one and takes it to 0 over 5 ms, on `out` and on `uni`, so neither
+      steps. With `fade` 0 a restart is as today. This replaces the owner's call of 2026-12-07 (the level drops to 0
+      at once). *Check:* listening row 33's render (a 233 Hz sine, a 4 Hz tremolo, a restart every 0.75 s, `fade`
+      0.3 s): the largest step at a restart is under 0.01 (0.25 today); the fade still reaches `depth` exactly; a
+      block-mode render (`hop` above 1) moves the carry on by the frames it stands for. Golden exact.
+
+    Then the listening page: row 33 becomes a pair (the click, and without it), and rows 46 to 49 are added (a
+    four-note chord on a full pool, a mute, a solo, a predelay sweep), each with the file from before this step.
+    *Check:* every suite, golden against the retaken set, every smoke group, the audio specs, the allocation probe
+    (every row at its figure before, the new rows 0), the link check; then step 12's last line: **the owner's second
+    listening check**, and `render-references.ts --verify`.
 
 ## Behavior changes
 
@@ -526,6 +570,11 @@ made at the high one; changing it while playing dips the sound for 10 ms and res
 filters' state. `1 bar` in a delay's list reads `1/1`. Nothing in the shipped content uses a new parameter; I6's
 rebuild does.
 
+From step 13: a chord of up to four notes played on a full pool no longer clicks (the Factory's *organ stab* did,
+four times). Muting, unmuting and soloing a track fade over 5 ms. Moving the reverb's predelay bends the pitch for
+a moment where it crackled. A preset saved from a patch that already has one keeps its own voice mode, priority,
+glide and route depths. An LFO with a fade no longer clicks when a note restarts it.
+
 ## Verification
 
 * The exit criteria above, by the quality tests in `npm test`.
@@ -538,6 +587,7 @@ rebuild does.
 * The two listening checks, each with its page of pairs and the owner's notes.
 * The worklet trace: five `steady` runs, the first callback under 2.127 ms (read by hand, P7).
 * Every smoke group and the audio specs before the last commit.
+* Step 13's five checks, each a test in `npm test`, and its list of moved renders in the campaign folder.
 * Not verified: denormals on an Intel machine; the worklet on another machine and in Firefox and Safari; the
   sound of `high` against `normal` beyond the tests' figures; the new parameters in a shipped patch (I6).
 
@@ -618,6 +668,10 @@ the high band (−37.9 dBFS above 8 kHz, against −63.9 for the cubic and −74
 After step 11 the owner made two more (2026-12-17): a phase is shown in degrees by default, as the Design says (I3b's
 default was turns; a browser that chose a unit keeps it); and the library's preview renders at the open project's quality,
 reading decision 8's "the project's quality" as the project being worked on, not the preview's own.
+After a review of the PI before the landing ([the report](REPORT-pi-review-2026-12.md)) the owner added step 13
+(2026-12-18): four spare voices, which changes ADR-0007 rule 4; a fade on mute and solo; a gliding predelay; a preset
+that keeps its own voice settings, the signature left as it is (the report's decision 3); and a restart under an LFO's
+fade without a click, which replaces the call of 2026-12-07 on it. The sampler's aliasing waits for the merge.
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
