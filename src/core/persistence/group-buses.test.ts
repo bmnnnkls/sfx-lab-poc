@@ -42,13 +42,13 @@ const loadedBus = (text: string) => parseOk(text).project.groups![0]!.bus
 
 describe('group buses in files', () => {
   it('loads a round-7 file unchanged: its groups are folders', () => {
-    const { project, warnings } = parseOk(fixture('v10-track-groups.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-track-groups.sfxlab.json'))
     expect(warnings).toEqual([])
     for (const group of project.groups!) expect(Object.keys(group).sort()).toEqual(expect.not.arrayContaining(['bus', 'muted', 'soloed']))
   })
 
   it('loads the committed bus fixture without warnings', () => {
-    const { project, warnings } = parseOk(fixture('v10-group-buses.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-group-buses.sfxlab.json'))
     expect(warnings).toEqual([])
     const [outer, folder, inner] = project.groups!
     expect(outer!.bus?.sends).toEqual({ track_return_a: 0.3 })

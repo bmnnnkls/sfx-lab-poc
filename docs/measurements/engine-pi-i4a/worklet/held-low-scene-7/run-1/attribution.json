@@ -1,0 +1,100 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 6,
+      "p50": 0.891,
+      "p99": 1.107,
+      "max": 1.107,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 21670,
+      "p50": 1.206,
+      "p99": 1.734,
+      "max": 2.771,
+      "over": 2
+    },
+    "slices": {
+      "count": 6,
+      "p50": 0.206,
+      "p99": 0.289,
+      "max": 0.289,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21676,
+      "p50": 1.206,
+      "p99": 1.733,
+      "max": 2.771,
+      "over": 2
+    },
+    "overQuantum": [
+      {
+        "relativeSeconds": 6.025608,
+        "ms": 2.696,
+        "renderMs": 2.472,
+        "threadMs": 2.695,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.002,
+        "withoutSliceMs": 2.6940000000000004,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 17.424512,
+        "ms": 2.771,
+        "renderMs": 2.767,
+        "threadMs": 2.767,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0,
+        "withoutSliceMs": 2.771,
+        "commandsBefore": [],
+        "collections": []
+      }
+    ]
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.031174,
+        "ms": 29.711,
+        "openingCallbackMs": 0.359,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 0.787
+          }
+        ],
+        "cause": "collection"
+      }
+    ],
+    "afterStart": 0,
+    "byCause": {
+      "command": 0,
+      "collection": 0,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 18,
+    "handlerMs": {
+      "count": 18,
+      "p50": 0.758,
+      "p99": 3.269,
+      "max": 3.269,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 0,
+    "minor": 203
+  }
+}

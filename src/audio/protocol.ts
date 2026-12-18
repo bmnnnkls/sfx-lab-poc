@@ -10,5 +10,9 @@ export type HostMessage = { readonly kind: 'command'; readonly command: EngineCo
 export type WorkletMessage =
   | { readonly kind: 'status'; readonly status: EngineStatus; readonly audioTime?: number }
   | { readonly kind: 'clock'; readonly clock: Pick<EngineStatus, 'tempo' | 'playing' | 'beat' | 'countIn' | 'run' | 'lap'>; readonly audioTime: number }
-  | { readonly kind: 'ready' }
+  /**
+   * The engine has prepared. `performanceNow` is what `typeof performance.now` reads in the worklet's global scope (`'function'` or
+   * `'undefined'`), recorded for the build budget, which counts work because the scope has no clock (I4a decision 3).
+   */
+  | { readonly kind: 'ready'; readonly performanceNow?: string }
   | { readonly kind: 'preparation-error'; readonly message: string }

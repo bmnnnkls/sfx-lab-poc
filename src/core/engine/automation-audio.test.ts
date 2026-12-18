@@ -66,7 +66,9 @@ for (const warp of ['off', 'repitch'] as const) it(`bounds lookahead at a newly 
   const e = new Engine(RATE); e.apply({ type: 'sample/add', sample }); diffProject(null, project).forEach(c => e.apply(c)); e.apply({ type: 'scene/launch', scene: 0 })
   const out = render(e, 128, 128)
   expect(out[16]).toBeCloseTo(Math.tanh(.8), 5)
-  for (const i of [17, 18, 19]) expect(out[i]).toBeCloseTo(Math.tanh(.2), 5)
+  // The lane stops with the clip, at frame 17, and hands the fader's base back from there: a ramp from 0.8 to 0.2 over 10 ms (80
+  // frames at 8 kHz; ADR-0004 "Rates and smoothing" rule 4), which the delay's tail plays from its first sample.
+  for (const i of [17, 18, 19]) expect(out[i]).toBeCloseTo(Math.tanh(.8 + ((.2 - .8) * (i - 16)) / 80), 5)
   expect(out[25]).toBe(0)
   expect(e.status().tracks.a?.playingClipId).toBeNull()
   expect(e.status().automation?.every(v => v.target.owner.kind !== 'track' || v.target.owner.trackId !== 'a')).toBe(true)

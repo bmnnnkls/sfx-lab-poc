@@ -1,4 +1,6 @@
 export { parseProject, serializeProject, type ParseResult } from './project-file'
 export { canonicalRecord, validateLibraryPayloads } from './validate-library'
 export { upgradeLibraryCatalog, canonicalPortableSignature } from './signature-migration'
+export { readLegacyChannels } from './legacy-channels'
+export { readLegacyVoices } from './legacy-voices'
 export { sanitizeArrangement } from './sanitize-arrangement'

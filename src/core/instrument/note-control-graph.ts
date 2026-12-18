@@ -1,29 +1,38 @@
-import { type ProcessContext, findNodeDefinition, paramOfPort } from '../dsp'
-import { type Patch, topologicalOrder } from '../patch'
-import { bufferKey, compileStage, processStage, setStageParam } from './compile'
+import { findNodeDefinition, paramOfPort } from '../dsp'
+import type { Patch } from '../patch'
+import { type RunningStage, instantiateStage, runStage, setStageParam, stageContext } from './executor'
+import { compileGraphPlan } from './plan'
+import { BufferPool, type PlanBuffer } from './pool'
+import { bufferKey } from './stages'
 
+const NO_SAMPLES = { get: () => undefined, loopOf: () => undefined }
 
 /** Dynamic counterpart of note-graph constant baking. Helpers retain normal wire ownership. */
 export class NoteControlGraph {
-  private readonly stage: ReturnType<typeof compileStage>
+  private readonly stage: RunningStage
   private readonly feeds: readonly { nodeId: string; paramId: string; sources: readonly Float32Array[] }[]
-  private readonly context: ProcessContext
   private readonly signature: string
   constructor(patch: Patch, sampleRate: number) {
-    this.context = { frames: 1, sampleRate, note: { frequency: 0, velocity: 0, gate: false, trigger: 0 }, samples: { get: () => undefined, loopOf: () => undefined } }
     this.signature = structure(patch)
     const nodes = patch.nodes.filter((node) => findNodeDefinition(node.type)?.global === true)
     const ids = new Set(nodes.map((node) => node.id))
     const helpers = { nodes, connections: patch.connections.filter((wire) => ids.has(wire.to.node) && ids.has(wire.from.node)) }
-    this.stage = compileStage(helpers, topologicalOrder(helpers) ?? [], sampleRate)
+    // Nothing dormant: the note graph reads the helpers' outputs from outside the plan (`feeds`), which no sink of it does.
+    const plan = compileGraphPlan(helpers, { sampleRate, dormancy: 'off' })
+    const buffers = new BufferPool(plan.graphFrames, 0, 0)
+    // One frame per call, no note, no tempo of its own (the default).
+    const context = stageContext(sampleRate, NO_SAMPLES)
+    context.frames = 1
+    this.stage = instantiateStage(plan.stage, plan.buffers, buffers, context)
     const feeds = new Map<string, { nodeId: string; paramId: string; sources: Float32Array[]; valid: boolean }>()
     for (const wire of patch.connections) {
       const paramId = paramOfPort(wire.to.port)
       if (!paramId || ids.has(wire.to.node)) continue
       const key = bufferKey(wire.to.node, paramId)
       const entry = feeds.get(key) ?? { nodeId: wire.to.node, paramId, sources: [], valid: true }
-      const source = this.stage.outputBuffers.get(bufferKey(wire.from.node, wire.from.port))
-      if (source) entry.sources.push(source); else entry.valid = false
+      const source = plan.outputs.get(bufferKey(wire.from.node, wire.from.port))
+      if (source !== undefined) entry.sources.push(buffers.channel(plan.buffers[source] as PlanBuffer, 0))
+      else entry.valid = false
       feeds.set(key, entry)
     }
     this.feeds = [...feeds.values()].filter((entry) => entry.valid)
@@ -38,9 +47,10 @@ export class NoteControlGraph {
   }
   setParam(nodeId: string, paramId: string, value: number): void { setStageParam(this.stage, nodeId, paramId, value) }
   process(write: (nodeId: string, paramId: string, value: number) => void): void {
-    processStage(this.stage, this.context)
+    runStage(this.stage)
     for (const feed of this.feeds) {
-      const value = feed.sources.reduce((sum, source) => sum + (source[0] ?? 0), 0)
+      let value = 0
+      for (const source of feed.sources) value += source[0] ?? 0
       if (Number.isFinite(value)) write(feed.nodeId, feed.paramId, value)
     }
   }

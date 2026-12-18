@@ -1,4 +1,4 @@
-import { findNodeDefinition, paramOfPort } from '../dsp'
+import { NO_VOICE, type ProbeBuffer, findNodeDefinition, hasChannelOverride, paramOfPort, probeOf } from '../dsp'
 import { describeNode } from './node-shape'
 import type { Patch, PatchNode } from './types'
 
@@ -6,7 +6,7 @@ import type { Patch, PatchNode } from './types'
 const CONTEXT = {
   frames: 1,
   sampleRate: 48000,
-  note: { frequency: 0, velocity: 0, gate: false, trigger: 0 },
+  voice: NO_VOICE,
   samples: { get: () => undefined, loopOf: () => undefined },
 } as const
 
@@ -31,14 +31,14 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   run.output.set(key(nodeId, portId), undefined)
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
   const definition = node && findNodeDefinition(node.type)
-  if (!node || !definition || definition.global !== true || definition.stereoCapable === true || depth > MAX_DEPTH) return undefined
+  if (!node || !definition || definition.global !== true || hasChannelOverride(definition) || depth > MAX_DEPTH) return undefined
   const outputIndex = definition.outputs.findIndex((port) => port.id === portId)
   if (outputIndex === -1) return undefined
 
-  const dsp = definition.create(CONTEXT.sampleRate)
+  const dsp = probeOf(definition, CONTEXT.sampleRate)
   const driven = drivenValues(patch, node, run, depth + 1)
   if (driven === undefined) return undefined
-  for (const [id, value] of Object.entries({ ...node.params, ...driven })) dsp.setParam(id, value)
+  for (const [id, value] of Object.entries({ ...node.params, ...driven })) dsp.set(id, value)
   // A wired input is a constant for this frame; an unwired one is null, so the node uses its own parameter.
   const inputs = definition.inputs.map((port) => {
     const sources = patch.connections.filter((c) => c.to.node === nodeId && c.to.port === port.id)
@@ -53,19 +53,19 @@ const outputValue = (patch: Patch, nodeId: string, portId: string, run: Evaluati
   })
   if (inputs.includes(undefined)) return undefined
   const outputs = definition.outputs.map(() => new Float32Array(1))
-  dsp.process(CONTEXT, inputs as Array<Float32Array | null>, outputs)
+  dsp.process(CONTEXT, inputs as Array<ProbeBuffer | null>, outputs)
   const value = outputs[outputIndex]?.[0]
   const resolved = value !== undefined && Number.isFinite(value) ? value : undefined
   run.output.set(key(nodeId, portId), resolved)
   return resolved
 }
 
-/** The parameters of a node that a wire drives and whose value could be worked out; undefined when a wire carries something that moves. */
+/** The parameters of a node that a binding drives and whose value could be worked out; undefined when a binding carries something that moves. A route adds to the base and sets nothing. */
 const drivenValues = (patch: Patch, node: PatchNode, run: Evaluation, depth: number): Record<string, number> | undefined => {
   const values: Record<string, number> = {}
   const sums = new Map<string, number>()
   for (const connection of patch.connections) {
-    const param = connection.to.node === node.id ? paramOfPort(connection.to.port) : undefined
+    const param = connection.to.node === node.id && connection.role !== 'route' ? paramOfPort(connection.to.port) : undefined
     if (param === undefined) continue
     const value = outputValue(patch, connection.from.node, connection.from.port, run, depth)
     if (value === undefined) return undefined
@@ -76,9 +76,9 @@ const drivenValues = (patch: Patch, node: PatchNode, run: Evaluation, depth: num
 }
 
 /**
- * The numbers a node is actually working with: its stored parameters, with each parameter that a wire drives replaced by
- * what the wire carries (resolved through controls, switches, pads and math on them). A parameter driven by something
- * that moves (an LFO into a socket) keeps its stored value here and is listed in `moving`: a picture can say so, but not draw it.
+ * The numbers a node is actually working with: its stored parameters, with each parameter that a binding drives replaced by
+ * what the wire carries (resolved through controls, switches, pads and math on them); a route is not summed, it adds to
+ * the base. A parameter driven by something that moves (an LFO into a socket) keeps its stored value here and is listed in `moving`: a picture can say so, but not draw it.
  */
 export const resolveParams = (patch: Patch, nodeId: string): { values: Record<string, number>; moving: ReadonlySet<string> } => {
   const node = patch.nodes.find((candidate) => candidate.id === nodeId)
@@ -88,7 +88,7 @@ export const resolveParams = (patch: Patch, nodeId: string): { values: Record<st
   const moving = new Set<string>()
   const sums = new Map<string, { total: number; ok: boolean }>()
   for (const connection of patch.connections) {
-    const param = connection.to.node === nodeId ? paramOfPort(connection.to.port) : undefined
+    const param = connection.to.node === nodeId && connection.role !== 'route' ? paramOfPort(connection.to.port) : undefined
     if (param === undefined) continue
     const value = outputValue(patch, connection.from.node, connection.from.port, run, 0)
     const entry = sums.get(param) ?? { total: 0, ok: true }

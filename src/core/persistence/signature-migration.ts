@@ -1,8 +1,12 @@
+import { MAX_CHANNELS } from '../dsp'
 import { LIBRARY_CATALOG_VERSION, validateBundleObjectBudget, type LibraryCatalog } from '../library'
+import { ROUTE_POLARITIES } from '../patch'
 import { compareCodeUnits } from '../shared'
 import { canonicalRecord } from './validate-library'
 import { sanitizePresetFields } from './sanitize-presets'
 import { isRecord } from './raw'
+import { readLegacyChannels } from './legacy-channels'
+import { readLegacyVoices } from './legacy-voices'
 
 const fail = (): never => { throw new Error('Unsupported or malformed legacy library signature. Original data retained; open the previous app to recover/re-export the asset.') }
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256
@@ -44,23 +48,31 @@ export const canonicalPortableSignature = (signature: unknown): string => {
   const [nodes, connections] = value
   if (!Array.isArray(nodes) || nodes.length > 10000 || !Array.isArray(connections) || connections.length > 100000) return fail()
   const normalized = nodes.map((node: unknown) => {
-    if (!Array.isArray(node) || node.length !== 4 || !text(node[0]) || typeof node[1] !== 'boolean' || typeof node[2] !== 'boolean') return fail()
+    if (!Array.isArray(node) || (node.length !== 4 && node.length !== 5) || !text(node[0]) || typeof node[1] !== 'boolean' || typeof node[2] !== 'boolean') return fail()
+    // A fifth entry is a channel override other than 2 (`graphShape`), which then signs `false` in the stereo slot: one form per graph.
+    const count = node.length === 5 ? node[4] : undefined
+    if (count !== undefined && (node[1] !== false || !Number.isInteger(count) || count < 1 || count > MAX_CHANNELS || count === 2)) return fail()
     const config = node[3]
     const configurable = ['control', 'xy', 'switch', 'selector'].includes(node[0])
     if (!configurable) { if (config !== null) return fail(); return node }
     if (!Array.isArray(config) || config.length > 256 || config.some(entry => !Array.isArray(entry) || entry.length !== 2 || !text(entry[0]) || typeof entry[1] !== 'number' || !Number.isFinite(entry[1]))) return fail()
     if (new Set(config.map(entry => entry[0])).size !== config.length) return fail()
-    return [node[0], node[1], node[2], [...config].sort()]
+    return [node[0], node[1], node[2], [...config].sort(), ...(count === undefined ? [] : [count])]
   })
   for (const c of connections) {
-    if (!Array.isArray(c) || c.length !== 4 || !Number.isInteger(c[0]) || c[0] < 0 || c[0] >= nodes.length || !text(c[1]) || !Number.isInteger(c[2]) || c[2] < 0 || c[2] >= nodes.length || !text(c[3])) return fail()
+    // A binding is a tuple of four; a route adds `'route'` and its polarity (`null` for the source's own).
+    if (!Array.isArray(c) || !(c.length === 4 || (c.length === 6 && c[4] === 'route' && (c[5] === null || ROUTE_POLARITIES.includes(c[5])))) || !Number.isInteger(c[0]) || c[0] < 0 || c[0] >= nodes.length || !text(c[1]) || !Number.isInteger(c[2]) || c[2] < 0 || c[2] >= nodes.length || !text(c[3])) return fail()
   }
   return JSON.stringify([normalized, [...connections].sort(tupleOrder)])
 }
 
-/** A preserving v1→v2 conversion, shared by local storage and strict bundle staging. Never publishes data. */
-export const upgradeLibraryCatalog = (input: unknown): LibraryCatalog => {
-  validateBundleObjectBudget(input)
+/**
+ * A preserving v1→v2 conversion, shared by local storage and strict bundle staging. Never publishes data. A node's `stereo` is
+ * read as its channel override first (`readLegacyChannels`), as the sanitizer reads it, and a numeric `voices` as the settings (`readLegacyVoices`), so the comparison below holds.
+ */
+export const upgradeLibraryCatalog = (raw: unknown): LibraryCatalog => {
+  validateBundleObjectBudget(raw)
+  const input = readLegacyVoices(readLegacyChannels(raw))
   if (!isRecord(input) || ![1, LIBRARY_CATALOG_VERSION].includes(input.version as number)) throw new Error('Unsupported library version; update SFX Lab. Original data retained.')
   if (input.version === LIBRARY_CATALOG_VERSION) return input as unknown as LibraryCatalog
   if (!Array.isArray(input.revisions) || !Array.isArray(input.items) || !Array.isArray(input.samples) || !Array.isArray(input.folders)

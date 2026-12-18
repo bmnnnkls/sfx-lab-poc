@@ -1,0 +1,12 @@
+--- 00:30:46 A load before: 2.34 3.48 4.36
+heap per instrument 10685876 arrayBuffers 2815084
+    00:30:47 load after: 2.34 3.48 4.36
+--- 00:30:47 B load before: 2.34 3.48 4.36
+heap per instrument 10116714 arrayBuffers 2815084
+    00:30:47 load after: 2.34 3.48 4.36
+--- 00:30:47 B load before: 2.34 3.48 4.36
+heap per instrument 10116714 arrayBuffers 2815084
+    00:30:47 load after: 2.34 3.48 4.36
+--- 00:30:47 A load before: 2.34 3.48 4.36
+heap per instrument 10685880 arrayBuffers 2815084
+    00:30:48 load after: 2.34 3.48 4.36

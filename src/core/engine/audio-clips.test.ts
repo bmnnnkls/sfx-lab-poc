@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createClip, createNote, type AudioClip } from '../project'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch } from '../patch'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000 // frames per beat at 120 bpm
@@ -218,7 +219,7 @@ describe('audio clips in the engine', () => {
   it('mix with instrument tracks, each launched independently', () => {
     const { engine, clip } = setup(dc(4 * BEAT))
     const midi = createClip('m', 4, [createNote(69, 0, 2)])
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'i', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [midi], volume: 1, voices: 4 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'i', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [midi], volume: 1, voices: defaultVoiceSettings(4) })
     engine.apply({ type: 'clip/launch', trackId: 'a', clipId: clip.id })
     const audioOnly = Math.max(...render(engine, 4800))
     engine.apply({ type: 'transport/stop' })

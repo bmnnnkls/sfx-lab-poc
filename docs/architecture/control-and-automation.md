@@ -12,19 +12,28 @@ expected node type and parameter ID. Names, panel order and canvas positions nev
 serialize these fields in a fixed order. Resolution checks every use before flattening and refuses ambiguous flat IDs;
 a replaced module or node type is incompatible, while absent nodes, parameters, returns and owners are missing.
 
-`enumerateControlTargets` walks graphs and nested definitions, including independent XY axes. Resolution provides the
+`enumerateControlTargets` walks graphs and nested definitions, including independent XY axes, and lists every parameter (what snapshots read); `enumerateAutomationTargets` is the same list for lane pickers, without the parameters latched as `'set'` (a seed, the voices: a curve on one is a value it never reads as a set, so a lane would do nothing), and neither *Show automation in clip* nor *Show automation on timeline* is offered on those. A `'rise'` one, the Switch's `on`, follows a curve as its state and stays offered. Nor is a `structural` parameter offered (a *Reverb*'s Spread, a *Downmix*'s Layout: a change rebuilds the graph, so a lane or a MIDI mapping on it would cut the graph's tails over and over); it stays in what snapshots and presets read and recall. An A/B morph holds it (switching at the midpoint) rather than sweeping it, and an armed recall applies it as a base value without recording a lane. Resolution provides the
 live `ParamSpec`, authored base, availability for performance and linear/hold interpolation. Scale conversion reuses
 `dsp/param-scale` (linear, logarithmic and exponential), clamps and snaps, and selectors use their configured count.
-Control configuration parameters can be inspected but are unavailable for performance. A wired parameter remains
-wire-driven: base edits still work, but runtime override is refused with “target the upstream control.” Detection uses
+Control configuration parameters can be inspected but are unavailable for performance. A parameter with a binding remains
+wire-driven (one with only routes keeps its knob and is automatable): base edits still work, but runtime override is refused with “target the upstream control.” Detection uses
 the flattened graph, so wires crossing module boundaries retain the same rule.
+
+**Switches are targets.** A node's `active` is a parameter its registry appends ([switching parts off](graphs-and-nodes.md#switching-parts-off)),
+so it resolves like any other: a snapshot captures it, a preset holds it, a MIDI mapping or a lane can drive it, and a wire on its
+socket drives it (above 0.5 is on). A module use's `active` is a graph target whose node is the use itself (`nodeType: 'module'`,
+`paramId: 'active'`; no other parameter belongs to a use, its knobs are the inner nodes' targets). Its value is the use's own
+`params.active` (an empty path) or a saved control value (a use inside other uses), else what an outer knob that exposes it gives,
+else on. The engine finds a use by its flat id among the plan's scopes, so `track/setParam`, automation and MIDI reach it as they reach
+a node. **A boolean holds**: every boolean parameter (a `step` of 1 over 0 to 1: `active`, a *Switch*'s `on`) interpolates by `hold`,
+so a morph switches it at its midpoint and an automation lane on it steps at its points, and never passes through a value between.
 
 `editControlBase` is a pure edit with an explicit result. Root/mixer edits use existing document fields. Values inside a
 module use go in optional `Project.controlValues`, a list of target/value records; they never edit the shared definition.
 Old exposed knob/control values on module uses remain defaults until an explicit target value supersedes them.
-Format **v2** adds this field; v1 migrates without changing authored values. The parser bounds the list (4096), path
+Format **v2** added this field (its v1 migration went with the chain at v16). The parser bounds the list (4096), path
 length (32) and ID lengths, rejects malformed values with warnings, deduplicates by canonical key and retains well-formed
-unavailable references. Committed v1 and v2 fixtures round-trip. Group/unlink rewrite saved routes, including all uses
+unavailable references. The committed `v16-instance-values` fixture round-trips. Group/unlink rewrite saved routes, including all uses
 when editing a shared definition. `remapControlTarget`/`remapControlValues` accept explicit routes and owner/node/module/
 return ID maps for duplication and future asset insertion, validate the destination and report failures without guessing.
 Deleting/replacing a graph leaves references explicitly unavailable rather than matching nodes by labels or position.
@@ -42,7 +51,8 @@ legacy unscoped commands retain their behavior. Runtime instrument parameters ar
 change atomically. Explicit begin/end boundaries use a unique merge key with no duration cutoff: long drags undo once,
 and consecutive gestures do not merge accidentally. Wheel bursts use an 800 ms inactivity boundary. Pointer cancellation ends the gesture and keeps its latest value;
 undo restores its starting value. Shared-definition panels keep the graph editor's authoring path. Panel, property and mixer
-`EffectiveValue` outputs show active Read/override values, show the base in a tooltip and provide re-enable/release. The pure
+`EffectiveValue` outputs show active Read/override values, show the base in a tooltip and provide re-enable/release, and a parameter a wire moves
+shows what the engine holds for it as *Modulated: x* while a graph editor of its owner is open ([control nodes and panels](control-nodes-and-panels.md)). The pure
 `effectiveControlReadouts` helper returns only active compatible overrides rather than every parameter on every frame.
 
 **A group as an owner.** A group's bus has a fader, pan, sends and an insert graph in domain `fx`; they resolve,
@@ -51,7 +61,7 @@ folder has nothing to control: its targets are missing, "The group has no bus". 
 on a return. Panel controls, MIDI learn, snapshots and presets (`SnapshotScope { owner: group, domain: 'fx' }`), sample
 bindings, the bounce and automation on the arrangement's timeline (below) reach a bus. A group has no clips or session
 cells to hold a lane, so the clip and slot parsers keep refusing a group owner with their unsupported-owner warning,
-*Show automation in clip* is not offered on a group's control, and touch on one authors its base in the Session; while
+*Show automation in clip* is not offered on a group's control (neither it nor *Show automation on timeline* on a parameter latched as `'set'`, above), and touch on one authors its base in the Session; while
 the arrangement plays it records into the bus's timeline lanes ([touch](#touch-automation-recording)). `ungroup`,
 `removeGroup` and a group losing its last track drop the control values, mappings and timeline lanes its bus owned;
 switching the bus off keeps them, unavailable, for undo.
@@ -67,8 +77,8 @@ normalized evaluation and compilation against current control specs. Clip lanes 
 instrument, note graph, insert effects or mixer. Missing/wired targets stay in the document with feedback and do
 not acquire runtime ownership. Group/unlink remap lane paths together with instance values and MIDI mappings.
 Return/master slots arrived in format **v5** (clip lanes in v4; v6 adds saved sounds; v7 adds library origins below; v8 adds optional delay divisions; v9 versions deterministic signatures; current format v10 adds track groups): optional `Clip.automation` / `AudioClip.automation`, at most 64 lanes per clip and
-2048 points per lane, bounded IDs/paths and finite numbers. The explicit v3→v4 migration drops formerly unknown
-lane data; v4→v5 drops formerly unknown return/master slot fields. Committed v1–v8 and v10 fixtures cover compatibility. Saved bases remain authored values.
+2048 points per lane, bounded IDs/paths and finite numbers. The v3→v4 and v4→v5 migrations (gone with the chain at v16) dropped formerly unknown
+lane data and return/master slot fields. The committed `v16-automation` and `v16-automation-slots` fixtures cover the round trips. Saved bases remain authored values.
 
 Each point holds a normalized value and linear/hold interpolation to the next point. Points are sorted, equal
 times collapse with last input winning, and the valid time interval is [0, clip length]. Before/after the point
@@ -81,10 +91,21 @@ preserve identities and rewrite the owner. Incompatible destination nodes remain
 from authored data, separately from the main thread's effective-value projection. The engine evaluates automation once per required sample in a bounded planning horizon, routing note writes
 immediately to the note runtime and retaining audio/mixer writes in reusable block curves. Instrument stages apply curves only to addressed DSP processors; varying helper
 buffers propagate to parameter-socket consumers without taking ownership away from the wire. Mono/stereo scratch
-buffers preserve port shape. Send sinks accept an optional segment offset so automated Send nodes write at the
-correct frame. Mixer volume/pan/post-fader sends read curves inside their sample loops. Unrelated processors keep
-normal block processing. An outer block is at most 128 frames; actual note actions split audio runs, while changing a
-note parameter alone does not split the mix. Curves survive every subrun and are sliced at its horizon-relative offset.
+buffers preserve port shape. Send sinks accept an optional offset so automated Send nodes write at the
+correct frame. Mixer volume/pan/post-fader sends read curves inside their sample loops. Curves are never smoothed; a write
+outside a horizon (an override, a base restored by a stop, a mode switch or a reconfigure: `writeAutomation`'s direct branch) is
+a set from outside and ramps over the parameter's `smoothMs` or a mixer level's 10 ms (ADR-0004 "Rates and smoothing" rule 4),
+except a note-graph parameter's and an expression control's, which go on at once. Inside a horizon a lane that stops (a scene
+switch, a clip's or region's end, a replaced slot) hands its value back the same way: its release (`AutomationWrite[2]`) has the
+target start the ramp from the lane's last value at that frame, whose frames `Engine.fillCurveTo` writes into the curve up to
+the next frame a lane writes there (any number of lanes may stop in one horizon), and with no lane after it the target runs it on
+after the horizon; the frames before a lane's first value carry on a ramp the target is still running, else the
+base. So a render split anywhere sounds the same. Unrelated processors keep
+normal block processing. An outer block is at most 128 frames and is mixed whole: a curve is planned for the block's
+frames, horizon by horizon, and handed to its target once (`Engine.mixBlock`), and only an instrument track's own global
+and voice stages split at its notes ([mixing and routing](mixing-and-routing.md#blocks-and-where-events-split)). A lane's
+hand-back in a target's first block ramps when it stops at a frame after 0 in the block, where it once jumped, since the
+whole block is planned before it renders.
 Planning stops at audio start/stop/replacement or the current one-shot end; newly started clips supply their new end
 before further planning. This keeps base restoration ahead of the first effect-tail sample.
 
@@ -110,8 +131,9 @@ cannot apply the pre-boundary parameter to the next sample's note. Transport and
 
 Note graphs compile input adjacency and reuse their output maps; effective lane metadata and alternating ownership
 maps are retained. Empty live/mapping outputs and per-track tap entries are reused only after downstream consumption.
-Deferred actions retain immutable event objects; legitimate bursts have no event cap. Clip ownership identities are
-constructed only for emitted events. The reviewed C3 scheduler compiles full undirected note-tap components,
+Deferred actions are rows of the note effects' own typed lists (a note effect keeps its pending and sounding notes in
+typed tables, [clips and arrangement](clips-and-arrangement.md)); legitimate bursts have no event cap, the lists growing by doubling
+outside the steady state. Clip ownership identities are numbers written only for emitted events. The reviewed C3 scheduler compiles full undirected note-tap components,
 including upstream sources and transitive readers. Components containing playing/queued notes automation or
 installed clocked helpers retain sample cadence; other components keep their existing interval processors, including
 autonomous generators. Topology edits rebuild the component/order caches; compatible note-graph scalar edits keep them. Deferred actions retain the original
@@ -121,7 +143,7 @@ queued ownership transitions conservatively retain sample cadence; uniform loops
 constant. Clocked helpers always retain sample cadence. Capacity acceptance remains open; see `docs/measurements/f1-fix/README.md`.
 
 Clip launch/retrigger/stop/empty-scene behavior follows the shared quantized launch queue. Audio one-shot boundaries
-split mix segments so automation releases when playback ends, including unwarped clips and tempo changes. Stop
+end a planning horizon so automation releases when playback ends, including unwarped clips and tempo changes. Stop
 clears lane/override ownership and restores bases while existing effect/release tails continue. `Bounce` configures
 its own `Engine` with `diffProject`, so clip and scene exports use exactly the live evaluator and no UI clock.
 
@@ -136,7 +158,7 @@ capture API was checked through Context7 `/reactjs/react.dev` on 2026-10-17.
 
 Production tests draw/undo/reload a looping filter sweep and compare captured worklet output across two loops with
 offline clip/scene samples. Unit tests cover normalized/scaled/stepped evaluation, uneven blocks, loop boundaries,
-BPM changes, wire-owned upstream controls, note helpers, one-shots, missing/disabled/empty lanes, edits, migrations,
+BPM changes, wire-owned upstream controls, note helpers, one-shots, missing/disabled/empty lanes, edits,
 MIDI/manual pickup/override/re-enable, relaunch and zero playback history/autosave writes. Note-graph lane scheduling
 can cost more CPU than audio/mixer lanes. Touch recording is described below.
 
@@ -156,7 +178,7 @@ lane editor; shortening is undoable and trims points. Show automation on a retur
 selected automation scene (scene 1 initially), creating it when empty. Editor keys reset point selection on slot changes,
 following React's state-reset contract checked through Context7 `/reactjs/react.dev` on 2026-10-17.
 
-Master effects and fader curves run per mix segment, including boundaries split by note events and audio endings.
+Master effects and fader curves run over each whole block; a curve's value in the block is planned horizon by horizon, up to the audio endings.
 Scene WAV exports launch the row's return/master slots and use the longest selected clip/slot for default duration.
 Clip WAV exports launch only that clip's lanes, keeping the return/master authored bases and normal effect routing.
 Production tests cover slot editing/trim/undo/reload, live status, no playback saves and real-worklet master-filter /

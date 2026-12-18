@@ -1,0 +1,219 @@
+Part 1. The three trees in their own folders, in the order S9 A B B A S9, three times. <repo> is the main checkout, <scratch> the session's scratch folder.
+--- 09:44:12 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 3.15 3.21 3.22
+voice nodes 80 outside 1 copies 128 all copies walked: on 319 µs, shared reader off 382 µs; per copy ns 2496
+walks in one toggle 258
+block at rest µs 7443 worst block of a toggle µs (median) 8241
+    load after: 3.69 3.33 3.26
+--- 09:44:17 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 3.69 3.33 3.26
+voice nodes 80 outside 1 copies 128 all copies walked: on 426 µs, shared reader off 387 µs; per copy ns 3327
+walks in one toggle 258
+block at rest µs 7140 worst block of a toggle µs (median) 8509
+    load after: 3.56 3.30 3.25
+--- 09:44:22 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 3.56 3.30 3.25
+voice nodes 80 outside 1 copies 128 all copies walked: on 321 µs, shared reader off 387 µs; per copy ns 2511
+walks in one toggle 258
+block at rest µs 6764 worst block of a toggle µs (median) 7781
+    load after: 3.91 3.38 3.28
+--- 09:44:27 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 3.91 3.38 3.28
+voice nodes 80 outside 1 copies 128 all copies walked: on 320 µs, shared reader off 380 µs; per copy ns 2502
+walks in one toggle 258
+block at rest µs 6739 worst block of a toggle µs (median) 7608
+    load after: 3.68 3.34 3.27
+--- 09:44:32 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 3.68 3.34 3.27
+voice nodes 80 outside 1 copies 128 all copies walked: on 437 µs, shared reader off 417 µs; per copy ns 3416
+walks in one toggle 258
+block at rest µs 6969 worst block of a toggle µs (median) 7860
+    load after: 3.47 3.30 3.25
+--- 09:44:37 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 3.47 3.30 3.25
+voice nodes 80 outside 1 copies 128 all copies walked: on 321 µs, shared reader off 410 µs; per copy ns 2506
+walks in one toggle 258
+block at rest µs 7235 worst block of a toggle µs (median) 8311
+    load after: 3.27 3.26 3.24
+--- 09:44:42 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 3.27 3.26 3.24
+voice nodes 80 outside 1 copies 128 all copies walked: on 346 µs, shared reader off 422 µs; per copy ns 2706
+walks in one toggle 258
+block at rest µs 7057 worst block of a toggle µs (median) 7913
+    load after: 3.17 3.24 3.23
+--- 09:44:47 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 3.17 3.24 3.23
+voice nodes 80 outside 1 copies 128 all copies walked: on 435 µs, shared reader off 418 µs; per copy ns 3395
+walks in one toggle 258
+block at rest µs 7050 worst block of a toggle µs (median) 7873
+    load after: 3.07 3.22 3.22
+--- 09:44:52 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 3.07 3.22 3.22
+voice nodes 80 outside 1 copies 128 all copies walked: on 319 µs, shared reader off 379 µs; per copy ns 2495
+walks in one toggle 258
+block at rest µs 6650 worst block of a toggle µs (median) 7529
+    load after: 2.91 3.19 3.21
+--- 09:44:56 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 2.91 3.19 3.21
+voice nodes 80 outside 1 copies 128 all copies walked: on 325 µs, shared reader off 426 µs; per copy ns 2541
+walks in one toggle 258
+block at rest µs 6901 worst block of a toggle µs (median) 7932
+    load after: 2.99 3.20 3.21
+--- 09:45:01 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 2.99 3.20 3.21
+voice nodes 80 outside 1 copies 128 all copies walked: on 419 µs, shared reader off 388 µs; per copy ns 3275
+walks in one toggle 258
+block at rest µs 6863 worst block of a toggle µs (median) 7567
+    load after: 3.07 3.21 3.22
+--- 09:45:06 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 3.07 3.21 3.22
+voice nodes 80 outside 1 copies 128 all copies walked: on 339 µs, shared reader off 395 µs; per copy ns 2650
+walks in one toggle 258
+block at rest µs 7690 worst block of a toggle µs (median) 8205
+    load after: 2.91 3.17 3.21
+--- 09:45:11 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 2.91 3.17 3.21
+voice nodes 80 outside 1 copies 128 all copies walked: on 337 µs, shared reader off 400 µs; per copy ns 2631
+walks in one toggle 258
+block at rest µs 7471 worst block of a toggle µs (median) 8095
+    load after: 2.92 3.17 3.20
+--- 09:45:16 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 2.92 3.17 3.20
+voice nodes 80 outside 1 copies 128 all copies walked: on 415 µs, shared reader off 389 µs; per copy ns 3241
+walks in one toggle 258
+block at rest µs 7295 worst block of a toggle µs (median) 7740
+    load after: 2.76 3.14 3.19
+--- 09:45:21 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 2.76 3.14 3.19
+voice nodes 80 outside 1 copies 128 all copies walked: on 339 µs, shared reader off 418 µs; per copy ns 2648
+walks in one toggle 258
+block at rest µs 6962 worst block of a toggle µs (median) 7447
+    load after: 2.62 3.10 3.18
+--- 09:45:26 B root: <repo> (revision: 08a8ba8 plus the whole step)
+    load before: 2.62 3.10 3.18
+voice nodes 80 outside 1 copies 128 all copies walked: on 341 µs, shared reader off 405 µs; per copy ns 2665
+walks in one toggle 258
+block at rest µs 6528 worst block of a toggle µs (median) 7619
+    load after: 2.49 3.06 3.17
+--- 09:45:31 A root: <scratch>/partA (revision: before part B: 08a8ba8 plus part A)
+    load before: 2.49 3.06 3.17
+voice nodes 80 outside 1 copies 128 all copies walked: on 439 µs, shared reader off 411 µs; per copy ns 3430
+walks in one toggle 258
+block at rest µs 7250 worst block of a toggle µs (median) 8906
+    load after: 2.37 3.03 3.15
+--- 09:45:36 S9 root: <repo>/.claude/worktrees/i4b-step10-base (revision: step 9, worktree at 2d96337)
+    load before: 2.37 3.03 3.15
+voice nodes 80 outside 1 copies 128 all copies walked: on 343 µs, shared reader off 404 µs; per copy ns 2679
+walks in one toggle 258
+block at rest µs 7902 worst block of a toggle µs (median) 9678
+    load after: 2.50 3.05 3.16
+
+Part 2. Two copies of each tree, in folders with a short and a long name. Same code as part 1. The code is the tree's, the folder's name is the only difference between the two copies.
+--- 09:47:18 root: <scratch>/copies/partA-1
+    load before: 4.23 3.68 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 418 µs, shared reader off 411 µs; per copy ns 3265
+walks in one toggle 258
+block at rest µs 6944 worst block of a toggle µs (median) 8265
+    load after: 4.14 3.67 3.40
+--- 09:47:23 root: <scratch>/copies/partA-longer-folder-name-2
+    load before: 4.14 3.67 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 338 µs, shared reader off 412 µs; per copy ns 2644
+walks in one toggle 258
+block at rest µs 6951 worst block of a toggle µs (median) 7772
+    load after: 3.88 3.62 3.39
+--- 09:47:28 root: <scratch>/copies/s9-1
+    load before: 3.88 3.62 3.39
+voice nodes 80 outside 1 copies 128 all copies walked: on 426 µs, shared reader off 411 µs; per copy ns 3327
+walks in one toggle 258
+block at rest µs 6993 worst block of a toggle µs (median) 8835
+    load after: 3.89 3.63 3.39
+--- 09:47:33 root: <scratch>/copies/s9-longer-folder-name-2
+    load before: 3.89 3.63 3.39
+voice nodes 80 outside 1 copies 128 all copies walked: on 343 µs, shared reader off 408 µs; per copy ns 2678
+walks in one toggle 258
+block at rest µs 7603 worst block of a toggle µs (median) 8516
+    load after: 3.66 3.59 3.38
+--- 09:47:38 root: <scratch>/copies/tree-1
+    load before: 3.66 3.59 3.38
+voice nodes 80 outside 1 copies 128 all copies walked: on 433 µs, shared reader off 416 µs; per copy ns 3386
+walks in one toggle 258
+block at rest µs 6747 worst block of a toggle µs (median) 7785
+    load after: 3.61 3.58 3.37
+--- 09:47:43 root: <scratch>/copies/tree-longer-folder-name-2
+    load before: 3.61 3.58 3.37
+voice nodes 80 outside 1 copies 128 all copies walked: on 347 µs, shared reader off 405 µs; per copy ns 2709
+walks in one toggle 258
+block at rest µs 6965 worst block of a toggle µs (median) 7807
+    load after: 3.72 3.60 3.38
+--- 09:47:48 root: <scratch>/copies/partA-1
+    load before: 3.72 3.60 3.38
+voice nodes 80 outside 1 copies 128 all copies walked: on 413 µs, shared reader off 425 µs; per copy ns 3223
+walks in one toggle 258
+block at rest µs 7104 worst block of a toggle µs (median) 7816
+    load after: 3.82 3.62 3.39
+--- 09:47:53 root: <scratch>/copies/partA-longer-folder-name-2
+    load before: 3.82 3.62 3.39
+voice nodes 80 outside 1 copies 128 all copies walked: on 340 µs, shared reader off 412 µs; per copy ns 2654
+walks in one toggle 258
+block at rest µs 7055 worst block of a toggle µs (median) 7969
+    load after: 3.84 3.63 3.40
+--- 09:47:58 root: <scratch>/copies/s9-1
+    load before: 3.84 3.63 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 412 µs, shared reader off 409 µs; per copy ns 3218
+walks in one toggle 258
+block at rest µs 7301 worst block of a toggle µs (median) 8077
+    load after: 3.85 3.64 3.40
+--- 09:48:03 root: <scratch>/copies/s9-longer-folder-name-2
+    load before: 3.85 3.64 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 420 µs, shared reader off 409 µs; per copy ns 3283
+walks in one toggle 258
+block at rest µs 7124 worst block of a toggle µs (median) 8224
+    load after: 3.86 3.64 3.40
+--- 09:48:08 root: <scratch>/copies/tree-1
+    load before: 3.86 3.64 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 437 µs, shared reader off 407 µs; per copy ns 3418
+walks in one toggle 258
+block at rest µs 6886 worst block of a toggle µs (median) 8007
+    load after: 3.79 3.63 3.40
+--- 09:48:13 root: <scratch>/copies/tree-longer-folder-name-2
+    load before: 3.79 3.63 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 339 µs, shared reader off 421 µs; per copy ns 2651
+walks in one toggle 258
+block at rest µs 6944 worst block of a toggle µs (median) 7991
+    load after: 3.73 3.62 3.40
+--- 09:48:18 root: <scratch>/copies/partA-1
+    load before: 3.73 3.62 3.40
+voice nodes 80 outside 1 copies 128 all copies walked: on 442 µs, shared reader off 411 µs; per copy ns 3453
+walks in one toggle 258
+block at rest µs 7418 worst block of a toggle µs (median) 8223
+    load after: 4.39 3.76 3.45
+--- 09:48:23 root: <scratch>/copies/partA-longer-folder-name-2
+    load before: 4.39 3.76 3.45
+voice nodes 80 outside 1 copies 128 all copies walked: on 343 µs, shared reader off 409 µs; per copy ns 2677
+walks in one toggle 258
+block at rest µs 7165 worst block of a toggle µs (median) 7991
+    load after: 4.12 3.71 3.43
+--- 09:48:28 root: <scratch>/copies/s9-1
+    load before: 4.12 3.71 3.43
+voice nodes 80 outside 1 copies 128 all copies walked: on 442 µs, shared reader off 415 µs; per copy ns 3454
+walks in one toggle 258
+block at rest µs 7775 worst block of a toggle µs (median) 7994
+    load after: 3.87 3.67 3.42
+--- 09:48:33 root: <scratch>/copies/s9-longer-folder-name-2
+    load before: 3.87 3.67 3.42
+voice nodes 80 outside 1 copies 128 all copies walked: on 347 µs, shared reader off 425 µs; per copy ns 2713
+walks in one toggle 258
+block at rest µs 7290 worst block of a toggle µs (median) 8111
+    load after: 3.96 3.69 3.43
+--- 09:48:38 root: <scratch>/copies/tree-1
+    load before: 3.96 3.69 3.43
+voice nodes 80 outside 1 copies 128 all copies walked: on 445 µs, shared reader off 410 µs; per copy ns 3477
+walks in one toggle 258
+block at rest µs 7549 worst block of a toggle µs (median) 8084
+    load after: 3.80 3.66 3.42
+--- 09:48:43 root: <scratch>/copies/tree-longer-folder-name-2
+    load before: 3.80 3.66 3.42
+voice nodes 80 outside 1 copies 128 all copies walked: on 376 µs, shared reader off 406 µs; per copy ns 2938
+walks in one toggle 258
+block at rest µs 6749 worst block of a toggle µs (median) 7711
+    load after: 3.74 3.65 3.42

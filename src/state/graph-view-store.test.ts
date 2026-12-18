@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { canvasKey, graphKey, livePath, useGraphViewStore } from './graph-view-store'
+import { canvasKey, flatUseId, graphKey, livePath, useGraphViewStore } from './graph-view-store'
 
 describe('graph view store', () => {
-  beforeEach(() => useGraphViewStore.setState({ viewports: {}, paths: {} }))
+  beforeEach(() => useGraphViewStore.setState({ viewports: {}, paths: {}, uses: {} }))
 
   it('keys a graph by its track and kind, and a canvas by the sub-patch open in it', () => {
     expect(graphKey('bass', 'patch')).toBe('bass:patch')
@@ -29,5 +29,27 @@ describe('graph view store', () => {
     expect(livePath(['a', 'b'], exists)).toEqual(['a', 'b'])
     expect(livePath(['a', 'gone', 'b'], exists)).toEqual(['a'])
     expect(livePath(['gone'], exists)).toEqual([])
+  })
+
+  it('remembers the use each level was entered through, and keeps those of the levels that stay', () => {
+    const store = useGraphViewStore.getState()
+    store.setPath('bass:patch', ['m1', 'm2'], ['u1', 'u2'])
+    expect(useGraphViewStore.getState().uses['bass:patch']).toEqual(['u1', 'u2'])
+    // Going back up keeps the first; a path set without uses knows none of the new levels.
+    store.setPath('bass:patch', ['m1'])
+    expect(useGraphViewStore.getState().uses['bass:patch']).toEqual(['u1'])
+    store.setPath('bass:patch', ['m1', 'm3'])
+    expect(useGraphViewStore.getState().uses['bass:patch']).toEqual(['u1', ''])
+    // Another module at a level has not the use its predecessor was entered through.
+    store.setPath('bass:patch', ['m2'])
+    expect(useGraphViewStore.getState().uses['bass:patch']).toEqual([''])
+  })
+
+  it('names a use by its flat id only while every use on the way is known', () => {
+    expect(flatUseId(['u1', 'u2'], 2)).toBe('u1/u2')
+    expect(flatUseId(['u1', 'u2'], 1)).toBe('u1')
+    expect(flatUseId(['u1', ''], 2)).toBeUndefined()
+    expect(flatUseId(['u1'], 2)).toBeUndefined()
+    expect(flatUseId([], 0)).toBeUndefined()
   })
 })

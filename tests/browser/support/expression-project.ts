@@ -1,22 +1,21 @@
 import { type AutomationLane, type InstrumentTrack, type Patch, type Project, createClip, createDefaultFxGraph, createEmptyProject, createNote } from '../../../src/core'
 
 /**
- * A sound that is a level, not a tone, so the audio tap's peak reads it: how far the held note's (bent) frequency is
- * from A4, 0.01 per semitone. Gated by the note, so a released voice is silent and is freed (with no envelope, the
- * voices of a looping clip would otherwise sound on together and add up).
+ * A sound that is a level, not a tone, so the audio tap's peak reads it: how far the held note's (bent) pitch is from A4,
+ * 0.01 per semitone (the Note's `pitch`, which an oscillator is bound to: the bend reaches it through the voice). Gated by the
+ * note, so a released voice is silent and is freed (with no envelope, the voices of a looping clip would otherwise sound on
+ * together and add up).
  */
 export const pitchLevelPatch: Patch = {
   nodes: [
     { id: 'n', type: 'note', x: 0, y: 0, params: {} },
-    { id: 'midi', type: 'hzToMidi', x: 0, y: 0, params: {} },
     { id: 'less', type: 'subtract', x: 0, y: 0, params: { b: 69 } },
     { id: 'scale', type: 'multiply', x: 0, y: 0, params: { b: 0.01 } },
     { id: 'gated', type: 'multiply', x: 0, y: 0, params: {} },
     { id: 'o', type: 'output', x: 0, y: 0, params: {} },
   ],
   connections: [
-    { id: 'w1', from: { node: 'n', port: 'frequency' }, to: { node: 'midi', port: 'hz' } },
-    { id: 'w2', from: { node: 'midi', port: 'out' }, to: { node: 'less', port: 'a' } },
+    { id: 'w1', from: { node: 'n', port: 'pitch' }, to: { node: 'less', port: 'a' } },
     { id: 'w3', from: { node: 'less', port: 'out' }, to: { node: 'scale', port: 'a' } },
     { id: 'w4', from: { node: 'scale', port: 'out' }, to: { node: 'gated', port: 'a' } },
     { id: 'w5', from: { node: 'n', port: 'gate' }, to: { node: 'gated', port: 'b' } },

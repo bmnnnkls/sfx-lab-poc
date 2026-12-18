@@ -1,0 +1,48 @@
+run 1: a
+scene/demo/1                        30.60 us/block  (164 nodes, 4 voices)
+scene/demo/2                        26.21 us/block  (164 nodes, 4 voices)
+load 4.79 5.05 4.77 -> 4.79 5.05 4.77  (/private/tmp/claude-502/t/a)
+run 2: b
+scene/demo/1                        41.94 us/block  (164 nodes, 4 voices)
+scene/demo/2                        28.98 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/b)
+run 3: o
+scene/demo/1                        31.67 us/block  (164 nodes, 4 voices)
+scene/demo/2                        27.42 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/o)
+run 4: f
+scene/demo/1                        32.79 us/block  (164 nodes, 4 voices)
+scene/demo/2                        28.26 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/f)
+run 5: e
+scene/demo/1                        38.22 us/block  (164 nodes, 4 voices)
+scene/demo/2                        28.56 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/e)
+run 6: y
+scene/demo/1                        35.09 us/block  (164 nodes, 4 voices)
+scene/demo/2                        34.51 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/y)
+run 7: y
+scene/demo/1                        34.54 us/block  (164 nodes, 4 voices)
+scene/demo/2                        28.68 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/y)
+run 8: e
+scene/demo/1                        33.86 us/block  (164 nodes, 4 voices)
+scene/demo/2                        27.27 us/block  (164 nodes, 4 voices)
+load 5.12 5.12 4.80 -> 5.12 5.12 4.80  (/private/tmp/claude-502/t/e)
+run 9: f
+scene/demo/1                        32.38 us/block  (164 nodes, 4 voices)
+scene/demo/2                        27.66 us/block  (164 nodes, 4 voices)
+load 5.11 5.11 4.80 -> 5.11 5.11 4.80  (/private/tmp/claude-502/t/f)
+run 10: o
+scene/demo/1                        30.76 us/block  (164 nodes, 4 voices)
+scene/demo/2                        26.63 us/block  (164 nodes, 4 voices)
+load 5.11 5.11 4.80 -> 5.11 5.11 4.80  (/private/tmp/claude-502/t/o)
+run 11: b
+scene/demo/1                        33.39 us/block  (164 nodes, 4 voices)
+scene/demo/2                        27.66 us/block  (164 nodes, 4 voices)
+load 5.11 5.11 4.80 -> 5.11 5.11 4.80  (/private/tmp/claude-502/t/b)
+run 12: a
+scene/demo/1                        29.59 us/block  (164 nodes, 4 voices)
+scene/demo/2                        27.10 us/block  (164 nodes, 4 voices)
+load 5.11 5.11 4.80 -> 5.11 5.11 4.80  (/private/tmp/claude-502/t/a)

@@ -1,0 +1,70 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 2,
+      "p50": 1.169,
+      "p99": 1.169,
+      "max": 1.169,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 21672,
+      "p50": 1.203,
+      "p99": 1.713,
+      "max": 2.526,
+      "over": 0
+    },
+    "slices": {
+      "count": 2,
+      "p50": 0.261,
+      "p99": 0.261,
+      "max": 0.261,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21674,
+      "p50": 1.2020000000000002,
+      "p99": 1.7120000000000002,
+      "max": 2.525,
+      "over": 0
+    },
+    "overQuantum": []
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.028402,
+        "ms": 27.079,
+        "openingCallbackMs": 0.293,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [],
+        "cause": "none"
+      }
+    ],
+    "afterStart": 0,
+    "byCause": {
+      "command": 0,
+      "collection": 0,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 18,
+    "handlerMs": {
+      "count": 18,
+      "p50": 0.796,
+      "p99": 3.399,
+      "max": 3.399,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 0,
+    "minor": 202
+  }
+}

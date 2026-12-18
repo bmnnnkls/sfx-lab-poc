@@ -1,0 +1,48 @@
+run 1: a  16:07  1 user, load averages: 4.96 5.11 4.78
+preset/reference/flagship/pattern                           45.22 us/block
+preset/reference/flagship/per-voice                         12.05 us/voice/block
+preset/reference/unison-7/pattern                           29.36 us/block
+preset/reference/unison-7/per-voice                          6.54 us/voice/block
+load 4.96 5.11 4.78 -> 4.96 5.11 4.78  (/private/tmp/claude-502/t/a)
+run 2: b  16:07  1 user, load averages: 4.96 5.11 4.78
+preset/reference/flagship/pattern                           60.27 us/block
+preset/reference/flagship/per-voice                         16.97 us/voice/block
+preset/reference/unison-7/pattern                           36.08 us/block
+preset/reference/unison-7/per-voice                          8.34 us/voice/block
+load 4.96 5.11 4.78 -> 4.88 5.09 4.78  (/private/tmp/claude-502/t/b)
+run 3: o  16:07  1 user, load averages: 4.88 5.09 4.78
+preset/reference/flagship/pattern                           53.94 us/block
+preset/reference/flagship/per-voice                         13.75 us/voice/block
+preset/reference/unison-7/pattern                           35.76 us/block
+preset/reference/unison-7/per-voice                          7.18 us/voice/block
+load 4.88 5.09 4.78 -> 4.88 5.09 4.78  (/private/tmp/claude-502/t/o)
+run 4: p  16:07  1 user, load averages: 4.88 5.09 4.78
+preset/reference/flagship/pattern                           47.10 us/block
+preset/reference/flagship/per-voice                         12.98 us/voice/block
+preset/reference/unison-7/pattern                           32.12 us/block
+preset/reference/unison-7/per-voice                          7.37 us/voice/block
+load 4.88 5.09 4.78 -> 4.88 5.09 4.78  (/private/tmp/claude-502/t/p)
+run 5: p  16:07  1 user, load averages: 4.88 5.09 4.78
+preset/reference/flagship/pattern                           46.51 us/block
+preset/reference/flagship/per-voice                         12.94 us/voice/block
+preset/reference/unison-7/pattern                           31.37 us/block
+preset/reference/unison-7/per-voice                          7.20 us/voice/block
+load 4.88 5.09 4.78 -> 4.88 5.09 4.78  (/private/tmp/claude-502/t/p)
+run 6: o  16:07  1 user, load averages: 4.88 5.09 4.78
+preset/reference/flagship/pattern                           49.45 us/block
+preset/reference/flagship/per-voice                         13.30 us/voice/block
+preset/reference/unison-7/pattern                           31.06 us/block
+preset/reference/unison-7/per-voice                          7.63 us/voice/block
+load 4.81 5.07 4.77 -> 4.81 5.07 4.77  (/private/tmp/claude-502/t/o)
+run 7: b  16:07  1 user, load averages: 4.81 5.07 4.77
+preset/reference/flagship/pattern                           60.05 us/block
+preset/reference/flagship/per-voice                         17.25 us/voice/block
+preset/reference/unison-7/pattern                           35.65 us/block
+preset/reference/unison-7/per-voice                          8.44 us/voice/block
+load 4.81 5.07 4.77 -> 4.81 5.07 4.77  (/private/tmp/claude-502/t/b)
+run 8: a  16:07  1 user, load averages: 4.81 5.07 4.77
+preset/reference/flagship/pattern                           44.59 us/block
+preset/reference/flagship/per-voice                         11.80 us/voice/block
+preset/reference/unison-7/pattern                           29.24 us/block
+preset/reference/unison-7/per-voice                          6.42 us/voice/block
+load 4.81 5.07 4.77 -> 4.81 5.07 4.77  (/private/tmp/claude-502/t/a)

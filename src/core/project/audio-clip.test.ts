@@ -23,6 +23,7 @@ import {
   createClip,
   sessionClipRef,
 } from '.'
+import { defaultVoiceSettings } from './voice-settings'
 
 const sample = (overrides: Partial<SampleInfo> = {}): SampleInfo => ({
   id: 'a'.repeat(64),
@@ -151,7 +152,7 @@ describe('audio tracks in the project', () => {
 
     expect(setClipAt(project, track.id, 0, midi)).toBe(project)
     expect(setClipNotes(project, sessionClipRef(track.id, 'x'), [])).toBe(project)
-    expect(setTrackVoices(project, track.id, 3)).toBe(project)
+    expect(setTrackVoices(project, track.id, defaultVoiceSettings(3))).toBe(project)
   })
 
   it('clampAudioClip repairs out-of-range and unknown values', () => {

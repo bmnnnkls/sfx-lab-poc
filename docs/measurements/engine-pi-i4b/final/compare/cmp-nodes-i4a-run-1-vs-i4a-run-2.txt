@@ -1,0 +1,85 @@
+A: commit e86b154, load 4.38 -> 4.27 (12 cores), runner vitest-native, node v24.22.1, v8 13.6.233.17-node.58, baseline true
+B: commit e86b154, load 4.55 -> 4.55 (12 cores), runner vitest-native, node v24.22.1, v8 13.6.233.17-node.58, baseline true
+id                        median A    median B     diff
+node/note                   0.2583      0.2455     5.2%
+node/midiCC                0.02715     0.02696     0.7%
+node/oscillator              1.230       1.169     5.2%
+node/noise                  0.2870      0.2870     0.0%
+node/geiger                 0.6353      0.6177     2.8%
+node/sampler                 1.647       1.611     2.2%
+node/sampler/stereo          1.505       1.471     2.3%
+node/tuning                 0.6489      0.5971     8.7%
+node/envelope               0.2244      0.2159     3.9%
+node/gain                   0.1221      0.1191     2.5%
+node/gain/stereo            0.2431      0.2438     0.3%
+node/filter                 0.4826      0.4774     1.1%
+node/filter/stereo          0.9718      0.9514     2.1%
+node/comb                    1.087       1.064     2.2%
+node/comb/stereo             2.194       2.152     1.9%
+node/lfo                     2.567       2.507     2.4%
+node/perlin                  2.277       2.212     2.9%
+node/random                 0.3362      0.3296     2.0%
+node/delay                   1.333       1.313     1.5%
+node/delay/stereo            2.667       2.646     0.8%
+node/reverb                  4.065       4.027     0.9%
+node/reverb/stereo           8.139       8.078     0.8%
+node/compressor              3.658       3.635     0.6%
+node/compressor/stereo       4.196       4.176     0.5%
+node/eq                     0.5162      0.5201     0.8%
+node/eq/stereo               1.037       1.045     0.8%
+node/output                0.01145     0.01121     2.1%
+node/trackIn                0.1110      0.1107     0.3%
+node/trackIn/stereo         0.1296      0.1263     2.7%
+node/trackOut              0.01134     0.01136     0.2%
+node/pan                    0.1329      0.1335     0.4%
+node/width                  0.1632      0.1585     3.0%
+node/pingPong                2.259       2.227     1.4%
+node/downmix               0.09686     0.09711     0.3%
+node/returnIn              0.04166     0.04146     0.5%
+node/masterIn              0.04129     0.04261     3.2%
+node/groupIn               0.04221     0.04245     0.6%
+node/send                  0.05282     0.04703    12.3%  <-- flagged
+node/trackAudio            0.04310     0.04195     2.7%
+node/control               0.07379     0.07268     1.5%
+node/xyPad                  0.1382      0.1358     1.8%
+node/switch                0.05015     0.04834     3.7%
+node/selector              0.04426     0.04202     5.3%
+node/led                   0.01233     0.01190     3.6%
+node/display               0.01213     0.01194     1.6%
+node/bar                   0.01184     0.01193     0.8%
+node/add                    0.3394      0.3352     1.2%
+node/multiply               0.3421      0.3365     1.7%
+node/invert                 0.2765      0.2714     1.9%
+node/min                    0.3388      0.3368     0.6%
+node/max                    0.3437      0.3393     1.3%
+node/clamp                  0.2871      0.2829     1.5%
+node/mapRange               0.4042      0.3975     1.7%
+node/quantize               0.7258      0.6408    13.3%  <-- flagged
+node/smooth                 0.5180      0.8533    64.7%  <-- flagged
+node/mix                    0.4039      0.4044     0.1%
+node/compare                0.6407      0.4422    44.9%  <-- flagged
+node/midiToHz               0.9107      0.9089     0.2%
+node/hzToMidi               0.9872      0.9836     0.4%
+node/subtract               0.3357      0.3371     0.4%
+node/divide                 0.3743      0.3693     1.4%
+node/abs                    0.2730      0.2718     0.4%
+node/constant              0.04597     0.04537     1.3%
+node/semitonesToRatio        1.417       1.424     0.5%
+node/ratioToSemitones       0.9283      0.9404     1.3%
+node/dbToGain                1.712       1.713     0.1%
+node/gainToDb                1.521       1.510     0.7%
+node/hzToMs                 0.5996      0.5849     2.5%
+node/msToHz                 0.6037      0.6212     2.9%
+node/sampleHold             0.5042      0.4965     1.5%
+node/schmitt                0.9334       1.117    19.6%  <-- flagged
+node/edge                   0.4430      0.4361     1.6%
+node/flipFlop               0.5786      0.5674     2.0%
+node/counter                0.6195      0.6116     1.3%
+node/clock                  0.4109      0.4043     1.6%
+node/divider                0.5769      0.5586     3.3%
+node/controlDelay           0.6248      0.6089     2.6%
+node/follower               0.4998      0.4917     1.6%
+node/level                   1.576       1.561     1.0%
+node/pitch                   11.27       11.00     2.5%
+node/oscillator/fm           1.258       1.230     2.2%
+81 rows, 5 flagged (limit 10%)

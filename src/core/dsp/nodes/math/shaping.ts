@@ -1,18 +1,19 @@
 import type { ParamSpec } from '../../types'
 import { CURVE_OPTIONS } from '../control-value'
 import { mathNode } from './math-node'
+import { fixedUnits } from '../build-units'
 
+/** Wide bounds: no real knob range, so bindings only (ADR-0004 "The value of a parameter" rule 7). */
 const BOUND = 100000
-const range = (id: string, label: string, initial: number): ParamSpec => ({ id, label, min: -BOUND, max: BOUND, default: initial })
+const range = (id: string, label: string, initial: number): ParamSpec => ({ id, label, min: -BOUND, max: BOUND, default: initial, bindingsOnly: true })
 
 /** How far the `exp` curve bends: 0 is straight, larger starts slower and ends faster. */
 const BEND = 3
 
-/** A 0..1 position bent by a curve; `log` is handled by the caller (it needs the output range). */
-const bent = (t: number, curve: number): number => (curve === 2 ? (Math.exp(BEND * t) - 1) / (Math.exp(BEND) - 1) : t)
-
 export const mapRangeNode = mathNode({
   type: 'mapRange',
+  // About twice a light node's work to make (the build harness).
+  buildUnits: fixedUnits(2),
   label: 'Map range',
   pure: true,
   operands: [{ id: 'in', label: 'In', default: 0 }],
@@ -23,25 +24,37 @@ export const mapRangeNode = mathNode({
     range('outMax', 'Out max', 1),
     { id: 'curve', label: 'Curve', min: 0, max: CURVE_OPTIONS.length - 1, default: 0, step: 1, options: CURVE_OPTIONS },
   ],
-  make: (params) => {
-    let inMin = 0
-    let span = 1
-    let outMin = 0
-    let outMax = 1
-    let curve = 0
+  make: ({ held, indexOf, lanes: { a, out } }) => {
+    const inMinAt = indexOf('inMin')
+    const inMaxAt = indexOf('inMax')
+    const outMinAt = indexOf('outMin')
+    const outMaxAt = indexOf('outMax')
+    const curveAt = indexOf('curve')
+    /** In min, the span of the input range, out min, out max and the curve's index. */
+    const settings = Float64Array.of(0, 1, 0, 1, 0)
     return {
       block: () => {
-        inMin = params.get('inMin')
-        span = params.get('inMax') - inMin
-        outMin = params.get('outMin')
-        outMax = params.get('outMax')
-        curve = Math.round(params.get('curve'))
+        const inMin = held[inMinAt] as number
+        settings[0] = inMin
+        settings[1] = (held[inMaxAt] as number) - inMin
+        settings[2] = held[outMinAt] as number
+        settings[3] = held[outMaxAt] as number
+        settings[4] = Math.round(held[curveAt] as number)
       },
-      sample: (a) => {
-        const t = span === 0 ? 0 : Math.min(1, Math.max(0, (a - inMin) / span))
+      run: (from, to) => {
+        const inMin = settings[0] as number
+        const span = settings[1] as number
+        const outMin = settings[2] as number
+        const outMax = settings[3] as number
+        const curve = settings[4] as number
         // `log` is equal ratios per step (a cutoff sweep), which only exists between two positive numbers; otherwise straight.
-        if (curve === 1 && outMin > 0 && outMax > 0) return outMin * (outMax / outMin) ** t
-        return outMin + (outMax - outMin) * bent(t, curve)
+        const log = curve === 1 && outMin > 0 && outMax > 0
+        for (let i = from; i < to; i++) {
+          const t = span === 0 ? 0 : Math.min(1, Math.max(0, ((a[i] as number) - inMin) / span))
+          if (log) out[i] = outMin * (outMax / outMin) ** t
+          // `exp` bends the 0..1 position; `log` without two positive ends, and `linear`, keep it straight.
+          else out[i] = outMin + (outMax - outMin) * (curve === 2 ? (Math.exp(BEND * t) - 1) / (Math.exp(BEND) - 1) : t)
+        }
       },
     }
   },
@@ -53,19 +66,28 @@ export const quantizeNode = mathNode({
   pure: true,
   operands: [{ id: 'in', label: 'In', default: 0 }],
   extra: [
-    { id: 'step', label: 'Step', min: 0, max: BOUND, default: 1 },
+    { id: 'step', label: 'Step', min: 0, max: BOUND, default: 1, bindingsOnly: true },
     range('offset', 'Offset', 0),
   ],
   // A step of 0 means no steps: the signal passes.
-  make: (params) => {
-    let step = 1
-    let offset = 0
+  make: ({ held, indexOf, lanes: { a, out } }) => {
+    const stepAt = indexOf('step')
+    const offsetAt = indexOf('offset')
+    /** The step and the offset. */
+    const settings = Float64Array.of(1, 0)
     return {
       block: () => {
-        step = params.get('step')
-        offset = params.get('offset')
+        settings[0] = held[stepAt] as number
+        settings[1] = held[offsetAt] as number
       },
-      sample: (a) => (step > 0 ? offset + Math.round((a - offset) / step) * step : a),
+      run: (from, to) => {
+        const step = settings[0] as number
+        const offset = settings[1] as number
+        for (let i = from; i < to; i++) {
+          const value = a[i] as number
+          out[i] = step > 0 ? offset + Math.round((value - offset) / step) * step : value
+        }
+      },
     }
   },
 })
@@ -79,8 +101,12 @@ export const mixNode = mathNode({
     { id: 'b', label: 'B', default: 1 },
     { id: 't', label: 'Mix', default: 0.5 },
   ],
-  make: () => (a, b, t) => {
-    const amount = Math.min(1, Math.max(0, t))
-    return a * (1 - amount) + b * amount
-  },
+  make: ({ lanes: { a, b, c, out } }) => ({
+    run: (from, to) => {
+      for (let i = from; i < to; i++) {
+        const amount = Math.min(1, Math.max(0, c[i] as number))
+        out[i] = (a[i] as number) * (1 - amount) + (b[i] as number) * amount
+      }
+    },
+  }),
 })

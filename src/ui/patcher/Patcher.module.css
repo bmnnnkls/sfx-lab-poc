@@ -163,6 +163,72 @@
   border-color: var(--play);
 }
 
+/*
+ * A card's power control (ADR-0008 rule 21): the state's icon, in the state's colour where the card has one (`data-power`), in the
+ * header ahead of the Sockets toggle, which then no longer takes the free space itself.
+ */
+.cardPower {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  margin-right: 2px;
+  padding: 0 4px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--power-colour);
+}
+
+/* A part with no state to show has the control in the dim text colour; `data-power` sets the state's own (base.css). */
+.node:not([data-power]) {
+  --power-colour: var(--text-dim);
+}
+
+.cardPower + .cardSockets {
+  margin-left: 0;
+}
+
+/* A part a wire switches shows the state but takes no click, as a driven parameter does. */
+.cardPower:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* A routing node's choice, under its ports. */
+.choice {
+  padding: 0 10px 6px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* Inside a module's editor: the use being edited is off or bypassed. */
+.moduleBanner {
+  flex: 1 0 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--panel);
+}
+
+.pairList {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.pairRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pairRow[data-passing='false'] {
+  color: var(--text-dim);
+}
+
 .ports {
   padding: 6px 0;
 }
@@ -383,19 +449,84 @@
   color: var(--text-dim);
 }
 
-.noteWire {
-  stroke: var(--accent);
+/*
+ * A wire's colour is the one its source's meaning names (ADR-0003 "Meaning"), set as `--wire` on the wire's group so that the line
+ * and its downmix mark take it together. A route keeps the modulation colour of its own class.
+ */
+.carriesAudio {
+  --wire: var(--signal-audio);
 }
 
-.stereoWire {
+.carriesPitch {
+  --wire: var(--signal-pitch);
+}
+
+.carriesGate {
+  --wire: var(--signal-gate);
+}
+
+.carriesMod {
+  --wire: var(--signal-mod);
+}
+
+.carriesNotes {
+  --wire: var(--signal-notes);
+}
+
+.carriesControl {
+  --wire: var(--signal-control);
+}
+
+.noteWire {
+  stroke: var(--wire);
+}
+
+.wideWire {
   stroke-width: 3.5;
+}
+
+/*
+ * Where a wider signal meets a narrower input or end and the table's downmix applies: a small dot with an arrowhead pointing
+ * in, in the wire's colour, ringed in the panel colour so it reads over the wire. Its tooltip says what is downmixed.
+ */
+.downmixMark circle {
+  fill: var(--wire);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+.downmixMark path {
+  fill: none;
+  stroke: var(--panel);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* A knob's value or a parameter socket: a slow signal, drawn thinner and dashed so it reads as "setting", not "sound". */
 .controlWire {
-  stroke: var(--play);
+  stroke: var(--wire);
   stroke-width: 1.5;
   stroke-dasharray: 5 3;
+}
+
+/* A route (it adds to a parameter): the modulation colour, dashed longer than a control's wire so the two differ by more than colour. */
+.routeWire {
+  stroke: var(--signal-mod);
+  stroke-width: 1.5;
+  stroke-dasharray: 7 3;
+}
+
+/* Its depth, at the socket. The halo keeps it readable over a wire or a node. */
+.depthTag {
+  fill: var(--signal-mod);
+  font-size: 10px;
+  font-weight: 600;
+  text-anchor: end;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+  pointer-events: none;
 }
 
 .controlPort .dot {
@@ -409,11 +540,7 @@
   color: var(--text-dim);
 }
 
-.nodeBypassed {
-  opacity: 0.55;
-}
-
-.stereoTag {
+.channelsTag {
   margin-left: 8px;
   padding: 1px 5px;
   font-size: 10px;

@@ -16,6 +16,17 @@ const axisSuffix = (targets: readonly ControlTarget[], target: ControlTarget) =>
 
 const ownerTrack = (target: ControlTarget) => (target.owner.kind === 'track' ? trackOf(target.owner.trackId) : undefined)
 
+/**
+ * A parameter latched as `'set'` (a seed, the voices) acts on each set from outside; a curve on it is a value it never reads as
+ * a set (ADR-0005), so a lane would do nothing and it is not offered one, in a clip or on the timeline. Nor is a `structural` one
+ * (*Reverb*'s Spread): a change rebuilds the graph. A `'rise'` one, the Switch's `on`, follows a curve as
+ * its state.
+ */
+const isSetLatched = (target: ControlTarget) => {
+  const resolved = resolveControlTarget(project(), target)
+  return resolved.status === 'available' && (resolved.spec.latch === 'set' || resolved.spec.structural === true)
+}
+
 /** Shows a control's lane: in a return's or the master's slot, or in the selected (or first) clip of a track. */
 export const showAutomation = (target: ControlTarget) => {
   const track = ownerTrack(target)
@@ -58,10 +69,10 @@ export const controlActions: readonly Action<ControlSubject>[] = [
     group: 'edit',
     inline: true,
     // A group has no clips or slots to hold a lane: its lanes are on the timeline only.
-    applies: ({ targets }) => targets.some((target) => target.owner.kind !== 'group'),
+    applies: ({ targets }) => targets.some((target) => target.owner.kind !== 'group' && !isSetLatched(target)),
     choices: ({ targets }) =>
       targets.flatMap((target, index) => {
-        if (target.owner.kind === 'group') return []
+        if (target.owner.kind === 'group' || isSetLatched(target)) return []
         const track = ownerTrack(target)
         return [{
           id: String(index),
@@ -81,14 +92,17 @@ export const controlActions: readonly Action<ControlSubject>[] = [
     inline: true,
     // The lane takes the focus: the menu mustn't give it back to the control.
     takesFocus: true,
+    // Like the clip's lane, none for a parameter latched as a set.
+    applies: ({ targets }) => targets.some((target) => !isSetLatched(target)),
     choices: ({ targets }) =>
-      targets.map((target, index) => {
+      targets.flatMap((target, index) => {
+        if (isSetLatched(target)) return []
         const resolved = resolveControlTarget(project(), target)
-        return {
+        return [{
           id: String(index),
           title: `Show automation on timeline${axisSuffix(targets, target)}`,
           enabled: timelineOwnerAllowed(project(), target.owner) && resolved.status === 'available' && resolved.automatable,
-        }
+        }]
       }),
     run: ({ targets }, _context, choice) => {
       const target = targets[Number(choice ?? 0)]

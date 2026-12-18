@@ -1,0 +1,12 @@
+--- 00:30:45 A load before: 2.34 3.48 4.36
+ns per stage block (25 nodes), flag reads alone 49.7 0
+    00:30:45 load after: 2.34 3.48 4.36
+--- 00:30:45 B load before: 2.34 3.48 4.36
+ns per stage block (25 nodes), flag reads alone 49.7 0
+    00:30:45 load after: 2.34 3.48 4.36
+--- 00:30:45 B load before: 2.34 3.48 4.36
+ns per stage block (25 nodes), flag reads alone 49.7 0
+    00:30:46 load after: 2.34 3.48 4.36
+--- 00:30:46 A load before: 2.34 3.48 4.36
+ns per stage block (25 nodes), flag reads alone 49.7 0
+    00:30:46 load after: 2.34 3.48 4.36

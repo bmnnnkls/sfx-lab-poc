@@ -1,5 +1,5 @@
 import { type ControlOwner, type ControlTarget, editControlBase } from '../control'
-import { type Patch, type ModuleDefinition } from '../patch'
+import { type Patch, type ModuleDefinition, rewire } from '../patch'
 import { EXTERNAL_ROUTING, assetSignature, saveProjectPreset, editSampleBinding, resolveSampleTarget, type AssetPayload, type ProjectPreset, type SampleTarget, type SnapshotScope } from '../preset'
 import { type Project, createTrack } from '../project'
 import { createId } from '../shared'
@@ -77,7 +77,7 @@ const copyAsset = (payload: AssetPayload, owner: ControlOwner) => {
   const ref = (graph: Patch, r: { node: string; port: string }) => ({ node: nodeId(r.node), port: port(graph.nodes.find(n => n.id === r.node)?.moduleId, r.port) })
   const patch = (graph: Patch): Patch => ({
     nodes: graph.nodes.map(n => ({ ...n, id: nodeId(n.id), ...(n.moduleId && { moduleId: modules.get(n.moduleId) ?? n.moduleId }), params: Object.fromEntries(Object.entries(n.params).map(([key, value]) => [n.type === 'module' ? parameter(n.moduleId, key) : key, value])) })),
-    connections: graph.connections.map(c => ({ id: createId('wire'), from: ref(graph, c.from), to: ref(graph, c.to) })),
+    connections: graph.connections.map(c => rewire(c, { id: createId('wire'), from: ref(graph, c.from), to: ref(graph, c.to) })),
   })
   const module = (id: string): ModuleDefinition => {
     const known = copies.get(id)

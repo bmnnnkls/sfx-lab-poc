@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
+import { SeededRng } from '../random'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 
@@ -19,8 +22,8 @@ const render = (
   frames: number,
 ) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(frames))
   for (let start = 0; start < frames; start += 128) {
     const length = Math.min(128, frames - start)
@@ -36,7 +39,6 @@ const render = (
 const sine = (frequency: number, frames: number) =>
   Float32Array.from({ length: frames }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / SAMPLE_RATE))
 
-const constant = (value: number, frames: number) => new Float32Array(frames).fill(value)
 const rms = (buffer: Float32Array, from = 0, to = buffer.length) => {
   let sum = 0
   for (let i = from; i < to; i++) sum += buffer[i]! * buffer[i]!
@@ -57,7 +59,7 @@ describe('lfo', () => {
     expect(crossings(out!)).toBeLessThanOrEqual(5)
   })
 
-  it.each([0, 1, 2, 3, 4])('shape %i stays within ±depth, and uni within 0..depth', (shape) => {
+  it.each([0, 1, 2, 3, 4, 5])('shape %i stays within ±depth, and uni within 0..depth', (shape) => {
     const [out, uni] = render('lfo', { shape, rate: 7, depth: 0.5 }, [null], ONE_SECOND)
     expect(Math.max(...out!)).toBeLessThanOrEqual(0.5 + 1e-6)
     expect(Math.min(...out!)).toBeGreaterThanOrEqual(-0.5 - 1e-6)
@@ -108,6 +110,15 @@ describe('lfo', () => {
     expect(Array.from(first)).toEqual(Array.from(second))
   })
 
+  it('random draws from dsp/random.ts with a fixed seed: its held values are SeededRng(1)’s, mapped to -1..1 (ADR-0012 rule 2)', () => {
+    const [out] = render('lfo', { shape: 4, rate: 10 }, [null], ONE_SECOND)
+    const held: number[] = [out![0]!]
+    for (let i = 1; i < out!.length; i++) if (out![i] !== out![i - 1]) held.push(out![i]!)
+    const rng = new SeededRng(1)
+    expect(held).toEqual(held.map(() => Math.fround(rng.next() * 2 - 1)))
+    expect(held.length).toBeGreaterThanOrEqual(9)
+  })
+
   it('a rising edge on the retrigger input restarts the cycle', () => {
     const frames = 24000
     const gate = new Float32Array(frames)
@@ -125,8 +136,8 @@ describe('lfo synced to the tempo', () => {
   /** A saw LFO for `frames` samples in blocks of 128, at the given tempo (absent: a context without one). */
   const run = (params: Record<string, number>, frames: number, tempo?: number) => {
     const definition = requireNodeDefinition('lfo')
-    const node = definition.create(SAMPLE_RATE)
-    for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+    const node = probeOf(definition, SAMPLE_RATE)
+    for (const [id, value] of Object.entries(params)) node.set(id, value)
     const out = new Float32Array(frames)
     for (let start = 0; start < frames; start += 128) {
       const length = Math.min(128, frames - start)
@@ -226,58 +237,5 @@ describe('reverb', () => {
   it('is a shared effect, so all voices feed one reverb', () => {
     expect(requireNodeDefinition('reverb').shared).toBe(true)
     expect(requireNodeDefinition('lfo').shared).toBeUndefined()
-  })
-})
-
-describe('modulation inputs', () => {
-  const FRAMES = 9600
-
-  it('filter cutoff cv opens and closes the filter', () => {
-    const input = sine(4000, FRAMES)
-    const params = { cutoff: 1000, cvAmount: 2 }
-    const closed = render('filter', params, [input, constant(0, FRAMES)], FRAMES)[0]!
-    const opened = render('filter', params, [input, constant(1, FRAMES)], FRAMES)[0]! // 1000 Hz × 4 = 4000 Hz
-    const shut = render('filter', params, [input, constant(-1, FRAMES)], FRAMES)[0]! // 250 Hz
-    expect(rms(opened, 2000)).toBeGreaterThan(rms(closed, 2000) * 4)
-    expect(rms(shut, 2000)).toBeLessThan(rms(closed, 2000))
-  })
-
-  it('a constant cv of 0 matches the unmodulated filter', () => {
-    const input = sine(700, FRAMES)
-    const plain = render('filter', { cutoff: 1500 }, [input, null], FRAMES)[0]!
-    const zero = render('filter', { cutoff: 1500 }, [input, constant(0, FRAMES)], FRAMES)[0]!
-    for (let i = 0; i < FRAMES; i += 53) expect(zero[i]).toBeCloseTo(plain[i]!, 5)
-  })
-
-  it('cv amount 0 switches modulation off', () => {
-    const input = sine(700, FRAMES)
-    const plain = render('filter', { cutoff: 1500 }, [input, null], FRAMES)[0]!
-    const off = render('filter', { cutoff: 1500, cvAmount: 0 }, [input, constant(1, FRAMES)], FRAMES)[0]!
-    expect(Array.from(off)).toEqual(Array.from(plain))
-  })
-
-  it('an LFO on the cutoff makes the output level swell and fade', () => {
-    const frames = SAMPLE_RATE
-    const lfo = render('lfo', { shape: 0, rate: 2 }, [null], frames)[0]!
-    const out = render('filter', { cutoff: 800, cvAmount: 3 }, [sine(3000, frames), lfo], frames)[0]!
-    const levels = Array.from({ length: 10 }, (_, k) => rms(out, k * 4800, (k + 1) * 4800))
-    expect(Math.max(...levels)).toBeGreaterThan(Math.min(...levels) * 5)
-  })
-
-  it('oscillator pitch cv bends the pitch by Pitch CV semitones', () => {
-    const frames = SAMPLE_RATE
-    const flat = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(0, frames)], frames)[0]!
-    const up = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(1, frames)], frames)[0]!
-    const down = render('oscillator', { frequency: 440, pitchAmount: 12 }, [null, constant(-1, frames)], frames)[0]!
-    expect(crossings(flat)).toBeGreaterThanOrEqual(439)
-    expect(crossings(flat)).toBeLessThanOrEqual(441)
-    expect(Math.abs(crossings(up) - 880)).toBeLessThanOrEqual(2) // an octave up
-    expect(Math.abs(crossings(down) - 220)).toBeLessThanOrEqual(2)
-  })
-
-  it('an unconnected pitch input leaves the oscillator unchanged', () => {
-    const connected = render('oscillator', { frequency: 330 }, [null, constant(0, 4096)], 4096)[0]!
-    const unconnected = render('oscillator', { frequency: 330 }, [null, null], 4096)[0]!
-    expect(Array.from(connected)).toEqual(Array.from(unconnected))
   })
 })

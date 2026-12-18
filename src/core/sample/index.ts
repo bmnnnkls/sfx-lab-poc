@@ -15,7 +15,7 @@ export {
   setLoop,
   updateRegion,
 } from './sample-marks'
-export { type SampleChannel, channelAt, decodedBytes, frameCount, monoAt } from './channels'
+export { type SampleChannel, channelAt, decodedBytes, frameCount, keptChannels, monoAt } from './channels'
 export { SampleBank } from './sample-bank'
 export { computePeaks, nearestZeroCrossing, selectionLevels, toMono, type Levels } from './audio-math'
 export { type WavBitDepth, encodeWav, encodeWavChannels } from './wav'

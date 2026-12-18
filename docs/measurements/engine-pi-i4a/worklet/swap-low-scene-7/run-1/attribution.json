@@ -1,0 +1,151 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 13323,
+      "p50": 0.984,
+      "p99": 1.55,
+      "max": 2.286,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 8349,
+      "p50": 0.983,
+      "p99": 1.521,
+      "max": 2.186,
+      "over": 0
+    },
+    "slices": {
+      "count": 13323,
+      "p50": 0.094,
+      "p99": 0.293,
+      "max": 0.662,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21672,
+      "p50": 0.9169999999999999,
+      "p99": 1.472,
+      "max": 2.185,
+      "over": 0
+    },
+    "overQuantum": []
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.030859,
+        "ms": 29.439,
+        "openingCallbackMs": 0.294,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [],
+        "cause": "none"
+      },
+      {
+        "relativeSeconds": 3.16737,
+        "ms": 5.812,
+        "openingCallbackMs": 0.223,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 3.162068,
+            "handlerMs": 0.385,
+            "messageMs": 0.661
+          }
+        ],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 1.348
+          }
+        ],
+        "cause": "both"
+      },
+      {
+        "relativeSeconds": 16.443858,
+        "ms": 7.086,
+        "openingCallbackMs": 0.804,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 16.437933,
+            "handlerMs": 0.224,
+            "messageMs": 0.564
+          }
+        ],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 4.671
+          }
+        ],
+        "cause": "both"
+      },
+      {
+        "relativeSeconds": 22.213217,
+        "ms": 5.71,
+        "openingCallbackMs": 0.886,
+        "openingBuildUnits": 48,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MinorGC",
+            "ms": 0.664
+          },
+          {
+            "name": "MajorGC",
+            "ms": 1.264
+          }
+        ],
+        "cause": "collection"
+      },
+      {
+        "relativeSeconds": 33.827124,
+        "ms": 9.024,
+        "openingCallbackMs": 0.67,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 33.820491,
+            "handlerMs": 0.305,
+            "messageMs": 0.664
+          }
+        ],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 4.888
+          }
+        ],
+        "cause": "both"
+      }
+    ],
+    "afterStart": 4,
+    "byCause": {
+      "command": 0,
+      "collection": 1,
+      "both": 3,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 263,
+    "handlerMs": {
+      "count": 263,
+      "p50": 0.278,
+      "p99": 1.514,
+      "max": 3.65,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 22,
+    "minor": 241
+  }
+}

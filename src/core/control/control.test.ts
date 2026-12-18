@@ -3,7 +3,7 @@ import { createNode, type ModuleDefinition, type Patch, setNodeName } from '../p
 import { createDemoProject, editPatchAt, groupNodesAsModule, unlinkModuleNode, type Project } from '../project'
 import { parseProject, serializeProject } from '../persistence'
 import { diffProject } from '../sync'
-import { controlTargetForGraphParam, controlFromNormalized, controlToNormalized, editControlBase, enumerateControlTargets, effectiveControlReadouts, projectWithControlValues, remapControlTarget, remapControlValues, resolveControlTarget, type ControlTarget } from './index'
+import { controlTargetForGraphParam, controlFromNormalized, controlToNormalized, editControlBase, enumerateAutomationTargets, enumerateControlTargets, effectiveControlReadouts, projectWithControlValues, remapControlTarget, remapControlValues, resolveControlTarget, type ControlTarget } from './index'
 
 const setup = () => {
   const node = { ...createNode('control', 0, 0), id: 'knob', params: { value: 0.2, min: 0, max: 1 } }
@@ -82,6 +82,26 @@ describe('control targets', () => {
     expect(resolveControlTarget(grouped, { ...target, path: [{ nodeId: use!.id, moduleId: module.id }] })).toMatchObject({ status: 'available', automatable: false })
   })
 
+  it('offers a parameter that has only routes, driven or not by a binding as the wires say', () => {
+    const { project, trackId } = setup()
+    const filter = { ...createNode('filter', 0, 0), id: 'filter' }
+    const lfo = { ...createNode('lfo', 0, 0), id: 'lfo' }
+    const route: Patch = { nodes: [filter, lfo], connections: [{ id: 'wire', from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route', depth: 0.5 }] }
+    const target: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId }, domain: 'patch', path: [], nodeId: 'filter', nodeType: 'filter', paramId: 'cutoff' }
+    const routed = editPatchAt(project, { trackId }, () => route)
+    expect(resolveControlTarget(routed, target)).toMatchObject({ status: 'available', automatable: true })
+    expect(resolveControlTarget(routed, target)).not.toHaveProperty('reason')
+    // The same wire as a binding drives the parameter.
+    const { role: _role, depth: _depth, ...binding } = route.connections[0]!
+    const bound = editPatchAt(project, { trackId }, () => ({ ...route, connections: [binding] }))
+    expect(resolveControlTarget(bound, target)).toMatchObject({ status: 'available', automatable: false })
+    // A module's use keeps it too: the route is read through the flattened graph.
+    const grouped = groupNodesAsModule(routed, { trackId }, ['filter'])
+    const module = grouped.modules.at(-1)!
+    const use = grouped.tracks[0]!.kind === 'instrument' ? grouped.tracks[0]!.patch.nodes.find((node) => node.moduleId === module.id)! : undefined
+    expect(resolveControlTarget(grouped, { ...target, path: [{ nodeId: use!.id, moduleId: module.id }] })).toMatchObject({ status: 'available', automatable: true })
+  })
+
   it('projects runtime overrides, restores bases on release and emits compact readouts', () => {
     const { project, target, trackId } = setup()
     const authored = editControlBase(project, target, 0.6).project
@@ -130,6 +150,43 @@ describe('mixer, master and remapping', () => {
     expect(editControlBase(project, send, 0.4).project).toBe(project)
     expect(remapControlTarget(send, { returns: { gone: 'bus' } }, project)).toMatchObject({ status: 'mapped', target: { returnId: 'bus' } })
     expect(resolveControlTarget(project, { kind: 'mixer', owner: { kind: 'master' }, control: 'pan' }).status).toBe('incompatible')
+  })
+
+  it('offers a lane every parameter but one latched as a set, which a curve cannot make', () => {
+    const { project, trackId } = setup()
+    const nodes = [createNode('noise', 0, 0), createNode('geiger', 0, 0), createNode('switch', 0, 0), createNode('filter', 0, 0)].map((node, index) => ({ ...node, id: `n${index}` }))
+    const withNodes = editPatchAt(project, { trackId }, (patch) => ({ ...patch, nodes: [...patch.nodes, ...nodes] }))
+    const params = (list: readonly ControlTarget[], nodeId: string) => list.flatMap((target) => (target.kind === 'graph' && target.domain === 'patch' && target.path.length === 0 && target.nodeId === nodeId ? [target.paramId] : []))
+    // The two latch kinds: `set` (a seed, the voices) is left out; `rise` (a switch's `on`) follows a curve as its state and stays.
+    expect(params(enumerateControlTargets(withNodes), 'n0')).toEqual(expect.arrayContaining(['seed', 'voices']))
+    expect(params(enumerateControlTargets(withNodes), 'n2')).toContain('on')
+    for (const node of ['n0', 'n1']) {
+      const offered = params(enumerateAutomationTargets(withNodes), node)
+      for (const id of ['seed', 'voices']) expect(offered, `${node}.${id}`).not.toContain(id)
+      expect(offered.length, node).toBeGreaterThan(0)
+    }
+    expect(params(enumerateAutomationTargets(withNodes), 'n2')).toContain('on')
+    expect(params(enumerateAutomationTargets(withNodes), 'n2')).toEqual(params(enumerateControlTargets(withNodes), 'n2'))
+    expect(params(enumerateAutomationTargets(withNodes), 'n3')).toEqual(params(enumerateControlTargets(withNodes), 'n3'))
+    // Mixer and expression targets are not parameters of a node: they are all still offered.
+    expect(enumerateAutomationTargets(withNodes).filter((target) => target.kind !== 'graph')).toEqual(enumerateControlTargets(withNodes).filter((target) => target.kind !== 'graph'))
+  })
+
+  it('offers no lane or mapping on a structural parameter (Reverb’s Spread, Downmix’s Layout), which stays a control and a saved one is unavailable', () => {
+    const { project, trackId } = setup()
+    const nodes = [createNode('reverb', 0, 0), createNode('downmix', 0, 0)].map((node, index) => ({ ...node, id: `s${index}` }))
+    const withNodes = editPatchAt(project, { trackId }, (patch) => ({ ...patch, nodes: [...patch.nodes, ...nodes] }))
+    const params = (list: readonly ControlTarget[], nodeId: string) => list.flatMap((target) => (target.kind === 'graph' && target.domain === 'patch' && target.path.length === 0 && target.nodeId === nodeId ? [target.paramId] : []))
+    expect(params(enumerateControlTargets(withNodes), 's0')).toContain('spread')
+    expect(params(enumerateControlTargets(withNodes), 's1')).toContain('layout')
+    expect(params(enumerateAutomationTargets(withNodes), 's0')).not.toContain('spread')
+    expect(params(enumerateAutomationTargets(withNodes), 's0')).toContain('mix')
+    expect(params(enumerateAutomationTargets(withNodes), 's1')).not.toContain('layout')
+    // Resolved, the parameter is a control with a value, but no target of a lane or a mapping: a saved lane or mapping reads as unavailable.
+    const spread: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId }, domain: 'patch', path: [], nodeId: 's0', nodeType: 'reverb', paramId: 'spread' }
+    expect(resolveControlTarget(withNodes, spread)).toMatchObject({ status: 'available', automatable: false, reason: expect.stringContaining('rebuilds') })
+    // A gesture's base edit still sets it (the sync rebuilds the node).
+    expect(value(editControlBase(withNodes, spread, 0.5).project, spread)).toBe(0.5)
   })
 
   it('uses explicit owner/node/module maps for duplication and asset insertion', () => {

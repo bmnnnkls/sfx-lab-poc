@@ -2,7 +2,7 @@
 
 `.sfxlib` exchanges personal-library selections. It is distinct from `.sfxlab` project packages and
 `.sfxlab.json` project documents. A project does not consult a bundle or the library at playback.
-Bundle migrations belong to `storage/library-transfer`, independently of project migrations.
+Bundle migrations belong to `storage/library-transfer`.
 
 The current manifest is **v2** (`LIBRARY_BUNDLE_VERSION`) and carries a **v2** catalog (`LIBRARY_CATALOG_VERSION`).
 v2 identifies the locale-independent signature canonicalization (see

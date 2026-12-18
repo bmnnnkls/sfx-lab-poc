@@ -3,6 +3,7 @@ import { createEmptyProject, createClip, createReturnTrack, type InstrumentTrack
 import { noteGraphFrom } from '../patch'
 import { diffProject } from '../sync'
 import { Engine } from './engine'
+import { mixFadeFrames } from './mix-fade'
 
 // These counters observe structure, not machine-dependent elapsed time.
 const counters = (engine: Engine) => {
@@ -47,9 +48,11 @@ describe('send membership and gain ownership', () => {
     for (const command of diffProject(null, { ...p, tracks: [audio, { ...createReturnTrack('R'), id: 'r', fx: graph }] })) if (command.type === 'automation/configure') e.apply(command)
     e.apply({ type: 'clip/launch', trackId: 'a', clipId: 'c' })
     const [l, r] = render(e, 4096)
-    expect(l[4000]).toBeCloseTo(Math.tanh(0.1 + 0.05), 5)
+    // The return's Pan balances its two channels hard left (√2 there, I3a step 5), where it used to place their average.
+    expect(l[4000]).toBeCloseTo(Math.tanh(0.1 + 0.05 * Math.SQRT2), 5)
     expect(r[4000]).toBeCloseTo(Math.tanh(0.1), 5)
-    e.apply({ type: 'track/setMute', trackId: 'a', muted: true }); const muted = render(e); expect(muted[0].every(v => v === 0)).toBe(true)
+    // The mute fades over 5 ms (I5 step 13); silent from there.
+    e.apply({ type: 'track/setMute', trackId: 'a', muted: true }); render(e, mixFadeFrames(8000)); const muted = render(e); expect(muted[0].every(v => v === 0)).toBe(true)
     e.apply({ type: 'track/setSolo', trackId: 'a', soloed: true }); expect(render(e)[0].some(v => v > 0.1)).toBe(true)
   })
 })

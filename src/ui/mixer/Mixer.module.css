@@ -163,6 +163,11 @@ span.name {
   flex: 0 0 26px;
 }
 
+/* Into a mono bus the pan moves nothing: the slider is disabled and dimmed, its tooltip says why. */
+.pan[data-inert] {
+  opacity: 0.5;
+}
+
 .send span {
   overflow: hidden;
   text-overflow: ellipsis;

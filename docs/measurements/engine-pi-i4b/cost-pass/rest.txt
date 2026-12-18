@@ -1,0 +1,64 @@
+--- 00:28:09 A load before: 2.25 3.95 4.67
+kick     scoped 71.71 flat 68.23 diff 3.53 [3.21..3.73]
+clap     scoped 52.79 flat 50.29 diff 2.47 [2.41..2.54]
+bass     scoped 66.04 flat 65.54 diff 0.55 [0.18..0.90]
+stab     scoped 202.49 flat 200.37 diff 2.21 [1.96..2.52]
+crash    scoped 53.87 flat 52.12 diff 1.68 [1.62..1.89]
+total 446.9 436.6 2.37%
+    00:28:21 load after: 2.45 3.94 4.65
+--- 00:28:21 B load before: 2.45 3.94 4.65
+kick     scoped 71.38 flat 67.53 diff 3.85 [3.36..4.08]
+clap     scoped 50.98 flat 50.39 diff 0.62 [0.55..0.67]
+bass     scoped 63.34 flat 64.89 diff -1.55 [-1.63..-1.42]
+stab     scoped 201.92 flat 201.54 diff 0.43 [-0.16..0.96]
+crash    scoped 56.36 flat 54.45 diff 1.87 [1.56..2.12]
+total 444.0 438.8 1.18%
+    00:28:32 load after: 3.66 4.14 4.72
+--- 00:28:32 B load before: 3.66 4.14 4.72
+kick     scoped 69.49 flat 67.49 diff 2.04 [1.70..2.18]
+clap     scoped 53.94 flat 53.50 diff 0.42 [0.15..0.73]
+bass     scoped 64.82 flat 65.39 diff -0.51 [-0.86..-0.30]
+stab     scoped 203.13 flat 203.74 diff -0.75 [-1.31..-0.25]
+crash    scoped 55.10 flat 53.47 diff 1.61 [1.34..1.74]
+total 446.5 443.6 0.66%
+    00:28:43 load after: 3.32 4.05 4.68
+--- 00:28:43 A load before: 3.32 4.05 4.68
+kick     scoped 69.52 flat 67.99 diff 1.54 [1.44..1.66]
+clap     scoped 50.96 flat 49.79 diff 1.18 [1.11..1.28]
+bass     scoped 66.97 flat 65.71 diff 1.39 [0.75..1.74]
+stab     scoped 209.69 flat 208.56 diff 1.14 [0.86..1.55]
+crash    scoped 56.78 flat 54.69 diff 1.75 [1.45..2.03]
+total 453.9 446.7 1.61%
+    00:28:55 load after: 3.04 3.95 4.63
+--- 00:30:53 A load before: 2.47 3.49 4.36
+kick     scoped 70.54 flat 68.30 diff 2.24 [2.14..2.33]
+clap     scoped 51.27 flat 50.43 diff 0.86 [0.78..0.97]
+bass     scoped 64.28 flat 64.74 diff -0.45 [-0.71..-0.26]
+stab     scoped 205.68 flat 200.22 diff 5.29 [5.09..6.16]
+crash    scoped 54.01 flat 52.44 diff 1.57 [1.43..1.65]
+total 445.8 436.1 2.21%
+    00:31:04 load after: 2.56 3.48 4.35
+--- 00:31:04 B load before: 2.56 3.48 4.35
+kick     scoped 72.21 flat 70.05 diff 1.95 [1.58..2.52]
+clap     scoped 54.16 flat 53.05 diff 1.00 [0.85..1.19]
+bass     scoped 63.95 flat 65.63 diff -1.66 [-1.89..-1.56]
+stab     scoped 206.13 flat 205.51 diff 0.66 [0.39..0.91]
+crash    scoped 54.07 flat 52.42 diff 1.67 [1.60..1.72]
+total 450.5 446.7 0.87%
+    00:31:16 load after: 2.81 3.48 4.33
+--- 00:31:16 B load before: 2.81 3.48 4.33
+kick     scoped 71.56 flat 69.45 diff 2.13 [1.76..2.28]
+clap     scoped 51.91 flat 51.32 diff 0.60 [0.51..0.67]
+bass     scoped 64.63 flat 64.85 diff -0.26 [-0.37..0.09]
+stab     scoped 204.79 flat 204.87 diff -0.21 [-0.43..0.21]
+crash    scoped 54.46 flat 52.95 diff 1.49 [1.44..1.56]
+total 447.4 443.4 0.88%
+    00:31:27 load after: 2.76 3.45 4.31
+--- 00:31:27 A load before: 2.76 3.45 4.31
+kick     scoped 72.96 flat 68.22 diff 4.72 [4.58..4.85]
+clap     scoped 51.31 flat 51.34 diff -0.02 [-0.16..0.05]
+bass     scoped 64.70 flat 65.61 diff -0.90 [-0.96..-0.84]
+stab     scoped 202.94 flat 202.88 diff 0.13 [-0.04..0.32]
+crash    scoped 53.69 flat 52.33 diff 1.33 [1.27..1.41]
+total 445.6 440.4 1.19%
+    00:31:38 load after: 3.23 3.53 4.33

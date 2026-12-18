@@ -38,15 +38,15 @@ blog sources.
 
 | Area | Flagship expectation (2026) | We have | Verdict |
 |---|---|---|---|
-| Classic oscillators | Band-limited saw/pulse/tri, PWM, hard sync, phase reset | Naive sine/saw/square/tri (alias at high pitch, [limits](../reference/limits.md)); a `pitch` CV input and linear FM through `freq` | **Missing**: band-limiting, PWM, sync, phase modulation (PM) |
+| Classic oscillators | Band-limited saw/pulse/tri, PWM, hard sync, phase reset | Naive sine/saw/square/tri (alias at high pitch); a `pitch` CV input and linear FM through `freq`. Since I5: band-limited saw, pulse with a width, triangle, hard sync, `pm`, a start phase and a retrigger, *Lo-fi* for the naive waves | **Have** since I5 |
 | Wavetable | Mipmapped tables, position morph, warp modes, user import | Nothing (the sampler loops a buffer) | **Missing** |
-| FM | 2–6 PM operators, feedback | Linear FM via `freq` (the *FM bell* starter) | **Partial**: no PM, no operator feedback (cycles are refused, [BACKLOG](../BACKLOG.md) G5) |
+| FM | 2–6 PM operators, feedback | Linear FM via `freq` (the *FM bell* starter) | **Partial**: PM since I5 (`pm`), no operator feedback (cycles are refused, [BACKLOG](../BACKLOG.md) G5) |
 | Physical / modal | Exciter → resonator, scale-aware (Meld, Pigments, Zebra 3) | *Comb* (Karplus-Strong-style), noise, Geiger impulses | **Partial**: no modal bank, no string with damping or dispersion, no exciter set |
 | Sample / granular | Sample playback; granular | Sampler (one-shot, hold, loop) | **Partial**: granular is BACKLOG E2 |
 | Noise | White, pink, brown | ✓ | **Have** |
-| Filters | SVF multimode safe under audio-rate modulation, ladder, diode, comb, formant, drive, two filters routed | RBJ biquad, 8 modes, 12/24 dB, key tracking, exponential `cutoff` CV; Comb; 3-band EQ | **Partial**: direct-form biquads aren't safe under fast modulation; no ladder, drive, formant or phaser |
-| Envelopes | Curved ADSR/DAHDSR, loop mode, MSEG | Linear ADSR | **Partial** |
-| LFOs | Sync, phase, fade-in, retrigger modes, smooth random, custom shapes | Five shapes, beat sync, retrigger; *Perlin*, *Random*, S&H, clocks | **Mostly have**: no phase, fade-in or smooth random |
+| Filters | SVF multimode safe under audio-rate modulation, ladder, diode, comb, formant, drive, two filters routed | RBJ biquad, 8 modes, 12/24 dB, key tracking, exponential `cutoff` CV; Comb; 3-band EQ. Since I5: one trapezoidal SVF for the 8 modes, read per frame, with a drive and self-oscillation; the comb in tune | **Partial**: no ladder, diode, formant or phaser |
+| Envelopes | Curved ADSR/DAHDSR, loop mode, MSEG | Linear ADSR. Since I5: DAHDSR with a curve per segment, a loop and a velocity amount | **Partial** |
+| LFOs | Sync, phase, fade-in, retrigger modes, smooth random, custom shapes | Five shapes, beat sync, retrigger; *Perlin*, *Random*, S&H, clocks. Since I5: phase, fade-in, smooth random, one-shot, a seed | **Mostly have**: no custom shapes |
 | Modulation model | Source → depth on the route → **added** to the knob; per-route curve; smooth | A wire **replaces** the parameter; block rate; *Add* and *Map range* nodes by hand | **Missing** at engine level ([§2](#2-engine-gaps-what-nodes-cannot-fix), E2) |
 | Macros | 4–8 per preset, mod wheel always mapped | Control nodes, panels, module knobs, MIDI learn, CC node | **Have the parts**; no macro convention |
 | Voice | Unison (detune, spread, phase), glide, mono/legato, gentle stealing, stereo voices | 1–16 voices, steal released-then-oldest; **mono instrument output** | **Missing** |
@@ -143,7 +143,8 @@ These come before, or alongside, the first flagship nodes. Each has the evidence
 * Bitwig makes users insert a one-block delay for graph feedback. We could add that later as an explicit *Feedback*
   node.
 
-**E7. Anti-aliasing kit (M).** Shared helpers, not nodes:
+**E7. Anti-aliasing kit (M).** Shared helpers, not nodes (built in I5, `src/core/dsp/aa/`, but for the mipmap builder, which
+waits for the wavetable node):
 * PolyBLEP/PolyBLAMP;
 * a mipmapped wavetable builder (one band-limited level per octave, crossfaded);
 * an ADAA helper for memoryless shapers;

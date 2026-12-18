@@ -39,17 +39,28 @@ History, autosave, import and export, and the signature canonicalization behind 
 
 * **One format, one gate.** Autosave, export and import all use `core/persistence`. Files are
   `{ "format": "sfx-lab-project", "version": N, "project": … }`. `parseProject(text)` is the *only* way
-  untrusted text becomes a `Project`: it checks the envelope, refuses newer versions with a clear message,
-  runs `migrations.ts` (`MIGRATIONS[n]` upgrades v*n* → v*n+1*), then **sanitizes** by rebuilding patches through
+  untrusted text becomes a `Project`: it checks the envelope, refuses a version other than the current one with a clear
+  message (a newer file: this build reads up to v16; an older one: it reads v16 only, and the demo release is the last
+  build that reads it, ADR-0002), then **sanitizes** by rebuilding patches through
   the normal edit functions (`addNode`/`connect`). So unknown nodes, bad ports, cycles, out-of-range params and
   oversize inputs are dropped or clamped and reported as warnings, instead of crashing the audio worklet.
   It never throws.
-* **To change the saved shape:** bump `CURRENT_VERSION`, add a migration, and commit a new fixture beside
-  `persistence/fixtures/v1-minimal.sfxlab.json` — the old fixture must keep loading.
+* **To change the saved shape:** bump `CURRENT_VERSION` and record it in
+  [formats and versions](../reference/formats-and-versions.md). There is no migration chain (v1 to v15 went with the
+  bump to v16; git keeps it), so the fixtures in `persistence/fixtures/` are saved at the current version and are saved
+  again at the next bump.
 * **The arrangement's fields**, all optional: `arrangement` (regions, `sanitizeArrangement`), `arrangementMarkers` and
   `arrangementLoop` (v13, `sanitizeArrangementMarks`), `arrangementAutomation` (v14, `sanitizeTimelineAutomation`); see
   [the arrangement](clips-and-arrangement.md#the-arrangement-clips-on-a-timeline) and
   [timeline automation](control-and-automation.md#timeline-automation).
+* **Voice settings and tuning**, optional under the current version (a field a file is never worse without needs no
+  bump, ADR-0002 rule 2): an instrument track's `voices` is a `VoiceSettings` and a plain number is read as its count
+  with the defaults (`sanitizeVoiceSettings`); `Project.tunings` (at most 64 Scala files: `id`, `name`, `scl`, `kbm`),
+  `Project.tuning` and `InstrumentTrack.tuning` (`12tet` at a reference pitch of 400 to 480 Hz, or a file the project
+  holds; a track's absent choice is the project's, the project's 12-TET at 440). A choice the project can't honour, and
+  a file that doesn't parse, are dropped with a warning (`sanitize-tunings.ts`); the setters in `tuning-edit.ts` refuse
+  the same. See [voices](graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) and
+  [tuning](graphs-and-nodes.md#tuning).
 * **Lane targets:** since v15 a lane may name an instrument track's pitch bend, pressure or a CC
   (`targetOf(raw, { allowExpression: true })`, which MIDI mappings, saved values and presets don't pass); see
   [expression lanes](control-and-automation.md#expression-lanes-pitch-bend-pressure-and-cc).
@@ -67,8 +78,8 @@ History, autosave, import and export, and the signature canonicalization behind 
   version 3, `storage/sample-edit-log.ts`) notes the id and time of each file an in-place edit or a copy wrote. Once per
   start, `EDIT_CLEANUP_DELAY_MS` after it and when the browser is idle, and only with persistent storage and
   `EDIT_CLEANUP_ENABLED`, each noted file older than `EDIT_CLEANUP_AGE_MS` (a day) loses its bytes and its note unless
-  something names it: the raw text of any project slot (`ProjectStorage.slotTexts`: current, backup, corrupt,
-  pre-signature; a text search for the id, so an unreadable slot still protects its samples), the library catalog, or
+  something names it: the raw text of any project slot (`ProjectStorage.slotTexts`: current, backup, corrupt;
+  a text search for the id, so an unreadable slot still protects its samples), the library catalog, or
   this tab's history. Imported files are never noted (importing bytes an edit wrote forgets the note), and bytes from
   a project package or a library bundle aren't noted, so neither is ever deleted. A second tab's undo of an edit older
   than a day can find its file gone; the sample then shows *audio missing*.
@@ -91,10 +102,9 @@ outside structural identity. The enclosing versions identify this canonicalizati
 library catalog **v2**, and `.sfxlib` manifest **v2**. `.sfxlab` packages contain the same v9 project envelope; IndexedDB
 schema stays v2. Previous application readers reject these newer enclosing versions.
 
-Project v8→v9 retains the existing repair/sanitize contract and recomputes revision signatures from validated payloads.
-The first overwrite of an older browser project stores its original serialized envelope at localStorage key
-`sfxlab:pre-signature-v9`; if that write fails, current data is not overwritten. This backup is independent of the
-ordinary import/new-project backup and is not replaced by subsequent saves.
+Project v8→v9 retained the existing repair/sanitize contract and recomputed revision signatures from validated payloads.
+Its migration, and the backup of the original envelope it made (localStorage `sfxlab:pre-signature-v9`), went with the
+chain at v16: a stored project below v16 is refused when it loads and kept under `sfxlab:corrupt`.
 
 Local library v1→v2 conversion preserves opaque IDs, payloads, preset state, samples, unreferenced records and trash.
 Only understood ordering differences in parsed legacy signatures are accepted; signatures must still match the

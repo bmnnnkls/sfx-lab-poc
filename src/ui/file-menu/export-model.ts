@@ -21,6 +21,8 @@ export interface ExportForm {
   readonly sampleRate: BounceSampleRate
   readonly bitDepth: 16 | 32
   readonly normalize: boolean
+  /** *Export at high quality*: render at `high` whatever the project holds. Off, the file is what was heard. */
+  readonly highQuality: boolean
 }
 
 export const initialForm = (hasClip: boolean): ExportForm => ({
@@ -31,6 +33,7 @@ export const initialForm = (hasClip: boolean): ExportForm => ({
   sampleRate: DEFAULT_BOUNCE_SAMPLE_RATE,
   bitDepth: 16,
   normalize: false,
+  highQuality: false,
 })
 
 export interface ClipChoice {
@@ -86,4 +89,6 @@ export const optionsOf = (form: ExportForm, project: Project, scope: BounceScope
   sampleRate: form.sampleRate,
   bitDepth: form.bitDepth,
   normalize: form.normalize,
+  // Absent, the bounce plays at the project's quality, as it was heard (ADR-0012 rule 3).
+  ...(form.highQuality && { quality: 'high' as const }),
 })

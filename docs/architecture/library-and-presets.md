@@ -9,12 +9,29 @@ Snapshots, asset revisions and presets, the personal library catalog and `.sfxli
 keeps authored per-use bases and excludes momentary/trigger, wire-owned and configuration controls. Snapshot recall
 uses guarded resolution and returns applied values plus missing/incompatible diagnostics; it never replaces graphs.
 A/B morph validates matching scopes/target sets, interpolates via shared normalized scale helpers and snaps real values;
-selectors/toggles switch at 0.5. The UI's common gesture records morphs through existing Touch buffers.
+selectors/toggles and every boolean switch at 0.5. A snapshot captures every `active` switch with the other targets, and
+a snapshot taken before switches existed lacks them: the morph reads an `active` entry missing on one side as on, so the two
+still morph. The UI's common gesture records morphs through existing Touch buffers.
 
 Asset payloads contain instrument+note graphs and voices, or an audio/note effect graph, their transitive modules and
 sample IDs. Graph nodes embed panel presentation. Opaque revision IDs are distinct from canonical structural signatures;
 compatibility ignores sound values, samples, labels and positions, while graph topology, module interfaces, control
-configuration, stereo/bypass and voice settings participate. A preset stores control/sample state referencing a compatible
+configuration, channel override (signed as `stereo` for Auto and 2, with the count only for another value), whether a node or
+a use is set to bypass when inactive (`whenInactive`) and a module's bypass pairs (signed only where it declares them),
+and the voice count (and the lane count when there is more than one lane) participate. The other voice settings (mode,
+priority, glide, the unison detune, spread and blend) are values, as a knob is: they travel in the payload of an insert,
+a save and *Duplicate*, break no link and no preset, and a preset recall leaves them as the track has them. A preset
+reuses a stored revision of its signature only when everything its own values and sample choices do not restore is equal
+(`saveProjectPreset`: the voice settings whole, every route's depth, the parameters it does not capture, names and panels;
+not positions or wire ids); otherwise it stores a revision of its own under the same signature, so a preset
+saved to the library and inserted brings its own voice settings and depths, never another preset's. Updating a preset drops
+the revision it leaves if no other preset uses it, as deleting one does. A `voices`
+that is a plain number, in a file, a revision or a stored catalog, is read as the count with the defaults
+(`readLegacyVoices` rewrites a revision before its comparison with its sanitized form, as `readLegacyChannels` does). A
+switch (`active`) is a value, not structure: it is stored once it is set, never filled and never signed, so a preset or a snapshot
+switches parts on and off without replacing a graph, and a sound with several engines in one patch (velocity layers, engine slots)
+is chosen between by value ([switching parts off](graphs-and-nodes.md#switching-parts-off)). A
+preset stores control/sample state referencing a compatible
 revision and can recall into another owner with identical graph identities. External track-routing nodes are refused;
 clips, mixer routing and hardware mappings never enter assets/presets. Catalog insertion/remapping ships in slice 5 below; bundle exchange ships in slice 6 below. `projectSampleDependencies` includes saved presets/revisions separately from playback `usedSampleIds`.
 
@@ -66,16 +83,16 @@ the new value to the next authored point/loop end. Missing/unacknowledged destin
 that recall atomically. Sample choices are discrete saved state, outside numeric automation. Morph uses common gesture
 transactions, including explicit pointer/key/blur/unmount cleanup (React documentation checked via Context7).
 
-Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The explicit v5→v6 migration
-drops formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
+Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The v5→v6 migration (gone with the
+chain at v16) dropped formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
 64 revisions, 4096 values/bindings, 32 path steps, 256-character IDs), deduplicates targets/IDs, sanitizes graph payloads
 through existing graph/module validators and recomputes compatibility signatures. Well-formed unavailable references
-survive for recall diagnostics. Committed v1–v6 fixtures cover migration and round trips. Deleting presets prunes
+survive for recall diagnostics. The committed `v16-presets` fixture covers round trips. Deleting presets prunes
 unreferenced revisions. No browser, storage adapter or library catalog code is needed by these types or pure edits.
 
 Verification includes partial recall, revision mismatch, shared defaults and independent overrides, explicit silence,
 group/unlink, Read/Touch atomic steps and lane-limit rejection, scope/scale/discrete/momentary morph rules, and hostile
-parsing/migrations. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
+parsing. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
 rows set as A and B, and recalls a preset saved on one track onto a copy of it. Real-output tests
 recall numeric and sampled presets; two shared sample-instrument uses with different samples survive fresh reload and
 match offline output within 0.00002 amplitude. Physical MIDI hardware remains untested.
@@ -127,12 +144,12 @@ publishing metadata or bytes. Bundle exchange now validates/stages before this t
 `app/library` bridges storage to the document via `state/PersonalLibrary`; successful insertion commits once to project
 history. Saves and catalog edits do not change that history. Missing bytes are preflighted before save/load. Project
 format **v7** adds optional bounded `libraryOrigins` (4096 records, ID fields 256 characters), known-field rebuilding,
-an explicit v6→v7 migration dropping formerly unknown origin fields and a committed v7 fixture. Origins are informational:
+the committed `v16-library` fixture (its v6→v7 migration went with the chain at v16). Origins are informational:
 a link on one (below) lets Sounds offer the library sound's presets, but the project never reads the library to play,
 and nothing updates a copy from the library. Loaded project revisions/presets/sample metadata are self-contained for reload/package export.
 
 `libraryPreviewProject` creates a temporary project with a test note/tone and the appropriate effect input. `app/library`
-renders it through a fresh `Bounce`/`Engine`, decodes its own samples and plays the bounded result on a separate
+renders it through a fresh `Bounce`/`Engine` at the open project's sound quality (read when the preview starts), decodes its own samples and plays the bounded result on a separate
 AudioContext/source. Generation tokens cancel asynchronous decoding/rendering; navigation stops/disconnects sources
 and closes contexts, including before source start. Preview resolves explicitly as started/canceled; stale failures
 resolve as canceled while current failures remain errors. The panel gates busy/status/catalog updates by operation

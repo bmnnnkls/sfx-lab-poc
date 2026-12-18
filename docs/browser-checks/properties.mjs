@@ -100,13 +100,14 @@ check('typing is one undo step', (await field('Gain').inputValue()) === '2', awa
 await selectNode('Filter')
 await properties().getByRole('combobox', { name: 'Mode', exact: true }).selectOption('1')
 check('an enum is a choice', (await properties().getByRole('combobox', { name: 'Mode', exact: true }).inputValue()) === '1')
-await properties().getByRole('checkbox', { name: 'Stereo' }).check()
-check('the stereo switch is in the editor, and the card shows an L R tag', (await node('Filter').locator('[class*="stereoTag"]').count()) === 1)
-await properties().getByRole('checkbox', { name: 'Stereo' }).uncheck()
-check('switching a node back to mono drops the stereo wire that no longer fits', (await wireCount()) < wiresBefore)
-await undo() // the switch back to mono
-await undo() // the switch to stereo
-check('undo brings the wires the switch removed back', (await wireCount()) === wiresBefore)
+const channels = properties().getByRole('combobox', { name: 'Channels', exact: true })
+await channels.selectOption('2')
+check('the Channels select is in the editor, and the card shows the fixed count', (await node('Filter').locator('[class*="channelsTag"]').textContent()) === '2 ch')
+await channels.selectOption('1')
+check('a channel change keeps every wire (widths always connect)', (await wireCount()) === wiresBefore, String(await wireCount()))
+await undo() // the change to 1
+await undo() // the change to 2
+check('undo takes the node back to Auto: no tag, the same wires', (await node('Filter').locator('[class*="channelsTag"]').count()) === 0 && (await wireCount()) === wiresBefore)
 await properties().getByRole('combobox', { name: 'Mode', exact: true }).selectOption('0')
 
 // ---- right-click on a socket: create a knob

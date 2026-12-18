@@ -5,30 +5,19 @@ import { type KeyValueStore, createMemoryStore } from './key-value-store'
 import { ProjectStorage } from './project-storage'
 
 describe('ProjectStorage', () => {
-  it('preserves the exact old envelope once before rewriting it as the current version', () => {
+  it('refuses an autosave below the current version with the reason, and keeps its text in quarantine', () => {
     const store = createMemoryStore()
-    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: 8 }, null, 2)
+    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: CURRENT_VERSION - 1 })
     store.setItem('sfxlab:project', old)
     const storage = new ProjectStorage(store)
-    expect(storage.loadCurrent().status).toBe('loaded')
-    expect(storage.saveCurrent(createEmptyProject())).toEqual({ ok: true })
-    expect(store.getItem('sfxlab:pre-signature-v9')).toBe(old)
-    expect(JSON.parse(store.getItem('sfxlab:project')!).version).toBe(CURRENT_VERSION)
-    storage.saveCurrent(createDemoProject())
-    storage.saveBackup(createEmptyProject())
-    expect(store.getItem('sfxlab:pre-signature-v9')).toBe(old)
-  })
 
-  it('leaves the old current project untouched if its migration backup cannot be saved', () => {
-    const store = createMemoryStore()
-    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: 8 })
-    store.setItem('sfxlab:project', old)
-    const storage = new ProjectStorage({ ...store, setItem: (key, value) => {
-      if (key === 'sfxlab:pre-signature-v9') throw new Error('QuotaExceededError')
-      store.setItem(key, value)
-    } })
-    expect(storage.saveCurrent(createEmptyProject())).toEqual({ ok: false, error: 'QuotaExceededError' })
-    expect(store.getItem('sfxlab:project')).toBe(old)
+    expect(storage.loadCurrent()).toEqual({
+      status: 'corrupt',
+      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only. The demo release is the last build that reads it.',
+    })
+    expect(store.getItem('sfxlab:corrupt')).toBe(old)
+    expect(store.getItem('sfxlab:project')).toBeNull()
+    expect(storage.loadCurrent()).toEqual({ status: 'empty' })
   })
 
   it('reports empty storage', () => {

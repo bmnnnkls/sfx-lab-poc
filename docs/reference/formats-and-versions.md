@@ -1,14 +1,14 @@
 # Formats and versions
 
 Every versioned thing SFX Lab writes, its current version, where the constant lives and what each bump added. When a
-version changes, update this table in the same commit. How saving and migrations work is in
+version changes, update this table in the same commit. How saving and loading work is in
 [architecture/persistence.md](../architecture/persistence.md).
 
 ## Current versions
 
 | What | Version | Constant | Where it's kept |
 |---|---:|---|---|
-| Project file (`.sfxlab.json`, and the project inside a `.sfxlab` package) | **15** | `CURRENT_VERSION` in `core/persistence/format.ts` | `localStorage` `sfxlab:project`, export files |
+| Project file (`.sfxlab.json`, and the project inside a `.sfxlab` package) | **16** | `CURRENT_VERSION` in `core/persistence/format.ts` | `localStorage` `sfxlab:project`, export files |
 | Library bundle manifest (`.sfxlib`) | **2** | `LIBRARY_BUNDLE_VERSION` in `core/library/bundle.ts` | export files ([format](library-bundle.md)) |
 | Library catalog | **2** | `LIBRARY_CATALOG_VERSION` in `core/library/types.ts` | IndexedDB, and inside bundles |
 | Library IndexedDB database | **3** | `LIBRARY_DATABASE_VERSION` in `storage/library-database.ts` | IndexedDB (samples, catalog, edit log) |
@@ -16,30 +16,37 @@ version changes, update this table in the same commit. How saving and migrations
 | Keybinding overrides | **1** | in `ui/commands/` | `localStorage` `sfxlab:keybindings` |
 
 Older application builds reject files whose version is newer than theirs. A project file is never written in an
-older version.
+older version. This build reads project files of its own version only (v16): a file below it is refused with a message
+naming its version and the demo release, the last build that reads it (ADR-0002). An autosave below it is moved to
+`sfxlab:corrupt` and reported, and an import reports the message. The library catalog and bundle, still at 2, change once, with the PI's release bump.
 
 ## Project format history
 
-`MIGRATIONS[n]` in `core/persistence/migrations.ts` upgrades a payload from version n to n + 1. Each version has a
-committed fixture in `core/persistence/fixtures/`.
+There is no migration chain: v1 to v15 and their fixtures were deleted with the bump to v16 (ADR-0002 rule 3; git keeps
+them). The fixtures in `core/persistence/fixtures/` are saved at the current version, named by what they hold
+(`v16-presets`, `v16-track-groups`, ...), and saved again at the next bump.
 
-| Version | Added | Fixture |
-|---:|---|---|
-| 1 | First versioned format | `v1-minimal` |
-| 2 | Per-instance control values | `v2-instance-values` |
-| 3 | MIDI mappings | `v3-midi-mappings` |
-| 4 | Clip automation | `v4-automation` |
-| 5 | Return and master automation slots | `v5-automation-slots` |
-| 6 | Snapshots and presets | `v6-presets` |
-| 7 | Library origins | `v7-library`; `v7-delay-timing` is a v7 file read before divisions existed |
-| 8 | Optional delay `division` | `v8-delay-timing` |
-| 9 | Locale-independent structural signatures (UTF-16 code-unit order) | (signature migration tests) |
-| 10 | Track groups, hidden tracks; later, without a bump: group buses, group mute and solo, pins | `v10-track-groups`, `v10-group-buses`, `v10-pinned-panels` |
-| 11 | A sample's `origin`, `markers` and `regions` (stereo samples, wave editor) | `v11-sample-markers` |
-| 12 | A sample's `loop` (what a sampler in *loop* mode repeats) and `lineage` (the original's facts and each in-place edit's position map, for *Revert to original*) | `v12-sample-lineage` |
-| 13 | The arrangement's `arrangementMarkers` and `arrangementLoop` (the loop brace, and whether playback repeats it); later, without a bump: a library origin's `owner` and `link` (node and module maps and a shape hash, bounded by `LINK_LIMITS` in `core/library/types.ts`: 2048 node pairs, 128 module pairs, 16 384 pairs in a file) | `v13-arrangement-marks`, `v13-library-link` |
-| 14 | The arrangement's `arrangementAutomation`: automation lanes on the timeline, one entry per owner (a track, a return, the master or a group with a bus), in beats from the song's start up to `MAX_TIMELINE_BEATS`, with `open` (the lanes twisty, a view field). A region's own lanes are now checked against its track | `v14-timeline-automation` |
-| 15 | Pitch bend, pressure and CC as lane targets (`{ kind: 'expression', owner, control, cc? }`) on an instrument track, in clip, region and timeline lanes; a CC 0 to 119 but not 64. The migration from 14 changes nothing. A library clip's portable lanes may hold them too, with the catalog and bundle still at version 2 (a build before v15 refuses such an item) | `v15-midi-expression` |
+| Version | Added |
+|---:|---|
+| 1 | First versioned format |
+| 2 | Per-instance control values |
+| 3 | MIDI mappings |
+| 4 | Clip automation |
+| 5 | Return and master automation slots |
+| 6 | Snapshots and presets |
+| 7 | Library origins |
+| 8 | Optional delay `division` |
+| 9 | Locale-independent structural signatures (UTF-16 code-unit order) |
+| 10 | Track groups, hidden tracks; later, without a bump: group buses, group mute and solo, pins |
+| 11 | A sample's `origin`, `markers` and `regions` (stereo samples, wave editor) |
+| 12 | A sample's `loop` (what a sampler in *loop* mode repeats) and `lineage` (the original's facts and each in-place edit's position map, for *Revert to original*) |
+| 13 | The arrangement's `arrangementMarkers` and `arrangementLoop` (the loop brace, and whether playback repeats it); later, without a bump: a library origin's `owner` and `link` (node and module maps and a shape hash, bounded by `LINK_LIMITS` in `core/library/types.ts`: 2048 node pairs, 128 module pairs, 16 384 pairs in a file) |
+| 14 | The arrangement's `arrangementAutomation`: automation lanes on the timeline, one entry per owner (a track, a return, the master or a group with a bus), in beats from the song's start up to `MAX_TIMELINE_BEATS`, with `open` (the lanes twisty, a view field). A region's own lanes are now checked against its track |
+| 15 | Pitch bend, pressure and CC as lane targets (`{ kind: 'expression', owner, control, cc? }`) on an instrument track, in clip, region and timeline lanes; a CC 0 to 119 but not 64. A library clip's portable lanes may hold them too, with the catalog and bundle still at version 2 (a build before v15 refuses such an item) |
+| 16 | The engine PI's one bump (ADR-0002). Four outputs are renamed to `out` (ADR-0003 rule 3): `midiCC.value`, `geiger.click`, `xyPad.x` and the pitch detector's `frequency`, so a saved wire from one of the old names is not read. The reader accepts v16 only: a file below it is refused, not migrated, with "The file was saved by an older version of SFX Lab (format v*n*); this version reads v16 only. The demo release is the last build that reads it." The shape of a file is otherwise v15's; later steps of the PI add to it under this version: a wire may carry `role: 'route'`, a `depth` from -1 to 1 and a `polarity` (`unipolar` or `bipolar`), the sanitizer dropping a route that cannot be one (a route into anything but a parameter socket that takes it, a `bindingsOnly` parameter or a note graph) and a wire with any other `role`, like a wire to an unknown port; a binding keeps neither `depth` nor `polarity`; a route with a polarity that is not `unipolar` or `bipolar` loses it, with a warning. A module definition is domain-free and keeps its routes; a note graph reads them as no wire. A library entry with a wire from a renamed output is refused on export and on the import of an old bundle (`validateLibraryCatalog` throws "Invalid library record: …: dropped N invalid connection(s)"). Inserting an entry already in the catalog carries the wire verbatim into the track graph and the project's asset revision, and the next load of the project drops it with a warning ("dropped N invalid connection(s)"); the release bump of the catalog and bundle sets old catalogs aside. A node may carry `channels`, its channel override, a whole count from 1 to 16 (dropped otherwise, and on a node whose definition fixes every port), in place of `stereo`: a saved `stereo: true` is read as 2 in project files, library catalogs and bundles, and only `channels` is written back; the library's signatures keep the `stereo` shape for 2 and auto (the count added only for another value) until the catalog and bundle are next bumped. A track, a return and a group's bus may carry `layout` (`mono` or `stereo`, the width of its insert graph, its *Track out* and its strip; ADR-0006 rule 5), written only when `mono` (`stereo` is the default), and any other value dropped with a warning; the project's `outputLayout` is sanitized to `stereo`, the only one in the PI, and never written (any other value is dropped with a warning). An instrument track's `voices` is an object, `VoiceSettings` (`count` 1 to 32, `mode`, `priority`, `glide` and `unison`; `core/project/voice-settings.ts`), on the track and in an instrument preset, library item and bundle payload; a number there, as every earlier file and preset holds it, is read as the count with the other settings at their defaults, a field out of range is clamped, one of the wrong kind takes its default, and the count is lowered to keep count times lanes within 128 (a library catalog's and a bundle's records are read the same way before they are compared; the signature holds the count alone at one lane and `[count, lanes]` otherwise, so the settings that are values never refuse a recall). A project may carry `tunings`, the tuning files it holds (`{ id, name, scl, kbm? }`, at most 64, each text at most 65536 characters, at most 1024 degrees), and `tuning`, its tuning choice, and an instrument track may carry `tuning`, which overrides it: a choice is `{ kind: '12tet', a4 }` with `a4` from 400 to 480 Hz or `{ kind: 'scala', tuningId }` naming one of the project's files. All three are optional and written only when set; absent means 12-TET at 440 Hz for the project and the project's tuning for a track. A file that does not parse, an entry with no usable id, an invalid choice or one naming a file the project does not hold is dropped with a warning (`persistence/sanitize-tunings.ts`). These are read under v16 with no bump: a file without them loads as it did, silently. A project may carry `quality` (`draft`, `normal` or `high`; ADR-0011 rule 3), written only when set, absent meaning `normal`; any other value is dropped with a warning (`persistence/sanitize-quality.ts`), and a file without it loads as it did, silently. Parameters are saved by id, so a node's new parameters read their defaults from a file without them: the oscillator's `width`, `phase`, `retrigger` and `lofi`, the filter's `drive`, the envelope's `delay`, `hold`, three curves, `loop` and `velocity`, the LFO's `phase`, `fade`, `retrigger`, `seed` and `voices`, the comb's `position`, each neutral at its default. Two ids and a unit changed with no migration (ADR-0002): the filter's `resonance` (a Q) is `res` (0 to 1, Q `0.5 / (1 − res)`), so a saved `resonance` is dropped and `res` takes its default, and a wire into `param:resonance` is dropped as one to an unknown port; the oscillator's option 2 of `waveform` is *pulse* where it was *square*, at the same index; and its `fm` input is a share of the frequency the pitch makes, not Hz, so a saved patch that fed it Hz plays another sound. The delay's and the ping-pong's `1 bar`, `2 bars` and `4 bars` read `1/1`, `2/1` and `4/1`, their indices unchanged. A node's or a module use's switch is stored as `params.active` (0 or 1) once it is set and never filled: absent is on, so a file, a library record and a signature from before it stay valid. `whenInactive: 'bypass'` (absent is off) is a field of a node or a use, kept where the shape has a switch; it is structure, and signs where `bypassed` signed. A node's `bypassed` is no longer read: the sanitizer drops it. A module definition may carry `bypass`, a list of `{ input, output }` pairs of ports of one transport (a pair that is not an input and an output of the module, or repeats one, is dropped; absent means the default pair, if the module has one), and the signatures hold it only where it is present. These are read under v16 with no bump |
+
+The v1 library bundle and catalog upgrades (`LIBRARY_BUNDLE_VERSION`, `LIBRARY_CATALOG_VERSION` 1 to 2) are the library's
+own and stay until the PI's release bump.
 
 Fields added without a bump (as in v10) are dropped silently by builds that predate them. Use that only when the
 file is never worse for losing the field; otherwise bump.
@@ -48,7 +55,6 @@ file is never worse for losing the field; otherwise bump.
 
 | Key | Written when | Contains |
 |---|---|---|
-| `localStorage` `sfxlab:pre-signature-v9` | The first save over a project older than v9 | The original serialized envelope |
 | `localStorage` `sfxlab:backup` | Replacing the project (import, new, example) | The previous project, for *File → Restore previous* |
 | IndexedDB `catalog/pre-signature-v2` | Converting a v1 library catalog | The original catalog |
 
@@ -60,9 +66,19 @@ Do not clear site storage to recover from a bad upgrade: it deletes the sample b
 These are per-browser preferences, not versioned. Each read must tolerate a missing or malformed value.
 
 `sfxlab:main-view`, `sfxlab:editor-height`, `sfxlab:arrangement-zoom`, `sfxlab:welcomed`, `sfxlab:groove`,
-`sfxlab:roll-*` (zoom, velocity, grid, follow, audition), `sfxlab:wave-*` (ruler, ruler-tempo, loop, fade-curve,
+`sfxlab:pitch-unit` and `sfxlab:phase-unit` (how a pitch and a phase parameter are shown), `sfxlab:roll-*` (zoom, velocity, grid, follow, audition), `sfxlab:wave-*` (ruler, ruler-tempo, loop, fade-curve,
 crossfade, edit-settings, edit-copies, snap, second-pane, lanes, spectrum), `sfxlab:corrupt` (a project that failed to load, kept for recovery),
 `sfxlab:probe` (storage availability check).
+
+## Harness files
+
+Written by the engine harness, not by the app, and read only by it ([verification](../dev/verification.md#golden-renders)).
+Neither is migrated: a change of shape bumps the version and the references are rendered again.
+
+| What | Version | Where it's checked | Where it's kept |
+|---|---:|---|---|
+| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4b/` |
+| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4b/fingerprints/` |
 
 ## Size limits
 
@@ -74,3 +90,10 @@ crossfade, edit-settings, edit-copies, snap, second-pane, lanes, spectrum), `sfx
 | Decoded audio kept for undo | 128 MB on the main thread, 128 MB in the engine | `app/sample-budgets.ts` |
 | Tracks, groups, pins, scenes, samples, modules, notes per clip | see `LIMITS` | `core/persistence/format.ts` |
 | Arrangement markers / the shortest loop | 256 / 1 beat | `MAX_ARRANGEMENT_MARKERS`, `MIN_LOOP_BEATS` in `core/project/arrangement-marks.ts` |
+| Voices a track / copies of its voice stage (voices times lanes) | 32 / 128 | `MAX_VOICES`, `MAX_VOICE_COPIES` in `core/project/voice-settings.ts` |
+| A graph build's budget per quantum, in units of a light node's place | 48 (a typical slice about 0.1 ms; calibrated to a p99 of 0.3 ms on the flagship, which reads about 0.19; on the shipped content the p99 is about 0.6 ms, accepted for now, BACKLOG X31) | `BUILD_UNITS_PER_BLOCK` in `core/engine/graph-builds.ts`; a node declares its own through `buildUnits` |
+| The install's duck and input fades | 5 ms down, 5 ms up | `INSTALL_FADE_SECONDS` in `core/instrument/stage-build.ts`, `DUCK_SECONDS` in `core/engine/duck.ts` |
+| A switch's fade (a raised cosine) | 5 ms; a node may declare 0 to 20 ms (`fadeMs`); the routing nodes' `fade` parameter 0 to 100 ms, 5 by default | `SWITCH_FADE_MS` in `core/instrument/stage-build.ts`; `ROUTING_FADE_MS`, `MAX_ROUTING_FADE_MS` in `core/dsp/nodes/routing.ts` |
+| The routing nodes' ports; how long a choice must hold before it stops reporting every wired port live | 8 inputs or outputs; 50 ms | `ROUTING_PORTS`, `HOLD_SECONDS` in `core/dsp/nodes/routing.ts` |
+| Sleep: an entry is quiet below; a node stops only if its output is under; no declared tail is longer than | −100 dBFS (1e-5); −80 dBFS (1e-4); 30 s | `QUIET_LEVEL` and `STOP_LEVEL` in `core/instrument/silence.ts`; `TAIL_LEVEL`, `MAX_TAIL_SECONDS` in `core/dsp/nodes/tail.ts` |
+| The worklet's first callback: a limit read by hand against a report's `callback.first`; the trace's check does not read it (the report carries `firstCallbackBaselineMs`, the accepted 3.265 ms cap) | 2.127 ms | [baselines](baselines.md#engine-pi-i4a) (BACKLOG P7) |

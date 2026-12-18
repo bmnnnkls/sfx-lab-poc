@@ -3,6 +3,7 @@ import type { ExpressionControl } from '../midi'
 import { createDefaultFxGraph, createDefaultNoteGraph, noteGraphFrom } from '../patch'
 import { midiToFrequency } from '../shared'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 
@@ -11,14 +12,14 @@ const render = (engine: Engine, frames = 512) => engine.render(new Float32Array(
 /** Displays for the Note node's frequency, Pressure and Bend, and for the MIDI CC node on CC 1. */
 const PATCH = noteGraphFrom(
   [{ id: 'n', type: 'note' }, { id: 'cc', type: 'midiCC', params: { cc: 1 } }, { id: 'freq', type: 'display' }, { id: 'press', type: 'display' }, { id: 'bend', type: 'display' }, { id: 'mod', type: 'display' }],
-  ['n.frequency>freq.in', 'n.pressure>press.in', 'n.bend>bend.in', 'cc.value>mod.in'],
+  ['n.frequency>freq.in', 'n.pressure>press.in', 'n.bend>bend.in', 'cc.out>mod.in'],
 )
 
 const setup = (bendRange?: number) => {
   const engine = new Engine(SAMPLE_RATE)
   engine.apply({
     type: 'track/add', kind: 'instrument', trackId: 't', patch: PATCH, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(),
-    clips: [], volume: 1, voices: 4, ...(bendRange !== undefined && { bendRange }),
+    clips: [], volume: 1, voices: defaultVoiceSettings(4), ...(bendRange !== undefined && { bendRange }),
   })
   // A held live note, so the voice-stage displays read.
   engine.apply({ type: 'track/noteOn', trackId: 't', note: { sourceId: 'midi:keys', channel: 0, noteId: 'p1' }, pitch: 69, velocity: 1 })
@@ -67,7 +68,7 @@ describe('track expression in the engine', () => {
     const engine = setup()
     express(engine, { cc: 1 }, 0.75)
     engine.apply({ type: 'track/setPatch', trackId: 't', patch: PATCH })
-    engine.apply({ type: 'track/setVoices', trackId: 't', voices: 2 })
+    engine.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(2) })
     expect(shown(engine).mod).toBe(0.75)
   })
 

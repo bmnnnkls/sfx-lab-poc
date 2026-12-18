@@ -1,46 +1,74 @@
 ---
-status: proposed
-date: 2026-11-06
+status: draft
+date: 2026-11-07
 deciders: project owner
 ---
-# ADR-0012: Determinism: seeded sources, reproducible renders
+# ADR-0012: Determinism: seeded sources, reproducible renders, golden renders
 
 ## Context
 
-* Determinism is already practice: "every random or noise source takes a seed" ([IDEAS](../../IDEAS.md)).
-  * Voices get a salt from their slot, so voices differ but a render repeats (`compileStage`'s `voiceSalt`).
-  * WAV export, the examples' tests and Randomize's seeds rely on it.
+* Determinism is already practice: "every random or noise source takes a seed" ([IDEAS](../../IDEAS.md)). Voices get
+  a salt from their slot, so voices differ but a render repeats (`NodeSetup.voiceSalt`). WAV export, the
+  examples' tests and Randomize's seeds rely on it.
 * The PI adds new random things: unison phases, the per-voice `random`, analog drift, Variations
   ([flagship report](../../active/REPORT-flagship-synth.md#4-the-proposal-what-the-flagship-is)).
-* It also changes allocation (lazy voices, spare voices for fades). Slot-based salts could then depend on timing.
+* It also changes allocation (voices built in the background, spare voices for fades; ADR-0007, ADR-0010). Slot-based
+  salts could then depend on timing.
+* The PI gives up bit-exact hashes of old projects (ADR-0002); something must still catch a silent DSP regression.
 
 ## Decision
 
-1. **Every random source is seeded and stateless across renders**:
-   * the node's own seed parameter;
-   * the voice's salt;
-   * for per-note values, the **note-on counter** of the instrument, not the slot.
+### Randomness
 
-   The same notes in the same order give the same randomness, whatever the voice allocation does.
-2. **One generator.** `dsp/random.ts` (seeded, fast) is the only source. `Math.random()` is banned in `core/dsp` and
-   `core/instrument` (an architecture test).
-3. **Live and offline agree.** The bounce and the worklet run the same code on the same events and produce the same
-   samples, within float tolerance where block cuts differ. The existing loop audio spec is the model.
+1. **Every random source is seeded and stateless across renders**: the node's own seed parameter, the voice's salt,
+   and for per-note values the track's **note-on counter** (`VoiceRun.notes`, in the run record the track's runtime
+   owns, so it outlives a rebuild; the pool's own `clock` only orders the voices' start times), never the slot. The
+   same notes in the same order give the same randomness, whatever the allocation does.
+   * The counter resets at transport start, and the bounce starts at 0, so notes played before ▶ change nothing.
+   * Note-ons on the same frame are counted in the scheduler's fixed order (by track, then the clip's note order).
+   * A unison lane's randomness derives from the note-on counter and the lane index (ADR-0007).
+2. **One generator.** `src/core/dsp/random.ts` (seeded, fast) is the only source. `Math.random()` is banned in
+   `core/dsp`, `core/instrument` and `core/engine` by an architecture test.
+3. **Live and offline agree** at the same quality setting (ADR-0011). The bounce and the worklet run the same code on
+   the same events and produce the same samples, within float tolerance where block cuts differ. The existing loop
+   audio spec is the model.
+   * Renders are reproducible **on the same JavaScript engine**. `Math.sin`, `exp` and `pow` aren't correctly rounded,
+     so V8 and JavaScriptCore may differ in the last bits; across browsers, renders agree within float tolerance.
 4. **Variations are seeds.** A Variation (mutation, randomize) stores its seed and amount, so a shared project
    reproduces it exactly.
 5. **Analog drift and other slow randomness** is seeded per voice salt and note counter, and runs on render time
    (frames), never on wall-clock time.
 
+### Golden renders
+
+6. **A golden render is reference audio, compared within a tolerance.** The harness (I0) renders a scene or a reference
+   patch in Node and compares it with the stored reference: a maximum absolute frame difference (1e-6 for a port that
+   must be neutral), and for settled sound a spectral fingerprint (band energies over time, averaged over a third of a
+   second and floored relative to the loudest band) within a dB tolerance, so float noise never fails a test and a real
+   change always does. Renders with seeded random sources can't match after a reseed (rule 1), even in their long-term
+   spectrum; they get a coarse guard, and a reseed retakes their goldens after listening (rule 8).
+7. **Reference audio stays out of git.** The WAVs live in a gitignored folder (`renders/`, or wherever
+   `SFX_RENDERS_DIR` points); the harness commits their sha256, the
+   fingerprints, the commit they were rendered at and the script that renders them, so anyone can regenerate and
+   verify them (BACKLOG W2 wants the existing logs out for the same reason).
+8. **Goldens follow the sound.** I0 takes references of today's content for listening. An iteration that changes the
+   sound on purpose (I2, I3, I5) retakes the goldens at its end, after a listening check; from the merge (I6) they are
+   permanent, and an intended change is accepted by listening and updating the golden (IDEAS F8).
+
 ## Options considered
 
-* **Seed by slot (status quo).** It breaks once allocation changes with lazy voices and spare fade voices.
+* **Seed by slot (status quo).** It breaks once allocation changes with background-built voices and spare fade voices.
 * **Seed by note-on counter (chosen).** Stable under any allocation strategy.
+* **Goldens as hashes.** Bit-exact, so every harmless float change fails; and every intended change needs a listening
+  pass anyway.
+* **Goldens in git.** Tens of megabytes per set, in a repository already carrying 150 MB of logs.
 
 ## Consequences
 
-* The voice-seed tests move from slot to counter.
+* The voice-seed tests (`src/core/instrument/voice-seed.test.ts`) move from slot to counter.
 * A test renders the same clip with 8 and with 32 voices and requires identical per-note random values.
+* The golden harness replaces `old-projects.test.ts` from I2 (ADR-0002).
 
 ## Related
 
-ADR-0007, ADR-0015 (Variations); `instrument/voice-seed.test.ts`.
+ADR-0002, ADR-0007, ADR-0010, ADR-0011, ADR-0013, ADR-0015 (Variations); BACKLOG W2.

@@ -1,4 +1,10 @@
-import { clamp } from '../shared'
+import { DEFAULT_BEATS_PER_BAR, clamp } from '../shared'
+
+/** Where to write a range of beats: a record the caller reuses (a double returned from a call that isn't inlined is boxed). */
+interface BeatRange {
+  from: number
+  to: number
+}
 
 /** A range of beats the arrangement repeats. */
 export interface TransportLoop {
@@ -11,6 +17,8 @@ export class Transport {
   playing = false
   positionBeats = 0
   tempo = 120
+  /** Beats in a bar: where a launch takes effect, how long a count-in bar is, which click is accented. */
+  beatsPerBar = DEFAULT_BEATS_PER_BAR
   /** The range the arrangement repeats, or null; the engine applies it only while the arrangement plays. */
   loop: TransportLoop | null = null
   /**
@@ -66,6 +74,17 @@ export class Transport {
     return Math.min(this.beatAfter(frames), this.eventsEnd)
   }
 
+  /** `eventsFrom(fromFrames)` and `eventsTo(toFrames)`, written into `into`. */
+  eventsInto(fromFrames: number, toFrames: number, into: BeatRange): void {
+    // `beatsPerSample` written out: a getter that isn't inlined returns a boxed double.
+    const beatsPerSample = this.tempo / 60 / this.sampleRate
+    into.from = fromFrames === 0 && this.eventsStart !== null ? this.eventsStart : this.positionBeats + fromFrames * beatsPerSample
+    // `Math.min(to, eventsEnd)` written out to the same result (NaN in, NaN out; of two zeros −0 if either is): this runs for every
+    // track every range, and a tier that calls the builtin out of line boxes its result.
+    const to = this.positionBeats + toFrames * beatsPerSample, end = this.eventsEnd
+    into.to = to < end ? to : end < to ? end : to !== to ? to : end !== end ? end : to === 0 && 1 / end < 0 ? end : to
+  }
+
   /**
    * How many frames the next block may have before it reaches the loop's end (at least 1), or null when it can't:
    * no loop, or the position already at or past its end. Sets where that block's events end.
@@ -98,7 +117,8 @@ export class Transport {
   }
 
   advance(frames: number): void {
-    if (this.playing) this.positionBeats = this.beatAfter(frames)
+    // `beatAfter` written out (see `eventsInto`).
+    if (this.playing) this.positionBeats = this.positionBeats + frames * (this.tempo / 60 / this.sampleRate)
     this.eventsStart = null
   }
 }

@@ -1,0 +1,181 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 13307,
+      "p50": 1.012,
+      "p99": 1.538,
+      "max": 2.429,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 8359,
+      "p50": 1.023,
+      "p99": 1.541,
+      "max": 2.253,
+      "over": 0
+    },
+    "slices": {
+      "count": 13307,
+      "p50": 0.09,
+      "p99": 0.278,
+      "max": 0.59,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21666,
+      "p50": 0.951,
+      "p99": 1.4880000000000002,
+      "max": 2.2520000000000002,
+      "over": 0
+    },
+    "overQuantum": []
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.029186,
+        "ms": 27.776,
+        "openingCallbackMs": 0.302,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [],
+        "cause": "none"
+      },
+      {
+        "relativeSeconds": 3.165273,
+        "ms": 5.464,
+        "openingCallbackMs": 0.24,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 3.164928,
+            "handlerMs": 0.332,
+            "messageMs": 0.601
+          }
+        ],
+        "collections": [],
+        "cause": "command"
+      },
+      {
+        "relativeSeconds": 11.611148,
+        "ms": 7.736,
+        "openingCallbackMs": 0.939,
+        "openingBuildUnits": 48,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MinorGC",
+            "ms": 1.311
+          },
+          {
+            "name": "MajorGC",
+            "ms": 4.501
+          }
+        ],
+        "cause": "collection"
+      },
+      {
+        "relativeSeconds": 25.539748,
+        "ms": 5.68,
+        "openingCallbackMs": 0.941,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 25.538264,
+            "handlerMs": 0.227,
+            "messageMs": 0.558
+          }
+        ],
+        "collections": [
+          {
+            "name": "MinorGC",
+            "ms": 1.225
+          }
+        ],
+        "cause": "both"
+      },
+      {
+        "relativeSeconds": 34.857373,
+        "ms": 5.532,
+        "openingCallbackMs": 1.996,
+        "openingBuildUnits": 48,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 2.577
+          }
+        ],
+        "cause": "collection"
+      },
+      {
+        "relativeSeconds": 42.515396,
+        "ms": 5.374,
+        "openingCallbackMs": 0.946,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setVoices",
+            "relativeSeconds": 42.5142,
+            "handlerMs": 0.255,
+            "messageMs": 0.588
+          }
+        ],
+        "collections": [
+          {
+            "name": "MinorGC",
+            "ms": 0.896
+          }
+        ],
+        "cause": "both"
+      },
+      {
+        "relativeSeconds": 47.622946,
+        "ms": 9.154,
+        "openingCallbackMs": 0.838,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/setPatch",
+            "relativeSeconds": 47.616634,
+            "handlerMs": 0.27,
+            "messageMs": 0.611
+          }
+        ],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 4.815
+          }
+        ],
+        "cause": "both"
+      }
+    ],
+    "afterStart": 6,
+    "byCause": {
+      "command": 1,
+      "collection": 2,
+      "both": 3,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 263,
+    "handlerMs": {
+      "count": 263,
+      "p50": 0.272,
+      "p99": 1.516,
+      "max": 3.354,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 21,
+    "minor": 246
+  }
+}

@@ -68,6 +68,9 @@ describe('export dialog model', () => {
     expect(optionsOf({ ...initialForm(false), scene: 1, tail: '-3', sampleRate: 44100, bitDepth: 32, normalize: true, bars: '1.5' }, project, scope)).toEqual({
       scope, bars: 1.5, maxTail: 0, sampleRate: 44100, bitDepth: 32, normalize: true,
     })
+    // The project's quality unless the box is ticked: then `high`, whatever the project holds.
+    expect(optionsOf({ ...initialForm(false), scene: 1 }, project, scope)).not.toHaveProperty('quality')
+    expect(optionsOf({ ...initialForm(false), scene: 1, highQuality: true }, project, scope).quality).toBe('high')
     expect(optionsOf({ ...initialForm(false), tail: '500' }, project, scope).maxTail).toBe(30)
   })
 })

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
-import { zipSync, strToU8 } from 'fflate'
+import { zipSync, strToU8, strFromU8, unzipSync } from 'fflate'
 import { copyLibraryEntries, loadFactoryModule, noteGraphFrom, createSamplerPatch, createModuleUse, enumerateSampleTargets, editSampleBinding, type ModuleDefinition, captureLibraryAsset, captureLibraryClip, captureLibrarySample, createEmptyProject, createAudioTrack, createAudioClip, createClip, createNote, emptyLibrary, saveLibraryFolder, mergeLibraryBundle, validateLibraryCatalog, saveProjectPreset, insertLibraryAsset, insertLibraryClip, parseProject, serializeProject, recallProjectPreset, trashLibraryEntry, type Project, type LibraryCatalog, type LibraryBundleManifest, type InstrumentTrack } from '@core'
 import { createMemoryLibraryStorage, createLibraryStorage } from './library-storage'
 import { createMemorySampleStorage, createIndexedDbSampleStorage } from './sample-storage'
@@ -12,7 +12,7 @@ const database = () => `bundle-${crypto.randomUUID()}`
 const archive = (manifest: unknown, files: Record<string, Uint8Array> = {}) => zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), ...files })
 const fixture = async () => {
   const blobs = new Map<string, Uint8Array>()
-  let json = readFileSync(new URL('../core/persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  let json = readFileSync(new URL('../core/persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const old = JSON.parse(json).project.samples as { id: string; bytes: number }[]
   for (const [index, s] of old.entries()) {
     const bytes = Uint8Array.of(index, 1, 2, 3), hash = await sha256Hex(bytes)
@@ -53,8 +53,74 @@ describe('library bundle exchange', () => {
     expect(imported.folders.map((folder) => folder.name).sort()).toEqual(['Effects', 'Master', 'Mine', 'Mine', 'Returns', 'Tracks'])
   })
 
+  it('imports a bundle saved before the channel override, its nodes holding `stereo: true`, with every signature as it was (I3a step 3)', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const copied = copyLibraryEntries(factory, saveLibraryFolder(emptyLibrary(), 'Mine', null, 'mine'), ['factory:effects'], 'mine')
+    const file = await exportLibraryBundle(copied, { folderIds: ['mine'] }, 'Mine', async () => undefined)
+    // What the bundle held before: `stereo: true` where a node now holds `channels: 2` (a sample's `channels` is not a node's).
+    let overrides = 0
+    const old = JSON.parse(strFromU8(unzipSync(file.bytes)['manifest.json']!), (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !('params' in value) || !('type' in value) || (value as { channels?: unknown }).channels !== 2) return value
+      overrides++
+      const { channels: _channels, ...rest } = value as Record<string, unknown>
+      return { ...rest, stereo: true }
+    }) as LibraryBundleManifest
+    expect(overrides).toBeGreaterThan(3) // the masters' and returns' filters and VCAs
+    const stage = await stageLibraryBundle(archive(old))
+    expect(stage.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+    expect(JSON.stringify(stage.manifest.catalog)).not.toContain('"stereo"')
+    const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), stage)
+    expect(imported.revisions.map((revision) => revision.signature).sort()).toEqual(copied.revisions.map((revision) => revision.signature).sort())
+    // A v1 bundle of the same nodes upgrades too.
+    const v1 = await stageLibraryBundle(archive({ ...old, version: 1, catalog: { ...old.catalog, version: 1 } }))
+    expect(v1.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+  })
+
+  it('reads a stored catalog saved before the channel override, its nodes holding `stereo: true`, as `channels: 2`', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const name = database()
+    const storage = createLibraryStorage(name)
+    const copied = await storage.update((catalog) => copyLibraryEntries(factory, saveLibraryFolder(catalog, 'Mine', null, 'mine'), ['factory:effects'], 'mine'))
+    const legacy = JSON.parse(JSON.stringify(copied), (_key, value: unknown) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !('params' in value) || (value as { channels?: unknown }).channels !== 2) return value
+      const { channels: _channels, ...rest } = value as Record<string, unknown>
+      return { ...rest, stereo: true }
+    }) as LibraryCatalog
+    expect(JSON.stringify(legacy)).toContain('"stereo":true')
+    await createLibraryStorage(name).update(() => legacy)
+    expect(await createLibraryStorage(name).read()).toEqual(copied)
+  })
+
+  it('imports a bundle and reads a stored catalog saved when voices was a number, with every signature and link as it was (I3b step 1)', async () => {
+    const factory = (await loadFactoryModule()).createFactoryCatalog()
+    const copied = copyLibraryEntries(factory, saveLibraryFolder(emptyLibrary(), 'Mine', null, 'mine'), ['factory:keys-and-synths', 'factory:drums'], 'mine')
+    // What a record held before: an instrument payload's `voices` as its count.
+    const counted = (value: unknown) => JSON.parse(JSON.stringify(value), (_key, v: unknown) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v) || (v as { kind?: unknown }).kind !== 'instrument' || !('voices' in v)) return v
+      return { ...(v as Record<string, unknown>), voices: (v as { voices: { count: number } }).voices.count }
+    })
+    const legacy = counted(copied) as LibraryCatalog
+    const instruments = legacy.revisions.filter((revision) => revision.payload.kind === 'instrument')
+    expect(instruments.length).toBeGreaterThan(3)
+    expect(instruments.every((revision) => typeof (revision.payload as { voices: unknown }).voices === 'number')).toBe(true)
+    const file = await exportLibraryBundle(copied, { folderIds: ['mine'] }, 'Mine', async () => undefined)
+    const old = counted(file.manifest) as LibraryBundleManifest
+    const stage = await stageLibraryBundle(archive(old))
+    expect(stage.manifest.catalog.revisions).toEqual(file.manifest.catalog.revisions)
+    const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), stage)
+    expect(imported.revisions.map((revision) => revision.signature).sort()).toEqual(copied.revisions.map((revision) => revision.signature).sort())
+    // A v1 bundle of the same records upgrades too.
+    const v1 = await stageLibraryBundle(archive({ ...old, version: 1, catalog: { ...old.catalog, version: 1 } } as unknown as LibraryBundleManifest))
+    expect(v1.manifest.catalog.revisions.map((revision) => revision.payload)).toEqual(file.manifest.catalog.revisions.map((revision) => revision.payload))
+    // A stored catalog is read as it is saved now.
+    const name = database()
+    await createLibraryStorage(name).update(() => legacy)
+    expect(await createLibraryStorage(name).read()).toEqual(copied)
+  })
+
   it('retains v1 bundles with absent delay division and exchanges new synced divisions', async () => {
-    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v7-delay-timing.sfxlab.json', import.meta.url), 'utf8'))
+    // The delay-timing fixture with its divisions taken out: what a v1 bundle's delays hold.
+    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v16-delay-timing.sfxlab.json', import.meta.url), 'utf8'), (key, value) => (key === 'division' ? undefined : value))
     const loaded = parseProject(JSON.stringify(raw)); if (!loaded.ok) throw new Error(loaded.error)
     const scope = { owner: { kind: 'track' as const, trackId: loaded.project.tracks[0]!.id }, domain: 'fx' as const }
     const old = captureLibraryAsset(emptyLibrary(), loaded.project, scope, 'Legacy echo', null)

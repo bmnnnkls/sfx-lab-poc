@@ -136,12 +136,12 @@ describe('making controls', () => {
   })
 
   it('an XY pad for two parameters takes their ranges and values and is wired to both sockets', () => {
-    const filter = named('filter', 'f', { params: { ...createNode('filter', 0, 0).params, cutoff: 900, resonance: 4 } })
-    const made = createXyFor(build(filter), [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'resonance' }, { at: { x: 0, y: 0 }, id: 'pad' })!
+    const filter = named('filter', 'f', { params: { ...createNode('filter', 0, 0).params, cutoff: 900, res: 0.875 } })
+    const made = createXyFor(build(filter), [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'res' }, { at: { x: 0, y: 0 }, id: 'pad' })!
     const pad = made.patch.nodes.find((node) => node.id === 'pad')!
     expect(pad).toMatchObject({ type: 'xyPad', name: 'Cutoff / Res', unit: 'Hz' })
-    expect(pad.params).toMatchObject({ x: 900, xMin: 20, xMax: 20000, xCurve: 1, y: 4, yMin: 0.1, yMax: 20 })
-    expect(made.patch.connections.map((c) => `${c.from.port}>${c.to.port}`).sort()).toEqual(['x>param:cutoff', 'y>param:resonance'])
+    expect(pad.params).toMatchObject({ x: 900, xMin: 20, xMax: 20000, xCurve: 1, y: 0.875, yMin: 0, yMax: 1 })
+    expect(made.patch.connections.map((c) => `${c.from.port}>${c.to.port}`).sort()).toEqual(['out>param:cutoff', 'y>param:res'])
   })
 
   it('an XY pad is refused for the same parameter twice, an enum, or one that is already driven', () => {
@@ -149,8 +149,8 @@ describe('making controls', () => {
     const at = { x: 0, y: 0 }
     expect(createXyFor(patch, [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'cutoff' }, { at })).toBeUndefined()
     expect(createXyFor(patch, [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'mode' }, { at })).toBeUndefined()
-    const driven = createControlFor(patch, [], 'f', 'resonance', { at })!.patch
-    expect(createXyFor(driven, [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'resonance' }, { at })).toBeUndefined()
+    const driven = createControlFor(patch, [], 'f', 'res', { at })!.patch
+    expect(createXyFor(driven, [], { node: 'f', port: 'cutoff' }, { node: 'f', port: 'res' }, { at })).toBeUndefined()
   })
 
   it('spotBelow puts new nodes in a row under everything, wrapping', () => {

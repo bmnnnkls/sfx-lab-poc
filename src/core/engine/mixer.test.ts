@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultReturnGraph, noteGraphFrom } from '../patch'
 import type { AudioClip } from '../project'
 import { Engine } from './engine'
+import { mixFadeFrames } from './mix-fade'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000
@@ -279,6 +280,9 @@ describe('per-track peaks in the status', () => {
     expect(peaks.b).toBe(0) // soloed out
     expect(peaks.r).toBeCloseTo(LEVEL, 5)
     engine.apply({ type: 'track/setMute', trackId: 'r', muted: true })
+    // The mute fades over 5 ms (I5 step 13), and the meter follows the fade; read from there.
+    render(engine, mixFadeFrames(SAMPLE_RATE))
+    engine.status()
     render(engine)
     expect(engine.status().peaks.r).toBe(0)
   })

@@ -65,7 +65,8 @@ sit in one package. Three loops call functions across modules:
 | `library` ↔ `persistence` | `library/bundle.ts` uses `canonicalPortableSignature` and `validateLibraryPayloads`; `persistence/signature-migration.ts` uses `LIBRARY_CATALOG_VERSION` and `validateBundleObjectBudget` |
 | `engine` ↔ `sync` | `engine/bounce.ts` calls `diffProject`; `sync` imports engine types. One package holds both, so this one dissolves |
 
-Two smaller ones: `notefx` calls `session`'s note-identity helpers (`eventInScope`, `childIdentity`), and `sample` and
+Two smaller ones: `notefx` uses `session`'s note lists and identity helpers (`NoteEvents`, `NoteTable`, `rowInScope`, the
+`note-path` mixers), and `sample` and
 `spectrum` import each other (`sample/edits.ts` calls `spectrum`; `spectrum` imports `sample` types). `project/types.ts`
 reaches `library`, `preset`, `control` and `midi` for types only.
 

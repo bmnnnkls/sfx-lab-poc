@@ -1,4 +1,5 @@
 import { controlGraph, controlOwnerId, controlTargetKey, controlToNormalized, controlFromNormalized, editControlBase, enumerateControlTargets, resolveControlTarget, type ControlTarget, type ControlValue } from '../control'
+import { ACTIVE_PARAM, ACTIVE_SPEC } from '../dsp'
 import { flattenPatch } from '../patch'
 import type { Project } from '../project'
 import { createId } from '../shared'
@@ -9,7 +10,8 @@ export const isSnapshotControl = (project: Project, target: ControlTarget): bool
   // Pitch bend, pressure and CC have no saved value to capture or recall.
   if (target.kind === 'expression') return false
   const resolved = resolveControlTarget(project, target)
-  if (resolved.status !== 'available' || !resolved.automatable) return false
+  // A structural parameter is no lane or mapping target, but it is a setting a snapshot holds (a recall rebuilds the graph).
+  if (resolved.status !== 'available' || (!resolved.automatable && resolved.spec.structural !== true)) return false
   if (target.kind !== 'graph' || target.nodeType !== 'switch') return true
   const graph = controlGraph(project, target.owner, target.domain)
   const node = graph && flattenPatch(graph, project.modules).nodes.find(n => n.id === [...target.path.map(s => s.nodeId), target.nodeId].join('/'))
@@ -42,14 +44,27 @@ export const putSnapshot = (project: Project, snapshot: Snapshot): Project => {
 }
 export const deleteSnapshot = (project: Project, id: string): Project => ({ ...project, snapshots: (project.snapshots ?? []).filter(s => s.id !== id) })
 export const duplicateSnapshot = (project: Project, snapshot: Snapshot): Project => putSnapshot(project, { ...snapshot, id: createId('snapshot'), name: `${snapshot.name} copy`.slice(0, 80) })
+/** A switch's entry (ADR-0008 rule 1), which a snapshot taken before switches existed lacks. */
+const isSwitchEntry = (entry: ControlValue): boolean => entry.target.kind === 'graph' && entry.target.paramId === ACTIVE_PARAM
+
+/**
+ * The snapshot `amount` of the way from `a` to `b`, over the same scope and targets. A switch's entry missing on one side is read as
+ * on (absent is on, ADR-0008 rule 1), so a snapshot from before the switches morphs with one from after; the morph then holds an
+ * entry for every switch either has, `a`'s first.
+ */
 export const morphSnapshots = (project: Project, a: Snapshot, b: Snapshot, amount: number): Snapshot => {
   const t = Math.max(0, Math.min(1, Number.isFinite(amount) ? amount : 0))
+  const left = new Map(a.values.map(e => [controlTargetKey(e.target), e]))
   const right = new Map(b.values.map(e => [controlTargetKey(e.target), e]))
-  if (JSON.stringify(a.scope) !== JSON.stringify(b.scope) || a.values.length !== b.values.length || a.values.some(e => !right.has(controlTargetKey(e.target)))) throw new Error('Morph requires snapshots with identical scopes and targets')
-  return { ...a, values: a.values.map(entry => {
-    const end = right.get(controlTargetKey(entry.target))!, resolved = resolveControlTarget(project, entry.target)
+  const only = (from: Snapshot, other: ReadonlyMap<string, ControlValue>) => from.values.filter(e => !other.has(controlTargetKey(e.target)))
+  const onlyLeft = only(a, right), onlyRight = only(b, left)
+  if (JSON.stringify(a.scope) !== JSON.stringify(b.scope) || ![...onlyLeft, ...onlyRight].every(isSwitchEntry)) throw new Error('Morph requires snapshots with identical scopes and targets')
+  const on = (entry: ControlValue): ControlValue => ({ target: entry.target, value: ACTIVE_SPEC.default })
+  return { ...a, values: [...a.values, ...onlyRight.map(on)].map(entry => {
+    const end = right.get(controlTargetKey(entry.target)) ?? on(entry), start = left.has(controlTargetKey(entry.target)) ? entry : on(entry)
+    const resolved = resolveControlTarget(project, entry.target)
     if (resolved.status !== 'available' || !isSnapshotControl(project, entry.target)) throw new Error('Morph target is unavailable')
-    return { target: entry.target, value: resolved.interpolation === 'hold' ? (t < 0.5 ? entry.value : end.value)
-      : controlFromNormalized(resolved.spec, controlToNormalized(resolved.spec, entry.value) * (1 - t) + controlToNormalized(resolved.spec, end.value) * t) }
+    return { target: entry.target, value: resolved.interpolation === 'hold' ? (t < 0.5 ? start.value : end.value)
+      : controlFromNormalized(resolved.spec, controlToNormalized(resolved.spec, start.value) * (1 - t) + controlToNormalized(resolved.spec, end.value) * t) }
   }) }
 }

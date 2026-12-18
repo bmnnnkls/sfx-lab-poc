@@ -12,7 +12,9 @@ import type { LibraryCatalog } from '../library'
 const legacyAssetSignature = (payload: AssetPayload, locale: string): string => {
   const shape = (graph: Patch) => ({
     nodes: [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id, locale)).map(n => ({
-      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.stereo ?? false, bypassed: n.bypassed ?? false,
+      // v1 signed `stereo`, which a file's `stereo: true` now loads as: a channel override of 2.
+      // v1 signed `bypassed`, the slot `whenInactive: 'bypass'` fills now (I4b decision 15).
+      id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, bypassed: n.whenInactive === 'bypass',
       config: ['control', 'xy', 'switch', 'selector'].includes(n.type)
         ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => a.localeCompare(b, locale)))
         : undefined,
@@ -21,7 +23,7 @@ const legacyAssetSignature = (payload: AssetPayload, locale: string): string => 
   })
   return JSON.stringify([
     payload.kind,
-    payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices] : shape(payload.graph),
+    payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices.count] : shape(payload.graph),
     [...payload.modules].sort((a, b) => a.id.localeCompare(b.id, locale)).map(m => [m.id,
       m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(),
       m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(),
@@ -47,7 +49,7 @@ const replaceRootNodeIds = (payload: AssetPayload): AssetPayload => {
 }
 
 const projectFixture = (): Project => {
-  const text = readFileSync(new URL('./fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  const text = readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const parsed = parseProject(text)
   if (!parsed.ok) throw new Error(parsed.error)
   return parsed.project
@@ -160,6 +162,26 @@ describe('signature format migration', () => {
     for (const value of malformed) expect(() => canonicalPortableSignature(JSON.stringify(value))).toThrow(/Original data retained/)
   })
 
+  it('takes a channel override other than 2 as a fifth entry of a node, with false in the stereo slot, and nothing else there', () => {
+    const signature = (node: unknown[]) => JSON.stringify([[node], []])
+    for (const count of [1, 3, 4, 16]) {
+      expect(JSON.parse(canonicalPortableSignature(signature(['filter', false, false, null, count])))[0][0]).toEqual(['filter', false, false, null, count])
+    }
+    expect(JSON.parse(canonicalPortableSignature(signature(['control', false, false, [['min', 2], ['max', 1]], 1])))[0][0]).toEqual(['control', false, false, [['max', 1], ['min', 2]], 1])
+    const malformed: unknown[][] = [
+      ['filter', false, false, null, 2], // 2 signs as `true` in the stereo slot
+      ['filter', true, false, null, 4],
+      ['filter', false, false, null, 0],
+      ['filter', false, false, null, 17],
+      ['filter', false, false, null, 1.5],
+      ['filter', false, false, null, '4'],
+      ['filter', false, false, null, null],
+      ['filter', 2, false, null],
+      ['filter', false, false, null, 1, 1],
+    ]
+    for (const node of malformed) expect(() => canonicalPortableSignature(signature(node)), JSON.stringify(node)).toThrow(/Original data retained/)
+  })
+
   it('rejects portable lane index and node-type mismatches during migration', () => {
     const { catalog, item, lane } = portableFixture()
     if (item.content.kind !== 'midi-clip') throw new Error('Expected MIDI clip')
@@ -189,9 +211,8 @@ describe('signature format migration', () => {
     expect(() => validateLibraryCatalog(opaque)).toThrow(/portable|signature|Invalid library/)
   })
 
-  it('reads a v8 project fixture as v9, recomputes its signatures, and recalls its preset', () => {
-    const raw = JSON.parse(readFileSync(new URL('./fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8'))
-    raw.version = 8
+  it('reads a project fixture, recomputes its signatures, and recalls its preset', () => {
+    const raw = JSON.parse(readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8'))
     const oldSignature = raw.project.assetRevisions[0].signature
     const parsed = parseProject(JSON.stringify(raw))
     if (!parsed.ok) throw new Error(parsed.error)

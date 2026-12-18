@@ -1,0 +1,4 @@
+Verified 61 renders in 17.7 s against the manifest of 3b943a0ba36cf74bfade6701e4f829305197cd7c.
+HEAD is 4e735e5a57380df4d004576dee07da5b48d6ecac; not the commit of the manifest.
+61 of 61 hashes match; 61 WAVs in /Users/niklaus.baumann/git/local/sfx-lab-poc/renders/3b943a0ba36cf74bfade6701e4f829305197cd7c also checked.
+0 mismatches.

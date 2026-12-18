@@ -1,5 +1,6 @@
-import { controlFromNormalized, projectWithControlValues, resolveControlTarget } from '../control'
-import { flattenPatch } from '../patch'
+import { controlFromNormalized, controlFromNormalizedAt, projectWithControlValues, resolveControlTarget } from '../control'
+import type { ParamSpec, ScaleValue } from '../dsp'
+import { noteControlGraph } from '../patch'
 import { arrangementLoopEnd, type Project } from '../project'
 import { automationOwnerKey } from './edit'
 import type { AutomationLane, AutomationTrack, PlaybackLane, TimelineAutomation } from './types'
@@ -18,6 +19,56 @@ export const automationValue = (lane: Parameters<typeof automationPosition>[0] &
   const position = automationPosition(lane, beat, lane.discrete)
   return position === undefined ? undefined : controlFromNormalized(lane.spec, position)
 }
+/**
+ * A lane as the evaluation that runs per frame reads it: its points in typed arrays and its spec's numbers in one object
+ * of one shape, made once (`laneTable`). Reading a number from points or specs of many shapes can box it, an allocation
+ * per read; so can a double passed to or returned from a call (see `ScaleValue`).
+ */
+export interface LaneTable {
+  readonly enabled: boolean
+  readonly discrete: boolean
+  readonly beats: Float64Array
+  readonly values: Float64Array
+  /** 1 where the point holds until the next (`interpolation: 'hold'`). */
+  readonly holds: Uint8Array
+  /** The fields of the lane's spec that `controlFromNormalized` reads, every one present. */
+  readonly spec: ParamSpec
+}
+
+export const laneTable = (lane: AutomationLane & { readonly spec: ParamSpec; readonly discrete: boolean }): LaneTable => {
+  const { spec, points } = lane
+  return {
+    enabled: lane.enabled,
+    discrete: lane.discrete,
+    beats: Float64Array.from(points, (point) => point.beat),
+    values: Float64Array.from(points, (point) => point.value),
+    holds: Uint8Array.from(points, (point) => (point.interpolation === 'hold' ? 1 : 0)),
+    spec: { id: spec.id, label: spec.label, min: spec.min, max: spec.max, default: spec.default, step: spec.step, options: spec.options, curve: spec.curve },
+  }
+}
+
+/**
+ * `automationPosition` over a table, in place: `io[0]` is the beat, and becomes the position; returns false (`io`
+ * untouched) where `automationPosition` gives undefined. The same arithmetic.
+ */
+export const tablePositionAt = (table: LaneTable, io: ScaleValue, discrete: boolean): boolean => {
+  const beat = io[0]!
+  const beats = table.beats, values = table.values
+  if (!table.enabled || !beats.length || !Number.isFinite(beat)) return false
+  let lo = 0, hi = beats.length
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (beats[mid]! <= beat + 1e-10) lo = mid + 1; else hi = mid }
+  const a = Math.max(0, lo - 1)
+  if (lo >= beats.length || beat <= beats[a]! || discrete || table.holds[a] === 1) io[0] = values[a]!
+  else io[0] = values[a]! + (values[lo]! - values[a]!) * Math.max(0, Math.min(1, (beat - beats[a]!) / (beats[lo]! - beats[a]!)))
+  return true
+}
+
+/** `automationValue` over a table, in place (see `tablePositionAt`): `io[0]` is the beat, and becomes the value. */
+export const tableValueAt = (table: LaneTable, io: ScaleValue): boolean => {
+  if (!tablePositionAt(table, io, table.discrete)) return false
+  controlFromNormalizedAt(table.spec, io)
+  return true
+}
 const compileLanes = (project: Project, lanes: readonly AutomationLane[], owner: import('../control').ControlOwner) => lanes.flatMap((lane) => {
   const resolved = resolveControlTarget(project, lane.target)
   return automationOwnerKey(lane.target.owner) === automationOwnerKey(owner) && resolved.status === 'available' && resolved.automatable
@@ -28,7 +79,7 @@ export const compileAutomation = (project: Project): AutomationTrack[] => [
     const slots = track.kind === 'return' ? track.automationSlots ?? [] : track.clips
     const owner = { kind: 'track' as const, trackId: track.id }
     return { trackId: track.id, ...(track.kind === 'return' && { slotOwner: owner }),
-      ...(track.kind === 'instrument' && track.clips.some((clip) => clip?.automation?.some((lane) => lane.target.kind === 'graph' && lane.target.domain === 'notes')) && { noteGraph: flattenPatch((projectWithControlValues(project).tracks.find((t) => t.id === track.id) as typeof track).noteGraph, project.modules) }),
+      ...(track.kind === 'instrument' && track.clips.some((clip) => clip?.automation?.some((lane) => lane.target.kind === 'graph' && lane.target.domain === 'notes')) && { noteGraph: noteControlGraph((projectWithControlValues(project).tracks.find((t) => t.id === track.id) as typeof track).noteGraph, project.modules) }),
       clips: slots.map((clip) => !clip ? null : { id: clip.id, lengthBeats: clip.lengthBeats, lanes: compileLanes(project, clip.automation ?? [], owner) }),
     }
   }),
@@ -62,7 +113,7 @@ export const compileTimelineAutomation = (project: Project): TimelineAutomation 
   const noteGraphs: Record<string, import('../patch').Patch> = {}
   for (const id of noteTracks) {
     const track = effective.tracks.find((candidate) => candidate.id === id)
-    if (track?.kind === 'instrument') noteGraphs[id] = flattenPatch(track.noteGraph, project.modules)
+    if (track?.kind === 'instrument') noteGraphs[id] = noteControlGraph(track.noteGraph, project.modules)
   }
   return { owners, regions, noteGraphs }
 }

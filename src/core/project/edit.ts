@@ -12,10 +12,12 @@ import type { ModuleDefinition, Patch } from '../patch'
 import type { SampleInfo } from '../sample'
 import { clamp, createId } from '../shared'
 import { createNote, notesEqual, shiftedCopies, trimNotesToLength } from './note-edit'
+import { DEFAULT_END_LAYOUT, END_LAYOUTS, type EndLayout } from './end-layout'
 import { clampAudioClip, createAudioClip } from './audio-clip'
 import { type ClipRef, editClipAt } from './clip-ref'
 import { mapBuses, pruneGroups } from './group-membership'
 import { mixesAfter } from './mix-order'
+import { defaultVoiceSettings, sanitizeVoiceSettings, type VoiceSettings } from './voice-settings'
 import { MAX_CLIP_BEATS, MIN_CLIP_BEATS } from './limits'
 import type { AudioClip, AudioTrack, Clip, InstrumentTrack, MasterBus, Note, Project, ReturnTrack, Track } from './types'
 
@@ -30,9 +32,6 @@ export const MAX_SCENES = 64
 /** The most nodes one graph (or a module's inside) has. */
 export const MAX_PATCH_NODES = 200
 export const MAX_NAME_LENGTH = 80
-export const MIN_VOICES = 1
-export const MAX_VOICES = 16
-export const DEFAULT_VOICES = 8
 
 /** `change` applied to every module; the same array when none of them changed. */
 export const mapModules = (
@@ -72,7 +71,7 @@ export const createTrack = (
   name: string,
   sceneCount: number,
   patch: Patch = createDefaultPatch(),
-  voices: number = DEFAULT_VOICES,
+  voices: VoiceSettings = defaultVoiceSettings(),
 ): InstrumentTrack => ({
   kind: 'instrument',
   id: createId('track'),
@@ -86,18 +85,13 @@ export const createTrack = (
   clips: Array.from({ length: sceneCount }, () => null),
 })
 
-/**
- * Whether a new audio track's `Track in` runs in stereo, so a stereo sample plays in stereo. Tracks already in a file keep
- * what their file says (before 11a, mono).
- */
-export const NEW_AUDIO_TRACK_STEREO = true
-
 export const createAudioTrack = (name: string, sceneCount: number): AudioTrack => ({
   kind: 'audio',
   id: createId('track'),
   name,
   volume: 0.8,
-  fx: createDefaultFxGraph(NEW_AUDIO_TRACK_STEREO),
+  // Its *Track in* on auto gives out the two channels the track hands it: a stereo sample plays in stereo (decision 12 of the I3a plan).
+  fx: createDefaultFxGraph(),
   sends: {},
   clips: Array.from({ length: sceneCount }, () => null),
 })
@@ -199,6 +193,20 @@ const withMixField = <K extends 'pan' | 'muted' | 'soloed'>(track: Track, key: K
 export const setTrackPan = (project: Project, trackId: string, pan: number): Project =>
   updateTrack(project, trackId, (track) => withMixField(track, 'pan', clamp(pan, -1, 1), 0))
 
+/**
+ * A track's layout, the width of its insert graph, its *Track out* and its strip (ADR-0006 rule 5): `mono` or `stereo`, the
+ * default, which is not saved. A layout the editor cannot offer yet, or no change, keeps the same project. The sync turns it into
+ * `track/setLayout`, which rebuilds the graph.
+ */
+export const setTrackLayout = (project: Project, trackId: string, layout: EndLayout): Project =>
+  END_LAYOUTS.includes(layout)
+    ? updateTrack(project, trackId, (track) => {
+        if ((track.layout ?? DEFAULT_END_LAYOUT) === layout) return track
+        const { layout: _previous, ...rest } = track
+        return (layout === DEFAULT_END_LAYOUT ? rest : { ...rest, layout }) as Track
+      })
+    : project
+
 /** Mute and solo are independent: a track can be both (solo then wins, see docs/architecture/mixing-and-routing.md). */
 export const setTrackMuted = (project: Project, trackId: string, muted: boolean): Project =>
   updateTrack(project, trackId, (track) => withMixField(track, 'muted', muted, false))
@@ -214,11 +222,9 @@ export const setMasterVolume = (project: Project, volume: number): Project => {
   return { ...project, master: next === 1 ? rest : { ...rest, volume: next } }
 }
 
-export const setTrackVoices = (project: Project, trackId: string, voices: number): Project =>
-  updateInstrument(project, trackId, (track) => ({
-    ...track,
-    voices: Math.round(clamp(voices, MIN_VOICES, MAX_VOICES)),
-  }))
+/** The settings set whole, as sanitized: every field in range and the count lowered to keep count times lanes within the cap. */
+export const setTrackVoices = (project: Project, trackId: string, voices: VoiceSettings): Project =>
+  updateInstrument(project, trackId, (track) => ({ ...track, voices: sanitizeVoiceSettings(voices) }))
 
 export const setTrackPatch = (project: Project, trackId: string, patch: Patch): Project =>
   updateInstrument(project, trackId, (track) => ({ ...track, patch }))

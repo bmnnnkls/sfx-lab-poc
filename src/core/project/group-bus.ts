@@ -1,5 +1,6 @@
 import { createDefaultGroupGraph } from '../patch'
 import { clamp } from '../shared'
+import { DEFAULT_END_LAYOUT, END_LAYOUTS, type EndLayout } from './end-layout'
 import { hasMixLoop, mixesAfter } from './mix-order'
 import { findGroup, updateGroup } from './track-groups'
 import type { GroupBus, Project, TrackGroup } from './types'
@@ -42,6 +43,15 @@ export const setGroupPan = (project: Project, groupId: string, pan: number): Pro
     return next === 0 ? withoutKey(bus, 'pan') : { ...bus, pan: next }
   })
 }
+
+/** A bus's layout (as a track's, `setTrackLayout`): `stereo`, the default, is not saved. */
+export const setGroupLayout = (project: Project, groupId: string, layout: EndLayout): Project =>
+  END_LAYOUTS.includes(layout)
+    ? updateBus(project, groupId, (bus) => {
+        if ((bus.layout ?? DEFAULT_END_LAYOUT) === layout) return bus
+        return layout === DEFAULT_END_LAYOUT ? withoutKey(bus, 'layout') : { ...bus, layout }
+      })
+    : project
 
 /**
  * How much of a bus, after its fader, goes to a return track, 0..1; 0 removes the entry. A target that is not a return

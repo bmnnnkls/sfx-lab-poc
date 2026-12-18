@@ -1,6 +1,7 @@
 import { controlGraph } from '../control'
-import type { ModuleDefinition, Patch } from '../patch'
+import { type ModuleDefinition, type Patch, routeTail } from '../patch'
 import type { Project } from '../project'
+import type { VoiceSettings } from '../project'
 import { compareCodeUnits, createId } from '../shared'
 import { enumerateSampleTargets, editSampleBinding, resolveSampleTarget } from './samples'
 import { captureSnapshot, inSnapshotScope, recallSnapshot } from './snapshots'
@@ -41,31 +42,90 @@ export const captureAsset = (project: Project, scope: SnapshotScope): AssetPaylo
   }
   return { kind: scope.domain === 'notes' ? 'note-effect' : 'audio-effect', graph, modules, sampleIds: [...samples] }
 }
+/**
+ * The part of the voice settings that rebuilds, as the signature holds it (decision 11): the count alone while there is one
+ * lane, as the number was, and `[count, lanes]` otherwise. Mode, priority, glide, detune, spread and blend are values.
+ */
+const voicesShape = (voices: VoiceSettings) => (voices.unison.lanes === 1 ? voices.count : [voices.count, voices.unison.lanes])
 /** A collision-free canonical structural identity, separate from the opaque revision ID. */
 export const assetSignature = (payload: AssetPayload): string => {
-  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.stereo ?? false, bypassed: n.bypassed ?? false,
+  // The channel override keeps the shape `stereo` had (decision 7 of the I3a plan): `stereo` is whether it is 2, and the count
+  // is added only for another value, so every signature and link of content without one stays as it was until I6's bump. The
+  // `bypassed` slot holds whether `whenInactive` is `bypass` (I4b decision 15), a use's as a node's, until the same bump; `active`
+  // is a value, never signed (the `config` below covers nodes that have no switch). A module's `bypass` pairs are signed only
+  // where it declares them.
+  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, ...(n.channels === undefined || n.channels === 2 ? {} : { channels: n.channels }), bypassed: n.whenInactive === 'bypass',
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
     config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
-    connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
-  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), payload.voices] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch)])])
+    connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
+  return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), voicesShape(payload.voices)] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch), ...(m.bypass === undefined ? [] : [m.bypass.map(pair => [pair.input, pair.output]).sort()])])])
 }
+/** JSON with every object's keys in order and undefined fields left out, so two equal records read the same. */
+const canonical = (value: unknown): string => JSON.stringify(value, (_key, v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => compareCodeUnits(a, b))) : v)
+
+/**
+ * What of `payload` a preset's own values and sample choices do not restore (I5 step 13): what an insert from the library takes from
+ * the stored copy as it is. That is the payload less the parameters the preset's values hold (a node's, a module use's knobs, and a
+ * node inside a module, whose definition's value only stands in for the instance value the insert sets) and the sample of each node
+ * the preset binds: the voice settings whole, every route's depth and polarity, the parameters a preset does not capture (a
+ * `bindingsOnly` one), node names, panels, units, channel overrides and switches' `whenInactive`, and the modules' interfaces. Left
+ * out as well: node positions and wire ids (neither is heard), and the sample dependency list (the preset's bindings name what it
+ * plays).
+ */
+const unrestored = (payload: AssetPayload, preset: Pick<ProjectPreset, 'values' | 'samples'>): string => {
+  // A graph by its domain at the top, by its module's id inside a use.
+  const graphOf = (domain: string, path: readonly { readonly moduleId: string }[]) => (path.length ? `module:${path[path.length - 1]!.moduleId}` : `domain:${domain}`)
+  const params = new Map<string, Set<string>>(), samples = new Set<string>()
+  for (const { target } of preset.values) {
+    if (target.kind !== 'graph') continue
+    const key = `${graphOf(target.domain, target.path)}\u0000${target.nodeId}`
+    params.set(key, (params.get(key) ?? new Set()).add(target.paramId))
+  }
+  for (const { target } of preset.samples) samples.add(`${graphOf(target.domain, target.path)}\u0000${target.nodeId}`)
+  const graph = (patch: Patch, at: string) => ({
+    nodes: [...patch.nodes].sort((a, b) => compareCodeUnits(a.id, b.id)).map(({ x: _x, y: _y, sampleId, ...node }) => {
+      const key = `${at}\u0000${node.id}`, held = params.get(key)
+      return { ...node, ...(!samples.has(key) && { sampleId }), params: held ? Object.fromEntries(Object.entries(node.params).filter(([param]) => !held.has(param))) : node.params }
+    }),
+    connections: patch.connections.map(({ id: _id, ...wire }) => canonical(wire)).sort(compareCodeUnits),
+  })
+  const modules = [...payload.modules].sort((a, b) => compareCodeUnits(a.id, b.id)).map(m => ({ ...m, patch: graph(m.patch, `module:${m.id}`) }))
+  return canonical(payload.kind === 'instrument'
+    ? { kind: payload.kind, patch: graph(payload.patch, 'domain:patch'), noteGraph: graph(payload.noteGraph, 'domain:notes'), voices: payload.voices, modules }
+    : { kind: payload.kind, graph: graph(payload.graph, payload.kind === 'note-effect' ? 'domain:notes' : 'domain:fx'), modules })
+}
+
+/**
+ * Saves a preset of `scope` (a new one, or the one with `id` updated in place). Its stored copy of the graph is one the project
+ * holds already when that copy has the same signature and everything the preset's values do not restore is equal (`unrestored`:
+ * the voice settings, the route depths, …; I5 step 13); otherwise a new copy under the same signature, so a preset inserted from
+ * the library brings its own voice settings and depths, never another preset's. The signature is unchanged, so a recall still
+ * works after the glide or the mode was changed (I3b's decision 11). An update leaves no copy behind that no preset uses.
+ */
 export const saveProjectPreset = (project: Project, scope: SnapshotScope, name: string, id = createId('preset')): Project => {
-  if (!project.presets?.some(p => p.id === id) && (project.presets?.length ?? 0) >= 128) throw new Error('Project preset limit reached (128)')
+  const replaced = project.presets?.find(p => p.id === id)
+  if (!replaced && (project.presets?.length ?? 0) >= 128) throw new Error('Project preset limit reached (128)')
   const payload = captureAsset(project, scope), signature = assetSignature(payload)
-  const existing = project.assetRevisions?.find(r => r.signature === signature)
-  if (!existing && (project.assetRevisions?.length ?? 0) >= 64) throw new Error('Asset revision limit reached (64)')
-  const revision: AssetRevision = existing ?? { id: createId('revision'), signature, payload }
   // An instrument preset includes note controls and their sample selections as well.
   const scopes = payload.kind === 'instrument' ? [scope, { ...scope, domain: 'notes' as const }] : [scope]
   const snapshot = captureSnapshot(project, scope, name, id)
-  const preset: ProjectPreset = { ...snapshot, revisionId: revision.id,
+  const state = {
     values: scopes.flatMap(s => captureSnapshot(project, s, name).values),
     samples: enumerateSampleTargets(project).filter(t => scopes.some(s => inSnapshotScope(t, s))).map(target => {
       const result = resolveSampleTarget(project, target)
       return { target, sampleId: result.status === 'available' ? result.sampleId : null }
-    }) }
-  if (preset.values.length > 4096 || preset.samples.length > 4096) throw new Error('Preset exceeds 4096 controls or sample bindings')
-  return { ...project, assetRevisions: existing ? project.assetRevisions : [...(project.assetRevisions ?? []), revision], presets: [...(project.presets ?? []).filter(p => p.id !== id), preset] }
+    }),
+  }
+  if (state.values.length > 4096 || state.samples.length > 4096) throw new Error('Preset exceeds 4096 controls or sample bindings')
+  const content = unrestored(payload, state)
+  const existing = project.assetRevisions?.find(r => r.signature === signature && unrestored(r.payload, state) === content)
+  // The copy the updated preset used, if it moves to another and no other preset uses it.
+  const dropped = replaced && replaced.revisionId !== existing?.id && !project.presets!.some(p => p.id !== id && p.revisionId === replaced.revisionId) ? replaced.revisionId : undefined
+  const kept = dropped === undefined ? project.assetRevisions : project.assetRevisions?.filter(r => r.id !== dropped)
+  if (!existing && (kept?.length ?? 0) >= 64) throw new Error('Asset revision limit reached (64)')
+  const revision: AssetRevision = existing ?? { id: createId('revision'), signature, payload }
+  const preset: ProjectPreset = { ...snapshot, revisionId: revision.id, ...state }
+  return { ...project, assetRevisions: existing ? kept : [...(kept ?? []), revision], presets: [...(project.presets ?? []).filter(p => p.id !== id), preset] }
 }
 /** Whether `recallProjectPreset` can recall a preset onto a scope: its revision is there, and the scope's graph is of its kind and matches it. */
 export const canRecallProjectPreset = (project: Project, preset: ProjectPreset, scope = preset.scope): boolean => {

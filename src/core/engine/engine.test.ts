@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, createSamplerPatch } from '../patch'
 import { createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 
@@ -9,7 +10,7 @@ const setup = () => {
   const engine = new Engine(SAMPLE_RATE)
   const clip = createClip('c', 4, [createNote(69, 0, 1, 1)])
   engine.apply({ type: 'transport/setTempo', bpm: 120 })
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: 8 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(8) })
   return { engine, clip }
 }
 
@@ -88,7 +89,7 @@ describe('Engine scene launch', () => {
   it("launches only the given tracks' clips in a scene, and leaves the others playing", () => {
     const { engine, clip } = setup()
     const other = createClip('o', 4, [createNote(60, 0, 1, 1)])
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [other, null], volume: 1, voices: 8 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [other, null], volume: 1, voices: defaultVoiceSettings(8) })
     engine.apply({ type: 'track/setClips', trackId: 't', clips: [clip, null] })
     engine.apply({ type: 'scene/launch', scene: 0, trackIds: ['u'] })
     render(engine, 2400)
@@ -103,6 +104,53 @@ describe('Engine scene launch', () => {
   })
 })
 
+describe('Engine bar length', () => {
+  it('is four beats, and a launch waits for the next multiple of it', () => {
+    const { engine, clip } = setup()
+    expect(engine.beatsPerBar).toBe(4)
+    engine.apply({ type: 'transport/play' })
+    render(engine, 24000) // beat 1
+    engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
+    render(engine, 24000 * 2) // beat 3: the boundary at 4 is still ahead
+    expect(engine.status().tracks.t).toMatchObject({ playingClipId: null, queued: clip.id })
+    render(engine, 24000 * 2)
+    expect(engine.status().tracks.t).toMatchObject({ playingClipId: clip.id, startBeat: 4 })
+  })
+
+  it('moves the launch boundary of the tracks it has, and of the tracks added after', () => {
+    const { engine, clip } = setup()
+    engine.setBeatsPerBar(3)
+    expect(engine.beatsPerBar).toBe(3)
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'u', patch: createDefaultPatch(), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(8) })
+    engine.apply({ type: 'transport/play' })
+    render(engine, 24000) // beat 1
+    engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
+    engine.apply({ type: 'clip/launch', trackId: 'u', clipId: clip.id })
+    render(engine, 24000 * 3)
+    expect(engine.status().tracks.t).toMatchObject({ playingClipId: clip.id, startBeat: 3 })
+    expect(engine.status().tracks.u).toMatchObject({ playingClipId: clip.id, startBeat: 3 })
+  })
+
+  it('moves the launch boundary of an audio track', () => {
+    const engine = new Engine(SAMPLE_RATE)
+    const audio = { id: 'a', name: 'a', sampleId: 's', lengthBeats: 4, loop: true, warp: 'repitch' as const, gain: 1, start: 0, end: 1, fadeIn: 0, fadeOut: 0 }
+    engine.apply({ type: 'track/add', kind: 'audio', trackId: 'x', fx: createDefaultFxGraph(), clips: [audio], volume: 1 })
+    engine.setBeatsPerBar(3)
+    engine.apply({ type: 'transport/play' })
+    render(engine, 24000)
+    engine.apply({ type: 'clip/launch', trackId: 'x', clipId: 'a' })
+    expect(engine.status().tracks.x).toMatchObject({ queued: 'a' })
+    render(engine, 24000 * 3)
+    expect(engine.status().tracks.x).toMatchObject({ queued: null, startBeat: 3 })
+  })
+
+  it('ignores a value that is not a positive number', () => {
+    const { engine } = setup()
+    for (const bad of [0, -4, Number.NaN, Number.POSITIVE_INFINITY]) engine.setBeatsPerBar(bad)
+    expect(engine.beatsPerBar).toBe(4)
+  })
+})
+
 describe('Engine samples', () => {
   const SAMPLE = {
     id: 'a'.repeat(64),
@@ -114,7 +162,7 @@ describe('Engine samples', () => {
     const engine = new Engine(SAMPLE_RATE)
     const clip = createClip('hit', 4, [createNote(60, 0, 1, 1)])
     engine.apply({ type: 'transport/setTempo', bpm: 120 })
-    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createSamplerPatch(SAMPLE.id), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: 4 })
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 't', patch: createSamplerPatch(SAMPLE.id), noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [clip], volume: 1, voices: defaultVoiceSettings(4) })
     return { engine, clip }
   }
 
