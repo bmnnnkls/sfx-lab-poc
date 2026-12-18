@@ -1273,4 +1273,4 @@ What the measures cannot see is on the page, in both directions: towards *the sa
 a change more than 40 dB under its frame within one frame, a dip shallower than 20 dB; towards *different*, two takes of
 random or interfering material, and no masking in time beyond a frame. Left for I6's pass over the references, which
 uses the same measures. Gate: typecheck clean, `npm test` 8348 passed, golden 184 exact, the smoke groups (285) and the
-audio specs (37) passed, links resolve, `render-references.ts --verify` 61 of 61 at the commit.
+audio specs (37) passed, links resolve, `render-references.ts --verify` 61 of 61 at the commit. Commit `7efc660`.
