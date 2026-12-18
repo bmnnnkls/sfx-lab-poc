@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 13 are built (step 13: five faults a review found, added by the owner on 2026-12-18). Left: the owner's second listening check, `render-references.ts --verify`, and the landing."
+note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 13 are built (step 13: five faults a review found, added by the owner on 2026-12-18). The second listening check was answered by measurement on 2026-12-18, at the owner's request; `render-references.ts --verify` passed after it. Left: the landing."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
@@ -586,7 +586,9 @@ every preset the sound's (BACKLOG L10, a format decision). An LFO with a fade no
 * The allocation probe: every scene at I4b's figures or below, every new row at 0.
 * Golden: exact against the working set of the step before, at every step; the lists of moved renders of steps 5,
   6 and 10 in the campaign folder.
-* The two listening checks, each with its page of pairs and the owner's notes.
+* The two listening checks, each with its page of pairs: the first with the owner's notes, the second answered by
+  measurement ([the results](../measurements/engine-pi-i5/listening-2-measured.md)), with the owner's word on what the
+  measures left to a person.
 * The worklet trace: five `steady` runs, the first callback under 2.127 ms (read by hand, P7).
 * Every smoke group and the audio specs before the last commit.
 * Step 13's five checks, each a test in `npm test`, and its list of moved renders in the campaign folder.
@@ -677,6 +679,11 @@ fade without a click, which replaces the call of 2026-12-07 on it. The sampler's
 The same day, from step 13's review, the owner approved an optional `silenced()` on ADR-0005's node interface: the
 executor calls it on every node of a voice that starts a note from silence, and the LFO, the only node that has it, then
 leaves from nothing; without it a restart's crossfade opened a reused voice's note with a burst.
+Also on 2026-12-18 the owner asked that the second listening check be answered by measurement as far as measurement
+honestly goes, and ruled on what it left: row 50's later stretch, where the organ's free-running voices beat
+differently because its notes land on other voices, is the same sound (and row 8's storm with it, the planner's
+reading of that rule: two takes of the same interfering grains); row 42's notch at *High* is fixed before the
+release, the call left to the planner ([I6](PLAN-engine-pi-i6-release.md), step 11).
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -1240,3 +1247,30 @@ no CPU row and the probe's new rows are printed, not asserted (T19, T20); wordin
 Row 255's signing at I6 is reversed by row 350. Gate: typecheck clean, `npm test` 8305 passed, links resolve, the smoke groups
 (285) and the audio specs (37) passed, golden 183 of 184 before the retake (*organ stab*, as meant) and 184 exact after it.
 Commit `699f763`; the working set was retaken at it in the commit after (61 of 61 hashes verified, one fingerprint changed).
+
+The second listening check, by measurement (after step 13; a senior for the measures, one review by `review-dsp` with two
+blockers, two rework rounds, a second look with one blocker; a senior for the engine fix it found). **The measures**:
+`tests/harness/hearing.ts`, with loudness by BS.1770-4 and seven readings that each can say two renders differ: a
+simplified noise-to-mask ratio after BS.1387 (a full-scale sine taken as 100 dB SPL), the level of each band over 85 ms
+within 40 dB of the frame, the pitch of steady partials, the level between the channels, their coherence, loudness, and
+a click or a dropout that only one file has; and a description of a difference and a file's health. The first version
+read the masking ratio alone and called a hi-hat 3 dB quieter in a mix the same (the review's blocker); the second
+counted any band over the threshold in quiet and called an onset's scrap 56 to 82 dB under its note different (the
+second look's). **The page**: 51 rows, 97 checks: 67 as expected, 15 taste, 10 near a threshold, 2 the folder cannot
+answer, 3 not as expected: row 42's notch at *High* (BACKLOG X35's tripwire, fired by measurement: the band from 7.1 to
+8.9 kHz 18.7 dB down; fixed in I6's step 11, [the analysis](REPORT-i6-high-dry-wet.md)), row 50's later stretch and row
+8's storm (both two takes of the same interference; the owner's word above). No file has a sample that is not finite,
+a true peak over 0 dBTP or a silent channel.
+
+**A fault of step 13 it found**, row 49: a reverb just made or reset, with its predelay under a buffer (a route, an
+automation), took the stored value and then glided to the buffer's first frame, a bend of about 4.5 semitones on the
+row's tone over the first 0.45 s (−18.9 dBFS of difference on a signal of −16.7). It now takes the buffer's first frame
+(`held.frame(0)`, as the gliding loop does); six tests that failed before; the comb does not have the fault (probed bit
+for bit); no reference render moved, the reverb's probe rows 0, its modulated row's cost unchanged (5.94 to 6.08 µs).
+Row 49's after was rendered again and equals the before over its first 0.5 s exactly.
+
+What the measures cannot see is on the page, in both directions: towards *the same*, a vibrato's depth on a pure sine,
+a change more than 40 dB under its frame within one frame, a dip shallower than 20 dB; towards *different*, two takes of
+random or interfering material, and no masking in time beyond a frame. Left for I6's pass over the references, which
+uses the same measures. Gate: typecheck clean, `npm test` 8348 passed, golden 184 exact, the smoke groups (285) and the
+audio specs (37) passed, links resolve, `render-references.ts --verify` 61 of 61 at the commit.

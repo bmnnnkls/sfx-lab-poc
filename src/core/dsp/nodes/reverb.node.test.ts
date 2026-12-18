@@ -36,22 +36,28 @@ interface Render {
    * sets the value at each block's start (a value changed between blocks).
    */
   readonly by?: 'buffer' | 'held'
+  /**
+   * The predelay's stored value before the first block when it comes as a buffer: what the executor holds for a parameter a route or
+   * a curve drives from the start, which need not be the buffer's first frame. The first frame's value when absent.
+   */
+  readonly stored?: number
   /** The blocks' lengths, cycled. */
   readonly lengths?: readonly number[]
+  readonly rate?: number
   readonly probe?: NodeProbe
 }
 
 /** The reverb's output over the input's length. */
-const render = ({ input, params = {}, predelay, by = 'buffer', lengths = [MAX_BLOCK_FRAMES], probe = probeOf(definition, RATE) }: Render): Float32Array => {
+const render = ({ input, params = {}, predelay, by = 'buffer', stored, lengths = [MAX_BLOCK_FRAMES], rate = RATE, probe = probeOf(definition, rate) }: Render): Float32Array => {
   for (const [id, value] of Object.entries(params)) probe.set(id, value)
-  if (predelay !== undefined) probe.set('predelay', predelay(0))
+  if (predelay !== undefined) probe.set('predelay', by === 'buffer' && stored !== undefined ? stored : predelay(0))
   const out = new Float32Array(input.length)
   const buffers = probe.frame.buffers as Array<Float32Array | null>
   for (let at = 0, b = 0; at < input.length; b++) {
     const length = Math.min(lengths[b % lengths.length] as number, input.length - at)
     if (predelay !== undefined && by === 'held') probe.set('predelay', predelay(at))
     if (predelay !== undefined && by === 'buffer') buffers[PREDELAY] = Float32Array.from({ length }, (_, i) => predelay(at + i))
-    probe.process({ frames: length, sampleRate: RATE, samples }, [input.subarray(at, at + length)], [out.subarray(at, at + length)])
+    probe.process({ frames: length, sampleRate: rate, samples }, [input.subarray(at, at + length)], [out.subarray(at, at + length)])
     if (predelay !== undefined && by === 'buffer') {
       // As the executor leaves a buffered parameter: at its last frame, no buffer.
       probe.set('predelay', (buffers[PREDELAY] as Float32Array)[length - 1] as number)
@@ -62,7 +68,7 @@ const render = ({ input, params = {}, predelay, by = 'buffer', lengths = [MAX_BL
   return out
 }
 
-const sine = (frames: number, hz: number, amplitude: number): Float32Array => Float32Array.from({ length: frames }, (_, n) => amplitude * Math.sin((2 * Math.PI * hz * n) / RATE))
+const sine = (frames: number, hz: number, amplitude: number, rate = RATE): Float32Array => Float32Array.from({ length: frames }, (_, n) => amplitude * Math.sin((2 * Math.PI * hz * n) / rate))
 const impulseAt = (frames: number, at: number): Float32Array => {
   const signal = new Float32Array(frames)
   signal[at] = 1
@@ -76,6 +82,11 @@ const largestDifference = (a: Float32Array, b: Float32Array): number => {
   let largest = 0
   for (let i = 0; i < a.length; i++) largest = Math.max(largest, Math.abs((a[i] as number) - (b[i] as number)))
   return largest
+}
+/** The first frame where two renders differ in any bit, and both values there; null when they are the same throughout. */
+const firstDifference = (a: Float32Array, b: Float32Array): string | null => {
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return `frame ${i}: ${a[i]} against ${b[i]} (largest difference ${largestDifference(a, b)})`
+  return null
 }
 
 // The review's probe: a 220 Hz sine through the reverb (Mix 0.5, so the wet is heard beside the dry), the predelay going from 10 to 50
@@ -91,6 +102,14 @@ const highs = (signal: Float32Array): number => energyAboveDb(signal, RATE, 4000
 
 /** Uneven blocks, as the project's block-cut tests use them. */
 const MIXED = [128, 100, 7, 1, 64, 33, 128, 2, 127]
+/** Blocks of 1 to 128 frames, drawn from a seeded generator. */
+const RANDOM = ((): number[] => {
+  let state = 12345
+  return Array.from({ length: 997 }, () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return 1 + (state % MAX_BLOCK_FRAMES)
+  })
+})()
 
 describe('the reverb’s predelay (I5 step 13)', () => {
   it('held, reads whole frames: with Mix at 1 the output is the output at predelay 0 later by the predelay’s frames, bit for bit', () => {
@@ -159,6 +178,61 @@ describe('the reverb’s predelay (I5 step 13)', () => {
     const again = render({ input, params: { mix: 0.7, predelay: 20 }, probe })
     const fresh = render({ input, params: { mix: 0.7, predelay: 20 } })
     expect(Array.from(again)).toEqual(Array.from(fresh))
+  })
+
+  describe('a node made or reset takes its predelay at once, under a buffer from the buffer’s first frame, whatever the stored value', () => {
+    // Listening row 49's signal: a 220 Hz tone, Mix 0.5, the predelay at 10 ms from the first frame by a buffer while the value the
+    // executor stores for it is 0 (a route or a curve from the start), over 0.6 s.
+    const BLOCKS: ReadonlyArray<readonly [string, readonly number[]]> = [
+      ['blocks of 128', [MAX_BLOCK_FRAMES]],
+      ['blocks of 1 to 128', RANDOM],
+    ]
+    const at10: Predelay = () => 10
+
+    it.each([[48000], [44100]])('just made, at %i Hz: renders as a node with 10 ms held, bit for bit', (rate) => {
+      const input = sine(0.6 * rate, 220, 0.5, rate)
+      const held = render({ input, rate, params: { ...PROBE_PARAMS, predelay: 10 } })
+      for (const [name, lengths] of BLOCKS) expect(firstDifference(render({ input, rate, params: PROBE_PARAMS, predelay: at10, stored: 0, lengths }), held), name).toBeNull()
+    })
+
+    it.each([[48000], [44100]])('reset after use, at %i Hz: renders as a node just made with 10 ms held, bit for bit', (rate) => {
+      const input = sine(0.6 * rate, 220, 0.5, rate)
+      const held = render({ input, rate, params: { ...PROBE_PARAMS, predelay: 10 } })
+      for (const [name, lengths] of BLOCKS) {
+        const probe = probeOf(definition, rate)
+        // Used: a tone through a predelay that jumps mid-render and is still gliding when the reset comes.
+        render({ input: input.subarray(0, 6000), rate, params: PROBE_PARAMS, predelay: (n) => (n < 3000 ? 40 : 90), lengths, probe })
+        probe.reset()
+        expect(firstDifference(render({ input, rate, params: PROBE_PARAMS, predelay: at10, stored: 0, lengths, probe }), held), name).toBeNull()
+      }
+    })
+
+    it('a buffer whose first frame differs from the rest glides from the first frame: as a node whose stored value was that frame’s', () => {
+      const input = sine(0.6 * RATE, 220, 0.5)
+      const moving: Predelay = (n) => (n === 0 ? 10 : 50)
+      for (const [name, lengths] of BLOCKS) {
+        const fromFirst = render({ input, params: PROBE_PARAMS, predelay: moving, stored: 10, lengths })
+        expect(firstDifference(render({ input, params: PROBE_PARAMS, predelay: moving, stored: 0, lengths }), fromFirst), name).toBeNull()
+        // And it glides: the first block is not yet what a predelay held at 50 ms gives, nor one held at 10 ms after it.
+        const first = (signal: Float32Array) => signal.subarray(0, MAX_BLOCK_FRAMES)
+        expect(firstDifference(first(fromFirst), first(render({ input, params: { ...PROBE_PARAMS, predelay: 10 } }))), name).toBeNull()
+        expect(firstDifference(fromFirst, render({ input, params: { ...PROBE_PARAMS, predelay: 10 } })), name).not.toBeNull()
+        expect(firstDifference(fromFirst, render({ input, params: { ...PROBE_PARAMS, predelay: 50 } })), name).not.toBeNull()
+      }
+    })
+
+    it('a first call of no frames leaves the predelay to the first call that renders one, and that call takes its first frame', () => {
+      const input = sine(0.6 * RATE, 220, 0.5)
+      const held = render({ input, params: { ...PROBE_PARAMS, predelay: 10 } })
+      const probe = probeOf(definition, RATE)
+      probe.set('mix', PROBE_PARAMS.mix)
+      probe.set('predelay', 0)
+      const buffers = probe.frame.buffers as Array<Float32Array | null>
+      buffers[PREDELAY] = new Float32Array(0)
+      probe.process({ frames: 0, sampleRate: RATE, samples }, [new Float32Array(0)], [new Float32Array(0)])
+      buffers[PREDELAY] = null
+      expect(firstDifference(render({ input, params: PROBE_PARAMS, predelay: at10, stored: 0, probe }), held)).toBeNull()
+    })
   })
 
   it('a frame that is not finite during a glide leaves the predelay and the tank finite (rule 4)', () => {

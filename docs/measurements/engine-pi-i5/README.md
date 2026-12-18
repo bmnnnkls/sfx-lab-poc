@@ -13,6 +13,7 @@ envelope, the LFO and the comb measure after theirs, what the five nodes cost ag
 | [step-5-moved-renders.md](step-5-moved-renders.md), [step-6-moved-renders.md](step-6-moved-renders.md), [step-10-moved-renders.md](step-10-moved-renders.md), [step-13-moved-renders.md](step-13-moved-renders.md) | The renders each step moved, against the set before, read by `review-dsp` |
 | [listening-1.md](listening-1.md) | The owner's first listening check, after step 6: 33 rows, all fine (2026-12-06) |
 | [listening-2.md](listening-2.md) | The owner's second listening check, after the last step: 51 rows, rows 33 and 46 to 51 step 13's, each against the code before it |
+| [listening-2-measured.md](listening-2-measured.md) | The second check's 51 rows answered by measurement ("the same" by an audibility model at 100 dB SPL, band levels over time, pitch, stereo relation, loudness, clicks and dropouts; file health): 24 as expected in every check, 3 not as expected by measurement (8, 42, 50; 50 as expected by the owner's call), the rest taste, near a threshold or not measurable from the folder |
 | [cost-pass/](cost-pass/README.md) | Step 10, the five nodes against I4b's code (A, B, B, A), the presets that rise and their cause, the allocation probe |
 | [worklet/](worklet/README.md) | Step 12, five `steady` runs of the worklet in Chromium |
 | `references.json`, `fingerprints/` | The working set of 61 reference renders, retaken at `699f763` (step 13) in the commit after it, which `npm run golden` compares against |

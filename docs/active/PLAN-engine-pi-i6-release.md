@@ -1,86 +1,322 @@
 ---
 status: active
-date: 2026-11-07
-note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. A draft outline; the full plan is written when I5 lands."
+date: 2026-12-18
+note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 has landed. Rows 1 to 6 of its decisions were signed off by the owner the same day; rows 7 to 13 are open. Step 1 starts when I5 has landed; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
 ---
-# Plan: engine PI, I6, hardening and release (draft outline)
+# Plan: engine PI, I6, hardening and release
 
-Finishes format v16 ([ADR-0002](../decisions/adr/0002-breaking-engine-changes.md)), rebuilds the content, runs the
-listening pass against I0's references, makes the golden renders permanent
-([ADR-0012](../decisions/adr/0012-determinism.md)), runs the preset gate's structural checks
-([ADR-0015](../decisions/adr/0015-macros-and-presets.md)), ships the modulation UI's first slice, rewrites the docs,
-and merges `feat/engine-pi` into `main` once.
+The last iteration of the engine PI ([report](REPORT-engine-gaps.md), its I6 row). It finishes format v16, makes the
+golden renders permanent, rebuilds the shipped content on the new engine, adds a project that shows what the engine
+can now do, completes the first slice of the modulation UI, and publishes. Builds
+[ADR-0002](../decisions/adr/0002-breaking-engine-changes.md) (files below v16 are refused, the content is rebuilt from
+code), [ADR-0004](../decisions/adr/0004-modulation-model.md) (the route list and the rings),
+[ADR-0012](../decisions/adr/0012-determinism.md) rule 8 (goldens permanent from the merge) and
+[ADR-0015](../decisions/adr/0015-macros-and-presets.md) (the preset gate's structural checks).
 
 ## Goal
 
-* **v16 finished**: the `v16-*.sfxlab.json` fixture of the final shape; the library catalog and bundle versions
-  bumped (their graphs changed shape: I2 renamed four outputs and left both at 2; I3a kept the signatures' `stereo`
-  key and slot beside the new count, and the bump signs `channels` under its own key; `voices` stays signed as it is, the
-  count, with the lane count above one lane: a recall asks for an equal signature, so signing the other voice settings
-  would refuse a preset after a change of glide or mode, and since I5's step 13 a preset whose voice settings or route
-  depths differ from the stored copy's gets a copy of its own under the same signature), an older catalog moved to a
-  backup key; BACKLOG L9's signature fix with that bump; `reference/formats-and-versions.md` updated. Project files below v16
-  are refused and the v1–v15 migration chain is gone since I2 (its decision 1).
-* **The content rebuilt** in the DSL: Low Light, Glass Rain, the Starters, the demo project and the Factory, on
-  routes instead of *Add* and *Map range* chains, the waveshaper in place of the hand-built *Soft clip* module where it
-  landed, `spread` and *Downmix* where the returns used the removed nodes, and I5's new parameters where a sound wants
-  them (below); structural tests kept, audio thresholds retuned.
-* **The listening pass**: I0's references against I6's renders, in pairs, every scene and item (or the reduced pass
-  if time is short: the busiest scene of each example and the Factory starters); anything beyond "the same, cleaner"
-  noted and fixed or accepted.
-* **Goldens permanent**: the golden test on by default in `npm test` in settled mode over the rebuilt content.
-* **The preset gate's structural checks** over the rebuilt Factory: finite and audible, peak within the bounds, CPU at
-  or under 40 µs per voice per block, stable across save and reload and across two renders.
-* **The modulation UI's first slice**: the route list in the property editor (add, depth, polarity, remove) and rings
-  on knobs from I2's telemetry, built on the coarse proposals of I2 to I5, then the UI review and refinements.
-* **Docs**: `architecture/` rewritten in the present tense for the new engine (graphs and nodes, control nodes,
-  mixing and routing, audio export, persistence, limits), STATUS, BACKLOG (G7, P2's sleep part), the decisions
-  table, the plans and the report archived under `archive/engine-pi/`.
+1. **v16 is one shape.** Every fixture is in the shape the writer writes; the library catalog and the bundle are bumped
+   once, with every signature change that waited for it; a visitor who has data from the build on `main` loses nothing
+   silently.
+2. **The golden renders are permanent**: part of `npm test`, and run in CI.
+3. **The shipped content is rebuilt** on routes and the new parameters, and sounds the same or measurably cleaner.
+4. **A third example project** shows what the PI added (the owner's addition, 2026-12-18).
+5. **The listening pass is measured.** At the owner's request (2026-12-18) a listening check is answered by
+   measurement as far as measurement goes ([the measures](../measurements/engine-pi-i5/listening-2-measured.md)); what
+   it leaves open is named and goes to the owner.
+6. **The modulation UI's first slice is complete**: a route can be added from the property editor, and a knob shows
+   how far it is being moved.
+7. **The owner tests by hand**, on a local production build, from a written checklist, before anything is published.
+8. **Published**: merged to `main`, tagged, with a release note, and the docs in the present tense.
 
-Exit criteria (the report's I6 row): O6 and O7; all smoke groups and audio specs green; merged to `main`.
+Exit criteria (the report's I6 row): objectives O6 (the content rebuilt and through a listening pass; a file below
+v16 refused with a clear message) and O7 (the CPU harness in a form CI can run; the flagship voice at or under 40 µs
+a voice a block; the worklet's first callback not worse than 3.265 ms); every smoke group and the audio specs green;
+merged to `main`. O7's figures already hold (16.05 µs and 1.272 to 1.427 ms at `91a9bfb`); this plan keeps them.
+
+## Inventory
+
+Read at `515ee6e`.
+
+**Formats.**
+* `CURRENT_VERSION = 16` (`src/core/persistence/format.ts`); the refusal and its message in
+  `src/core/persistence/project-file.ts` ("…The demo release is the last build that reads it."). No tag exists in the
+  repository, so the release the message names does not exist (BACKLOG V9).
+* 17 fixtures `src/core/persistence/fixtures/v16-*.sfxlab.json`, read by about 13 test files there and by tests under
+  `core/library`, `core/instrument`, `storage` and two smoke specs. None is in the final shape: none holds a route, a
+  unison, `res`, a quality, a tuning, a layout or `whenInactive`; seven hold `resonance` and one `stereo`. The readers
+  that accept those interim shapes under v16: `src/core/persistence/legacy-*.ts` (`readLegacyChannels`,
+  `readLegacyVoices`) and the patch sanitizer.
+* `LIBRARY_CATALOG_VERSION = 2` (`src/core/library/types.ts`), `LIBRARY_BUNDLE_VERSION = 2`
+  (`src/core/library/bundle.ts`; `src/storage/library-transfer.ts` still accepts v1). The v1 catalog's upgrade is
+  `upgradeLibraryCatalog` (`src/core/persistence/signature-migration.ts`); it sets the old catalog aside under
+  `catalog/pre-signature-v2` (`src/storage/library-storage.ts`). No code sets a v2 catalog aside.
+* The three signature functions: `assetSignature` (`src/core/preset/assets.ts`), `graphShape`
+  (`src/core/library/clips.ts`), `canonicalPortableSignature` (`signature-migration.ts`). Each signs `stereo` with
+  `channels` beside it only when it is neither absent nor 2, puts `whenInactive === 'bypass'` in the `bypassed` slot, and
+  tests an XY pad's type against `'xy'` where the type is `'xyPad'` (BACKLOG L9). Their fixtures:
+  `src/core/library/shipped-signatures*.json`.
+* The bundle validator requires a preset's `revisionId` to equal its sound's, which is why two library saves still give
+  every preset its sound's copy (BACKLOG L10).
+* Browser storage: the project in localStorage (`sfxlab:project`, `sfxlab:backup`, `sfxlab:corrupt`,
+  `src/storage/project-storage.ts`); the library in IndexedDB database `sfxlab`, version 3, key `catalog/current`.
+
+**Content.** All of it is built from code by `src/core/examples/builder.ts` (`patchOf`, `moduleOf`, a route written as
+`"a.out>b.param:x@depth[u|b]"`), `tracks.ts` and `score.ts`, except the demo project.
+* *Low Light*, `src/core/examples/tech-house/` (5 files, 1152 lines): 15 tracks, 8 scenes, 3 returns, 4 modules.
+* *Glass Rain*, `src/core/examples/generative/` (4 files, 882 lines): 10 tracks, 6 scenes, 2 returns, 3 modules.
+* The Starters, `src/core/examples/factory/starters.ts` (331 lines): 8 tracks. The Factory, `factory/content.ts` and
+  `index.ts`: 50 items, no presets (BACKLOG L7).
+* The demo project, `src/core/project/demo-project.ts` (46 lines), from `createDefaultPatch`: 3 tracks, 4 scenes.
+* The old way, counted: 18 routes, every one at unit depth behind a *Multiply* node that does the scaling; 9 *Add*
+  nodes that feed a pitch; 2 *Map range* nodes that feed a cutoff; 73 calls of `resOfQ`, which converts an old Q so the
+  sound stays; one hand-built *Soft clip* module, used twice (there is no waveshaper node; BACKLOG E1 is not built).
+* Tests: structural (`examples.test.ts`, `factory/factory.test.ts`, `shipped-wires.test.ts`, `builder.test.ts`,
+  `core/library/shipped-signatures.test.ts`, `core/instrument/shipped-channels.test.ts`, `shipped-dormancy.test.ts`) and
+  audio thresholds (`low-light.test.ts`, `glass-rain.test.ts`, `factory.test.ts`, `factory/expressive-lead.test.ts`,
+  `tests/harness/bounce-tails.test.ts`).
+
+**Golden renders.** `npm run golden` is `GOLDEN=1 vitest run tests/golden`; the tests gate themselves on that variable,
+which is why `npm test` skips them (it would take 27 to 36 s longer). The manifest is
+`docs/measurements/engine-pi-i5/references.json`: 61 renders at `699f763`, 33 of them stochastic. The WAVs are outside
+git; without them the test compares fingerprints (*settled* and *stochastic*), with them every frame (*exact*). The
+fingerprints were made on darwin arm64 and CI runs Linux x64 (BACKLOG T12). I0's set, the sound before the PI, is in
+`docs/measurements/engine-pi-i0/`.
+
+**The preset gate.** No test of it exists. `factory.test.ts` checks that every item inserts, saves and reopens, and
+that each instrument is finite, audible and under 0.97; `tests/harness/cpu-presets.ts` plays 26 instruments and 10
+effects for `npm run measure`, which asserts no silent case. Nothing asserts the 40 µs, two alike renders of an item,
+or a render after save and reload.
+
+**The modulation UI.** The route list exists since I2: under each parameter the property editor lists its wires
+(`src/ui/patcher/route-rows.ts`, `ParamRow.tsx`, `PropertyEditor.tsx`), each with a Route toggle, a depth in the
+parameter's unit, a polarity, notes and Remove. A route is made by drawing a wire; the editor cannot add one.
+`src/ui/controls/Knob.tsx` (75 lines) shows no modulation. The engine's effective values (`engine/watchParams`,
+`src/core/engine/effective-report.ts`) are shown as the text "Modulated: …" only (`src/ui/controls/EffectiveValue.tsx`).
+What the route rows leave open is BACKLOG X16.
+
+**The merge.** `main` has one commit this branch lacks, a merge whose content is here; a trial merge gives this
+branch's tree. `.github/workflows/deploy-pages.yml` deploys on every push to `main`, so a merge publishes.
+
+**Docs.** `docs/architecture/` has round names, "today" and two PI references left (the list is in the ledger's first
+entry when step 15 starts). STATUS still says `feat/ui-themes-1` is not merged. In `docs/active/`: the I5 and I6 plans
+and five PI reports. No hand-check list exists; hand checks are BACKLOG items V1 to V19.
+
+## Design
+
+**Two parts, and publishing apart from merging** (decision 1). Part A (steps 1 to 6) is what `main` needs to carry
+the new engine: the format, the bump, the goldens, the gate, CI. It ends with the merge. Part B (steps 7 to 17) is the
+content, the showcase, the UI, the owner's testing and the release, on `main` in short branches with CI on each.
+For that the deploy has to stop following every push: `deploy-pages.yml` deploys on a tag `v*` or by hand, and a push
+to `main` only tests. The site keeps the build of today until the tag. If the owner keeps one merge at the end, part
+A's last step moves behind step 16 and nothing else changes.
+
+**v16 is strict** (decision 2). No released build ever wrote the interim shapes, so the readers for them go: the
+fixtures are rewritten by reading each with today's reader and writing it with today's writer, one new fixture holds
+everything the 17 lack, and then `legacy-*.ts` and the sanitizer's interim branches are removed with their tests. A
+fixture then round-trips byte for byte, which the interim ones cannot.
+
+**One bump** (decisions 3 and 4). Catalog and bundle go to 3 together. With it: `channels` and `whenInactive` are
+signed under their own keys; the XY pad's type is tested as `'xyPad'`; `voices` stays as it is (decision row 350); the
+bundle validator lets a preset name a revision of its own, and the two library saves give it one where its voice
+settings or depths differ (L10). A v2 catalog is set aside under `catalog/pre-v3` as the v1 one was, and the Factory is
+installed fresh. A v1 or v2 bundle is refused on import with a message that names its version. The v1 upgrade code
+goes.
+
+**A visitor of the old site** (decision 5). After the publish, a browser that holds a v15 project and a v2 catalog
+opens the new build. The project is refused with the message and kept under `sfxlab:backup` (no offer of a file: decision 5);
+the catalog is set aside; the app opens the default project. The message names the release that reads the file, so
+that release has to exist: `main` is tagged before the merge.
+
+**Goldens permanent** (decision 6). The golden test runs in `npm test` on fingerprints (*settled*, *stochastic*);
+*exact* stays `npm run golden`, where the WAVs are. CI runs the same `npm test`. Whether Linux x64 reproduces the
+fingerprints within their tolerances is not known: the step's first act is a CI run that prints every render's
+distance. ADR-0012 rule 8's "accepted by listening" becomes "accepted by the measured comparison, and by listening
+where it leaves a render open".
+
+**The preset gate** is a test per Factory item in `npm test`: finite and audible, the peak under 0.97, two renders
+alike, a render after save and reload like the one before. The 40 µs is asserted in `npm run measure`, where timing
+is steady; CI prints it and does not fail on it.
+
+**The rebuild is "the same, cleaner"** (decisions 7 and 8). A unit route behind a *Multiply* becomes a route with
+that depth; an *Add* into a pitch becomes a route in semitones; a *Map range* into a cutoff becomes a route with a
+depth and a polarity; `resOfQ(q)` becomes the number it returns. An envelope multiplied by itself becomes a curve,
+and a gain scaled by velocity the envelope's `velocity`, only where the measured difference is inaudible under the
+model; otherwise the old structure stays and the ledger says so. No new sound design in the two examples, the
+Starters or the Factory: what is new goes into the showcase. Each project is one step, and a step's check is
+structural tests, fewer nodes, the scenes' CPU no higher, and every moved render compared by the measures.
+
+**The showcase** (step 13, an outline). A third example beside *Low Light* and *Glass Rain*, built with the same
+builder, with its own tests and its renders in the reference set. Its scenes, its length and what each shows are
+specified with the owner before the step starts.
+
+**The modulation UI.** *Add route* on a parameter row opens a list of the patch's outputs that may feed it and makes
+a route at the drawn depth (`DRAWN_ROUTE_DEPTH`), through the edit function a drawn wire uses. A knob bound to a
+modulated parameter draws an arc from its set value to its effective value, from the telemetry the text uses today.
+The rows' gaps in X16 are closed where they are a missing row or a missing word, and listed for the UI review where
+they are a design question.
+
+**By hand, then publish.** A checklist in `docs/dev/` gathers the hand checks the backlog holds and the five things
+the review before I5's landing said a by-hand pass would have found (chords, mute, solo, every knob swept, a sample
+pitched). The owner runs it on `npm run build` and `npm run preview`. Findings are fixed or go to the backlog by the
+owner's word. Then the tag, the release note and the deploy.
+
+## Steps
+
+Part A, on `feat/engine-pi`.
+
+1. **The demo release.** Tag `main` at `534bcfa` as the last build that writes v15, and push the tag (the owner's
+   action, or the orchestrator's on the owner's word). `deploy-pages.yml` deploys on a tag `v*` and on
+   `workflow_dispatch`; a push to `main` and a pull request test only. *Check:* the tag is on origin; the workflow's
+   deploy job is skipped on a push (read from a run); `docs/STATUS.md` and BACKLOG V9 say so. *Junior.*
+2. **v16 strict.** Rewrite the 17 fixtures through today's reader and writer; add `v16-final.sfxlab.json` with a
+   route (depth, both polarities), a unison, `res`, a quality, a tuning, a layout and `whenInactive`; remove
+   `legacy-*.ts`, the sanitizer's interim branches and their tests (decision 2). *Check:* every fixture reads with no
+   repair and writes back byte for byte; a file with `resonance` or a plain-number `voices` is repaired or refused as
+   the sanitizer does any unknown field, and the test says which; `npm test`; the persistence smoke group. *Senior.*
+3. **The bump.** Catalog and bundle 3; the three signature functions as the Design says; the validator and the two
+   library saves (L10); `catalog/pre-v3`; v1 and v2 bundles refused; the v1 upgrade code removed; the shipped
+   signatures' fixtures retaken; `reference/formats-and-versions.md`. *Check:* a test per signature change (two
+   graphs that differ only in `channels`, only in `whenInactive`, only in an XY pad's range have different
+   signatures); L10's case (preset A mono with a glide, B poly without, saved to the library and inserted: each has
+   its own); a stored v2 catalog is set aside and the Factory is there; a v2 bundle is refused by name; the library
+   smoke group. *Senior.*
+4. **A visitor of the old site.** A browser test that starts from the storage the build on `main` leaves (a v15
+   project in `sfxlab:project`, a v2 catalog in IndexedDB, taken once from that build and kept as a fixture): the app
+   opens, shows the refusal and keeps the project under the backup key (decision 5: no more than that is needed). *Check:* the test, in its smoke group; the message names the tag of step 1. *Junior, senior review.*
+5. **Goldens permanent and the gate.** First a CI run that prints each render's fingerprint distance on Linux. Then
+   the golden test in `npm test` (fingerprints), `npm run golden` for *exact*; the gate's test per Factory item; the 40
+   µs asserted in the measure run; ADR-0012 rule 8's wording; `docs/dev/verification.md`. *Check:* `npm test` runs 184
+   golden comparisons and the gate, locally and in CI, green; a render changed on purpose (a gain of 0.5 dB in a
+   scratch commit) fails the golden test; the suite's time before and after. If Linux does not reproduce a fingerprint
+   within its tolerance, stop: that render's cause is found before anything is loosened. *Senior.*
+6. **The merge.** The docs the merge needs (STATUS, the decisions table, BACKLOG V9, T12, L9, L10); pull request 11
+   out of draft; CI green; merged by the owner. *Check:* `main` holds the branch's tree; CI on `main` is green; the
+   site still serves the old build.
+
+Part B, on `main`, a short branch a step.
+
+7. **The Starters and the Factory rebuilt.** *Check (steps 7 to 10 alike):* the structural tests and the gate; the
+   counts of the Inventory's old way for the project at 0, or each one left named with its reason; the scenes' CPU no
+   higher; every moved render listed with the measures' verdict, none audibly different under the model unless the
+   ledger says how and why; the reference set retaken. *Senior; steps 7 to 10 in parallel, each in its own checkout,
+   meeting only at `builder.ts` (additive changes).*
+8. **Low Light rebuilt.**
+9. **Glass Rain rebuilt.**
+10. **The demo project rebuilt** with the builder.
+11. **The engine's leftovers before the tag** (decision 11), each a small step with its own check and a retake of
+    the set where a render moves. First *High*'s dry/wet notch (BACKLOG X35), which I5's measured check found deep
+    enough to hear, as [the analysis](REPORT-i6-high-dry-wet.md) recommends: where audio paths that took different
+    numbers of halfband round trips meet, the planner puts a round trip, as an ordinary node, on the ones with
+    fewer. *Check for X35:* listening row 42's patch at *High* within 1 dB of *Normal* in every third-octave band up
+    to 16 kHz, and the same through a *Crossfader*, a *Selector* and a module with a filter inside; every *Normal*
+    render exact and every shipped graph's plan at *Normal* unchanged; the allocation probe 0 for the new node. Then
+    the true peak of every shipped scene at *High* against *Normal*: if a scene under 0 dBTP at *Normal* goes over at
+    *High*, the oscillator's linear-phase decimator is built as the analysis describes, else X35's tripwire stays.
+    Then X44, X47 and X46 as decision 11 says. *Senior, `review-dsp`.*
+12. **The measured listening pass.** I0's set against the set after step 11, every render, by the measures; a page
+    in the campaign folder with a line a render: the same under the model, different as the PI meant (less energy off
+    the harmonics, in tune, no click), or open. *Check:* the page; every open line has the owner's word or a backlog
+    item. *Senior, `review-dsp`.*
+13. **The showcase project** (an outline: specified with the owner first; decision 9).
+14. **The modulation UI.** *Add route* in the property editor; the arc on a knob; X16's missing rows and words; the
+    four open points of I5's UI rows as the owner decides them (decision 10). *Check:* a unit test for the edit and
+    for the arc's geometry from an effective value; smoke tests that add a route from the editor, change its depth and
+    see the arc move while a note plays; the patcher and panel smoke groups. *Senior for the design, junior for rows.*
+15. **Docs.** `architecture/` in the present tense (the list of round names and PI references emptied); STATUS cut to
+    the present; the backlog's items closed or kept with a tripwire; the decisions table; `reference/baselines.md` with
+    the final harness numbers; the hand checklist `docs/dev/hand-checks.md`; the PI's plans and reports archived under
+    `archive/engine-pi/`; the license (decision 14): `LICENSE` (AGPL-3.0's text), `LICENSE-content` (CC0 1.0's), the
+    notices file made from the lockfile's runtime packages, `license` in `package.json`, a paragraph in the README
+    and a line in the app's About. *Check:* the link check; the notices file lists every runtime package of the
+    lockfile, by a test or a script that fails when one is missing; a grep for round names and "I1" to "I6" in `architecture/`, `dev/` and
+    `reference/` finds none. *Junior, `review-docs`.*
+16. **The owner's hand testing**, on a local production build, from the checklist. Findings fixed (each a small step
+    with its own check) or sent to the backlog by the owner. *Check:* the checklist with the owner's notes, in the
+    campaign folder.
+17. **The release.** The plan's Verification as a whole; the tag `v16.0.0` (or the owner's name for it); the release
+    note; the deploy. *Check:* the site serves the tagged build; step 4's test passes against it.
+
+## Behavior changes
+
+* A project file or a stored project in an interim v16 shape is no longer read as v16 (none was ever released).
+* The library a visitor built with the old site is set aside, not converted; their stored project is refused and
+  kept under the backup key.
+* A bundle exported by the old site is refused on import.
+* A preset saved to the library with its sound keeps its own voice settings and depths.
+* Two graphs that differ only in channel count, in what a part does when switched off, or in an XY pad's range no
+  longer share a signature, so a preset of one is not offered for the other.
+* The shipped content has fewer nodes and the same sound within the model's threshold; where a render moved audibly
+  the ledger and the release note say how.
+* A third example project is in the examples.
+* A route can be added without drawing a wire; a knob shows its modulation.
+* `npm test` takes about half a minute longer and fails on a moved render.
+* A push to `main` no longer publishes; a tag does.
+* The repository and the app state their license: AGPL-3.0 for the code, CC0 for the shipped content.
+
+## Verification
+
+* The exit criteria above.
+* `npm run typecheck`, `npm test` (with the goldens and the gate), `npm run golden` (*exact*), the link check, every
+  smoke group and the audio specs, before the merge and before the tag.
+* The CPU harness and the allocation probe against I5's final figures; five `steady` worklet runs.
+* The measured listening pass's page, and step 4's test against the published build.
+* The owner's checklist with notes.
+* Not verified unless the owner's testing covers it: another machine, Firefox and Safari, an Intel processor (V19).
+
+## Decisions to sign off
+
+Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
+2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
+are open; row 14 was added and signed the same day.
+
+1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
+   `main` on one machine. Cost: `main` carries the new engine under the old content until the tag, and the deploy
+   workflow changes. Otherwise: one merge after step 16.
+2. **v16 strict: the interim readers and their tests are removed.** Recommended. Cost: a project saved on this branch
+   before I3b or I5 (the owner's own, if any) no longer opens. Otherwise: they stay, and v16 ships readers no
+   released file needs.
+3. **L10 goes with the bump**: the bundle validator lets a preset name its own revision. Recommended, because the
+   bundle format changes once. Cost: step 3 is larger. Otherwise: L10 stays open and needs a second bump later.
+4. **Old bundles and catalogs are not converted.** As ADR-0002 settled; named here because it is what a visitor
+   meets. Otherwise: a converter for v2 catalogs, about a step.
+5. **What a visitor of the old site keeps**: the project as a file and under the backup key, the library set aside
+   and not shown. Nobody but the owner has work in the live site, and the owner has none worth keeping there (the
+   owner, 2026-12-18), so the message and the backup key are enough: step 4 is its test that the new build opens on
+   the old storage, and no offer of a file is built.
+6. **Goldens in `npm test` on fingerprints, in CI too; ADR-0012 rule 8 says "measured, and by listening where open".**
+   Recommended. Cost: about 30 s a run.
+7. **The rebuild adds no new sound design to the two examples, the Starters and the Factory.** Recommended: "the
+   same, cleaner" can be checked by measurement, a new sound cannot, and the showcase is where the new parameters are
+   heard. Otherwise: a rework of *Low Light* and *Glass Rain* after the release, as a plan of its own with someone's
+   ears in it.
+8. **Curves and the envelope's velocity replace their workarounds only where the measured difference is inaudible
+   under the model.** Recommended. Replaces I5's decision 19 ("by ear").
+9. **The showcase's specification**: its scenes and what each shows; who judges how it sounds; whether it is the
+   project a new visitor sees first. Open, with the owner.
+10. **I5's four UI points**: the filter's picture follows the project's quality (recommended: yes); the automation
+    editor's phase field follows the chosen unit (yes); the phase tooltips name the chosen unit (yes); *Randomize*
+    skips a top-level control bound to `drive` or a curve (yes).
+11. **Which engine leftovers are fixed before the tag** (step 11): *High*'s dry/wet notch, X35's second half, is
+    fixed before the tag (the owner left the call to the planner on 2026-12-18: there is no hurry to release, and
+    the measured check reads the notch as audible); recommended besides, and open: X44 (the predelay's jump, once row 51 is measured), X47 (an LFO on a reused voice) and X46 (a sample
+    played above its pitch aliases, which a showcase with a sample would show); after the release X42, X43 and X45.
+    Tests: T21 before the merge (a test that fails once in a few runs), T18 to T20 after.
+12. **The review's other decisions**: O1's 1.2× dropped in favour of the flagship's 40 µs (recommended); the small
+    flagship before the design pass (after the release, a plan of its own).
+13. **The tag's name and the release note's words.**
+14. **The license** (signed off by the owner, 2026-12-18): the code under AGPL-3.0; the shipped content (the example
+    projects, the Starters, the Factory, as code and as what they render) also under CC0; a sentence that what a
+    person makes with the app is theirs; a file of third-party notices (the runtime dependencies are MIT and 0BSD, the
+    Inter font OFL-1.1, the Lucide shapes ISC). No sponsor button and no advertising; the owner decides later.
 
 ## What I5 left for I6
 
-I5 ([plan](PLAN-engine-pi-i5-dsp-kit.md)) changed five nodes in place and left the shipped content on their defaults: no
-shipped patch uses a parameter I5 added, and its renders moved only where the oscillator's band-limited edges, the filter's
-structure and the content's conversions moved them. The rebuild may now use, by node:
-
-* **Oscillator**: *pulse* with `width` (audio rate, so an LFO or an envelope on it is pulse-width modulation; the flagship
-  reference already does), `phase`, `retrigger` (`free`, `note`), `lofi`; the inputs `pm` (turns) and `sync` (hard sync);
-  `fm` is a share of the frequency the pitch makes (the content's two FM patches already dropped their multiply).
-* **Filter**: `res` 0 to 1 (Q `0.5 / (1 − res)`, self-oscillation at 1 in the lowpass, the highpass and the bandpass;
-  the content was converted from Q value by value, its statics at most 0.93), `drive` 0 to 1, all eight modes on one
-  structure, a cutoff that may move at audio rate.
-* **Envelope**: `delay`, `hold`, `attackCurve`, `decayCurve`, `releaseCurve`, `loop`, `velocity`. The content's voices
-  that multiply an envelope by itself for a natural decay, and those that scale a gain by the note's velocity, can use a
-  curve and the velocity amount instead.
-* **LFO**: the *smooth* shape, `phase`, `fade`, `retrigger` (`note`, `free`, `one-shot`), `seed`, `voices`.
-* **Comb**: in tune over its range, `position` (no shipped patch has a comb).
-* **The project**: the sound quality (*Normal*, *High*) and *Export at high quality*.
-
-Open points from I5's UI rows (its ledger, step 11), for the UI review:
-
-* the filter's picture is the *Normal* response at every quality (at *High* more than 10 dB apart near 20 kHz for a cutoff
-  of 15 kHz); `filterResponseDb` at twice the rate matches *High*, so the picture would need the project's quality;
-* with degrees chosen, the automation editor's point field still reads and takes a phase in turns;
-* the phase rows' tooltips say "0 to 1 of a cycle" beside "0° to 360°";
-* *Randomize* leaves `drive` and the envelope's `delay`, `hold` and `loop` alone and caps `res` at 0.95, but a top-level
-  control bound to `drive` or to a curve is still drawn.
-
-## Steps (sketch)
-
-v16's fixture and the catalog and bundle bump; the content rebuild, one project at a time, under the
-examples' tests; the listening pass; the preset gate; the UI slice; the UI review; the docs; the harness's final
-numbers in `reference/baselines.md`; the merge.
-
-## Decisions to sign off (to be filled in)
-
-The listening pass's scope; the UI review's scope (the coarse proposals of I2, I3a, I3b, I4 and I5 together); what
-goes to BACKLOG unfinished; the tag and release note for the merge. Open from I5, for the owner: which of I5's new
-parameters the rebuild sets, and by whose ear; whether the filter's picture follows the project's quality; the phase unit in
-the automation editor and the phase tooltips; whether *Randomize* skips a top-level control bound to `drive` or a curve;
-what the listening pass does if the LFO's one-frame drop on a restart is heard.
+By node, what the rebuild and the showcase may use: the oscillator's *pulse* with `width`, `phase`, `retrigger`,
+`lofi`, `pm`, `sync`, and `fm` as a share of the frequency; the filter's `res` 0 to 1 with self-oscillation at 1,
+`drive`, eight modes, a cutoff that may move at audio rate; the envelope's `delay`, `hold`, three curves, `loop`,
+`velocity`; the LFO's *smooth* shape, `phase`, `fade`, `retrigger`, `seed`, `voices`; the comb in tune with `position`;
+the project's sound quality and *Export at high quality*. From step 13 of I5: four spare voices, a fade on mute and
+solo, a gliding predelay.
 
 ## Changes made while implementing
-
-(none yet)

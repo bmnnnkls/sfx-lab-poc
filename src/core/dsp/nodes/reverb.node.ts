@@ -119,10 +119,17 @@ class Reverb implements DspNode {
     const { held, predelay, fed, wet, loop, mixes, glide } = this
     const current = held.current
     const varying = held.begin(params)
-    const target = Math.min(this.maxDelay, Math.round(((current[PREDELAY] as number) / 1000) * sampleRate))
+    const buffered = held.isBuffered(PREDELAY)
+    let target = Math.min(this.maxDelay, Math.round(((current[PREDELAY] as number) / 1000) * sampleRate))
     if (glide[G_FRESH] === 1) {
-      // Made or reset: the predelay at once. A call of no frames renders nothing, so the first that does takes it.
+      // Made or reset: the predelay at once. A call of no frames renders nothing, so the first that does takes it. Under a buffer
+      // that is the buffer's first frame, taken as `processGliding` takes it (its loop takes frame 0 again, to the same values):
+      // the stored value is not that frame, and a read started there would glide to it and bend the pitch of the note's start.
       if (frames > 0) {
+        if (buffered) {
+          held.frame(0)
+          target = Math.min(this.maxDelay, Math.round(((current[PREDELAY] as number) / 1000) * sampleRate))
+        }
         glide[G_VALUE] = target
         glide[G_TARGET] = target
         glide[G_ONE] = target
@@ -132,7 +139,7 @@ class Reverb implements DspNode {
     } else glide[G_TARGET] = target
     // One branch before the loops (`gotchas.md`): a glide that runs, or the predelay under a buffer, takes `processGliding`.
     let poison: number
-    if (held.isBuffered(PREDELAY) || glide[G_VALUE] !== target || glide[G_ONE] !== target || glide[G_TWO] !== target) poison = this.processGliding(frames, sampleRate, input, varying)
+    if (buffered || glide[G_VALUE] !== target || glide[G_ONE] !== target || glide[G_TWO] !== target) poison = this.processGliding(frames, sampleRate, input, varying)
     else {
       // At rest: the read one frame of the line, `target` frames back.
       const length = predelay.length
