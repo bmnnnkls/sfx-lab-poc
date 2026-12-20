@@ -474,5 +474,5 @@ designed and for the owner to know: the toast's doubled brackets and its words "
 points at a key no part of the UI reads back; the project shown changes from the demo to Low Light at the next
 reload; the old Library goes without a notice. Decision 5 holds that this is enough. Left: the capture script
 builds `main` with this checkout's packages, which holds while the dependencies match. Gate: typecheck clean; 8384
-unit tests; golden 184 exact; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: STEP4HASH.
+unit tests; golden 184 exact; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: `7ed7014`.
 
