@@ -553,3 +553,20 @@ for the test's two voices of two lanes, the same on every run. The unit test ass
 it is whole blocks of float32; `arrayBufferBytes` is computed as before, for `npm run measure`, and asserted only as
 finite. No change under `src/`. `npm run measure` prints the new field in its build rows, at the cost of one untimed
 build a shape; no recorded number changed. BACKLOG T21 is gone. Gate: typecheck clean; 8570 unit tests; the harness tests five times under parallel workers, 238 passed each; 191 doc files resolve. Commit: `71ac976`.
+
+Step 6, first half: the docs the merge needs (junior; one review round with no blocker, one rework round on eight
+small findings). The merge itself is the owner's and has no entry yet. The decisions table has rows 395 to 406: the
+signed decisions that part A carried out (1 to 6, 15, 16, and T21 of 11), decision 14 as decided and not yet written,
+and one call made while building (406, the preset gate as ADR-0015 has it); decision 11's notch was row 393 already.
+Marked *reversed by* in whole or in part: rows 190, 200, 202, 232, 243, 255, 318 and 350. STATUS is written as it
+holds on `main` after the merge: what `main` holds, that it deploys on a tag or a run by hand only, that the site
+serves the old build until the release tag, and what the new build does with the old site's storage; part B is next.
+Found: rounds 12d and 13a have been on `main` since PR #10 (`534bcfa`, 2026-11-07), which STATUS had as not merged.
+And the fixtures of steps 3 and 4 were made from `a0baaeb`, which is the local `main`, 25 commits ahead of
+`origin/main` and not the build the site serves (a Starters item and docs more). Remade from `534bcfa`, the four
+fixtures are the same bytes, so the two scripts now default to `534bcfa`; the ledger's earlier entries keep the
+commit they were made from. A trial merge into `origin/main` gives this branch's tree (`git merge-tree`). CI at
+`12bc2a9` (run 50693764180) passed: the unit suite with the goldens (61 of 61 on bytes on Linux x64), the gate, 286
+smoke tests, the deploy job skipped; `npm test` there takes 359 s where it took 193 s, and the gate 49 s. Left: the
+pull request out of draft, CI on the last commit, the merge by the owner; the local `main` then differs from
+`origin/main` by two merge commits whose content is in the branch. Gate: typecheck clean; 191 doc files resolve.

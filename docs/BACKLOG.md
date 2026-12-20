@@ -248,9 +248,9 @@ Things that shipped without the check their plan asked for.
 ## Engine
 
 - **X1 The engine-improvements PI**: seven iterations (I0–I6) closing the gaps in
-  [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
-  `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
-  (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
+  [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi` up to I6's part A (merged in PR #11) and on
+  `main` since, after rounds 12d and 13a (done on `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one
+  consistent draft set and its decisions settled (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
   half, I3a, channels and layouts, I3b, voices, pitch and tuning, I4a, the graph's life cycle, I4b, switching parts off
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
@@ -258,8 +258,9 @@ Things that shipped without the check their plan asked for.
   [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
   [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)), and I5, the DSP kit and the core upgrades
   ([I5](archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md); one part cut by the owner, the comb's `dispersion`, X37), are done; I6,
-  hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps), is next. It covers P2 in part
-  (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback pair (G5) are not in it.
+  hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps), is under way: part A
+  is merged, part B is next. It covers P2 in part (sleep for idle effects, done in I4b); muted-track suspension (P2) and
+  the feedback pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
 - **X3 Presses and per-set actions as sample-accurate events.** I1 keeps a switch's press and a source's reseed

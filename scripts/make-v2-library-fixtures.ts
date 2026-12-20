@@ -1,9 +1,10 @@
 /**
  * Makes the stored library catalog and the bundle manifest at version 2 that `src/storage` tests read
  * (`src/storage/fixtures/catalog-v2-main.json`, `bundle-v2-main.json`), with the code of the build on `main` at <commit>
- * (default `a0baaeb`, the last before catalog and bundle 3), read through `git archive`: the default project's instrument with
- * a preset and its master's effects, saved to a folder, and that folder as an export selects it. The bundle is the manifest
- * `exportLibraryBundle` would zip (no samples), so a test zips it.
+ * (default `534bcfa`, the merge of PR #10 and the last on `main` before catalog and bundle 3), read through
+ * `git archive`: the default project's instrument with a preset and its master's effects, saved to a folder, and that
+ * folder as an export selects it. The bundle is the manifest `exportLibraryBundle` would zip (no samples), so a test
+ * zips it.
  *
  * Beside them, `project-v15-main.json`: the text that build's autosave keeps under `sfxlab:project` for the same project,
  * renamed *Main visitor* (`serializeProject` with no spacing, as `ProjectStorage` writes it), with no newline at its end, so
@@ -19,7 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const commit = process.argv[2] ?? 'a0baaeb'
+const commit = process.argv[2] ?? '534bcfa'
 const root = join(process.env.TMPDIR ?? tmpdir(), `sfx-library-v2-${commit}`)
 if (!existsSync(join(root, 'src/core/index.ts'))) {
   mkdirSync(root, { recursive: true })

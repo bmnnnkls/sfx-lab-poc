@@ -1,23 +1,22 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-12-20. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-12-21. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
 
-* **`main`** deploys to GitHub Pages on every push. It holds the performance-and-library work, the compressor and the
-  demo-release candidate (project v9 at that point). On `feat/engine-pi` the workflow deploys only on a tag `v*` or a
-  run by hand. No demo release is tagged, and its listening pass is dropped, by the owner's word on 2026-12-20.
-* Everything below is on `main`: the workbench redesign up to round 12c, the library UX round (`397460c`, PR #8), MIDI
-  recording, and pitch bend, aftertouch and CC (`84a25b3`, PR #9). `main` writes project format **v15**.
-* **`feat/ui-themes-1`** adds round 12d (touch recording into the arrangement, from
-  `feat/round-12d-touch-arrangement`) and round 13a (the UI foundations: tokens, themes, icons, control states) on top
-  of `main`; not merged yet. No format change. They reach `main` with a later PR of this branch.
-* **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
-  ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
-  executor, I2's modulation model (engine half, format v16), I3a's channels and layouts, I3b's voices, pitch and
-  tuning, I4a's graph life cycle, I4b's switching parts off and I5's DSP kit and core upgrades. It merges to `main` once,
-  at the PI's end, with format **v16**; there are no intermediate releases.
+* **`main`** holds the performance-and-library work, the compressor, the workbench redesign, the
+  library UX round (`397460c`, PR #8), MIDI recording, and pitch bend, aftertouch and CC (`84a25b3`, PR #9), rounds
+  12d and 13a (`feat/ui-themes-1`, `534bcfa`, PR #10), and the engine-improvements PI up to I6's part A
+  (`feat/engine-pi`, PR #11). `main` writes project format **v16** and library catalog and bundle **v3**.
+* **`main` no longer deploys on every push.** A pull request and a push to `main` run the tests only; GitHub Pages
+  deploys on a tag `v*` or a run started by hand. No release is tagged (no demo release either, and its listening pass
+  is dropped, by the owner's word on 2026-12-20), so the published site still serves the old build, at format v15,
+  until I6's release tag. The new build refuses a project the old site saved (below v16) with a message and keeps it
+  under `sfxlab:corrupt`, sets a library catalog below version 3 aside, and refuses a bundle below version 3.
+* **`feat/engine-pi`** started from `feat/ui-themes-1` and held the engine-improvements PI (BACKLOG X1) from the ADR
+  reviews through I5 and I6's part A. It merged to `main` once, with format **v16**; I6's part B is built on `main`,
+  a short branch a step.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
 
@@ -52,13 +51,13 @@ Its parts: 12a (headers and the timeline frame), 12b (markers and the loop, v13)
 v14) and 12d, from one [spec](archive/ui-redesign/SPEC-round-12-arrangement-editor.md)
 ([archive/ui-redesign](archive/ui-redesign/README.md)). Its hand pass is BACKLOG V11.
 
-**Round 13a, the UI foundations, is done** (2026-11-07, on `feat/ui-themes-1`, not yet merged;
+**Round 13a, the UI foundations, is done** (2026-11-07, on `feat/ui-themes-1`, merged in PR #10;
 [plan](archive/ui-redesign/PLAN-round-13a-ui-foundations.md)): every colour is a token by role in `src/ui/theme/`,
 checked by architecture tests; *View ▸ Theme* switches between Dark (unchanged), Light and High contrast, kept per
 browser; one icon set replaces the text glyphs, with words as the buttons' names; controls share their states' looks,
 and `data-power` is ready for the PI's switched-off parts; `?gallery` shows it all. Its hand pass is BACKLOG V16.
 
-**I0, the safety net, is done** (2026-11-07, on `feat/engine-pi`, not yet merged;
+**I0, the safety net, is done** (2026-11-07, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md)): a CPU harness for every node type, preset and scene and an
 allocation probe (`npm run measure`), a worklet trace, and a golden-render harness with 61 reference renders of the
 examples, the demo project, the Starters and the Factory (`npm run golden`). Today's cost and garbage are the numbers
@@ -66,8 +65,8 @@ every later iteration is judged by, in [baselines](reference/baselines.md#engine
 [campaign](measurements/engine-pi-i0/README.md) ([all campaigns](measurements/INDEX.md)). No app or engine change.
 Not verified: the worklet on another machine, and the listening pass over the reference renders (I6's).
 
-**I1, the node contract and the plan executor, is done** (2026-11-08, landed 2026-11-13, on `feat/engine-pi`, not yet
-merged; [plan](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md)): all 71 node types implement Node API v2
+**I1, the node contract and the plan executor, is done** (2026-11-08, landed 2026-11-13, on `feat/engine-pi`, merged
+in PR #11; [plan](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md)): all 71 node types implement Node API v2
 (ADR-0005: parameters by index as values or buffers, planar channels, `reset`, declared tails and gaps), and a
 compiled plan runs them in a flat executor over one buffer pool per graph, with automation written into parameter
 buffers. The sound is unchanged (the hashes and the 61 references, bit for bit). Scenes cost 0.58 to 0.85 of I0, the
@@ -77,8 +76,8 @@ zero non-finite samples and count them in the status; the bar length lives in on
 own garbage (I4a, done), the Note node's 32 bytes per held voice under a bent wheel (I3b), an automated parameter at 1.2× an
 unautomated one (I2 and I5; today 1.2 to 4.1×).
 
-**I2, the modulation model's engine half, is done** (2026-11-15, landed the same day, on `feat/engine-pi`, not yet
-merged; [plan](archive/engine-pi/PLAN-engine-pi-i2-modulation.md)): a wire into a parameter's socket is a binding or a
+**I2, the modulation model's engine half, is done** (2026-11-15, landed the same day, on `feat/engine-pi`, merged
+in PR #11; [plan](archive/engine-pi/PLAN-engine-pi-i2-modulation.md)): a wire into a parameter's socket is a binding or a
 route (depth, polarity), saved in format v16, and files below 16 are refused. A parameter is worked out once per block
 from its sources' last frame and ramps across the block; the oscillator's pitch and detune, the filter's cutoff and
 the gain follow their sources frame by frame. Values set from outside (knobs, presets, morphs, MIDI, faders, a route's
@@ -93,7 +92,7 @@ the route list (I6) and routes in the content beyond the pitch and cutoff CVs I3
 audio-rate parameter still steps unless it comes from the Note node, whose pitch, pressure, bend and slide ramp since I3b
 (BACKLOG X14); the golden check in CI (done in I6); 117 of 164 modulated-parameter rows still above 1.2× (I5).
 
-**I3a, channels and layouts, is done** (2026-11-16, landed the same day, on `feat/engine-pi`, not yet merged;
+**I3a, channels and layouts, is done** (2026-11-16, landed the same day, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)): a signal has 1 to 16 channels and a layout, counted per wire
 when a graph is compiled, so a mono chain stays mono and a lifted node runs once per channel. A node's Stereo switch is
 a Channels choice, widths always connect, and a wider signal into a narrower input, socket or end is downmixed by one
@@ -108,7 +107,7 @@ bit for bit as at I2. Scenes cost 1.006 of I2 and presets 1.007; the allocation 
 request on a real multichannel interface (V17); a file of more than two channels plays mono (X17); a structural edit
 still cut the graph's tails (done in I4a).
 
-**I3b, voices, pitch and tuning, is done** (2026-11-17, landed the same day, on `feat/engine-pi`, not yet merged;
+**I3b, voices, pitch and tuning, is done** (2026-11-17, landed the same day, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md)): an instrument has voice settings (up to 32 voices;
 poly, mono and legato with a note priority; glide by time or per octave; unison of 1 to 8 lanes with detune, spread and
 blend, 128 copies of a voice at most) that a preset recall leaves alone and a library insert brings. A stolen voice
@@ -129,7 +128,7 @@ parser's examples, a real keyboard and Firefox and Safari (V18); the lanes' smal
 profiled in I4b, the Note node is a part of 41 of them, the rest has no cause found); the UI is the plan's coarse proposal, left to the UI review (*Project tuning…* sits under File). The build at the cap on the
 audio thread, a structural edit that cuts the tails and a glide's shape under split renders were left to I4 and are done in I4a.
 
-**I4a, the graph's life cycle, is done** (2026-11-22, landed the same day, on `feat/engine-pi`, not yet merged;
+**I4a, the graph's life cycle, is done** (2026-11-22, landed the same day, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md)): a structural command carries the plan the command builder
 compiled, so the worklet never compiles or sorts a node graph (note graphs and their control helpers apart, decision 291). A build is placed in slices of counted work (48 units a
 block, a typical slice about 0.1 ms, calibrated to a p99 of 0.3 ms) beside the running graph and installed by node identity: a node whose type, stage and setups
@@ -149,7 +148,7 @@ code and fifteen `steady`), and the first callback is limited at 2.127 ms ([base
 limit (P7); a comb's period jump at a pitch change (done in I5); an audio track's clip automation dropped at a quantized launch
 in a frame's second half (X25); the small things in X27; the allocation residues (X24).
 
-**I4b, switching parts off, is done** (2026-12-04, landed the same day, on `feat/engine-pi`, not yet merged;
+**I4b, switching parts off, is done** (2026-12-04, landed the same day, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)): every sound node, modulator, note effect and module use
 has a power switch, and bypass where it has a pair (eleven sound definitions and the note effects with one input and one
 output), set by hand, a preset, a snapshot, automation, MIDI or a wire. Switching fades over 5 ms on a raised cosine, from the next
@@ -175,7 +174,7 @@ found; the allocation residues (X24); a live set that survives an install back t
 behind a free-running oscillator at a voice's start (X29); the small things in X30; the build's memory and the note-on
 cost of parts that are off (X31); the hand and device checks in V19.
 
-**I5, the DSP kit and the core upgrades, is done** (2026-12-18, landed 2026-12-20, on `feat/engine-pi`, not yet merged;
+**I5, the DSP kit and the core upgrades, is done** (2026-12-18, landed 2026-12-20, on `feat/engine-pi`, merged in PR #11;
 [plan](archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md)): a kit in `src/core/dsp/aa/` (band-limited steps and corners,
 first-order ADAA, a polyphase halfband for 2× and 4×) and a project sound quality (*File → Sound quality…*: *Normal* or *High*,
 which runs the oscillator and the filter at 2×; *Export at high quality* in the export dialog). The oscillator is band-limited (a
@@ -196,8 +195,8 @@ budget; fifteen presets rise over 10%, every one by the oscillator; no scene doe
 renders the oscillator moved (51 of 61), the filter moved (50) and four spare voices moved (*organ stab*) were listed, reviewed and
 retaken. The second listening check was answered by measurement, at the owner's request
 ([results](measurements/engine-pi-i5/listening-2-measured.md), [page](measurements/engine-pi-i5/listening-2.md)): 67 of its 97
-checks as expected and 3 not (the notch at *High*, fixed in I6, and two takes of the same interference), and it found a reverb
-just made with its predelay under a buffer bending a note's start, fixed. No worklet run underran, and the first callback reads
+checks as expected and 3 not (the notch at *High*, to be fixed in I6 before the release, and two takes of the same
+interference), and it found a reverb just made with its predelay under a buffer bending a note's start, fixed. No worklet run underran, and the first callback reads
 1.239 to 1.568 ms over five `steady` runs. Nothing in the shipped content uses a new parameter; I6's rebuild does. What the kit, the
 quality and step 13 give up is in [limits](reference/limits.md). Not done: the measurement on an Intel machine (X4); thin pulses,
 hard sync and the peaks at *High* recorded, not fixed (X33 to X35), *High*'s dry/wet notch among them (I6); a saw's first edge from
@@ -206,18 +205,19 @@ and *Drop* above I4b's figures, no site found (X24); the small things in X40; a 
 fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voice (X42 to X45, X47); the library's two saves
 (done in I6); the strip's CPU rows and the probe's assertions (T19, T20); the checks in V20.
 
-1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
-   decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
-   edited in place without change logs; no compatibility during the PI (ADR-0002: files below v16 are refused, the
-   content is rebuilt from code); one merge at v16; the feedback
-   pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
-   node upgrades are in I5. Still open: 12d and 13a reaching
-   `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
-   written on 2026-12-18; of its decisions rows 1 to 6 and 14 to 16 are signed off (15: no demo release is tagged; 16: a render's
-   bytes gate beside its fingerprint) and row 11 in part, the rest open; steps 1 (the deploy by tag), 2 (v16 strict),
-   3 (the bump: catalog and bundle 3), 4 (a visitor of the old site) and 5 (the goldens in `npm test` and the preset
-   gate) are done; step 6, the merge, is next). The UI is left to coarse proposals in each plan and
-   a review after the engine work. The PI prepares the flagship synth and its Factory library
+1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi` up to I6's
+   part A and on `main` since. Its decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are
+   one consistent draft set, edited in place without change logs; no compatibility during the PI (ADR-0002: files below
+   v16 are refused, the content is rebuilt from code); one merge at v16; the feedback pair and muted-track suspension
+   are out; the modulation UI's first slice (route list and rings) is in I6; the core node upgrades are in I5.
+   **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps, written on
+   2026-12-18; of its decisions rows 1 to 6 and 14 to 16 are signed off (15: no demo release is tagged; 16: a render's
+   bytes gate beside its fingerprint) and row 11 in part, the rest open). Part A, steps 1 to 6, is done with the merge:
+   the deploy by tag, v16 strict, the bump (catalog and bundle 3), a visitor of the old site, the goldens in `npm test`
+   and the preset gate (`npm run test:gate`), in CI too. Part B, steps 7 to 17 (the content rebuilt, the engine's
+   leftovers, the measured listening pass, the showcase, the modulation UI, the docs, the owner's hand testing and the
+   release), is next, on `main`; step 7 waits for decisions 7 and 8. The UI is left to coarse proposals in each plan
+   and a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
    ([roadmap](active/ui-redesign-roadmap.md#round-13b-the-design-pass-after-the-engine-pi)).

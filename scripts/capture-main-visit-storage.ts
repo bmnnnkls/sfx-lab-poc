@@ -1,9 +1,10 @@
 /**
  * Makes `src/storage/fixtures/local-storage-main.json`: every localStorage key the build on `main` at <commit> (default
- * `a0baaeb`, the last before catalog and bundle 3) writes on an ordinary first visit (the page opened, nothing clicked),
- * with its value. That build's whole tree is read through `git archive` into `$TMPDIR/sfx-main-app-<commit>/` (once),
- * built with this checkout's packages, served by `vite preview` and opened in Playwright's Chromium. The page's
- * `crypto.getRandomValues` (flexlayout's node ids) and `Math.random` are seeded, so the file is the same on every run.
+ * `534bcfa`, the merge of PR #10 and the last on `main` before catalog and bundle 3) writes on an ordinary first
+ * visit (the page opened, nothing clicked), with its value. That build's whole tree is read through `git archive` into
+ * `$TMPDIR/sfx-main-app-<commit>/` (once), built with this checkout's packages, served by `vite preview` and opened in
+ * Playwright's Chromium. The page's `crypto.getRandomValues` (flexlayout's node ids) and `Math.random` are seeded, so
+ * the file is the same on every run.
  * The visitor spec (`old-site-visitor.smoke.spec.ts`) seeds these keys beside the project and the catalog.
  *
  * It overwrites `src/storage/fixtures/local-storage-main.json` under the current directory, and takes `node_modules` and
@@ -17,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 
-const commit = process.argv[2] ?? 'a0baaeb'
+const commit = process.argv[2] ?? '534bcfa'
 const port = Number(process.argv[3] ?? 4177)
 const root = join(process.env.TMPDIR ?? tmpdir(), `sfx-main-app-${commit}`)
 const vite = join(process.cwd(), 'node_modules/.bin/vite')
