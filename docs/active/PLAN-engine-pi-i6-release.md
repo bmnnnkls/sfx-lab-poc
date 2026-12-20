@@ -445,5 +445,5 @@ holds only in exact mode, which needs the WAVs or the bytes' hash; of the 184 co
 anything stored, the other 123 (note identities, plan form against patch form) compare two renders of one machine.
 What the second half gates on in CI waits for the Linux run: if Linux gives the manifest's bytes, the hash is an
 exact check with no WAV. Left: reading that run. Gate: typecheck clean; 8383 unit tests; golden 184 exact; 191 doc
-files resolve. Commit: STEP5AHASH.
+files resolve. Commit: `27431dc`.
 
