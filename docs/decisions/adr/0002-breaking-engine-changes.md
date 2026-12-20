@@ -27,11 +27,10 @@ deciders: project owner
 2. **One format bump, v16.** `feat/engine-pi` writes v16 from its first change to a file's shape, and its reader
    accepts v16 only. The branch merges to `main` once, with the bump; there are no intermediate releases. A file saved
    from the branch before the merge may break on the branch later; that is accepted.
-3. **No migration to v16.** A project file below v16 is refused with a message naming its version and the last build
-   that reads it (the demo release). A library bundle below its version 3 is refused with a message naming its version.
-   The v1–v15 migration chain and its fixtures are deleted with the bump; git keeps them for whoever writes a migration
-   later. A library catalog below its version 3 is moved to a backup key (`pre-v3`), and the Library starts with the
-   Factory.
+3. **No migration to v16.** A project file below v16 is refused with a message naming its version. A library bundle
+   below its version 3 is refused with a message naming its version. The v1–v15 migration chain and its fixtures are
+   deleted with the bump; git keeps them for whoever writes a migration later. A library catalog below its version 3
+   is moved to a backup key (`pre-v3`), and the Library starts with the Factory.
 4. **Code-built content is rebuilt**, not migrated: Low Light, Glass Rain, the Starters project, the demo project and
    the Factory, in the examples' DSL, against the new conventions, and compared by ear with I0's reference renders.
    Their structural tests stay; their audio thresholds are retuned.

@@ -7,7 +7,7 @@ Where the project stands, in one page. Updated 2026-12-20. Update it whenever a 
 
 * **`main`** deploys to GitHub Pages on every push. It holds the performance-and-library work, the compressor and the
   demo-release candidate (project v9 at that point). On `feat/engine-pi` the workflow deploys only on a tag `v*` or a
-  run by hand, and no demo release is tagged, by the owner's word on 2026-12-20 ([BACKLOG](BACKLOG.md) V9).
+  run by hand. No demo release is tagged, and its listening pass is dropped, by the owner's word on 2026-12-20.
 * Everything below is on `main`: the workbench redesign up to round 12c, the library UX round (`397460c`, PR #8), MIDI
   recording, and pitch bend, aftertouch and CC (`84a25b3`, PR #9). `main` writes project format **v15**.
 * **`feat/ui-themes-1`** adds round 12d (touch recording into the arrangement, from
@@ -213,9 +213,9 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
-   written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, the rest open, row 15 among them: no demo
-   release is tagged; steps 1 (the deploy by tag), 2 (v16 strict) and 3 (the bump: catalog and bundle 3) are done; step 4 waits
-   for row 15 and step 5, the goldens in `npm test` and CI, is next). The UI is left to coarse proposals in each plan and
+   written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, and row 15 (no demo
+   release is tagged), the rest open; steps 1 (the deploy by tag), 2 (v16 strict) and 3 (the bump: catalog and
+   bundle 3) are done; steps 4 and 5 are in work). The UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

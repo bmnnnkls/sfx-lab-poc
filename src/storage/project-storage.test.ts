@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createDemoProject, createEmptyProject, serializeProject } from '@core'
 import { CURRENT_VERSION } from '../core/persistence/format'
 import { describe, expect, it } from 'vitest'
@@ -13,11 +14,28 @@ describe('ProjectStorage', () => {
 
     expect(storage.loadCurrent()).toEqual({
       status: 'corrupt',
-      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only. The demo release is the last build that reads it.',
+      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.',
     })
     expect(store.getItem('sfxlab:corrupt')).toBe(old)
     expect(store.getItem('sfxlab:project')).toBeNull()
     expect(storage.loadCurrent()).toEqual({ status: 'empty' })
+  })
+
+  it('refuses the autosave the build on main leaves, and keeps its text as it was', () => {
+    // What main's autosave stores, made with its code (`scripts/make-v2-library-fixtures.ts`): the whole envelope, not one built here.
+    const main = readFileSync(new URL('./fixtures/project-v15-main.json', import.meta.url), 'utf8')
+    const store = createMemoryStore()
+    store.setItem('sfxlab:project', main)
+    const storage = new ProjectStorage(store)
+
+    expect(storage.loadCurrent()).toEqual({
+      status: 'corrupt',
+      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.',
+    })
+    expect(store.getItem('sfxlab:corrupt')).toBe(main)
+    expect(store.getItem('sfxlab:project')).toBeNull()
+    expect(storage.hasBackup()).toBe(false)
+    expect(storage.slotTexts()).toEqual([main])
   })
 
   it('reports empty storage', () => {

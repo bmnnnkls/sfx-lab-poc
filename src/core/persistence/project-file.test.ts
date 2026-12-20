@@ -362,7 +362,7 @@ describe('rejecting bad files', () => {
     ['a different JSON file', '{"hello":1}', /not an SFX Lab project/],
     ['a missing version', JSON.stringify({ format: 'sfx-lab-project', project: {} }), /version/],
     ['a newer version', envelope({}, 99), /newer version/],
-    ['the last version before v16', envelope({}, 15), /older version of SFX Lab \(format v15\); this version reads v16 only\. The demo release is the last build that reads it\./],
+    ['the last version before v16', envelope({}, 15), /older version of SFX Lab \(format v15\); this version reads v16 only\.$/],
     ['the first version', envelope({}, 1), /older version of SFX Lab \(format v1\); this version reads v16 only\./],
     ['no project payload', envelope(null), /no project data/],
   ])('%s', (_label, text, message) => {
@@ -377,7 +377,7 @@ describe('the current version only', () => {
     const demo = JSON.parse(serializeProject(createDemoProject()))
     for (const version of [1, 9, 15]) {
       const result = parseProject(JSON.stringify({ ...demo, version }))
-      expect(result).toEqual({ ok: false, error: `The file was saved by an older version of SFX Lab (format v${version}); this version reads v16 only. The demo release is the last build that reads it.` })
+      expect(result).toEqual({ ok: false, error: `The file was saved by an older version of SFX Lab (format v${version}); this version reads v16 only.` })
     }
   })
 

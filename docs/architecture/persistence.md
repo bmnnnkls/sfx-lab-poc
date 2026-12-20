@@ -40,8 +40,8 @@ History, autosave, import and export, and the signature canonicalization behind 
 * **One format, one gate.** Autosave, export and import all use `core/persistence`. Files are
   `{ "format": "sfx-lab-project", "version": N, "project": … }`. `parseProject(text)` is the *only* way
   untrusted text becomes a `Project`: it checks the envelope, refuses a version other than the current one with a clear
-  message (a newer file: this build reads up to v16; an older one: it reads v16 only, and the demo release is the last
-  build that reads it, ADR-0002), then **sanitizes** by rebuilding patches through
+  message (a newer file: this build reads up to v16; an older one: it reads v16 only, ADR-0002), then **sanitizes** by
+  rebuilding patches through
   the normal edit functions (`addNode`/`connect`). So unknown nodes, bad ports, cycles, out-of-range params and
   oversize inputs are dropped or clamped and reported as warnings, instead of crashing the audio worklet.
   It never throws.

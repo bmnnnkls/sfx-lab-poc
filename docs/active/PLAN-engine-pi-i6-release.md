@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-18
-note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); rows 7 to 10, 12, 13 and 15 and the rest of row 11 are open (row 15, added 2026-12-20: no demo release is tagged, by the owner's word). I5 landed on 2026-12-20 and step 1 is done; step 4 needs row 15, step 7 rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
+note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); row 15 was added and signed on 2026-12-20 (no demo release is tagged, and the refusal's message and ADR-0002 stop naming one); rows 7 to 10, 12 and 13 and the rest of row 11 are open. I5 landed on 2026-12-20 and steps 1 to 3 are done; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
 ---
 # Plan: engine PI, I6, hardening and release
 
@@ -126,10 +126,11 @@ installed fresh. A v1 or v2 bundle is refused on import with a message that name
 goes.
 
 **A visitor of the old site** (decision 5). After the publish, a browser that holds a v15 project and a v2 catalog
-opens the new build. The project is refused with the message and kept under `sfxlab:backup` (no offer of a file: decision 5);
-the catalog is set aside; the app opens the default project. The message names the release that reads the file, so
-that release has to exist: `main` is tagged before the merge. (The owner's word on 2026-12-20 is no tag and no
-release for now; decision 15 is what the message and ADR-0002 say then.)
+opens the new build. The project is refused with the message and kept under `sfxlab:corrupt`, where the app has always put an autosave
+it cannot read (the plan first named `sfxlab:backup`, wrongly; no offer of a file: decision 5);
+the catalog is set aside; the app opens the default project. The message names the file's version and no release
+(decision 15: no demo release is tagged; as first written, the message named the release that reads the file, and
+`main` was to be tagged for it).
 
 **Goldens permanent** (decision 6). The golden test runs in `npm test` on fingerprints (*settled*, *stochastic*);
 *exact* stays `npm run golden`, where the WAVs are. CI runs the same `npm test`. Whether Linux x64 reproduces the
@@ -191,15 +192,16 @@ Part A, on `feat/engine-pi`.
    smoke group. *Senior.*
 4. **A visitor of the old site.** A browser test that starts from the storage the build on `main` leaves (a v15
    project in `sfxlab:project`, a v2 catalog in IndexedDB, taken once from that build and kept as a fixture): the app
-   opens, shows the refusal and keeps the project under the backup key (decision 5: no more than that is needed). *Check:* the test, in its smoke group; the message reads as
-   decision 15 settles it (the file's version, or the tag if one is made after all). *Junior, senior review.*
+   opens, shows the refusal and keeps the project under `sfxlab:corrupt` (decision 5: no more than that is needed). With it, decision 15: the refusal's message loses its sentence on the demo release, with its tests, and
+   ADR-0002 rule 3 its clause. *Check:* the test, in its smoke group; the message names the file's version and no
+   release. *Junior, senior review.*
 5. **Goldens permanent and the gate.** First a CI run that prints each render's fingerprint distance on Linux. Then
    the golden test in `npm test` (fingerprints), `npm run golden` for *exact*; the gate's test per Factory item; the 40
    µs asserted in the measure run; ADR-0012 rule 8's wording; `docs/dev/verification.md`. *Check:* `npm test` runs 184
    golden comparisons and the gate, locally and in CI, green; a render changed on purpose (a gain of 0.5 dB in a
    scratch commit) fails the golden test; the suite's time before and after. If Linux does not reproduce a fingerprint
    within its tolerance, stop: that render's cause is found before anything is loosened. *Senior.*
-6. **The merge.** The docs the merge needs (STATUS, the decisions table, BACKLOG V9, T12, L9, L10); pull request 11
+6. **The merge.** The docs the merge needs (STATUS, the decisions table, BACKLOG T12); pull request 11
    out of draft; CI green; merged by the owner. *Check:* `main` holds the branch's tree; CI on `main` is green; the
    site still serves the old build.
 
@@ -257,7 +259,7 @@ Part B, on `main`, a short branch a step.
   it came from the library"): a link keeps the hash of the signature at insertion, and the signatures' shape
   changed with the bump. None was ever released.
 * The library a visitor built with the old site is set aside, not converted; their stored project is refused and
-  kept under the backup key.
+  kept under `sfxlab:corrupt`, which no part of the UI reads back.
 * A bundle exported by the old site is refused on import.
 * A preset saved to the library with its sound keeps its own voice settings and depths.
 * Two graphs that differ only in channel count, in what a part does when switched off, or in an XY pad's range no
@@ -284,7 +286,7 @@ Part B, on `main`, a short branch a step.
 
 Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
 2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
-are open; row 14 was added and signed the same day; row 15 was added on 2026-12-20 and is open.
+are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20.
 
 1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
    `main` on one machine. Cost: `main` carries the new engine under the old content until the tag, and the deploy
@@ -297,9 +299,11 @@ are open; row 14 was added and signed the same day; row 15 was added on 2026-12-
    bundle format changes once. Cost: step 3 is larger. Otherwise: L10 stays open and needs a second bump later.
 4. **Old bundles and catalogs are not converted.** As ADR-0002 settled; named here because it is what a visitor
    meets. Otherwise: a converter for v2 catalogs, about a step.
-5. **What a visitor of the old site keeps**: the project as a file and under the backup key, the library set aside
+5. **What a visitor of the old site keeps**: the project under a storage key (as recommended first: also offered
+   as a file), the library set aside
    and not shown. Nobody but the owner has work in the live site, and the owner has none worth keeping there (the
-   owner, 2026-12-18), so the message and the backup key are enough: step 4 is its test that the new build opens on
+   owner, 2026-12-18), so the message and the backup key are enough (as built, the key is `sfxlab:corrupt`: step 4's
+   ledger entry): step 4 is its test that the new build opens on
    the old storage, and no offer of a file is built.
 6. **Goldens in `npm test` on fingerprints, in CI too; ADR-0012 rule 8 says "measured, and by listening where open".**
    Recommended. Cost: about 30 s a run.
@@ -327,7 +331,8 @@ are open; row 14 was added and signed the same day; row 15 was added on 2026-12-
     person makes with the app is theirs; a file of third-party notices (the runtime dependencies are MIT and 0BSD, the
     Inter font OFL-1.1, the Lucide shapes ISC). No sponsor button and no advertising; the owner decides later.
 
-15. **The demo release that is not tagged** (added 2026-12-20; open). The owner's word on step 1: no tag, no release.
+15. **The demo release that is not tagged** (added 2026-12-20; signed off by the owner the same day, as
+    recommended, and with it the short listening pass on `main` of BACKLOG V9 is dropped). The owner's word on step 1: no tag, no release.
     ADR-0002 and the refusal's message name "the demo release, the last build that reads" a v15 file, and step 4's
     check names its tag. Recommended: the message loses that sentence and ADR-0002 its clause, since nobody but the
     owner holds a v15 file (decision 5) and `534bcfa` stays in the history for whoever wants the old build; step 4's
@@ -446,4 +451,28 @@ anything stored, the other 123 (note identities, plan form against patch form) c
 What the second half gates on in CI waits for the Linux run: if Linux gives the manifest's bytes, the hash is an
 exact check with no WAV. Left: reading that run. Gate: typecheck clean; 8383 unit tests; golden 184 exact; 191 doc
 files resolve. Commit: `27431dc`.
+
+Step 4: a visitor of the old site (junior; one review round with no blocker, two small rework rounds, the first on
+the coordinator's answers). Decisions 15 and the listening pass were signed off on 2026-12-20, so the step took the
+message with it: `olderMessage` reads "The file was saved by an older version of SFX Lab (format v15); this version
+reads v16 only.", its four tests lost that sentence only, and ADR-0002 rule 3's first sentence is "A project file
+below v16 is refused with a message naming its version." BACKLOG V9 is gone. Found: the plan named the wrong key. An
+autosave the app cannot read has gone to `sfxlab:corrupt` since the first persistence commit, not to
+`sfxlab:backup`; the test asserts what the code does and the plan's sentences are corrected. Fixtures, made by
+`main`'s own code at `a0baaeb` and the same bytes at every run: `project-v15-main.json` (the stored autosave, from
+`make-v2-library-fixtures.ts`) and `local-storage-main.json` (the four keys an ordinary visit to `main` leaves:
+`sfxlab:welcomed`, `sfxlab:layout`, `sfxlab.sockets`, `sfxlab.view.patch`; `capture-main-visit-storage.ts` builds
+`main` and opens it once in Chromium with seeded randomness). `old-site-visitor.smoke.spec.ts`, in the pulse group,
+seeds storage from a blank page on the app's origin and finds: the app opens with no page error; an error toast
+that stays, "Your saved project could not be read (The file was saved by an older version of SFX Lab (format v15);
+this version reads v16 only.). A copy was kept; starting with the demo project."; `sfxlab:corrupt` holds the v15
+text byte for byte, `sfxlab:backup` and `sfxlab:project` are empty; the project shown is "Demo project"; `pre-v3`
+holds the v2 catalog and `current` an empty version-3 one; the Library shows the Factory and nothing of the old
+catalog; after a reload "Low Light" opens with no welcome and no refusal, and the kept slots are unchanged. The
+reviewer's three mutations and the engineer's two each failed at the expected assertion. What a visitor meets, as
+designed and for the owner to know: the toast's doubled brackets and its words "format v15"; "A copy was kept"
+points at a key no part of the UI reads back; the project shown changes from the demo to Low Light at the next
+reload; the old Library goes without a notice. Decision 5 holds that this is enough. Left: the capture script
+builds `main` with this checkout's packages, which holds while the dependencies match. Gate: typecheck clean; 8384
+unit tests; golden 184 exact; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: STEP4HASH.
 

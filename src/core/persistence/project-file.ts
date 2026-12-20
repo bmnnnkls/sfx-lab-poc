@@ -9,9 +9,9 @@ export type ParseResult =
 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
-/** The refusal of a file below the current version, naming its version and the last build that reads it. */
+/** The refusal of a file below the current version, naming the file's version and the one this build reads. */
 const olderMessage = (version: number): string =>
-  `The file was saved by an older version of SFX Lab (format v${version}); this version reads v${CURRENT_VERSION} only. The demo release is the last build that reads it.`
+  `The file was saved by an older version of SFX Lab (format v${version}); this version reads v${CURRENT_VERSION} only.`
 
 /** Pass `space` (e.g. 2) for human-readable output; omit for compact storage. */
 export const serializeProject = (project: Project, space?: number): string =>

@@ -72,9 +72,6 @@ Things that shipped without the check their plan asked for.
   `scripts/profile-status.cjs`, `scripts/measure-selection-levels.cjs` (round 11c-1) and
   `scripts/measure-revert-and-zero.cjs` (round 11c-2), `scripts/measure-second-pane.cjs` (round 11c-3) and
   `scripts/measure-long-timeline.cjs` (round 12a) are in the repository.
-- **V9 Demo release**: no tag is made and no demo release is published, by the owner's word on 2026-12-20. What
-  ADR-0002 and the message that refuses a file below v16 say about "the demo release" is I6's decision 15
-  ([plan](active/PLAN-engine-pi-i6-release.md#decisions-to-sign-off)).
 - **V10 Hand pass for the wave editor's handling** (rounds 11c-1 to 11c-3), in Chrome, and Firefox and Safari once V3
   is done: every view key (M, R, L, `[` `]` among them, and Shift with a bracket on a non-US layout) and the edit keys
   with the focus on the lanes, on the mark lane, on the toolbar and in the project name field; middle-drag with a

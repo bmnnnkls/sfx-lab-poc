@@ -97,7 +97,11 @@ groups of entries with equal signatures are the same before and after the retake
 files taken at catalog 2 beside `shipped-signatures-v3.json`, and checks that every entry moved and no group split or
 joined). A stored file an older version wrote is made by that version's code, not by
 hand: `scripts/make-v2-library-fixtures.ts` takes main's code at a named commit (`git archive`), runs it with a seeded
-`Math.random`, and writes the catalog and bundle fixtures of `storage/fixtures/` the same byte for byte at every run. Where a
+`Math.random`, and writes the catalog and bundle fixtures of `storage/fixtures/` the same byte for byte at every run,
+with `project-v15-main.json`, the text main's autosave keeps under `sfxlab:project`; `scripts/capture-main-visit-storage.ts`
+builds main at that commit, opens it once in Chromium with its random sources seeded, and writes the localStorage keys
+an ordinary visit leaves (`local-storage-main.json`). `old-site-visitor.smoke.spec.ts` (in `pulse`) stores all three as
+main's build does, from a page of the app's origin that runs no app, and opens the app on them. Where a
 step changes some renders on purpose, the rest of the change is shown neutral by taking the changed part out: with the
 reverb returns muted, the ten renders I3a changed were bit-identical to the commit before. A node rewritten on a shared
 helper is compared with the old expression by `Object.is` over a sweep that includes 0, −0 and the range's ends

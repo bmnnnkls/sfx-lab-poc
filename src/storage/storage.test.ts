@@ -107,7 +107,7 @@ describe('project files', () => {
     const file = await exportProject(createDemoProject(), async () => undefined)
     const old = new TextDecoder().decode(file.bytes).replace(/"version": *16/, '"version": 15')
     expect(old).toMatch(/"version": *15/)
-    const error = 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only. The demo release is the last build that reads it.'
+    const error = 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.'
 
     expect(await importProject(bytesOf(old))).toEqual({ ok: false, error })
     expect(await importProject(zipSync({ 'project.json': bytesOf(old) }))).toEqual({ ok: false, error })
