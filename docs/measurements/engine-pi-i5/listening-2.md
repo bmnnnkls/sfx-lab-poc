@@ -2,7 +2,7 @@
 
 Each row is also answered by measurement, as far as measurement goes, in [listening-2-measured.md](listening-2-measured.md).
 
-**What this is.** The plan's second listening check ([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md), "Goldens, and listening";
+**What this is.** The plan's second listening check ([plan](../../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md), "Goldens, and listening";
 decision 26), before the landing: everything I5 changed, with the envelope, the LFO and the comb, which came after the
 [first check](listening-1.md), and the five faults [the review before the landing](../../active/REPORT-pi-review-2026-12.md) found,
 fixed in step 13. It takes about half an hour: 51 rows, most of them a pair to play one after the other. Write what you hear in the

@@ -122,6 +122,15 @@ Things that shipped without the check their plan asked for.
 - **V19 What I4b did not verify**: the worklet trace on another machine, and in Firefox and Safari once V3 is done; the power
   control in a card's header by hand on a trackpad and a touch screen (a click, right-click and long press; the smoke spec drives
   it with a mouse in Chromium only); a keyboard playing through a switched part on a real device (V5).
+- **V20 What I5 did not verify**: denormals on an Intel machine (X4); the worklet trace on another machine, and in Firefox and
+  Safari once V3 is done; the sound of *High* against *Normal* beyond the quality tests' figures; the new parameters in a shipped
+  patch (I6's rebuild). Of the second listening check, answered by measurement
+  ([results](measurements/engine-pi-i5/listening-2-measured.md)), the checks the measures leave open: 15 of taste (rows 15, 18,
+  19, 38 and 40, and a part of rows 2, 9, 11, 12, 17, 20, 37, 41 and 51), 10 near a threshold (rows 1, 3, 4, 16, 28, 32, 34 and
+  49), 2 the folder cannot answer (rows 31, which needs a second render, and 43), and row 51's choice between the tick and the
+  swoop (X44); and what the measures
+  cannot see (towards *the same*: a vibrato's depth on a pure sine, a change more than 40 dB under its frame within one frame, a
+  dip shallower than 20 dB; towards *different*: two takes of random or interfering material, no masking in time beyond a frame).
 
 ## Performance
 
@@ -236,6 +245,11 @@ Things that shipped without the check their plan asked for.
   It failed once in a full `npm test` during I5 step 13 and passes alone; the floor before the step (4096) fails the same as the
   new one (6144), so the step did not cause it. Proposal: assert the instrument's own buffer sizes, and keep the process delta for
   `npm run measure` only. Changing the assertion is the owner's call.
+- **T22 Test gaps I5 left.** The insert graph's test of a quality change (`engine/quality-install.test.ts`) claims the output bit
+  for bit its unedited twin's after the dip, which rests on the last differing frame falling inside the dip. The LFO's start reads
+  `phase` and `fade` at the block's start, not a buffer's first frame (X40); whether the executor ever hands a first block such a
+  buffer is unchecked, the fault the second listening check found in the reverb's predelay being of that kind (the comb was probed
+  and does not have it).
 
 ## Engine
 
@@ -243,15 +257,14 @@ Things that shipped without the check their plan asked for.
   [REPORT-engine-gaps](active/REPORT-engine-gaps.md), on `feat/engine-pi`, after rounds 12d and 13a (done on
   `feat/ui-themes-1`). Its [ADRs](decisions/adr/README.md) are one consistent draft set and its decisions settled
   (2026-11-07); I0, the safety net, I1, the node contract and the plan executor, I2, the modulation model's engine
-  half, I3a, channels and layouts, I3b, voices, pitch and tuning, I4a, the graph's life cycle, and I4b, switching parts off,
-  are done
+  half, I3a, channels and layouts, I3b, voices, pitch and tuning, I4a, the graph's life cycle, I4b, switching parts off
   ([I0](archive/engine-pi/PLAN-engine-pi-i0-safety-net.md), [I1](archive/engine-pi/PLAN-engine-pi-i1-node-contract.md),
   [I2](archive/engine-pi/PLAN-engine-pi-i2-modulation.md), [I3a](archive/engine-pi/PLAN-engine-pi-i3a-channels.md),
   [I3b](archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md),
   [I4a](archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md),
-  [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)); I5, the DSP kit
-  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)), has its twelve steps built and waits for the owner's second listening
-  check and its landing (one part cut by the owner, the comb's `dispersion`, X37); I6 is an outline. It covers P2 in part
+  [I4b](archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)), and I5, the DSP kit and the core upgrades
+  ([I5](archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md); one part cut by the owner, the comb's `dispersion`, X37), are done; I6,
+  hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps), is next. It covers P2 in part
   (sleep for idle effects, done in I4b); muted-track suspension (P2) and the feedback pair (G5) are not in it.
 - **X2 The flagship synth and the Factory library**, built on the PI
   ([REPORT-flagship-synth](active/REPORT-flagship-synth.md)); L7 (Factory presets) becomes part of it.
@@ -591,12 +604,12 @@ Things that shipped without the check their plan asked for.
   so a synced wobble lands on the same part of the bar every pass, as in other DAWs; it needs the beat position in
   `ProcessContext` (a block's start beat, as the scheduler has it) and an answer for a stopped transport and a loop
   jump. Not reached by the shipped content, whose synced LFOs are free sines. From I5 decision 22
-  ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)), which keeps a synced rate in cycles per beat.
+  ([plan](archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md)), which keeps a synced rate in cycles per beat.
 - **X37 A stiff string.** I5 step 9 built the comb's `dispersion` as two allpasses in its loop, which make the upper
   partials sharp as a stiff string's are, and cut it (the owner, 2026-12-09): an allpass in that loop lets a moving pitch,
   damping or dispersion grow the ring without bound (15 to 17 of 150 random pitch modulations at feedback ±0.995, where the
   plain comb grows in none of 600), and the one stable form found failed the click check and dips the level on every
-  downward pitch move ([the analysis](active/REPORT-i5-comb-dispersion.md)). Stiffness belongs in the modal or string node
+  downward pitch move ([the analysis](archive/engine-pi/REPORT-i5-comb-dispersion.md)). Stiffness belongs in the modal or string node
   (the flagship report's N10 and N11), where each mode is a decaying rotation, stable whatever moves it, whose stretch
   follows a real string's and whose strike position is exact. Tripwire and rule: that node passes the comb's random-signal
   test (`tests/quality/comb.quality.test.ts`) before anything is built on it.
@@ -613,8 +626,8 @@ Things that shipped without the check their plan asked for.
   * the quality setting: the in-process `PatchForm` (`engine/patch-form.ts`) and `module-latency.ts` compile at `normal`, so
     `plan-form.golden.test.ts` would diverge once a compared project stores another quality; a quality change walks every track
     on the main thread;
-  * the oscillator: a signal wire dropped on it lands on `pm`; a *Lo-fi* switch on a sounding note jumps two frames; at *High* a
-    sine with `sync` peaks at 1.16 to 1.24 (X35 has the saw's and the pulse's);
+  * the oscillator: a signal wire dropped on it lands on `pm`; at *High* a sine with `sync` peaks at 1.16 to 1.24 (X35 has the
+    saw's and the pulse's);
   * the filter: first-order ADAA takes 2 dB off at 10 kHz as soon as the drive leaves 0 (X32 would not); at `res` 0.98 to 0.99 a
     held sound swells by 2 to 4 dB for about 600 ms after a loud transient; a block under 0.95 restarts the level followers, so a
     ring a loud note held up falls to −6 dBFS;
@@ -626,7 +639,10 @@ Things that shipped without the check their plan asked for.
     setting the kept weight to exactly 1 on the restart frame would make it hold by construction;
   * the comb: a three-octave jump up leaves −55.0 dBFS above 8 kHz and a jump from note 33 to 21 −41.8, both outside the check;
     under a buffered pitch with damping, blocks of 1 and 128 leave the read up to 1e-5 frames apart;
-  * cost: a delay or a ping-pong fed silence costs 11 to 13% more than I4b's until it sleeps (0.14 to 0.27 µs); the EQ's gain rows
+  * cost: the filter's key tracking under a curve reads ×2.27 of its constant row (×2.15 in step 6's last run), over the 2× at which
+    I5's decision 17 asks for a trial of the coefficient every fourth frame with a line between, and no trial was made (no reason
+    recorded; the cutoff under a curve reads ×1.60, under 2×; [campaign](measurements/engine-pi-i5/README.md), step 6's cost);
+    a delay or a ping-pong fed silence costs 11 to 13% more than I4b's until it sleeps (0.14 to 0.27 µs); the EQ's gain rows
     under a curve 6 to 11% more; a 4× `Oversampler` holds about 12 KB; the row `node/envelope/velocity-ramp/block` times a path
     the executor never runs; since step 13 the reverb's predelay under a curve or a route costs 20.7% more
     (`modulation/reverb/predelay` 6.18 and 6.44 µs against 5.17 and 5.28, loaded; a held reverb as before), and a glide after a

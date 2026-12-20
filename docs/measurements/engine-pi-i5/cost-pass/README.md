@@ -2,7 +2,7 @@
 
 **Question.** What do the five nodes I5 rebuilt (`oscillator`, `filter`, `envelope`, `lfo`, `comb`) cost against I4b's, and what do
 the scenes and presets that hold them cost; does the denormal flush of step 10 (the EQ's state, what the delay and the ping-pong write
-into their lines) cost anything; and what of the cost can be had back plainly, bit for bit ([plan](../../../active/PLAN-engine-pi-i5-dsp-kit.md),
+into their lines) cost anything; and what of the cost can be had back plainly, bit for bit ([plan](../../../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md),
 step 10; decision 27: the scenes' and presets' rises are recorded with their cause, not held to 10%).
 
 **Method.** Two trees, the harness's node, preset, scene, modulated-parameter and allocation runners run in each in turn, A, B, B, A,

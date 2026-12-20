@@ -1,14 +1,15 @@
 ---
-status: active
-date: 2026-12-04
-note: "Iteration 5 of the engine PI (BACKLOG X1): the DSP kit and the core upgrades. The full plan, written 2026-12-04 on I4b's landing; its thirty decisions signed off by the owner the same day, row 1 with an addition (nothing is cut until the owner says so). Steps 1 to 13 are built (step 13: five faults a review found, added by the owner on 2026-12-18). The second listening check was answered by measurement on 2026-12-18, at the owner's request; `render-references.ts --verify` passed after it. Left: the landing."
+status: done
+date: 2026-12-20
+shipped_in: architecture/graphs-and-nodes.md
+note: "Done 2026-12-18 on feat/engine-pi (last commits 7efc660 and 3a0f969; landed 2026-12-20; not merged to main, which happens once at the PI's end). Iteration 5 of the engine PI (BACKLOG X1): the DSP kit (band-limited edges, first-order ADAA, a polyphase halfband for 2x and 4x), the project's sound quality, and the oscillator, filter, envelope, LFO and comb upgraded in place; denormals flushed; what a bar means for synced divisions; step 13's five faults from the review before the landing. Its thirty decisions were signed off on 2026-12-04, row 1 with the owner's addition; one part was cut by the owner (the comb's dispersion). The renders the oscillator, the filter and four spare voices moved were listed, reviewed and retaken; the first listening check found it all fine, the second was answered by measurement at the owner's request. Numbers in reference/baselines.md and measurements/engine-pi-i5/. The two reports beside it, REPORT-i5-comb-dispersion and REPORT-i5-comb-glide, are the analyses of step 9."
 ---
 # Plan: engine PI, I5, the DSP kit and the core upgrades
 
-Builds [ADR-0011](../decisions/adr/0011-anti-aliasing.md) (the anti-aliasing helpers, oversampling, the project's
+Builds [ADR-0011](../../decisions/adr/0011-anti-aliasing.md) (the anti-aliasing helpers, oversampling, the project's
 quality setting, the quality tests) and the in-place upgrades of
-[ADR-0014](../decisions/adr/0014-node-evolution.md) (`oscillator`, `filter`, `envelope`, `lfo`, `comb`), on
-[I4b](../archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)'s engine (EG22, EG26's quality tests, EG25's design).
+[ADR-0014](../../decisions/adr/0014-node-evolution.md) (`oscillator`, `filter`, `envelope`, `lfo`, `comb`), on
+[I4b](PLAN-engine-pi-i4b-switching-off.md)'s engine (EG22, EG26's quality tests, EG25's design).
 It also takes what earlier iterations left for it: the filter's cadence lines and its thump (BACKLOG X8), the routed
 cutoff's stride (X20), denormals (X4), the lanes' phase (X22), the comb's period jump (X26), a retrigger on the
 oscillator (X29's first candidate), and what *bar* means for synced rates (G7). The UI gets a coarse proposal,
@@ -511,7 +512,7 @@ stands (steps done, days taken, rework rounds) and, when it sees one due, recomm
     *Check:* every suite, every smoke group, the audio specs, the link check; the plan's Verification; **the
     owner's second listening check**, then `render-references.ts --verify` against the last set.
 13. **Five faults the review found.** Added by the owner on 2026-12-18 from
-    [the review before the landing](REPORT-pi-review-2026-12.md) (its faults 1, 2, 4 and 5, and listening row 33), so
+    [the review before the landing](../../active/REPORT-pi-review-2026-12.md) (its faults 1, 2, 4 and 5, and listening row 33), so
     that the second listening check hears them fixed. Fault 3 (a pitched sample aliases) is not in this step. Five parts
     that share no code, built side by side:
     * **Four spare voices.** `SPARE_VOICES` is 4 (it was 2), so a chord of up to four notes on a full pool fades every
@@ -587,7 +588,7 @@ every preset the sound's (BACKLOG L10, a format decision). An LFO with a fade no
 * Golden: exact against the working set of the step before, at every step; the lists of moved renders of steps 5,
   6 and 10 in the campaign folder.
 * The two listening checks, each with its page of pairs: the first with the owner's notes, the second answered by
-  measurement ([the results](../measurements/engine-pi-i5/listening-2-measured.md)), with the owner's word on what the
+  measurement ([the results](../../measurements/engine-pi-i5/listening-2-measured.md)), with the owner's word on what the
   measures left to a person.
 * The worklet trace: five `steady` runs, the first callback under 2.127 ms (read by hand, P7).
 * Every smoke group and the audio specs before the last commit.
@@ -672,7 +673,7 @@ the high band (−37.9 dBFS above 8 kHz, against −63.9 for the cubic and −74
 After step 11 the owner made two more (2026-12-17): a phase is shown in degrees by default, as the Design says (I3b's
 default was turns; a browser that chose a unit keeps it); and the library's preview renders at the open project's quality,
 reading decision 8's "the project's quality" as the project being worked on, not the preview's own.
-After a review of the PI before the landing ([the report](REPORT-pi-review-2026-12.md)) the owner added step 13
+After a review of the PI before the landing ([the report](../../active/REPORT-pi-review-2026-12.md)) the owner added step 13
 (2026-12-18): four spare voices, which changes ADR-0007 rule 4; a fade on mute and solo; a gliding predelay; a preset
 that keeps its own voice settings, the signature left as it is (the report's decision 3); and a restart under an LFO's
 fade without a click, which replaces the call of 2026-12-07 on it. The sampler's aliasing waits for the merge.
@@ -683,7 +684,7 @@ Also on 2026-12-18 the owner asked that the second listening check be answered b
 honestly goes, and ruled on what it left: row 50's later stretch, where the organ's free-running voices beat
 differently because its notes land on other voices, is the same sound (and row 8's storm with it, the planner's
 reading of that rule: two takes of the same interfering grains); row 42's notch at *High* is fixed before the
-release, the call left to the planner ([I6](PLAN-engine-pi-i6-release.md), step 11).
+release, the call left to the planner ([I6](../../active/PLAN-engine-pi-i6-release.md), step 11).
 Rows 9, 10, 11, 14, 18 and 21 fix parameter ids, units and option lists that format v16 ships
 with, and row 7 a field of the project file: after the merge they change only by a migration. Each row that
 changes a sentence of an ADR names it, and the step that builds it edits it. Written into the Design without a
@@ -736,7 +737,7 @@ asserts what it did). `tests/harness/quality-drive.ts` drives one node alone and
 `tests/quality/` has the oscillator's and the filter's files, in `npm test`; the kit's runner
 (`tests/harness/cpu-kit.ts`, `engine-kit.measure.test.ts`) has no rows; the flagship's per-voice figures are in the
 baselines' I4b entry (11.64 to 11.87 µs at one lane, 45.78 to 46.56 at four, 91.55 to 93.15 at eight; I4a's beside
-them). Today's figures are in [the campaign's README](../measurements/engine-pi-i5/README.md): the naive saw at C7
+them). Today's figures are in [the campaign's README](../../measurements/engine-pi-i5/README.md): the naive saw at C7
 −24.1 dB in the band (−21.6 whole), the square at 2000.5 Hz −24.6, the triangle at C7 −49.2; the harmonics of the
 110 Hz waves within 0.03 dB of their ideal; the filter's lines at the multiples of 375 Hz under −184 dBFS and at
 those of 3000 Hz −77.9 to −80.4; the thump 8 to 27 times the input's peak.
@@ -795,7 +796,7 @@ Steps 2 and 3, shared: the owner's four calls of 2026-12-05 are under "Decisions
 BACKLOG). The kit's rows, µs a block on this machine: `kit/blep-saw` 0.48, `sin-turn` 0.17, `tan-pi` 0.14,
 `adaa-tanh` 2.4 (it wanders 4 to 6% between processes), `adaa-tanh-at` 2.8, `halfband-2x` 0.67, `halfband-4x` 1.89;
 all seven at 0 B in the probe. Every figure and its command are in [the campaign's
-README](../measurements/engine-pi-i5/README.md). Recorded for later steps: an `Oversampler` at 4× holds about 12 KB
+README](../../measurements/engine-pi-i5/README.md). Recorded for later steps: an `Oversampler` at 4× holds about 12 KB
 (size it against voices × nodes in steps 5 and 6); the halfband's flush makes "bit for bit at any block size" hold
 only while no state is under 1e-20; *Lo-fi* has no delay while the corrected waves are two frames late, so a switch
 of *Lo-fi* on a sounding note jumps two frames (step 5 decides); step 5's sweep measure uses 65536-frame windows;
@@ -855,7 +856,7 @@ a block: plain (a sine) 0.27, `fm` 0.75, `pm` 0.81, `sync` 1.40, `high` 1.71, sa
 0.69, triangle 0.54; the flagship per voice 11.70 → 15.55 (+33%, the edge correction on three routed oscillators and
 the pulse's width), drums +29 to 31%, unison-7 +26%, pad +13%; every probe case 0 B. Renders: of 61, 10 identical,
 42 within the golden check, 9 beyond, every moved one two frames late but demo scene 3 (its square's folds gone);
-[the list](../measurements/engine-pi-i5/step-5-moved-renders.md) read by `review-dsp`. Pinned signatures: the 38 of
+[the list](../../measurements/engine-pi-i5/step-5-moved-renders.md) read by `review-dsp`. Pinned signatures: the 38 of
 graphs with a wire into `fm` retaken in an overlay fixture, every other held.
 
 What the reviews found and the rework changed: under `high` a wrapping `pm` stepped up through its midpoint, a
@@ -910,7 +911,7 @@ voice 15.36 → 16.05 µs (+4.5%), no preset over +8.4%, no scene or other node 
 block in the probe. Renders against `c158333`: of 61, 11 identical, 49 within the golden check, 1 beyond (the
 Factory's *heart*, 2.9 dB in one band), each moved one with a moving cutoff; the cause is X8's thump going (the kick's
 body about 4 dB weaker before its saturator, −1.26 dB in its render); a static filter lands on the same Q;
-[the list](../measurements/engine-pi-i5/step-6-moved-renders.md) read by `review-dsp`.
+[the list](../../measurements/engine-pi-i5/step-6-moved-renders.md) read by `review-dsp`.
 
 What the reviews found and the rework changed: the first bound acted at exactly `res` 1 only, so 0.999 read +47.9 dBFS
 against −2.4 at 1 (blocker), and at 1 the bandpass was silent and the other modes passed their input (blocker); the
@@ -932,7 +933,7 @@ passed, golden 151 exact and the 33 listed renders moved, links resolve, every s
 (37) passed after the last change. Commit `2fd3a1d`; the working set retaken at it in `f2ab6a9` (61 of 61 hashes
 verified, golden 184 exact).
 
-The owner's first listening check: [its page](../measurements/engine-pi-i5/listening-1.md) of 33 rows and the script
+The owner's first listening check: [its page](../../measurements/engine-pi-i5/listening-1.md) of 33 rows and the script
 that lays out its pairs and renders its demos in `463e04a`; the owner listened on 2026-12-06 and found it all fine, with
 no notes, so X34's and the swell's tripwires did not trip.
 
@@ -1104,7 +1105,7 @@ made the delay 2.5 times as slow (1.32 → 3.28 µs, a cause in V8's code genera
 seconds of silence hold no state under 1e-20; the delay and the ping-pong also under a buffer on `time` or `feedback` at
 blocks of 1, 7, 100 and 128 (114 cases, each flush shown to fail its cases when taken out); at `res` 1 the filter rings
 on, finite, at −6.0 dBFS after the first second, and does not grow. The flush moved no render: 61 of 61 sha256 equal to
-the working set ([the list](../measurements/engine-pi-i5/step-10-moved-renders.md)); measured by the review on decaying
+the working set ([the list](../../measurements/engine-pi-i5/step-10-moved-renders.md)); measured by the review on decaying
 noise, the outputs move under about −370 dBFS (the EQ at +18 dB and Q 10), and a block split now moves the three by up to
 3.2e-19 (ADR-0012 rule 3's float tolerance). Taken back, bit for bit: the filter works `tanPiAt` out once while the cutoff
 and key tracking hold still (`modulation/filter/res` 1.99 → 1.79 µs); the oscillator's unreachable sine branch in
@@ -1113,7 +1114,7 @@ because the Verification asks every scene at I4b's figure or below: step 8's LFO
 *sets* (`mix` from `reseed`); `seedFromParams` is written out (`random.ts` exports `VOICE_STRIDE`), held equal to
 `SeededRng(voiceSeed(...))` by a 224-comparison test, and *sets* reads 0.
 
-[The cost pass](../measurements/engine-pi-i5/cost-pass/README.md), A (`cc63c35`) B B A on 2026-12-17, load 2.9 to 5.9:
+[The cost pass](../../measurements/engine-pi-i5/cost-pass/README.md), A (`cc63c35`) B B A on 2026-12-17, load 2.9 to 5.9:
 the flagship at one lane 15.95 and 16.06 µs a voice at `normal` (I4b 11.74, 11.87), 25.01 and 24.36 at `high`; the
 review reproduced 16.1 to 17.5 and 25.1 to 26.1. No node row outside the five over 10% (delay 1.33 → 1.33, stereo
 2.67 → 2.71, ping-pong 2.21 → 2.26, EQ 0.52 → 0.53). The five's plain rows, B against A, sorted: envelope 1.59, filter and
@@ -1231,7 +1232,7 @@ steps at its restarts: 0.0063 to 0.0076 (0.066 to 0.249 before), −78.4 dBFS ab
 costs 7 to 14% more in the node runner; the modulation rows are unchanged.
 
 What moved: of the 61 references *organ stab* only (its clicks at 4.0 s −32.4 → −69.4 dBFS, at 8.0 s −31.4 → −54.5;
-[the list](../measurements/engine-pi-i5/step-13-moved-renders.md)); `fade` 0 and every render without a restart are
+[the list](../../measurements/engine-pi-i5/step-13-moved-renders.md)); `fade` 0 and every render without a restart are
 bit-identical to before the step (240 node runs and two instruments, the review). Three mixer tests now read after the fade.
 The listening page has 51 rows (33 rewritten as a pair, 46 to 50 for the step, 51 a tripwire), its folder 97 files, every
 *after* byte for byte the step's code.
@@ -1258,7 +1259,7 @@ read the masking ratio alone and called a hi-hat 3 dB quieter in a mix the same 
 counted any band over the threshold in quiet and called an onset's scrap 56 to 82 dB under its note different (the
 second look's). **The page**: 51 rows, 97 checks: 67 as expected, 15 taste, 10 near a threshold, 2 the folder cannot
 answer, 3 not as expected: row 42's notch at *High* (BACKLOG X35's tripwire, fired by measurement: the band from 7.1 to
-8.9 kHz 18.7 dB down; fixed in I6's step 11, [the analysis](REPORT-i6-high-dry-wet.md)), row 50's later stretch and row
+8.9 kHz 18.7 dB down; fixed in I6's step 11, [the analysis](../../active/REPORT-i6-high-dry-wet.md)), row 50's later stretch and row
 8's storm (both two takes of the same interference; the owner's word above). No file has a sample that is not finite,
 a true peak over 0 dBTP or a silent channel.
 

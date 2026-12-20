@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-18
-note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 has landed. Rows 1 to 6 of its decisions were signed off by the owner the same day; rows 7 to 13 are open. Step 1 starts when I5 has landed; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
+note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); rows 7 to 10, 12 and 13 and the rest of row 11 are open. I5 landed on 2026-12-20, so step 1 can start; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
 ---
 # Plan: engine PI, I6, hardening and release
 

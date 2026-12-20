@@ -2,7 +2,7 @@
 
 What the oscillator and the filter measure before and after I5's band-limited oscillator, state-variable filter and kit, what the
 envelope, the LFO and the comb measure after theirs, what the five nodes cost against I4b's, and the listening checks
-([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md); the rules are [ADR-0011](../../decisions/adr/0011-anti-aliasing.md) and
+([plan](../../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md); the rules are [ADR-0011](../../decisions/adr/0011-anti-aliasing.md) and
 [ADR-0005](../../decisions/adr/0005-node-contract.md)). Machine for every timing: Apple M3 Pro (12 cores), Node v24.22.1, 48 kHz,
 128-frame blocks; the quality figures are deterministic.
 
@@ -24,7 +24,7 @@ The WAVs the manifest's hashes belong to are in `renders/`, which git ignores. T
 ## Step 1: the figures before
 
 **Question.** What do today's oscillator and filter measure, on the measures I5 will hold them to
-([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md), step 1; decision 3)? These are the numbers the later steps are compared with.
+([plan](../../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md), step 1; decision 3)? These are the numbers the later steps are compared with.
 
 **Taken at** `d2c4ea7`, the commit of I5 step 1 (the measures, `tests/harness/quality.ts` and `quality-drive.ts`, and the figures,
 `tests/quality/figures.ts`; the engine is `65464a1`'s), 48 kHz, each node rendered alone through its own `process` in blocks of 128

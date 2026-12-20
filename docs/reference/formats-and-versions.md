@@ -77,8 +77,8 @@ Neither is migrated: a change of shape bumps the version and the references are 
 
 | What | Version | Where it's checked | Where it's kept |
 |---|---:|---|---|
-| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4b/` |
-| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `docs/measurements/engine-pi-i4b/fingerprints/` |
+| Reference manifest (`references.json`) | **1** | `readManifest` in `tests/harness/references.ts` | the folder `MEASUREMENTS_CAMPAIGN` names in `tests/harness/references.ts` (`docs/measurements/engine-pi-i5/`) |
+| Fingerprint envelope (`fingerprints/<id>.json`: 28 bands, 4096 window, 2048 hop, base64 Int16 in tenths of a dB) | **1** | `fingerprintFromJson` in `tests/harness/references.ts` | `fingerprints/` beside the manifest |
 
 ## Size limits
 
@@ -96,4 +96,14 @@ Neither is migrated: a change of shape bumps the version and the references are 
 | A switch's fade (a raised cosine) | 5 ms; a node may declare 0 to 20 ms (`fadeMs`); the routing nodes' `fade` parameter 0 to 100 ms, 5 by default | `SWITCH_FADE_MS` in `core/instrument/stage-build.ts`; `ROUTING_FADE_MS`, `MAX_ROUTING_FADE_MS` in `core/dsp/nodes/routing.ts` |
 | The routing nodes' ports; how long a choice must hold before it stops reporting every wired port live | 8 inputs or outputs; 50 ms | `ROUTING_PORTS`, `HOLD_SECONDS` in `core/dsp/nodes/routing.ts` |
 | Sleep: an entry is quiet below; a node stops only if its output is under; no declared tail is longer than | −100 dBFS (1e-5); −80 dBFS (1e-4); 30 s | `QUIET_LEVEL` and `STOP_LEVEL` in `core/instrument/silence.ts`; `TAIL_LEVEL`, `MAX_TAIL_SECONDS` in `core/dsp/nodes/tail.ts` |
+| Spare voices a pool keeps for a steal's fade | 4, on top of the count (so up to four steals in one chord fade) | `SPARE_VOICES` in `core/instrument/voice-pool.ts` |
+| A stolen voice's fade (a straight line) | 3 ms | `FADE_SECONDS` in `core/instrument/voice.ts` |
+| The fade of a track that stops or starts being heard (a mute, a solo, a blocked send), a raised cosine | 5 ms | `MIX_FADE_SECONDS` in `core/engine/mix-fade.ts` (the install's `INSTALL_FADE_SECONDS`) |
+| An LFO's restart under a fade: the crossfade from the frame before | 5 ms, a raised cosine | `CARRY_SECONDS` in `core/dsp/nodes/lfo.node.ts` |
+| Glides on three one-poles in a row, 99% of the way in | the comb's period 7.6 ms; the reverb's predelay 0.1 s | `GLIDE_SECONDS` in `core/dsp/nodes/comb.node.ts` and `core/dsp/nodes/reverb.node.ts` |
+| The factor a node runs at, by the sound quality (`Project.quality`, absent is `normal`) | a declared 1, 2 or 4 (`NodeDefinition.oversampling`); 1 under `draft`, the declared one under `normal`, twice it under `high`, at most 4; 1 at every quality for a node that declares none | `oversamplingFactor` in `core/dsp/types.ts` |
+| The filter's `res`: Q, the bound, the top for the other modes | Q `0.5 / (1 − res)`; the loop is bounded over 0.95 (Q 10); the notch, peak, all-pass and shelves stop at 0.99 (Q 50) | `RES_BOUND`, `K_BOUND`, `RES_TOP` in `core/dsp/nodes/filter.node.ts` |
+| The filter's drive: the gain into the curve | g = 2^(6·drive) − 1 (+36 dB at 1) | `DRIVE_OCTAVES` in `core/dsp/nodes/filter.node.ts` |
+| A feedback state set to 0 under | 1e-20 (the follower, the level meter and the compressor 1e-300, *Geiger* 1e-46) | `TINY` in `core/dsp/nodes/guard.ts` (`flushTiny`), and in each node that flushes its own state; `FLUSH_BELOW` in `core/dsp/nodes/reverb-tank.ts` |
+| The edge correction's top-end taps; ADAA's smallest step before the midpoint rule | c = 0.22 in (−c, 1 + 2c, −c); 1e-5 | `TOP_BOOST` in `core/dsp/aa/blep.ts`; `ADAA_EPSILON` in `core/dsp/aa/adaa.ts` |
 | The worklet's first callback: a limit read by hand against a report's `callback.first`; the trace's check does not read it (the report carries `firstCallbackBaselineMs`, the accepted 3.265 ms cap) | 2.127 ms | [baselines](baselines.md#engine-pi-i4a) (BACKLOG P7) |

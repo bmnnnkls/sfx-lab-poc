@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-12-17. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2026-12-20. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -16,7 +16,7 @@ Where the project stands, in one page. Updated 2026-12-17. Update it whenever a 
 * **`feat/engine-pi`** starts from `feat/ui-themes-1` and holds the engine-improvements PI (BACKLOG X1): so far the
   ADR reviews, the PI's settled decisions, I0's measurement and golden-render harness, I1's node contract and plan
   executor, I2's modulation model (engine half, format v16), I3a's channels and layouts, I3b's voices, pitch and
-  tuning, I4a's graph life cycle, I4b's switching parts off and I5's DSP kit (built, not landed). It merges to `main` once,
+  tuning, I4a's graph life cycle, I4b's switching parts off and I5's DSP kit and core upgrades. It merges to `main` once,
   at the PI's end, with format **v16**; there are no intermediate releases.
 
 Current file and storage versions are in [reference/formats-and-versions.md](reference/formats-and-versions.md).
@@ -27,7 +27,7 @@ Current file and storage versions are in [reference/formats-and-versions.md](ref
 |---|---|---|
 | Session view, clip launcher, scenes | Shipped | [clips-and-arrangement](architecture/clips-and-arrangement.md) |
 | Instrument, effects and note graphs; modules; the DSP nodes (compressor, EQ and filter modes among them) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md) |
-| The DSP kit (band-limited edges, ADAA, the halfband oversampler), the project's sound quality, and the band-limited oscillator, the state-variable filter with drive and self-oscillation, the curved DAHDSR envelope, the LFO's phase, fade, smooth shape and modes, the comb in tune with a pick position and a glide | Built on `feat/engine-pi` (I5, not landed) | [graphs-and-nodes](architecture/graphs-and-nodes.md#anti-aliasing-and-the-sound-quality) |
+| The DSP kit (band-limited edges, ADAA, the halfband oversampler), the project's sound quality, and the band-limited oscillator, the state-variable filter with drive and self-oscillation, the curved DAHDSR envelope, the LFO's phase, fade, smooth shape and modes, the comb in tune with a pick position and a glide | Shipped (nothing in the shipped content uses a new parameter yet) | [graphs-and-nodes](architecture/graphs-and-nodes.md#anti-aliasing-and-the-sound-quality) |
 | Control nodes, front panels, pinned panels | Shipped | [control-nodes-and-panels](architecture/control-nodes-and-panels.md) |
 | Channels and layouts (mono and stereo), sends and returns, master bus, mixer, Track audio | Shipped | [mixing-and-routing](architecture/mixing-and-routing.md) |
 | Voice settings (poly, mono and legato, glide, unison, up to 32 voices, stealing with a fade), pitch as a note number, project and track tuning (12-TET at a reference pitch, Scala files) | Shipped | [graphs-and-nodes](architecture/graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) |
@@ -175,31 +175,36 @@ found; the allocation residues (X24); a live set that survives an install back t
 behind a free-running oscillator at a voice's start (X29); the small things in X30; the build's memory and the note-on
 cost of parts that are off (X31); the hand and device checks in V19.
 
-**I5, the DSP kit, is built** (2026-12-18, all thirteen steps, on `feat/engine-pi`, not landed;
-[plan](active/PLAN-engine-pi-i5-dsp-kit.md)): its second listening check was answered by measurement
-([results](measurements/engine-pi-i5/listening-2-measured.md), [page](measurements/engine-pi-i5/listening-2.md)) and found a fault in the reverb's start, fixed; it waits for the
-landing. Step 13 fixed four of the five faults [the review before the landing](active/REPORT-pi-review-2026-12.md) found: a chord
-of up to four notes on a full pool fades every voice it steals (four spare voices, it was two); a mute or a solo fades over 5 ms;
-the reverb's predelay glides; a preset saved in a project keeps its own voice settings (the library's two other saves do not,
-L10); and an LFO with a fade no longer clicks when a note restarts it. The fifth, a sample played above its pitch aliasing, is
-not in I5 (BACKLOG X46). A kit in `src/core/dsp/aa/` (band-limited steps and
-corners, first-order ADAA, a polyphase halfband for 2× and 4×) and a project sound quality (*File → Sound quality…*: *Normal*
-or *High*, which runs the oscillator and the filter at 2×; *Export at high quality* in the export dialog). The oscillator is
-band-limited (a pulse with a width, hard sync, `pm`, `fm` as a share of the frequency, a start phase, a retrigger, *Lo-fi*); the
-filter is one state-variable filter for all eight modes, read per frame, with a drive and a `res` from 0 to 1 that
-self-oscillates in tune; the envelope has a delay, a hold, a curve per segment, a loop and a velocity amount; the LFO a phase, a
-fade, a smooth random shape, one-shot and a seed; the comb is in tune, has a pick position and glides to a new pitch (its
-`dispersion` was cut, X37). Feedback state that decays is flushed before it reaches denormals (under 1e-20 in most nodes). A synced *1 bar* is a note value, `1/1`.
-At *Normal* a saw at C7 reads −54.6 dB of aliasing in the band (−24.1 naive), the filter's self-oscillation within 0.0001 cent
-from 100 Hz to 8 kHz, and its cutoff lines at the multiples of 3000 Hz −194 dBFS (−78 before). The flagship voice costs 16.0 µs at
-one lane (I4b 11.8; the oscillator's edges) and 24.4 to 25.0 at *High*, under the 40 µs budget; fifteen presets rise over 10%,
-every one by the oscillator; no scene does ([baselines](reference/baselines.md#engine-pi-i5),
+**I5, the DSP kit and the core upgrades, is done** (2026-12-18, landed 2026-12-20, on `feat/engine-pi`, not yet merged;
+[plan](archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md)): a kit in `src/core/dsp/aa/` (band-limited steps and corners,
+first-order ADAA, a polyphase halfband for 2× and 4×) and a project sound quality (*File → Sound quality…*: *Normal* or *High*,
+which runs the oscillator and the filter at 2×; *Export at high quality* in the export dialog). The oscillator is band-limited (a
+pulse with a width, hard sync, `pm`, `fm` as a share of the frequency, a start phase, a retrigger, *Lo-fi*); the filter is one
+state-variable filter for all eight modes, read per frame, with a drive and a `res` from 0 to 1 that self-oscillates in tune; the
+envelope has a delay, a hold, a curve per segment, a loop and a velocity amount; the LFO a phase, a fade, a smooth random shape,
+one-shot and a seed; the comb is in tune, has a pick position and glides to a new pitch (its `dispersion` was built and cut by the
+owner, X37). Feedback state that decays is flushed before it reaches denormals (under 1e-20 in most nodes). A synced *1 bar* is a
+note value, `1/1`. Step 13 fixed four of the five faults [the review before the landing](active/REPORT-pi-review-2026-12.md)
+found: a chord of up to four notes on a full pool fades every voice it steals (four spare voices, it was two); a mute or a solo
+fades over 5 ms; the reverb's predelay glides; a preset saved in a project keeps its own voice settings (the library's two other
+saves do not, L10); an LFO with a fade no longer clicks when a note restarts it. The fifth, a sample played above its pitch
+aliasing, is not in I5 (BACKLOG X46). At *Normal* a saw at C7 reads −54.6 dB of aliasing in the band (−24.1 naive), the filter's
+self-oscillation within 0.0001 cent from 100 Hz to 8 kHz, and its cutoff lines at the multiples of 3000 Hz −194 dBFS (−78 before).
+The flagship voice costs 16.0 µs at one lane (I4b 11.8; the oscillator's edges) and 24.4 to 25.0 at *High*, under the 40 µs
+budget; fifteen presets rise over 10%, every one by the oscillator; no scene does ([baselines](reference/baselines.md#engine-pi-i5),
 [campaign](measurements/engine-pi-i5/README.md)). The owner's first listening check (after the filter) found it all fine; the
-renders the oscillator moved (51 of 61) and the filter moved (50) were listed, reviewed and retaken. No worklet run underran, and
-the first callback reads 1.239 to 1.568 ms over five `steady` runs. Nothing in the shipped content uses a new parameter; I6's
-rebuild does. Not done: the measurement on an Intel machine (X4); thin pulses, hard sync and the peaks at *High* recorded, not fixed (X33 to X35); a saw's
-first edge from rest (X38); second-order ADAA (X32); the LFO locked to the transport (X36); the mipmap builder (X39); the
-probe's *power*, *steal* and *Drop* above I4b's figures, no site found (X24).
+renders the oscillator moved (51 of 61), the filter moved (50) and four spare voices moved (*organ stab*) were listed, reviewed and
+retaken. The second listening check was answered by measurement, at the owner's request
+([results](measurements/engine-pi-i5/listening-2-measured.md), [page](measurements/engine-pi-i5/listening-2.md)): 67 of its 97
+checks as expected and 3 not (the notch at *High*, fixed in I6, and two takes of the same interference), and it found a reverb
+just made with its predelay under a buffer bending a note's start, fixed. No worklet run underran, and the first callback reads
+1.239 to 1.568 ms over five `steady` runs. Nothing in the shipped content uses a new parameter; I6's rebuild does. What the kit, the
+quality and step 13 give up is in [limits](reference/limits.md). Not done: the measurement on an Intel machine (X4); thin pulses,
+hard sync and the peaks at *High* recorded, not fixed (X33 to X35), *High*'s dry/wet notch among them (I6); a saw's first edge from
+rest (X38); second-order ADAA (X32); the LFO locked to the transport (X36); the mipmap builder (X39); the probe's *power*, *steal*
+and *Drop* above I4b's figures, no site found (X24); the small things in X40; a fifth steal in one chord, the steal's straight
+fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voice (X42 to X45, X47); the library's two saves
+(L10); the strip's CPU rows and the probe's assertions (T19, T20); the build test's floor (T21); the checks in V20.
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
@@ -207,11 +212,9 @@ probe's *power*, *steal* and *Drop* above I4b's figures, no site found (X24).
    content is rebuilt from code); one merge at v16; the feedback
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: 12d and 13a reaching
-   `main`. **Now: I5**, the DSP kit and the core upgrades
-   ([plan](active/PLAN-engine-pi-i5-dsp-kit.md)): all thirteen steps built and the second listening check answered by
-   measurement, waiting for the landing. **Next: I6**, hardening and release
-   ([plan](active/PLAN-engine-pi-i6-release.md), [the plan list](active/REPORT-engine-gaps.md#iterations)),
-   its full plan written on 2026-12-18 with six of its thirteen decisions signed off; the UI is left to coarse proposals in each plan and
+   `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
+   written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, the rest open; step 1 starts
+   now that I5 has landed). The UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
@@ -291,6 +294,11 @@ These were accepted on purpose and are not bugs to rediscover. The evidence is i
   the flagship reads 0.19), as are a build's heap above I4a's, a note-on with three of four parts off costing 0.3 to 1.0 µs
   more, a sleeping return 0.12 µs a block over an empty one, and the probe scenes *Drop*, *arp*, *dormancy*, *sleep-knob*,
   *power* and *switch-bypass* above 0 B a block: accepted on 2026-12-03 (BACKLOG X24, X31; ADR-0010 rule 2).
+* **The DSP kit and the core upgrades have limits** (FM at *Normal* folds back; a pulse thinner than 0.2 or wider than 0.8 and
+  hard sync alias more than the 50 dB floor, accepted by the owner on 2026-12-05 with a ratchet, BACKLOG X33, X34; the corrected
+  waves peak higher at *High*, recorded by the owner the same day, X35; a filter at `res` 1 never sleeps; a change of the sound
+  quality dips the sound and restarts the oscillators' and the filters' state): signed off with the plan or accepted as recorded,
+  and listed in [reference/limits.md](reference/limits.md).
 * **Muting a track does not suspend its DSP.** Dense projects can exceed the audio callback budget.
 * The deliberate POC limits are listed in [reference/limits.md](reference/limits.md).
 

@@ -709,6 +709,16 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
 * **The listening checks**, the owner's: the pairs of the first (after the filter) in
   [listening-1.md](../measurements/engine-pi-i5/listening-1.md), of the second (after the last step) in
   [listening-2.md](../measurements/engine-pi-i5/listening-2.md).
+* **The second listening check, measured** (at `515ee6e` over the page's 97 files, 2026-12-18, the measures of
+  `tests/harness/hearing.ts` run by `scripts/engine-harness/measure-listening-2.ts`; deterministic, two runs gave the same table;
+  [listening-2-measured.md](../measurements/engine-pi-i5/listening-2-measured.md)): of 51 rows and 97 checks, 67 as expected, 15
+  open on taste, 10 open near a threshold, 2 not measured, 3 not as expected (row 42's notch at *High*, the band from 7.1 to 8.9 kHz
+  18.7 dB down; rows 50 and 8, two takes of the same interference). No file has a sample that is not finite, a true peak over
+  0 dBTP or a silent channel. Every "inaudible" there assumes a full-scale sine at 100 dB SPL.
+* **The reverb's fresh predelay** (at `7efc660`, the fix that check found): a reverb just made with its predelay under a buffer bent
+  listening row 49's tone by about 4.5 semitones over its first 0.45 s (−18.9 dBFS of difference on a signal of −16.7); after the
+  fix row 49's after equals its before over the first 0.5 s exactly. No reference render moved (`render-references.ts --verify`
+  61 of 61, `npm run golden` 184 exact), the reverb's probe rows read 0, `modulation/reverb/predelay` 5.94 to 6.08 µs (unchanged).
 
 ## Bit-for-bit references
 

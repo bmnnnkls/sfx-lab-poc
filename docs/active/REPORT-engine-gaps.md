@@ -469,8 +469,8 @@ Plans: [I0](../archive/engine-pi/PLAN-engine-pi-i0-safety-net.md) (done), [I1](.
 [I3b](../archive/engine-pi/PLAN-engine-pi-i3b-voices-pitch-tuning.md) (done; I3 was planned as two halves, channels then
 voices),
 [I4a](../archive/engine-pi/PLAN-engine-pi-i4a-life-cycle.md) and [I4b](../archive/engine-pi/PLAN-engine-pi-i4b-switching-off.md)
-(done; I4 was planned as two halves, the life cycle then switching parts off), [I5](PLAN-engine-pi-i5-dsp-kit.md)
-and [I6](PLAN-engine-pi-i6-release.md) (draft outlines). Each is completed when its predecessor lands. The UI is not specified in advance: each plan carries
+(done; I4 was planned as two halves, the life cycle then switching parts off), [I5](../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md)
+(done) and [I6](PLAN-engine-pi-i6-release.md) (the full plan). The UI is not specified in advance: each plan carries
 a coarse proposal, and a UI review with refinements follows the engine work, in I6.
 
 ### Where each ADR lands

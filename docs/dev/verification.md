@@ -84,7 +84,7 @@ as a block (`derives.test.ts`, `oscillator.node.test.ts`), across a change of pa
 command renders like a rebuild with it. A block-mode render is compared with the full one at blocks of 128, 100, 7 and
 mixed lengths, and the golden set renders both ways (`GOLDEN_BLOCK_MODE=1`). Zipper is measured as the energy at the
 multiples of 375 Hz (the block rate) on a slow sweep, below −80 dBFS (`zipper.test.ts`); on the EQ's parameters the
-multiples of 3000 Hz are its 16-frame redesign, and the filter's cutoff, worked out every frame since I5, is heard on a tone
+multiples of 3000 Hz are its 16-frame redesign, and the filter's cutoff, worked out every frame, is heard on a tone
 beside its sidebands (a constant passes the trapezoidal filter unchanged at any cutoff).
 
 A change that must leave what every shipped graph compiles to as it was is held by a fixture written by the code
@@ -338,7 +338,7 @@ is 61 renders (both examples' scenes, the demo project's, the Starters' tracks a
 first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after a
 listening check of the renders that changed: the manifest, the fingerprints and the list of what changed are in
 [measurements/engine-pi-i5](../measurements/engine-pi-i5/step-5-moved-renders.md) (`references.json`, `fingerprints/`;
-`MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder; I4b's set stays in
+`MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder; the set before it stays in
 [measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md)). The set the engine work started from stays in
 git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
 `npm run golden` is `GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it
@@ -403,7 +403,10 @@ are in `tests/quality/`, one file per node (`oscillator`, `filter`, `comb`), and
   under. The figures sit in each file's table; `QUALITY_FIGURES=1` prints the comb's. The filter's file holds its response at rest
   against `designBiquadInto`, the lines a moving cutoff leaves at the multiples of 375 and 3000 Hz, the thump, self-oscillation's
   pitch and level, the top of `res` and the drive; the comb's its heard pitch and pole, the first echo after a jump, the burst above
-  8 kHz, the pick position, and random modulation of every parameter at feedback ±0.995 (a ring that grows fails it).
+  8 kHz, the pick position, and random modulation of every parameter at feedback ±0.995: 150 seeded signals, each six seconds
+  of the loop after a burst of noise, and a ring grows when a later second is 3 dB louder than the first after the burst, a
+  second is louder than the burst's own, a second is over +20 dBFS, or a frame is not finite (`combRingGrowth` in
+  `figures.ts`). A stiff-string or modal node passes it before anything is built on it (BACKLOG X37).
 * **The old nodes' figures** (`tests/quality/before.test.ts`, `figures.ts`), printed with `QUALITY_BEFORE=1` and skipped otherwise:
   the naive oscillator's are reproduced through *Lo-fi*; the filter's are the current filter's, the old one's being only in the record
   ([campaign](../measurements/engine-pi-i5/README.md#step-1-the-figures-before), `before.json`).
@@ -412,7 +415,39 @@ are in `tests/quality/`, one file per node (`oscillator`, `filter`, `comb`), and
   (`tests/harness/fast-math-fit.ts`, `halfband-design.ts`).
 * **Denormals**: `src/core/dsp/nodes/denormals.test.ts` feeds a filter, a comb, an EQ, a delay, a ping-pong and the math node's
   *Smooth* one impulse and ten seconds of silence, and fails if any state is left under 1e-20 (and the delay and the ping-pong under a buffer at blocks of 1, 7,
-  100 and 128).
+  100 and 128). Each flush was taken out once and its cases failed; a filter at `res` 1 is checked to ring on, finite, and not grow.
+
+## Hearing measures
+
+Whether two renders sound the same, or how they differ, as figures, when no one listens or before someone does
+(`tests/harness/hearing.ts`, tested in `hearing.test.ts`; `scripts/engine-harness/measure-listening-2.ts` runs them over a
+listening page's pairs). Pure functions of `Float32Array` channels and a rate, like `quality.ts`; they allocate freely. The file's
+header says how each works and which way each errs.
+
+* **Loudness** by ITU-R BS.1770-4 (the K-weighting worked out at any rate, 400 ms blocks every 100 ms, the gates at −70 LKFS and
+  10 LU under), the loudest 400 ms window, and a true peak oversampled 4×.
+* **"Is it the same sound?"** (`alike`, `sameVerdict`): seven readings, and any one that finds a difference makes the pair
+  different; a reading near its threshold is left open.
+  * The noise-to-mask ratio of a simplified ITU-R BS.1387 (PEAQ) basic model: frames of 2048 with a hop of 1024, a full-scale sine
+    taken as 100 dB SPL (`PLAYBACK_DB_SPL`), quarter-Bark bands from 40 Hz to 18 kHz, the difference of the two magnitude spectra
+    as the noise (so a shift by a fraction of a frame is no difference), a tonality-weighted mask; above 0 dB is audible.
+  * The level of each band over 85 ms (three frames), counted while the band is within 40 dB of the loudest frame around it; over
+    1 dB counts.
+  * The pitch of partials steady for 0.2 s, from 30 Hz to 5 kHz; over 5 cents counts.
+  * For two channels, the level between them (1 dB) and their coherence, band by band (from 0.04 at a coherence of 1 to 0.35 at 0).
+  * The loudness (1 LU).
+  * A click only one file has (the second difference's energy in 1 ms windows standing 10 dB over the loudest window of the 20 ms
+    around it, and bursts of 5 and 20 ms against their own surroundings), and a dropout only one file has (0.5 to 10 ms, 20 dB or
+    more under the other, the two agreeing on both sides).
+* **A description** of a pair meant to differ (`describeDifference`: loudness, RMS, peak, third-octave levels, the spectral
+  centroid, a band's level, the aliasing figure against a known fundamental), tracks over time (RMS, a band, a tone's frequency),
+  and a file's health (`fileHealth`: non-finite samples, true peak over 0 dBTP, DC, clicks anywhere, silence, the channels'
+  balance and correlation).
+
+What they cannot see, towards *the same*: a vibrato's depth on a pure sine, a change more than 40 dB under its frame within one
+frame, a dip shallower than 20 dB. Towards *different*: two takes of random or interfering material (grains, free-running voices
+that land elsewhere), which differ bin by bin and may sound alike, and a click just after a loud sound, since there is no masking in
+time beyond a frame. A verdict on such a pair needs the render's nature beside it.
 
 ## Comparing with the commit before
 

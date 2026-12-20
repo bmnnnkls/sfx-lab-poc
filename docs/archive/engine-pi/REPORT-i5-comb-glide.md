@@ -1,7 +1,7 @@
 ---
-status: active
+status: historical
 date: 2026-12-17
-note: "Analysis of I5 step 9's 5 ms glide (the comb's read and its pick position's tap) after three review rounds each found a new case in it (Fable 5.2, with measurements on a scratch copy). The owner chose the rebuild the same day: three one-pole smoothers in a row, after its review 99% of the way in 7.6 ms rather than 5; built in the I5 plan's step 9 and recorded in its ledger."
+note: "Analysis of I5 step 9's 5 ms glide (the comb's read and its pick position's tap) after three review rounds each found a new case in it (Fable 5.2, with measurements on a scratch copy). The owner chose the rebuild the same day: three one-pole smoothers in a row, after its review 99% of the way in 7.6 ms rather than 5; built in the I5 plan's step 9 and recorded in its ledger. Findings sorted when I5 landed on 2026-12-20."
 ---
 # I5 step 9 (the comb): why the glide kept failing, and what replaces it
 

@@ -170,7 +170,8 @@ the node in the patch (ADR-0008 rule 2).
    every frame.
 5. Determinism follows ADR-0012; tight feedback stays inside the node (ADR-0009).
 6. Every node has a docs entry (as today) and a test (shared test files are fine). Oscillators, filters and shapers
-   also have a **quality test**: aliasing against a threshold, self-oscillation tuning, level (ADR-0011).
+   also have a **quality test**: aliasing against a threshold, self-oscillation tuning, level (ADR-0011). The quality
+   tests live in `tests/quality/`, run by `npm test`, on the measures in `tests/harness/quality.ts`.
 7. **Pitch is converted to Hz as rarely as possible.** A node reading a `pitch` parameter (ADR-0003) converts once per
    block when the parameter's buffer is null. When the buffer varies it converts per frame through the shared fast
    `exp2` (`src/core/dsp/fast-math.ts`, a polynomial with an error under a thousandth of a cent), or, where the node's

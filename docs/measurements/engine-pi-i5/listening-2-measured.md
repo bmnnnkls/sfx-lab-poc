@@ -166,7 +166,7 @@ By row:
   * **42(b), High against Normal on half-wet noise** (the tripwire, "audibly duller at High"). The 8 kHz third-octave is 18.6 dB
     down, the 6.3 and 10 kHz ones 8.5 and 7.2. The level reading gives −23.1 dB at 8.1 kHz for the whole 4 s, NMR +4.6 dB, loudness
     −2.69 LU. The notch is real and deep enough on noise to be heard: **the row's tripwire (BACKLOG X35) has fired by measurement**.
-    By the owner's call it is fixed before the release, in
+    By the planner's call, which the owner left to the planner (2026-12-18), it is fixed before the release, in
     [I6's step 11](../../active/PLAN-engine-pi-i6-release.md#steps) ("The engine's leftovers before the tag"), whose check is this
     row's pair within 1 dB in every third-octave band up to 16 kHz.
   * **50(b), the organ stab** ("the rest the same"). Measured: away from the clicks, NMR +16.2 dB at 572 Hz, over 0 for 3.80 s

@@ -48,7 +48,7 @@ quality, modules (reusable sub-patches), the note graph, switching parts off (of
   never allocates in `process`; the executor doesn't clamp, so a node keeps its parameters in range and holds the last
   finite value. A definition also declares what the engine can't see from outside: `channels` (`mono`, `lift`, `layout`),
   `tailSeconds` and `gapSeconds` at the parameter values, `generator`, `sideEffects`, `bypass` pairs, `latencySamples`, `fadeMs`, `wake`,
-  `routing` and, on the instance, `live` and `atRest` ("Switching parts off" below) and `silenced` (the LFO's restart), `buildUnits` (the work its `create` is worth in a
+  `routing`, `oversampling` (the factor it runs at under *Normal*, "Anti-aliasing and the sound quality" below) and, on the instance, `live` and `atRest` ("Switching parts off" below) and `silenced` (called on every node of a voice that starts a note from silence, so a node can tell that from a restart while sounding; the LFO has it), `buildUnits` (the work its `create` is worth in a
   build's budget, declared when `create` is heavy, "Building and installing a graph"), `blockMode` (one frame can stand for a block of it,
   [control nodes](control-nodes-and-panels.md#control-nodes-parameter-sockets-and-the-global-stage)), on each parameter its `rate` (`block`, a ramp
   from the last frame of the sources, or `audio`, every frame), `smoothMs` and `bindingsOnly`, and on its ports
@@ -501,7 +501,9 @@ output you wire into another node's input.
   stable), *Damp* (lowpass in the loop), *Predelay* (0–100 ms), *Mix* (0 is an exact pass-through), *Spread* (see "Channels"). One tank per channel.
   A held *Predelay* is read as one frame of its line, at the setting rounded to a whole frame; a change glides to the new length on
   three one-pole smoothers in a row, as the comb's period does, 99% of the way in 0.1 s, reading between frames on the way (four-point
-  Lagrange), and lands on the whole frame, so a moving predelay bends the pitch of what passes and does not crackle. Being
+  Lagrange), and lands on the whole frame, so a moving predelay bends the pitch of what passes and does not crackle. A reverb just
+  made or reset takes its predelay at once, at its first block that renders a frame: under a buffer (a route, an automation) that
+  is the buffer's first frame, not the stored value, so a note's start does not bend. Being
   shared, the tail rings on after notes end and one reverb serves all voices. Tests cover tail growth with size,
   damping darkening the tail, boundedness with loud noise at maximum settings and no NaN.
 * Added ports are appended and saved by id, so old files and patches load unchanged.
@@ -534,7 +536,8 @@ The oscillator and the filter are band-limited by a kit of helpers, and run at t
     (the filter's coefficient, within 0.0001 cent of the cutoff from 20 Hz to 20 kHz at 44.1, 48 and 96 kHz), each with an
     in-place form (`sinTurnAt`, `tanPiAt`). A frame loop calls the in-place forms: the scalar ones box there.
 * **The sound quality** (`Project.quality`: `draft`, `normal` or `high`; absent is `normal`, and `setProjectQuality` drops the
-  field for it; *File → Sound quality…* offers *Normal* and *High*, a choice one undo step). A definition that declares
+  field for it; *File → Sound quality…*, `ui/quality/`, offers *Normal* and *High*, each with a line on what it costs, a choice
+  one undo step; a file at `draft` shows neither picked and says so). A definition that declares
   `oversampling` reads it: its factor is 1 under `draft`, the declared one under `normal` and twice it under `high`, never above
   4 (`oversamplingFactor`); a node that declares none runs at 1 at every quality. The oscillator and the filter declare 1, so they
   run at 2× under *High*: the oscillator's core with its inputs and parameter buffers stepped up by a line between frames, the
@@ -857,16 +860,17 @@ The engine skips a part that nothing needs, in both directions, by one mechanism
 
 `dsp/nodes/delay-timing` owns a shared pure resolver and fixed division table. Existing `time` (0.001–2) and `sync`
 (off/beat, 0/1) retain their bounds/defaults and normalized automation meanings. Optional `division=0` means legacy
-numeric beats; 1–24 enumerate 1/32 through four bars, each straight/dotted/triplet (quarter note = one beat, 4/4).
-Dotted multiplies by 3/2, triplet by 2/3. Sync off ignores division and preserves stored seconds. Example echoes select
+numeric beats; 1–24 enumerate the note values 1/32 through 4/1, each straight/dotted/triplet (quarter note = one beat).
+A division is a note value, not a bar: 1/1 is four beats, 2/1 eight and 4/1 sixteen, whatever a project's time signature
+would be. Dotted multiplies by 3/2, triplet by 2/3. Sync off ignores division and preserves stored seconds. Example echoes select
 index 8 (dotted eighth), keeping their original `time=0.75` bases and original-tempo sound.
 
 Delay/Ping-pong allocate eight seconds/channel once (at 48 kHz, 1,536,008 bytes mono, 3,072,016 bytes stereo/Ping-pong;
 at 44.1 kHz, 1,411,208 and 2,822,416). Live audio follows the browser/device native context rate;
 per-channel bytes are `4 * (ceil(8 * sampleRate) + 2)`, so at 192 kHz stereo costs 12,288,016 bytes.
 No BPM-driven line allocations or resizes occur.
-Project tempo is 40–240 BPM: four dotted bars request 36–6 seconds. The resolver explicitly returns requested/applied
-seconds and a cap flag. Requests above eight seconds use eight; node properties visibly report the limit. Four-bar
+Project tempo is 40–240 BPM: a dotted 4/1 requests 36–6 seconds. The resolver explicitly returns requested/applied
+seconds and a cap flag. Requests above eight seconds use eight; node properties visibly report the limit. 4/1
 straight/dotted/triplet times fit at ≥120/180/80 BPM respectively. No global delay-count/memory cap is introduced.
 
 `DelayTap` crossfades two stationary, linearly interpolated read heads over 20 ms, applying initial timing immediately.

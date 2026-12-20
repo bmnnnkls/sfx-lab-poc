@@ -1,7 +1,7 @@
 ---
-status: active
+status: historical
 date: 2026-12-09
-note: "Analysis of I5 step 9's `dispersion` (the comb's allpass chain) after two review rounds each ended with a blocker in it (Fable 5.2). Analysis only. The owner chose option (d) on 2026-12-09: `dispersion` is cut from I5, `position` stays, a random-signal stability test is added; built in the I5 plan's step 9 and recorded in its ledger."
+note: "Analysis of I5 step 9's `dispersion` (the comb's allpass chain) after two review rounds each ended with a blocker in it (Fable 5.2). Analysis only. The owner chose option (d) on 2026-12-09: `dispersion` is cut from I5, `position` stays, a random-signal stability test is added; built in the I5 plan's step 9 and recorded in its ledger. Findings sorted when I5 landed on 2026-12-20."
 ---
 # I5 step 9 (the comb): why `dispersion` makes the ring grow, and what to do
 

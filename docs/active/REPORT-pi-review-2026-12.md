@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-17
-note: "A review of the engine PI at ff20af7 (I0 to I5 step 11), made while I5 step 12 was built. Faults 1, 2, 4 and 5 are fixed in I5 step 13; fault 3 the owner left for after the merge (BACKLOG X46); the four decisions to revisit and the rest are undecided."
+note: "A review of the engine PI at ff20af7 (I0 to I5 step 11), made while I5 step 12 was built. Faults 1, 2, 4 and 5 are fixed in I5 step 13; fault 3 the owner left for after the merge (BACKLOG X46); of the four decisions to revisit, the first is I6's decision 1 (merge after part A, signed off by the owner on 2026-12-18), the third was settled in I5 step 13 (the signature left as it is, a preset storing its own copy; the library's two saves are BACKLOG L10), and the second and the fourth are I6's decision 12, open; the rest is undecided."
 ---
 # The engine PI, reviewed before I5 lands
 

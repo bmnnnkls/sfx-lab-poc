@@ -266,14 +266,18 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A bound pitch outside a voice plays note 0.** `NO_VOICE` is all zeros, so `Note.pitch` there is MIDI 0 (8.18 Hz)
   where `Note.frequency` was 0 Hz and froze an oscillator or a sampler. No shipped graph plays a Note-bound pitch
   outside a voice (a sweep of 76), but a patch that does is a bug to look for here. *(engine PI I3b, steps 3 and 5)*
-* **A routed parameter of the EQ is read at each 16-frame stretch's last frame**, as the filter's cutoff was until I5
-  step 6 (it is read every frame since), where the cutoff input it replaced read the stretch's first. A kick's or the
+* **A routed parameter of the EQ is read at each 16-frame stretch's last frame**, as the filter's cutoff was when it
+  redesigned per stretch (it is read every frame now), where the cutoff input it replaced read the stretch's first. A kick's or the
   heart's resonant ring rendered +0.4 to +0.7 dB louder and 0.3 ms earlier, which the owner accepted; with the read patched
   to the first frame the renders matched within 7.5e-7. A rewire that moves a parameter from an input to a route on a node
   that redesigns per stretch moves its renders by this much before anything else. *(engine PI I3b, step 5; I5, step 6)*
 * **A test of a branch the usual inputs never take passes without the branch.** The oscillator's phase wrap at 1 was
   tested at 128 frames and a triangle case, and both passed with the branch taken out; a phase that reaches 1 needs 1e30
   Hz or 48 kHz. Every test added with a fix is run once without the fix. *(engine PI I3b, steps 5 and 8)*
+* **A new `seed` parameter makes a node stochastic to the golden check.** `isStochasticNode` (`tests/harness/references.ts`)
+  counts every definition with a `seed` as drawing random numbers, which would have moved every render with an LFO into the
+  coarse *stochastic* mode once the LFO gained its seed; it counts an LFO on its random and smooth shapes only. A seed read by
+  some settings only needs the same exception. *(engine PI I5, step 8)*
 * **A note processor's output list is refilled at its next call.** `NoteProcessor.processIn` hands back a `NoteEvents` list the
   processor owns and writes again the next time it runs (one list per node, reused every range), so a reader takes what it needs,
   or `toArray()`s it, before the next call. A test that records `events.eventAt(row)` as `apply` runs, or keeps the list itself
@@ -283,6 +287,22 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 
 ## Measuring
 
+* **The aliasing figure is blind where the rate divided by the fundamental is whole.** At 48 kHz a tone of 2000 Hz or 1500 Hz
+  folds its harmonics onto its own harmonics, so `aliasing` reads them as the wave and calls a naive wave clean; it reports
+  `hidden`, the loudest fold of a 1/k series it cannot see. Test at a tone off that grid (2000.5 Hz, 5003 Hz). An alias within
+  about 5 bins (3.7 Hz) of a harmonic is under-read too. *(engine PI I5, step 1)*
+* **A pitch sweep smears its aliases.** Under a sweep of the fundamental each alias moves and spreads over many bins, so the
+  worst window read 4 to 8 dB better than the same notes held. `aliasingUnderSweep` is for a fixed fundamental (a width
+  sweep, sync resets); hold the notes to measure a pitch. *(engine PI I5, step 1)*
+* **A node's plain row times its defaults, and they may skip the costly path.** The oscillator's default is a sine, which has no
+  edges to correct, so when the band-limited edges made presets 13 to 33% dearer (the flagship voice +33%) no node row showed it; the swaps of one
+  node file at a time found the cause. A node that gains a path its default leaves out gets a row for it
+  (`node/oscillator/saw`, `/pulse`). *(engine PI I5, step 10)*
+* **A flush makes "bit for bit at any block size" hold only while no state is under 1e-20.** A state flushed at a block's end
+  is flushed at another frame when the blocks are cut differently, so two block cuts of one render part by up to the flushed
+  size (3.2e-19 at most in the EQ, the delay and the ping-pong; the halfband's chains likewise). A test that
+  compares block cuts bit for bit keeps its states above the threshold, or holds them within ADR-0012 rule 3's float
+  tolerance. *(engine PI I5, steps 3 and 10)*
 * **The machine's load moves the numbers.** Profiles have run at load averages of 5 to 9. To compare two builds,
   profile both in the same session, interleaved, rather than comparing with an old record. *(round 11b)*
 * **The folder a tree runs in can move a timing by 100 µs.** The same code walked 128 voice copies in about 340 µs (319 to 376)
@@ -323,6 +343,9 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   at 8 509 bytes a block, where the scene alone read 176); reads moved into a small function of their own with a
   typed-array input and output (`readBetween`, `readRegionAt`) held. A site report taken after the debugger toggle can
   miss such a state, since the toggle reoptimises; sample without it to see it. *(engine PI I1, steps 3 to 9)*
+* **A node row's figure depends on which cases run in the process.** `node/lfo` read 2.54 to 2.58 µs a block without the LFO's
+  new cases in the process and 1.55 to 1.59 with them, the same code: V8 tiers the node's `process` by what it has seen. Compare
+  a node's rows with the same cases in the same order, and measure a change both ways. *(engine PI I5, step 8)*
 * **The scalar fast-math helpers can box in a frame loop.** `sinTurn`, `tanPi` and `exp2` take and return a double; called per
   frame inside a node-like loop, `out[j] = sinTurn(p)` allocated 790 to 940 bytes a block in steady state (V8 left the call out
   of line, so the double boxed both ways), where the in-place forms read 0. A node calls `sinTurnAt`, `tanPiAt`
@@ -336,9 +359,9 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **A zipper search over the multiples of 375 Hz also finds the 16-frame stretches.** The EQ takes one design per 16 frames
   under a parameter buffer (ADR-0005 rule 3), a rate of 3000 Hz, the eighth multiple of the block rate: a sweep leaves its
   staircase at k = 8, 16, 24, … whether the parameter ramps per block or moves per frame (measured on the filter while it
-  did the same, before I5 step 6: −80.4 dBFS at 3000 Hz for ±2 octaves at 0.5 Hz on a lowpass at 1 kHz, −77.9 for ±4). Tell
+  did the same, as a per-stretch biquad: −80.4 dBFS at 3000 Hz for ±2 octaves at 0.5 Hz on a lowpass at 1 kHz, −77.9 for ±4). Tell
   the two apart by feeding the node the same sweep per frame directly, as `zipper.test.ts` does. The filter works its
-  coefficient out every frame since, and a constant passes its trapezoidal structure unchanged at any cutoff, so a sweep of
+  coefficient out every frame, and a constant passes its trapezoidal structure unchanged at any cutoff, so a sweep of
   it is heard on a tone, beside its sidebands. *(engine PI I2, step 5; I5, step 6)*
 * **A linear 0..2 knob hides a mapping applied where it shouldn't be.** The gain's `norm` then `denorm` is exact (a halving and
   a doubling), so a binding's sum sent through the knob's mapping passed a test on the gain inside its range; test a

@@ -1,6 +1,6 @@
 # Engine PI, I5: the owner's first listening check
 
-**What this is.** The plan's first listening check ([plan](../../active/PLAN-engine-pi-i5-dsp-kit.md), "Goldens, and listening";
+**What this is.** The plan's first listening check ([plan](../../archive/engine-pi/PLAN-engine-pi-i5-dsp-kit.md), "Goldens, and listening";
 decision 26), after step 6: the new oscillator and the new filter together. It takes about half an hour: 33 rows, most of them
 a pair to play one after the other. Write what you hear in the Notes column, one line a row, or "fine".
 
