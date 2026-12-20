@@ -327,7 +327,9 @@ are open; row 14 was added and signed the same day; row 15 was added and signed 
     fixed before the tag (the owner left the call to the planner on 2026-12-18: there is no hurry to release, and
     the measured check reads the notch as audible); recommended besides, and open: X44 (the predelay's jump, once row 51 is measured), X47 (an LFO on a reused voice) and X46 (a sample
     played above its pitch aliases, which a showcase with a sample would show); after the release X42, X43 and X45.
-    Tests: T21 before the merge (a test that fails once in a few runs), T18 to T20 after.
+    Tests: T21 before the merge (a test that fails once in a few runs; signed off by the owner on 2026-12-20: the
+    unit test asserts the instrument's own buffer sizes, the process-wide figure stays for `npm run measure`), T18 to
+    T20 after.
 12. **The review's other decisions**: O1's 1.2× dropped in favour of the flagship's 40 µs (recommended); the small
     flagship before the design pass (after the release, a plan of its own).
 13. **The tag's name and the release note's words.**
@@ -540,3 +542,14 @@ on; `golden-report.ts` has no unit test. T21 (`cpu-build.test.ts`'s buffer floor
 this tree; the owner approved its change on 2026-12-20, a commit of its own after this one. Gate: typecheck clean;
 8570 unit tests (8384, the 184 golden and 2 new); the gate 50; golden 184, exact for 61, 61 of 61 on bytes;
 smoke 286 passed (the audio specs not run: no engine or app code changed); 191 doc files resolve. Commit: `6841a0c`.
+
+T21, before the merge: the build test's buffer floor (junior; no review, a test's assertion; decision 11, signed off
+on 2026-12-20). `cpu-build.test.ts` asserted a floor on `arrayBufferBytes`, the process-wide
+`process.memoryUsage().arrayBuffers` after four kept instruments less before them, which reads 0 or less when another
+test file in the same worker frees buffers inside the window (once in ten full runs on step 5's tree). The row gains
+`poolBytes`, the byte length of the buffer pool of an instrument built for the shape (`poolBytesOf` in
+`cpu-build.ts`, from a build held on the test's side, since an instrument keeps only views into its pool): 197632
+for the test's two voices of two lanes, the same on every run. The unit test asserts the same floor on it, and that
+it is whole blocks of float32; `arrayBufferBytes` is computed as before, for `npm run measure`, and asserted only as
+finite. No change under `src/`. `npm run measure` prints the new field in its build rows, at the cost of one untimed
+build a shape; no recorded number changed. BACKLOG T21 is gone. Gate: typecheck clean; 8570 unit tests; the harness tests five times under parallel workers, 238 passed each; 191 doc files resolve.

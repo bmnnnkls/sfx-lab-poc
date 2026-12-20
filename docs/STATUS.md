@@ -204,7 +204,7 @@ hard sync and the peaks at *High* recorded, not fixed (X33 to X35), *High*'s dry
 rest (X38); second-order ADAA (X32); the LFO locked to the transport (X36); the mipmap builder (X39); the probe's *power*, *steal*
 and *Drop* above I4b's figures, no site found (X24); the small things in X40; a fifth steal in one chord, the steal's straight
 fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voice (X42 to X45, X47); the library's two saves
-(done in I6); the strip's CPU rows and the probe's assertions (T19, T20); the build test's floor (T21); the checks in V20.
+(done in I6); the strip's CPU rows and the probe's assertions (T19, T20); the checks in V20.
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,

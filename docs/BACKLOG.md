@@ -234,13 +234,6 @@ Things that shipped without the check their plan asked for.
   as JSON by `npm run measure` (written to `cpu-alloc.json` with `MEASURE_OUT_DIR`) and read by hand into the campaign's README and
   [baselines](reference/baselines.md); a row that stops reading 0 is caught only when someone reads it. Assert the rows that must
   read 0.
-- **T21 The build test's buffer floor reads the whole process.** `tests/harness/cpu-build.test.ts` asserts
-  `arrayBufferBytes > copies * 128 * 4`, and `cpu-build.ts` takes that figure from the process-wide
-  `process.memoryUsage().arrayBuffers` before and after the build (lines 93 to 111). When earlier builds' buffers are freed inside
-  the measured window it reads 0 or less: 5 of about 2,900 measurements under four parallel workers (30 of 30 read 361916 alone).
-  It failed once in a full `npm test` during I5 step 13 and passes alone; the floor before the step (4096) fails the same as the
-  new one (6144), so the step did not cause it. Proposal: assert the instrument's own buffer sizes, and keep the process delta for
-  `npm run measure` only. Changing the assertion is the owner's call.
 - **T22 Test gaps I5 left.** The insert graph's test of a quality change (`engine/quality-install.test.ts`) claims the output bit
   for bit its unedited twin's after the dip, which rests on the last differing frame falling inside the dip. The LFO's start reads
   `phase` and `fade` at the block's start, not a buffer's first frame (X40); whether the executor ever hands a first block such a

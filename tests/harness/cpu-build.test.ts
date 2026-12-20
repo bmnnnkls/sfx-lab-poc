@@ -19,7 +19,12 @@ describe('the build runner', () => {
     expect(row.trials).toHaveLength(2)
     expect(row.median).toBeGreaterThan(0)
     expect(row.planMs).toBeGreaterThan(0)
-    // The pool alone: the graph region and a copy of the voice region per voice and spare and lane, at least a block of float32 each.
-    expect(row.arrayBufferBytes).toBeGreaterThan(row.copies * 128 * 4)
+    // The pool, read off the instrument's own: the graph region and a copy of the voice region per voice and spare and lane, at least
+    // a block of float32 each, and every buffer in it whole blocks of float32. The process-wide `arrayBufferBytes` is not asserted: other
+    // test files in the same worker free buffers inside its window (it read 0 in about one full `npm test` in ten), so it is a figure
+    // for `npm run measure` only.
+    expect(row.poolBytes).toBeGreaterThan(row.copies * 128 * 4)
+    expect(row.poolBytes % (128 * 4)).toBe(0)
+    expect(Number.isFinite(row.arrayBufferBytes)).toBe(true)
   })
 })

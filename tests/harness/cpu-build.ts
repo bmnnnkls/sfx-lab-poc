@@ -1,6 +1,6 @@
 import v8 from 'node:v8'
 import vm from 'node:vm'
-import { Instrument, SPARE_VOICES, createNonFiniteCount, instrumentFromPatch } from '../../src/core/instrument'
+import { Instrument, SPARE_VOICES, createNonFiniteCount, instrumentBuild, instrumentFromPatch, voiceWidthOf } from '../../src/core/instrument'
 import { compileInstrumentPlan } from '../../src/core/instrument/plan'
 import { MAX_VOICE_COPIES, defaultVoiceSettings } from '../../src/core/project'
 import type { VoiceSettings } from '../../src/core/project'
@@ -15,7 +15,8 @@ import { type MeasuredRow, measuredRow } from './timing'
  * `instrumentFromPatch(...)` in ms (the plan compiled, every copy instantiated, the pool's one `ArrayBuffer` made), its trials one build
  * each after `BUILD_WARM_UP` untimed, with the plan's compile alone beside it (`planMs`), and the memory one instrument holds once
  * built: the typed arrays' backing stores (`arrayBufferBytes`, the buffer pool and every node's tables) and the JavaScript heap
- * (`heapBytes`), each the growth over `HELD` instruments kept alive between two forced collections, divided by `HELD`.
+ * (`heapBytes`), each the growth over `HELD` instruments kept alive between two forced collections, divided by `HELD`. Beside them,
+ * the bytes of the instrument's buffer pool read off the pool itself (`poolBytes`), the one memory figure the unit test asserts.
  *
  * The rows: today's default (8 voices, one lane), 32 voices, the cap's two shapes (32 voices at 4 lanes, 16 at 8: 128 copies plus
  * the spares'), and 32 at 8, the 256 copies the cap rules out, for scale. Building happens on the audio thread today (ADR-0010:
@@ -51,8 +52,19 @@ export interface BuildRow extends MeasuredRow {
   readonly withinCap: boolean
   /** The median of the plan's compile alone, ms. */
   readonly planMs: number
-  /** Bytes of typed arrays' backing stores one instrument holds. */
+  /**
+   * Bytes of typed arrays' backing stores one instrument holds: the process-wide `process.memoryUsage().arrayBuffers` after the
+   * held instruments less before them. It counts every node's tables as well as the pool, but it reads the whole process, so a
+   * buffer anything else frees inside the window lowers it (to 0 or less, in a worker that runs other test files). It is steady
+   * only when this file runs alone (`npm run measure`), and the unit test does not assert it.
+   */
   readonly arrayBufferBytes: number
+  /**
+   * Bytes of the instrument's buffer pool, its one `ArrayBuffer` (ADR-0005): the graph region, then per voice (spares too) a voice
+   * region per lane and, with more than one lane, its `lanes` region. Read off the pool of an instrument built for the shape, so it
+   * is exact and the same on every run; it leaves out the nodes' own tables, which `arrayBufferBytes` counts.
+   */
+  readonly poolBytes: number
   /** Bytes of JavaScript heap one instrument holds. */
   readonly heapBytes: number
 }
@@ -75,6 +87,22 @@ const forceGc = (): void => {
 
 const build = (shape: BuildShape): Instrument =>
   instrumentFromPatch(flagshipPatch(), SAMPLE_RATE, shapeSettings(shape), new SampleBank(), undefined, undefined, createNonFiniteCount())
+
+/**
+ * The bytes of the buffer pool of an instrument built for `shape`. The instrument keeps no reference to its pool, only views into
+ * it, so it is made here from a build held on this side (`instrumentBuild`, as `instrumentFromPatch` would make it), whose pool
+ * is the one the instrument runs over.
+ */
+export const poolBytesOf = (shape: BuildShape): number => {
+  const settings = shapeSettings(shape)
+  const samples = new SampleBank()
+  const plan = compileInstrumentPlan(flagshipPatch(), { sampleRate: SAMPLE_RATE, samples: samples.infos, voiceWidth: voiceWidthOf(settings) })
+  const built = instrumentBuild(plan, SAMPLE_RATE, settings, samples).finish()
+  // The instrument is made over the build so the figure is the pool of one that runs: its constructor throws on a build of another
+  // plan or for other voices.
+  new Instrument(plan, SAMPLE_RATE, settings, samples, undefined, undefined, createNonFiniteCount(), undefined, built)
+  return built.pool.memory.byteLength
+}
 
 /** One shape's row: its build times, its plan's, and what one instrument holds. */
 export const measureBuild = (shape: BuildShape, trials = BUILD_TRIALS, warmUp = BUILD_WARM_UP, held = HELD): BuildRow => {
@@ -110,6 +138,8 @@ export const measureBuild = (shape: BuildShape, trials = BUILD_TRIALS, warmUp = 
     planMs: sortedPlans[sortedPlans.length >> 1] as number,
     arrayBufferBytes: Math.round((arraysAfter - arraysBefore) / held),
     heapBytes: Math.round((heapAfter - heapBefore) / held),
+    // Built after the memory window, so it adds nothing to the two readings above.
+    poolBytes: poolBytesOf(shape),
   }
 }
 
