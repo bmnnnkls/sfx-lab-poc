@@ -25,6 +25,9 @@ import { graphShape } from './clips'
  * as the fixture above has it. The oscillator's new parameters and ports moved none: a signature holds wires, not a definition.
  * I5 step 6 renamed the filter's `resonance` to `res` (decision 14): the signatures of what holds a wire into it, or a module port on
  * it, were retaken in a second fixture (`fixtures/shipped-signatures-i5-step6.json`), over the two before; every other one holds.
+ * Catalog and bundle 3 sign a node's channel override and its `whenInactive` under their own keys and an XY pad's ranges: every
+ * signature moved, and all of them were taken again in one fixture (`fixtures/shipped-signatures-v3.json`, `WRITE_SIGNATURES=1`),
+ * which the content is held to now; the three before it are what the content signed at catalog 2.
  */
 
 /** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */
@@ -132,6 +135,13 @@ const RETAKEN = new URL('./fixtures/shipped-signatures-i5-step5.json', import.me
 
 const RETAKEN_STEP_6 = new URL('./fixtures/shipped-signatures-i5-step6.json', import.meta.url)
 
+const AT_CATALOG_3 = new URL('./fixtures/shipped-signatures-v3.json', import.meta.url)
+
+/** What the shipped graphs signed at catalog 2: the first fixture, with what I5 steps 5 and 6 retook over it. */
+const atCatalog2 = (): Record<string, string> => ({ ...read(FIXTURE), ...read(RETAKEN), ...read(RETAKEN_STEP_6) })
+
+const read = (url: URL): Record<string, string> => JSON.parse(readFileSync(url, 'utf8')) as Record<string, string>
+
 /** The keys of the signatures whose graph, or the modules an asset carries, holds a wire into `fm`; and the Factory revisions of one. */
 const fmKeys = async (): Promise<Set<string>> => {
   const fm = new Set<string>()
@@ -165,15 +175,30 @@ const resKeys = async (): Promise<Set<string>> => {
 }
 
 describe('the shipped graphs', () => {
-  it('sign as they did before the channel override replaced the stereo flag, but for what I5 steps 5 and 6 retook', async () => {
+  it('sign as the fixture taken at catalog 3 holds', async () => {
     const signatures = await shippedSignatures()
-    const pinned = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, string>
-    const retaken = JSON.parse(readFileSync(RETAKEN, 'utf8')) as Record<string, string>
-    const before = { ...pinned, ...retaken }
-    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(RETAKEN_STEP_6, `${JSON.stringify(Object.fromEntries(Object.entries(signatures).filter(([key, value]) => before[key] !== value)), null, 1)}\n`)
-    const step6 = JSON.parse(readFileSync(RETAKEN_STEP_6, 'utf8')) as Record<string, string>
+    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(AT_CATALOG_3, `${JSON.stringify(signatures, null, 1)}\n`)
     expect(Object.keys(signatures).length).toBeGreaterThan(100)
-    expect(signatures).toEqual({ ...before, ...step6 })
+    expect(signatures).toEqual(read(AT_CATALOG_3))
+  })
+
+  it('moved, every one, at catalog 3, and the graphs that signed alike before sign alike now, and only those', () => {
+    const before = atCatalog2(), now = read(AT_CATALOG_3)
+    expect(Object.keys(now).sort()).toEqual(Object.keys(before).sort())
+    for (const [key, value] of Object.entries(now)) expect(value, key).not.toBe(before[key])
+    // The new signatures sign what the old ones did, an XY pad's ranges besides: no two shipped graphs that signed alike
+    // differ only in a pad's range, so the graphs that share a signature are the same as before.
+    const classes = (signatures: Record<string, string>) => {
+      const byValue = new Map<string, string[]>()
+      for (const [key, value] of Object.entries(signatures)) byValue.set(value, [...(byValue.get(value) ?? []), key])
+      return [...byValue.values()].map((keys) => keys.sort().join(' ')).sort()
+    }
+    expect(classes(now)).toEqual(classes(before))
+  })
+
+  it('at catalog 2, the fixtures I5 steps 5 and 6 retook moved from the one before, and only for what holds an FM graph or a wire into `res`', async () => {
+    const pinned = read(FIXTURE), retaken = read(RETAKEN), step6 = read(RETAKEN_STEP_6)
+    const before = { ...pinned, ...retaken }
     // Step 5's: every one moved from the pinned, and none but those of what holds an FM graph.
     for (const [key, value] of Object.entries(retaken)) expect(value, key).not.toBe(pinned[key])
     expect(Object.keys(retaken).sort()).toEqual([...(await fmKeys())].sort())
@@ -183,8 +208,8 @@ describe('the shipped graphs', () => {
   })
 })
 
-describe('a channel override other than 2', () => {
-  it('signs differently from auto and from 2, in the preset and link signature and in a lane’s graph signature', async () => {
+describe('a channel override', () => {
+  it('signs differently for auto, 1, 2, 4 and 16, under its own key, in the preset and link signature and in a lane’s graph signature', async () => {
     const project = exampleProjects[0]!.create()
     const filter = project.master.fx.nodes.find((node) => node.channels === 2 && node.type === 'filter')!
     const at = (channels: number | undefined): Project => {
@@ -198,9 +223,11 @@ describe('a channel override other than 2', () => {
     const counts = [undefined, 1, 2, 4, 16]
     const signed = counts.map(signs)
     for (const kind of [0, 1]) expect(new Set(signed.map((pair) => pair[kind])).size, kind === 0 ? 'asset' : 'graph').toBe(counts.length)
-    // 2 is today's `stereo: true`; the others add the count beside a `false`.
-    expect(signed[2]![0]).toContain('"stereo":true,"bypassed"')
-    expect(signed[1]![0]).toContain('"stereo":false,"channels":1,"bypassed"')
-    expect(signed[3]![1]).toContain('["filter",false,false,null,4]')
+    // The count under `channels`, 2 as any other; auto has no key in the asset signature and `null` in the lane's slot.
+    expect(signed[2]![0]).toContain(`{"id":"${filter.id}","type":"filter","channels":2}`)
+    expect(signed[1]![0]).toContain(`{"id":"${filter.id}","type":"filter","channels":1}`)
+    expect(signed[0]![0]).toContain(`{"id":"${filter.id}","type":"filter"}`)
+    expect(signed[3]![1]).toContain('["filter",4,null,null]')
+    expect(signed[0]![1]).toContain('["filter",null,null,null]')
   })
 })

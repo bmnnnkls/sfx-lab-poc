@@ -89,9 +89,8 @@ deciders: project owner
      converters (*Pan*, *Downmix*: their output is their own layout), graph starts and ends (*Return in*, *Group in*,
      *Master in*, *Track out*, *Output*: they have the width their owner's layout gives or take what reaches them), or
      `mono` nodes, which have one channel whatever is set.
-   * **The library's structural signature** (`src/core/library/clips.ts`, `src/core/preset/assets.ts`) keeps the old
-     `stereo` key for auto and 2, and adds the count only for another value, until the library's catalog and bundle
-     are next bumped (I6), which signs `channels` under its own key. Every signature and link of earlier content holds.
+   * **The library's structural signatures** (`src/core/library/clips.ts`, `src/core/preset/assets.ts`) sign the
+     override under its own key, `channels`, where it is set.
 7. **Channel order is defined in one place.** The internal order per layout lives in one module; export and the device
    edge map from it.
 

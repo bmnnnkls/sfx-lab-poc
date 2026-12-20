@@ -1,4 +1,4 @@
-import { emptyLibrary, LIBRARY_CATALOG_VERSION, readLegacyChannels, readLegacyVoices, upgradeLibraryCatalog, type LibraryCatalog } from '@core'
+import { emptyLibrary, LIBRARY_CATALOG_VERSION, type LibraryCatalog } from '@core'
 import { openLibraryDatabase, transactionDone } from './library-database'
 export interface LibraryStorage {
   read(): Promise<LibraryCatalog>
@@ -6,6 +6,13 @@ export interface LibraryStorage {
   update(edit: (catalog: LibraryCatalog) => LibraryCatalog, blobs?: ReadonlyMap<string, Uint8Array>): Promise<LibraryCatalog>
 }
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i])
+/**
+ * Where a stored catalog below `LIBRARY_CATALOG_VERSION` is set aside, as it was (ADR-0002 rule 3): it is not converted, and the
+ * Library starts empty beside the Factory. `catalog/pre-signature-v2`, which the v1 catalog's upgrade wrote, stays where it is.
+ */
+export const OLDER_CATALOG_KEY = 'pre-v3'
+/** Versions 1 and 2, the ones a released build wrote; any other version but this one is refused as unsupported. */
+const olderVersion = (saved: unknown): boolean => !!saved && typeof saved === 'object' && 'version' in saved && typeof saved.version === 'number' && Number.isInteger(saved.version) && saved.version >= 1 && saved.version < LIBRARY_CATALOG_VERSION
 export const createMemoryLibraryStorage = (files = new Map<string, Uint8Array>()): LibraryStorage => {
   let catalog = emptyLibrary()
   return { read: async () => structuredClone(catalog), update: async (edit, blobs) => {
@@ -20,8 +27,8 @@ export const createMemoryLibraryStorage = (files = new Map<string, Uint8Array>()
 export const createLibraryStorage = (databaseName = 'sfxlab'): LibraryStorage => {
   const open = openLibraryDatabase(databaseName)
   const run = async (edit?: (catalog: LibraryCatalog) => LibraryCatalog, blobs?: ReadonlyMap<string, Uint8Array>): Promise<LibraryCatalog> => {
-    // Reads can discover a legacy catalog. Keeping the migration in a single
-    // readwrite transaction makes the original backup and replacement atomic.
+    // Reads can find an older catalog. Setting it aside in a single readwrite transaction makes the backup and its
+    // replacement atomic.
     const db = await open(), tx = db.transaction(edit ? ['catalog', 'samples'] : ['catalog'], 'readwrite')
     const done = transactionDone(tx)
     let result = emptyLibrary(), failure: unknown
@@ -30,18 +37,13 @@ export const createLibraryStorage = (databaseName = 'sfxlab'): LibraryStorage =>
       try {
         const saved = request.result as unknown
         if (saved === undefined) result = emptyLibrary()
-        else {
-          const legacy = !!saved && typeof saved === 'object' && 'version' in saved && saved.version === 1
-          if (legacy) {
-            const upgraded = upgradeLibraryCatalog(saved)
-            tx.objectStore('catalog').put(saved, 'pre-signature-v2')
-            tx.objectStore('catalog').put(upgraded, 'current')
-            result = upgraded
-          } else {
-            if (!saved || typeof saved !== 'object' || !('version' in saved) || saved.version !== LIBRARY_CATALOG_VERSION) throw new Error('Unsupported library version; update SFX Lab')
-            // A catalog saved before the channel override holds `stereo` on its nodes: read as `channels`, and numeric `voices` as settings (signatures unchanged).
-            result = readLegacyVoices(readLegacyChannels(saved as LibraryCatalog))
-          }
+        else if (olderVersion(saved)) {
+          tx.objectStore('catalog').put(saved, OLDER_CATALOG_KEY)
+          result = emptyLibrary()
+          tx.objectStore('catalog').put(result, 'current')
+        } else {
+          if (!saved || typeof saved !== 'object' || !('version' in saved) || saved.version !== LIBRARY_CATALOG_VERSION) throw new Error('Unsupported library version; update SFX Lab')
+          result = saved as LibraryCatalog
         }
         if (edit) {
           result = edit(result)

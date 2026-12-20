@@ -18,7 +18,7 @@
      "params": {
       "mode": 0,
       "cutoff": 1200,
-      "resonance": 1.4
+      "res": 0.6428571428571428
      }
     },
     {
@@ -210,7 +210,7 @@
      "params": {
       "mode": 1,
       "cutoff": 150,
-      "resonance": 0.7
+      "res": 0.2857142857142857
      }
     },
     {

@@ -1,22 +1,29 @@
-import { bytesKeyOf, LIBRARY_BUNDLE_VERSION, LIBRARY_CATALOG_VERSION, canonicalRecord, selectLibraryBundle, validateLibraryCatalog, upgradeLibraryCatalog, readLegacyChannels, readLegacyVoices, validateBundleObjectBudget, libraryName, mergeLibraryBundle, type LibraryBundleManifest, type LibraryBundleSelection, type LibraryBundleStage, type LibraryCatalog } from '@core'
+import { bytesKeyOf, LIBRARY_BUNDLE_VERSION, LIBRARY_CATALOG_VERSION, canonicalRecord, selectLibraryBundle, validateLibraryCatalog, validateBundleObjectBudget, libraryName, mergeLibraryBundle, type LibraryBundleManifest, type LibraryBundleSelection, type LibraryBundleStage, type LibraryCatalog } from '@core'
 import { strFromU8, strToU8, zipSync } from 'fflate'
 import { sha256Hex } from './hash'
 import { fileStem } from './project-transfer'
 import { LIBRARY_ARCHIVE_LIMITS, readLibraryArchive } from './library-archive'
 import type { LibraryStorage } from './library-storage'
 
-/** Add explicit vN→vN+1 steps here when the bundle format changes. */
-const migrateLibraryManifest = (raw: unknown): LibraryBundleManifest => {
+/**
+ * A bundle below `LIBRARY_BUNDLE_VERSION` is refused, not converted (ADR-0002 rule 3), with a message that names its version.
+ * The tests assert its words as written, not through this function.
+ */
+const olderBundleMessage = (version: number): string =>
+  `The bundle was saved by an older version of SFX Lab (bundle format v${version}); this version reads v${LIBRARY_BUNDLE_VERSION} only.`
+
+/** The manifest of a bundle at this version, its catalog validated strictly. Throws on any other. */
+const readLibraryManifest = (raw: unknown): LibraryBundleManifest => {
   validateBundleObjectBudget(raw)
-  if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== 'sfx-lab-library' || !('version' in raw) || (raw.version !== LIBRARY_BUNDLE_VERSION && raw.version !== 1)) throw new Error('Unsupported library bundle format/version. Update SFX Lab to import this bundle.')
+  if (!raw || typeof raw !== 'object' || !('format' in raw) || raw.format !== 'sfx-lab-library' || !('version' in raw)) throw new Error('Unsupported library bundle format/version. Update SFX Lab to import this bundle.')
+  if (typeof raw.version === 'number' && Number.isInteger(raw.version) && raw.version >= 1 && raw.version < LIBRARY_BUNDLE_VERSION) throw new Error(olderBundleMessage(raw.version))
+  if (raw.version !== LIBRARY_BUNDLE_VERSION) throw new Error('Unsupported library bundle format/version. Update SFX Lab to import this bundle.')
   const m = raw as LibraryBundleManifest
-  const rawManifest = raw as Record<string, unknown>, manifestVersion = rawManifest.version, rawCatalog = rawManifest.catalog
+  const rawCatalog = (raw as Record<string, unknown>).catalog
   if (Object.keys(m).some(k => !['format', 'version', 'name', 'partial', 'missing', 'catalog'].includes(k)) || typeof m.name !== 'string' || libraryName(m.name) !== m.name || typeof m.partial !== 'boolean' || !Array.isArray(m.missing) || m.missing.length > 4096 || m.missing.some(id => typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) || new Set(m.missing).size !== m.missing.length || m.partial !== (m.missing.length > 0)) throw new Error('Invalid library bundle manifest/completeness marker')
   const catalogVersion = rawCatalog && typeof rawCatalog === 'object' && 'version' in rawCatalog ? rawCatalog.version : undefined
-  if (manifestVersion === 1 && catalogVersion !== 1 || manifestVersion === LIBRARY_BUNDLE_VERSION && catalogVersion !== LIBRARY_CATALOG_VERSION) throw new Error('Library bundle and catalog versions do not match')
-  // A v2 catalog saved before the channel override holds `stereo` on its nodes: read as `channels`, and numeric `voices` as settings (`upgradeLibraryCatalog` does both for v1).
-  const catalog = manifestVersion === 1 ? validateLibraryCatalog(upgradeLibraryCatalog(rawCatalog)) : validateLibraryCatalog(readLegacyVoices(readLegacyChannels(rawCatalog)))
-  return { ...m, version: LIBRARY_BUNDLE_VERSION, catalog }
+  if (catalogVersion !== LIBRARY_CATALOG_VERSION) throw new Error('Library bundle and catalog versions do not match')
+  return { ...m, catalog: validateLibraryCatalog(rawCatalog) }
 }
 
 export const exportLibraryBundle = async (catalog: LibraryCatalog, selection: LibraryBundleSelection, name: string, readSample: (id: string) => Promise<Uint8Array | undefined>, allowPartial = false) => {
@@ -40,7 +47,7 @@ export const exportLibraryBundle = async (catalog: LibraryCatalog, selection: Li
 
 /** Pure staging: no storage writes, audio decoding or live-engine work. */
 export const stageLibraryBundle = async (bytes: Uint8Array): Promise<LibraryBundleStage> => {
-  const entries = readLibraryArchive(bytes), manifest = migrateLibraryManifest(JSON.parse(strFromU8(entries.get('manifest.json')!)))
+  const entries = readLibraryArchive(bytes), manifest = readLibraryManifest(JSON.parse(strFromU8(entries.get('manifest.json')!)))
   const blobs = new Map<string, Uint8Array>(), missing: string[] = []
   const allowed = new Set(['manifest.json', ...manifest.catalog.samples.map(s => `samples/${s.id}`)])
   for (const path of entries.keys()) if (!allowed.has(path)) throw new Error('Unreferenced library archive entry')
@@ -56,7 +63,7 @@ export const stageLibraryBundle = async (bytes: Uint8Array): Promise<LibraryBund
 
 /** Revalidate staged data at the trust boundary. Latest-catalog remapping occurs inside the atomic write. */
 export const commitLibraryBundle = async (storage: LibraryStorage, stage: LibraryBundleStage): Promise<LibraryCatalog> => {
-  const manifest = migrateLibraryManifest(structuredClone(stage.manifest))
+  const manifest = readLibraryManifest(structuredClone(stage.manifest))
   if (manifest.partial || stage.missing.length) throw new Error('Incomplete library bundle: restore missing bytes and export a complete bundle before importing')
   const blobs = new Map<string, Uint8Array>()
   for (const sample of manifest.catalog.samples) {

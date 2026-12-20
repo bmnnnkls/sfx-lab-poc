@@ -1,0 +1,955 @@
+{
+ "version": 2,
+ "folders": [
+  {
+   "id": "main-folder",
+   "name": "Main",
+   "parentId": null
+  }
+ ],
+ "items": [
+  {
+   "id": "item_msmwmz7q",
+   "name": "Main synth",
+   "folderId": "main-folder",
+   "content": {
+    "kind": "instrument",
+    "revisionId": "revision_ks36y54u",
+    "state": {
+     "id": "preset_81dqcbp9",
+     "name": "Main synth",
+     "scope": {
+      "owner": {
+       "kind": "track",
+       "trackId": "track_5sgrlipw"
+      },
+      "domain": "patch"
+     },
+     "values": [
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "waveform"
+       },
+       "value": 1
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "frequency"
+       },
+       "value": 220
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "detune"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "pitchAmount"
+       },
+       "value": 2
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "mode"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "cutoff"
+       },
+       "value": 2000
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "resonance"
+       },
+       "value": 0.707
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "cvAmount"
+       },
+       "value": 2
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "keyTrack"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "gain"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "slope"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "attack"
+       },
+       "value": 0.01
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "decay"
+       },
+       "value": 0.15
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "sustain"
+       },
+       "value": 0.6
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "release"
+       },
+       "value": 0.25
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_8dmoc76t",
+        "nodeType": "gain",
+        "paramId": "gain"
+       },
+       "value": 0.3
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "time"
+       },
+       "value": 0.3
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "feedback"
+       },
+       "value": 0.4
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "mix"
+       },
+       "value": 0.35
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "sync"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "division"
+       },
+       "value": 0
+      }
+     ],
+     "revisionId": "revision_ks36y54u",
+     "samples": []
+    }
+   }
+  },
+  {
+   "id": "item_no19rjre",
+   "name": "Main preset",
+   "folderId": "main-folder",
+   "content": {
+    "kind": "preset",
+    "assetId": "item_msmwmz7q",
+    "revisionId": "revision_ks36y54u",
+    "state": {
+     "id": "preset_g6dm8rf8",
+     "name": "Main preset",
+     "scope": {
+      "owner": {
+       "kind": "track",
+       "trackId": "track_5sgrlipw"
+      },
+      "domain": "patch"
+     },
+     "values": [
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "waveform"
+       },
+       "value": 1
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "frequency"
+       },
+       "value": 220
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "detune"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_4wzwoby3",
+        "nodeType": "oscillator",
+        "paramId": "pitchAmount"
+       },
+       "value": 2
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "mode"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "cutoff"
+       },
+       "value": 2000
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "resonance"
+       },
+       "value": 0.707
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "cvAmount"
+       },
+       "value": 2
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "keyTrack"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "gain"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_ice3tq19",
+        "nodeType": "filter",
+        "paramId": "slope"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "attack"
+       },
+       "value": 0.01
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "decay"
+       },
+       "value": 0.15
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "sustain"
+       },
+       "value": 0.6
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_xxhmlqax",
+        "nodeType": "envelope",
+        "paramId": "release"
+       },
+       "value": 0.25
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_8dmoc76t",
+        "nodeType": "gain",
+        "paramId": "gain"
+       },
+       "value": 0.3
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "time"
+       },
+       "value": 0.3
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "feedback"
+       },
+       "value": 0.4
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "mix"
+       },
+       "value": 0.35
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "sync"
+       },
+       "value": 0
+      },
+      {
+       "target": {
+        "kind": "graph",
+        "owner": {
+         "kind": "track",
+         "trackId": "track_5sgrlipw"
+        },
+        "domain": "patch",
+        "path": [],
+        "nodeId": "node_t6j4j78q",
+        "nodeType": "delay",
+        "paramId": "division"
+       },
+       "value": 0
+      }
+     ],
+     "revisionId": "revision_ks36y54u",
+     "samples": []
+    }
+   }
+  },
+  {
+   "id": "item_k0ooej63",
+   "name": "Main master",
+   "folderId": "main-folder",
+   "content": {
+    "kind": "audio-effect",
+    "revisionId": "revision_k22lthk4",
+    "state": {
+     "id": "preset_1g43iia1",
+     "name": "Main master",
+     "scope": {
+      "owner": {
+       "kind": "master"
+      },
+      "domain": "fx"
+     },
+     "values": [],
+     "revisionId": "revision_k22lthk4",
+     "samples": []
+    }
+   }
+  }
+ ],
+ "revisions": [
+  {
+   "id": "revision_ks36y54u",
+   "signature": "[\"instrument\",[{\"nodes\":[{\"id\":\"node_1k8xtxfb\",\"type\":\"note\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_4wzwoby3\",\"type\":\"oscillator\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_8dmoc76t\",\"type\":\"gain\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_bn64is3d\",\"type\":\"output\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_ice3tq19\",\"type\":\"filter\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_t6j4j78q\",\"type\":\"delay\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_xxhmlqax\",\"type\":\"envelope\",\"stereo\":false,\"bypassed\":false}],\"connections\":[[\"node_1k8xtxfb\",\"frequency\",\"node_4wzwoby3\",\"freq\"],[\"node_1k8xtxfb\",\"gate\",\"node_xxhmlqax\",\"gate\"],[\"node_4wzwoby3\",\"out\",\"node_ice3tq19\",\"in\"],[\"node_8dmoc76t\",\"out\",\"node_t6j4j78q\",\"in\"],[\"node_ice3tq19\",\"out\",\"node_8dmoc76t\",\"in\"],[\"node_t6j4j78q\",\"out\",\"node_bn64is3d\",\"in\"],[\"node_xxhmlqax\",\"out\",\"node_8dmoc76t\",\"cv\"]]},{\"nodes\":[{\"id\":\"node_ep9g5n7d\",\"type\":\"noteOut\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_y5vcqpn7\",\"type\":\"clipNotes\",\"stereo\":false,\"bypassed\":false}],\"connections\":[[\"node_y5vcqpn7\",\"out\",\"node_ep9g5n7d\",\"in\"]]},8],[]]",
+   "payload": {
+    "kind": "instrument",
+    "patch": {
+     "nodes": [
+      {
+       "id": "node_1k8xtxfb",
+       "type": "note",
+       "x": 20,
+       "y": 120,
+       "params": {}
+      },
+      {
+       "id": "node_4wzwoby3",
+       "type": "oscillator",
+       "x": 220,
+       "y": 40,
+       "params": {
+        "waveform": 1,
+        "frequency": 220,
+        "detune": 0,
+        "pitchAmount": 2
+       }
+      },
+      {
+       "id": "node_ice3tq19",
+       "type": "filter",
+       "x": 420,
+       "y": 40,
+       "params": {
+        "mode": 0,
+        "cutoff": 2000,
+        "resonance": 0.707,
+        "cvAmount": 2,
+        "keyTrack": 0,
+        "gain": 0,
+        "slope": 0
+       }
+      },
+      {
+       "id": "node_xxhmlqax",
+       "type": "envelope",
+       "x": 220,
+       "y": 260,
+       "params": {
+        "attack": 0.01,
+        "decay": 0.15,
+        "sustain": 0.6,
+        "release": 0.25
+       }
+      },
+      {
+       "id": "node_8dmoc76t",
+       "type": "gain",
+       "x": 620,
+       "y": 120,
+       "params": {
+        "gain": 0.3
+       }
+      },
+      {
+       "id": "node_t6j4j78q",
+       "type": "delay",
+       "x": 820,
+       "y": 120,
+       "params": {
+        "time": 0.3,
+        "feedback": 0.4,
+        "mix": 0.35,
+        "sync": 0,
+        "division": 0
+       }
+      },
+      {
+       "id": "node_bn64is3d",
+       "type": "output",
+       "x": 1020,
+       "y": 150,
+       "params": {}
+      }
+     ],
+     "connections": [
+      {
+       "id": "wire_k0drbx7x",
+       "from": {
+        "node": "node_1k8xtxfb",
+        "port": "frequency"
+       },
+       "to": {
+        "node": "node_4wzwoby3",
+        "port": "freq"
+       }
+      },
+      {
+       "id": "wire_yp72wgi1",
+       "from": {
+        "node": "node_1k8xtxfb",
+        "port": "gate"
+       },
+       "to": {
+        "node": "node_xxhmlqax",
+        "port": "gate"
+       }
+      },
+      {
+       "id": "wire_1ffft4wg",
+       "from": {
+        "node": "node_4wzwoby3",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_ice3tq19",
+        "port": "in"
+       }
+      },
+      {
+       "id": "wire_kpfyvnc8",
+       "from": {
+        "node": "node_ice3tq19",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_8dmoc76t",
+        "port": "in"
+       }
+      },
+      {
+       "id": "wire_m260f03e",
+       "from": {
+        "node": "node_xxhmlqax",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_8dmoc76t",
+        "port": "cv"
+       }
+      },
+      {
+       "id": "wire_aj0mugha",
+       "from": {
+        "node": "node_8dmoc76t",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_t6j4j78q",
+        "port": "in"
+       }
+      },
+      {
+       "id": "wire_h8047ykf",
+       "from": {
+        "node": "node_t6j4j78q",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_bn64is3d",
+        "port": "in"
+       }
+      }
+     ]
+    },
+    "noteGraph": {
+     "nodes": [
+      {
+       "id": "node_y5vcqpn7",
+       "type": "clipNotes",
+       "x": 20,
+       "y": 40,
+       "params": {}
+      },
+      {
+       "id": "node_ep9g5n7d",
+       "type": "noteOut",
+       "x": 620,
+       "y": 40,
+       "params": {}
+      }
+     ],
+     "connections": [
+      {
+       "id": "wire_jsdui0ek",
+       "from": {
+        "node": "node_y5vcqpn7",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_ep9g5n7d",
+        "port": "in"
+       }
+      }
+     ]
+    },
+    "voices": 8,
+    "modules": [],
+    "sampleIds": []
+   }
+  },
+  {
+   "id": "revision_k22lthk4",
+   "signature": "[\"audio-effect\",{\"nodes\":[{\"id\":\"node_clvednmt\",\"type\":\"trackOut\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_vj3lddav\",\"type\":\"masterIn\",\"stereo\":false,\"bypassed\":false}],\"connections\":[[\"node_vj3lddav\",\"out\",\"node_clvednmt\",\"in\"]]},[]]",
+   "payload": {
+    "kind": "audio-effect",
+    "graph": {
+     "nodes": [
+      {
+       "id": "node_vj3lddav",
+       "type": "masterIn",
+       "x": 20,
+       "y": 40,
+       "params": {}
+      },
+      {
+       "id": "node_clvednmt",
+       "type": "trackOut",
+       "x": 620,
+       "y": 40,
+       "params": {}
+      }
+     ],
+     "connections": [
+      {
+       "id": "wire_k89krocr",
+       "from": {
+        "node": "node_vj3lddav",
+        "port": "out"
+       },
+       "to": {
+        "node": "node_clvednmt",
+        "port": "in"
+       }
+      }
+     ]
+    },
+    "modules": [],
+    "sampleIds": []
+   }
+  }
+ ],
+ "samples": []
+}

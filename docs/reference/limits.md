@@ -23,9 +23,13 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
 * A preset recall and a library item hold no *Tuning* node's file (`tuningId`), so a recall leaves the node on its file
   and a library item plays 12-TET in another project; a node whose file was removed plays 12-TET. A key held in a mono
   or legato stack that a retune then unmapped comes back at its own 12-TET pitch.
-* A preset saved in a project keeps its own voice settings and route depths. Saving a sound to the library with its presets, and
-  adding a preset to a linked sound, still give every preset the sound's copy, so such a preset recalls the sound's voice mode,
-  priority, glide and route depths, not its own (BACKLOG L10).
+* A preset keeps its own voice settings and route depths, in a project, in the library, in a bundle and when it is inserted.
+  A recall leaves the track's voice settings as they are (they are values, not structure), so recalling a preset onto a track
+  does not set its glide or its mode; inserting it does.
+* A library catalog saved before catalog version 3 is set aside (`catalog/pre-v3`) as a record, not a way back: sample
+  cleanup protects only the samples the current catalog names, so a file an edit wrote that only the set-aside catalog
+  names is deleted once it is a day old ([persistence](../architecture/persistence.md), BACKLOG L11). The way back to
+  such a library is a bundle exported before the update, read by the version that wrote it.
 * A project holds at most 128 presets and 64 stored revisions of their graphs ("Project preset limit reached (128)", "Asset
   revision limit reached (64)", `preset/assets.ts`). A preset whose voice settings or route depths differ from the stored copy's
   takes a revision of its own, where presets of one patch used to share one, so the 64 revisions can run out before the 128

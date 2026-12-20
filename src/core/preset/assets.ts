@@ -47,16 +47,25 @@ export const captureAsset = (project: Project, scope: SnapshotScope): AssetPaylo
  * lane, as the number was, and `[count, lanes]` otherwise. Mode, priority, glide, detune, spread and blend are values.
  */
 const voicesShape = (voices: VoiceSettings) => (voices.unison.lanes === 1 ? voices.count : [voices.count, voices.unison.lanes])
+/**
+ * The node types whose parameters other than their values (`CONFIGURED_VALUE_PARAMS`) are structure: a control's range, step
+ * and curve, the XY pad's for each axis, a switch's and a selector's modes change what the node puts out, so the three
+ * signatures (`assetSignature`, `graphShape`, `canonicalPortableSignature`) sign them.
+ */
+export const CONFIGURED_TYPES: readonly string[] = ['control', 'xyPad', 'switch', 'selector']
+/**
+ * A configured node's parameters that are values, as a knob's is: `assetSignature` and `graphShape` leave them out, and
+ * `canonicalPortableSignature` reads `graphShape`'s form.
+ */
+export const CONFIGURED_VALUE_PARAMS: readonly string[] = ['value', 'x', 'y', 'on', 'index']
 /** A collision-free canonical structural identity, separate from the opaque revision ID. */
 export const assetSignature = (payload: AssetPayload): string => {
-  // The channel override keeps the shape `stereo` had (decision 7 of the I3a plan): `stereo` is whether it is 2, and the count
-  // is added only for another value, so every signature and link of content without one stays as it was until I6's bump. The
-  // `bypassed` slot holds whether `whenInactive` is `bypass` (I4b decision 15), a use's as a node's, until the same bump; `active`
-  // is a value, never signed (the `config` below covers nodes that have no switch). A module's `bypass` pairs are signed only
-  // where it declares them.
-  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, stereo: n.channels === 2, ...(n.channels === undefined || n.channels === 2 ? {} : { channels: n.channels }), bypassed: n.whenInactive === 'bypass',
+  // A node's channel override (`channels`) and what it does when switched off (`whenInactive`, a use's as a node's) are signed
+  // under their own keys, each only where it is set; `active` is a value, never signed (the `config` below covers nodes that
+  // have no switch). A module's `bypass` pairs are signed only where it declares them.
+  const shape = (graph: Patch) => ({ nodes: [...graph.nodes].sort((a,b) => compareCodeUnits(a.id, b.id)).map(n => ({ id: n.id, type: n.type, moduleId: n.moduleId, channels: n.channels, whenInactive: n.whenInactive,
     // Control ranges/modes change interpretation; ordinary sound values are preset state.
-    config: ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
+    config: CONFIGURED_TYPES.includes(n.type) ? Object.fromEntries(Object.entries(n.params).filter(([key]) => !CONFIGURED_VALUE_PARAMS.includes(key)).sort(([a], [b]) => compareCodeUnits(a, b))) : undefined })),
     connections: graph.connections.map(c => [c.from.node, c.from.port, c.to.node, c.to.port, ...routeTail(c)]).sort((a,b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b))) })
   return JSON.stringify([payload.kind, payload.kind === 'instrument' ? [shape(payload.patch), shape(payload.noteGraph), voicesShape(payload.voices)] : shape(payload.graph), [...payload.modules].sort((a,b) => compareCodeUnits(a.id, b.id)).map(m => [m.id, m.inputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.outputs.map(p => [p.id, p.inner.node, p.inner.port]).sort(), m.knobs.map(k => [k.id, k.node, k.param]).sort(), shape(m.patch), ...(m.bypass === undefined ? [] : [m.bypass.map(pair => [pair.input, pair.output]).sort()])])])
 }
@@ -94,6 +103,12 @@ const unrestored = (payload: AssetPayload, preset: Pick<ProjectPreset, 'values' 
     ? { kind: payload.kind, patch: graph(payload.patch, 'domain:patch'), noteGraph: graph(payload.noteGraph, 'domain:notes'), voices: payload.voices, modules }
     : { kind: payload.kind, graph: graph(payload.graph, payload.kind === 'note-effect' ? 'domain:notes' : 'domain:fx'), modules })
 }
+
+/**
+ * Whether two copies of a graph are alike in everything `preset`'s values and sample choices do not restore (`unrestored`), so
+ * that the preset may be kept with either: the rule `saveProjectPreset` keeps a project's copies by, and the library's saves too.
+ */
+export const restoresAlike = (a: AssetPayload, b: AssetPayload, preset: Pick<ProjectPreset, 'values' | 'samples'>): boolean => unrestored(a, preset) === unrestored(b, preset)
 
 /**
  * Saves a preset of `scope` (a new one, or the one with `id` updated in place). Its stored copy of the graph is one the project

@@ -65,8 +65,7 @@ quality, modules (reusable sub-patches), the note graph, switching parts off (of
   with feedback state clear it when it stops being finite.
 * `voices` is saved in the project, an object (below); a file or preset without it, or with anything that is not an
   object (a number among them), loads with the defaults and no warning (a new optional field with a safe default needs
-  no format-version bump). In a library catalog or bundle at version 2 a number is the count
-  ([library](library-and-presets.md)).
+  no format-version bump).
 
 ## Voices: the pool, the modes, glide and unison
 
@@ -697,7 +696,7 @@ nanoseconds (the ledger measured about 2.5 to 4 ns a node). What each kind of pa
   **switch** (`PlanSwitch`, running in `switch.ts`): its stored value, its bindings' sources and a curve's last frame. A
   switch's state is kept per stage copy: each voice and each unison lane has its own.
 * **`whenInactive`** is a field of the node and of the use (`off` when absent, or `bypass`), not modulated, and part of the
-  graph's structure (it is in the structural signatures: `whenInactive` equal to `bypass`). `bypass` takes effect only where pairs exist;
+  graph's structure (the structural signatures hold it under its own key). `bypass` takes effect only where pairs exist;
   elsewhere the part is off. A plan whose only change is a `whenInactive` keeps every node: an active part hears nothing, an
   inactive one fades from one leftover to the other.
 

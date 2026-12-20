@@ -159,7 +159,7 @@ test('records production Chromium timings for a near-limit library: the collapse
     const folders: unknown[] = []; for (let a = 0; a < 32; a++) { folders.push({ id: `t${a}`, name: `Folder ${a}`, parentId: null }); for (let b = 0; b < 31; b++) folders.push({ id: `t${a}-${b}`, name: `Folder ${a}.${b}`, parentId: `t${a}` }) }
     const items: unknown[] = []; for (let i = 0; i < 3072; i++) items.push({ id: `i${i}`, name: `Sound ${i}`, folderId: (folders[i % 1024] as { id: string }).id, content: { kind: 'sample', sampleId: 's' } })
     for (let i = 0; i < 1024; i++) items.push({ id: `p${i}`, name: `Preset ${i}`, folderId: (folders[i] as { id: string }).id, content: { kind: 'preset', assetId: `i${i}`, revisionId: 'r', state: {} } })
-    const catalog = { version: 2, folders, items, revisions: [], samples: [{ id: 's', name: 'S', extension: 'wav', sampleRate: 48000, channels: 1, bytes: 10, durationSeconds: 1 }] }
+    const catalog = { version: 3, folders, items, revisions: [], samples: [{ id: 's', name: 'S', extension: 'wav', sampleRate: 48000, channels: 1, bytes: 10, durationSeconds: 1 }] }
     await new Promise<void>((resolve, reject) => { const r = indexedDB.open('sfxlab'); r.onsuccess = () => { const tx = r.result.transaction('catalog', 'readwrite'); tx.objectStore('catalog').put(catalog, 'current'); tx.oncomplete = () => { r.result.close(); resolve() }; tx.onerror = () => reject(tx.error) }; r.onerror = () => reject(r.error) })
   })
   await page.reload()

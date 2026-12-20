@@ -45,7 +45,7 @@
     "assetRevisions": [
       {
         "id": "revision_awmr70p0",
-        "signature": "[\"instrument\",[{\"nodes\":[{\"id\":\"node_vphu9j77\",\"type\":\"module\",\"moduleId\":\"module_q5m22gv9\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_w58yb2hd\",\"type\":\"module\",\"moduleId\":\"module_q5m22gv9\",\"stereo\":false,\"bypassed\":false}],\"connections\":[]},{\"nodes\":[{\"id\":\"node_6juy62gj\",\"type\":\"clipNotes\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_xbpfdp4b\",\"type\":\"noteOut\",\"stereo\":false,\"bypassed\":false}],\"connections\":[[\"node_6juy62gj\",\"out\",\"node_xbpfdp4b\",\"in\"]]},8],[[\"module_q5m22gv9\",[],[[\"node_dwbdv62h:out\",\"node_dwbdv62h\",\"out\"]],[],{\"nodes\":[{\"id\":\"node_arpylhsp\",\"type\":\"control\",\"stereo\":false,\"bypassed\":false,\"config\":{\"curve\":1,\"default\":0.5,\"max\":20000,\"min\":20,\"step\":0}},{\"id\":\"node_dwbdv62h\",\"type\":\"sampler\",\"stereo\":false,\"bypassed\":false},{\"id\":\"node_rc9c2t6n\",\"type\":\"switch\",\"stereo\":false,\"bypassed\":false,\"config\":{\"mode\":0,\"offValue\":0,\"onValue\":1,\"pulse\":0.05}},{\"id\":\"node_xaisl6jo\",\"type\":\"switch\",\"stereo\":false,\"bypassed\":false,\"config\":{\"mode\":1,\"offValue\":0,\"onValue\":1,\"pulse\":0.05}}],\"connections\":[]}]]]",
+        "signature": "[\"instrument\",[{\"nodes\":[{\"id\":\"node_vphu9j77\",\"type\":\"module\",\"moduleId\":\"module_q5m22gv9\"},{\"id\":\"node_w58yb2hd\",\"type\":\"module\",\"moduleId\":\"module_q5m22gv9\"}],\"connections\":[]},{\"nodes\":[{\"id\":\"node_6juy62gj\",\"type\":\"clipNotes\"},{\"id\":\"node_xbpfdp4b\",\"type\":\"noteOut\"}],\"connections\":[[\"node_6juy62gj\",\"out\",\"node_xbpfdp4b\",\"in\"]]},8],[[\"module_q5m22gv9\",[],[[\"node_dwbdv62h:out\",\"node_dwbdv62h\",\"out\"]],[],{\"nodes\":[{\"id\":\"node_arpylhsp\",\"type\":\"control\",\"config\":{\"curve\":1,\"default\":0.5,\"max\":20000,\"min\":20,\"step\":0}},{\"id\":\"node_dwbdv62h\",\"type\":\"sampler\"},{\"id\":\"node_rc9c2t6n\",\"type\":\"switch\",\"config\":{\"mode\":0,\"offValue\":0,\"onValue\":1,\"pulse\":0.05}},{\"id\":\"node_xaisl6jo\",\"type\":\"switch\",\"config\":{\"mode\":1,\"offValue\":0,\"onValue\":1,\"pulse\":0.05}}],\"connections\":[]}]]]",
         "payload": {
           "kind": "instrument",
           "patch": {
@@ -801,7 +801,7 @@
         },
         "domain": "patch",
         "link": {
-          "shape": "aa497171acb0b78e",
+          "shape": "c2ecd0375a944b9c",
           "nodes": [
             [
               "left",

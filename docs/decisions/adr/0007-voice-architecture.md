@@ -30,7 +30,7 @@ A flagship synth needs the voice behaviours players expect, and the voice-core c
 ## Decision
 
 1. **Voice settings per instrument.** `voices` is one object, carried by instrument presets, library items and
-   *Duplicate* (a plain number is read as its count only in a library catalog or bundle at version 2):
+   *Duplicate*:
 
    ```ts
    interface VoiceSettings {

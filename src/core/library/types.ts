@@ -21,9 +21,9 @@ export type LibraryContent =
   | { readonly kind: 'audio-clip'; readonly clip: Omit<AudioClip, 'automation'>; readonly lanes: readonly PortableLane[] }
   | { readonly kind: 'sample'; readonly sampleId: string }
 export type LibraryItem = { readonly id: string; readonly name: string; readonly folderId: string | null; readonly trashed?: boolean; readonly content: LibraryContent }
-export const LIBRARY_CATALOG_VERSION = 2
+export const LIBRARY_CATALOG_VERSION = 3
 export interface LibraryCatalog {
-  readonly version: 2
+  readonly version: 3
   readonly folders: readonly LibraryFolder[]
   readonly items: readonly LibraryItem[]
   readonly revisions: readonly AssetRevision[]

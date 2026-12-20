@@ -59,8 +59,8 @@ on and fed, but by silence (rule 9).
    * `bypass`: the node's declared **bypass pairs** pass input to output (ADR-0005), delayed by its `latencySamples` so
      parallel branches stay aligned, and the node doesn't run.
 
-   Only nodes that declare bypass pairs offer `bypass`. `whenInactive` belongs to the graph's structure (it counts in
-   the library's structural signature, where the `bypassed` slot counts today); `active` is a value.
+   Only nodes that declare bypass pairs offer `bypass`. `whenInactive` belongs to the graph's structure (it is signed
+   under its own key in the library's structural signatures); `active` is a value.
 
    A tri-state on, off, bypass control in the UI sets both: `active` and, when off, the `whenInactive` choice. A wire
    only moves `active`. Note effects use the same two fields; `PatchNode.bypassed` goes.

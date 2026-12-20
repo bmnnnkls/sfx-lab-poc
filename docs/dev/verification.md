@@ -91,7 +91,13 @@ A change that must leave what every shipped graph compiles to as it was is held 
 before the change: the channel counts of the 115 shipped graphs (`shipped-channels.test.ts`, `WRITE_CHANNELS=1` writes
 it again) and the 272 signatures of the shipped content (`shipped-signatures.test.ts`). Capture it at the commit before,
 show that it passes against that code and fails when one count or one byte is changed, and when a step moves entries on
-purpose, list which and why (the graphs holding a replaced node, say) rather than writing the file again unread. Where a
+purpose, list which and why (the graphs holding a replaced node, say) rather than writing the file again unread. When a
+change moves every entry on purpose (a format bump that changes what a signature signs), the test checks instead that the
+groups of entries with equal signatures are the same before and after the retake (`shipped-signatures.test.ts` keeps the
+files taken at catalog 2 beside `shipped-signatures-v3.json`, and checks that every entry moved and no group split or
+joined). A stored file an older version wrote is made by that version's code, not by
+hand: `scripts/make-v2-library-fixtures.ts` takes main's code at a named commit (`git archive`), runs it with a seeded
+`Math.random`, and writes the catalog and bundle fixtures of `storage/fixtures/` the same byte for byte at every run. Where a
 step changes some renders on purpose, the rest of the change is shown neutral by taking the changed part out: with the
 reverb returns muted, the ten renders I3a changed were bit-identical to the commit before. A node rewritten on a shared
 helper is compared with the old expression by `Object.is` over a sweep that includes 0, −0 and the range's ends

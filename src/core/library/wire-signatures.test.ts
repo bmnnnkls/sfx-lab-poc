@@ -47,43 +47,46 @@ const laneSignature = (project: Project): string => {
 
 /**
  * Frozen graphs without a route (`fixtures/route-free-graphs.json`: two insert graphs with bindings from knobs and an LFO, and a
- * note graph with a bound knob), and the preset signature of each as the code at `747cd63` worked it out, the commit before I2 step
- * 2 (`f75fbd2`) gave a wire its route fields (`scripts/engine-harness/pin-route-free-signatures.ts 747cd63`): a graph without
- * routes signs as it did before routes existed.
+ * note graph with a bound knob), and the preset signature of each, pinned at catalog 3 (`scripts/engine-harness/pin-route-free-signatures.ts`
+ * on the code as it is). Until catalog 3 they were pinned at `747cd63`, the commit before I2 step 2 (`f75fbd2`) gave a wire its
+ * route fields, to hold that a graph without routes signed as it did before routes existed (bc0de82ce57efb59, 59db2c8f2ed185b7,
+ * 1776c1fa71f709c7); catalog 3 signs a node in another shape, so every signature moved.
  */
 const ROUTE_FREE = JSON.parse(readFileSync(new URL('./fixtures/route-free-graphs.json', import.meta.url), 'utf8')) as Record<string, { kind: 'audio-effect' | 'note-effect'; graph: Patch }>
-const BEFORE_ROUTE_FIELDS: Readonly<Record<string, string>> = {
-  'insert-chain': 'bc0de82ce57efb59',
-  'insert-tone': '59db2c8f2ed185b7',
-  'notes-transpose': '1776c1fa71f709c7',
+const ROUTE_FREE_PINNED: Readonly<Record<string, string>> = {
+  'insert-chain': '19f0ec7d4686831c',
+  'insert-tone': 'c20f134e5c5a7498',
+  'notes-transpose': '9f936de378257fda',
 }
 
 describe('signatures of graphs without routes', () => {
   const signOf = (kind: 'audio-effect' | 'note-effect', graph: Patch) => stableHash64(assetSignature({ kind, graph, modules: [], sampleIds: [] }))
 
-  it('sign as the code before routes existed signed them (frozen graphs, pinned at 747cd63)', () => {
-    expect(Object.fromEntries(Object.entries(ROUTE_FREE).map(([name, { kind, graph }]) => [name, signOf(kind, graph)]))).toEqual(BEFORE_ROUTE_FIELDS)
+  it('sign as pinned at catalog 3 (frozen graphs)', () => {
+    expect(Object.fromEntries(Object.entries(ROUTE_FREE).map(([name, { kind, graph }]) => [name, signOf(kind, graph)]))).toEqual(ROUTE_FREE_PINNED)
   })
 
   it('and a route makes one sign otherwise: the guard can fail', () => {
     const { kind, graph } = ROUTE_FREE['insert-chain']!
     const routed = { ...graph, connections: graph.connections.map((wire) => (wire.id === 'w5' ? { ...wire, role: 'route' as const, depth: 0.5 } : wire)) }
-    expect(signOf(kind, routed)).not.toBe(BEFORE_ROUTE_FIELDS['insert-chain'])
+    expect(signOf(kind, routed)).not.toBe(ROUTE_FREE_PINNED['insert-chain'])
   })
 })
 
 /**
  * The same frozen graphs as a lane's graph signature (`graphShape`, hashed) and as the parts of an instrument payload, pinned at the
- * values the code had when this was added (I3b step 8). The fixture holds no sound patch, so a frozen graph stands in for one: a
- * signature holds a graph's nodes and wires and no parameter value, whatever the graph is for. An instrument's signature also holds
- * its voices (`voicesShape`: the count alone at one lane, so a track saved before the settings signs as it did).
+ * values the code had when this was added (I3b step 8), and again at catalog 3, which signs a node in another shape (the lanes were
+ * f1e80448ae624325, 01d9d01dc252dc01 and e0d04f2fd5061c07, the instruments de083aba41753d18, d5bd6802742c9eac and b9e2846c680c4aef).
+ * The fixture holds no sound patch, so a frozen graph stands in for one: a signature holds a graph's nodes and wires and no
+ * parameter value, whatever the graph is for. An instrument's signature also holds its voices (`voicesShape`: the count alone at
+ * one lane, as the number was).
  */
 const FROZEN_CURRENT: Readonly<{
   lanes: Readonly<Record<string, string>>
   instruments: Readonly<Record<string, string>>
 }> = {
-  lanes: { 'insert-chain': 'f1e80448ae624325', 'insert-tone': '01d9d01dc252dc01', 'notes-transpose': 'e0d04f2fd5061c07' },
-  instruments: { 'eight voices': 'de083aba41753d18', 'twelve voices': 'd5bd6802742c9eac', 'two lanes': 'b9e2846c680c4aef' },
+  lanes: { 'insert-chain': '5a7030780cc170b7', 'insert-tone': '901646eca51b282c', 'notes-transpose': 'e1f3c89dc2575788' },
+  instruments: { 'eight voices': '16cb2b06e2d57c45', 'twelve voices': 'c484ba18cc7c8b06', 'two lanes': '23c7e31c7d49185f' },
 }
 
 describe('signatures of frozen graphs as a lane and as an instrument', () => {
@@ -132,15 +135,17 @@ describe('signatures of frozen graphs as a lane and as an instrument', () => {
  * and everything of Low Light, held. I5 step 6 renamed the filter's `resonance` to `res`: every graph with a wire into it moved,
  * Low Light's shapes and lane (0698bdbcc318f94e and ee2bd0c7d8227c9b before) and Glass Rain's shapes (452d7d2689735763); Glass
  * Rain's lane held. Its rework wrote the curve the knobs bound to `res` over a range from 0 have (linear: a log curve needs a minimum
- * above 0), so Low Light's shapes moved again (0882ff4944f040e2 after the rename); nothing else did.
+ * above 0), so Low Light's shapes moved again (0882ff4944f040e2 after the rename); nothing else did. Catalog 3 signs a node in
+ * another shape, so all four moved (Low Light 52eaf963382eda75 / 99757446bdb6cd7d and Glass Rain 810a57aea725c222 /
+ * 0d8b4a626acf9ef9 before).
  */
 const AT_I3B_STEP_5: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
-  'low-light': { graphs: 29, shapes: '52eaf963382eda75', lane: '99757446bdb6cd7d' },
-  'glass-rain': { graphs: 20, shapes: '810a57aea725c222', lane: '0d8b4a626acf9ef9' },
+  'low-light': { graphs: 29, shapes: 'b1810e7c7d04affd', lane: '649b7d411a827368' },
+  'glass-rain': { graphs: 20, shapes: '5ab37d995d3837ad', lane: '4791f02959efb4a3' },
 }
 
 describe('signatures of the examples', () => {
-  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are what I3b step 5 left them (Glass Rain\'s shapes, I5 step 5; both, I5 step 6)', (example) => {
+  it.each(exampleProjects)('$title: the preset signature of every graph and a lane\'s graph signature are as pinned at catalog 3', (example) => {
     const project = example.create()
     expect({ graphs: payloadsOf(project).length, shapes: shapes(project), lane: laneSignature(project) }).toEqual(AT_I3B_STEP_5[example.id])
   })

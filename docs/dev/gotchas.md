@@ -240,11 +240,13 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps
   hashes of its own (`sampler.node.test.ts`); the golden set plays no sample. `monoAt` rounds through a `Float32Array`, as the
   mono mix of a stereo sample always has. *(round 11a, engine PI I2)*
-* **A renamed field needs a reader in front of the library's comparisons.** A bundle import compares each revision with
-  its sanitized form, whole, and refuses a difference, and a stored catalog is inserted without sanitizing. Keeping the
-  signatures' shape was not enough for `stereo` → `channels`: a record holding `stereo: true` failed its import and lost
-  its link until `readLegacyChannels` rewrote it before the comparison, in the catalog upgrade, the bundle migration and
-  the stored catalog's read. *(engine PI I3a, step 3)*
+* **A renamed field in a library record needs the catalog's and the bundle's bump.** A bundle import compares each
+  revision with its sanitized form, whole, and refuses a difference, and a stored catalog is inserted without sanitizing,
+  so a record that holds the old name fails its import, or loses its link, even where the signatures keep their shape
+  (`stereo` → `channels` did both). Rename under a bump of `LIBRARY_CATALOG_VERSION` and `LIBRARY_BUNDLE_VERSION`
+  together, which sets older catalogs aside and refuses older bundles, and change a signature's shape only there: a
+  library link stores the hash of the signature it was inserted with, so any change to what a signature holds turns every
+  saved link into a rewired one. *(engine PI I3a, step 3)*
 * **`SampleInfo.channels` is the file's count, not what is stored.** The decoder keeps a file of more than two channels
   as one averaged channel (`keepChannels`, `src/audio/decode-audio.ts`), so a rule written as
   `min(SampleInfo.channels, 2)` played that one channel twice. Two channels are stored only for a file of exactly two

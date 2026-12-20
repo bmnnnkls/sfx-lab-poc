@@ -62,7 +62,7 @@ sit in one package. Three loops call functions across modules:
 | Loop | Where |
 |---|---|
 | `control` ↔ `project`, `preset` | `control/edit.ts` and `control/resolve.ts` call project edit functions and `busGroups`; `control/effective.ts` calls `preset`'s `projectWithSampleBindings`, while `preset` calls into `control` |
-| `library` ↔ `persistence` | `library/bundle.ts` uses `canonicalPortableSignature` and `validateLibraryPayloads`; `persistence/signature-migration.ts` uses `LIBRARY_CATALOG_VERSION` and `validateBundleObjectBudget` |
+| `library` ↔ `persistence` | `library/bundle.ts` uses `canonicalPortableSignature` and `validateLibraryPayloads`; `persistence/portable-signature.ts` uses `validateBundleObjectBudget` |
 | `engine` ↔ `sync` | `engine/bounce.ts` calls `diffProject`; `sync` imports engine types. One package holds both, so this one dissolves |
 
 Two smaller ones: `notefx` uses `session`'s note lists and identity helpers (`NoteEvents`, `NoteTable`, `rowInScope`, the

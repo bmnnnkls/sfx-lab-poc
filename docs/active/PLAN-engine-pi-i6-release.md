@@ -253,6 +253,9 @@ Part B, on `main`, a short branch a step.
 * A project file or a stored project in an interim v16 shape is read as any v16 file is: a field v16 does not have,
   or a value of the wrong kind, is dropped and its place takes the default, with no warning (a saved `stereo: true` gives no channel override, a
   plain-number `voices` the default voice settings, `resonance` the default `res`). None was ever released.
+* A project saved on this branch before step 3 shows its library links as rewired ("This sound has changed since
+  it came from the library"): a link keeps the hash of the signature at insertion, and the signatures' shape
+  changed with the bump. None was ever released.
 * The library a visitor built with the old site is set aside, not converted; their stored project is refused and
   kept under the backup key.
 * A bundle exported by the old site is refused on import.
@@ -385,3 +388,46 @@ rows 243 and 255 say a project file reads `stereo: true` as 2 and a plain number
 reversed when I6's rows are written at the landing. The strict repairs change a branch-saved project's sound with
 no warning (the owner's own files only; decision 2's note). Gate: typecheck clean; 8372 unit tests (two deleted, 26
 added); golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve. Commit: `fa7d28e`.
+
+Step 3: the bump (senior; one review round with three blockers, all in documents the step left untrue, one rework
+round, a second look with none). `LIBRARY_CATALOG_VERSION` and `LIBRARY_BUNDLE_VERSION` are 3. Found: the three
+signature functions stay three. `canonicalPortableSignature` was not only the v1 upgrade's: the bundle validator
+checks every portable lane with it, so it moved to `persistence/portable-signature.ts` and `signature-migration.ts`
+is gone. Signatures as built: `assetSignature` signs a node as `{id, type, moduleId?, channels?, whenInactive?,
+config?}`, each key absent when not set; `graphShape` as `[type, channels ?? null, whenInactive ?? null, config |
+null]`, a slot for a key since a tuple has none; the portable form accepts exactly that. One list,
+`CONFIGURED_TYPES`, names the configured types for all three, `xyPad` among them (L9), and
+`CONFIGURED_VALUE_PARAMS` the parameters that are values and not signed. `voices` is signed as before (row 350).
+L10 as built: a preset is kept the way `saveProjectPreset` keeps one. `restoresAlike` compares what a preset does not
+restore (the voice settings whole, every route's depth and polarity, bindings-only parameters, names, panels,
+units, module interfaces); `presetRevision` takes the first of the sound's revisions with the same signature that
+restores alike and lists the preset's samples, or stores the preset's own copy; `captureLibraryAsset`,
+`presetToLibrary` (through the link's reversed maps; `copyAsset` moved to its own file), `insertLibraryAsset` (a
+project copy per own revision, or an insert would have collapsed them) and `libraryDependencies` (the own
+revisions' samples) follow. The validator lets a preset item name any revision whose signature equals its sound's
+revision's: by signature, so another item's revision of the same signature passes, as a duplicated sound's
+presets already share revisions (the reviewer ran it against HEAD, which refused it). Ten saves of one differing
+preset add one revision; set back, it takes the sound's again. Storage: a stored catalog at version 1 or 2 is put
+under `pre-v3` and an empty catalog written, in the read's one transaction; `pre-signature-v2` is left; any other
+version but 3 throws as before. A v1 or v2 bundle is refused at staging and at commit, before any write: "The
+bundle was saved by an older version of SFX Lab (bundle format v2); this version reads v3 only." Removed:
+`upgradeLibraryCatalog`, `legacy-channels.ts`, `legacy-voices.ts`, their tests, exports and callers; sixteen tests
+whose whole subject was reading version 1 or 2, their version-3 parts kept. Fixtures: `shipped-signatures-v3.json`
+(272 signatures, every one moved, the groups of equal signatures the same as at catalog 2, which a test holds and
+the reviewer's split of one group failed); three project fixtures saved again (they hold a revision's signature
+text), `v16-library-link`'s link shape retaken; `storage/fixtures/catalog-v2-main.json` and `bundle-v2-main.json`
+made from `main`'s code at `a0baaeb` by `scripts/make-v2-library-fixtures.ts`, the same bytes at every run (step 4
+can use the catalog). A saved link keeps the hash of the signature at insertion, so a project saved on the branch
+before this step shows its links as rewired (Behavior changes). ADR sentences brought in line with what the signed
+decisions built, for the owner to see: ADR-0002 rule 3 (a bundle and a catalog below their version 3; the project
+file's clause on the demo release is as it was, decision 15), ADR-0006 rule 6 (the signatures sign `channels` under
+its own key), ADR-0007 rule 1 (the plain-number clause gone), ADR-0008 rule 2 (`whenInactive` signed under its own
+key). `reference/library-bundle.md` is rewritten for version 3. Left: sample cleanup protects only what the current
+catalog names, so a set-aside catalog is a record and not a way back (BACKLOG L11, the owner's call; limits and
+persistence say so); one library smoke test failed once in three full browser runs, after a Delete, and passed five
+times alone: the step does not touch that path, and the suspect, a read that starts before the delete and is stored
+after it, is not confirmed (T23); `route-free-graphs.json` holds `res` now, which no signature needed;
+`library-bundle.md` and `library-and-presets.md` keep a clause of round history each (step 15). Gate: typecheck
+clean; 8383 unit tests; golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve.
+Commit: STEP3HASH.
+

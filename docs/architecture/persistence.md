@@ -83,8 +83,8 @@ History, autosave, import and export, and the signature canonicalization behind 
   start, `EDIT_CLEANUP_DELAY_MS` after it and when the browser is idle, and only with persistent storage and
   `EDIT_CLEANUP_ENABLED`, each noted file older than `EDIT_CLEANUP_AGE_MS` (a day) loses its bytes and its note unless
   something names it: the raw text of any project slot (`ProjectStorage.slotTexts`: current, backup, corrupt;
-  a text search for the id, so an unreadable slot still protects its samples), the library catalog, or
-  this tab's history. Imported files are never noted (importing bytes an edit wrote forgets the note), and bytes from
+  a text search for the id, so an unreadable slot still protects its samples), the library's current catalog (not one
+  set aside, below), or this tab's history. Imported files are never noted (importing bytes an edit wrote forgets the note), and bytes from
   a project package or a library bundle aren't noted, so neither is ever deleted. A second tab's undo of an edit older
   than a day can find its file gone; the sample then shows *audio missing*.
 * Ids are random (`createId`), so ids from saved projects never collide with new ones.
@@ -102,32 +102,35 @@ A persistent workspace alert instructs the user to save/export and reload; editi
 There is no automatic reload or partial engine reconstruction after transferred sample buffers may have detached.
 
 Structural signatures use explicit UTF-16 code-unit comparison rather than locale collation. Sample choices remain
-outside structural identity. The enclosing versions identify this canonicalization: project envelope **v9**, local
-library catalog **v2**, and `.sfxlib` manifest **v2**. `.sfxlab` packages contain the same v9 project envelope; IndexedDB
-schema stays v2. Previous application readers reject these newer enclosing versions.
+outside structural identity. This canonicalization came with project envelope **v9** and library catalog and `.sfxlib`
+manifest **v2**; catalog and bundle **3** sign a node's channel override and its `whenInactive` under their own keys and an
+XY pad's configuration ([library and presets](library-and-presets.md#snapshots-asset-revisions-and-project-presets)).
+`.sfxlab` packages contain the same project envelope. Previous application readers reject these newer enclosing versions.
 
 Project v8→v9 retained the existing repair/sanitize contract and recomputed revision signatures from validated payloads.
 Its migration, and the backup of the original envelope it made (localStorage `sfxlab:pre-signature-v9`), went with the
-chain at v16: a stored project below v16 is refused when it loads and kept under `sfxlab:corrupt`.
+chain at v16: a stored project below v16 is refused when it loads and kept under `sfxlab:corrupt`. A project's revision
+signatures are recomputed when it loads; a library link's `shape` is not (it is what the graph signed when it was
+inserted), so a link saved before catalog 3 reads as rewired.
 
-Local library v1→v2 conversion preserves opaque IDs, payloads, preset state, samples, unreferenced records and trash.
-Only understood ordering differences in parsed legacy signatures are accepted; signatures must still match the
-reconstructed payload. Portable clip guards have no source graph, so their bounded tuple structure and lane indexes
-are validated while retaining node order. Unknown or ambiguous legacy forms fail with recovery/re-export guidance.
-The original catalog is stored under `catalog/pre-signature-v2` and `catalog/current` replaced in the same readwrite
-transaction. Failure aborts both writes; sample bytes are untouched. The strict bundle validator is deliberately not
-applied to local catalogs, because local trash and retained dependencies are legal.
+A library catalog or bundle below version 3 is not converted (ADR-0002 rule 3). A stored catalog at version 1 or 2 is put under
+`catalog/pre-v3` and `catalog/current` replaced by an empty catalog in the same readwrite transaction, so the Library
+starts with the Factory; failure aborts both writes, and sample bytes are untouched then. A `catalog/pre-signature-v2`,
+which the v1 catalog's upgrade wrote, stays where it is. A set-aside catalog is kept as a record, not as a way back: no
+reader opens it, and sample cleanup (above) reads only `catalog/current`, so a file an edit wrote that only a set-aside
+catalog names loses its bytes at the first start after it is a day old. A bundle below version 3 is refused on import with "The bundle was
+saved by an older version of SFX Lab (bundle format v*n*); this version reads v3 only."; one whose catalog is not at its
+own version is refused too, and a newer one asks for an update. The strict bundle validator is deliberately not applied to
+local catalogs, because local trash and retained dependencies are legal. Portable clip guards have no source graph, so
+their bounded tuple structure and lane indexes are validated while retaining node order; they must already be canonical
+(`canonicalPortableSignature`) and match the lane's indexed node type. Import never modifies the source file. Revision
+IDs are not deduplicated merely because canonical signatures converge.
 
-Bundle v1/catalog v1 imports convert in staging and then pass strict current validation and sample hash checks.
-Bundle v2 requires catalog v2; mixed or future versions reject. Current portable guards must already be canonical
-and match the lane's indexed node type. Import never modifies the source file. Revision IDs are not deduplicated
-merely because canonical signatures converge. Existing project/package, nested preset recall, library insertion,
-legacy/strict bundle and transaction rollback checks cover the transition.
-
-Recovery requires an original compatible project/catalog, not just reverting the application. Before intentionally
-rolling back, export current work, close other app tabs, preserve the raw backup keys and sample store, and use the
-previous app with the old project export or restored catalog backup. Do not clear site storage: that deletes sample
-bytes as well. Neither backup is a substitute for an external export, and browser eviction can remove both.
+Recovery requires an original compatible project or library bundle, not just reverting the application. Before
+intentionally rolling back, export current work, close other app tabs, and use the previous app with the old project
+export or library bundle. A set-aside catalog restored by hand can name samples whose bytes cleanup has deleted, so it
+is no substitute for a bundle exported before the update. Do not clear site storage: that deletes sample bytes as well.
+No backup in the browser is a substitute for an external export, and browser eviction can remove them all.
 
 The demo accepts the historical first-callback and no-lane overhead limitations recorded in
 `docs/measurements/f1-fix`. No new capacity claim or C6 experiment is included in this stabilization.

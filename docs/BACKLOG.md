@@ -252,6 +252,12 @@ Things that shipped without the check their plan asked for.
   `phase` and `fade` at the block's start, not a buffer's first frame (X40); whether the executor ever hands a first block such a
   buffer is unchecked, the fault the second listening check found in the reverb's predelay being of that kind (the comb was probed
   and does not have it).
+- **T23 A library smoke test failed once after a Delete.** `tests/browser/library/library.smoke.spec.ts:176` failed in one of
+  two full browser runs during I6 step 3, at line 212: after *Delete* on a library clip the tree item was still there after
+  10 s. It passed five times alone and in the second full run. Suspect, not confirmed: a `read()` that starts before the
+  Delete's `update()` returns the catalog from before it, and a late store of that result puts the item back. The step does
+  not touch that path: `read()` writes nothing for a version-3 catalog or an empty database, and `run()` was one readwrite
+  transaction before it. Next: run the spec in a loop and log the catalog's reads and stores around the Delete.
 
 ## Engine
 
@@ -740,17 +746,12 @@ Things that shipped without the check their plan asked for.
 - **L8 Sidechain-ready Factory sounds.** Low Light's Bass, Stab, Arp, Drone and Echo duck under the Kick through *Track
   audio*, which the library can't hold, so the Factory has them without the duck (and Low Light's Echo not at all). A
   duck that takes its key from a send or a sidechain input chosen on insert would let them come whole.
-- **L9 An XY pad's range is missing from the signatures.** `assetSignature` (`preset/assets.ts`), `graphShape`
-  (`library/clips.ts`) and `canonicalPortableSignature` test the node type against `'xy'`, but the type is `'xyPad'`,
-  so a pad's range, step and curve never count: two graphs that differ only there match. Fixing it changes stored
-  signatures, so it goes with the catalog bump at I6. Found while planning I2.
-- **L10 Two library saves give every preset its sound's copy.** Since I5 step 13 `saveProjectPreset` keeps a preset's own
-  voice settings: it reuses a stored copy only when the signature and everything the preset's values do not restore are equal
-  (the voice settings, the route depths, the parameters a snapshot does not capture, names, panels, the note graph, module
-  definitions), and stores a new copy under the same signature otherwise. Saving a sound to the library with its presets
-  (`captureLibraryAsset`) and adding a preset to a linked sound (`presetToLibrary`, `addPresetToSound`) still give each preset
-  the sound's copy, because the bundle validator requires a preset's `revisionId` to equal its sound's. Lifting that rule is a
-  format decision for the owner ([the review's fault 5](active/REPORT-pi-review-2026-12.md#five-faults)).
+- **L11 A set-aside catalog's samples are not kept.** A catalog below version 3 is moved to `catalog/pre-v3` (and a v1
+  catalog's upgrade left `catalog/pre-signature-v2`), but sample cleanup takes its catalog from `libraryStorage.read()`
+  (`app/services.ts`), the current one, so a file an edit wrote that only a set-aside catalog names is deleted at the first
+  start after it is a day old; imported files are never deleted. The set-aside catalog is a record, not a way back
+  ([persistence](architecture/persistence.md)). If it should be one: cleanup also reads the set-aside keys' samples, or the
+  set-aside keys are dropped once nothing reads them. Either is the owner's call.
 
 ## Controls and panels
 

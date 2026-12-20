@@ -6,10 +6,10 @@ import { insertLibraryAsset } from './assets'
 import { libraryName } from './catalog'
 import { LIBRARY_CATALOG_VERSION, type LibraryCatalog, type LibraryItem } from './types'
 
-export const LIBRARY_BUNDLE_VERSION = 2
+export const LIBRARY_BUNDLE_VERSION = 3
 export interface LibraryBundleManifest {
   readonly format: 'sfx-lab-library'
-  readonly version: 2
+  readonly version: 3
   readonly name: string
   readonly partial: boolean
   readonly missing: readonly string[]
@@ -114,8 +114,11 @@ export const validateLibraryCatalog = (input: unknown): LibraryCatalog => {
       const revision = revisionById.get(content.revisionId)
       if (!revision || !record(content.state) || content.state.revisionId !== revision.id || !Array.isArray(content.state.samples)) fail('missing/mismatched revision')
       if (content.kind === 'preset') {
+        // A preset may name a revision of its own: one of its sound's signature, holding the voice settings and
+        // depths the preset was saved with.
         const asset = itemById.get(content.assetId)
-        if (!asset || !['instrument', 'audio-effect', 'note-effect'].includes(asset.content.kind) || !('revisionId' in asset.content) || asset.content.revisionId !== content.revisionId) fail('preset asset dependency or cycle')
+        const assetRevision = asset && 'revisionId' in asset.content ? revisionById.get(asset.content.revisionId) : undefined
+        if (!asset || !['instrument', 'audio-effect', 'note-effect'].includes(asset.content.kind) || !assetRevision || assetRevision.signature !== revision!.signature) fail('preset asset dependency or cycle')
       } else if (content.kind !== revision!.payload.kind) fail('asset kind mismatch')
       if (content.state.samples.some(b => b.sampleId !== null && !revision!.payload.sampleIds.includes(b.sampleId))) fail('preset sample absent from closure')
     } else if (content.kind === 'sample') {

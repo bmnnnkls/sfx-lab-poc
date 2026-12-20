@@ -187,7 +187,7 @@ owner, X37). Feedback state that decays is flushed before it reaches denormals (
 note value, `1/1`. Step 13 fixed four of the five faults [the review before the landing](active/REPORT-pi-review-2026-12.md)
 found: a chord of up to four notes on a full pool fades every voice it steals (four spare voices, it was two); a mute or a solo
 fades over 5 ms; the reverb's predelay glides; a preset saved in a project keeps its own voice settings (the library's two other
-saves do not, L10); an LFO with a fade no longer clicks when a note restarts it. The fifth, a sample played above its pitch
+saves do too since I6's bump); an LFO with a fade no longer clicks when a note restarts it. The fifth, a sample played above its pitch
 aliasing, is not in I5 (BACKLOG X46). At *Normal* a saw at C7 reads −54.6 dB of aliasing in the band (−24.1 naive), the filter's
 self-oscillation within 0.0001 cent from 100 Hz to 8 kHz, and its cutoff lines at the multiples of 3000 Hz −194 dBFS (−78 before).
 The flagship voice costs 16.0 µs at one lane (I4b 11.8; the oscillator's edges) and 24.4 to 25.0 at *High*, under the 40 µs
@@ -204,7 +204,7 @@ hard sync and the peaks at *High* recorded, not fixed (X33 to X35), *High*'s dry
 rest (X38); second-order ADAA (X32); the LFO locked to the transport (X36); the mipmap builder (X39); the probe's *power*, *steal*
 and *Drop* above I4b's figures, no site found (X24); the small things in X40; a fifth steal in one chord, the steal's straight
 fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voice (X42 to X45, X47); the library's two saves
-(L10); the strip's CPU rows and the probe's assertions (T19, T20); the build test's floor (T21); the checks in V20.
+(done in I6); the strip's CPU rows and the probe's assertions (T19, T20); the build test's floor (T21); the checks in V20.
 
 1. **The engine-improvements PI** ([report](active/REPORT-engine-gaps.md), BACKLOG X1), on `feat/engine-pi`. Its
    decisions are settled (2026-11-07): all fifteen [ADRs](decisions/adr/README.md) are one consistent draft set,
@@ -214,7 +214,8 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
    written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, the rest open, row 15 among them: no demo
-   release is tagged; steps 1 (the deploy by tag) and 2 (v16 strict) are done and step 3, the bump, is next). The UI is left to coarse proposals in each plan and
+   release is tagged; steps 1 (the deploy by tag), 2 (v16 strict) and 3 (the bump: catalog and bundle 3) are done; step 4 waits
+   for row 15 and step 5, the goldens in `npm test` and CI, is next). The UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

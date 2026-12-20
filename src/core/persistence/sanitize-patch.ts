@@ -27,8 +27,9 @@ import { type Raw, type Warn, asList, finiteNumber, isRecord } from './raw'
 const sanitizeParams = (specs: readonly ParamSpec[], raw: unknown, onlyGiven = false): Record<string, number> => {
   const source = isRecord(raw) ? raw : {}
   return Object.fromEntries(
-    // Division is additive and optional: retain its absence in old strict library v1 records. `active` is kept where the file has it
-    // and never filled (absent is on, ADR-0008 rule 1), so a file, a library record and a signature from before it stay as they are.
+    // Division is additive and optional: a delay without one keeps none, so a record without it still equals its sanitized form.
+    // `active` is kept where the file has it and never filled (absent is on, ADR-0008 rule 1), so a file, a library record and a
+    // signature from before it stay as they are.
     specs.filter((spec) => (!onlyGiven && spec.id !== 'division' && spec.id !== ACTIVE_PARAM) || source[spec.id] !== undefined).map((spec) => [
       spec.id,
       clamp(finiteNumber(source[spec.id], spec.default), spec.min, spec.max),

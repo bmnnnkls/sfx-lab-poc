@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { type PatchConnection } from '../patch'
 import { type ProjectPreset, assetSignature, canRecallProjectPreset, deleteProjectPreset, recallProjectPreset, saveProjectPreset } from '../preset'
 import { type InstrumentTrack, type Project, type VoiceSettings, createEmptyProject, defaultVoiceSettings } from '../project'
-import { captureLibraryPreset, insertLibraryAsset } from './assets'
-import { emptyLibrary } from './types'
+import { captureLibraryAsset, captureLibraryPreset, insertLibraryAsset } from './assets'
+import { mergeLibraryBundle, selectLibraryBundle, validateLibraryCatalog } from './bundle'
+import { presetLink, presetToLibrary } from './link'
+import { type LibraryCatalog, type LibraryItem, emptyLibrary } from './types'
 
 /*
  * A preset stores its own voice settings (I5 step 13, the review's fault 5): a stored copy of the graph is shared only by presets
@@ -123,5 +125,130 @@ describe('a preset stores its own voice settings', () => {
     const updated = saveProjectPreset(withSound(project, MONO, 0.9), scope, 'P0', presetNamed(project, 'P0').id)
     expect(updated.assetRevisions).toHaveLength(64)
     expect(updated.assetRevisions!.every((r) => r.signature === assetSignature(r.payload))).toBe(true)
+  })
+})
+
+/*
+ * The library's two saves of a preset with its sound, a sound saved with its presets (`captureLibraryAsset`) and a
+ * preset added to a linked sound (`presetToLibrary`), keep a preset with a revision of its own where its voice settings or depths
+ * differ from its sound's, and the bundle validator lets it name one.
+ */
+describe('a preset saved to the library with its sound keeps its own voice settings', () => {
+  /** The track's sound saved to the library with its presets A and B (`twoPresets`: the track is left as B). */
+  const saved = (): LibraryCatalog => captureLibraryAsset(emptyLibrary(), twoPresets(), scope, 'Sound', null)
+  const itemNamed = (catalog: LibraryCatalog, name: string): LibraryItem => catalog.items.find((i) => i.name === name)!
+  const revisionOf = (catalog: LibraryCatalog, name: string): string => (itemNamed(catalog, name).content as { revisionId: string }).revisionId
+  /** The item `name` of `catalog` inserted as a new track of a new project. */
+  const insertedItem = (catalog: LibraryCatalog, name: string): { project: Project; track: InstrumentTrack } => {
+    const project = insertLibraryAsset(createEmptyProject(), catalog, itemNamed(catalog, name), { mode: 'new-track' }).project
+    return { project, track: project.tracks.at(-1) as InstrumentTrack }
+  }
+
+  it('A, mono with a glide, gets a revision of its own; B, as the sound is, keeps the sound\'s', () => {
+    const catalog = saved()
+    expect(catalog.revisions).toHaveLength(2)
+    expect(revisionOf(catalog, 'B')).toBe(revisionOf(catalog, 'Sound'))
+    expect(revisionOf(catalog, 'A')).not.toBe(revisionOf(catalog, 'Sound'))
+    const [sound, a] = [revisionOf(catalog, 'Sound'), revisionOf(catalog, 'A')].map((id) => catalog.revisions.find((r) => r.id === id)!)
+    expect(a!.signature).toBe(sound!.signature)
+    expect(a!.payload.kind === 'instrument' && a!.payload.voices).toEqual(MONO)
+    // Each preset item's state names the revision the item does.
+    for (const name of ['A', 'B']) expect((itemNamed(catalog, name).content as { state: ProjectPreset }).state.revisionId).toBe(revisionOf(catalog, name))
+    expect(validateLibraryCatalog(catalog)).toBe(catalog)
+  })
+
+  it('inserted into another project, each has its own voice settings and route depth', () => {
+    const catalog = saved()
+    const a = insertedItem(catalog, 'A').track, b = insertedItem(catalog, 'B').track
+    expect([a.voices, routeDepth(a)]).toEqual([MONO, 0.7])
+    expect([b.voices, routeDepth(b)]).toEqual([POLY, -0.2])
+  })
+
+  it('the sound inserted brings both presets, each kept with its own copy in the project', () => {
+    const { project, track } = insertedItem(saved(), 'Sound')
+    expect(track.voices).toEqual(POLY)
+    const copyOf = (name: string) => project.assetRevisions!.find((r) => r.id === presetNamed(project, name).revisionId)!
+    expect(project.assetRevisions).toHaveLength(2)
+    expect(copyOf('B').id).toBe(copyOf('Sound').id)
+    const a = copyOf('A').payload
+    expect(a.kind === 'instrument' && a.voices).toEqual(MONO)
+    expect(copyOf('A').signature).toBe(copyOf('Sound').signature)
+    // Every copy is the inserted track's graph, its ids the track's: A recalls onto it, and saved again it is A's sound.
+    expect(recallProjectPreset(project, presetNamed(project, 'A')).issues).toEqual([])
+    const again = captureLibraryPreset(emptyLibrary(), project, presetNamed(project, 'A').id, null)
+    const reinserted = insertLibraryAsset(createEmptyProject(), again, again.items[0]!, { mode: 'new-track' }).project.tracks.at(-1) as InstrumentTrack
+    expect([reinserted.voices, routeDepth(reinserted)]).toEqual([MONO, 0.7])
+  })
+
+  it('presets that differ only in values share the sound\'s revision, as before', () => {
+    let project = saveProjectPreset(withCutoff(withSound(base, MONO, 0.7), 500), scope, 'Dark')
+    project = saveProjectPreset(withCutoff(project, 4000), scope, 'Bright')
+    const catalog = captureLibraryAsset(emptyLibrary(), project, scope, 'Sound', null)
+    expect(catalog.revisions).toHaveLength(1)
+    expect(new Set(['Sound', 'Dark', 'Bright'].map((name) => revisionOf(catalog, name))).size).toBe(1)
+  })
+
+  it('through a bundle: selected, validated and imported, each still has its own', () => {
+    const catalog = saved()
+    // The sound selected takes its presets along, and A's revision with them.
+    const selection = selectLibraryBundle(catalog, { itemIds: [itemNamed(catalog, 'Sound').id] })
+    expect(selection.items.map((i) => i.name).sort()).toEqual(['A', 'B', 'Sound'])
+    expect(selection.revisions).toHaveLength(2)
+    const imported = mergeLibraryBundle(emptyLibrary(), validateLibraryCatalog(structuredClone(selection)), 'Imported')
+    expect(imported.revisions).toHaveLength(2)
+    const a = insertedItem(imported, 'A').track, b = insertedItem(imported, 'B').track
+    expect([a.voices, routeDepth(a)]).toEqual([MONO, 0.7])
+    expect([b.voices, routeDepth(b)]).toEqual([POLY, -0.2])
+  })
+
+  it('the validator lets a preset name a revision of its own of its sound\'s signature, and refuses one of another', () => {
+    const catalog = saved()
+    const a = itemNamed(catalog, 'A'), own = catalog.revisions.find((r) => r.id === revisionOf(catalog, 'A'))!
+    if (own.payload.kind !== 'instrument') throw new Error('not an instrument')
+    // Three voices: another count, so another signature.
+    const payload = { ...own.payload, voices: { ...MONO, count: 3 } }
+    const other = { ...own, id: 'revision_other', signature: assetSignature(payload), payload }
+    const forged = { ...catalog, revisions: [...catalog.revisions, other], items: catalog.items.map((i) => (i === a ? { ...a, content: { ...a.content, revisionId: other.id, state: { ...(a.content as { state: ProjectPreset }).state, revisionId: other.id } } } as LibraryItem : i)) }
+    expect(() => validateLibraryCatalog(forged)).toThrow(/preset asset dependency/)
+  })
+})
+
+describe('a preset added to a linked library sound keeps its own voice settings', () => {
+  /** The library sound of `withSound(base, POLY, -0.2)`, inserted into a new project, linked. */
+  const linked = () => {
+    const catalog = captureLibraryAsset(emptyLibrary(), withSound(base, POLY, -0.2), scope, 'Sound', null)
+    const sound = catalog.items.find((i) => i.name === 'Sound')!
+    const { project, scope: at } = insertLibraryAsset(createEmptyProject(), catalog, sound, { mode: 'new-track' })
+    return { catalog, project, at }
+  }
+  /** The inserted track's sound set to `voices` and the route's depth to `depth`, saved as preset `name` and added to the sound. */
+  const added = (voices: VoiceSettings, depth: number, name: string) => {
+    const { catalog, project, at } = linked()
+    const trackId = (at.owner as { trackId: string }).trackId
+    const edited: Project = { ...project, tracks: project.tracks.map((t) => (t.id !== trackId || t.kind !== 'instrument' ? t : { ...t, voices, patch: { ...t.patch, connections: t.patch.connections.map((c) => (c.role === 'route' ? { ...c, depth } : c)) } })) }
+    const withPreset = saveProjectPreset(edited, at, name)
+    const preset = presetNamed(withPreset, name)
+    const origin = presetLink(withPreset, preset)!
+    expect(origin).toBeDefined()
+    return { before: catalog, ...presetToLibrary(withPreset, catalog, origin, preset) }
+  }
+
+  it('a preset of other voice settings and depth gets a revision of its own, which inserts as it was saved', () => {
+    const { before, catalog, item, sound } = added(MONO, 0.7, 'Mono')
+    expect(catalog.revisions).toHaveLength(before.revisions.length + 1)
+    const revisionId = (item.content as { revisionId: string }).revisionId
+    expect(revisionId).not.toBe((sound.content as { revisionId: string }).revisionId)
+    expect(validateLibraryCatalog(selectLibraryBundle(catalog, { itemIds: [sound.id] })).revisions).toHaveLength(2)
+    const track = insertLibraryAsset(createEmptyProject(), catalog, item, { mode: 'new-track' }).project.tracks.at(-1) as InstrumentTrack
+    expect([track.voices, routeDepth(track)]).toEqual([MONO, 0.7])
+    // Its revision is the sound's graph in the library's own ids: the same signature, and the preset's targets resolve in it.
+    const own = catalog.revisions.find((r) => r.id === revisionId)!
+    expect(own.signature).toBe(catalog.revisions.find((r) => r.id === (sound.content as { revisionId: string }).revisionId)!.signature)
+  })
+
+  it('a preset as the sound is keeps the sound\'s revision, as before', () => {
+    const { before, catalog, item, sound } = added(POLY, -0.2, 'Same')
+    expect(catalog.revisions).toEqual(before.revisions)
+    expect((item.content as { revisionId: string }).revisionId).toBe((sound.content as { revisionId: string }).revisionId)
   })
 })
