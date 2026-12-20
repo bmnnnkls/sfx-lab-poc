@@ -111,10 +111,10 @@ export interface SkippedCase {
 // ---- The cases
 
 /** The project every inserted preset goes into: the Starters' one, with no tracks (empty master, tempo 120, one scene). */
-const emptyBase = (): Project => ({ ...createStarters(), tracks: [], tempo: PHRASE_TEMPO })
+export const emptyBase = (): Project => ({ ...createStarters(), tracks: [], tempo: PHRASE_TEMPO })
 
 /** The sine the Starters' effects sit over (the `sine-sub` track), alone in the Starters' project. */
-const sineTrack = (): InstrumentTrack => {
+export const sineTrack = (): InstrumentTrack => {
   const track = createStarters().tracks.find((candidate) => candidate.id === 'sine-sub')
   if (!track || track.kind !== 'instrument') throw new Error('The Starters have no sine-sub track')
   return track
@@ -455,6 +455,25 @@ export const silentCases = (rows: readonly PresetRow[]): string[] => {
   }
   const sounds = (row: PresetRow): boolean => row.voicesSeen > 0 && Math.max(row.peak, row.peakWarmUp) >= SOUND_PEAK
   return [...byCase].filter(([, parts]) => !parts.every((row) => row.finite) || !parts.some(sounds)).map(([id]) => id)
+}
+
+/**
+ * ADR-0015 rule 6's CPU budget: µs per voice per block, as this harness measures it in Node (the per-voice row), a voice with all of
+ * the preset's unison lanes. The rule's scope holds every Factory item to it in the PI.
+ */
+export const PRESET_BUDGET_US = 40
+
+/** The Factory's per-voice rows over `budget` (or not a number), as `<id> <median> µs`. The measure file asserts there are none. */
+export const overBudget = (rows: readonly PresetRow[], budget = PRESET_BUDGET_US): string[] =>
+  rows.filter((row) => row.source === 'factory' && row.part === 'per-voice' && !(row.median <= budget)).map((row) => `${row.id} ${row.median.toFixed(2)} µs`)
+
+/**
+ * The Factory's instrument cases that have no per-voice row (`perVoiceRow` gave a reason: no voice sounding, or a chord that costs
+ * no more than idle), which `overBudget` therefore cannot hold to the budget. None today; the measure file asserts the list.
+ */
+export const missingPerVoice = (cases: readonly PresetCase[], rows: readonly PresetRow[]): string[] => {
+  const measured = new Set(rows.filter((row) => row.part === 'per-voice').map((row) => row.id))
+  return cases.filter((preset) => preset.source === 'factory' && preset.kind === 'instrument' && !measured.has(`${preset.id}/per-voice`)).map((preset) => preset.id)
 }
 
 /** The idle rows that made a sound or are not finite: a voice sounding, a peak of at least `SOUND_PEAK`, or a sample that is not finite. An idle track has no notes, so there should be none. */

@@ -3,10 +3,10 @@ import { BLOCK_FRAMES, type Fingerprint, type GoldenCheck } from './golden'
 import type { ManifestEntry } from './references'
 
 /*
- * The golden check's report mode (`GOLDEN_REPORT=1`, `npm run golden:report`; I6 step 5's first act): what
- * `tests/golden/content.golden.test.ts` prints instead of failing. The comparison itself is the test's (`checkSettled`,
- * `checkStochastic` and the stochastic length rule, as `npm run golden` runs them); this file only lays out what they found, one
- * line per render and a summary, for a person and a script alike.
+ * What `tests/golden/content.golden.test.ts` prints: in every run a summary (`reportSummary`), and in the report mode
+ * (`GOLDEN_REPORT=1`, `npm run golden:report`, which fails on no distance) the table before it (`reportTable`). The comparison
+ * itself is the test's (`checkSettled`, `checkStochastic`, the stochastic length rule and, with the WAVs, `checkExact`); this file
+ * only lays out what they found, one line per render and a summary, for a person and a script alike.
  *
  * A line is `golden-report` and the columns of the header line, split by whitespace (`-` where a measure does not apply): the
  * render, its class, the band distance in dB against its tolerance and the ratio, the length in frames against the manifest (held
@@ -29,7 +29,10 @@ export interface ReportRow {
   readonly cellsMaxDb: number
   readonly shaNow: string
   readonly shaManifest: string
+  /** The comparison's failures: a tolerance, the stochastic length, exact mode. The byte gate's is not among them. */
   readonly failures: readonly string[]
+  /** The byte gate failed the render (`npm test`, `npm run golden`): its bytes differ from the manifest's sha256. */
+  readonly bytesFailed: boolean
 }
 
 /** The cells of two fingerprints that are not equal, over the columns both have: what moved before any averaging or flooring. */
@@ -91,10 +94,23 @@ const rowLine = (row: ReportRow): string => {
     row.shaNow.slice(0, 12),
     row.shaManifest.slice(0, 12),
     row.shaNow === row.shaManifest ? 'same' : 'differs',
-    row.failures.length === 0 ? 'PASS' : 'OVER',
+    row.failures.length > 0 ? 'OVER' : row.bytesFailed ? 'BYTES' : 'PASS',
   ]
   return `${line(cells)}${row.failures.length === 0 ? '' : `  # ${row.failures.join('; ')}`}`
 }
+
+/**
+ * The byte gate's failure (`npm test`, ADR-0012 rule 6): the render, that its bytes are not the manifest's, its fingerprint
+ * distance and cells moved (0 cells is last-bit noise; many is a change of sound), and the two ways out.
+ */
+export const bytesMessage = (row: ReportRow): string =>
+  [
+    `${row.id}: its WAV bytes differ from the manifest's (sha256 ${row.shaNow.slice(0, 12)} now, ${row.shaManifest.slice(0, 12)} in the manifest).`,
+    `Fingerprint: ${row.mode} distance ${shown(row.band.value, 3)} dB of ${row.band.limit} dB, ${row.cellsMoved} of ${row.cellsTotal} cells moved (the largest by ${row.cellsMaxDb.toFixed(1)} dB), frames ${signed(row.lengthFrames)}.`,
+    'A change of sound you meant: retake the references at its commit with scripts/engine-harness/render-references.ts and commit them with it.',
+    'If every render fails so with 0 cells moved, a Node update has likely moved the last bits: GOLDEN_BYTES=0 leaves the fingerprints gating until the set is retaken.',
+    'See docs/dev/verification.md, "Golden renders".',
+  ].join(' ')
 
 /** The worst of the rows by a measure's ratio, or null when no row has one. */
 const worstBy = (rows: readonly ReportRow[], measure: (row: ReportRow) => number | null): { id: string; ratio: number } | null => {
@@ -106,9 +122,18 @@ const worstBy = (rows: readonly ReportRow[], measure: (row: ReportRow) => number
   return worst
 }
 
-/** The header, a line per row in the order given, and the summary: how many over, the worst ratio per measure, the worst five, the cells and bits that moved, the platform and the time. */
-export const reportLines = (rows: readonly ReportRow[], commit: string, seconds: number): string[] => {
+/** The table: the header and a line per row, in the order given (`npm run golden:report`). */
+export const reportTable = (rows: readonly ReportRow[]): string[] => [line(COLUMNS.map(([name]) => name)), ...rows.map(rowLine)]
+
+/**
+ * The summary every golden run prints (`npm test`, `npm run golden`, the report): how many over, how many failed on their bytes
+ * alone (named; said only when there are any), the worst ratio per measure, the
+ * worst five, the fingerprint cells and the bytes that moved, the platform and the time. `how` says what was compared.
+ */
+export const reportSummary = (rows: readonly ReportRow[], commit: string, seconds: number, how: string): string[] => {
   const over = rows.filter((row) => row.failures.length > 0)
+  // Failed by the byte gate with every comparison passed: the bytes moved, within every tolerance.
+  const bytesAlone = rows.filter((row) => row.bytesFailed && row.failures.length === 0)
   const settled = rows.filter((row) => row.mode === 'settled')
   const stochastic = rows.filter((row) => row.mode === 'stochastic')
   const bandRatio = (row: ReportRow): number | null => ratio(row.band.value, row.band.limit)
@@ -126,9 +151,7 @@ export const reportLines = (rows: readonly ReportRow[], commit: string, seconds:
   const cells = rows.reduce((sum, row) => sum + row.cellsTotal, 0)
   const largest = rows.reduce((max, row) => Math.max(max, row.cellsMaxDb), 0)
   return [
-    line(COLUMNS.map(([name]) => name)),
-    ...rows.map(rowLine),
-    `${PREFIX} summary: ${rows.length} renders (${settled.length} settled, ${stochastic.length} stochastic) compared on fingerprints alone, no WAV read; ${over.length} over a tolerance${over.length > 0 ? `: ${over.map((row) => row.id).join(', ')}` : ''}.`,
+    `${PREFIX} summary: ${rows.length} renders (${settled.length} settled, ${stochastic.length} stochastic) ${how}; ${over.length} over a tolerance${over.length > 0 ? `: ${over.map((row) => row.id).join(', ')}` : ''}${bytesAlone.length > 0 ? `; ${bytesAlone.length} failed on ${bytesAlone.length === 1 ? 'its' : 'their'} bytes alone: ${bytesAlone.map((row) => row.id).join(', ')}` : ''}.`,
     `${PREFIX} worst ratio: ${worst('band settled', worstBy(settled, bandRatio))}; ${worst('band stochastic', worstBy(stochastic, bandRatio))}; ${worst('length stochastic', worstBy(stochastic, lengthRatio))}.`,
     `${PREFIX} worst five: ${five.map((entry) => `${entry.id} ${entry.label} ${shown(entry.ratio, 3)}`).join('; ')}.`,
     `${PREFIX} fingerprint cells: ${moved} of ${cells} differ from the committed fingerprints; the largest by ${largest.toFixed(1)} dB.`,
@@ -137,8 +160,8 @@ export const reportLines = (rows: readonly ReportRow[], commit: string, seconds:
   ]
 }
 
-/** A render's row: the check the test made (`band`), its frame count now, the committed and the fresh fingerprint, the fresh WAV bytes' sha256 and the test's failures (none: PASS). */
-export const reportRow = (entry: ManifestEntry, band: GoldenCheck, frames: number, reading: Fingerprint, print: Fingerprint, shaNow: string, failures: readonly string[]): ReportRow => {
+/** A render's row: the fingerprint check the test made (`band`), its frame count now, the committed and the fresh fingerprint, the fresh WAV bytes' sha256, the comparison's failures (none: PASS) and whether the byte gate failed it. */
+export const reportRow = (entry: ManifestEntry, band: GoldenCheck, frames: number, reading: Fingerprint, print: Fingerprint, shaNow: string, failures: readonly string[], bytesFailed = false): ReportRow => {
   const cells = movedCells(reading, print)
   return {
     id: entry.id,
@@ -152,5 +175,6 @@ export const reportRow = (entry: ManifestEntry, band: GoldenCheck, frames: numbe
     shaNow,
     shaManifest: entry.sha256,
     failures,
+    bytesFailed,
   }
 }

@@ -132,15 +132,19 @@ the catalog is set aside; the app opens the default project. The message names t
 (decision 15: no demo release is tagged; as first written, the message named the release that reads the file, and
 `main` was to be tagged for it).
 
-**Goldens permanent** (decision 6). The golden test runs in `npm test` on fingerprints (*settled*, *stochastic*);
-*exact* stays `npm run golden`, where the WAVs are. CI runs the same `npm test`. Whether Linux x64 reproduces the
-fingerprints within their tolerances is not known: the step's first act is a CI run that prints every render's
-distance. ADR-0012 rule 8's "accepted by listening" becomes "accepted by the measured comparison, and by listening
+**Goldens permanent** (decisions 6 and 16). The golden test runs in `npm test` on fingerprints (*settled*,
+*stochastic*) and on each render's bytes against the manifest's sha256 (decision 16); *exact* stays `npm run golden`,
+where the WAVs are. CI runs the same `npm test`. Whether Linux x64 reproduces the fingerprints within their
+tolerances was not known when this was written, so the step's first act was a CI run that prints every render's
+distance: Linux gives the manifest's bytes for 61 of 61 renders, which is what made the byte check possible.
+ADR-0012 rule 8's "accepted by listening" becomes "accepted by the measured comparison, and by listening
 where it leaves a render open".
 
-**The preset gate** is a test per Factory item in `npm test`: finite and audible, the peak under 0.97, two renders
+**The preset gate** is a test per Factory item: finite and audible, the peak under 0.97, two renders
 alike, a render after save and reload like the one before. The 40 µs is asserted in `npm run measure`, where timing
-is steady; CI prints it and does not fail on it.
+is steady. (Corrected in step 5 against ADR-0015, which the plan had loosely: the gate is a suite of its own, run in
+CI and before Factory changes and not in `npm test`; the peak's bound is today's, measured as `factory.test.ts`
+measures it; CI does not print the 40 µs, about 35 s of job time.)
 
 **The rebuild is "the same, cleaner"** (decisions 7 and 8). A unit route behind a *Multiply* becomes a route with
 that depth; an *Add* into a pitch becomes a route in semitones; a *Map range* into a cutoff becomes a route with a
@@ -198,10 +202,11 @@ Part A, on `feat/engine-pi`.
 5. **Goldens permanent and the gate.** First a CI run that prints each render's fingerprint distance on Linux. Then
    the golden test in `npm test` (fingerprints), `npm run golden` for *exact*; the gate's test per Factory item; the 40
    µs asserted in the measure run; ADR-0012 rule 8's wording; `docs/dev/verification.md`. *Check:* `npm test` runs 184
-   golden comparisons and the gate, locally and in CI, green; a render changed on purpose (a gain of 0.5 dB in a
-   scratch commit) fails the golden test; the suite's time before and after. If Linux does not reproduce a fingerprint
+   golden comparisons, and the gate runs beside it (`npm run test:gate`), locally and in CI, green; a render changed on purpose fails the golden test (the
+   step's first act measured that the fingerprints alone let a gain of 0.5 dB pass; with decision 16 `npm test`
+   also fails on a render's bytes, so 0.5 dB fails it, and the step states what the fingerprints alone catch); the suite's time before and after. If Linux does not reproduce a fingerprint
    within its tolerance, stop: that render's cause is found before anything is loosened. *Senior.*
-6. **The merge.** The docs the merge needs (STATUS, the decisions table, BACKLOG T12); pull request 11
+6. **The merge.** The docs the merge needs (STATUS, the decisions table); pull request 11
    out of draft; CI green; merged by the owner. *Check:* `main` holds the branch's tree; CI on `main` is green; the
    site still serves the old build.
 
@@ -275,7 +280,7 @@ Part B, on `main`, a short branch a step.
 ## Verification
 
 * The exit criteria above.
-* `npm run typecheck`, `npm test` (with the goldens and the gate), `npm run golden` (*exact*), the link check, every
+* `npm run typecheck`, `npm test` (with the goldens), the preset gate's own run, `npm run golden` (*exact*), the link check, every
   smoke group and the audio specs, before the merge and before the tag.
 * The CPU harness and the allocation probe against I5's final figures; five `steady` worklet runs.
 * The measured listening pass's page, and step 4's test against the published build.
@@ -286,7 +291,7 @@ Part B, on `main`, a short branch a step.
 
 Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
 2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
-are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20.
+are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20; row 16 was added and signed that day.
 
 1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
    `main` on one machine. Cost: `main` carries the new engine under the old content until the tag, and the deploy
@@ -339,6 +344,19 @@ are open; row 14 was added and signed the same day; row 15 was added and signed 
     check then reads "the message names the file's version". Cost: an ADR's wording and one string with its three
     tests. Otherwise: `main` is tagged at `534bcfa` before the merge, as first written (pushing that tag starts no run and
     publishes nothing: the workflow at that commit has no tag trigger). Due before step 4.
+
+16. **Whether CI also fails when a render's bytes differ from the manifest's** (added 2026-12-20; signed off by
+    the owner the same day: yes, as recommended). Found in
+    step 5: Linux x64 gives the manifest's bytes for all 61 renders, on another Node patch than the Mac's, and the
+    fingerprints that gate `npm test` let a gain of 0.5 dB on every render pass (their tolerances are 1 dB for a
+    settled render and 6 dB for one with seeded randomness). Recommended: yes, `npm test` fails on a byte mismatch
+    too, so CI holds what `npm run golden` holds on the owner's Mac with the WAVs, and a render that changes on
+    purpose is retaken in the commit after it and pushed with it, as it is today (the script that retakes refuses a
+    tree with changes). Cost: ADR-0012 turned "goldens as hashes" down because a
+    harmless float change fails them, so its text changes; a Node update that moves the last bits of `Math.sin` or
+    `exp` turns CI red with no change of ours until the set is retaken. What would change it back: the first such
+    update. Otherwise: the fingerprints alone gate, as step 5 builds it, and a small change is caught only on the
+    Mac. Not due before any step; the merge (step 6) is the natural moment.
 
 ## What I5 left for I6
 
@@ -489,3 +507,36 @@ the two. Gotchas has the trap; T23 is gone. Left, not looked at: two specs press
 at once (`pulse/commands.smoke.spec.ts` about line 101, `library.smoke.spec.ts` about line 236); a rename field is
 not a Radix menu. Commit: `28b0d8a`.
 
+
+Step 5: goldens permanent and the gate (senior; two review rounds and three rework rounds, the first on the
+coordinator's reading against ADR-0015, the second on the reviews' findings, the third on ten small ones; no blocker
+in the second review). Decision 16 was signed off on 2026-12-20 after the first act's Linux run (61 of 61 renders
+give the manifest's bytes), so the step gates on bytes beside the fingerprints. Done: the three golden files run in
+`npm test` (184 tests: content's 61 and its list check, 61 note identities, 61 plan form against patch form), with no
+WAV read, and CI runs the same; content fails a render over its fingerprint tolerance, and a render whose WAV bytes
+differ from the manifest's sha256 (`GOLDEN_BYTES=0` switches that off, for a Node update that moves the last bits).
+`npm run golden` adds exact mode against the WAVs, and holds the bytes too: the first review found that one sample
+moved by its last bit failed `npm test` and passed `npm run golden`, since exact mode allows 1e-6.
+`GOLDEN_EXACT=0 npm run golden` leaves both out, for a change of sound before its retake. `npm run golden:report`
+stays, failing on no distance, and is no CI step any more: every golden run prints its summary. The check, on the
+Apple M3 Pro: a gain of 0.5 dB on every render fails `npm test` on the bytes of all 61, and `npm run golden`; on
+fingerprints alone (`GOLDEN_BYTES=0`) 0.90 dB passes, 0.91 dB fails two settled renders and 6.00 dB fails 48. The
+preset gate is `tests/preset-gate.test.ts`, run by `npm run test:gate` and by CI after `npm test`: a test for each
+of the 50 Factory items (26 instruments, 10 audio effects, 2 note effects, 12 clips), each finite and audible, two
+renders alike, a render after save and reload like the one before, and an instrument's peak at most 0.97 on the held
+note `factory.test.ts` plays (the two share `held-note.ts`; `factory.test.ts` asserts what it did). The 40 µs is
+asserted in `tests/measure/engine-presets.measure.test.ts` (`overBudget`, and `missingPerVoice`, which fails when a
+Factory instrument has no per-voice row): 26 rows, the dearest the organ stab at 20.2 to 21.0 µs. ADR-0012 rules 6
+and 8 and its Options say what decisions 6 and 16 decided. Found: the plan had the gate loosely. It put 0.97 on the
+six-bar phrase, where 8 of the 50 items are above it (five of them sounds: BACKLOG L12), and the gate into `npm test`;
+ADR-0015 has today's bound as `factory.test.ts` measures it and a suite of its own, and the plan's Design is
+corrected. The suite's time: `npm test` 61.7 to 62.3 s before, 83 to 86 s after (CPU 597 s to about 750 s); the gate
+26 to 27 s; `npm run golden` 38 s. Left: ADR-0015's Consequences run the gate "in CI", and its CPU part runs only in
+`npm run measure`, which CI does not run (BACKLOG T24: the ADR's sentence or about 35 s of CI, the owner's call); an
+audio effect that does nothing passes the gate, the Starters' sine being audible through it (L13, for L7); the
+flagship voice's own row waits for decision 12; rows 200 and 232 of the decisions table still say the golden test
+is armed by hand and cite T12, which is gone (step 6); `block-mode.golden.test.ts` reads its switch so that "0" is
+on; `golden-report.ts` has no unit test. T21 (`cpu-build.test.ts`'s buffer floor) failed once in ten full runs on
+this tree; the owner approved its change on 2026-12-20, a commit of its own after this one. Gate: typecheck clean;
+8570 unit tests (8384, the 184 golden and 2 new); the gate 50; golden 184, exact for 61, 61 of 61 on bytes;
+smoke 286 passed (the audio specs not run: no engine or app code changed); 191 doc files resolve.

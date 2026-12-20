@@ -15,16 +15,13 @@ import { referenceRenders, renderReference } from '../harness/references'
  * * the children of one note (the notes that share its source, channel and origin numbers, a clip note and its arpeggio steps, echo
  *   repeats and chord notes) all have different paths, the note's own among them when it is heard too (`note-path.ts`).
  *
- * Run: npm run golden (with GOLDEN=1, as the reference check).
+ * Runs in `npm test` (and so in CI) and in `npm run golden`; it reads no WAV.
  */
-
-const armed = Boolean(process.env.GOLDEN)
 
 /** What every reference render played, for the totals at the end. */
 const totals = { notes: 0, families: 0, children: 0 }
 
-describe.runIf(armed)('note identities over the shipped content', () => {
-  if (!armed) return
+describe('note identities over the shipped content', () => {
   afterAll(() => {
     // The sweep reached notes that effects made: families of more than one note.
     expect(totals.children).toBeGreaterThan(0)

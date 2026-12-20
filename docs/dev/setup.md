@@ -23,16 +23,20 @@ Which group to run when is in [verification](verification.md).
 On Linux, install the browser's system dependencies with `npx playwright install --with-deps chromium`. Failures keep
 screenshots and traces in `test-results/` and an HTML report in `playwright-report/`.
 
-The engine's harness runs in Node and only when asked (keep the machine quiet, see
-[verification](verification.md#the-cpu-harness)):
+The engine's measurements run in Node and only when asked (keep the machine quiet, see
+[verification](verification.md#the-cpu-harness)). The golden renders run in `npm test`, on their fingerprints and their
+bytes; `npm run golden` adds the WAVs, and the preset gate is a run of its own
+([verification](verification.md#golden-renders)):
 
 ```bash
 # every file in tests/measure, one process each, on native modules
 npm run measure
 # one of them; MEASURE_OUT_DIR=<folder> also writes its JSON
 npm run measure -- tests/measure/engine-nodes.measure.test.ts
-# the golden check over the reference set (27 to 36 s on an Apple M3 Pro)
+# the golden check with the WAVs: what npm test holds, and every frame (38 to 39 s on an Apple M3 Pro)
 npm run golden
+# the preset gate: a test per Factory item (about 27 s on an Apple M3 Pro)
+npm run test:gate
 # render the reference set
 node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/engine-harness/render-references.ts
 # render it again and check every hash
@@ -40,8 +44,8 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
 ```
 
 The reference WAVs go to `renders/<commit>/` at the repository root, which git ignores: each checkout and worktree
-renders its own set (`SFX_RENDERS_DIR` points elsewhere). Without them `npm run golden` checks the fingerprints in
-`docs/measurements/engine-pi-i4a/` only. What each measurement and each golden mode covers is in
+renders its own set (`SFX_RENDERS_DIR` points elsewhere). Without them `npm run golden` holds what `npm test` holds, the
+fingerprints and the bytes the manifest in `docs/measurements/engine-pi-i5/` records. What each measurement and each golden mode covers is in
 [verification](verification.md#the-cpu-harness).
 
 Profiling the UI's per-frame work: `scripts/profile-status.cjs` (setups and usage in its header). The F1 capacity

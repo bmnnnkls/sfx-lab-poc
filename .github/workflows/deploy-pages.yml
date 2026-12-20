@@ -30,9 +30,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # I6 step 5, first act: print every golden render's fingerprint distance on Linux, without gating on it (the mode
-      # exits 0 whatever the distances; a render that throws still fails). To be replaced when the goldens run inside npm test.
-      - run: npm run golden:report
+      # The preset gate (ADR-0015 rule 6, I6 step 5): a suite of its own, not in npm test; a failing item fails the job.
+      - run: npm run test:gate
       - run: npx playwright install --with-deps chromium
       - run: npm run test:smoke
       - uses: actions/upload-artifact@v4

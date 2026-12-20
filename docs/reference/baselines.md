@@ -720,11 +720,31 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
   fix row 49's after equals its before over the first 0.5 s exactly. No reference render moved (`render-references.ts --verify`
   61 of 61, `npm run golden` 184 exact), the reverb's probe rows read 0, `modulation/reverb/predelay` 5.94 to 6.08 µs (unchanged).
 
+## Engine PI, I6
+
+* **The golden renders on Linux** (2026-12-20, step 5's first act, the tree at `27431dc`; method `npm run golden:report`, the
+  report mode, run by CI after `npm test`, run 50678524919 on pull request 11, and by hand on the Mac). CI's platform line:
+  linux x64, Node v24.24.0, V8 13.6.233.17-node.66, Intel Xeon Platinum 8573C (GitHub's `ubuntu-latest`); the Mac's: darwin
+  arm64, Node v24.22.1, V8 13.6.233.17-node.58, Apple M3 Pro. Both read 0 of 61 renders over a tolerance, 0 of 1017688
+  fingerprint cells moved, and 61 of 61 renders giving the WAV bytes the manifest records, on two Node patches. The renders
+  took 41.1 s there and 25.7 and 25.8 s on the Mac (two runs).
+* **What the golden check catches** (2026-12-20, step 5, the Apple M3 Pro, `e5a925f` with step 5 in the tree; method: a
+  scratch edit of `content.golden.test.ts` that scales every fresh render by one gain, or flips the lowest bit of one sample,
+  run as `npm test` runs the file, with `GOLDEN_BYTES=0`, and as `npm run golden` with the WAVs, then reverted). With the bytes
+  gating, 0.5 dB fails all 61 in `npm test`, as in `npm run golden`, and one bit of one sample of *demo* scene 1 fails that
+  render in both (exact mode's 1e-6 alone lets it through). On the fingerprints alone (`GOLDEN_BYTES=0`) a settled render fails
+  from 0.91 dB (2 renders; 0.90 passes) and a stochastic one from 6.00 dB (20 of 33; 5.99 passes).
+* **The preset budget** (2026-12-20, step 5, the Apple M3 Pro, `e5a925f` with step 5 in the tree; method
+  `npm run measure -- tests/measure/engine-presets.measure.test.ts`, which now asserts ADR-0015 rule 6's 40 µs over the
+  Factory's per-voice rows and that every Factory instrument has one; three runs, a one-minute load of 3.8, 11.0 and 6.3
+  before): 26 rows, none missing, the dearest *organ stab* 20.17, 21.04 and 20.79 µs, *bells* 17.64, 17.77 and 17.85,
+  *drops* 13.05, 13.22 and 13.71. A run takes 21 s.
+
 ## Bit-for-bit references
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
-the Starters' tracks and the Factory's items), each with a fingerprint in git and a WAV outside it
-([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `699f763`, step 13), is in
+the Starters' tracks and the Factory's items), each with a fingerprint and its bytes' sha256 in git and a WAV outside it;
+`npm test` holds every render to its fingerprint and its bytes ([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `699f763`, step 13), is in
 [measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md) (51 renders moved by the band-limited oscillator, 50 by the
 state-variable filter, none by the denormal flush, *organ stab* by four spare voices: [step 5](../measurements/engine-pi-i5/step-5-moved-renders.md),
 [step 6](../measurements/engine-pi-i5/step-6-moved-renders.md), [step 10](../measurements/engine-pi-i5/step-10-moved-renders.md),
@@ -789,3 +809,13 @@ The main development machine (12 logical cores), on `feat/library-improvements`:
 * **`npm test` after I3a** (2026-11-16, `414d33a` with step 7): 369 files (8 skipped) and 4534 tests (7 skipped) in 18 s. `npm run golden` takes
   about 35 s (62 tests, exact mode with the WAVs).
 * **`npm test` after I3b** (2026-11-17, `e5b51e4` with step 8): 389 files (9 skipped) and 4809 tests (8 skipped) in about 24 s.
+* **`npm test` with the goldens** (2026-12-20, I6 step 5, the M3 Pro, `/usr/bin/time -p npm test`, three runs each, one after
+  another, so each set's later runs start at the load the earlier ones leave: 3.3 and 2.7 before the first of each set, 26 to
+  42 during): at `e5a925f` 8384 tests (21 skipped) in 62.3, 61.7 and 61.8 s wall, 598.6, 597.1 and 595.0 s of CPU (user and
+  system); with step 5 8569 tests (the 184 golden tests and a unit test of the preset budget; 21 skipped; 8570 since, with a unit
+  test of `missingPerVoice`) in 71.1, 69.7 and
+  80.0 s wall (the third began at a load of 30.6), 745.6, 743.4 and 755.9 s of CPU: about 9 to 18 s and 150 s more. In a full
+  run `plan-form.golden.test.ts` takes about 64 s, `content` 48 and `note-identity` 40, beside the longest file,
+  `dormancy-twin` (67 s); without `note-identity` the run saves about 4.5 s and 37 s of CPU, the most that sharing its renders
+  with `content` could save. `npm run golden` takes 38 to 39 s (184 tests, exact for 61 with the WAVs). The preset gate,
+  `npm run test:gate` (50 tests, its own run): 26.6 s wall, 28.3 s of CPU.

@@ -10,6 +10,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **Only Chromium is installed for Playwright** on the main development machine. The Firefox and WebKit builds
   matching the installed Playwright version are not downloaded, and Firefox isn't installed. So "checked in Firefox
   and Safari" has not happened for any redesign round ([BACKLOG](../BACKLOG.md#verification-debt) V3).
+* **Vitest hides a passing file's `console.log` under a coding agent.** It reads `CLAUDECODE` or `AI_AGENT` and then shows
+  the console only of tests that fail, so a summary a test prints with `console.log` is missing from an agent's run and there
+  in a person's terminal and in CI. A line that must be seen in every run goes to `process.stdout.write`, as the golden
+  test's summary does. *(engine PI I6, step 5)*
 * **Automated key presses prove nothing about browser shortcuts.** Playwright and DevTools-driven browsers deliver
   every key to the page, even ones the real browser would keep (⌘T, ⇧⌘P in Firefox). Browser-reserved keys must be
   checked by hand. *(round 10)*
@@ -239,11 +243,18 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   Tests of ramps, of a voice's first block or of a stolen voice moved onto `gain` kept passing with `restartStage`
   deleted. Test a block-rate rule on a block-rate parameter (pan, `constant.value`), and keep the audio-rate variant
   beside it. *(engine PI I2, step 5; I3b step 4)*
-* **The content's sound is held by the golden renders, not by hashes.** An engine change that must leave the shipped
-  content as it was passes `npm run golden` in exact mode; one that changes the sound on purpose retakes the references after
-  a listening check of the renders that changed ([verification](verification.md#golden-renders)). Only a node alone keeps
+* **The content's sound is held by the golden renders.** An engine change that must leave the shipped content as it was
+  passes `npm test` (the fingerprints and the bytes) and `npm run golden` in exact mode; one that changes the sound on purpose
+  retakes the references after the renders that changed are compared by the hearing measures, and listened to only where
+  those leave a render open ([verification](verification.md#golden-renders)). Only a node alone keeps
   hashes of its own (`sampler.node.test.ts`); the golden set plays no sample. `monoAt` rounds through a `Float32Array`, as the
   mono mix of a stereo sample always has. *(round 11a, engine PI I2)*
+* **A golden that is red in `npm test` for its bytes alone.** The failure gives the render's fingerprint distance and the
+  cells that moved. Many cells is a change of sound: meant, retake the set at the change's commit
+  (`render-references.ts`) and push the two commits together; not meant, a fault. Every render failing with 0 cells moved is
+  last-bit noise, most likely a Node update moving the last bits of `Math.sin` or `exp`: `GOLDEN_BYTES=0` keeps the
+  fingerprints gating until the set is retaken on that Node ([verification](verification.md#golden-renders)). *(engine PI I6,
+  step 5)*
 * **A renamed field in a library record needs the catalog's and the bundle's bump.** A bundle import compares each
   revision with its sanitized form, whole, and refuses a difference, and a stored catalog is inserted without sanitizing,
   so a record that holds the old name fails its import, or loses its link, even where the signatures keep their shape
@@ -455,6 +466,6 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   a branch not taken (V8 makes the context on every call); `Map` and `Set` `clear` (a new table); `array.length = 0` on
   a list of 16 or more (it frees the storage). A node row can read clean alone while the same node allocates in a
   scene, so the scene rows decide. *(engine PI I1, step 7)*
-* **A fresh checkout or worktree has no `renders/`**, so `npm run golden` checks the fingerprints only and skips the
-  *exact* mode (its summary line says how many renders it checked exactly). Render the set (`render-references.ts`,
+* **A fresh checkout or worktree has no `renders/`**, so `npm run golden` holds what `npm test` holds (the fingerprints
+  and the bytes) and skips the *exact* mode (its summary line says how many renders it checked exactly). Render the set (`render-references.ts`,
   [setup](setup.md)) or point `SFX_RENDERS_DIR` at a folder that has it. *(engine PI I0, step 6)*

@@ -10,10 +10,9 @@ import { referenceRenders } from '../harness/references'
  * where it applies them, bit for bit. The reference renders themselves run the plan form (`Bounce`); this holds the patch form, which
  * the tests and the tools still write, to it.
  *
- * Run: npm run golden (with GOLDEN=1, as the reference check).
+ * Runs in `npm test` (and so in CI) and in `npm run golden`; it reads no WAV.
  */
 
-const armed = Boolean(process.env.GOLDEN)
 const BLOCK = 128
 
 /** Both channels of the body of a reference render: its scene launched as the bounce launches it, for its bars at its tempo. */
@@ -35,8 +34,7 @@ const body = (commands: readonly EngineCommand[], strict: boolean, sampleRate: n
   return out
 }
 
-describe.runIf(armed)('the plan form and the patch form of every shipped project', () => {
-  if (!armed) return
+describe('the plan form and the patch form of every shipped project', () => {
   for (const spec of referenceRenders()) {
     it(spec.id, { timeout: SLOW }, () => {
       const project = spec.project()

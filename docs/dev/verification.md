@@ -35,7 +35,9 @@ load-sensitive, and `test:browser` runs them after the smoke groups, so the two 
 When to run what:
 
 * **While working on a feature**: its group (`npm run test:smoke:group -- smoke-samples`) and `npm run test:watch`.
-* **Before a commit**: `pulse` and the groups of the paths the commit changes.
+* **Before a commit**: `pulse` and the groups of the paths the commit changes; `npm run test:gate` too when it changes the
+  Factory's content or what the Factory is captured from (`core/examples/factory`, `core/examples/tech-house`,
+  `core/examples/generative`, `core/examples/builder.ts`, `core/examples/tracks.ts`, `core/library`).
 * **At the end of a plan step, and before merging**: every smoke group (`npm run test:smoke`), and the audio specs
   when `core/engine`, `core/dsp`, `core/instrument` or `audio/` changed. Changes to `core/engine`, `core/dsp`,
   `core/persistence`, `storage`, `app`, the project store, `support/`, the configs or the lockfile run every group even
@@ -44,7 +46,8 @@ When to run what:
   Its `npm test` leaves out the files in `CI_EXCLUDED_TESTS` (`vite.config.ts`, read when `CI` is set): they need more
   memory or time than the runner (4 cores, 16 GB) has to spare. They are `dormancy-twin.test.ts` and
   `dormancy-differential.test.ts` ([BACKLOG](../BACKLOG.md#testing-infrastructure) T18). A local `npm test` runs every
-  file, so the gate still runs them. The golden renders are not in CI either (T12).
+  file, so the gate still runs them. The golden renders run in it on their fingerprints and bytes
+  ([golden renders](#golden-renders)); after it CI runs the preset gate, `npm run test:gate` ([below](#the-preset-gate)).
 * **Not at the same time**: two browser-test runs in one checkout, or unit tests beside a smoke run
   ([gotchas](gotchas.md#browser-tests)). A known flaky spec (BACKLOG V6) is rerun alone before it counts as a failure; no
   retries.
@@ -110,7 +113,8 @@ helper is compared with the old expression by `Object.is` over a sweep that incl
 
 The harness's own code is tested in `npm test` (`tests/harness/*.test.ts`), including the golden harness's self-checks:
 a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails *exact*, a 1.5 dB one fails *settled*, a
-1e-7 perturbation passes *exact*. The measurements and the golden check over the reference set run only when asked.
+1e-7 perturbation passes *exact*. The measurements run only when asked; the golden check over the reference set runs in `npm test` on the fingerprints,
+and against the WAVs in `npm run golden`.
 
 Unit tests sit beside the code; `core/examples/route-fixture.ts` holds the shared modulation-route fixtures (exported from `examples/index.ts`) for tests of anything that copies or compares a wire. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
@@ -357,15 +361,43 @@ what V8 inlined into it, so `ALLOC_SITES=noinline` repeats the whole run with in
 
 A render of the shipped content, stored as audio, answers "did the sound change?" when no one can listen. The reference set
 is 61 renders (both examples' scenes, the demo project's, the Starters' tracks and the Factory's items), described in the
-first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after a
-listening check of the renders that changed: the manifest, the fingerprints and the list of what changed are in
+first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after the
+renders that changed are compared by the hearing measures ([below](#hearing-measures)), and listened to where those leave
+a render open: the manifest, the fingerprints and the list of what changed are in
 [measurements/engine-pi-i5](../measurements/engine-pi-i5/step-5-moved-renders.md) (`references.json`, `fingerprints/`;
 `MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder; the set before it stays in
 [measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md)). The set the engine work started from stays in
 git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
-`npm run golden` is `GOLDEN=1 vitest run tests/golden`: it renders every entry of `references.json` again and compares it
-with the reference in the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8).
-Without `GOLDEN` the test reads nothing; with it, a missing manifest fails. The check takes 27 to 36 s on an Apple M3 Pro.
+`tests/golden/content.golden.test.ts` renders every entry of `references.json` again and compares it with the reference in
+the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8), and checks that the manifest
+lists exactly the set; `note-identity.golden.test.ts` (the note identities, [below](#comparing-with-the-commit-before)) and
+`plan-form.golden.test.ts` (the plan form against the patch form, ADR-0010 rule 1) sweep the same renders and read nothing
+stored. These 184 tests run in `npm test`, and so in CI; a missing
+manifest fails them. What content compares depends on the command:
+
+| Command | Set | Content compares | Fails on |
+|---|---|---|---|
+| `npm test` (CI too) | nothing (`SFX_RENDERS_DIR` is not read) | the fingerprints, *settled* and *stochastic*, and each render's WAV bytes against the manifest's sha256; no WAV is read | bytes that differ; a band over 1 dB (settled) or 6 dB (stochastic), a stochastic render's length off by more than a block, the list; the note identities; the plan form against the patch form, bit for bit |
+| `GOLDEN_BYTES=0 npm test` | `GOLDEN_BYTES=0` | the fingerprints alone | as `npm test`, but not the bytes |
+| `npm run golden` | `GOLDEN=1` | all `npm test` compares, each settled render first lined up on the WAV, and *exact* against every WAV in the renders folder | all `npm test` fails on, and a frame over 1e-6 or a WAV whose sha256 is not the manifest's; with no WAV in the folder, exactly what `npm test` holds |
+| `GOLDEN_BYTES=0 npm run golden` | `GOLDEN=1 GOLDEN_BYTES=0` | as `npm run golden` | as `npm run golden`, but not the fresh render's bytes (a WAV whose sha256 is not the manifest's still fails) |
+| `GOLDEN_EXACT=0 npm run golden` | `GOLDEN=1 GOLDEN_EXACT=0` | the fingerprints, lined up on the WAVs that are there | the fingerprints, not the bytes or the frames |
+| `npm run golden:report` | `GOLDEN_REPORT=1`, content only | as `npm test`, with a line per render | no distance; a render that throws or a manifest that does not match the set |
+
+Every run prints content's summary: how many renders are over a tolerance (and, when any are, how many failed on their
+bytes alone, by name), the worst ratio of distance to tolerance per
+measure, the fingerprint cells that moved, how many renders give the WAV bytes the manifest records (`bits: 61 of 61`), and
+the platform. The bytes gate in `npm test` and `npm run golden` beside the fingerprints (ADR-0012 rule 6), since Linux x64 in
+CI gives the manifest's bytes for all 61 ([baselines](../reference/baselines.md#engine-pi-i6)): a gain of 0.5 dB on every
+render fails all 61, and one bit flipped in one sample fails that render, both measured on the Apple M3 Pro and holding
+on Linux because its bytes are the same, which exact mode's 1e-6 lets through. The fingerprints alone (`GOLDEN_BYTES=0`) let more through, measured with
+one gain on every render: a settled render fails from 0.91 dB (0.90 passes), a stochastic one from 6.00 dB (5.99 passes).
+
+A red golden in `npm test` names the render, says its bytes differ from the manifest's, and gives its fingerprint distance
+and the cells that moved. Many cells moved is a change of sound: if it was meant, retake the set (below); if not, it is a
+fault. Every render's bytes moved with 0 cells moved is last-bit noise, most likely a Node update that moved the last bits
+of `Math.sin` or `exp`: `GOLDEN_BYTES=0` leaves the fingerprints gating (in CI too, set on the workflow's `npm test` step)
+until the set is retaken on the new Node.
 
 | Mode | Passes when | For | Limit |
 |---|---|---|---|
@@ -377,11 +409,9 @@ Without `GOLDEN` the test reads nothing; with it, a missing manifest fails. The 
 WAV that is present still lines a settled render up. It is for changes that alter the sound on purpose before the
 references are retaken. `GOLDEN_BLOCK_MODE=1 npx vitest run tests/golden/block-mode.golden.test.ts` renders every entry with
 block mode on and off (`setBlockModeDefault`, ADR-0005) and holds them within 1e-6 of each other; it needs no WAV.
-`npm run golden:report` (`GOLDEN_REPORT=1` on `content.golden.test.ts`) makes the comparison a fresh checkout makes, on the
-fingerprints alone with no WAV read, and prints a line per render (its class, each measure's distance against its tolerance
-and the ratio, the fingerprint cells that moved, the sha256 of the fresh render beside the manifest's) and a summary with the
-platform, failing on no distance. CI runs it after `npm test` to show whether Linux x64 reproduces the fingerprints taken on
-darwin arm64 (BACKLOG T12) before the golden test moves into `npm test` (I6 step 5).
+`npm run golden:report` prints `npm test`'s comparison as a table, a line per render (its class, each measure's distance
+against its tolerance and the ratio, the fingerprint cells that moved, the sha256 of the fresh render beside the manifest's),
+for a person and a script; it is how a platform's distances are read (`golden-report.ts`).
 
 The fingerprint is the energy in 28 third-octave bands from 40 Hz to 20 kHz per STFT frame (4096 Hann, hop 2048), kept
 in git (`fingerprints/<id>.json`). *Settled* averages power over 8 frames, floors each cell at max(−80 dBFS, the
@@ -390,8 +420,9 @@ there, first aligns the renders on their global lag within one block. A failure 
 band that moved most.
 
 The WAVs are not in git. They live in `renders/<commit>/<id>.wav` at the repository root (gitignored, so each checkout
-and worktree has its own; `SFX_RENDERS_DIR` points elsewhere). With them the check runs *exact* as well as the
-fingerprint modes; without them (a fresh checkout) only the fingerprints, which need nothing outside git.
+and worktree has its own; `SFX_RENDERS_DIR` points elsewhere). With them `npm run golden` runs *exact* as well as the
+fingerprints and the bytes; without them (a fresh checkout) it holds what `npm test` holds, the fingerprints and the bytes,
+which need nothing outside git.
 `scripts/engine-harness/render-references.ts` writes the set, and refuses a dirty tree unless `--allow-dirty`, and a
 render that is not finite or not audible; `--verify` renders again and compares every sha256 with the manifest (it writes nothing):
 
@@ -401,11 +432,47 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
 ```
 
 At the manifest's commit a second render reproduces every hash; at a later one a mismatch means the engine's output
-changed. The check runs only with `GOLDEN=1`, by hand: it is not in `npm test`, which it would lengthen by 27 to 36 s,
-and not in CI. It is part of the gate for a change to an engine path (`core/engine`, `core/dsp`, `core/instrument`,
-`audio/`: run `npm run golden` beside the audio specs). The references are retaken on purpose, after a
-listening check, when a change is meant to alter the sound ([ADR-0012](../decisions/adr/0012-determinism.md) rule 8); a
-reseed moves the *stochastic* renders the same way.
+changed. `npm run golden`, with the WAVs, is part of the gate for a change to an engine path (`core/engine`, `core/dsp`,
+`core/instrument`, `audio/`: run it beside the audio specs): where `npm test` says only that a render's bytes moved, exact
+mode names the channel and the frame that moved most, and by how much, against the WAV.
+
+The references are retaken on purpose when a change is meant to alter the sound, a reseed included
+([ADR-0012](../decisions/adr/0012-determinism.md) rule 8). From the change until the retake, `npm test` and `npm run golden`
+fail every render that moved at all, by its bytes (and `npm run golden` by exact mode where it moved by more than 1e-6). `GOLDEN_EXACT=0 npm run golden` shows
+that the moves stay within the fingerprints' tolerances where they should; the moved renders are compared with the hearing
+measures ([below](#hearing-measures)) and listened to where those leave a render open. Then the change is committed (the
+script refuses a dirty tree), the set is rendered at that commit and committed straight after it with a list of the renders
+that moved, as the campaign folder's `step-*-moved-renders.md` are; `--verify`, `npm test` and `npm run golden` pass on it.
+The change's own commit is red in `npm test` until then, so the two go together into one push.
+
+## The preset gate
+
+`tests/preset-gate.test.ts` is the structural part of [ADR-0015](../decisions/adr/0015-macros-and-presets.md) rule 6, which
+the rule's scope holds the Factory to in the PI: a test per Factory item (50), named by its id. As ADR-0015's Consequences
+have it, it is a suite of its own, not in `npm test`: `npm run test:gate` (`PRESET_GATE=1`; without it the file collects no
+test), run before a Factory change and in CI, after `npm test`, where a failing item fails the job. It takes about 27 s on an
+Apple M3 Pro.
+
+Each item plays the reference phrase as `tests/harness/preset-gate.ts` sets it up, rendered as the reference renders are (the
+bounce, 6 bars, up to 4 s of tail, 48 kHz): an instrument on a track of its own, and an audio effect over the Starters' sine
+playing it, on the track, a return or the master as its input says (both as the CPU harness plays them); a note effect is
+the sine's note graph, and a MIDI clip the sine's clip. On that render every item is held to:
+
+* finite, and audible: the peak above 0.001 (`FACTORY_AUDIBLE_PEAK` in `src/core/examples/factory/held-note.ts`);
+* a second render the same bit for bit ([ADR-0012](../decisions/adr/0012-determinism.md) rule 1);
+* its project saved and reopened (`serializeProject`, `parseProject`) with no warning, and rendering the same bit for bit.
+
+The phrase's peak is printed for every item and named in every failure's label, the held note's failures included; the
+phrase's peak has no bound of its own. The level is held where ADR-0015's
+scope keeps it, "today's bound": an instrument's held note, as played and after a Randomize roll, under 0.97
+(`playHeldNote` and `FACTORY_PEAK_LIMIT`, the render and bound `factory.test.ts` holds too). An effect, a note effect or a clip
+has no peak bound. The checks are soft, so a failure lists every check the item failed. Rule 6's 40 µs per voice per
+block, a voice with all its lanes, is asserted by `npm run measure` over every Factory instrument's per-voice row
+(`engine-presets.measure.test.ts`, `overBudget` in `cpu-presets.ts`), which also fails when a Factory instrument has no
+per-voice row (`missingPerVoice`; none has today). CI does not run it (`npm run measure -- tests/measure/engine-presets.measure.test.ts`, that file
+alone, 21 s on an Apple M3 Pro; BACKLOG T24). The gate
+cannot tell an audio effect that does nothing from one that works, as the sine under it is audible either way (BACKLOG
+L13).
 
 ## Quality tests
 
@@ -501,8 +568,8 @@ A change that is meant to move the sound by one cause only is checked by putting
 blocks' step rendered the 61 references again with every track split at every note as before, and all 61 of the previous set's sha256
 hashes came back, so nothing but the splitting had moved. Two more techniques belong to note events. A list that grows by doubling is
 tested with a case that fills it one past its capacity (`notefx/list-growth.test.ts`, `engine/list-growth.test.ts`); the trap is in
-[gotchas](gotchas.md). Note identities are swept over the reference renders by `tests/golden/note-identity.golden.test.ts` (under
-`npm run golden`): every note-on of the 61 renders, 3795 of them, and no two notes of different origin share an identity.
+[gotchas](gotchas.md). Note identities are swept over the reference renders by `tests/golden/note-identity.golden.test.ts` (in
+`npm test` and `npm run golden`): every note-on of the 61 renders, 3795 of them, and no two notes of different origin share an identity.
 
 ## Swaps: installs, builds and the dip
 

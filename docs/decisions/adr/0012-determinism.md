@@ -44,23 +44,32 @@ deciders: project owner
 6. **A golden render is reference audio, compared within a tolerance.** The harness (I0) renders a scene or a reference
    patch in Node and compares it with the stored reference: a maximum absolute frame difference (1e-6 for a port that
    must be neutral), and for settled sound a spectral fingerprint (band energies over time, averaged over a third of a
-   second and floored relative to the loudest band) within a dB tolerance, so float noise never fails a test and a real
-   change always does. Renders with seeded random sources can't match after a reseed (rule 1), even in their long-term
-   spectrum; they get a coarse guard, and a reseed retakes their goldens after listening (rule 8).
+   second and floored relative to the loudest band) within a dB tolerance, so float noise never fails the fingerprint
+   check and a change beyond its tolerance always does. The committed sha256 of each render holds the rest: `npm test`
+   fails when a render's bytes differ from the manifest's, so an intended change comes with a retake of the set,
+   rendered at the change's commit and committed straight after it. Renders with seeded random sources can't match
+   after a reseed (rule 1), even in their long-term spectrum; they get a coarse guard, and a reseed retakes their
+   goldens (rule 8).
 7. **Reference audio stays out of git.** The WAVs live in a gitignored folder (`renders/`, or wherever
    `SFX_RENDERS_DIR` points); the harness commits their sha256, the
    fingerprints, the commit they were rendered at and the script that renders them, so anyone can regenerate and
    verify them (BACKLOG W2 wants the existing logs out for the same reason).
 8. **Goldens follow the sound.** I0 takes references of today's content for listening. An iteration that changes the
    sound on purpose (I2, I3, I5) retakes the goldens at its end, after a listening check; from the merge (I6) they are
-   permanent, and an intended change is accepted by listening and updating the golden (IDEAS F8).
+   permanent, and an intended change is accepted by the measured comparison (the hearing measures,
+   [verification](../../dev/verification.md#hearing-measures)), and by listening where it leaves a render open, then by
+   updating the golden (IDEAS F8).
 
 ## Options considered
 
 * **Seed by slot (status quo).** It breaks once allocation changes with background-built voices and spare fade voices.
 * **Seed by note-on counter (chosen).** Stable under any allocation strategy.
-* **Goldens as hashes.** Bit-exact, so every harmless float change fails; and every intended change needs a listening
-  pass anyway.
+* **Goldens as hashes alone.** Bit-exact, so every harmless float change fails; and every intended change needs a
+  comparison of what changed anyway.
+* **Hashes beside the fingerprints (chosen).** Linux x64 gives the same bytes as darwin arm64, so the hashes hold in CI
+  what the fingerprints let through (a gain of under 0.91 dB on a settled render, under 6.00 dB on a stochastic one).
+  The cost: a Node update that moves the last bits of `Math.sin` or `exp` fails them with no change of ours; then the
+  byte check is switched off (`GOLDEN_BYTES=0`), the fingerprints still gate, and the set is retaken.
 * **Goldens in git.** Tens of megabytes per set, in a repository already carrying 150 MB of logs.
 
 ## Consequences

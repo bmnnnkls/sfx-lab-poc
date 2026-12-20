@@ -91,7 +91,7 @@ now with routes, 13.1 µs against the 40 µs budget; the allocation probe as I1 
 ([baselines](reference/baselines.md#engine-pi-i2), [campaign](measurements/engine-pi-i2/final/README.md)). Not done:
 the route list (I6) and routes in the content beyond the pitch and cutoff CVs I3b put on them; a held source's change on an
 audio-rate parameter still steps unless it comes from the Note node, whose pitch, pressure, bend and slide ramp since I3b
-(BACKLOG X14); the golden check in CI (T12); 117 of 164 modulated-parameter rows still above 1.2× (I5).
+(BACKLOG X14); the golden check in CI (done in I6); 117 of 164 modulated-parameter rows still above 1.2× (I5).
 
 **I3a, channels and layouts, is done** (2026-11-16, landed the same day, on `feat/engine-pi`, not yet merged;
 [plan](archive/engine-pi/PLAN-engine-pi-i3a-channels.md)): a signal has 1 to 16 channels and a layout, counted per wire
@@ -213,9 +213,10 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    pair and muted-track suspension are out; the modulation UI's first slice (route list and rings) is in I6; the core
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
-   written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, and row 15 (no demo
-   release is tagged), the rest open; steps 1 (the deploy by tag), 2 (v16 strict) and 3 (the bump: catalog and
-   bundle 3) are done; steps 4 and 5 are in work). The UI is left to coarse proposals in each plan and
+   written on 2026-12-18; of its decisions rows 1 to 6 and 14 to 16 are signed off (15: no demo release is tagged; 16: a render's
+   bytes gate beside its fingerprint) and row 11 in part, the rest open; steps 1 (the deploy by tag), 2 (v16 strict),
+   3 (the bump: catalog and bundle 3), 4 (a visitor of the old site) and 5 (the goldens in `npm test` and the preset
+   gate) are done; step 6, the merge, is next). The UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

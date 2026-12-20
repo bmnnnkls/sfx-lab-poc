@@ -198,9 +198,6 @@ Things that shipped without the check their plan asked for.
   tests read, or split the file, then drop the limit and bring it back to CI. `dormancy-differential.test.ts` needs 1.9 GB
   resident and took 55 to 72 s on CI, the longest file after the twin: bring it back once no worker of it needs more than
   about 1.5 GB (where its memory goes is not looked into; splitting the generated graphs into a file of their own is one way).
-- **T12 The golden check in CI.** I2's decision 12 put `npm run golden` in CI from the committed fingerprints; the owner
-  kept it out on 2026-11-15, because the fingerprints are made on darwin arm64 and CI runs Linux x64. Run the check on
-  Linux first (fingerprint mode, no WAVs), then add `npm run golden` to `.github/workflows/deploy-pages.yml`.
 - **T13 The golden test reads one set.** `MANIFEST_FILE` in `tests/harness/references.ts` is fixed to
   `docs/measurements/engine-pi-i3a/`, so the listening pass that compares the content with the set the engine work started
   from (`docs/measurements/engine-pi-i0/`) cannot point the test at it. Add a way to choose the folder (an environment
@@ -249,6 +246,11 @@ Things that shipped without the check their plan asked for.
   `phase` and `fade` at the block's start, not a buffer's first frame (X40); whether the executor ever hands a first block such a
   buffer is unchecked, the fault the second listening check found in the reverb's predelay being of that kind (the comb was probed
   and does not have it).
+- **T24 The 40 µs is not checked in CI.** ADR-0015's Consequences run the preset gate "in CI", but its CPU part, 40 µs per
+  voice per block over every Factory instrument's per-voice row, is asserted in `npm run measure`, which CI does not run. Its one
+  file, `npm run measure -- tests/measure/engine-presets.measure.test.ts`, would add about 35 s to the job (21 s on an M3
+  Pro, CI about 1.6 times slower). The flagship voice's own row waits for I6
+  decision 12.
 
 ## Engine
 
@@ -743,6 +745,16 @@ Things that shipped without the check their plan asked for.
   start after it is a day old; imported files are never deleted. The set-aside catalog is a record, not a way back
   ([persistence](architecture/persistence.md)). If it should be one: cleanup also reads the set-aside keys' samples, or the
   set-aside keys are dropped once nothing reads them. Either is the owner's call.
+- **L12 Five Factory sounds peak above 0.97 on the reference phrase.** The preset gate (I6 step 5) records each item's
+  peak on the phrase and bounds it nowhere: ADR-0015 keeps today's bound, 0.97 on `factory.test.ts`'s held note. Above it on
+  the phrase, mostly in its chord: *heart* 0.9967, *organ stab* 0.9758, *basic synth* 0.9794, and the two *Hall* returns,
+  0.9942 (Low Light) and 0.9898 (Glass Rain); the reference manifest records the same peaks. Both Hall rows carry the
+  Starters' sine, which alone peaks at 0.9625. To be looked at in the content rebuild (I6 steps 7 to 10); whether a rebuilt
+  item gets headroom is the owner's call (I6 decision 7).
+- **L13 The preset gate cannot tell an effect that does nothing.** An audio effect is audible through the Starters' sine
+  under it, so one that passes the sine on untouched passes (*Widener* and *Haze and hush* read the bare sine's 0.9625
+  exactly). ADR-0015's scope asks the PI for finite and audible only. For the flagship library's full gate (L7): a check
+  that each effect changes its input by a spectral or level distance, as rule 6 asks of macros.
 
 ## Controls and panels
 

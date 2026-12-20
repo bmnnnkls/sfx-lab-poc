@@ -10,6 +10,8 @@ import {
   WINDOW_SECONDS,
   measuredNotes,
   measurePart,
+  missingPerVoice,
+  overBudget,
   type PresetRow,
   type SkippedCase,
   assemblyProblems,
@@ -133,6 +135,33 @@ describe('preset cpu harness', () => {
     // e: a voice with a peak of 1e-30; f: a voice in one row and a peak in another, never both in the same row;
     // g: only its idle row sounds, which does not count.
     expect(silentCases(rows)).toEqual(['preset/b', 'preset/d', 'preset/e', 'preset/f', 'preset/g'])
+  })
+
+  it("holds the Factory's per-voice rows to ADR-0015 rule 6's 40 µs, and no other row", () => {
+    const row = { source: 'factory', part: 'per-voice', median: 12 }
+    const rows = [
+      { ...row, id: 'preset/factory/a/per-voice' },
+      { ...row, id: 'preset/factory/b/per-voice', median: 40 },
+      { ...row, id: 'preset/factory/c/per-voice', median: 40.01 },
+      { ...row, id: 'preset/factory/d/per-voice', median: Number.NaN },
+      { ...row, id: 'preset/factory/e/chord', part: 'chord', median: 300 },
+      { ...row, id: 'preset/reference/flagship-4-lanes/per-voice', source: 'reference', median: 63 },
+    ] as unknown as Parameters<typeof overBudget>[0]
+    expect(overBudget(rows)).toEqual(['preset/factory/c/per-voice 40.01 µs', 'preset/factory/d/per-voice NaN µs'])
+  })
+
+  it('names the Factory instruments without a per-voice row, and no other case', () => {
+    const cases = [
+      { id: 'preset/factory/a', source: 'factory', kind: 'instrument' },
+      { id: 'preset/factory/b', source: 'factory', kind: 'instrument' },
+      { id: 'preset/factory/fx', source: 'factory', kind: 'effect' },
+      { id: 'preset/low-light/c', source: 'low-light', kind: 'instrument' },
+    ] as unknown as Parameters<typeof missingPerVoice>[0]
+    const rows = [
+      { id: 'preset/factory/a/per-voice', part: 'per-voice' },
+      { id: 'preset/factory/b/chord', part: 'chord' },
+    ] as unknown as Parameters<typeof missingPerVoice>[1]
+    expect(missingPerVoice(cases, rows)).toEqual(['preset/factory/b'])
   })
 
   it('measures a part: rows with the case, voices seen and a finite, audible peak', () => {
