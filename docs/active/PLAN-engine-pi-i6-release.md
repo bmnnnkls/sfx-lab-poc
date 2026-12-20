@@ -487,5 +487,5 @@ at the failure shows the button with the focus, the clip still selected and the 
 have the focus before it focuses the row (0 failures in 150 repeats under the same load); a user cannot get between
 the two. Gotchas has the trap; T23 is gone. Left, not looked at: two specs press Escape on a rename field and focus
 at once (`pulse/commands.smoke.spec.ts` about line 101, `library.smoke.spec.ts` about line 236); a rename field is
-not a Radix menu. Commit: T23HASH.
+not a Radix menu. Commit: `28b0d8a`.
 
