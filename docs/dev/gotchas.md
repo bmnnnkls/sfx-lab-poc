@@ -98,6 +98,10 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
 * **Factory names repeat.** With the Factory open, `treeRow(panel, 'Bass')` finds both its *Bass* folder and the *Bass*
   item inside, and after *Copy to My library* there are two *Kick* rows (My library's first). Match an item by its exact
   name and a folder by its label with the count (`'Bass, 2 items'`). *(library phase 6)*
+* **A closed menu takes the focus back a task later.** A Radix menu or dialog hands the focus to its button in a
+  `setTimeout(0)` after it closes, so a `focus()` the test makes right after `Escape` can run first and be taken
+  back; the next key then goes to the button and does nothing. Wait for the button to have the focus
+  (`await expect(button).toBeFocused()`) before focusing something else. A user cannot get there first.
 
 ## Browsers and the DOM
 

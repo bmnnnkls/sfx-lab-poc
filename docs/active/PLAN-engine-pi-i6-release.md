@@ -476,3 +476,16 @@ reload; the old Library goes without a notice. Decision 5 holds that this is eno
 builds `main` with this checkout's packages, which holds while the dependencies match. Gate: typecheck clean; 8384
 unit tests; golden 184 exact; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: `7ed7014`.
 
+Step 3, afterwards: the library smoke test that failed (senior, in a worktree; no review, a test's two lines). It
+failed again in CI at `0c48cf7` (run 50678524919, 284 of 285), so its cause was looked for before step 5 went on.
+It is a fault of the test, there since November and not of step 3: the tree before the step fails at the same rate
+under load (3 of 30; this tree 11 of 80). The spec closes the *Library actions* menu with Escape and focuses the
+clip's row 3 ms later; Radix hands the focus back to the menu's button a task after the menu closes, and on a busy
+machine that lands after the test's focus, so *Delete* goes to the button and nothing is trashed. CI's own snapshot
+at the failure shows the button with the focus, the clip still selected and the trash empty. The suspect of step
+3's entry, a stale read stored after the delete, is ruled out: no delete ran. The spec now waits for the button to
+have the focus before it focuses the row (0 failures in 150 repeats under the same load); a user cannot get between
+the two. Gotchas has the trap; T23 is gone. Left, not looked at: two specs press Escape on a rename field and focus
+at once (`pulse/commands.smoke.spec.ts` about line 101, `library.smoke.spec.ts` about line 236); a rename field is
+not a Radix menu. Commit: T23HASH.
+

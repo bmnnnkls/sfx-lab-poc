@@ -249,12 +249,6 @@ Things that shipped without the check their plan asked for.
   `phase` and `fade` at the block's start, not a buffer's first frame (X40); whether the executor ever hands a first block such a
   buffer is unchecked, the fault the second listening check found in the reverb's predelay being of that kind (the comb was probed
   and does not have it).
-- **T23 A library smoke test failed once after a Delete.** `tests/browser/library/library.smoke.spec.ts:176` failed in one of
-  two full browser runs during I6 step 3, at line 212: after *Delete* on a library clip the tree item was still there after
-  10 s. It passed five times alone and in the second full run. Suspect, not confirmed: a `read()` that starts before the
-  Delete's `update()` returns the catalog from before it, and a late store of that result puts the item back. The step does
-  not touch that path: `read()` writes nothing for a version-3 catalog or an empty database, and `run()` was one readwrite
-  transaction before it. Next: run the spec in a loop and log the catalog's reads and stores around the Delete.
 
 ## Engine
 
