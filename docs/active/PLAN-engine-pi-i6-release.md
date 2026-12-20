@@ -346,4 +346,4 @@ deploys; STATUS keeps "deploys on every push" for `main`, which holds until the 
 pull request's run with the `deploy` job skipped, which needs the branch's next push; the owner's tag rule `v*` in
 the `github-pages` environment (step 17 asks for it); whether V9's short listening pass on `main` is dropped with
 the tag (the owner's word covers the tag and the release). `actionlint` is not installed; the YAML was read with
-PyYAML and the four triggers worked out by hand by the coordinator and by the reviewer. Commit: STEP1HASH.
+PyYAML and the four triggers worked out by hand by the coordinator and by the reviewer. Commit: `b2221ae`.
