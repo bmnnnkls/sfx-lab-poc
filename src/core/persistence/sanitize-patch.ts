@@ -50,14 +50,12 @@ const readPanel = (raw: unknown): NodePanel | undefined => {
 }
 
 /**
- * A node's channel override (ADR-0006 rule 6): a whole count from 1 to 16, else nothing (auto). A file saved before I3a holds
- * `stereo: true` instead, read as 2 (ADR-0002 rule 2: no bump); `channels` wins where a file has both. Only `channels` is
- * written back. The caller asks only on a node the override applies to (`hasChannelOverride`).
+ * A node's channel override (ADR-0006 rule 6): a whole count from 1 to 16, else nothing (auto). A `stereo` key is not read: it
+ * goes as any field the node does not have. The caller asks only on a node the override applies to (`hasChannelOverride`).
  */
 const readChannels = (raw: Raw): { channels?: number } => {
   const channels = raw.channels
-  if (typeof channels === 'number' && Number.isInteger(channels) && channels >= 1 && channels <= MAX_CHANNELS) return { channels }
-  return channels === undefined && raw.stereo === true ? { channels: 2 } : {}
+  return typeof channels === 'number' && Number.isInteger(channels) && channels >= 1 && channels <= MAX_CHANNELS ? { channels } : {}
 }
 
 const readPortRef = (raw: unknown): PortRef | null =>

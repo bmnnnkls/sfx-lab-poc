@@ -214,7 +214,7 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    node upgrades are in I5. Still open: 12d and 13a reaching
    `main`. **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps,
    written on 2026-12-18; of its decisions rows 1 to 6 and 14 are signed off and row 11 in part, the rest open, row 15 among them: no demo
-   release is tagged; step 1, the deploy by tag, is done and step 2, v16 strict, is next). The UI is left to coarse proposals in each plan and
+   release is tagged; steps 1 (the deploy by tag) and 2 (v16 strict) are done and step 3, the bump, is next). The UI is left to coarse proposals in each plan and
    a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

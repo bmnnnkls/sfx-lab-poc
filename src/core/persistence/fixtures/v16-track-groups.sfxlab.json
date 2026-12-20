@@ -3,6 +3,8 @@
   "version": 16,
   "project": {
     "name": "Track groups",
+    "tempo": 110,
+    "sceneCount": 4,
     "samples": [],
     "modules": [],
     "master": {
@@ -38,14 +40,13 @@
         ]
       }
     },
-    "tempo": 110,
-    "sceneCount": 4,
     "tracks": [
       {
         "kind": "instrument",
         "id": "track_bass",
         "name": "Bass",
         "volume": 0.8,
+        "hidden": true,
         "fx": {
           "nodes": [
             {
@@ -78,7 +79,22 @@
           ]
         },
         "sends": {},
-        "voices": 8,
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
         "patch": {
           "nodes": [
             {
@@ -96,7 +112,11 @@
               "params": {
                 "waveform": 1,
                 "pitch": 57,
-                "detune": 0
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
               }
             },
             {
@@ -107,10 +127,11 @@
               "params": {
                 "mode": 0,
                 "cutoff": 700,
-                "resonance": 0.707,
+                "res": 0.3,
                 "keyTrack": 0,
                 "gain": 0,
-                "slope": 0
+                "slope": 0,
+                "drive": 0
               }
             },
             {
@@ -119,10 +140,17 @@
               "x": 220,
               "y": 260,
               "params": {
+                "delay": 0,
                 "attack": 0.01,
+                "hold": 0,
                 "decay": 0.15,
                 "sustain": 0.6,
-                "release": 0.25
+                "release": 0.25,
+                "attackCurve": 0,
+                "decayCurve": 0,
+                "releaseCurve": 0,
+                "loop": 0,
+                "velocity": 0
               }
             },
             {
@@ -144,7 +172,8 @@
                 "feedback": 0.4,
                 "mix": 0.35,
                 "sync": 0,
-                "division": 0
+                "division": 0,
+                "spread": 0
               }
             },
             {
@@ -381,14 +410,14 @@
           },
           null,
           null
-        ],
-        "hidden": true
+        ]
       },
       {
         "kind": "instrument",
         "id": "track_lead",
         "name": "Lead",
         "volume": 0.8,
+        "groupId": "group_outer",
         "fx": {
           "nodes": [
             {
@@ -421,7 +450,22 @@
           ]
         },
         "sends": {},
-        "voices": 8,
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
         "patch": {
           "nodes": [
             {
@@ -439,7 +483,11 @@
               "params": {
                 "waveform": 2,
                 "pitch": 57,
-                "detune": 0
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
               }
             },
             {
@@ -450,10 +498,11 @@
               "params": {
                 "mode": 0,
                 "cutoff": 2000,
-                "resonance": 0.707,
+                "res": 0.3,
                 "keyTrack": 0,
                 "gain": 0,
-                "slope": 0
+                "slope": 0,
+                "drive": 0
               }
             },
             {
@@ -462,10 +511,17 @@
               "x": 220,
               "y": 260,
               "params": {
+                "delay": 0,
                 "attack": 0.01,
+                "hold": 0,
                 "decay": 0.15,
                 "sustain": 0.6,
-                "release": 0.25
+                "release": 0.25,
+                "attackCurve": 0,
+                "decayCurve": 0,
+                "releaseCurve": 0,
+                "loop": 0,
+                "velocity": 0
               }
             },
             {
@@ -487,7 +543,8 @@
                 "feedback": 0.4,
                 "mix": 0.35,
                 "sync": 0,
-                "division": 0
+                "division": 0,
+                "spread": 0
               }
             },
             {
@@ -717,14 +774,14 @@
             ]
           },
           null
-        ],
-        "groupId": "group_outer"
+        ]
       },
       {
         "kind": "instrument",
         "id": "track_pad",
         "name": "Pad",
         "volume": 0.8,
+        "groupId": "group_inner",
         "fx": {
           "nodes": [
             {
@@ -757,7 +814,22 @@
           ]
         },
         "sends": {},
-        "voices": 8,
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
         "patch": {
           "nodes": [
             {
@@ -775,7 +847,11 @@
               "params": {
                 "waveform": 3,
                 "pitch": 57,
-                "detune": 0
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
               }
             },
             {
@@ -786,10 +862,11 @@
               "params": {
                 "mode": 0,
                 "cutoff": 2000,
-                "resonance": 0.707,
+                "res": 0.3,
                 "keyTrack": 0,
                 "gain": 0,
-                "slope": 0
+                "slope": 0,
+                "drive": 0
               }
             },
             {
@@ -798,10 +875,17 @@
               "x": 220,
               "y": 260,
               "params": {
+                "delay": 0,
                 "attack": 0.4,
+                "hold": 0,
                 "decay": 0.15,
                 "sustain": 0.6,
-                "release": 1.2
+                "release": 1.2,
+                "attackCurve": 0,
+                "decayCurve": 0,
+                "releaseCurve": 0,
+                "loop": 0,
+                "velocity": 0
               }
             },
             {
@@ -823,7 +907,8 @@
                 "feedback": 0.4,
                 "mix": 0.35,
                 "sync": 0,
-                "division": 0
+                "division": 0,
+                "spread": 0
               }
             },
             {
@@ -1004,8 +1089,7 @@
           },
           null,
           null
-        ],
-        "groupId": "group_inner"
+        ]
       },
       {
         "kind": "return",
@@ -1055,8 +1139,8 @@
         "id": "group_inner",
         "name": "Group 2",
         "colour": "orange",
-        "parentId": "group_outer",
-        "collapsed": true
+        "collapsed": true,
+        "parentId": "group_outer"
       }
     ]
   }

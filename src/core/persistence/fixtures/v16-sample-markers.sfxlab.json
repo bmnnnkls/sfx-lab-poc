@@ -85,7 +85,7 @@
               "x": 20,
               "y": 40,
               "params": {},
-              "stereo": true
+              "channels": 2
             },
             {
               "id": "node_rwacyxjy",

@@ -63,9 +63,10 @@ quality, modules (reusable sub-patches), the note graph, switching parts off (of
   unchecked. A finite sample is never written. The
   engine counts them in one total, `EngineStatus.nonFinite`, in samples, kept across rebuilds and shown nowhere yet. Nodes
   with feedback state clear it when it stops being finite.
-* `voices` is saved in the project, an object (below); a file or preset that holds a number reads it as the count with
-  the other settings at their defaults, and one without it loads with the defaults and no warning (a new optional field
-  with a safe default needs no format-version bump).
+* `voices` is saved in the project, an object (below); a file or preset without it, or with anything that is not an
+  object (a number among them), loads with the defaults and no warning (a new optional field with a safe default needs
+  no format-version bump). In a library catalog or bundle at version 2 a number is the count
+  ([library](library-and-presets.md)).
 
 ## Voices: the pool, the modes, glide and unison
 

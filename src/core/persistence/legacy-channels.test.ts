@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readLegacyChannels } from './legacy-channels'
 
-/* `readLegacyChannels` (I3a step 3): a library catalog's `stereo` nodes read as the channel override, as the sanitizer reads them. */
+/* `readLegacyChannels` (I3a step 3): a library catalog's `stereo` nodes read as the channel override. */
 
 const node = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: 'filter', x: 0, y: 0, params: {}, ...extra })
 const graph = (...nodes: unknown[]) => ({ nodes, connections: [] })

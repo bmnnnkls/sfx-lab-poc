@@ -12,7 +12,8 @@ import { parseProject, serializeProject } from './project-file'
  * `bypass` pairs sanitized against its ports.
  */
 
-const fixtures = readdirSync(new URL('./fixtures/', import.meta.url)).filter((name) => name.endsWith('.sfxlab.json'))
+// The fixtures saved with no switch: all but the final one, which holds one on purpose (`fixtures.test.ts`).
+const fixtures = readdirSync(new URL('./fixtures/', import.meta.url)).filter((name) => name.endsWith('.sfxlab.json') && name !== 'v16-final.sfxlab.json')
 const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 
 const parsed = (text: string) => {

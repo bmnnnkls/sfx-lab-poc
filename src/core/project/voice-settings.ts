@@ -48,13 +48,13 @@ const oneOf = <T extends string>(options: readonly T[], value: unknown, fallback
 export const capVoiceCount = (count: number, lanes: number): number => Math.min(count, Math.floor(MAX_VOICE_COPIES / lanes))
 
 /**
- * Any value read as settings. A number is the count, as every file and preset saved before the settings holds it (ADR-0002
- * rule 2, no bump); a field out of range is clamped, one of the wrong kind falls back to its default, and the count is
- * lowered to keep count times lanes within the cap.
+ * Any value read as settings. A field out of range is clamped, one of the wrong kind or missing falls back to its default, and
+ * the count is lowered to keep count times lanes within the cap; a value that is not an object, a number among them, is the
+ * defaults.
  */
 export const sanitizeVoiceSettings = (raw: unknown): VoiceSettings => {
   const base = defaultVoiceSettings()
-  const record = isRecord(raw) ? raw : { count: raw }
+  const record = isRecord(raw) ? raw : {}
   const glide = isRecord(record.glide) ? record.glide : {}
   const unison = isRecord(record.unison) ? record.unison : {}
   const lanes = Math.round(clamp(finite(unison.lanes, base.unison.lanes), MIN_LANES, MAX_LANES))

@@ -47,20 +47,24 @@ History, autosave, import and export, and the signature canonicalization behind 
   It never throws.
 * **To change the saved shape:** bump `CURRENT_VERSION` and record it in
   [formats and versions](../reference/formats-and-versions.md). There is no migration chain (v1 to v15 went with the
-  bump to v16; git keeps it), so the fixtures in `persistence/fixtures/` are saved at the current version and are saved
-  again at the next bump.
+  bump to v16; git keeps it), so the fixtures in `persistence/fixtures/` are saved at the current version, in the shape
+  the writer writes: each reads with no warning and writes back byte for byte (`fixtures.test.ts`).
+  `scripts/resave-fixtures.ts` saves them again at the current version when what the writer writes changes on purpose;
+  at a bump the reader refuses the old files, so the fixtures are made again as that bump's plan says (ADR-0002
+  rule 3). A version is read in one shape: a shape written before it took its final one has no reader of its own and
+  goes as an unknown field or a value of the wrong kind goes.
 * **The arrangement's fields**, all optional: `arrangement` (regions, `sanitizeArrangement`), `arrangementMarkers` and
   `arrangementLoop` (v13, `sanitizeArrangementMarks`), `arrangementAutomation` (v14, `sanitizeTimelineAutomation`); see
   [the arrangement](clips-and-arrangement.md#the-arrangement-clips-on-a-timeline) and
   [timeline automation](control-and-automation.md#timeline-automation).
 * **Voice settings and tuning**, optional under the current version (a field a file is never worse without needs no
-  bump, ADR-0002 rule 2): an instrument track's `voices` is a `VoiceSettings` and a plain number is read as its count
-  with the defaults (`sanitizeVoiceSettings`); `Project.tunings` (at most 64 Scala files: `id`, `name`, `scl`, `kbm`),
-  `Project.tuning` and `InstrumentTrack.tuning` (`12tet` at a reference pitch of 400 to 480 Hz, or a file the project
-  holds; a track's absent choice is the project's, the project's 12-TET at 440). A choice the project can't honour, and
-  a file that doesn't parse, are dropped with a warning (`sanitize-tunings.ts`); the setters in `tuning-edit.ts` refuse
-  the same. See [voices](graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison) and
-  [tuning](graphs-and-nodes.md#tuning).
+  bump, ADR-0002 rule 2): an instrument track's `voices` is a `VoiceSettings` (`sanitizeVoiceSettings`; anything that
+  is not an object, a plain number among them, takes the defaults); `Project.tunings` (at most 64 Scala files: `id`,
+  `name`, `scl`, `kbm`), `Project.tuning` and `InstrumentTrack.tuning` (`12tet` at a reference pitch of 400 to 480 Hz,
+  or a file the project holds; a track's absent choice is the project's, the project's 12-TET at 440). A choice the
+  project can't honour, and a file that doesn't parse, are dropped with a warning (`sanitize-tunings.ts`); the setters
+  in `tuning-edit.ts` refuse the same. See [voices](graphs-and-nodes.md#voices-the-pool-the-modes-glide-and-unison)
+  and [tuning](graphs-and-nodes.md#tuning).
 * **Lane targets:** since v15 a lane may name an instrument track's pitch bend, pressure or a CC
   (`targetOf(raw, { allowExpression: true })`, which MIDI mappings, saved values and presets don't pass); see
   [expression lanes](control-and-automation.md#expression-lanes-pitch-bend-pressure-and-cc).

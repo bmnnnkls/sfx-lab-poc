@@ -6,8 +6,8 @@ import { MAX_VOICE_COPIES, MAX_VOICES, defaultVoiceSettings, sameVoiceSettings, 
 /* The voice settings of ADR-0007 rule 1 (I3b step 1): their defaults, ranges and cap. */
 
 describe('sanitizing voice settings', () => {
-  it('reads a number as the count with the defaults, and nothing as eight', () => {
-    expect(sanitizeVoiceSettings(3)).toEqual(defaultVoiceSettings(3))
+  it('reads anything that is not an object, a number among them, as the defaults: eight voices', () => {
+    expect(sanitizeVoiceSettings(3)).toEqual(defaultVoiceSettings(8))
     expect(sanitizeVoiceSettings(undefined)).toEqual(defaultVoiceSettings(8))
     expect(sanitizeVoiceSettings('five')).toEqual(defaultVoiceSettings(8))
     expect(sanitizeVoiceSettings(Number.NaN)).toEqual(defaultVoiceSettings(8))

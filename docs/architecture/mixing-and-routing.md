@@ -198,12 +198,13 @@ rules are ADR-0006's.
   wider output to stereo by the "speakers" rules. Where `maxChannelCount` is known and below the request, or the
   setter throws, the engine plays two, the destination stays as the browser made it and `EngineStatus.outputDownmix`
   says so; an unknown maximum leaves it alone and claims nothing.
-* **Files.** `channels` is kept only as a whole count from 1 to 16 on a node it applies to; an older file holds
-  `stereo: true`, read as 2 (no format bump), and only `channels` is written back; so do older library catalogs and
-  bundles (`readLegacyChannels`). The library signs it in the shape `stereo` had (`stereo` is whether it is 2, the count
-  added only for another value), so every signature and link of earlier content holds, until the library's catalog and
-  bundle are next bumped. `diffProject` counts the override as wiring (the graph is rebuilt), a knob is still a
-  `setParam`. The layouts are sanitized to `mono` and `stereo`, the project's to `stereo`.
+* **Files.** `channels` is kept only as a whole count from 1 to 16 on a node it applies to; a project file's `stereo`
+  is not read (it goes as any field a node does not have). A library catalog or bundle at version 2 may hold
+  `stereo: true`, read as 2 before its comparison (`readLegacyChannels`), and only `channels` is written back. The
+  library signs it in the shape `stereo` had (`stereo` is whether it is 2, the count added only for another value), so
+  every signature and link of earlier content holds, until the library's catalog and bundle are next bumped.
+  `diffProject` counts the override as wiring (the graph is rebuilt), a knob is still a `setParam`. The layouts are
+  sanitized to `mono` and `stereo`, the project's to `stereo`.
 * **Audio tracks and Track in.** `Track in` is a `layout` node (ADR-0006 rule 4): its output is what its track hands it
   (`FxGraph`'s `input`, worked out when the graph is compiled: an instrument's channels, an audio track's two), or
   `PatchNode.channels` when set, and it reads `ProcessContext.input`, not its inputs. At 1 it writes the average of a

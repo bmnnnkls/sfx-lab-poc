@@ -26,8 +26,9 @@ reuses a stored revision of its signature only when everything its own values an
 not positions or wire ids); otherwise it stores a revision of its own under the same signature, so a preset
 saved to the library and inserted brings its own voice settings and depths, never another preset's. Updating a preset drops
 the revision it leaves if no other preset uses it, as deleting one does. A `voices`
-that is a plain number, in a file, a revision or a stored catalog, is read as the count with the defaults
-(`readLegacyVoices` rewrites a revision before its comparison with its sanitized form, as `readLegacyChannels` does). A
+that is a plain number in a library catalog or bundle at version 2 is read as the count with the defaults
+(`readLegacyVoices` rewrites a revision before its comparison with its sanitized form, as `readLegacyChannels` does);
+in a project file, and in a revision a project holds, it takes the default settings. A
 switch (`active`) is a value, not structure: it is stored once it is set, never filled and never signed, so a preset or a snapshot
 switches parts on and off without replacing a graph, and a sound with several engines in one patch (velocity layers, engine slots)
 is chosen between by value ([switching parts off](graphs-and-nodes.md#switching-parts-off)). A

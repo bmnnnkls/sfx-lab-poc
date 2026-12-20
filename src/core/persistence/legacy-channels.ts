@@ -1,12 +1,13 @@
 import { isRecord } from './raw'
 
 /*
- * Library records saved before I3a step 3 hold `PatchNode.stereo` where a node now holds its channel override,
- * `PatchNode.channels` (ADR-0006 rule 6). A project file is repaired by its sanitizer (`sanitize-patch.ts`), but a library
- * record is compared with what the sanitizer makes of it and refused when they differ (`validateLibraryPayloads`, a v1
- * catalog's upgrade), and a stored catalog is used as it is. So a catalog is read here first: `stereo: true` becomes
- * `channels: 2`, and the old key goes (ADR-0002 rule 2: a field under v16, no bump). The library signs the override in the
- * shape `stereo` had (decision 7 of the I3a plan), so every signature stays as it was.
+ * Library records saved before I3a step 3, a build before the engine PI among them (catalog and bundle v2), hold `PatchNode.stereo`
+ * where a node now holds its channel override, `PatchNode.channels` (ADR-0006 rule 6). A library record is compared with what
+ * the sanitizer makes of it and refused when they differ (`validateLibraryPayloads`, a v1 catalog's upgrade), and a stored
+ * catalog is used as it is, so a catalog is read here first: `stereo: true` becomes `channels: 2`, and the old key goes. A
+ * project file has no such reader (v16 is one shape): its sanitizer drops `stereo` as any field a node does not have. The
+ * library signs the override in the shape `stereo` had (decision 7 of the I3a plan), so every signature stays as it was. This
+ * reader goes with the catalog's and the bundle's next bump, which sets v2 aside.
  */
 
 /** A node with `stereo`: `channels: 2` where it was true and no override was set, the key gone. Others as they are. */

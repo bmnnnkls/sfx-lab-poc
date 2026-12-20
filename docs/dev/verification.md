@@ -105,8 +105,19 @@ a render against itself passes *exact* and *settled*, a 0.5 dB gain change fails
 Unit tests sit beside the code; `core/examples/route-fixture.ts` holds the shared modulation-route fixtures (exported from `examples/index.ts`) for tests of anything that copies or compares a wire. Two repository-wide tests guard structure: `tests/architecture.test.ts` (the layering
 in [overview](../architecture/overview.md#layers) and the package allow-list) and `tests/status-subscriptions.test.ts`
 (no `ui` component selects the whole transport status). The sanitizer and the refusal of files below the current format version are tested against the committed fixtures
-in `core/persistence/fixtures/` (saved at the current version; there are no migrations); what the examples sound like is held by the golden renders
+in `core/persistence/fixtures/` (saved at the current version; there are no migrations): each reads with no warning and writes back byte for byte (`fixtures.test.ts`, over every file there); what the examples sound like is held by the golden renders
 ([baselines](../reference/baselines.md#bit-for-bit-references)).
+
+`scripts/resave-fixtures.ts` saves every fixture again at the current version, read by the reader and written as an
+export writes it: after a change to what the writer writes on purpose, or after adding a fixture built in code.
+`--check` writes nothing and exits 1 if a fixture would change; `--allow-warnings` saves a fixture that reads with a
+warning, which otherwise stops the run with exit 1. It does not cross a bump, since the reader refuses a file below
+the current version:
+
+```bash
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/resave-fixtures.ts
+node --experimental-transform-types --disable-warning=ExperimentalWarning --import ./scripts/review-benchmark/loader.mjs scripts/resave-fixtures.ts --check
+```
 
 The Pages workflow runs unit/architecture, build/typecheck and smoke checks on PRs, on pushes to main, on tags `v*`
 and on runs started by hand. PRs get read-only permissions. Only a tag `v*` or a run by hand builds the deployment

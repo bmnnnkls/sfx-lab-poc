@@ -336,7 +336,22 @@
               }
             ]
           },
-          "voices": 8,
+          "voices": {
+            "count": 8,
+            "mode": "poly",
+            "priority": "last",
+            "glide": {
+              "mode": "off",
+              "time": 0.1,
+              "unit": "seconds"
+            },
+            "unison": {
+              "lanes": 1,
+              "detune": 20,
+              "spread": 0.5,
+              "blend": 1
+            }
+          },
           "modules": [
             {
               "id": "m",
@@ -349,6 +364,7 @@
                     "x": 0,
                     "y": 0,
                     "params": {
+                      "pitch": 60,
                       "mode": 0,
                       "root": 60,
                       "start": 0,
@@ -715,6 +731,14 @@
         ]
       }
     ],
+    "libraryOrigins": [
+      {
+        "itemId": "library-instrument",
+        "revisionId": "library-revision",
+        "trackId": "track_st2cq3ax",
+        "domain": "patch"
+      }
+    ],
     "name": "Untitled",
     "tempo": 120,
     "sceneCount": 4,
@@ -750,6 +774,7 @@
               "x": 0,
               "y": 0,
               "params": {
+                "pitch": 60,
                 "mode": 0,
                 "root": 60,
                 "start": 0,
@@ -885,7 +910,22 @@
           ]
         },
         "sends": {},
-        "voices": 8,
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
         "patch": {
           "nodes": [
             {
@@ -944,14 +984,6 @@
           null,
           null
         ]
-      }
-    ],
-    "libraryOrigins": [
-      {
-        "itemId": "library-instrument",
-        "revisionId": "library-revision",
-        "trackId": "track_st2cq3ax",
-        "domain": "patch"
       }
     ]
   }

@@ -2,14 +2,190 @@
   "format": "sfx-lab-project",
   "version": 16,
   "project": {
+    "controlValues": [
+      {
+        "target": {
+          "kind": "graph",
+          "owner": {
+            "kind": "track",
+            "trackId": "track_fixture"
+          },
+          "domain": "patch",
+          "nodeId": "amount",
+          "nodeType": "control",
+          "paramId": "value",
+          "path": [
+            {
+              "nodeId": "a",
+              "moduleId": "module_fixture"
+            }
+          ]
+        },
+        "value": 0.7
+      }
+    ],
+    "midiMappings": [
+      {
+        "id": "filter",
+        "deviceId": "fixture-controller",
+        "deviceName": "Fixture keyboard",
+        "channel": 0,
+        "cc": 21,
+        "pickup": true,
+        "target": {
+          "kind": "graph",
+          "owner": {
+            "kind": "track",
+            "trackId": "track_fixture"
+          },
+          "domain": "patch",
+          "nodeId": "amount",
+          "nodeType": "control",
+          "paramId": "value",
+          "path": [
+            {
+              "nodeId": "a",
+              "moduleId": "module_fixture"
+            }
+          ]
+        }
+      },
+      {
+        "id": "volume",
+        "deviceId": "fixture-controller",
+        "deviceName": "Fixture keyboard",
+        "channel": 1,
+        "cc": 22,
+        "pickup": false,
+        "target": {
+          "kind": "mixer",
+          "owner": {
+            "kind": "master"
+          },
+          "control": "volume"
+        }
+      }
+    ],
     "name": "Fixture v4",
     "tempo": 100,
     "sceneCount": 2,
+    "samples": [],
+    "modules": [
+      {
+        "id": "module_fixture",
+        "name": "Shared",
+        "patch": {
+          "nodes": [
+            {
+              "id": "amount",
+              "type": "control",
+              "name": "Amount",
+              "x": 0,
+              "y": 0,
+              "params": {
+                "value": 0.2,
+                "min": 0,
+                "max": 1,
+                "curve": 0,
+                "step": 0,
+                "default": 0.2
+              }
+            }
+          ],
+          "connections": []
+        },
+        "inputs": [],
+        "outputs": [],
+        "knobs": []
+      }
+    ],
+    "master": {
+      "fx": {
+        "nodes": [
+          {
+            "id": "node_10osvhyc",
+            "type": "masterIn",
+            "x": 20,
+            "y": 40,
+            "params": {}
+          },
+          {
+            "id": "node_h5816zlu",
+            "type": "trackOut",
+            "x": 620,
+            "y": 40,
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "id": "wire_v2e9r100",
+            "from": {
+              "node": "node_10osvhyc",
+              "port": "out"
+            },
+            "to": {
+              "node": "node_h5816zlu",
+              "port": "in"
+            }
+          }
+        ]
+      }
+    },
     "tracks": [
       {
+        "kind": "instrument",
         "id": "track_fixture",
         "name": "Beep",
         "volume": 0.5,
+        "fx": {
+          "nodes": [
+            {
+              "id": "node_cv6zpkjg",
+              "type": "trackIn",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_ud9253o7",
+              "type": "trackOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_vhhod03m",
+              "from": {
+                "node": "node_cv6zpkjg",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_ud9253o7",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "sends": {},
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
         "patch": {
           "nodes": [
             {
@@ -27,7 +203,11 @@
               "params": {
                 "waveform": 2,
                 "pitch": 57,
-                "detune": 0
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
               }
             },
             {
@@ -40,8 +220,8 @@
             {
               "id": "a",
               "type": "module",
-              "moduleId": "module_fixture",
               "name": "A",
+              "moduleId": "module_fixture",
               "x": 150,
               "y": 200,
               "params": {}
@@ -49,8 +229,8 @@
             {
               "id": "b",
               "type": "module",
-              "moduleId": "module_fixture",
               "name": "B",
+              "moduleId": "module_fixture",
               "x": 450,
               "y": 200,
               "params": {}
@@ -81,6 +261,37 @@
             }
           ]
         },
+        "noteGraph": {
+          "nodes": [
+            {
+              "id": "node_ojvuhoy1",
+              "type": "clipNotes",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_1aqjx1gu",
+              "type": "noteOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_0zx3xr10",
+              "from": {
+                "node": "node_ojvuhoy1",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_1aqjx1gu",
+                "port": "in"
+              }
+            }
+          ]
+        },
         "clips": [
           {
             "id": "clip_fixture",
@@ -88,12 +299,14 @@
             "lengthBeats": 4,
             "notes": [
               {
+                "id": "note_8w1zla4q",
                 "pitch": 60,
                 "start": 0,
                 "duration": 1,
                 "velocity": 0.8
               },
               {
+                "id": "note_w2dyaopg",
                 "pitch": 64,
                 "start": 2,
                 "duration": 1,
@@ -110,15 +323,15 @@
                     "trackId": "track_fixture"
                   },
                   "domain": "patch",
+                  "nodeId": "amount",
+                  "nodeType": "control",
+                  "paramId": "value",
                   "path": [
                     {
                       "nodeId": "a",
                       "moduleId": "module_fixture"
                     }
-                  ],
-                  "nodeId": "amount",
-                  "nodeType": "control",
-                  "paramId": "value"
+                  ]
                 },
                 "enabled": true,
                 "points": [
@@ -160,99 +373,6 @@
           },
           null
         ]
-      }
-    ],
-    "controlValues": [
-      {
-        "target": {
-          "kind": "graph",
-          "owner": {
-            "kind": "track",
-            "trackId": "track_fixture"
-          },
-          "domain": "patch",
-          "path": [
-            {
-              "nodeId": "a",
-              "moduleId": "module_fixture"
-            }
-          ],
-          "nodeId": "amount",
-          "nodeType": "control",
-          "paramId": "value"
-        },
-        "value": 0.7
-      }
-    ],
-    "modules": [
-      {
-        "id": "module_fixture",
-        "name": "Shared",
-        "patch": {
-          "nodes": [
-            {
-              "id": "amount",
-              "type": "control",
-              "name": "Amount",
-              "x": 0,
-              "y": 0,
-              "params": {
-                "value": 0.2,
-                "min": 0,
-                "max": 1,
-                "curve": 0,
-                "step": 0,
-                "default": 0.2
-              }
-            }
-          ],
-          "connections": []
-        },
-        "inputs": [],
-        "outputs": [],
-        "knobs": []
-      }
-    ],
-    "midiMappings": [
-      {
-        "id": "filter",
-        "deviceId": "fixture-controller",
-        "deviceName": "Fixture keyboard",
-        "channel": 0,
-        "cc": 21,
-        "pickup": true,
-        "target": {
-          "kind": "graph",
-          "owner": {
-            "kind": "track",
-            "trackId": "track_fixture"
-          },
-          "domain": "patch",
-          "path": [
-            {
-              "nodeId": "a",
-              "moduleId": "module_fixture"
-            }
-          ],
-          "nodeId": "amount",
-          "nodeType": "control",
-          "paramId": "value"
-        }
-      },
-      {
-        "id": "volume",
-        "deviceId": "fixture-controller",
-        "deviceName": "Fixture keyboard",
-        "channel": 1,
-        "cc": 22,
-        "pickup": false,
-        "target": {
-          "kind": "mixer",
-          "owner": {
-            "kind": "master"
-          },
-          "control": "volume"
-        }
       }
     ]
   }

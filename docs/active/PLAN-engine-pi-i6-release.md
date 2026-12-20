@@ -114,7 +114,9 @@ A's last step moves behind step 16 and nothing else changes.
 **v16 is strict** (decision 2). No released build ever wrote the interim shapes, so the readers for them go: the
 fixtures are rewritten by reading each with today's reader and writing it with today's writer, one new fixture holds
 everything the 17 lack, and then `legacy-*.ts` and the sanitizer's interim branches are removed with their tests. A
-fixture then round-trips byte for byte, which the interim ones cannot.
+fixture then round-trips byte for byte, which the interim ones cannot. (Found in step 2: the premise holds for
+project files only. The library catalog and bundle at version 2, which the build on `main` writes, hold `stereo` and
+a plain-number `voices`, so `legacy-channels.ts` and `legacy-voices.ts` stay until step 3 sets that version aside.)
 
 **One bump** (decisions 3 and 4). Catalog and bundle go to 3 together. With it: `channels` and `whenInactive` are
 signed under their own keys; the XY pad's type is tested as `'xyPad'`; `voices` stays as it is (decision row 350); the
@@ -174,11 +176,14 @@ Part A, on `feat/engine-pi`.
    tagged. *Junior.*
 2. **v16 strict.** Rewrite the 17 fixtures through today's reader and writer; add `v16-final.sfxlab.json` with a
    route (depth, both polarities), a unison, `res`, a quality, a tuning, a layout and `whenInactive`; remove
-   `legacy-*.ts`, the sanitizer's interim branches and their tests (decision 2). *Check:* every fixture reads with no
+   `legacy-*.ts`, the sanitizer's interim branches and their tests (decision 2; as built, the two `legacy-*.ts`
+   files stay for step 3, see the Design). *Check:* every fixture reads with no
    repair and writes back byte for byte; a file with `resonance` or a plain-number `voices` is repaired or refused as
    the sanitizer does any unknown field, and the test says which; `npm test`; the persistence smoke group. *Senior.*
 3. **The bump.** Catalog and bundle 3; the three signature functions as the Design says; the validator and the two
-   library saves (L10); `catalog/pre-v3`; v1 and v2 bundles refused; the v1 upgrade code removed; the shipped
+   library saves (L10); `catalog/pre-v3`; v1 and v2 bundles refused; the v1 upgrade code removed, and with it
+   `legacy-channels.ts` and `legacy-voices.ts`, their tests, their exports and their callers (step 2 left them for
+   the version-2 catalog and bundle), and ADR-0007 rule 1's clause on a plain number; the shipped
    signatures' fixtures retaken; `reference/formats-and-versions.md`. *Check:* a test per signature change (two
    graphs that differ only in `channels`, only in `whenInactive`, only in an XY pad's range have different
    signatures); L10's case (preset A mono with a glide, B poly without, saved to the library and inserted: each has
@@ -245,7 +250,9 @@ Part B, on `main`, a short branch a step.
 
 ## Behavior changes
 
-* A project file or a stored project in an interim v16 shape is no longer read as v16 (none was ever released).
+* A project file or a stored project in an interim v16 shape is read as any v16 file is: a field v16 does not have,
+  or a value of the wrong kind, is dropped and its place takes the default, with no warning (a saved `stereo: true` gives no channel override, a
+  plain-number `voices` the default voice settings, `resonance` the default `res`). None was ever released.
 * The library a visitor built with the old site is set aside, not converted; their stored project is refused and
   kept under the backup key.
 * A bundle exported by the old site is refused on import.
@@ -281,7 +288,8 @@ are open; row 14 was added and signed the same day; row 15 was added on 2026-12-
    workflow changes. Otherwise: one merge after step 16.
 2. **v16 strict: the interim readers and their tests are removed.** Recommended. Cost: a project saved on this branch
    before I3b or I5 (the owner's own, if any) no longer opens. Otherwise: they stay, and v16 ships readers no
-   released file needs.
+   released file needs. (As built in step 2: such a project opens, with the default voice settings, the default
+   `res` and no channel override in place of what it held, silently.)
 3. **L10 goes with the bump**: the bundle validator lets a preset name its own revision. Recommended, because the
    bundle format changes once. Cost: step 3 is larger. Otherwise: L10 stays open and needs a second bump later.
 4. **Old bundles and catalogs are not converted.** As ADR-0002 settled; named here because it is what a visitor
@@ -347,3 +355,33 @@ pull request's run with the `deploy` job skipped, which needs the branch's next 
 the `github-pages` environment (step 17 asks for it); whether V9's short listening pass on `main` is dropped with
 the tag (the owner's word covers the tag and the release). `actionlint` is not installed; the YAML was read with
 PyYAML and the four triggers worked out by hand by the coordinator and by the reviewer. Commit: `b2221ae`.
+
+Step 2: v16 strict (senior; one review round with two blockers in the docs, one rework round, a second look with
+none). Found: the Design's premise, that no released build wrote the interim shapes, holds for project files only.
+The library catalog and bundle at version 2, which the build on `main` writes, hold `stereo` on nodes and a
+plain-number `voices`, and `upgradeLibraryCatalog`, the stored catalog's read and the bundle import call
+`readLegacyChannels` and `readLegacyVoices`; so `legacy-channels.ts` and `legacy-voices.ts` stay, with their tests,
+until step 3 sets version 2 aside (step 3's text says so now). Done: the project reader's two interim branches are
+gone (`readChannels`' reading of a saved `stereo: true` in `sanitize-patch.ts`; the plain-number branch of
+`sanitizeVoiceSettings`, with `readLegacyVoices` passing `{ count }` instead); `resonance`, a node's `bypassed` and
+the four renamed outputs had no reader left. The 17 fixtures were saved again through the reader and the writer as
+an export writes them (two-space JSON, no trailing newline), and `v16-final.sfxlab.json` was built through the
+model's edit functions: two routes into a cutoff (−0.25 bipolar, 0.5 unipolar), `res` 0.4, a bypassed delay, 6
+voices with a unison of 3, a mono layout, quality `high`, a Scala file, a project tuning at 432 and a track tuning.
+`fixtures.test.ts` reads every file in the folder with no warning and writes it back byte for byte (the reviewer's
+six mutations were all caught: `resonance` beside `res`, a trailing newline, reordered keys, a missing `glide`, a
+number `voices`, `stereo` for `channels`), asserts the final fixture's contents, and holds the step's check: both
+interim shapes are **repaired silently**, `resonance` as any unknown parameter (dropped, `res` at its default 0.3)
+and a plain-number `voices` as any value of the wrong kind (the default settings: 8 voices, poly, one lane).
+`scripts/resave-fixtures.ts` saves the fixtures again at the current version (`--check` exits 1 if one would
+change); it does not cross a bump. Two tests were deleted, both wholly about an interim shape (a number read as the
+count; `stereo: true` read as a channel override of 2); `v16-pinned-panels` lost its pin on a removed track, which
+`pinned-panels.test.ts` still covers inline. A project built in code and the same project read back serialize in a
+different key order, so a fixture is the writer's output after one read (gotchas). ADR-0007 rule 1's parenthesis
+says a plain number is read as the count only in a library catalog or bundle at version 2 (decision 2's
+consequence; step 3 removes it). The writer's bytes for Low Light, Glass Rain, the Starters, the Factory catalog
+and the fixtures are unchanged (hashed before and after, and by the reviewer against a copy of HEAD). Left: decision
+rows 243 and 255 say a project file reads `stereo: true` as 2 and a plain number as the count; they are marked
+reversed when I6's rows are written at the landing. The strict repairs change a branch-saved project's sound with
+no warning (the owner's own files only; decision 2's note). Gate: typecheck clean; 8372 unit tests (two deleted, 26
+added); golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve. Commit: STEP2HASH.

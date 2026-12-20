@@ -54,9 +54,14 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   then idle). *(round 11b)*
 * **Playwright's single-step mouse moves close Radix submenus.** Pick from submenus with the keyboard in specs.
   *(round 3)*
-* **Fixtures for new format versions**: write them with a throwaway test from a project built in code, then commit the
-  JSON and delete the test; at a bump the fixtures the tests still read are saved again at the new version the same
-  way (with no migrations, an old one is refused). *(rounds 8, 9)*
+* **Fixtures**: build the project in code with a throwaway test or script, write it into `core/persistence/fixtures/`,
+  run `scripts/resave-fixtures.ts` (it reads and writes every file there), then commit the JSON and delete the
+  throwaway. The script works at the current version only: at a bump the reader refuses the old files (no migrations),
+  so the fixtures the tests still read are made again as that bump's plan says. *(rounds 8, 9)*
+* **A project built in code and the same project read back serialize differently.** The sanitizer rebuilds every object
+  in its own key order and fills in the defaults the built project left out, so `serializeProject` of a built project
+  is not what the file reads back as, byte for byte. A fixture that must round-trip byte for byte (`fixtures.test.ts`)
+  is the writer's output of the project after one read. *(engine PI I6, step 2)*
 * **`npx playwright test` serves whatever `dist/` holds.** Its web server is `vite preview`, so a spec run that way
   tests the last build: run `vite build` first (`npm run test:smoke` does). *(round 11c-2)*
 * **Two browser-test runs at once collide**: they share port 4173 and `test-results/`, so one can't start its server

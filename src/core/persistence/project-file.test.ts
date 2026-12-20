@@ -44,25 +44,11 @@ describe('project file round trip', () => {
     expect((loaded.tracks[0] as InstrumentTrack).clips[1]).toBeNull()
   })
 
-  it('gives files saved before polyphony the default voice count, silently', () => {
-    const text = readFileSync(new URL('./fixtures/v16-minimal.sfxlab.json', import.meta.url), 'utf8')
-    const { project: loaded, warnings } = parseOk(text)
+  it('gives an instrument track without voice settings the defaults, silently', () => {
+    const { project: loaded, warnings } = parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [] }] })))
 
     expect((loaded.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(8))
     expect(warnings).toEqual([])
-  })
-
-  it('reads a number as the count with the default settings, in a track and in a preset revision, with no warning and no bump (I3b step 1)', () => {
-    const text = readFileSync(new URL('./fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
-    const raw = JSON.parse(text) as { project: { tracks: { voices: unknown }[]; assetRevisions: { payload: { kind: string; voices?: unknown } }[] } }
-    expect(raw.project.tracks.some((track) => track.voices === 8)).toBe(true)
-    const { project: loaded, warnings } = parseOk(text)
-    expect(warnings).toEqual([])
-    expect(loaded.tracks.filter((track) => track.kind === 'instrument').every((track) => JSON.stringify((track as InstrumentTrack).voices) === JSON.stringify(defaultVoiceSettings(8)))).toBe(true)
-    const revisions = loaded.assetRevisions!.filter((revision) => revision.payload.kind === 'instrument')
-    expect(revisions.length).toBeGreaterThan(0)
-    for (const revision of revisions) expect(revision.payload).toMatchObject({ voices: defaultVoiceSettings(8) })
-    expect(CURRENT_VERSION).toBe(16)
   })
 
   it('round-trips the whole settings, and lowers a count over the cap on load', () => {
@@ -72,7 +58,7 @@ describe('project file round trip', () => {
   })
 
   it('clamps an out-of-range voice count', () => {
-    const raw = project({ tracks: [{ id: 't', name: 'T', voices: 500, patch: {}, clips: [] }] })
+    const raw = project({ tracks: [{ id: 't', name: 'T', voices: { count: 500 }, patch: {}, clips: [] }] })
     expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(32))
   })
 })
@@ -140,25 +126,6 @@ describe('channel overrides in files', () => {
     parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [], fx: { nodes, connections } }] }))).project.tracks[0]!.fx
   const node = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, x: 0, y: 0, params: {}, ...extra })
 
-  it('reads a saved `stereo: true` as a channel override of 2, keeps its wires, and writes back only `channels`', () => {
-    const patch = fx(
-      [node('i', 'trackIn'), node('p', 'pan'), node('f', 'filter', { stereo: true }), node('o', 'trackOut')],
-      [
-        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'p', port: 'in' } },
-        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } },
-        { id: 'c', from: { node: 'f', port: 'out' }, to: { node: 'o', port: 'in' } },
-      ],
-    )
-    const filter = patch.nodes.find((n) => n.id === 'f')!
-    expect(filter.channels).toBe(2)
-    expect(filter).not.toHaveProperty('stereo')
-    expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b', 'c'])
-    const base = createDemoProject()
-    const saved = serializeProject({ ...base, tracks: base.tracks.map((track, at) => (at === 0 ? { ...track, fx: patch } : track)) })
-    expect(saved).toMatch(/"channels":\s*2\b/)
-    expect(saved).not.toContain('"stereo"')
-  })
-
   it('skips a saved Stereo reverb or Mono sum, removed in I3a step 5, as any unknown type: with a warning, and its wires with it (ADR-0014 rule 4)', () => {
     const raw = [node('i', 'trackIn'), node('r', 'stereoReverb', { params: { size: 0.8 } }), node('m', 'monoSum'), node('o', 'trackOut')]
     const wires = [
@@ -173,13 +140,14 @@ describe('channel overrides in files', () => {
     expect(result.warnings.filter((warning) => /unknown node type "(stereoReverb|monoSum)"/.test(warning))).toHaveLength(2)
   })
 
-  it('keeps a whole count from 1 to 16; drops one out of range, not whole or not a number, and `channels` wins over `stereo`', () => {
+  it('keeps a whole count from 1 to 16; drops one out of range, not whole or not a number, and reads no `stereo`, beside a count or alone', () => {
     const counts: unknown[] = [1, 2, 4, 16, 0, -1, 17, 1.5, '2', null, true, Number.NaN]
     const patch = fx(counts.map((channels, at) => node(`f${at}`, 'filter', { channels })))
     expect(patch.nodes.map((n) => n.channels)).toEqual([1, 2, 4, 16, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
     expect(patch.nodes.filter((n) => n.channels === undefined).every((n) => !('channels' in n))).toBe(true)
-    const both = fx([node('a', 'filter', { channels: 1, stereo: true }), node('b', 'filter', { channels: 0, stereo: true }), node('c', 'gain', { stereo: false })])
-    expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined])
+    const both = fx([node('a', 'filter', { channels: 1, stereo: true }), node('b', 'filter', { channels: 0, stereo: true }), node('c', 'gain', { stereo: false }), node('d', 'filter', { stereo: true })])
+    expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined, undefined])
+    expect(both.nodes.some((n) => 'stereo' in n)).toBe(false)
   })
 
   it('drops the override, and a saved `stereo`, on a node whose definition fixes every port and on the converters (Pan, Downmix), and keeps it on Reverb, lifted since I3a step 5; keeps a stereo wire into a mono input', () => {

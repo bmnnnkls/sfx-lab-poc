@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultVoiceSettings } from '../project'
 import { readLegacyVoices } from './legacy-voices'
 
-/* `readLegacyVoices` (I3b step 1): a library catalog's numeric `voices` read as the settings, as the sanitizer reads them. */
+/* `readLegacyVoices` (I3b step 1): a library catalog's numeric `voices` read as the count with the default settings. */
 
 const instrument = (voices: unknown) => ({ kind: 'instrument', patch: { nodes: [], connections: [] }, noteGraph: { nodes: [], connections: [] }, voices, modules: [], sampleIds: [] })
 const effect = { kind: 'audio-effect', graph: { nodes: [], connections: [] }, modules: [], sampleIds: [] }
