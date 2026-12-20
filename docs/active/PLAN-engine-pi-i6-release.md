@@ -552,4 +552,4 @@ test file in the same worker frees buffers inside the window (once in ten full r
 for the test's two voices of two lanes, the same on every run. The unit test asserts the same floor on it, and that
 it is whole blocks of float32; `arrayBufferBytes` is computed as before, for `npm run measure`, and asserted only as
 finite. No change under `src/`. `npm run measure` prints the new field in its build rows, at the cost of one untimed
-build a shape; no recorded number changed. BACKLOG T21 is gone. Gate: typecheck clean; 8570 unit tests; the harness tests five times under parallel workers, 238 passed each; 191 doc files resolve.
+build a shape; no recorded number changed. BACKLOG T21 is gone. Gate: typecheck clean; 8570 unit tests; the harness tests five times under parallel workers, 238 passed each; 191 doc files resolve. Commit: `71ac976`.
