@@ -429,5 +429,5 @@ times alone: the step does not touch that path, and the suspect, a read that sta
 after it, is not confirmed (T23); `route-free-graphs.json` holds `res` now, which no signature needed;
 `library-bundle.md` and `library-and-presets.md` keep a clause of round history each (step 15). Gate: typecheck
 clean; 8383 unit tests; golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve.
-Commit: STEP3HASH.
+Commit: `c477b6a`.
 
