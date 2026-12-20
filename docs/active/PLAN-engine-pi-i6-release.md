@@ -384,4 +384,4 @@ and the fixtures are unchanged (hashed before and after, and by the reviewer aga
 rows 243 and 255 say a project file reads `stereo: true` as 2 and a plain number as the count; they are marked
 reversed when I6's rows are written at the landing. The strict repairs change a branch-saved project's sound with
 no warning (the owner's own files only; decision 2's note). Gate: typecheck clean; 8372 unit tests (two deleted, 26
-added); golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve. Commit: STEP2HASH.
+added); golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve. Commit: `fa7d28e`.
