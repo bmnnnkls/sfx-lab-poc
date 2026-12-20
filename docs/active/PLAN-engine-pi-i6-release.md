@@ -569,4 +569,4 @@ commit they were made from. A trial merge into `origin/main` gives this branch's
 `12bc2a9` (run 50693764180) passed: the unit suite with the goldens (61 of 61 on bytes on Linux x64), the gate, 286
 smoke tests, the deploy job skipped; `npm test` there takes 359 s where it took 193 s, and the gate 49 s. Left: the
 pull request out of draft, CI on the last commit, the merge by the owner; the local `main` then differs from
-`origin/main` by two merge commits whose content is in the branch. Gate: typecheck clean; 191 doc files resolve.
+`origin/main` by two merge commits whose content is in the branch. Gate: typecheck clean; 191 doc files resolve. Commit: `7aa7481`.
