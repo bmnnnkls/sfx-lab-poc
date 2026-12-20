@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-18
-note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); rows 7 to 10, 12 and 13 and the rest of row 11 are open. I5 landed on 2026-12-20, so step 1 can start; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
+note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); rows 7 to 10, 12, 13 and 15 and the rest of row 11 are open (row 15, added 2026-12-20: no demo release is tagged, by the owner's word). I5 landed on 2026-12-20 and step 1 is done; step 4 needs row 15, step 7 rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
 ---
 # Plan: engine PI, I6, hardening and release
 
@@ -126,7 +126,8 @@ goes.
 **A visitor of the old site** (decision 5). After the publish, a browser that holds a v15 project and a v2 catalog
 opens the new build. The project is refused with the message and kept under `sfxlab:backup` (no offer of a file: decision 5);
 the catalog is set aside; the app opens the default project. The message names the release that reads the file, so
-that release has to exist: `main` is tagged before the merge.
+that release has to exist: `main` is tagged before the merge. (The owner's word on 2026-12-20 is no tag and no
+release for now; decision 15 is what the message and ADR-0002 say then.)
 
 **Goldens permanent** (decision 6). The golden test runs in `npm test` on fingerprints (*settled*, *stochastic*);
 *exact* stays `npm run golden`, where the WAVs are. CI runs the same `npm test`. Whether Linux x64 reproduces the
@@ -165,10 +166,12 @@ owner's word. Then the tag, the release note and the deploy.
 
 Part A, on `feat/engine-pi`.
 
-1. **The demo release.** Tag `main` at `534bcfa` as the last build that writes v15, and push the tag (the owner's
-   action, or the orchestrator's on the owner's word). `deploy-pages.yml` deploys on a tag `v*` and on
-   `workflow_dispatch`; a push to `main` and a pull request test only. *Check:* the tag is on origin; the workflow's
-   deploy job is skipped on a push (read from a run); `docs/STATUS.md` and BACKLOG V9 say so. *Junior.*
+1. **The deploy by tag.** `deploy-pages.yml` deploys on a tag `v*` and on `workflow_dispatch`; a push to `main` and a
+   pull request test only. No tag is made and nothing is released in this step: the owner's word on 2026-12-20 (as
+   written first, the step also tagged `main` at `534bcfa` as the demo release; decision 15 holds what follows from
+   leaving that out). *Check:* the workflow's deploy job is skipped on a pull request's run (read from a run) and its
+   conditions read as a tag or a run by hand only; `docs/STATUS.md` and BACKLOG V9 say that no demo release is
+   tagged. *Junior.*
 2. **v16 strict.** Rewrite the 17 fixtures through today's reader and writer; add `v16-final.sfxlab.json` with a
    route (depth, both polarities), a unison, `res`, a quality, a tuning, a layout and `whenInactive`; remove
    `legacy-*.ts`, the sanitizer's interim branches and their tests (decision 2). *Check:* every fixture reads with no
@@ -183,7 +186,8 @@ Part A, on `feat/engine-pi`.
    smoke group. *Senior.*
 4. **A visitor of the old site.** A browser test that starts from the storage the build on `main` leaves (a v15
    project in `sfxlab:project`, a v2 catalog in IndexedDB, taken once from that build and kept as a fixture): the app
-   opens, shows the refusal and keeps the project under the backup key (decision 5: no more than that is needed). *Check:* the test, in its smoke group; the message names the tag of step 1. *Junior, senior review.*
+   opens, shows the refusal and keeps the project under the backup key (decision 5: no more than that is needed). *Check:* the test, in its smoke group; the message reads as
+   decision 15 settles it (the file's version, or the tag if one is made after all). *Junior, senior review.*
 5. **Goldens permanent and the gate.** First a CI run that prints each render's fingerprint distance on Linux. Then
    the golden test in `npm test` (fingerprints), `npm run golden` for *exact*; the gate's test per Factory item; the 40
    µs asserted in the measure run; ADR-0012 rule 8's wording; `docs/dev/verification.md`. *Check:* `npm test` runs 184
@@ -234,8 +238,10 @@ Part B, on `main`, a short branch a step.
 16. **The owner's hand testing**, on a local production build, from the checklist. Findings fixed (each a small step
     with its own check) or sent to the backlog by the owner. *Check:* the checklist with the owner's notes, in the
     campaign folder.
-17. **The release.** The plan's Verification as a whole; the tag `v16.0.0` (or the owner's name for it); the release
-    note; the deploy. *Check:* the site serves the tagged build; step 4's test passes against it.
+17. **The release.** The plan's Verification as a whole; before the tag, the owner adds a tag rule `v*` to the
+    `github-pages` environment's deployment rules ([setup](../dev/setup.md#deploying-to-github-pages)), or the deploy
+    is refused; the tag `v16.0.0` (or the owner's name for it); the release note; the deploy. *Check:* the tagged
+    run's deploy job succeeds and the site serves the tagged build; step 4's test passes against it.
 
 ## Behavior changes
 
@@ -268,7 +274,7 @@ Part B, on `main`, a short branch a step.
 
 Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
 2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
-are open; row 14 was added and signed the same day.
+are open; row 14 was added and signed the same day; row 15 was added on 2026-12-20 and is open.
 
 1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
    `main` on one machine. Cost: `main` carries the new engine under the old content until the tag, and the deploy
@@ -310,6 +316,14 @@ are open; row 14 was added and signed the same day.
     person makes with the app is theirs; a file of third-party notices (the runtime dependencies are MIT and 0BSD, the
     Inter font OFL-1.1, the Lucide shapes ISC). No sponsor button and no advertising; the owner decides later.
 
+15. **The demo release that is not tagged** (added 2026-12-20; open). The owner's word on step 1: no tag, no release.
+    ADR-0002 and the refusal's message name "the demo release, the last build that reads" a v15 file, and step 4's
+    check names its tag. Recommended: the message loses that sentence and ADR-0002 its clause, since nobody but the
+    owner holds a v15 file (decision 5) and `534bcfa` stays in the history for whoever wants the old build; step 4's
+    check then reads "the message names the file's version". Cost: an ADR's wording and one string with its three
+    tests. Otherwise: `main` is tagged at `534bcfa` before the merge, as first written (pushing that tag starts no run and
+    publishes nothing: the workflow at that commit has no tag trigger). Due before step 4.
+
 ## What I5 left for I6
 
 By node, what the rebuild and the showcase may use: the oscillator's *pulse* with `width`, `phase`, `retrigger`,
@@ -320,3 +334,16 @@ the project's sound quality and *Export at high quality*. From step 13 of I5: fo
 solo, a gliding predelay.
 
 ## Changes made while implementing
+
+Step 1: the deploy by tag (junior; one review round, no rework of the workflow). The owner's word on 2026-12-20 was
+"no tag, no release", so the step as first written (tag `main` at `534bcfa` as the demo release, push the tag) lost
+its first half and decision 15 was added for what the refusal's message and ADR-0002 say then; steps 4 and 17 and the
+Design's sentence on the tag were brought in line. `deploy-pages.yml` has a `tags: ['v*']` push trigger beside
+`main`, and its three Pages steps and the `deploy` job run on `github.event_name == 'workflow_dispatch' ||
+startsWith(github.ref, 'refs/tags/v')` only; the tests are the same steps in the same order. Without the tag trigger
+a pushed tag would start no run. `README.md`, `dev/setup.md`, `dev/verification.md`, STATUS and BACKLOG V9 say what
+deploys; STATUS keeps "deploys on every push" for `main`, which holds until the merge. Left: the check's read of a
+pull request's run with the `deploy` job skipped, which needs the branch's next push; the owner's tag rule `v*` in
+the `github-pages` environment (step 17 asks for it); whether V9's short listening pass on `main` is dropped with
+the tag (the owner's word covers the tag and the release). `actionlint` is not installed; the YAML was read with
+PyYAML and the four triggers worked out by hand by the coordinator and by the reviewer. Commit: STEP1HASH.

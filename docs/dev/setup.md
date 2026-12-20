@@ -56,13 +56,17 @@ npx vitest run --config docs/archive/2026-10-perf-library/diagnostics/claims.vit
 
 ## Deploying to GitHub Pages
 
-Pull requests and pushes to `main` run the unit and architecture tests, the typecheck, a production build and the
-Chromium smoke suite. PRs have read-only repository permissions and never deploy. Pushes to `main` deploy through
-`.github/workflows/deploy-pages.yml`, only after those checks pass.
+Pull requests, pushes to `main`, pushed tags `v*` and runs started by hand all run the unit and architecture tests,
+the typecheck, a production build and the Chromium smoke suite. PRs have read-only repository permissions. Only a
+pushed tag `v*` or a run started by hand (**Actions → Deploy to GitHub Pages → Run workflow**) deploys through
+`.github/workflows/deploy-pages.yml`, after those checks pass; a push to `main` only tests, so a merge does not
+publish.
 
-One-time setup: in the repository's **Settings → Pages**, set **Source: GitHub Actions**. Then allow `main` under
-**Settings → Environments → github-pages → Deployment branches**; otherwise the deploy job fails with "not allowed to
-deploy ... due to environment protection rules". The site is then at `https://<user>.github.io/sfx-lab-poc/`.
+One-time setup: in the repository's **Settings → Pages**, set **Source: GitHub Actions**. Then, under **Settings →
+Environments → github-pages → Deployment branches and tags**, choose *Selected branches and tags* and add a tag rule
+`v*` and a branch rule `main` (and any other branch a hand run should deploy from); otherwise the deploy job fails
+with "not allowed to deploy ... due to environment protection rules". The site is then at
+`https://<user>.github.io/sfx-lab-poc/`.
 
 What each suite covers, and CI, are in [verification.md](verification.md). Things that have bitten before are in
 [gotchas.md](gotchas.md).

@@ -21,9 +21,9 @@ npm test      # unit and architecture tests
 
 Browser tests, profiling and everything else for developers: [docs/dev/setup.md](docs/dev/setup.md).
 
-`main` deploys to GitHub Pages on every push, after the checks pass
-([setup](docs/dev/setup.md#deploying-to-github-pages)). Use a Chromium-based browser or Firefox. Audio starts on
-your first click (browser autoplay policy).
+The site on GitHub Pages is deployed from a tag `v*` or a run started by hand, after the checks pass; a push to
+`main` only tests ([setup](docs/dev/setup.md#deploying-to-github-pages)). Use a Chromium-based browser or Firefox.
+Audio starts on your first click (browser autoplay policy).
 
 ## Two examples to play with
 

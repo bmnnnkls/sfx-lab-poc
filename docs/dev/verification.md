@@ -108,8 +108,9 @@ in [overview](../architecture/overview.md#layers) and the package allow-list) an
 in `core/persistence/fixtures/` (saved at the current version; there are no migrations); what the examples sound like is held by the golden renders
 ([baselines](../reference/baselines.md#bit-for-bit-references)).
 
-The Pages workflow runs unit/architecture, build/typecheck and smoke checks on PRs and main. PRs get read-only
-permissions. Only main builds the deployment with its repository base path and publishes, after checks succeed.
+The Pages workflow runs unit/architecture, build/typecheck and smoke checks on PRs, on pushes to main, on tags `v*`
+and on runs started by hand. PRs get read-only permissions. Only a tag `v*` or a run by hand builds the deployment
+with its repository base path and publishes, after checks succeed; a push to main only tests.
 
 Production bundling uses Vite 8's `build.rolldownOptions.output.codeSplitting.groups`: React, React DOM and Scheduler
 form a `react` chunk; Radix and Floating UI form `ui-vendor`; flexlayout forms `layout-vendor`; and `src/core`, the

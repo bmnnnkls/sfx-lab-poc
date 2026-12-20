@@ -1,11 +1,14 @@
 name: Deploy to GitHub Pages
 
-# The deploy job only succeeds for branches the github-pages environment allows (Settings > Environments >
-# github-pages > Deployment branches): add `main` there, or the run fails with "not allowed to deploy ... due to
-# environment protection rules".
+# Every run tests. Only a pushed tag `v*` or a run started by hand builds the site with the Pages base path and
+# deploys it; a push to `main` and a pull request stop after the tests, so merging does not publish.
+# The deploy job only succeeds for refs the github-pages environment allows (Settings > Environments > github-pages >
+# Deployment branches and tags): add a tag rule `v*`, and a branch rule for each branch a hand run may start from
+# (`main`), or the run fails with "not allowed to deploy ... due to environment protection rules".
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -38,19 +41,19 @@ jobs:
             test-results/
           retention-days: 7
       - uses: actions/configure-pages@v5
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
       - run: npm run build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         env:
           # Project pages are served from /<repo>/, so assets need that prefix.
           BASE_PATH: /${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     permissions:
       pages: write
