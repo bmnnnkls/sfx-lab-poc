@@ -431,3 +431,19 @@ after it, is not confirmed (T23); `route-free-graphs.json` holds `res` now, whic
 clean; 8383 unit tests; golden 184 exact; smoke 285 and the audio specs 37 passed; 191 doc files resolve.
 Commit: `c477b6a`.
 
+Step 5, first act: the report CI prints (senior; not yet reviewed, the review comes with the whole step). Step 4
+waits for decision 15, so step 5 started first; the two do not touch each other. `GOLDEN_REPORT=1` on
+`tests/golden/content.golden.test.ts` (`npm run golden:report`) sends each of the 61 renders through the test's own
+comparison with no WAV read, prints a line a render (class, the band distance and the length against their
+tolerances, how many raw fingerprint cells moved and by how much, the sha256 of the rendered WAV bytes beside the
+manifest's) and a summary with the platform, and fails on nothing but a render that throws;
+`tests/harness/golden-report.ts` formats it. `deploy-pages.yml` runs it after `npm test`. On darwin arm64: 0 over a
+tolerance, 0 of 1,017,688 cells moved, 61 of 61 renders give the manifest's bytes; 26 to 27 s. Found, for the second
+half: on fingerprints alone a gain of 0.5 dB on every render passes all 61 (a settled render reads 0.500 dB against
+1 dB, a stochastic one at most 0.083 of its 6 dB), so the step's check "a gain of 0.5 dB fails the golden test"
+holds only in exact mode, which needs the WAVs or the bytes' hash; of the 184 comparisons only content's 61 read
+anything stored, the other 123 (note identities, plan form against patch form) compare two renders of one machine.
+What the second half gates on in CI waits for the Linux run: if Linux gives the manifest's bytes, the hash is an
+exact check with no WAV. Left: reading that run. Gate: typecheck clean; 8383 unit tests; golden 184 exact; 191 doc
+files resolve. Commit: STEP5AHASH.
+

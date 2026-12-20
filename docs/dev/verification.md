@@ -373,6 +373,11 @@ Without `GOLDEN` the test reads nothing; with it, a missing manifest fails. The 
 WAV that is present still lines a settled render up. It is for changes that alter the sound on purpose before the
 references are retaken. `GOLDEN_BLOCK_MODE=1 npx vitest run tests/golden/block-mode.golden.test.ts` renders every entry with
 block mode on and off (`setBlockModeDefault`, ADR-0005) and holds them within 1e-6 of each other; it needs no WAV.
+`npm run golden:report` (`GOLDEN_REPORT=1` on `content.golden.test.ts`) makes the comparison a fresh checkout makes, on the
+fingerprints alone with no WAV read, and prints a line per render (its class, each measure's distance against its tolerance
+and the ratio, the fingerprint cells that moved, the sha256 of the fresh render beside the manifest's) and a summary with the
+platform, failing on no distance. CI runs it after `npm test` to show whether Linux x64 reproduces the fingerprints taken on
+darwin arm64 (BACKLOG T12) before the golden test moves into `npm test` (I6 step 5).
 
 The fingerprint is the energy in 28 third-octave bands from 40 Hz to 20 kHz per STFT frame (4096 Hann, hop 2048), kept
 in git (`fingerprints/<id>.json`). *Settled* averages power over 8 frames, floors each cell at max(−80 dBFS, the
