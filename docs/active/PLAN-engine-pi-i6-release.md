@@ -539,4 +539,4 @@ is armed by hand and cite T12, which is gone (step 6); `block-mode.golden.test.t
 on; `golden-report.ts` has no unit test. T21 (`cpu-build.test.ts`'s buffer floor) failed once in ten full runs on
 this tree; the owner approved its change on 2026-12-20, a commit of its own after this one. Gate: typecheck clean;
 8570 unit tests (8384, the 184 golden and 2 new); the gate 50; golden 184, exact for 61, 61 of 61 on bytes;
-smoke 286 passed (the audio specs not run: no engine or app code changed); 191 doc files resolve.
+smoke 286 passed (the audio specs not run: no engine or app code changed); 191 doc files resolve. Commit: `6841a0c`.
