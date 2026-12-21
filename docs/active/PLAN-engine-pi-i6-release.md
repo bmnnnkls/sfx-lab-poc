@@ -643,4 +643,4 @@ note-identity test cannot see a note a merger drops (T25); a project saved on th
 inserted module that declares pairs loses the list at load, with a warning (v16 is not published); `TrackRuntime`'s
 default `NoteSources` gives every runtime made without the engine the number 1, which only tests do. Decisions row
 407; rows 281, 288 and 332 marked. Gate: typecheck clean; 8598 unit tests with the goldens, 61 of 61 on bytes; the
-gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve.
+gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: `81ba238`.
