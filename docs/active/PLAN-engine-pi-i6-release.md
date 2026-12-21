@@ -225,10 +225,11 @@ Part A, on `feat/engine-pi`.
    ends are remapped, an absent list and an empty one kept apart;
    (8) `noteControlGraph` (`patch/bake.ts`) keeps a note graph's routes, so any notes-domain lane changes a bound
    note parameter: it returns `withoutRoutes`, as `engineNoteGraph` does.
-   No saved format, no ADR rule and no DSP arithmetic changes (a note's path mixes one more word at an effect). *Check:* each regression test fails
-   on `99cab37` and passes; `npm test` with the goldens on bytes, 61 of 61 (a fix that moves a render's bytes or takes
-   twice its estimate leaves the batch for part B); the gate; the smoke groups and the audio specs. *Senior for 2, 3,
-   5 and 8, junior for 1 and 6; `review-correctness`.*
+   No saved format and no DSP arithmetic changes (a note's path mixes one more word at an effect); ADR-0010's list of
+   structural changes gains fix 5's range case, added by the owner's word on 2026-12-21. *Check:* each regression test
+   fails on `99cab37` and passes; `npm test` with the goldens on bytes, 61 of 61 (a fix that moves a render's bytes or
+   takes twice its estimate leaves the batch for part B); the gate; the smoke groups and the audio specs. *Senior for 2,
+   3, 5 and 8, junior for 1 and 6; `review-correctness`.*
 6. **The merge.** The docs the merge needs (STATUS, the decisions table); pull request 11
    out of draft; CI green; merged by the owner. *Check:* `main` holds the branch's tree; CI on `main` is green; the
    site still serves the old build.
@@ -634,13 +635,14 @@ effect it passes, on the audio thread: no allocation and no closure, no row of t
 at `99cab37` (Drop 0.594, steal 0.848, arrangement 1.579, arp 0, live-arp 0.868, live-arp-held 0 bytes a block),
 about 21 integer operations a note event, estimated under 0.03% of the scenes' block; the step's sentence now says
 no DSP arithmetic. ADR-0010's "What is a structural change" calls every value edit a value, and fix 5 makes one range
-edit a replace: the ADR's sentence is the owner's, asked on 2026-12-21; `graphs-and-nodes.md` and `limits.md` list
-the case. The header of `note-path.ts` and decision row 288 claimed a collision needs about 2⁻⁶⁴ luck; across two
-graphs it was certain. Left: findings 4 and 7 (step 11); the value commands reach the running graph before the
-install, so across a range-class edit the old conversion reads the new range for the blocks the build takes (not
-rendered); a range that is bound or automated feeds the class from its stored value (BACKLOG X48); the golden
-note-identity test cannot see a note a merger drops (T25); a project saved on the branch before fix 6 with an
-inserted module that declares pairs loses the list at load, with a warning (v16 is not published); `TrackRuntime`'s
-default `NoteSources` gives every runtime made without the engine the number 1, which only tests do. Decisions row
-407; rows 281, 288 and 332 marked. Gate: typecheck clean; 8598 unit tests with the goldens, 61 of 61 on bytes; the
-gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve. Commit: `81ba238`.
+edit a replace: the owner had the case added to the ADR's list on 2026-12-21, after the step's commit (decisions row
+408); `graphs-and-nodes.md` and `limits.md` list the case. The header of `note-path.ts` and decision row 288 claimed a
+collision needs about 2⁻⁶⁴ luck; across two graphs it was certain. Left: findings 4 and 7 (step 11); the value commands
+reach the running graph before the install, so across a range-class edit the old conversion reads the new range for the
+blocks the build takes (not rendered); a range that is bound or automated feeds the class from its stored value (BACKLOG
+X48); the golden note-identity test cannot see a note a merger drops (T25); a project saved on the branch before fix 6
+with an inserted module that declares pairs loses the list at load, with a warning (v16 is not published);
+`TrackRuntime`'s default `NoteSources` gives every runtime made without the engine the number 1, which only tests do.
+Decisions row 407; rows 281, 288 and 332 marked. Gate: typecheck clean; 8598 unit tests with the goldens, 61 of 61 on
+bytes; the gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve.
+Commit: `81ba238`.

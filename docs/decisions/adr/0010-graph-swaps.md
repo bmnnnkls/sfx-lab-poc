@@ -28,6 +28,11 @@ quality setting (ADR-0011). It goes through the swap below. Everything else is a
 or route value, `active`, a routing node's choice. Values never swap; `active` and routing choices re-plan the skip
 masks without re-instantiating (ADR-0008).
 
+One value edit is structural because it changes what the plan compiled: under a route with a set polarity
+(ADR-0004), the conversion is chosen from the polarity class of the route's source, so a Control's, an XY Pad axis's
+or a Switch's range edited from one class to the other (0..1 and −1..1) goes through the swap, and its value follows
+as a value. Every other range edit is a value.
+
 ### The swap
 
 1. **Plan off the audio thread.** The compiled *plan* (order, stages, buffer slots, parameter and route tables, the
