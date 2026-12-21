@@ -306,6 +306,15 @@ the rule and where it came from. Add to it when a plan's notes record a surprise
   and reads it after another range, sees the later notes. Likewise a column is read after the call that may grow it:
   `x.col[x.add(…)] = v` reads the column before the call, so the write is lost when `add` doubles the storage; take the row
   first (`const row = x.add(…); x.col[row] = v`). *(engine PI I4a, step 6)*
+* **A replace command sent by hand after a live set keeps the set.** An install gives a kept node the new plan's value only
+  where it differs from the running plan's, and the running plan is the one last built, not what was set since; so a plan
+  that stores the last build's value leaves the knob's value in place (`src/core/instrument/switching-stored.test.ts`
+  pins the engine's side). Send the value commands after the replace, as `diffPatch` does (`valueCommands`): they arrive
+  while the build is pending, and the engine keeps them through the install. *(engine PI I6, step 5a)*
+* **A projection that flattens a graph for the engine calls `markFlattened`.** The flat graph has no module uses, so
+  without the mark `flattenScopes` finds no scope, and the uses' switches, `whenInactive`, bypass pairs and socket wires
+  are lost: a sample binding switched every switched-off use back on. `projectWithSampleBindings` (`preset/samples.ts`)
+  and `effective.ts` (`control/`) mark the graph they flatten; a new projection does the same. *(engine PI I6, step 5a)*
 
 ## Measuring
 

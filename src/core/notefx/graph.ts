@@ -214,10 +214,11 @@ const withCancellations = (into: NoteEvents, cancellations: NoteEvents, span: Gr
 }
 
 /**
- * An effect's output `index` with each identity qualified by the route (the node's number, the output's index) mixed into its path:
- * in place in the effect's own list, or in `copy` when the effect handed on its input as it came (`feed`, which other nodes may read).
+ * An effect's output `index` with each identity qualified by the route (the graph's number `owner`, the node's number, the output's index)
+ * mixed into its path: in place in the effect's own list, or in `copy` when the effect handed on its input as it came (`feed`, which other
+ * nodes may read).
  */
-const qualify = (list: NoteEvents, feed: NoteEvents, node: RunningNode, index: number): NoteEvents => {
+const qualify = (list: NoteEvents, feed: NoteEvents, node: RunningNode, index: number, owner: number): NoteEvents => {
   let out = list
   if (list === feed) {
     const copy = node.qualified[index] ?? (node.qualified[index] = new NoteEvents(list.count))
@@ -225,7 +226,7 @@ const qualify = (list: NoteEvents, feed: NoteEvents, node: RunningNode, index: n
     copy.append(list)
     out = copy
   }
-  for (let row = 0; row < out.count; row++) if (out.kind[row] !== ALL_OFF && out.identified[row] === 1) mixRoute(out, row, node.number, index)
+  for (let row = 0; row < out.count; row++) if (out.kind[row] !== ALL_OFF && out.identified[row] === 1) mixRoute(out, row, owner, node.number, index)
   return out
 }
 
@@ -350,6 +351,15 @@ const dependencyOrder = (spec: NoteGraphSpec, known: ReadonlySet<string>): strin
  * the switched part made. A switch is read at the start of each range, and a part that switches in it releases there (`switchedTurn`).
  */
 export class NoteGraph {
+  /**
+   * The graph's number, which every route out of its effects mixes into a note's path (`mixRoute`), so that two effects at the same place
+   * in two graphs (the same node number, and in a duplicated track the same node id) give one note two identities: one note through both
+   * and joined again in a third track's graph is two notes there, not one the merger keeps once. A track's graph is numbered with its
+   * clips' source (`NoteSources.clip`), unique in the engine and kept for the track's life, so a graph edit, which keeps this object,
+   * keeps the paths of the notes it holds and their note-offs match. 0, the default, is no source's number (they start at 1): a graph
+   * that runs alone (the heard-notes preview, a test) cannot meet another's notes.
+   */
+  readonly owner: number
   private nodes = new Map<string, RunningNode>()
   /** `setParam`'s value, for `setParamAt`. */
   private readonly scratch = new Float64Array(1)
@@ -380,6 +390,10 @@ export class NoteGraph {
   /** A switch was set since the states were last worked out (`switchStates`), and a use's state moves in the current range. */
   private dirty = false
   private usesMoving = false
+
+  constructor(owner = 0) {
+    this.owner = owner
+  }
 
   setParam(nodeId: string, paramId: string, value: number): void {
     const io = this.scratch
@@ -674,11 +688,11 @@ export class NoteGraph {
           if (lists) {
             for (let index = 0; index < results.length; index++) {
               const list = lists[index]
-              results[index] = list === undefined ? EMPTY : list.count > 0 ? qualify(list, feed, node, index) : list
+              results[index] = list === undefined ? EMPTY : list.count > 0 ? qualify(list, feed, node, index, this.owner) : list
             }
             single = results[0] ?? EMPTY
           } else {
-            single = qualify(single, feed, node, 0)
+            single = qualify(single, feed, node, 0, this.owner)
             if (results.length > 0) results[0] = single
           }
         } else for (let index = 0; index < results.length; index++) results[index] = (lists ? lists[index] : index === 0 ? single : undefined) ?? EMPTY
@@ -766,7 +780,7 @@ export class NoteGraph {
       node.processor.release(releases, span)
       for (let k = 0; k < releases.length; k++) {
         const released = releases[k] as NoteEvents
-        if (released.count > 0) (outs[k] as NoteEvents).append(qualify(released, EMPTY, node, k))
+        if (released.count > 0) (outs[k] as NoteEvents).append(qualify(released, EMPTY, node, k, this.owner))
       }
     }
     if (state === BYPASS && next !== BYPASS) releasePassed(node.passed as NoteTable, outs[0] as NoteEvents, span)
@@ -795,7 +809,7 @@ export class NoteGraph {
     if (lists ? anyEvents(lists) : single.count > 0) {
       for (let index = 0; index < results.length; index++) {
         const list = lists ? lists[index] : index === 0 ? single : undefined
-        results[index] = list === undefined ? EMPTY : list.count > 0 ? qualify(list, feed, node, index) : list
+        results[index] = list === undefined ? EMPTY : list.count > 0 ? qualify(list, feed, node, index, this.owner) : list
       }
     } else for (let index = 0; index < results.length; index++) results[index] = (lists ? lists[index] : index === 0 ? single : undefined) ?? EMPTY
   }

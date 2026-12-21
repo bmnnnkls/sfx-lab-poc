@@ -16,6 +16,7 @@ import {
   isControlSource,
   isPitchIntoPitch,
   moduleDomain,
+  noteControlGraph,
   noteGraphFrom,
   routesIgnoredInNotes,
   setRoutePolarity,
@@ -201,6 +202,8 @@ describe('the gesture: what a wire drawn into a socket is', () => {
       const notes = addNode(noteGraphFrom([{ id: 'transpose', type: 'transpose' }], []), { ...createModuleUse(definition, 0, 0), id: 'use' })
       const bound = connect(notes, at('use', exposedPortId(out)), at('transpose', 'param:semitones'), { modules: [definition] })
       expect(bound.connections).toHaveLength(1)
+      // The helpers a track runs live for its lanes (\`noteControlGraph\`) read the route as no wire too: what they set is what is baked.
+      expect(noteControlGraph(bound, [definition]).connections.filter((wire) => wire.role === 'route')).toEqual([])
       return engineNoteGraph(bound, [definition]).nodes.find((node) => node.id.endsWith('transpose'))?.params.semitones
     }
     const domain = wiringDomain(wired, [definitionOf(wired)], 'notes', definitionOf(wired))

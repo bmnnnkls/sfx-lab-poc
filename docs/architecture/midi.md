@@ -347,13 +347,15 @@ live source, given when a command first names it, so a live caller cannot collid
 id when the clip is set, so an edit that inserts a note before a sounding one leaves that note's number and its note-off
 still matches; a press's number, counted for the whole engine so one key on two tracks is two notes where a tap joins
 them), and a 64-bit **path**, two hashed 32-bit halves, into which a note effect mixes its token for each child (the
-effect's output, an interval's index, the arpeggiator's and the echo's beats and repeats), so a child differs from its
-parent and its siblings. Two identities are the same note when every field is; a scope is a source number and a channel
-or none. A region's identity always holds the pass, so a loop turned on under a sounding note releases it. Nothing reads a
-clock or a random source ([ADR-0012](../decisions/adr/0012-determinism.md)). Clip-edit releases retain the identity
-assigned at note-on. Mapping/range processors, delayed queues, merges, preview and voices all retain ownership; the
-note effects keep their sounding and pending notes in typed tables keyed by identity. Instrument audition still bypasses note processing and auto-releases after 0.3 s;
-its unidentified voices cannot release engine-owned clip/live voices.
+route out of an effect, which names the effect's graph by its track's source number, the effect's place in it and the
+output; an interval's index; the arpeggiator's and the echo's beats and repeats), so a child differs from its parent and
+its siblings, and one note that two tracks' effects pass on is two notes where a third track's graph joins them. Two
+identities are the same note when every field is; a scope is a source number and a channel or none. A region's identity
+always holds the pass, so a loop turned on under a sounding note releases it. Nothing reads a clock or a random source
+([ADR-0012](../decisions/adr/0012-determinism.md)). Clip-edit releases retain the identity assigned at note-on.
+Mapping/range processors, delayed queues, merges, preview and voices all retain ownership; the note effects keep their
+sounding and pending notes in typed tables keyed by identity. Instrument audition still bypasses note processing and
+auto-releases after 0.3 s; its unidentified voices cannot release engine-owned clip/live voices.
 
 The engine advances a continuous musical render clock even while transport is stopped. Only instrument note graphs
 schedule against that clock while stopped; audio clips and launch queues remain on transport. Clip event times are

@@ -54,7 +54,11 @@ export class TrackRuntime implements PlayableTrack {
   private readonly cancelled = new NoteEvents(16)
   /** A range's clip and live notes together: made at the first live note (command time), reused every range after. */
   private input: NoteEvents | null = null
-  private readonly graph = new NoteGraph()
+  /**
+   * The note graph, numbered with the track's clips' source (`NoteGraph.owner`): the routes out of its effects name this track, so a note
+   * that two tracks' effects both pass on is two notes where a third track hears both. Made once, so an edit keeps the number.
+   */
+  private readonly graph: NoteGraph
   private noteControls?: NoteControlGraph
   readonly strip: ChannelStrip
   /** The layout the running insert graph is compiled for, and the one the latest graph sent is (installed with it). */
@@ -169,6 +173,7 @@ export class TrackRuntime implements PlayableTrack {
     this.layout = layout
     this.nextLayout = layout
     const source = sources.clip(trackId)
+    this.graph = new NoteGraph(source)
     this.launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, source)
     this.arrangement = new ArrangementNotes(source)
     this.live = new LiveNotes(sources)

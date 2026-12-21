@@ -13,10 +13,15 @@ const generator = (seed: number) => {
 
 type Token = (list: NoteEvents, row: number) => void
 
-/** The tokens the note effects mix in: routes out of 64 nodes' two outputs, 8 intervals, arpeggio steps and echo repeats on grids. */
+/**
+ * The tokens the note effects mix in: routes out of 64 nodes' two outputs in four graphs (the heard-notes preview's 0 and three tracks'),
+ * 8 intervals, arpeggio steps and echo repeats on grids.
+ */
 const tokens = (): { name: string; mix: Token }[] => {
   const all: { name: string; mix: Token }[] = []
-  for (let node = 0; node < 64; node++) for (let output = 0; output < 2; output++) all.push({ name: `route ${node} ${output}`, mix: (list, row) => mixRoute(list, row, node, output) })
+  for (const graph of [0, 1, 2, 37]) {
+    for (let node = 0; node < 64; node++) for (let output = 0; output < 2; output++) all.push({ name: `route ${graph} ${node} ${output}`, mix: (list, row) => mixRoute(list, row, graph, node, output) })
+  }
   for (let index = 0; index < 8; index++) all.push({ name: `interval ${index}`, mix: (list, row) => mixInterval(list, row, index) })
   const beats = new Float64Array(1)
   for (let step = 0; step < 512; step++) {
@@ -66,11 +71,11 @@ describe('note paths', () => {
   })
 
   it('are worked out from numbers only, the same in every run (ADR-0012): a pinned value', () => {
-    expect(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 0))).toEqual(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 0)))
+    expect(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 1, 0))).toEqual(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 1, 0)))
     const beats = Float64Array.of(-0)
     const zero = Float64Array.of(0)
     // −0 is the beat 0, as the beat's text always read.
     expect(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixArp(list, row, beats, 0))).toEqual(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixArp(list, row, zero, 0)))
-    expect(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 0))).toEqual([-47062624, 525602831])
+    expect(childOf(ROOT_PATH_HI, ROOT_PATH_LO, (list, row) => mixRoute(list, row, 1, 1, 0))).toEqual([-1938078035, 1637146271])
   })
 })

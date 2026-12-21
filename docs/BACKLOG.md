@@ -244,6 +244,9 @@ Things that shipped without the check their plan asked for.
   file, `npm run measure -- tests/measure/engine-presets.measure.test.ts`, would add about 35 s to the job (21 s on an M3
   Pro, CI about 1.6 times slower). The flagship voice's own row waits for I6
   decision 12.
+- **T25 The note-identity sweep cannot see a note a merger drops.** `tests/golden/note-identity.golden.test.ts` reads the
+  note-ons that reach an instrument, so a note a merger takes for another and keeps once never reaches it. A sweep that
+  compares the note-ons entering each merger with those leaving it would see one. Found in I6 step 5a.
 
 ## Engine
 
@@ -487,12 +490,6 @@ Things that shipped without the check their plan asked for.
     `plan-form.diff.test.ts`); the plan-form golden renders only the first build; the browser helper's `SampleBank` gets no
     `sample/setChannels`; a non-strict engine's `PatchForm` allocates per set (tools and tests only); `qualify` makes a node's
     `qualified` list in a block the first time an effect hands back its own input, which no shipped effect does.
-- **X28 A live set survives an install back to the running plan's value.** At an install by identity a kept node takes the new
-  plan's value only where it differs from the running plan's (`Automation.share`), and a live set never reaches the running plan;
-  so after a set, a structural command whose plan stores the running plan's value (a recall or a replace that also rewires) keeps
-  the set, bound or not, and the engine differs from a whole build until the next set. It predates I4b (found in I4b step 2's
-  review, `switching-stored.test.ts` pins that bound and unbound agree). First check whether the app's sync can send that
-  sequence; if it can, compare against the live value instead.
 - **X29 A node reset at a voice's start ticks behind a free-running oscillator.** An oscillator keeps its phase from note to
   note (it restarts only when its voice is reset by a steal). Where a comb or a resonant filter straight behind it is reset at
   a voice's start from silence (it was switched off by its own `active` at the voice's last note, as at I4a, or was dormant
@@ -703,6 +700,11 @@ Things that shipped without the check their plan asked for.
   a note), about 13 ns a run, because the one call site sees every node type and so cannot be specialised by the JIT (the
   just-in-time compiler). The whole start is about 1% of a 16 × 8 voice's block, so this is a small gain
   ([baselines](reference/baselines.md#engine-pi-i5)).
+- **X48 A route's conversion reads a control's stored range, never its live one.** A route with a set polarity converts its
+  source by the polarity class of the source's meaning, and a Control's, XY Pad's or Switch's output means unipolar or
+  bipolar by its range; the plan and `structureOf` (`sync/diff-project.ts`) read the stored range, in a fresh build too. So a
+  range that is bound or automated and crosses between 0 to 1 and −1 to 1 while it plays keeps the conversion of the stored
+  one. No shipped content has such a range. Found in I6 step 5a.
 
 ## Effects and audio editing
 

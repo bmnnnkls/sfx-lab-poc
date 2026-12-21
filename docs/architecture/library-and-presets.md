@@ -43,7 +43,8 @@ clips, mixer routing and hardware mappings never enter assets/presets. Catalog i
 
 `Project.sampleBindings` guards owner/domain/nested use identities and sampler type. Missing bindings inherit node
 `sampleId` defaults, null explicitly silences a use. `projectWithSampleBindings` flattens affected graphs in the transient
-engine projection before numeric control values; live sync and offline bounce share it. Group/unlink rewrite binding
+engine projection before numeric control values, and marks each flat graph (`markFlattened`) so its module uses' switches,
+bypass pairs and socket wires are kept; live sync and offline bounce share it. Group/unlink rewrite binding
 routes, including uses of edited shared definitions. Removing samples clears active bindings; saved presets retain
 missing dependency references for diagnostics. Sounds lists the selected graph's per-use bindings under a collapsed
 *Sample choices (n)*, each named by the node titles along its path, with *Default* to reset; root property sample
@@ -125,9 +126,10 @@ before writing anything. An older catalog may hold a preset in another folder th
 under the sound, and the next move takes it along.
 
 `insertLibraryAsset` creates a new instrument track or replaces an explicit compatible graph. It remaps nodes, wires,
-module definitions, nested interfaces, derived exposed port/knob IDs and all their references, automatic module-control
-keys, guarded target paths, per-instance overrides, preset states and fresh revision signatures. Interfaces must be
-remapped because the project parser reconstructs their IDs from inner identities. Audio effects require the correct
+module definitions, nested interfaces, derived exposed port/knob IDs and all their references, a module's declared bypass
+pairs (both ends to the copied ports; an absent list and an empty one kept apart), automatic module-control keys,
+guarded target paths, per-instance overrides, preset states and fresh revision signatures. Interfaces must be remapped
+because the project parser reconstructs their IDs from inner identities. Audio effects require the correct
 track/return/master input boundary. Instruments replace patch+noteGraph+voices; effects replace only their domain.
 Existing clips/mixer/MIDI mappings retain their authored state and unavailable old targets remain diagnosable. No
 external project routing is imported. Immutable copies never resolve through library IDs at playback.

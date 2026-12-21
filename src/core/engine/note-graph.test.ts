@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, noteGraphFrom, setNodeParam } from '../patch'
 import { createClip, createNote } from '../project'
+import { type NoteEvent, type NoteEvents, noteKey } from '../session'
 import { Engine } from './engine'
 import { defaultVoiceSettings } from '../project'
 
@@ -170,6 +171,107 @@ describe('note graphs in the engine', () => {
       render(engine, 2000)
       engine.apply({ type: 'track/remove', trackId: 'lead' })
       expect(Number.isFinite(peak(render(engine, BEAT)))).toBe(true)
+    })
+
+    describe('one note through two tracks\' effects into a third (a diamond)', () => {
+      // Track "a" (silent) plays MIDI 60. "b" and "c" (silent) each take what leaves a's graph through one effect; "d" takes what leaves
+      // both. The effects sit at the same place in b's and c's graphs, so their routes have the same number and output there.
+      const reader = (source: string, effect: [string, Record<string, number>], ids = ['t', 'x', 'o']) =>
+        noteGraphFrom(
+          [{ id: ids[0]!, type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: ids[1]!, type: effect[0], params: effect[1] }, { id: ids[2]!, type: 'noteOut' }],
+          [`${ids[0]}.out>${ids[1]}.in`, `${ids[1]}.out>${ids[2]}.in`],
+        )
+      const taps = (...sources: string[]) => {
+        const nodes = [...sources.map((source, index) => ({ id: `t${index}`, type: 'trackNotes', trackId: source, params: { tap: 1 } })), { id: 'o', type: 'noteOut' }]
+        return noteGraphFrom(nodes, sources.map((_, index) => `t${index}.out>o.in`))
+      }
+      const diamond = (b: Graph, c: Graph) => [
+        { id: 'a', notes: [createNote(60, 0, 2, 1)], volume: 0 },
+        { id: 'b', notes: [], graph: b, volume: 0 },
+        { id: 'c', notes: [], graph: c, volume: 0 },
+        { id: 'd', notes: [], graph: taps('b', 'c') },
+      ]
+      /** Every note `trackId`'s instrument runs, as an object taken when it runs (its list is reused). */
+      const notesInto = (engine: Engine, trackId: string): NoteEvent[] => {
+        const runtime = (engine as unknown as { tracks: Map<string, { apply(events: NoteEvents, row: number): void }> }).tracks.get(trackId)!
+        const notes: NoteEvent[] = []
+        const apply = runtime.apply.bind(runtime)
+        vi.spyOn(runtime, 'apply').mockImplementation((events, row) => {
+          notes.push(events.eventAt(row))
+          apply(events, row)
+        })
+        return notes
+      }
+      /** The pitches of the note-ons, and whether every note-on has a note-off of its identity after it and every note-off ended a note. */
+      const played = (notes: NoteEvent[]) => {
+        const open = new Map<string, number>()
+        let unmatched = 0
+        for (const note of notes) {
+          if (note.kind === 'noteOn') open.set(noteKey(note), note.pitch)
+          else if (note.kind === 'noteOff') {
+            if (!open.delete(noteKey(note))) unmatched++
+          } else open.clear()
+        }
+        return { pitches: notes.flatMap((note) => (note.kind === 'noteOn' ? [note.pitch] : [])).sort((x, y) => x - y), held: [...open.values()], unmatched }
+      }
+      /** Renders the first bar (the note sounds from beat 0 to 2) and returns what reached `d`, with the audio. */
+      const play = (tracks: ReturnType<typeof diamond>) => {
+        const { engine, launch } = setup(tracks)
+        const notes = notesInto(engine, 'd')
+        launch('a')
+        const out = render(engine, 4 * BEAT - 4000)
+        return { notes: played(notes), out }
+      }
+
+      it('both of its notes reach the third track, with equal ordinals of the two effects in their graphs', () => {
+        const { notes, out } = play(diamond(reader('a', ['transpose', { semitones: 12 }]), reader('a', ['transpose', { semitones: -12 }], ['u', 'y', 'p'])))
+        expect(notes).toEqual({ pitches: [48, 72], held: [], unmatched: 0 })
+        expect(energyAt(out, 4000, 20000, hz(72))).toBeGreaterThan(1e-4)
+        expect(energyAt(out, 4000, 20000, hz(48))).toBeGreaterThan(1e-4)
+        // Released at beat 2: nothing sounds near the end of the bar.
+        expect(peak(out.subarray(out.length - 4000))).toBeLessThan(1e-4)
+      })
+
+      it('both reach it when the second track is a duplicate of the first (equal node ids too), and whatever the effect\'s type', () => {
+        const duplicate = play(diamond(reader('a', ['transpose', { semitones: 12 }]), reader('a', ['transpose', { semitones: -12 }])))
+        expect(duplicate.notes).toEqual({ pitches: [48, 72], held: [], unmatched: 0 })
+        const velocity = play(diamond(reader('a', ['transpose', { semitones: 12 }]), reader('a', ['velocity', { scale: 0.5 }])))
+        expect(velocity.notes).toEqual({ pitches: [60, 72], held: [], unmatched: 0 })
+      })
+
+      it('a held note keeps its note-off across a value edit of the note graphs it passes through', () => {
+        const b = (semitones: number) => reader('a', ['transpose', { semitones }])
+        const a = (scale: number) => chain(['velocity', { scale }])
+        const [first, ...others] = diamond(b(12), reader('a', ['transpose', { semitones: -12 }], ['u', 'y', 'p']))
+        const { engine, launch } = setup([{ ...first!, graph: a(1) }, ...others])
+        const notes = notesInto(engine, 'd')
+        launch('a')
+        render(engine, BEAT)
+        // Mid-note, a knob of b's effect and one of a's own graph: values, so both graphs keep their notes (ADR-0010).
+        engine.apply({ type: 'track/setNoteGraph', trackId: 'b', graph: b(7) })
+        engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: a(0.5) })
+        const out = render(engine, 3 * BEAT - 4000)
+        expect(played(notes)).toEqual({ pitches: [48, 72], held: [], unmatched: 0 })
+        expect(peak(out.subarray(out.length - 4000))).toBeLessThan(1e-4)
+      })
+
+      it('one note that reaches an input by two routes through no effect is still one voice, and its note-off still ends it', () => {
+        const one = (graph: Graph) => {
+          const { engine, launch } = setup([{ id: 'a', notes: [createNote(60, 0, 2, 1)], volume: 0 }, { id: 'd', notes: [createNote(64, 0, 2, 1)], graph }])
+          const notes = notesInto(engine, 'd')
+          launch('a')
+          launch('d')
+          render(engine, 4 * BEAT - 4000)
+          return played(notes)
+        }
+        const track = (tap: number, id: string) => ({ id, type: 'trackNotes', trackId: 'a', params: { tap } })
+        // Two Track notes nodes on one track.
+        expect(one(noteGraphFrom([track(1, 't0'), track(1, 't1'), { id: 'o', type: 'noteOut' }], ['t0.out>o.in', 't1.out>o.in']))).toEqual({ pitches: [60], held: [], unmatched: 0 })
+        // What leaves a's graph (which passes its clip through) beside a's clip notes.
+        expect(one(noteGraphFrom([track(0, 't0'), track(1, 't1'), { id: 'o', type: 'noteOut' }], ['t0.out>o.in', 't1.out>o.in']))).toEqual({ pitches: [60], held: [], unmatched: 0 })
+        // The track's own clip fanned out to two outputs, which join again.
+        expect(one(noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 'o0', type: 'noteOut' }, { id: 'o1', type: 'noteOut' }], ['c.out>o0.in', 'c.out>o1.in']))).toEqual({ pitches: [64], held: [], unmatched: 0 })
+      })
     })
   })
 

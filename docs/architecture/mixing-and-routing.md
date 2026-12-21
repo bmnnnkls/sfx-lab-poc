@@ -25,6 +25,9 @@ work in it unchanged (a module whose ports are `signal` goes anywhere sound goes
   sends `track/setFx` with the new plan, which is built beside the running graph and installed by node identity
   ([graphs and nodes](graphs-and-nodes.md#building-and-installing-a-graph)): the nodes that did not change keep their
   state, so a reverb's tail rings on through an edit off its path, and an edit on it dips the output once, for about 10 ms.
+  The replace is followed by the value commands between the graph sent last and the new one, for the parts both have, since
+  the install sets only the values the new plan stores differently from the running one, and a knob turned since then would
+  outlast a recall.
   A knob or sample change sends the ordinary `track/setParam` / `track/setSample`, which the track applies to the running
   graphs (node ids are unique across a track's graphs), so turning a knob never cuts a tail. When an edit of the patch or of
   the voices changes the width of the instrument's output, the same diff sends the insert graph again, compiled at the new

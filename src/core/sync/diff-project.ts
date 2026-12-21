@@ -1,10 +1,10 @@
 import { compileAutomation, compileTimelineAutomation } from '../automation'
 import { projectWithControlValues } from '../control'
-import { ACTIVE_PARAM, ACTIVE_SPEC, findNodeDefinition } from '../dsp'
+import { ACTIVE_PARAM, ACTIVE_SPEC, findNodeDefinition, instanceMeaning, meaningPolarity } from '../dsp'
 import type { EngineCommand, EngineSettings } from '../engine'
 import type { Quality } from '../dsp'
 import { type GraphPlan, type InstrumentPlan, compileGraphPlan, compileInstrumentPlan, instrumentWidth, rebuildsInstrument, voiceWidthOf } from '../instrument'
-import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchNode, type SampleChannels, type ScopedPatch, type UseScope, engineNoteGraph, flattenScopes, playedChannels, routeDepth, routeTail, switchesOf } from '../patch'
+import { type EngineNoteGraph, type ModuleLibrary, type Patch, type PatchConnection, type PatchNode, type SampleChannels, type ScopedPatch, type UseScope, engineNoteGraph, flattenScopes, playedChannels, routeDepth, routeTail, switchesOf } from '../patch'
 import { type AudioTrack, type BusGroup, type ChannelRoute, type EndLayout, type InsertOwner, type InstrumentTrack, type Project, type SendLevels, type Track, type VoiceSettings, activeArrangementLoop, sameVoiceSettings, qualityOf, busGroups, endLayoutOf, mixRouting, panOf, resolveTuning, sameResolvedTuning, insertWidths, tableOfResolved, trackBendRange, tuningTableFor } from '../project'
 import { tuningDataOf, tuningTableOf } from '../tuning'
 
@@ -21,19 +21,41 @@ const builtWith = (node: PatchNode, samples: SampleChannels): number[] => {
   return definition.usesSample === true ? [...values, playedChannels(node.sampleId, samples)] : values
 }
 
+/** The ids of a node's `structural` parameters, which only a build sets. */
+const structuralIds = (node: PatchNode): ReadonlySet<string> => new Set(findNodeDefinition(node.type)?.params.filter((spec) => spec.structural === true).map((spec) => spec.id))
+
+const NO_IDS: ReadonlySet<string> = new Set()
+
+/**
+ * The polarity class of a route's source where it decides the route's conversion: a route with a set polarity converts its source
+ * from the polarity of the source's meaning (`routeShape` in `instrument/plan.ts`), and a control node's output means `unipolar` or
+ * `bipolar` by its stored range (`instanceMeaning`, ADR-0003), so a range edit across a class is a change of the compiled route. A
+ * route that names no polarity reads its source as it is, whatever the class, so it holds nothing here and a range edit stays a value.
+ */
+const routeClass = (wire: PatchConnection, nodes: ReadonlyMap<string, PatchNode>): readonly [] | readonly [string | null] => {
+  if (wire.role !== 'route' || routeTail(wire)[1] == null) return []
+  const from = nodes.get(wire.from.node)
+  const definition = from && findNodeDefinition(from.type)
+  const port = definition?.outputs.find((candidate) => candidate.id === wire.from.port)
+  return [from && definition && port ? meaningPolarity(instanceMeaning(definition, port, from.params)) : null]
+}
+
 /**
  * Identity of a patch's wiring, ignoring params, routes' depths and canvas positions; a node's channel override is part of it
  * (a change rebuilds the graph, ADR-0010 and ADR-0006 rule 6), and so is what it is built with (`builtWith`) and what it does while
  * it is switched off (`whenInactive`, ADR-0008 rule 2; its `active` is a value). A route's id is part of it, since `setRouteDepth`
- * finds the engine's route by it: a route drawn again with a new id rebuilds the graph.
+ * finds the engine's route by it: a route drawn again with a new id rebuilds the graph; and so is its source's polarity class where
+ * the route converts it (`routeClass`).
  */
-const structureOf = (patch: Patch, samples: SampleChannels, scopes: readonly UseScope[] = []): string =>
-  JSON.stringify([
+const structureOf = (patch: Patch, samples: SampleChannels, scopes: readonly UseScope[] = []): string => {
+  const nodes = new Map(patch.nodes.map((node) => [node.id, node]))
+  return JSON.stringify([
     patch.nodes.map((node) => [node.id, node.type, node.channels ?? null, node.trackId ?? null, node.tuningId ?? null, node.whenInactive ?? null, ...builtWith(node, samples)]),
-    patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : [])]),
+    patch.connections.map((wire) => [wire.from.node, wire.from.port, wire.to.node, wire.to.port, ...routeTail(wire), ...(wire.role === 'route' ? [wire.id] : []), ...routeClass(wire, nodes)]),
     // A use's scope as the plan compiles it (I4b decision 4): its `whenInactive`, the wires into its socket and its pairs; its `active` is a value.
     ...(scopes.length === 0 ? [] : [scopes.map((scope) => [scope.id, scope.whenInactive ?? null, scope.sockets.map((wire) => [wire.from.node, wire.from.port]), scope.bypass.map((pair) => [pair.input, pair.output])])]),
   ])
+}
 
 /**
  * The two sides of a diff: the project's modules and its samples (`SampleInfo` by id), before and after; and the engine's settings,
@@ -87,6 +109,13 @@ type Replace = (flat: ScopedPatch) => EngineCommand
  * Module uses are expanded first (`flattenScopes`): the engine plays the flat patch, each use a scope beside it (its switch, its boundary
  * and its pairs, I4b decision 4). A knob on a module then reaches the engine as an ordinary parameter change of an inner node, a use's
  * `active` as a value on its flat id, and editing a module's definition updates every track that uses it.
+ *
+ * A replace is followed by the value commands between the two graphs (`valueCommands`, kept parts only). The install by identity gives
+ * a kept node the new plan's value only where it differs from the running plan's (I4a decision 10, row 281 of the decisions table;
+ * `Automation.share`), and the running plan is the one last built, not what was set since: after a knob turn, a recall or an edit whose
+ * plan stores the last build's value would keep the knob's value (I6 decision 17, row 407, the plan's step 5a). Sent after the replace,
+ * the values are sets made while the build is pending, which the engine keeps through the install (I4a decision 6), so the graph plays
+ * what a fresh build of the project plays.
  */
 const diffPatch = (
   /** `patch` is the instrument's sound patch, `fx` a track's insert graph, `master` the master bus's. */
@@ -94,30 +123,44 @@ const diffPatch = (
   trackId: string,
   prevPatch: Patch,
   nextPatch: Patch,
-  { before: prevModules, after: nextModules, samplesBefore, samplesAfter, settings, qualityBefore }: Sides,
+  sides: Sides,
   /** The command that replaces the graph when its structure changed. */
   replace: Replace,
   /** Replace it whatever changed: an insert graph whose instrument's width changed (its plan is compiled for that width). */
   forced = false,
 ): EngineCommand[] => {
-  if (forced) return [replace(flattenScopes(nextPatch, nextModules))]
+  const { before: prevModules, after: nextModules, samplesBefore, samplesAfter, settings, qualityBefore } = sides
+  const replaced = (prevScoped: ScopedPatch, nextScoped: ScopedPatch): EngineCommand[] => [replace(nextScoped), ...valueCommands(slot, trackId, prevScoped, nextScoped, sides, true)]
+  if (forced) return replaced(flattenScopes(prevPatch, prevModules), flattenScopes(nextPatch, nextModules))
   // A change of quality is a difference between two projects: a graph that holds a node reading it is replaced, its plan carrying the
   // new setting, and the install keeps every node whose setup did not change (`install-match.ts`).
   const qualityMoved = qualityBefore !== undefined && settings?.quality !== undefined && qualityBefore !== settings.quality
   if (!qualityMoved && prevPatch === nextPatch && prevModules === nextModules && samplesBefore === samplesAfter) return []
   const prevScoped = flattenScopes(prevPatch, prevModules)
   const nextScoped = flattenScopes(nextPatch, nextModules)
-  if (qualityMoved && readsQuality(nextScoped.patch)) return [replace(nextScoped)]
+  if (qualityMoved && readsQuality(nextScoped.patch)) return replaced(prevScoped, nextScoped)
   const prev = prevScoped.patch
   const next = nextScoped.patch
   if (prev === next && samplesBefore === samplesAfter) return []
-  if (structureOf(prev, samplesBefore, prevScoped.scopes) !== structureOf(next, samplesAfter, nextScoped.scopes)) return [replace(nextScoped)]
-
+  if (structureOf(prev, samplesBefore, prevScoped.scopes) !== structureOf(next, samplesAfter, nextScoped.scopes)) return replaced(prevScoped, nextScoped)
   // Same wiring: push only what changed so knobs, pickers and routes' depths work without rebuilding the voice.
+  return valueCommands(slot, trackId, prevScoped, nextScoped, sides, false)
+}
+
+/**
+ * The value commands that take a graph from `prevScoped` to `nextScoped`: routes' depths, parameters, samples, uses' switches. With
+ * `kept`, after a replace, only for what both graphs have, a node of the same id and type, a route or a use of the same id, and no
+ * structural parameter (the replace carries it): a new part is made from the plan, which stores the new value already, and a sample of
+ * another played count rebuilds its node (`builtWith`), so it is no live `setSample`.
+ */
+const valueCommands = (slot: 'patch' | 'fx' | 'master', trackId: string, prevScoped: ScopedPatch, nextScoped: ScopedPatch, { samplesBefore, samplesAfter }: Sides, kept: boolean): EngineCommand[] => {
+  const prev = prevScoped.patch
+  const next = nextScoped.patch
   const commands: EngineCommand[] = []
-  const depths = new Map(prev.connections.map((wire) => [wire.id, wire.depth]))
+  // The previous graph's routes only: a wire that was a binding under the same id is a new route, which the plan makes.
+  const depths = new Map(prev.connections.filter((wire) => wire.role === 'route').map((wire) => [wire.id, wire.depth]))
   for (const wire of next.connections) {
-    if (wire.role !== 'route' || depths.get(wire.id) === wire.depth) continue
+    if (wire.role !== 'route' || depths.get(wire.id) === wire.depth || (kept && !depths.has(wire.id))) continue
     const depth = routeDepth(wire.depth)
     commands.push(
       slot === 'master' ? { type: 'master/setRouteDepth', wireId: wire.id, depth } : { type: 'track/setRouteDepth', graph: slot, trackId, wireId: wire.id, depth },
@@ -125,8 +168,10 @@ const diffPatch = (
   }
   for (const node of next.nodes) {
     const before = prev.nodes.find((candidate) => candidate.id === node.id)
+    if (kept && before?.type !== node.type) continue
+    const structural = kept ? structuralIds(node) : NO_IDS
     for (const [paramId, value] of Object.entries(node.params)) {
-      if (before?.params[paramId] !== value) {
+      if (before?.params[paramId] !== value && !structural.has(paramId)) {
         commands.push(
           slot === 'master'
             ? { type: 'master/setParam', nodeId: node.id, paramId, value }
@@ -144,7 +189,7 @@ const diffPatch = (
           : { type: 'track/setParam', graph: slot, trackId, nodeId: node.id, paramId: ACTIVE_PARAM, value },
       )
     }
-    if (before?.sampleId !== node.sampleId) {
+    if (before?.sampleId !== node.sampleId && !(kept && playedChannels(before?.sampleId, samplesBefore) !== playedChannels(node.sampleId, samplesAfter))) {
       const sampleId = node.sampleId ?? null
       commands.push(
         slot === 'master'
@@ -157,7 +202,7 @@ const diffPatch = (
   // nested use's, an outer knob's that exposes it included, is its scope's (`UseScope.active`).
   const switchesBefore = switchesOf(prevScoped.scopes)
   for (const [nodeId, value] of switchesOf(nextScoped.scopes)) {
-    if (switchesBefore.get(nodeId) === value) continue
+    if (switchesBefore.get(nodeId) === value || (kept && !switchesBefore.has(nodeId))) continue
     commands.push(
       slot === 'master'
         ? { type: 'master/setParam', nodeId, paramId: ACTIVE_PARAM, value }
@@ -194,8 +239,11 @@ const diffInstrumentTrack = (prev: InstrumentTrack, next: InstrumentTrack, sides
   const rebuildsVoices = voices && rebuildsInstrument(prev.voices, next.voices)
   const replace: Replace = (flat) => (settings ? { type: 'track/setPatch', trackId: next.id, plan: plan() } : { type: 'track/setPatch', trackId: next.id, patch: flat.patch, ...scopesOf(flat) })
   const commands = diffPatch('patch', next.id, prev.patch, next.patch, sides, replace)
-  const patched = commands.length === 1 && commands[0]?.type === 'track/setPatch'
-  if (patched && settings && rebuildsVoices) commands.length = 0
+  // A replace comes first, its value commands after it (`diffPatch`); the same-wiring path sends no `setPatch`.
+  const patched = commands[0]?.type === 'track/setPatch'
+  // With the voices' command carrying the plan the replace is dropped; its value commands stay, sent before that build as the
+  // same-wiring path's are when the voices alone rebuild: the running graph holds them when it installs, and the plan stores them too.
+  if (patched && settings && rebuildsVoices) commands.shift()
   if (!sameClips(prev.clips, next.clips)) {
     commands.push({ type: 'track/setClips', trackId: next.id, clips: next.clips })
   }

@@ -206,6 +206,29 @@ Part A, on `feat/engine-pi`.
    step's first act measured that the fingerprints alone let a gain of 0.5 dB pass; with decision 16 `npm test`
    also fails on a render's bytes, so 0.5 dB fails it, and the step states what the fingerprints alone catch); the suite's time before and after. If Linux does not reproduce a fingerprint
    within its tolerance, stop: that render's cause is found before anything is loosened. *Senior.*
+5a. **The review's six findings** (decision 17; added 2026-12-21, after step 6's docs and before the merge). An
+   outside review of pull request 11 found eight faults, each reproduced on `99cab37` by a test of ours; none is
+   reached by shipped content or a reference render. Six are fixed here, each with a regression test that fails
+   before its fix:
+   (1) `projectWithSampleBindings` (`preset/samples.ts`) flattens without `markFlattened`, so a sample binding or a
+   preset recall on a graph with a sampler switches every switched-off module use back on;
+   (2) BACKLOG X28, which the app's sync can send: after a knob turn, a recall or an edit that changes structure and
+   stores the value of the last build keeps the knob's value. `diffPatch` (`sync/diff-project.ts`) sends, after the
+   replace, the value changes it would have sent without one, for the parts both graphs hold (no structural
+   parameter, no sample whose played channel count changes), and the engine keeps what is set while a build is
+   pending;
+   (3) two note effects at the same place in two tracks' note graphs give their notes one identity, and a merger
+   downstream drops one: the route token (`session/note-path.ts`) takes the owning track's source number as a word;
+   (5) a control's range edited under a route with a set polarity leaves the compiled conversion: `structureOf`
+   holds the source's range class per route;
+   (6) `copyAsset` (`library/copy-asset.ts`) copies a module's declared bypass pairs with the old port ids: both
+   ends are remapped, an absent list and an empty one kept apart;
+   (8) `noteControlGraph` (`patch/bake.ts`) keeps a note graph's routes, so any notes-domain lane changes a bound
+   note parameter: it returns `withoutRoutes`, as `engineNoteGraph` does.
+   No saved format, no ADR rule and no DSP arithmetic changes (a note's path mixes one more word at an effect). *Check:* each regression test fails
+   on `99cab37` and passes; `npm test` with the goldens on bytes, 61 of 61 (a fix that moves a render's bytes or takes
+   twice its estimate leaves the batch for part B); the gate; the smoke groups and the audio specs. *Senior for 2, 3,
+   5 and 8, junior for 1 and 6; `review-correctness`.*
 6. **The merge.** The docs the merge needs (STATUS, the decisions table); pull request 11
    out of draft; CI green; merged by the owner. *Check:* `main` holds the branch's tree; CI on `main` is green; the
    site still serves the old build.
@@ -229,7 +252,12 @@ Part B, on `main`, a short branch a step.
     render exact and every shipped graph's plan at *Normal* unchanged; the allocation probe 0 for the new node. Then
     the true peak of every shipped scene at *High* against *Normal*: if a scene under 0 dBTP at *Normal* goes over at
     *High*, the oscillator's linear-phase decimator is built as the analysis describes, else X35's tripwire stays.
-    Then X44, X47 and X46 as decision 11 says. *Senior, `review-dsp`.*
+    Then X44, X47 and X46 as decision 11 says. And the review's two larger findings (decision 17): a switched-off
+    source under a route with a set polarity leaves the conversion of its zero on the target (−depth or depth/2,
+    against ADR-0008 rule 5); the route's term follows the source's fade level, for a switched-off source and not a
+    sleeping one. And a clip with a lane on a module use's `active` cannot be saved to the library: the portable lane
+    gains a key for the use (bundle 3 is not published, so no bump), with `library-bundle.md`. *Senior, `review-dsp`,
+    `review-performance`.*
 12. **The measured listening pass.** I0's set against the set after step 11, every render, by the measures; a page
     in the campaign folder with a line a render: the same under the model, different as the PI meant (less energy off
     the harmonics, in tune, no click), or open. *Check:* the page; every open line has the owner's word or a backlog
@@ -291,7 +319,8 @@ Part B, on `main`, a short branch a step.
 
 Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
 2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
-are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20; row 16 was added and signed that day.
+are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20; row 16 was added and signed that day; row 17 was added and
+signed on 2026-12-21.
 
 1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
    `main` on one machine. Cost: `main` carries the new engine under the old content until the tag, and the deploy
@@ -359,6 +388,13 @@ are open; row 14 was added and signed the same day; row 15 was added and signed 
     `exp` turns CI red with no change of ours until the set is retaken. What would change it back: the first such
     update. Otherwise: the fingerprints alone gate, as step 5 builds it, and a small change is caught only on the
     Mac. Not due before any step; the merge (step 6) is the natural moment.
+17. **The outside review's findings** (added and signed off by the owner on 2026-12-21). A review of pull request
+    11 at `99cab37` found eight faults; all eight were reproduced, and three of its proposed fixes were corrected
+    (finding 2 is fixed in the sync and not at the install; finding 3 takes the track's number and not node ids;
+    finding 4 follows the fade and is no gate). Six (1, 2, 3, 5, 6, 8) are fixed on the branch before the merge,
+    step 5a; two (4, which changes the parameter table on the audio thread, and 7, which adds a key to the bundle
+    format) before the tag, step 11. Cost: the merge waits about a day. A fix that moves a golden render's bytes or
+    takes twice its estimate leaves step 5a for part B.
 
 ## What I5 left for I6
 
@@ -570,3 +606,41 @@ commit they were made from. A trial merge into `origin/main` gives this branch's
 smoke tests, the deploy job skipped; `npm test` there takes 359 s where it took 193 s, and the gate 49 s. Left: the
 pull request out of draft, CI on the last commit, the merge by the owner; the local `main` then differs from
 `origin/main` by two merge commits whose content is in the branch. Gate: typecheck clean; 191 doc files resolve. Commit: `7aa7481`.
+
+Step 5a: the review's six findings (three engineers in parallel: a senior on the sync, findings 2 and 5, in the main
+checkout; a senior on the note path, 3 and 8, and a junior on samples and library copies, 1 and 6, each in a worktree;
+one review round, correctness, docs and performance, with no blocker in the code and one small rework round).
+Decision 17 was signed off on 2026-12-21. Before the step four validators reproduced all eight findings on `99cab37`,
+each by a test of its own; the step's regression tests each fail with their fix reverted (the reviewer reverted
+every one). Done: (1) `projectWithSampleBindings` calls `markFlattened`, so a sample binding, a preset recall and a
+library sound with a sample keep the module uses' switches, bypass pairs and socket wires; no other projection that
+flattens for the engine was found. (2) `diffPatch` sends, after each of its three replaces (structure, quality, the
+forced insert replace at a width change), the value commands of the same-wiring path for what both graphs hold:
+parameters but the structural ones, depths of wires that were routes already, switches of uses in both, a sample
+whose played channel count stays. The engine keeps a set, a depth and a switch made while a build is pending, by
+test; an ordinary structural edit still sends one command; a first build sends what it sent. The live engine equals a
+fresh build within 1e-6 after a knob and a recall with spread, with a rewire, with a route depth and a use switch.
+BACKLOG X28 is gone; a replace made by hand after a set keeps the set (`switching-stored.test.ts`, gotchas). (5)
+`structureOf` holds a route's source range class where the route has a set polarity, so a Control's, an XY Pad's or
+a Switch's range edited across 0..1 and −1..1 sends a replace and then its value; other range edits stay values. (3)
+A note path's route token is four words, the owning track's source number among them (`NoteGraph.owner`, set once in
+`TrackRuntime`'s constructor; heard notes keep 0, and tracks number from 1); the two notes of the diamond differ for
+certain, a duplicated track's too, and a note by two routes through no effect stays one voice. (6) `copyAsset` maps
+both ends of a declared bypass pair by the port's index; an absent list stays absent and an empty one empty; a pair
+naming no port of the module is dropped, as the loader drops it. (8) `noteControlGraph` returns `withoutRoutes`, and
+`NoteControlGraph` drops routes among the helpers and into a fed parameter, each guard with a test. Found: the step
+said no arithmetic on the audio thread changes, and fix 3 mixes one more 32-bit word into a note's path at each
+effect it passes, on the audio thread: no allocation and no closure, no row of the allocation probe above its figure
+at `99cab37` (Drop 0.594, steal 0.848, arrangement 1.579, arp 0, live-arp 0.868, live-arp-held 0 bytes a block),
+about 21 integer operations a note event, estimated under 0.03% of the scenes' block; the step's sentence now says
+no DSP arithmetic. ADR-0010's "What is a structural change" calls every value edit a value, and fix 5 makes one range
+edit a replace: the ADR's sentence is the owner's, asked on 2026-12-21; `graphs-and-nodes.md` and `limits.md` list
+the case. The header of `note-path.ts` and decision row 288 claimed a collision needs about 2⁻⁶⁴ luck; across two
+graphs it was certain. Left: findings 4 and 7 (step 11); the value commands reach the running graph before the
+install, so across a range-class edit the old conversion reads the new range for the blocks the build takes (not
+rendered); a range that is bound or automated feeds the class from its stored value (BACKLOG X48); the golden
+note-identity test cannot see a note a merger drops (T25); a project saved on the branch before fix 6 with an
+inserted module that declares pairs loses the list at load, with a warning (v16 is not published); `TrackRuntime`'s
+default `NoteSources` gives every runtime made without the engine the number 1, which only tests do. Decisions row
+407; rows 281, 288 and 332 marked. Gate: typecheck clean; 8598 unit tests with the goldens, 61 of 61 on bytes; the
+gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve.

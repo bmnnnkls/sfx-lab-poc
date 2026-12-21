@@ -127,7 +127,9 @@ A knob is a node you wire, and any numeric parameter can be driven by a wire.
   graph already held stay. The sanitizer drops a route that fails this, as it drops a wire to an unknown port, and never keeps it as a binding.
   `rewire` copies a wire to new ends with its fields (flattening, paste, library copies); a route's `role` and `polarity` are part of a
   graph's structure in `diffProject` and in the preset, link and library-lane signatures (a tuple gains `'route'` and the polarity; a
-  binding's stays four; `diffProject`'s also gains the route's id, by which the engine finds it), its `depth` is a value and is in none of them: a change of
+  binding's stays four; `diffProject`'s also gains the route's id, by which the engine finds it, and for a route with a set polarity the
+  polarity class of its source, which the compiled conversion is chosen by: a Control's, an XY Pad axis's or a Switch's range edited
+  across 0..1 or −1..1 there rebuilds the graph, any other range edit is a value), its `depth` is a value and is in none of them: a change of
   depth alone is a `track/setRouteDepth` (`master/setRouteDepth`) command by wire id, which writes the engine's route table in place, without a rebuild.
   **Drawing one** (`patch/draw-wire.ts`, used by the canvas's drop and by the picker that a wire dropped on empty canvas opens): `drawWire`
   makes a wire into a parameter's socket a binding when its source is a control node (anything with a `panelKind`, or a module use whose

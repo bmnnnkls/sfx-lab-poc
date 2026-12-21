@@ -89,9 +89,12 @@ const bakedActive = (flat: Patch, scope: UseScope): number => {
  * A note graph flattened for its note controls (`NoteControlGraph`, the helpers that drive note parameters live): the flat graph
  * (`flattenPatch`), with each module use's socket wires (`UseScope.sockets`, which the flat graph drops) into its flat id, so a use's
  * `active` bound to a helper is set live as a note node's bound parameter is (ADR-0008 rule 19). The flat graph itself without a use.
+ * Its routes are left out, as `engineNoteGraph` leaves them out (ADR-0004 rule 8: a note graph reads a route as no wire): the helpers'
+ * live values must be the ones baked, or a lane on any note parameter, which makes the track run these helpers, would move a bound
+ * parameter by what a route inside a module of controls and math adds.
  */
 export const noteControlGraph = (patch: Patch, modules: ModuleLibrary): Patch => {
   const { patch: flat, scopes } = flattenScopes(patch, modules)
   const sockets = scopes.flatMap((scope) => scope.sockets)
-  return sockets.length === 0 ? flat : { ...flat, connections: [...flat.connections, ...sockets] }
+  return withoutRoutes(sockets.length === 0 ? flat : { ...flat, connections: [...flat.connections, ...sockets] })
 }

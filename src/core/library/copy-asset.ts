@@ -50,7 +50,18 @@ export const copyAsset = (payload: AssetPayload, owner: ControlOwner, given?: As
     if (!original) throw new Error('Module dependency is missing')
     visiting.add(id)
     const ports = (direction: 'inputs' | 'outputs') => original[direction].map(p => { const inner = ref(original.patch, p.inner); return { ...p, id: `${inner.node}:${inner.port}`, inner } })
-    const copied = { ...original, id: modules.get(id)!, patch: patch(original.patch), inputs: ports('inputs'), outputs: ports('outputs'), knobs: original.knobs.map(k => {
+    const inputs = ports('inputs'), outputs = ports('outputs')
+    // The declared bypass pairs name the module's own ports, so each end goes to the copied port at the same index (not through
+    // `port`, which would ask for this module while it is being copied). A pair with an end that is no port of the module holds
+    // nothing; it is dropped, and a list left with none goes with it, as the loader treats such a list (`sanitizeModule`). An absent
+    // list stays absent (the default pair) and an empty one empty (no pair at all).
+    const pairs = original.bypass?.flatMap(pair => {
+      const input = original.inputs.findIndex(p => p.id === pair.input), output = original.outputs.findIndex(p => p.id === pair.output)
+      return input < 0 || output < 0 ? [] : [{ input: inputs[input]!.id, output: outputs[output]!.id }]
+    })
+    const { bypass: _declared, ...rest } = original
+    const bypass = pairs === undefined || (pairs.length === 0 && original.bypass!.length > 0) ? {} : { bypass: pairs }
+    const copied = { ...rest, ...bypass, id: modules.get(id)!, patch: patch(original.patch), inputs, outputs, knobs: original.knobs.map(k => {
       const param = parameter(original.patch.nodes.find(n => n.id === k.node)?.moduleId, k.param), node = nodeId(k.node)
       return { ...k, id: `${node}:${param}`, node, param }
     }) }

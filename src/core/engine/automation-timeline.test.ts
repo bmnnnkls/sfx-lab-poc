@@ -64,14 +64,14 @@ for (const rate of [44100, 48000, 96000]) for (const chunk of [1, 97, 128, 173, 
         expect(on.identity).toMatchObject({ source: sources.clip('a'), channel: 0, origin: 1, place: index < 4 ? 0 : 1 })
         // The path: a's transpose's child 0 out through it (its node 1), an echo's repeat 1 of the note at its beat (the original's,
         // two events before) for a child, out through a's echo (node 2), and b's transpose's child 0 out through it (node 1) for b and
-        // c, which takes b's.
+        // c, which takes b's. Each route names its graph by its track's number.
         const parentBeat = events[index - (index % 4)]!.beat
         const path = pathOf(
           (list, row) => mixInterval(list, row, 0),
-          (list, row) => mixRoute(list, row, 1, 0),
+          (list, row) => mixRoute(list, row, sources.clip('a'), 1, 0),
           ...(index % 4 === 2 ? [(list: NoteEvents, row: number) => mixEcho(list, row, 1, Float64Array.of(parentBeat), 0)] : []),
-          (list, row) => mixRoute(list, row, 2, 0),
-          ...(id !== 'a' ? [(list: NoteEvents, row: number) => mixInterval(list, row, 0), (list: NoteEvents, row: number) => mixRoute(list, row, 1, 0)] : []),
+          (list, row) => mixRoute(list, row, sources.clip('a'), 2, 0),
+          ...(id !== 'a' ? [(list: NoteEvents, row: number) => mixInterval(list, row, 0), (list: NoteEvents, row: number) => mixRoute(list, row, sources.clip('b'), 1, 0)] : []),
         )
         expect(on.identity, `${id} ${index}`).toMatchObject(path)
         if (index % 4 === 2) expect(Math.abs(parentBeat - (index < 4 ? 0 : 1))).toBeLessThan(1e-12)

@@ -29,6 +29,7 @@ export const heardNotes = (clip: Clip, graph: Patch, modules: ModuleLibrary = []
   // Launched at beat 0, which is on every bar line, so the bar length does not matter here.
   const launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, PREVIEW_SOURCE)
   launcher.launch(clip)
+  // Numbered 0 (`NoteGraph.owner`), no track's number: it runs alone, and no other graph's notes meet its own.
   const noteGraph = new NoteGraph()
   noteGraph.sync(engineNoteGraph(graph, modules))
   // Notes taken from other tracks are not part of this preview: it shows this track's own clip through its graph.

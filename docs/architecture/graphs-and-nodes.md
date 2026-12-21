@@ -132,7 +132,8 @@ one of the wrong kind, and lowers the count so that count times lanes stays with
 ## Building and installing a graph
 
 A structural edit (a wire, a node, a module's definition, a channel override, a layout, a structural parameter, the voice
-count, the unison's lanes or its spread across 0) never cuts what sounds. The new graph is built beside the running one, in
+count, the unison's lanes or its spread across 0, a control's range edited between 0 to 1 and −1 to 1 while it feeds a
+route with a set polarity) never cuts what sounds. The new graph is built beside the running one, in
 slices, and installed by node identity under a short dip of the output
 ([ADR-0010](../decisions/adr/0010-graph-swaps.md)). Everything else is a value (`track/setParam`, `track/setRouteDepth`,
 `track/setSample`) and goes to the running graph.
@@ -194,10 +195,12 @@ flat id and stage (`matchPlans`, `install-match.ts`):
   stage, copy by copy for a voice node (voice slot and lane), with their state; its parameter values, ramps in flight, latch
   counts and curves carry on. A table whose `wiring` (what reaches it, by the sources' node and port ids, with each route's id,
   polarity and rate) is unchanged carries its state, a changed one starts afresh. A value the new plan stores differently
-  is set as `setParam` sets it, ramped. A kept node set to play another sample, track or tuning (`sampleId`, `trackId`,
-  `tuningId`) keeps its instances and state and has the new one set at the install; it is compared with what the node plays
-  now (`RunningNode.playing`), not with the running plan's field, since a sample picked in the app arrives as `track/setSample`
-  without a plan.
+  is set as `setParam` sets it, ramped. Differently from the running plan, that is, not from a value set since it was built:
+  so `diffPatch` follows every replace with the value commands between the graph it last sent and the new one, for the
+  nodes, routes and uses both have and no structural parameter, which reach the build while it is pending and are kept.
+  A kept node set to play another sample, track or tuning (`sampleId`, `trackId`, `tuningId`) keeps its instances and
+  state and has the new one set at the install; it is compared with what the node plays now (`RunningNode.playing`), not
+  with the running plan's field, since a sample picked in the app arrives as `track/setSample` without a plan.
 * **Rebuilt or new**: created from the plan's values in its created state; it sees a held note as a note-on. A new copy of a
   kept node (a new voice or lane) takes the node's running values from copy 0.
 * **Removed**: dropped with the old generation.
@@ -633,7 +636,8 @@ voice's frequency and gate, while an arpeggiator or chord needs all the notes to
 * **Merging** (`Merger`). Engine notes carry runtime identities independent of pitch, numbers: a source, a channel, a
   per-press or clip-occurrence origin and place, and a hashed path of the effects they passed through
   ([MIDI](midi.md#held-note-engine-input) says what each is). Merges count duplicate routes of one identity;
-  different owners, including equal-pitch/equal-beat notes, remain separate voices. Effect outputs qualify the route,
+  different owners, including equal-pitch/equal-beat notes, remain separate voices. Effect outputs qualify the route (the
+  graph, numbered by its track, the effect's place in it and the output; a route through no effect adds nothing),
   mappings remember each identity's original output pitches, and arpeggio/echo children get deterministic identities.
   The voice pool replaces a slot's ownership when stealing, so a delayed old release cannot release its replacement.
   Pure legacy callers without identities retain pitch-counting behavior; engine and heard-note preview always use IDs.

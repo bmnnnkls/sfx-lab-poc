@@ -81,7 +81,8 @@ Deliberate limits of the proof of concept. Accepted performance limits are in [S
   `localStorage` holds ~5 MB, plenty for projects, not for samples (see above).
 * Targets desktop Chromium/Firefox. Safari/iOS quirks are untested.
 * **Editing while it plays.** A structural edit (a wire, a node, a module's definition, a channel, a layout, a structural
-  parameter, the voice or lane count) is built beside the running graph and installed by node identity under a dip of about 10 ms
+  parameter, the voice or lane count, a control's range edited between 0 to 1 and −1 to 1 while it feeds a route with a
+  set polarity) is built beside the running graph and installed by node identity under a dip of about 10 ms
   ([graphs and nodes](../architecture/graphs-and-nodes.md#building-and-installing-a-graph)); the notes and tails of what the
   edit did not change go on. What the edit leaves out:
   * **It is heard late, and a track added while playing is silent until it is built.** An 80-node patch at 32 voices takes about

@@ -9,20 +9,26 @@ import type { NoteEvents } from './note-events'
  * the word first multiplied by an odd constant, then the "lowbias32" finaliser, so the two halves mix differently). What holds exactly,
  * in each half: one token on two different parents gives two different children (for a fixed token each half's update is a bijection
  * of the state), and two tokens of one kind on one parent that differ in one word only give two different children (an interval's
- * index, a route's output, an echo's repeat at one beat). Tokens that differ in more than one word can share a half: `mixRoute(1, x)`
- * and `mixRoute(2, 0)` share the high half when `x` is the two states' difference after the first word; the low half, mixed with
- * another multiplier and finaliser, differs then, and both halves coincide only by chance. So two different children of one parent
- * share a path with a chance of about 2⁻⁶⁴ (arpeggio steps and echo repeats differ in their beat's two words), and a child equals its
- * parent only when the parent is a fixed point of the token's update in both halves, a chance of the same order. Only notes with the
- * same source, channel, origin and place can share an identity at all (those are exact), that is the descendants of one note, so the
- * chance over any session is negligible; the shipped content's renders are swept for it (`tests/golden/note-identity.golden.test.ts`),
- * and the paths for the tokens the effects make (`note-path.test.ts`). Nothing here reads a clock or a random source (ADR-0012). The
- * root's halves are below 2³⁰, so a value held in a constant is a small integer on every V8 (one with pointer compression too).
+ * index, a route's output, an echo's repeat at one beat, and the graph a route leaves: two effects at the same place in two tracks' note
+ * graphs differ only in their graph's number, so one note through both, joined again in a third track, is two notes there). Tokens that
+ * differ in more than one word can share a half: `mixRoute(g, 1, x)` and `mixRoute(g, 2, 0)` share the high half when `x` is the two
+ * high halves' difference after the node's word; the low half, mixed with another multiplier and finaliser, differs then, and both halves
+ * coincide only by chance, about 2⁻⁶⁴ (arpeggio steps and echo repeats differ in their beat's two words). A child equals its parent only
+ * when the parent is a fixed point of the token's update in both halves, a chance of the same order. Two notes get the same path for
+ * certain only when they are the same note that came by routes through the same effects of the same graphs, or through none: then
+ * they are one note, which a merger keeps once (one voice, and its note-off ends it). A route token must name everything that tells
+ * two such routes apart: a node's number alone repeats in every graph built in the same order, and a node's id repeats in a duplicated
+ * track, so the token holds the graph's number, unique in an engine (`NoteGraph.owner`). Only notes with the same source, channel,
+ * origin and place can share an identity at all (those are exact), that is the descendants of one note, so the chance over any
+ * session is negligible; the shipped content's renders are swept for it (`tests/golden/note-identity.golden.test.ts`, which sees the
+ * notes that reach an instrument, not one a merger took for another), and the paths for the tokens the effects make
+ * (`note-path.test.ts`). Nothing here reads a clock or a random source (ADR-0012). The root's halves are below 2³⁰, so a value held in
+ * a constant is a small integer on every V8 (one with pointer compression too).
  */
 export const ROOT_PATH_HI = 0x2a09e667
 export const ROOT_PATH_LO = 0x3b67ae85
 
-/** A token's kind: the route out of an effect (its node's number, the output's index). */
+/** A token's kind: the route out of an effect (its graph's number, its node's number in that graph, the output's index). */
 export const TOKEN_ROUTE = 1
 /** A mapping effect's child (the interval's index among the notes it maps one note to). */
 export const TOKEN_INTERVAL = 2
@@ -70,12 +76,16 @@ const beatWords = (beats: Float64Array, at: number, first: number): void => {
   WORDS[first + 1] = BEAT_WORDS[1] as number
 }
 
-/** The route a row takes out of an effect: the effect's node `node` (its number in its graph) and its output `output`. */
-export const mixRoute = (list: NoteEvents, row: number, node: number, output: number): void => {
+/**
+ * The route a row takes out of an effect: the note graph `graph` it is in (`NoteGraph.owner`), the effect's node `node` (its number in
+ * that graph) and its output `output`.
+ */
+export const mixRoute = (list: NoteEvents, row: number, graph: number, node: number, output: number): void => {
   WORDS[0] = TOKEN_ROUTE
-  WORDS[1] = node
-  WORDS[2] = output
-  mixWords(list, row, 3)
+  WORDS[1] = graph
+  WORDS[2] = node
+  WORDS[3] = output
+  mixWords(list, row, 4)
 }
 
 /** A mapping effect's child `index` (the interval's place among the notes one note-on maps to). */

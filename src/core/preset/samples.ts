@@ -1,5 +1,5 @@
 import { controlGraph, controlTargetKey, flatControlNodeId, type ControlOwner } from '../control'
-import { describeNode, flattenPatch, type Patch } from '../patch'
+import { describeNode, flattenPatch, markFlattened, type Patch } from '../patch'
 import type { Project } from '../project'
 import type { SampleBinding, SampleTarget } from './types'
 export const sampleTargetKey = (target: SampleTarget) => controlTargetKey({ ...target, paramId: '__sample' })
@@ -62,6 +62,10 @@ export const projectWithSampleBindings = (project: Project): Project => {
       const { sampleId: _default, ...rest } = n
       return sampleId === null ? rest : { ...rest, sampleId }
     }) }
+    // The flat graph keeps no module use: marked, its scopes (each use's switch, `whenInactive`, bypass pairs and socket wires) are the
+    // graph's it came from. A second binding on the same graph chains back to the authored graph (`markFlattened`), as does a control
+    // value written after it (`projectWithControlValues`).
+    markFlattened(patch, graph)
     if (target.owner.kind === 'master') next = { ...next, master: { ...next.master, fx: patch } }
     else if (target.owner.kind === 'group') {
       const groupId = target.owner.groupId

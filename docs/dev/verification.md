@@ -570,6 +570,8 @@ hashes came back, so nothing but the splitting had moved. Two more techniques be
 tested with a case that fills it one past its capacity (`notefx/list-growth.test.ts`, `engine/list-growth.test.ts`); the trap is in
 [gotchas](gotchas.md). Note identities are swept over the reference renders by `tests/golden/note-identity.golden.test.ts` (in
 `npm test` and `npm run golden`): every note-on of the 61 renders, 3795 of them, and no two notes of different origin share an identity.
+It reads the notes that reach an instrument, so it cannot see a note a merger drops because it took it for another: that note never
+gets there (BACKLOG T25).
 
 ## Swaps: installs, builds and the dip
 
