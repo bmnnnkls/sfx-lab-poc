@@ -1,7 +1,7 @@
 ---
 status: active
 date: 2026-12-18
-note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); row 15 was added and signed on 2026-12-20 (no demo release is tagged, and the refusal's message and ADR-0002 stop naming one); rows 7 to 10, 12 and 13 and the rest of row 11 are open. I5 landed on 2026-12-20 and steps 1 to 3 are done; step 7 needs rows 7 and 8, step 14 row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
+note: "Iteration 6 of the engine PI (BACKLOG X1): hardening and release. The full plan, written 2026-12-18 on the owner's word to go on, before I5 had landed. Rows 1 to 6 and 14 of its decisions were signed off by the owner the same day, and row 11 is decided in part (High's dry/wet notch fixed before the tag, the call the owner left to the planner); row 15 was added and signed on 2026-12-20 (no demo release is tagged, and the refusal's message and ADR-0002 stop naming one); rows 7, 8 and the rest of row 11 were signed on 2026-12-21, each as recommended; rows 9, 10, 12 and 13 are open. I5 landed on 2026-12-20 and part A is done up to the merge; step 14 needs row 10; step 13 (the showcase project) is an outline until the owner and the planner have specified it."
 ---
 # Plan: engine PI, I6, hardening and release
 
@@ -319,8 +319,8 @@ Part B, on `main`, a short branch a step.
 ## Decisions to sign off
 
 Each row gives the recommendation, its cost, and what would change it. Rows 1 to 6 were signed off by the owner on
-2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 to 13
-are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20; row 16 was added and signed that day; row 17 was added and
+2026-12-18, each as recommended; row 5's answer is that nobody but the owner has work in the live site, and none of it is worth keeping. Rows 7 and 8 and the
+rest of row 11 were signed off on 2026-12-21, each as recommended; rows 9, 10, 12 and 13 are open; row 14 was added and signed the same day; row 15 was added and signed on 2026-12-20; row 16 was added and signed that day; row 17 was added and
 signed on 2026-12-21.
 
 1. **Merge after part A, publish by tag.** Recommended (the review's decision 1): the branch is 260 commits from
@@ -342,12 +342,13 @@ signed on 2026-12-21.
    the old storage, and no offer of a file is built.
 6. **Goldens in `npm test` on fingerprints, in CI too; ADR-0012 rule 8 says "measured, and by listening where open".**
    Recommended. Cost: about 30 s a run.
-7. **The rebuild adds no new sound design to the two examples, the Starters and the Factory.** Recommended: "the
+7. **The rebuild adds no new sound design to the two examples, the Starters and the Factory** (signed off by the
+   owner, 2026-12-21). Recommended: "the
    same, cleaner" can be checked by measurement, a new sound cannot, and the showcase is where the new parameters are
    heard. Otherwise: a rework of *Low Light* and *Glass Rain* after the release, as a plan of its own with someone's
    ears in it.
 8. **Curves and the envelope's velocity replace their workarounds only where the measured difference is inaudible
-   under the model.** Recommended. Replaces I5's decision 19 ("by ear").
+   under the model** (signed off by the owner, 2026-12-21). Recommended. Replaces I5's decision 19 ("by ear").
 9. **The showcase's specification**: its scenes and what each shows; who judges how it sounds; whether it is the
    project a new visitor sees first. Open, with the owner.
 10. **I5's four UI points**: the filter's picture follows the project's quality (recommended: yes); the automation
@@ -355,8 +356,9 @@ signed on 2026-12-21.
     skips a top-level control bound to `drive` or a curve (yes).
 11. **Which engine leftovers are fixed before the tag** (step 11): *High*'s dry/wet notch, X35's second half, is
     fixed before the tag (the owner left the call to the planner on 2026-12-18: there is no hurry to release, and
-    the measured check reads the notch as audible); recommended besides, and open: X44 (the predelay's jump, once row 51 is measured), X47 (an LFO on a reused voice) and X46 (a sample
-    played above its pitch aliases, which a showcase with a sample would show); after the release X42, X43 and X45.
+    the measured check reads the notch as audible); besides, as recommended and signed off by the owner on 2026-12-21:
+    X44 (the predelay's jump, once row 51 is measured), X47 (an LFO on a reused voice) and X46 (a sample played above
+    its pitch aliases, which a showcase with a sample would show); after the release X42, X43 and X45.
     Tests: T21 before the merge (a test that fails once in a few runs; signed off by the owner on 2026-12-20: the
     unit test asserts the instrument's own buffer sizes, the process-wide figure stays for `npm run measure`), T18 to
     T20 after.
@@ -646,3 +648,16 @@ with an inserted module that declares pairs loses the list at load, with a warni
 Decisions row 407; rows 281, 288 and 332 marked. Gate: typecheck clean; 8598 unit tests with the goldens, 61 of 61 on
 bytes; the gate 50; golden 184, exact for 61; smoke 286 and the audio specs 37 passed; 191 doc files resolve.
 Commit: `81ba238`.
+
+Before the merge, the workflow on Node 24 (the owner's word, 2026-12-21: "make sure everything runs on node >=24";
+the coordinator's edit, no review, six version numbers). Found: the project itself was on Node 24 already (`.nvmrc`
+24, which CI's `setup-node` reads; `engines` `>=24` with `engine-strict`), but CI warned that `actions/checkout@v4`
+and `actions/setup-node@v4` target Node 20, and four more of the workflow's actions did too. Done: all six at the
+major that declares `node24`: `checkout` v7, `setup-node` v7, `upload-artifact` v7, `configure-pages` v6,
+`upload-pages-artifact` v5 (a composite over `upload-artifact` v7), `deploy-pages` v5. Read in their release notes:
+`setup-node` caches by itself only with a `packageManager` field, which `package.json` has not, and `cache: npm`
+stays; `upload-pages-artifact` leaves dotfiles out since v4, and the build writes none. Left: `configure-pages`,
+`upload-pages-artifact` and `deploy-pages` run only on a tag or a hand run, so no run before the release tries
+them; step 17's deploy is their first. No test was run locally, at the owner's word; the pull request's CI run is
+the check. Decisions 7 and 8 and the rest of 11 (X44, X47, X46 before the tag) were signed off the same day.
+Commit: this entry's.

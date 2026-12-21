@@ -211,13 +211,13 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    v16 are refused, the content is rebuilt from code); one merge at v16; the feedback pair and muted-track suspension
    are out; the modulation UI's first slice (route list and rings) is in I6; the core node upgrades are in I5.
    **Now: I6**, hardening and release ([plan](active/PLAN-engine-pi-i6-release.md), the full plan in 17 steps, written on
-   2026-12-18; of its decisions rows 1 to 6 and 14 to 17 are signed off (15: no demo release is tagged; 16: a render's
+   2026-12-18; of its decisions rows 1 to 8, 11 and 14 to 17 are signed off (15: no demo release is tagged; 16: a render's
    bytes gate beside its fingerprint; 17: an outside review's eight findings, six fixed before the merge and two before
-   the tag) and row 11 in part, the rest open). Part A, steps 1 to 6, is done with the merge: the deploy by tag, v16
+   the tag), rows 9, 10, 12 and 13 open). Part A, steps 1 to 6, is done with the merge: the deploy by tag, v16
    strict, the bump (catalog and bundle 3), a visitor of the old site, the goldens in `npm test` and the preset gate
    (`npm run test:gate`), in CI too, and six of the review's findings fixed (step 5a). Part B, steps 7 to 17 (the content rebuilt, the engine's
    leftovers, the measured listening pass, the showcase, the modulation UI, the docs, the owner's hand testing and the
-   release), is next, on `main`; step 7 waits for decisions 7 and 8. The UI is left to coarse proposals in each plan
+   release), is next, on `main`. The UI is left to coarse proposals in each plan
    and a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI
