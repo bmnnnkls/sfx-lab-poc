@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 
@@ -19,8 +21,8 @@ const render = (
   frames: number,
 ) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const outputs = definition.outputs.map(() => new Float32Array(frames))
   for (let start = 0; start < frames; start += 128) {
     const length = Math.min(128, frames - start)
@@ -51,13 +53,13 @@ describe('filter modes', () => {
 
   it('a notch removes a sine at its cutoff: well over 30 dB down', () => {
     const input = sine(1000, FRAMES)
-    const [out] = render('filter', { mode: 3, cutoff: 1000, resonance: 0.707 }, [input, null], FRAMES)
+    const [out] = render('filter', { mode: 3, cutoff: 1000, res: 0.2928 }, [input, null], FRAMES)
     expect(gainDb(input, out!)).toBeLessThan(-30)
   })
 
   it('an all-pass changes the phase but not the level', () => {
     const input = sine(300, FRAMES)
-    const [out] = render('filter', { mode: 7, cutoff: 1000, resonance: 0.707 }, [input, null], FRAMES)
+    const [out] = render('filter', { mode: 7, cutoff: 1000, res: 0.2928 }, [input, null], FRAMES)
     expect(gainDb(input, out!)).toBeGreaterThan(-1)
     expect(gainDb(input, out!)).toBeLessThan(1)
     // A 300 Hz tone through an all-pass at 1000 Hz is measurably shifted, not the same wave back.
@@ -85,7 +87,7 @@ describe('filter modes', () => {
 
   it('a peak boosts around the cutoff by the gain amount', () => {
     const input = sine(1000, FRAMES)
-    const [out] = render('filter', { mode: 4, cutoff: 1000, resonance: 1, gain: 12 }, [input, null], FRAMES)
+    const [out] = render('filter', { mode: 4, cutoff: 1000, res: 0.5, gain: 12 }, [input, null], FRAMES)
     expect(gainDb(input, out!)).toBeCloseTo(12, 0)
   })
 
@@ -134,9 +136,9 @@ describe('filter modes', () => {
     for (let i = 48000; i < FRAMES; i += 37) expect(loud![i]).toBeCloseTo(flat![i]!, 5)
   })
 
-  it('is finite for a cutoff at the limit and a loud resonance', () => {
+  it('is finite for a cutoff at the limit and a loud resonance (Q 20)', () => {
     const input = sine(8000, FRAMES)
-    const [out] = render('filter', { mode: 4, cutoff: 20000, resonance: 20, gain: 24 }, [input, null], FRAMES)
+    const [out] = render('filter', { mode: 4, cutoff: 20000, res: 0.975, gain: 24 }, [input, null], FRAMES)
     expect(out!.every((v) => Number.isFinite(v))).toBe(true)
   })
 })

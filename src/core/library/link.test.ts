@@ -8,7 +8,7 @@ import { captureAsset, captureSnapshot, editSampleBinding, enumerateSampleTarget
 import { captureLibraryAsset, carryLibraryLinks, emptyLibrary, insertLibraryAsset, linkOf, linkShape, linkedSounds, presetFromLibrary, presetLink, presetToLibrary, recallLinkedPreset, trashLibraryEntry, type LibraryCatalog, type LinkedOrigin } from './index'
 
 const load = (project: Project) => { const result = parseProject(serializeProject(project)); if (!result.ok) throw new Error(result.error); expect(result.warnings).toEqual([]); return result.project }
-const fixture = () => { const result = parseProject(readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')); if (!result.ok) throw new Error(result.error); return result.project }
+const fixture = () => { const result = parseProject(readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')); if (!result.ok) throw new Error(result.error); return result.project }
 const track = (trackId: string) => ({ kind: 'track' as const, trackId })
 const scopeOf = (project: Project, domain: 'patch' | 'fx' | 'notes' = 'patch', index = 0): SnapshotScope => ({ owner: track(project.tracks[index]!.id), domain })
 
@@ -22,9 +22,9 @@ const libraryOf = (project: Project, scope: SnapshotScope, name = 'Big bass') =>
 const nested = (): Project => {
   const project = createEmptyProject(), first = project.tracks[0] as InstrumentTrack
   const oscillator = { ...createNode('oscillator', 0, 0), id: 'osc' }, knob = { ...createNode('control', 0, 0), id: 'knob' }
-  const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:frequency', label: 'Tune', node: 'osc', param: 'frequency' }, { id: 'osc:detune', label: 'Detune', node: 'osc', param: 'detune' }] }
+  const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:pitch', label: 'Tune', node: 'osc', param: 'pitch' }, { id: 'osc:detune', label: 'Detune', node: 'osc', param: 'detune' }] }
   const use = { ...createModuleUse(inner, 0, 0), id: 'inner-use' }
-  const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: 'osc:out' } }], knobs: [{ id: 'inner-use:osc:frequency', label: 'Nested', node: use.id, param: 'osc:frequency' }] }
+  const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: 'osc:out' } }], knobs: [{ id: 'inner-use:osc:pitch', label: 'Nested', node: use.id, param: 'osc:pitch' }] }
   const root = { ...createModuleUse(outer, 0, 0), id: 'root' }, output = { ...createNode('output', 0, 0), id: 'output' }
   const patch = { nodes: [root, output], connections: [{ id: 'wire', from: { node: root.id, port: 'inner-use:osc:out' }, to: { node: output.id, port: 'in' } }] }
   return load({ ...project, tracks: [{ ...first, patch }], modules: [inner, outer] })

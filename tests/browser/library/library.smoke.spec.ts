@@ -207,6 +207,8 @@ test("a clip's scenes: Insert into lists every scene and disables the occupied o
   await panel.getByRole('button', { name: 'Library actions', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Export selection…', exact: true })).not.toHaveAttribute('data-disabled', '')
   await page.keyboard.press('Escape')
+  // The menu hands the focus back to its button a task after it closes (Radix); a focus made before that is taken back.
+  await expect(panel.getByRole('button', { name: 'Library actions', exact: true })).toBeFocused()
   await clip.focus()
   await page.keyboard.press('Delete')
   await expect(clip).toHaveCount(0)

@@ -1,16 +1,18 @@
-# Library bundle format (`.sfxlib`, manifest v2)
+# Library bundle format (`.sfxlib`, manifest v3)
 
 `.sfxlib` exchanges personal-library selections. It is distinct from `.sfxlab` project packages and
 `.sfxlab.json` project documents. A project does not consult a bundle or the library at playback.
-Bundle migrations belong to `storage/library-transfer`, independently of project migrations.
+Reading and writing bundles belongs to `storage/library-transfer`.
 
-The current manifest is **v2** (`LIBRARY_BUNDLE_VERSION`) and carries a **v2** catalog (`LIBRARY_CATALOG_VERSION`).
-v2 identifies the locale-independent signature canonicalization (see
-[persistence](../architecture/persistence.md#signature-canonicalization-and-the-v9-transition)). A v1 bundle with a
-v1 catalog is still imported: it is converted in staging and must then pass the strict v2 validation. Mixed versions
-(a v2 manifest with a v1 catalog, or the reverse) and unknown or future versions are rejected. Missing node `division`
-remains absent in legacy v1 records and resolves to numeric beats. Other versions are listed in
-[formats and versions](formats-and-versions.md).
+The current manifest is **v3** (`LIBRARY_BUNDLE_VERSION`) and carries a **v3** catalog (`LIBRARY_CATALOG_VERSION`).
+Its structural signatures are locale-independent (see
+[persistence](../architecture/persistence.md#signature-canonicalization-and-the-v9-transition)) and sign a node's channel
+override and its `whenInactive` under their own keys and an XY pad's configuration. No bundle is converted. A bundle below
+v3 is refused on import, at staging and again at commit, with "The bundle was saved by an older version of SFX Lab (bundle
+format v*n*); this version reads v3 only." A newer or unknown version is refused with "Unsupported library bundle
+format/version. Update SFX Lab to import this bundle.", and a v3 manifest whose catalog is at another version with
+"Library bundle and catalog versions do not match". A delay node without `division` keeps none and resolves to numeric
+beats. Other versions are listed in [formats and versions](formats-and-versions.md).
 
 A bundle is a single-disk ZIP with these entries:
 
@@ -20,12 +22,12 @@ A bundle is a single-disk ZIP with these entries:
 ```json
 {
   "format": "sfx-lab-library",
-  "version": 2,
+  "version": 3,
   "name": "My collection",
   "partial": false,
   "missing": [],
   "catalog": {
-    "version": 2,
+    "version": 3,
     "folders": [],
     "items": [],
     "revisions": [],
@@ -36,7 +38,10 @@ A bundle is a single-disk ZIP with these entries:
 
 The catalog uses `core/library`'s folder/item/content schema and immutable `core/preset` revisions.
 Folder parents and item folders are IDs or null. Asset items reference a revision and current preset
-state; first-class preset items also reference their asset item. Revisions embed their nested module
+state; first-class preset items also reference their asset item. A preset item names a revision whose signature equals
+its asset item's revision's signature: the rule is by signature, so it may be its sound's revision, a revision of its own
+holding the voice settings and depths it was saved with, or a revision another item of the same signature uses (a
+duplicated sound's presets share revisions). Revisions embed their nested module
 closure and sample IDs. Audio clips/sample items reference sample IDs. MIDI/audio clips carry portable
 owner-relative lanes, with graph-signature/node-index guards for graph targets. No trashed records,
 unreferenced revisions/sample metadata, external sends/track taps, or unknown record fields are accepted.

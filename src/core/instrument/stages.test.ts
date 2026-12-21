@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { nodeDefinitions } from '../dsp'
 import { addNode, connect, createDefaultPatch, createNode } from '../patch'
 import { classifyStages, planStages } from './stages'
 
@@ -52,5 +53,13 @@ describe('stage planning', () => {
 
     expect(planStages(patch).sharedOrder).toEqual([])
     expect(planStages(patch).boundaries).toEqual([])
+  })
+
+  it('never puts a node that plays a sample in the global stage: no definition with `usesSample` is `global`', () => {
+    // `Instrument.setSample` and the instrument build's replay of kept sets set a sample on the voices and the shared stage only:
+    // the stages a sampling node can be in, since only a `global` definition goes to the global stage. A node that is both would
+    // never hear `track/setSample`.
+    expect(nodeDefinitions.filter((definition) => definition.usesSample === true && definition.global === true).map((definition) => definition.type)).toEqual([])
+    expect(nodeDefinitions.some((definition) => definition.usesSample === true)).toBe(true)
   })
 })

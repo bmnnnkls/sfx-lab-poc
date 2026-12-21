@@ -1,6 +1,8 @@
 import { createDefaultFxGraph, createDefaultNoteGraph, createSamplerPatch, setNodeParam, type EngineCommand } from '../../../src/core'
 import { test, expect } from '../support/fixtures'
 import { installAudioTap, listen } from '../support/audio-tap'
+import { inPlanForm, installPlanDecoder } from '../support/plan-form'
+import { defaultVoiceSettings } from '../../../src/core'
 
 /*
  * A sampler in loop mode with the sample's loop, on the real worklet (round 11c). The sample is silent but for a tone
@@ -13,13 +15,15 @@ const ID = 'e'.repeat(64)
 
 test('a looped sampler repeats the loop while the note is held, and the silent second half without it', async ({ page }) => {
   await installAudioTap(page)
+  await installPlanDecoder(page)
   await page.goto('/?starter')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await page.waitForFunction(() => !!window.__sendEngineCommand)
+  // The worklet's engine is strict: the track's graphs go as plans, compiled at the rate of the app's context.
   const send = async (commands: EngineCommand[]) => page.evaluate((commands) => {
-    for (const command of commands) window.__sendEngineCommand(command)
-  }, commands)
+    for (const command of commands) window.__sendEngineCommand(window.__planCommand(command))
+  }, await inPlanForm(page, commands))
 
   let patch = createSamplerPatch(ID)
   const sampler = patch.nodes.find((node) => node.type === 'sampler')!
@@ -31,7 +35,7 @@ test('a looped sampler repeats the loop while the note is held, and the silent s
     window.__sendEngineCommand({ type: 'sample/add', sample: { id, sampleRate: 48000, channels: [channel] } })
   }, ID)
   await send([
-    { type: 'track/add', kind: 'instrument', trackId: 'looped', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: 1 },
+    { type: 'track/add', kind: 'instrument', trackId: 'looped', patch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 1, voices: defaultVoiceSettings(1) },
     { type: 'track/noteOn', trackId: 'looped', note: { sourceId: 'keyboard', channel: 0, noteId: 'held' }, pitch: 60, velocity: 1 },
   ])
   await page.waitForTimeout(1000) // Discard the starter's release tails.

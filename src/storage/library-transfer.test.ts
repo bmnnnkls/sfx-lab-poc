@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { zipSync, strToU8 } from 'fflate'
-import { copyLibraryEntries, loadFactoryModule, noteGraphFrom, createSamplerPatch, createModuleUse, enumerateSampleTargets, editSampleBinding, type ModuleDefinition, captureLibraryAsset, captureLibraryClip, captureLibrarySample, createEmptyProject, createAudioTrack, createAudioClip, createClip, createNote, emptyLibrary, saveLibraryFolder, mergeLibraryBundle, validateLibraryCatalog, saveProjectPreset, insertLibraryAsset, insertLibraryClip, parseProject, serializeProject, recallProjectPreset, trashLibraryEntry, type Project, type LibraryCatalog, type LibraryBundleManifest, type InstrumentTrack } from '@core'
+import { copyLibraryEntries, defaultVoiceSettings, type VoiceSettings, loadFactoryModule, noteGraphFrom, createSamplerPatch, createModuleUse, enumerateSampleTargets, editSampleBinding, type ModuleDefinition, captureLibraryAsset, captureLibraryClip, captureLibrarySample, createEmptyProject, createAudioTrack, createAudioClip, createClip, createNote, emptyLibrary, saveLibraryFolder, mergeLibraryBundle, validateLibraryCatalog, saveProjectPreset, insertLibraryAsset, insertLibraryClip, parseProject, serializeProject, recallProjectPreset, trashLibraryEntry, type Project, type LibraryCatalog, type LibraryBundleManifest, type InstrumentTrack } from '@core'
 import { createMemoryLibraryStorage, createLibraryStorage } from './library-storage'
 import { createMemorySampleStorage, createIndexedDbSampleStorage } from './sample-storage'
 import { exportLibraryBundle, stageLibraryBundle, commitLibraryBundle, LIBRARY_ARCHIVE_LIMITS } from './library-transfer'
@@ -12,7 +12,7 @@ const database = () => `bundle-${crypto.randomUUID()}`
 const archive = (manifest: unknown, files: Record<string, Uint8Array> = {}) => zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), ...files })
 const fixture = async () => {
   const blobs = new Map<string, Uint8Array>()
-  let json = readFileSync(new URL('../core/persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  let json = readFileSync(new URL('../core/persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const old = JSON.parse(json).project.samples as { id: string; bytes: number }[]
   for (const [index, s] of old.entries()) {
     const bytes = Uint8Array.of(index, 1, 2, 3), hash = await sha256Hex(bytes)
@@ -53,13 +53,45 @@ describe('library bundle exchange', () => {
     expect(imported.folders.map((folder) => folder.name).sort()).toEqual(['Effects', 'Master', 'Mine', 'Mine', 'Returns', 'Tracks'])
   })
 
-  it('retains v1 bundles with absent delay division and exchanges new synced divisions', async () => {
-    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v7-delay-timing.sfxlab.json', import.meta.url), 'utf8'))
+  it('refuses a v2 bundle (the build on main\'s) and a v1 bundle by their version, writing nothing', async () => {
+    const storage = createMemoryLibraryStorage(new Map())
+    const v2 = JSON.parse(readFileSync(new URL('./fixtures/bundle-v2-main.json', import.meta.url), 'utf8')) as { version: number; catalog: { version: number } }
+    expect([v2.version, v2.catalog.version]).toEqual([2, 2])
+    await expect(stageLibraryBundle(archive(v2))).rejects.toThrow('The bundle was saved by an older version of SFX Lab (bundle format v2); this version reads v3 only.')
+    // The smallest v1 bundle: what a build before the v2 signatures wrote around an empty v1 catalog.
+    const v1 = { format: 'sfx-lab-library', version: 1, name: 'Old', partial: false, missing: [], catalog: { ...emptyLibrary(), version: 1 } }
+    await expect(stageLibraryBundle(archive(v1))).rejects.toThrow('The bundle was saved by an older version of SFX Lab (bundle format v1); this version reads v3 only.')
+    // A staged manifest is read again at the commit: an old one is refused there too.
+    const stage = { manifest: v2 as unknown as LibraryBundleManifest, blobs: new Map(), missing: [], expandedBytes: 0 }
+    await expect(commitLibraryBundle(storage, stage)).rejects.toThrow(/bundle format v2/)
+    expect(await storage.read()).toEqual(emptyLibrary())
+    // A v3 bundle round its v2 catalog is not one of these: its versions do not match.
+    await expect(stageLibraryBundle(archive({ ...v2, version: 3 }))).rejects.toThrow(/versions do not match/)
+  })
+
+  it('a sound\'s presets with voice settings of their own export, stage and import with them', async () => {
+    const base = createEmptyProject(), trackId = base.tracks[0]!.id, scope = { owner: { kind: 'track' as const, trackId }, domain: 'patch' as const }
+    const voiced = (project: Project, voices: VoiceSettings): Project => ({ ...project, tracks: project.tracks.map(t => (t.id === trackId && t.kind === 'instrument' ? { ...t, voices } : t)) })
+    const mono: VoiceSettings = { ...defaultVoiceSettings(), mode: 'mono', glide: { mode: 'always', time: 0.3, unit: 'seconds' } }
+    let project = saveProjectPreset(voiced(base, mono), scope, 'A')
+    project = saveProjectPreset(voiced(project, defaultVoiceSettings()), scope, 'B')
+    const catalog = captureLibraryAsset(emptyLibrary(), project, scope, 'Sound', null)
+    const file = await exportLibraryBundle(catalog, { itemIds: [catalog.items.find(i => i.name === 'Sound')!.id] }, 'Voices', async () => undefined)
+    expect(file.manifest.catalog.revisions).toHaveLength(2)
+    const imported = await commitLibraryBundle(createMemoryLibraryStorage(new Map()), await stageLibraryBundle(file.bytes))
+    const voicesOf = (name: string) => (insertLibraryAsset(createEmptyProject(), imported, imported.items.find(i => i.name === name)!, { mode: 'new-track' }).project.tracks.at(-1) as InstrumentTrack).voices
+    expect(voicesOf('A')).toEqual(mono)
+    expect(voicesOf('B')).toEqual(defaultVoiceSettings())
+  })
+
+  it('keeps a delay without a division through a bundle and exchanges new synced divisions', async () => {
+    // The delay-timing fixture with its divisions taken out: a delay that was never given one.
+    const raw = JSON.parse(readFileSync(new URL('../core/persistence/fixtures/v16-delay-timing.sfxlab.json', import.meta.url), 'utf8'), (key, value) => (key === 'division' ? undefined : value))
     const loaded = parseProject(JSON.stringify(raw)); if (!loaded.ok) throw new Error(loaded.error)
     const scope = { owner: { kind: 'track' as const, trackId: loaded.project.tracks[0]!.id }, domain: 'fx' as const }
     const old = captureLibraryAsset(emptyLibrary(), loaded.project, scope, 'Legacy echo', null)
     const file = await exportLibraryBundle(old, { itemIds: [old.items[0]!.id] }, 'Legacy', async () => undefined)
-    expect(file.manifest.version).toBe(2)
+    expect(file.manifest.version).toBe(3)
     const stage = await stageLibraryBundle(file.bytes)
     expect(stage.manifest.catalog.revisions).toEqual(old.revisions)
     const graph = noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'delay', type: 'pingPong', params: { sync: 1, time: 0.75, division: 12 } }, { id: 'out', type: 'trackOut' }], ['in.out>delay.in', 'delay.out>out.in'])
@@ -105,19 +137,6 @@ describe('library bundle exchange', () => {
     for (const preset of project.presets ?? []) expect(recallProjectPreset(project, preset).issues).toEqual([])
     const packageFile = await exportProject(project, samples.get), roundtrip = await importProject(packageFile.bytes)
     expect(packageFile.missing).toEqual([]); expect(roundtrip.ok && roundtrip.project).toEqual(project)
-  })
-  it('upgrades a legacy v1 bundle catalog while preserving strict manifest and normalized signatures', async () => {
-    const { c, read } = await fixture()
-    const files = Object.fromEntries(await Promise.all(c.samples.map(async sample => [`samples/${sample.id}`, (await read(sample.id))!] as const)))
-    const catalog = { ...structuredClone(c), version: 1, revisions: structuredClone(c.revisions).map(revision => {
-      const shape = JSON.parse(revision.signature)
-      if (shape[0] === 'instrument') shape[1][0].nodes.reverse()
-      return { ...revision, signature: JSON.stringify(shape) }
-    }) }
-    const stage = await stageLibraryBundle(archive({ format: 'sfx-lab-library', version: 1, name: 'Legacy', partial: false, missing: [], catalog }, files))
-    expect(stage.manifest.version).toBe(2)
-    expect(stage.manifest.catalog).toEqual(c)
-    await expect(stageLibraryBundle(archive({ format: 'sfx-lab-library', version: 1, name: 'Legacy', partial: false, missing: [], catalog: emptyLibrary() }))).rejects.toThrow(/versions do not match/)
   })
   it('exchanges two-level sampled modules and per-use preset overrides through project reload', async () => {
     const { c: samples, read } = await fixture(), original = createEmptyProject()
@@ -198,7 +217,7 @@ describe('library bundle exchange', () => {
     const { c, read } = await fixture(), file = await exportLibraryBundle(c, { folderIds: ['collection'] }, 'Bundle', read)
     const files = Object.fromEntries([...(await stageLibraryBundle(file.bytes)).blobs.entries()].map(([id, b]) => [`samples/${id}`, b]))
     const bad: LibraryBundleManifest = structuredClone(file.manifest)
-    await expect(stageLibraryBundle(archive({ ...bad, version: 3 }, files))).rejects.toThrow(/version/)
+    await expect(stageLibraryBundle(archive({ ...bad, version: 4 }, files))).rejects.toThrow(/version/)
     await expect(stageLibraryBundle(archive({ ...bad, format: 'sfx-lab-project' }, files))).rejects.toThrow(/format/)
     await expect(stageLibraryBundle(archive(bad, { ...files, [Object.keys(files)[0]!]: Uint8Array.of(8, 9, 8, 9) }))).rejects.toThrow(/hash/)
     await expect(stageLibraryBundle(archive(bad))).rejects.toThrow(/missing/)

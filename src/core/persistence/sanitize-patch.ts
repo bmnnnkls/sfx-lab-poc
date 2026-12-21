@@ -1,4 +1,4 @@
-import type { ParamSpec } from '../dsp'
+import { ACTIVE_PARAM, MAX_CHANNELS, type ParamSpec } from '../dsp'
 import {
   MODULE_NODE_TYPE,
   type ModuleLibrary,
@@ -6,6 +6,7 @@ import {
   type PortRef,
   CONTROL_DISPLAYS,
   CONTROL_SIZES,
+  ROUTE_POLARITIES,
   type NodePanel,
   MAX_NODE_NAME,
   MAX_UNIT,
@@ -20,14 +21,16 @@ import { type Raw, type Warn, asList, finiteNumber, isRecord } from './raw'
 
 /**
  * A node's parameters, each read as a number inside its spec's range. A node has all of them (the default for what the file
- * lacks, except the additive optional delay division); a use of a module only has the ones the file gives, since a use keeps nothing but the values somebody turned and the
+ * lacks, except the additive optional delay division and the `active` switch, which is never filled); a use of a module only has the ones the file gives, since a use keeps nothing but the values somebody turned and the
  * rest follow the module's definition.
  */
 const sanitizeParams = (specs: readonly ParamSpec[], raw: unknown, onlyGiven = false): Record<string, number> => {
   const source = isRecord(raw) ? raw : {}
   return Object.fromEntries(
-    // Division is additive and optional: retain its absence in old strict library v1 records.
-    specs.filter((spec) => (!onlyGiven && spec.id !== 'division') || source[spec.id] !== undefined).map((spec) => [
+    // Division is additive and optional: a delay without one keeps none, so a record without it still equals its sanitized form.
+    // `active` is kept where the file has it and never filled (absent is on, ADR-0008 rule 1), so a file, a library record and a
+    // signature from before it stay as they are.
+    specs.filter((spec) => (!onlyGiven && spec.id !== 'division' && spec.id !== ACTIVE_PARAM) || source[spec.id] !== undefined).map((spec) => [
       spec.id,
       clamp(finiteNumber(source[spec.id], spec.default), spec.min, spec.max),
     ]),
@@ -45,6 +48,15 @@ const readPanel = (raw: unknown): NodePanel | undefined => {
     ...(order === undefined ? {} : { order }),
   }
   return Object.keys(panel).length === 0 ? undefined : panel
+}
+
+/**
+ * A node's channel override (ADR-0006 rule 6): a whole count from 1 to 16, else nothing (auto). A `stereo` key is not read: it
+ * goes as any field the node does not have. The caller asks only on a node the override applies to (`hasChannelOverride`).
+ */
+const readChannels = (raw: Raw): { channels?: number } => {
+  const channels = raw.channels
+  return typeof channels === 'number' && Number.isInteger(channels) && channels >= 1 && channels <= MAX_CHANNELS ? { channels } : {}
 }
 
 const readPortRef = (raw: unknown): PortRef | null =>
@@ -129,13 +141,17 @@ export const sanitizePatch = (
       params: sanitizeParams(definition.params, rawNode.params, type === MODULE_NODE_TYPE),
       ...(sampleId === undefined ? {} : { sampleId }),
       ...(definition.usesTrack !== undefined && typeof rawNode.trackId === 'string' ? { trackId: rawNode.trackId } : {}),
-      ...(definition.bypassable === true && rawNode.bypassed === true ? { bypassed: true } : {}),
+      // Whether the project holds the file is not checked here: a node that names a missing one plays 12-TET.
+      ...(definition.usesTuning === true && typeof rawNode.tuningId === 'string' && rawNode.tuningId !== '' ? { tuningId: rawNode.tuningId } : {}),
+      // `whenInactive` where the shape has a switch (ADR-0008 rule 2); a v16 file's `bypassed` has no reader (I4b decision 21).
+      ...(rawNode.whenInactive === 'bypass' && definition.params.some((spec) => spec.id === ACTIVE_PARAM) ? { whenInactive: 'bypass' as const } : {}),
       ...(rawNode.locked === true ? { locked: true as const } : {}),
-      ...(definition.stereoCapable === true && rawNode.stereo === true ? { stereo: true } : {}),
+      ...(definition.hasChannelOverride === true ? readChannels(rawNode) : {}),
     })
   }
 
   let dropped = 0
+  let unreadPolarity = 0
   const wireIds = new Set<string>()
   for (const rawConnection of asList(source.connections)) {
     const connection = isRecord(rawConnection) ? rawConnection : {}
@@ -144,15 +160,25 @@ export const sanitizePatch = (
     const id =
       typeof connection.id === 'string' && !wireIds.has(connection.id) ? connection.id : undefined
 
-    const next = from && to ? connect(patch, from, to, { id, modules }) : patch
+    // A role we do not know is not a binding: adding a wire there would become replacing, so it goes like a bad port.
+    const unknownRole = connection.role !== undefined && connection.role !== 'route'
+    const route = connection.role === 'route'
+    const polarity = ROUTE_POLARITIES.find((candidate) => candidate === connection.polarity)
+    // A route's depth and polarity are read by `connect`; a binding keeps neither. A route the graph refuses is dropped, never kept as a binding.
+    const next =
+      from && to && !unknownRole
+        ? connect(patch, from, to, { id, modules, ...(domain === 'notes' ? { domain } : {}), ...(route ? { role: 'route' as const, depth: finiteNumber(connection.depth, 0), ...(polarity === undefined ? {} : { polarity }) } : {}) })
+        : patch
     if (next === patch) {
       dropped++
     } else {
       patch = next
+      if (route && connection.polarity !== undefined && polarity === undefined) unreadPolarity++
       wireIds.add(patch.connections[patch.connections.length - 1]?.id ?? '')
     }
   }
   if (dropped > 0) warn(`${where}: dropped ${dropped} invalid connection(s)`)
+  if (unreadPolarity > 0) warn(`${where}: ${unreadPolarity} route(s) had a polarity that is neither unipolar nor bipolar; it was left out`)
 
   return patch
 }

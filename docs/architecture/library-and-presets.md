@@ -9,18 +9,42 @@ Snapshots, asset revisions and presets, the personal library catalog and `.sfxli
 keeps authored per-use bases and excludes momentary/trigger, wire-owned and configuration controls. Snapshot recall
 uses guarded resolution and returns applied values plus missing/incompatible diagnostics; it never replaces graphs.
 A/B morph validates matching scopes/target sets, interpolates via shared normalized scale helpers and snaps real values;
-selectors/toggles switch at 0.5. The UI's common gesture records morphs through existing Touch buffers.
+selectors/toggles and every boolean switch at 0.5. A snapshot captures every `active` switch with the other targets, and
+a snapshot taken before switches existed lacks them: the morph reads an `active` entry missing on one side as on, so the two
+still morph. The UI's common gesture records morphs through existing Touch buffers.
 
 Asset payloads contain instrument+note graphs and voices, or an audio/note effect graph, their transitive modules and
 sample IDs. Graph nodes embed panel presentation. Opaque revision IDs are distinct from canonical structural signatures;
 compatibility ignores sound values, samples, labels and positions, while graph topology, module interfaces, control
-configuration, stereo/bypass and voice settings participate. A preset stores control/sample state referencing a compatible
+configuration (a control's, an XY pad's, a switch's and a selector's parameters other than its value: `CONFIGURED_TYPES`),
+a node's channel override and whether a node or a use is set to bypass when inactive (`channels` and `whenInactive`, each
+under its own key, where it is set), a module's bypass pairs (signed only where it declares them), and the voice count (and
+the lane count when there is more than one lane) participate. The three signatures sign alike: a preset's and a link's
+(`assetSignature`), a lane's graph signature (`graphShape`, a node as `[type, channels, whenInactive, config]` with `null`
+for what is not set) and its canonical form in a bundle (`canonicalPortableSignature`). The other voice settings (mode,
+priority, glide, the unison detune, spread and blend) are values, as a knob is: they travel in the payload of an insert,
+a save and *Duplicate*, break no link and no preset, and a preset recall leaves them as the track has them. A preset
+reuses a stored revision of its signature only when everything its own values and sample choices do not restore is equal
+(`saveProjectPreset`: the voice settings whole, every route's depth, the parameters it does not capture, names and panels;
+not positions or wire ids); otherwise it stores a revision of its own under the same signature, so a preset
+saved to the library and inserted brings its own voice settings and depths, never another preset's. Updating a preset drops
+the revision it leaves if no other preset uses it, as deleting one does. The library keeps a preset by the same rule
+(`restoresAlike`, `presetRevision`): a sound saved with its presets (`captureLibraryAsset`) and a preset added to a linked
+sound (`presetToLibrary`) keep it with a revision its sound or another of its presets has where that restores it, and
+otherwise with one of its own under the sound's signature, so it keeps its voice settings and depths in the library, in a
+bundle and when it is inserted. A `voices` that is not an object, in a project file and in a revision a project holds,
+takes the default settings. A
+switch (`active`) is a value, not structure: it is stored once it is set, never filled and never signed, so a preset or a snapshot
+switches parts on and off without replacing a graph, and a sound with several engines in one patch (velocity layers, engine slots)
+is chosen between by value ([switching parts off](graphs-and-nodes.md#switching-parts-off)). A
+preset stores control/sample state referencing a compatible
 revision and can recall into another owner with identical graph identities. External track-routing nodes are refused;
 clips, mixer routing and hardware mappings never enter assets/presets. Catalog insertion/remapping ships in slice 5 below; bundle exchange ships in slice 6 below. `projectSampleDependencies` includes saved presets/revisions separately from playback `usedSampleIds`.
 
 `Project.sampleBindings` guards owner/domain/nested use identities and sampler type. Missing bindings inherit node
 `sampleId` defaults, null explicitly silences a use. `projectWithSampleBindings` flattens affected graphs in the transient
-engine projection before numeric control values; live sync and offline bounce share it. Group/unlink rewrite binding
+engine projection before numeric control values, and marks each flat graph (`markFlattened`) so its module uses' switches,
+bypass pairs and socket wires are kept; live sync and offline bounce share it. Group/unlink rewrite binding
 routes, including uses of edited shared definitions. Removing samples clears active bindings; saved presets retain
 missing dependency references for diagnostics. Sounds lists the selected graph's per-use bindings under a collapsed
 *Sample choices (n)*, each named by the node titles along its path, with *Default* to reset; root property sample
@@ -66,25 +90,26 @@ the new value to the next authored point/loop end. Missing/unacknowledged destin
 that recall atomically. Sample choices are discrete saved state, outside numeric automation. Morph uses common gesture
 transactions, including explicit pointer/key/blur/unmount cleanup (React documentation checked via Context7).
 
-Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The explicit v5→v6 migration
-drops formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
+Format **v6** adds optional snapshots, presets, asset revisions and instance sample bindings. The v5→v6 migration (gone with the
+chain at v16) dropped formerly unknown fields. `sanitize-presets` reconstructs only known fields, bounds records (128 snapshots/presets,
 64 revisions, 4096 values/bindings, 32 path steps, 256-character IDs), deduplicates targets/IDs, sanitizes graph payloads
 through existing graph/module validators and recomputes compatibility signatures. Well-formed unavailable references
-survive for recall diagnostics. Committed v1–v6 fixtures cover migration and round trips. Deleting presets prunes
+survive for recall diagnostics. The committed `v16-presets` fixture covers round trips. Deleting presets prunes
 unreferenced revisions. No browser, storage adapter or library catalog code is needed by these types or pure edits.
 
 Verification includes partial recall, revision mismatch, shared defaults and independent overrides, explicit silence,
 group/unlink, Read/Touch atomic steps and lane-limit rejection, scope/scale/discrete/momentary morph rules, and hostile
-parsing/migrations. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
+parsing. Production smoke saves two snapshots named in place, recalls them by click and Enter, undoes, reloads and morphs between
 rows set as A and B, and recalls a preset saved on one track onto a copy of it. Real-output tests
 recall numeric and sampled presets; two shared sample-instrument uses with different samples survive fresh reload and
 match offline output within 0.00002 amplitude. Physical MIDI hardware remains untested.
 
 ## Personal library catalog, independent copies and preview
 
-`core/library` owns `LibraryCatalog` (schema v2), folders, mixed item contents and pure edits. Item IDs survive names
+`core/library` owns `LibraryCatalog` (schema v3), folders, mixed item contents and pure edits. Item IDs survive names
 and folder moves. Instruments/audio effects/note effects reference immutable `AssetRevision` payloads plus a saved
-`ProjectPreset` current state. Associated preset items are first-class catalog entries referencing the same revision.
+`ProjectPreset` current state. Associated preset items are first-class catalog entries referencing their sound's revision,
+or one of their own of the same signature where their voice settings or depths differ (above).
 Capture includes compatible presets for the selected owner, transitive modules, node defaults, per-use sample bindings
 and every associated preset's sample choices. Missing modules/samples and external send/track taps are errors; cycles
 are refused. Catalog folders/items cap at 1024/4096. Deletion is recursive recoverable trash. Restore makes the parent
@@ -101,9 +126,10 @@ before writing anything. An older catalog may hold a preset in another folder th
 under the sound, and the next move takes it along.
 
 `insertLibraryAsset` creates a new instrument track or replaces an explicit compatible graph. It remaps nodes, wires,
-module definitions, nested interfaces, derived exposed port/knob IDs and all their references, automatic module-control
-keys, guarded target paths, per-instance overrides, preset states and fresh revision signatures. Interfaces must be
-remapped because the project parser reconstructs their IDs from inner identities. Audio effects require the correct
+module definitions, nested interfaces, derived exposed port/knob IDs and all their references, a module's declared bypass
+pairs (both ends to the copied ports; an absent list and an empty one kept apart), automatic module-control keys,
+guarded target paths, per-instance overrides, preset states and fresh revision signatures. Interfaces must be remapped
+because the project parser reconstructs their IDs from inner identities. Audio effects require the correct
 track/return/master input boundary. Instruments replace patch+noteGraph+voices; effects replace only their domain.
 Existing clips/mixer/MIDI mappings retain their authored state and unavailable old targets remain diagnosable. No
 external project routing is imported. Immutable copies never resolve through library IDs at playback.
@@ -115,10 +141,12 @@ Insertion refreshes note/clip/lane/point IDs, preserves audio trim/warp/fades/ga
 lanes. Different flattened node order is deliberately considered incompatible. Occupied slots require explicit replace.
 Sample catalog items reference the same hash metadata/blob; no duplicate audio bytes are written for a folder copy.
 
-`storage/library-database` opens **sfxlab v2** for both catalog and sample adapters. Upgrade adds `catalog` without
-recreating `samples`. Connections close/reset on `versionchange`; blocked legacy tabs produce a close-and-retry error.
-`storage/library-storage` stores the catalog snapshot at `current`. Each read/write transaction reads the latest
-catalog and invokes a synchronous edit before queuing catalog and optional sample writes; concurrent connections
+`storage/library-database` opens **sfxlab v3** (`LIBRARY_DATABASE_VERSION`) for the catalog, sample and edit-log
+adapters. Upgrade adds a missing store without recreating the others. Connections close/reset on `versionchange`; blocked legacy tabs produce a close-and-retry error.
+`storage/library-storage` stores the catalog snapshot at `current`. A stored catalog at version 1 or 2 is not converted:
+the transaction that reads it puts it under `pre-v3` (`OLDER_CATALOG_KEY`) and an empty catalog at `current`, so the
+Library starts with the Factory; a `pre-signature-v2` that the v1 catalog's upgrade wrote stays as it is. Each read/write
+transaction reads the latest catalog and invokes a synchronous edit before queuing catalog and optional sample writes; concurrent connections
 serialize rather than overwrite stale snapshots. Promises resolve only on `transaction.complete`, and reject on
 abort/quota, including after successful requests. The sample adapter now has the same completion guarantee. There is
 an in-memory adapter for storage-less environments. Both adapters reject unsupported next catalog versions before
@@ -127,12 +155,12 @@ publishing metadata or bytes. Bundle exchange now validates/stages before this t
 `app/library` bridges storage to the document via `state/PersonalLibrary`; successful insertion commits once to project
 history. Saves and catalog edits do not change that history. Missing bytes are preflighted before save/load. Project
 format **v7** adds optional bounded `libraryOrigins` (4096 records, ID fields 256 characters), known-field rebuilding,
-an explicit v6→v7 migration dropping formerly unknown origin fields and a committed v7 fixture. Origins are informational:
+the committed `v16-library` fixture (its v6→v7 migration went with the chain at v16). Origins are informational:
 a link on one (below) lets Sounds offer the library sound's presets, but the project never reads the library to play,
 and nothing updates a copy from the library. Loaded project revisions/presets/sample metadata are self-contained for reload/package export.
 
 `libraryPreviewProject` creates a temporary project with a test note/tone and the appropriate effect input. `app/library`
-renders it through a fresh `Bounce`/`Engine`, decodes its own samples and plays the bounded result on a separate
+renders it through a fresh `Bounce`/`Engine` at the open project's sound quality (read when the preview starts), decodes its own samples and plays the bounded result on a separate
 AudioContext/source. Generation tokens cancel asynchronous decoding/rendering; navigation stops/disconnects sources
 and closes contexts, including before source start. Preview resolves explicitly as started/canceled; stale failures
 resolve as canceled while current failures remain errors. The panel gates busy/status/catalog updates by operation
@@ -244,8 +272,11 @@ puts a state's targets through the maps forward, onto the linked owner, and `rec
 body as `recallProjectPreset`); `recallLinkedSound` in `state/preset-actions` makes that one undo step, with Touch and
 Read as for any recall. The graph isn't replaced, so its automation and MIDI mappings stay. Saving back is the inverse:
 `presetLink(project, preset)` finds the link whose shape is the preset's own revision's (so a preset saved before a
-rewire still saves back), and `presetToLibrary` puts the targets through the maps backward onto the sound's own owner
-and revision, in the sound's folder, adding the sample metadata it needs; it refuses a gone or trashed sound.
+rewire still saves back), and `presetToLibrary` puts the targets through the maps backward onto the sound's own owner,
+in the sound's folder, adding the sample metadata it needs, with a revision of the sound's where that restores the preset
+and otherwise the preset's own put through the maps backward (above); it refuses a gone or trashed sound. An insert gives
+each preset it brings a copy of its own revision, its ids mapped as the inserted graph's, so a preset of the inserted sound
+keeps its voice settings and depths in the project too.
 Duplicating a track carries its links as they are (`carryLibraryLinks`, run by the project store's `duplicateTrack`),
 since a duplicate keeps node IDs; removing a track leaves its origins. A link past `LINK_LIMITS` (2048 node pairs, 128
 module pairs, 16 384 pairs across the file) isn't written, and the sanitizer drops one with a warning. Links for sounds
@@ -318,8 +349,10 @@ References, folder/module/preset cycles, signatures, external routing, target re
 are checked before publication. Module/node/interface IDs remain private within each immutable revision; catalog
 folder/item/revision/state identities are refreshed on every import and project insertion remaps the full payload.
 
-`storage/library-transfer` owns independent bundle migration dispatch, canonical `.sfxlib` export, hash checking,
-read-only staging and commit. `.sfxlab` project transfer remains separate; slice 6 retained project v7 and slice 7 adds project v8 independently.
+`storage/library-transfer` owns the bundle's version check, canonical `.sfxlib` export, hash checking, read-only staging
+and commit. A bundle below version 3 is refused, not converted, with "The bundle was saved by an older version of SFX Lab
+(bundle format v*n*); this version reads v3 only." (`olderBundleMessage`); a newer one asks for an update, and one whose
+catalog is not at the bundle's version is refused. `.sfxlab` project transfer remains separate; slice 6 retained project v7 and slice 7 adds project v8 independently.
 `storage/library-archive` preflights every ZIP local/central header and path before expanded allocation, then
 uses bounded incremental fflate inflation and actual-output/CRC checks. Limits cover compressed/aggregate expanded
 bytes, each entry, entry count, JSON size/objects/values/depth and module expansion. The complete format, strict ZIP

@@ -1,3 +1,5 @@
+import { createNonFiniteCount } from './sanitize'
+import { fxGraphFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, flattenPatch, noteGraphFrom } from '../patch'
 import { createDemoProject, groupNodesAsModule } from '../project'
@@ -14,7 +16,7 @@ const sine = (frequency: number, blocks = 40) =>
 const run = (graph: FxGraph, input: Float32Array): Float32Array => {
   const out = new Float32Array(input.length)
   for (let at = 0; at < input.length; at += FRAMES) {
-    out.set(graph.process(input.subarray(at, at + FRAMES), FRAMES).subarray(0, FRAMES), at)
+    out.set(graph.process([input.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
   }
   return out
 }
@@ -29,7 +31,7 @@ const through = (...middle: Array<{ id: string; type: string; params?: Record<st
   )
 }
 
-const fx = (patch: ReturnType<typeof through>) => new FxGraph(patch, SAMPLE_RATE, new SampleBank())
+const fx = (patch: ReturnType<typeof through>) => fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
 
 describe('FxGraph', () => {
   it('passes sound through the default graph bit for bit', () => {

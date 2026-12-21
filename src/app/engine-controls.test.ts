@@ -4,7 +4,7 @@ import type { EngineCommand, EngineStatus } from '@core'
 import { useRecordSettings, useRecordStore, useStatusStore } from '@state'
 import { createEngineControls } from './engine-controls'
 
-const status = (playing: boolean, extra: Partial<EngineStatus> = {}): EngineStatus => ({ playing, mode: 'session', beat: 0, peak: 0, peaks: {}, readouts: {}, tracks: {}, ...extra })
+const status = (playing: boolean, extra: Partial<EngineStatus> = {}): EngineStatus => ({ playing, mode: 'session', beat: 0, peak: 0, peaks: {}, nonFinite: 0, readouts: {}, tracks: {}, ...extra })
 const controls = () => {
   const sent: EngineCommand[] = []
   const host = { start: () => Promise.resolve(), send: (command: EngineCommand) => sent.push(command) } as unknown as AudioHost

@@ -103,6 +103,16 @@ describe('project files', () => {
     expect(await importProject(bytesOf('{"hello":1}'))).toMatchObject({ ok: false })
   })
 
+  it('refuses a file below the current version with the reason, plain or packaged', async () => {
+    const file = await exportProject(createDemoProject(), async () => undefined)
+    const old = new TextDecoder().decode(file.bytes).replace(/"version": *16/, '"version": 15')
+    expect(old).toMatch(/"version": *15/)
+    const error = 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.'
+
+    expect(await importProject(bytesOf(old))).toEqual({ ok: false, error })
+    expect(await importProject(zipSync({ 'project.json': bytesOf(old) }))).toEqual({ ok: false, error })
+  })
+
   it('ignores unexpected entries inside a package', async () => {
     const project = createDemoProject()
     const file = await exportProject(project, async () => undefined)

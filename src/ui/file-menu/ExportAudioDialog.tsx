@@ -125,6 +125,11 @@ export const ExportAudioDialog = ({ onClose }: { onClose: () => void }) => {
             <input type="checkbox" aria-label="Normalize to -1 dBFS" checked={form.normalize} onChange={(event) => change({ normalize: event.target.checked })} />
             <span>Normalize to -1 dBFS</span>
           </label>
+          <label className={styles.choice}>
+            <input type="checkbox" aria-label="Export at high quality" checked={form.highQuality} onChange={(event) => change({ highQuality: event.target.checked })} />
+            <span>Export at high quality</span>
+          </label>
+          <p className={styles.hint}>Off, the file is what you heard, at the project's Sound quality. On, oscillators and filters run at twice the sample rate, and the render takes longer.</p>
         </fieldset>
 
         <p className={styles.progress} role="status" aria-live="polite">

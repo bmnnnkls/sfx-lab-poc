@@ -6,15 +6,21 @@ export {
   type NodePanel,
   type Patch,
   type PatchConnection,
+  ROUTE_POLARITIES,
+  type RoutePolarity,
   type PatchNode,
   type PortRef,
 } from './types'
 export { createBlankControl, createControlFor, createXyFor, type ControlForOptions } from './control-for'
 export { nodeTitles } from './titles'
 export { resolveParams } from './resolve'
+export { boundParams } from './bound-params'
+export { DRAWN_ROUTE_DEPTH, type DrawOptions, drawWire, drawnRole, isControlSource, isPitchIntoPitch, setRoutePolarity, routesIgnoredInNotes, setWireRole, sourceMeaning, sourcePolarity, wiringDomain } from './draw-wire'
+export { type EffectiveDomain, effectiveParamKey, powerNodeKey } from './effective-key'
 export { type ModuleControl, controlParamKey, moduleControls } from './module-controls'
 export {
   MODULE_NODE_TYPE,
+  type ModuleBypassPair,
   type ModuleDefinition,
   type ModuleKnob,
   type ModuleLibrary,
@@ -22,19 +28,22 @@ export {
   exposedKnobId,
   exposedPortId,
 } from './module-types'
-export { type NodeDomain, type NodeShape, describeNode, findModule, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
+export { CONTROL_PORTS, type NodeDomain, type NodeShape, type ShapePort, type WireKind, bypassPairs, describeNode, findModule, isBypassPair, kindsConnect, moduleDomain, resolveSpec } from './node-shape'
+export { type BypassRow, addBypassPair, bypassRows, removeBypassPair } from './bypass-edit'
+export { type ChannelEnds, type NodeChannels, type SampleChannels, channelCounts, channelOverride, followsChannels, playedChannels } from './channel-counts'
+export { type WireWidth, patchOutputChannels, wireWidths } from './wire-widths'
 export { createDefaultNoteGraph } from './default-note-graph'
-export { createDefaultFxGraph, trackInIsStereo } from './default-fx-graph'
+export { createDefaultFxGraph } from './default-fx-graph'
 export { createDefaultReturnGraph } from './default-return-graph'
 export { createDefaultMasterGraph } from './default-master-graph'
 export { createDefaultGroupGraph } from './default-group-graph'
 export { sendTargets } from './send-targets'
 export { audioSources } from './audio-sources'
 export { type NoteGraphNodeSpec, noteGraphFrom } from './note-graph-builder'
-export { engineNoteGraph } from './bake'
+export { type EngineNoteGraph, engineNoteGraph, noteControlGraph } from './bake'
 export { type RandomizeOptions, randomizeParams } from './randomize'
 export { DRAWBAR_MODULE_ID, type ExampleModule, OVERTONE_MODULE_ID, exampleModules, findExampleModule } from './example-modules'
-export { containsModule, expandModuleUse, flattenPatch, modulesUsedBy, unlinkModuleUse } from './flatten'
+export { type ScopedPatch, type UseScope, containsModule, expandModuleUse, flattenPatch, flattenScopes, markFlattened, modulesUsedBy, switchesOf, unlinkModuleUse, useSwitches } from './flatten'
 export {
   type GroupResult,
   createModuleUse,
@@ -56,7 +65,15 @@ export {
   addNode,
   canConnect,
   type ConnectOptions,
+  type NewWire,
+  type RouteFields,
   connect,
+  rewire,
+  routeDepth,
+  takesRoute,
+  routeTail,
+  withRouteDepth,
+  withoutRoutes,
   createNode,
   disconnect,
   moveNode,
@@ -64,14 +81,18 @@ export {
   setNodeParam,
   setNodeSample,
   setNodeTrack,
-  setNodeBypassed,
+  setNodeTuning,
+  setNodeWhenInactive,
+  setNodePower,
+  nodePower,
+  type NodePower,
   setNodeLocked,
   setNodeName,
   setNodeUnit,
   setNodeDisplay,
   MAX_NODE_NAME,
   MAX_UNIT,
-  setNodeStereo,
+  setNodeChannels,
   clearTrackReferences,
   clearSampleReferences,
   replaceSampleReferences,

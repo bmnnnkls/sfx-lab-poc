@@ -11,6 +11,7 @@ import { moduleDomain } from './node-shape'
 import { moduleControls } from './module-controls'
 import { topologicalOrder } from './graph'
 import type { Patch } from './types'
+import { defaultVoiceSettings } from '../project'
 
 const RATE = 48000
 
@@ -101,7 +102,7 @@ const sound = (example: (typeof exampleModules)[number], pitch: number, levels: 
   const use = createModuleUse(definition, 200, 0)
   const output = createNode('output', 400, 0)
   for (const node of [note, use, output]) patch = addNode(patch, node)
-  patch = connect(patch, { node: note.id, port: 'frequency' }, { node: use.id, port: definition.inputs[0]!.id }, { modules: [definition] })
+  patch = connect(patch, { node: note.id, port: 'pitch' }, { node: use.id, port: definition.inputs[0]!.id }, { modules: [definition] })
   patch = connect(patch, { node: use.id, port: definition.outputs[0]!.id }, { node: output.id, port: 'in' }, { modules: [definition] })
   for (const [inner, level] of Object.entries(levels)) patch = setNodeParam(patch, use.id, `${inner}:gain`, level)
   const flat = flattenPatch(patch, [definition])
@@ -112,7 +113,7 @@ const sound = (example: (typeof exampleModules)[number], pitch: number, levels: 
     type: 'track/add', kind: 'instrument', trackId: 't', patch: flat,
     noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(),
     clips: [clip],
-    volume: 1, voices: 1,
+    volume: 1, voices: defaultVoiceSettings(1),
   })
   engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
   const left = new Float32Array(RATE)

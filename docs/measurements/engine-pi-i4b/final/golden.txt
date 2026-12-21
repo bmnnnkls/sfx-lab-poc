@@ -1,0 +1,15 @@
+
+> sfx-lab-poc@0.0.0 golden
+> GOLDEN=1 vitest run tests/golden
+
+
+ RUN  v5.1.0 /Users/niklaus.baumann/git/local/sfx-lab-poc/.claude/worktrees/i4b-step11-measure
+
+
+Note identities: 3795 note-ons, 106 families of more than one note, 576 notes in them, none shared.
+
+ Test Files  3 passed | 1 skipped (4)
+      Tests  184 passed (184)
+   Start at  14:14:36
+   Duration  37.55s (tests 94%, transform 5%, import 2%)
+

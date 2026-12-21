@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connect, createNode, setNodeBypassed, setNodeTrack, clearTrackReferences, addNode } from './edit'
+import { connect, createNode, setNodePower, setNodeWhenInactive, setNodeTrack, clearTrackReferences, addNode } from './edit'
 import { createDefaultNoteGraph } from './default-note-graph'
 import { groupIntoModule } from './group-module'
 import { describeNode, moduleDomain } from './node-shape'
@@ -61,10 +61,15 @@ describe('note nodes in a patch', () => {
     expect(clearTrackReferences(tapped, 'track_1').nodes[0]!.trackId).toBeUndefined()
     expect(clearTrackReferences(tapped, 'other')).toBe(tapped)
 
-    const off = setNodeBypassed(graph, 'x', true)
-    expect(off.nodes[1]!.bypassed).toBe(true)
-    expect(setNodeBypassed(off, 'x', false).nodes[1]!.bypassed).toBeUndefined()
-    expect(setNodeBypassed(off, 'x', true)).toBe(off)
+    // Bypass is `whenInactive` with `active` off (ADR-0008 rule 2); on keeps the choice for a wire that switches it off.
+    const off = setNodePower(graph, 'x', 'bypass')
+    expect(off.nodes[1]!.whenInactive).toBe('bypass')
+    expect(off.nodes[1]!.params.active).toBe(0)
+    expect(setNodePower(off, 'x', 'on').nodes[1]).toMatchObject({ whenInactive: 'bypass', params: { active: 1 } })
+    expect(setNodePower(off, 'x', 'off').nodes[1]!.whenInactive).toBeUndefined()
+    expect(setNodeWhenInactive(off, 'x', undefined).nodes[1]!.whenInactive).toBeUndefined()
+    expect(setNodePower(off, 'x', 'bypass')).toBe(off)
+    expect(graph.nodes[0]).toBe(off.nodes[0])
   })
 })
 

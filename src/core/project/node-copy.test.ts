@@ -50,6 +50,27 @@ describe('pasteNodes', () => {
     expect(added.every((entry) => !fx.connections.some((existing) => existing.id === entry.id))).toBe(true)
   })
 
+  it('keeps a route as a route, with its depth and polarity, and a binding as a binding', () => {
+    const route = { id: 'wr', from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route' as const, depth: -0.4, polarity: 'bipolar' as const }
+    const binding = { id: 'wb', from: { node: 'lfo', port: 'uni' }, to: { node: 'filter', port: 'param:res' } }
+    const routed: Patch = { ...fx, connections: [...fx.connections, route, binding] }
+    const { patch, nodeIds } = pasteNodes(routed, copyNodes(routed, ['filter', 'lfo']), { x: 0, y: 0 })
+    const [pastedRoute, pastedBinding] = patch.connections.slice(-2)
+    const [filter, lfo] = [nodeIds[0]!, nodeIds[1]!]
+    expect(pastedRoute).toEqual({ id: expect.any(String), from: { node: lfo, port: 'out' }, to: { node: filter, port: 'param:cutoff' }, role: 'route', depth: -0.4, polarity: 'bipolar' })
+    expect(Object.keys(pastedBinding!).sort()).toEqual(['from', 'id', 'to'])
+    expect([pastedRoute, pastedBinding].some((entry) => entry!.id === route.id || entry!.id === binding.id)).toBe(false)
+  })
+
+  it("leaves a route behind when it goes into a note graph, where parameters are set, not modulated", () => {
+    const route = { id: 'wr', from: { node: 'lfo', port: 'out' }, to: { node: 'filter', port: 'param:cutoff' }, role: 'route' as const, depth: -0.4 }
+    const routed: Patch = { ...fx, connections: [...fx.connections, route] }
+    const copied = copyNodes(routed, ['filter', 'lfo'])
+    const wires = (domain?: 'notes') => pasteNodes(routed, copied, { x: 0, y: 0 }, domain).patch.connections.slice(routed.connections.length)
+    expect(wires().map((wire) => wire.role)).toEqual([undefined, 'route'])
+    expect(wires('notes').map((wire) => wire.role)).toEqual([undefined])
+  })
+
   it('pastes the same copy twice as two independent groups', () => {
     const copied = copyNodes(fx, ['filter'])
     const once = pasteNodes(fx, copied, { x: 0, y: 0 })

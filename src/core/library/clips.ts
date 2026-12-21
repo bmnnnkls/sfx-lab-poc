@@ -1,16 +1,22 @@
 import { controlGraph, enumerateControlTargets, resolveControlTarget, type ControlOwner, type ControlTarget } from '../control'
-import { flattenPatch } from '../patch'
+import { flattenPatch, routeTail } from '../patch'
+import { CONFIGURED_TYPES, CONFIGURED_VALUE_PARAMS } from '../preset'
 import type { Project, Track } from '../project'
 import { compareCodeUnits, createId } from '../shared'
 import { saveLibraryItem } from './catalog'
 import type { LibraryCatalog, LibraryItem, PortableLane } from './types'
 
-/** Graph identity independent of author IDs. Preserve topology/configuration guards, ignore sound values and labels. */
-const graphShape = (project: Project, owner: ControlOwner, domain: 'patch' | 'fx' | 'notes') => {
+/**
+ * Graph identity independent of author IDs. Preserve topology/configuration guards, ignore sound values and labels. A node is
+ * `[type, channels, whenInactive, config]`: its channel override and what it does when switched off, each `null` where it is not
+ * set, and a configured node's parameters other than its value (`CONFIGURED_TYPES`), else `null`. The graph is the flat one, so a
+ * use's own `whenInactive` is not in it. `active` is a value, never signed. `canonicalPortableSignature` checks the same shape.
+ */
+export const graphShape = (project: Project, owner: ControlOwner, domain: 'patch' | 'fx' | 'notes') => {
   const graph = controlGraph(project, owner, domain)
   if (!graph) return undefined
   const flat = flattenPatch(graph, project.modules), index = (id: string) => flat.nodes.findIndex(n => n.id === id)
-  return { flat, signature: JSON.stringify([flat.nodes.map(n => [n.type, n.stereo ?? false, n.bypassed ?? false, ['control', 'xy', 'switch', 'selector'].includes(n.type) ? Object.entries(n.params).filter(([key]) => !['value', 'x', 'y', 'on', 'index'].includes(key)).sort() : null]), flat.connections.map(c => [index(c.from.node), c.from.port, index(c.to.node), c.to.port]).sort((a, b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b)))]) }
+  return { flat, signature: JSON.stringify([flat.nodes.map(n => [n.type, n.channels ?? null, n.whenInactive ?? null, CONFIGURED_TYPES.includes(n.type) ? Object.entries(n.params).filter(([key]) => !CONFIGURED_VALUE_PARAMS.includes(key)).sort() : null]), flat.connections.map(c => [index(c.from.node), c.from.port, index(c.to.node), c.to.port, ...routeTail(c)]).sort((a, b) => compareCodeUnits(JSON.stringify(a), JSON.stringify(b)))]) }
 }
 export const captureLibraryClip = (catalog: LibraryCatalog, project: Project, trackId: string, clipId: string, name: string, folderId: string | null): LibraryCatalog => {
   const track = project.tracks.find(t => t.id === trackId)

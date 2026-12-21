@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { noteGraphFrom } from '../patch'
+import { type Patch, noteGraphFrom } from '../patch'
 import { NoteControlGraph } from './note-control-graph'
 
 const patch = () => noteGraphFrom([
@@ -44,4 +44,28 @@ it('configuration-only updates do not advance state; compatible edits keep state
   const a = Math.fround(1 - Math.exp(-1 / 80))
   expect(actual).toBeCloseTo(Math.fround(a * (1 - Math.exp(-1 / 160))), 7)
   expect(graph.sync({ ...updated, connections: [] })).toBe(false)
+})
+
+it('reads a route as no wire (ADR-0004 rule 8), among the helpers and into a fed note parameter, whoever built the graph', () => {
+  // `noteControlGraph` strips a note graph's routes before this class sees it; built directly here from a graph that still holds
+  // them, the helpers set the same values as without them. The module of `draw-wire.test.ts`: Hz to MIDI of its own 440 Hz less 60
+  // sets a Transpose's semitones to 9; a route from a constant (440 Hz a semitone up) into its tuning, or into the semitones, would
+  // move them.
+  const constant = (id: string, value: number) => ({ id, type: 'constant', params: { value } })
+  const bound = noteGraphFrom([
+    constant('a4', 440 * 2 ** (1 / 12)), constant('c', 60), { id: 'h', type: 'hzToMidi' }, { id: 's', type: 'subtract' }, { id: 'tr', type: 'transpose' },
+  ], ['h.out>s.a', 'c.out>s.b', 's.out>tr.param:semitones'])
+  const route = (id: string, to: { node: string; port: string }) => ({ id, from: { node: 'a4', port: 'out' }, to, role: 'route' as const, depth: 0.5 })
+  const routed = (...routes: ReturnType<typeof route>[]) => ({ ...bound, connections: [...bound.connections, ...routes] })
+  const semitones = (patch: Patch): number => {
+    const graph = new NoteControlGraph(patch, 48000)
+    let value = Number.NaN
+    for (let i = 0; i < 4; i++) graph.process((node, param, v) => { if (node === 'tr' && param === 'semitones') value = v })
+    return value
+  }
+  expect(semitones(bound)).toBeCloseTo(9, 4)
+  // Among the helpers: a route into Hz to MIDI's tuning.
+  expect(semitones(routed(route('helper', { node: 'h', port: 'param:tuning' })))).toBe(semitones(bound))
+  // Into the note parameter the helpers feed.
+  expect(semitones(routed(route('fed', { node: 'tr', port: 'param:semitones' })))).toBe(semitones(bound))
 })

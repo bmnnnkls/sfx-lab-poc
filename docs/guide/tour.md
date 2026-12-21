@@ -25,6 +25,14 @@ Select a track name, then edit its instrument in **Instrument**:
   oscillator `Pitch` or a gain `CV`) and a **Reverb**.
 * Select nodes (Shift-click, or drag a box) and choose **Group into module** to make a reusable module: edit it once
   and every use changes, or **Unlink** a use to make it independent.
+* Wires are coloured by what they carry: audio, pitch, gates and triggers, modulation (bipolar, unipolar, phase), plain
+  values and notes each have their own colour in every theme.
+* **Voices** in an instrument's toolbar opens how the track plays its notes: how many sound at once, **Poly**, **Mono** or
+  **Legato** (with which held note wins), **Glide** between notes, and **Unison** lanes with their detune, spread and blend.
+  Beside the lanes it says how many voices fit (a track holds at most 128 copies of its voice: 8 lanes leave 16 voices).
+  A **Tuning** select there lets a track follow the project, play plain 12-TET (a drum kit), or use a tuning file.
+* A pitch is shown as a note name with cents ("A3", "C4 +25 ct"), in Hz, or as a note number: the select beside a pitch
+  in a node's properties chooses, per browser. The patch holds the note number either way.
 
 Beyond the sound nodes there are:
 * **control nodes**: knobs, sliders, XY pads, switches and push buttons, selectors
@@ -60,16 +68,23 @@ Click **✎** on a clip to open it in **Clip**, the piano roll:
 
 ## Effects, routing and mixing
 
-* **Effects** gives every track an insert graph from *Track in* to *Track out*. Sound can be **stereo** there: *Pan* a
-  mono track, widen it, run a filter or delay in stereo (the **M / L R** switch on the node), or use *Stereo reverb* and
-  *Ping-pong delay*.
+* **Effects** gives every track an insert graph from *Track in* to *Track out*. A sound has as many channels as the nodes
+  that make it: a mono patch stays mono until something widens it. *Pan* a mono track, widen it, run a filter, delay or
+  reverb in stereo (a node follows what reaches it, or the **Channels** select in its properties fixes it at Auto, 1 or
+  2; a reverb's or delay's **Spread** makes its sides differ), or use *Ping-pong delay*. *Downmix* turns a stereo sound
+  back into mono. A wire is a thin line for one channel and a thick one for two or more; where a wider sound meets a narrower
+  input or the end of the graph, the wire carries a small dot with an arrowhead, and its tooltip reads "Downmixed: N
+  channels into M". The graph's toolbar has a **Layout** select after the title (after **Voices** on an instrument) for a
+  track, return or group: **Mono** or **Stereo** (**Quad**, **5.1**, **7.1** and **7.1.4** are listed as "later" and
+  disabled); the master is always stereo.
 * Add a **Return track** from the `+` menu, give it a reverb, and put a **Send** node in other tracks' effects to share
   it.
 * A **Track audio** node plays another track's sound inside a track's effects, for parallel chains or sidechains.
 * **Groups**: group tracks from a track's menu or by dragging in the **Tracks** tree. A group can **sum to a bus** with
   its own effects, fader and sends, and every group has mute and solo.
 * **Mixer** has a strip for every track, group bus, return and the master: pan, **mute** and **solo**, a fader, a
-  meter, and a **send knob** per return.
+  meter, and a **send knob** per return. A mono track's pan places it between the two speakers; into a mono group bus the
+  sound is averaged, so the pan is greyed out there.
 * The **Master** strip has its own effects graph on the final mix.
 
 ## Samples and audio
@@ -127,5 +142,12 @@ one. Drag regions to move them and drag an edge to resize, then press **▶ Arra
 * **Undo / redo**: ⌘Z / ⇧⌘Z. Dragging a slider or a node is a single step.
 * Your project **autosaves in this browser**. **File → Export / Import** moves projects as `.sfxlab.json` files, or
   `.sfxlab` packages when they have samples. **File → Restore previous** swaps back after a replace.
+* **File → Project tuning…** sets the project's reference pitch (A4 from 400 to 480 Hz, 440 by default) or imports a Scala
+  tuning (a `.scl` file, with its `.kbm` keyboard mapping if it has one) that every instrument then plays by; a file that
+  is not a tuning is refused with the line that is wrong. A track can choose its own in **Voices**.
+* **File → Sound quality…** sets how finely the oscillators and filters are computed, for the whole project: *Normal*, or *High*, which
+  runs them at twice the sample rate for cleaner FM, sync and drive, at about 1.5 times the CPU. One undo step; changing it while the
+  music plays restarts the oscillators and filters, with a short dip.
 * **File → Export audio (WAV)…** renders the open clip or a scene offline to a stereo WAV (16-bit or 32-bit float,
-  44.1 or 48 kHz), with a tail and optional normalize. The same project always gives the same file.
+  44.1 or 48 kHz), with a tail and optional normalize. The same project always gives the same file, at the quality you heard it at; tick
+  **Export at high quality** to render at *High* whatever the project holds.

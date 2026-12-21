@@ -1,0 +1,12 @@
+--- 00:29:15 A load before: 2.67 3.81 4.56
+ns per unheard node a block 2.70 [2.62..2.79]
+    00:29:16 load after: 2.67 3.81 4.56
+--- 00:29:16 B load before: 2.67 3.81 4.56
+ns per unheard node a block 2.49 [2.45..2.57]
+    00:29:17 load after: 2.67 3.81 4.56
+--- 00:29:17 B load before: 2.67 3.81 4.56
+ns per unheard node a block 2.49 [2.44..2.52]
+    00:29:18 load after: 2.67 3.81 4.56
+--- 00:29:18 A load before: 2.67 3.81 4.56
+ns per unheard node a block 2.90 [2.25..4.93]
+    00:29:20 load after: 3.49 3.96 4.61

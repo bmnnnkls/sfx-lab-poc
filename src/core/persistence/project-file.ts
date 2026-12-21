@@ -1,6 +1,5 @@
 import type { Project } from '../project'
 import { CURRENT_VERSION, FORMAT } from './format'
-import { migrate } from './migrations'
 import { isRecord } from './raw'
 import { sanitizeProject } from './sanitize-project'
 
@@ -10,13 +9,17 @@ export type ParseResult =
 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
+/** The refusal of a file below the current version, naming the file's version and the one this build reads. */
+const olderMessage = (version: number): string =>
+  `The file was saved by an older version of SFX Lab (format v${version}); this version reads v${CURRENT_VERSION} only.`
+
 /** Pass `space` (e.g. 2) for human-readable output; omit for compact storage. */
 export const serializeProject = (project: Project, space?: number): string =>
   JSON.stringify({ format: FORMAT, version: CURRENT_VERSION, project }, null, space)
 
 /**
- * The only way untrusted text becomes a `Project`: checks the envelope, migrates old
- * versions, then sanitizes. Never throws; problems come back as `error` or `warnings`.
+ * The only way untrusted text becomes a `Project`: checks the envelope, refuses a version other than the
+ * current one, then sanitizes. Never throws; problems come back as `error` or `warnings`.
  */
 export const parseProject = (text: string): ParseResult => {
   let data: unknown
@@ -38,14 +41,9 @@ export const parseProject = (text: string): ParseResult => {
     )
   }
 
-  let migrated: unknown
-  try {
-    migrated = migrate(data.project, version)
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : 'The project could not be upgraded.')
-  }
+  if (version < CURRENT_VERSION) return fail(olderMessage(version))
 
   const warnings: string[] = []
-  const project = sanitizeProject(migrated, (message) => warnings.push(message))
+  const project = sanitizeProject(data.project, (message) => warnings.push(message))
   return project ? { ok: true, project, warnings } : fail('The file contains no project data.')
 }

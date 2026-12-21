@@ -29,6 +29,27 @@ describe('ClipLauncher', () => {
     expect(launcher.status().playingClipId).toBe('a')
   })
 
+  it('waits for the next bar line of the bar length it was given', () => {
+    const launcher = new ClipLauncher()
+    launcher.setQuantize(3)
+    launcher.launch(clip('a'))
+
+    expect(launcher.collectEvents(0.5, 2.5)).toEqual([])
+    expect(launcher.collectEvents(2.5, 3.5).map((e) => [e.beat, e.kind])).toEqual([
+      [3, 'allOff'],
+      [3, 'noteOn'],
+    ])
+    expect(launcher.status()).toMatchObject({ playingClipId: 'a', startBeat: 3 })
+  })
+
+  it('ignores a bar length that is not a positive number', () => {
+    const launcher = new ClipLauncher()
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) launcher.setQuantize(bad)
+    launcher.launch(clip('a'))
+    expect(launcher.collectEvents(0.5, 3.5)).toEqual([])
+    expect(launcher.collectEvents(3.5, 4.5).map((e) => e.beat)).toEqual([4, 4])
+  })
+
   it('loops and clamps notes to the clip length', () => {
     const launcher = new ClipLauncher()
     launcher.launch(clip('a'))
@@ -140,6 +161,20 @@ describe('ClipLauncher editing while playing', () => {
     launcher.syncClips([])
     expect(offs(launcher.collectEvents(1.5, 2))).toEqual([[1.5, 60]])
     expect(launcher.status().playingClipId).toBeNull()
+  })
+
+  it('releases 17 sounding notes deleted at once, every note-off at the range’s start', () => {
+    // More releases than the launcher's list holds before it grows (16): each still at the range's start (I4a step 6's review).
+    // Each note starts in a range of its own, so the launcher's list has not grown before the releases.
+    const notes = Array.from({ length: 17 }, (_, i) => createNote(40 + i, i * 0.0625, 3))
+    const clip: Clip = { id: 'a', name: 'a', lengthBeats: 4, notes }
+    const launcher = new ClipLauncher()
+    launcher.launch(clip)
+    for (let i = 0; i < 24; i++) launcher.collectEvents(i * 0.0625, (i + 1) * 0.0625)
+    launcher.syncClips([withNotes(clip, [])])
+    const released = offs(launcher.collectEvents(1.5, 2))
+    expect(released).toHaveLength(17)
+    expect(released.every(([beat]) => beat === 1.5)).toBe(true)
   })
 
   it('does not release a note whose first loop pass already ended', () => {

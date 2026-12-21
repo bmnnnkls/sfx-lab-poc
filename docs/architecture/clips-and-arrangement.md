@@ -115,14 +115,25 @@ through a patch, as before) or an **audio track**.
   pointer capture (one undo step per drag via a merge key), excluded parts are dimmed, and the beat grid and playhead
   are laid over the region only.
 * **One launch state machine for both kinds.** `LaunchQueue` (queued launch/stop applied at the next bar boundary,
-  clip edits swapped in by id) is shared by `ClipLauncher` (adds note events and held-note tracking) and
+  clip edits swapped in by id) is shared by `ClipLauncher` (writes note events into a list of its own and tracks the held notes) and
   `AudioClipLauncher` (just `start` / `stop` at a beat). The 12 original MIDI-launcher tests passed unchanged through
   the extraction.
-* **Engine.** Both runtimes implement `PlayableTrack` (launch, status, `schedule(from, to)`, `mixInto`). `schedule`
-  returns actions pinned to a beat; the engine runs each at its exact sample, so an audio clip starts on the bar
-  line to the sample (tested). `mixInto` receives a `MixTiming` (beat at the segment start, beats per sample), which
-  is how audio stays on the grid. What *sounds* is reported by the player, not the queue, so a finished one-shot stops
+* **The bar length lives in one place**: `Transport.beatsPerBar` (4, `DEFAULT_BEATS_PER_BAR` in `core/shared`).
+  `Engine.setBeatsPerBar` pushes it to the metronome and to every track's launch queue (`setQuantize`), and the count-in
+  and the bounce read it from the engine. Nothing in the engine hard-codes a bar; the UI still reads the exported
+  `BEATS_PER_BAR` (BACKLOG G7).
+* **Engine.** Both runtimes implement `PlayableTrack` (launch, status, `schedule(range, board, into)`, `mixInto`).
+  `schedule` adds its events, pinned to a beat, to a list of reused records (an audio track's start and stop events to the
+  engine's `ScheduledEvents`, an instrument's note rows to its own); each is given its frame in the block. An audio track runs its events at their exact sample inside its own playback (`runEvent`) and an
+  instrument runs its note rows as it renders, splitting its global and voice stages at them, so an audio clip starts on the bar line to the sample (tested). `mixInto`
+  receives a `MixTiming` (beat at the block's start, beats per sample), which is how audio stays on the grid; an audio
+  track starts and stops its clips at their frames inside its own playback and runs its insert graph over the whole block
+  ([mixing and routing](mixing-and-routing.md#blocks-and-where-events-split)). What *sounds* is reported by the player, not the queue, so a finished one-shot stops
   showing as playing. Commands: `track/add` has a `kind`; audio clips travel as `track/setAudioClips`.
+* **Note events are rows.** A launcher's, the arrangement's and the keyboard's notes are rows of typed-array columns (beat,
+  frame, kind, pitch, velocity and the identity's numbers: `NoteEvents`, `session/note-events.ts`), a list reused every range
+  and grown by doubling outside the steady state, so a block that schedules notes allocates nothing; `toArray()` gives
+  objects to the tests, the tools and `heardNotes`. A processor's output list is refilled at its next call.
 * **UI.** The session `+` is a menu (instrument or audio track); an empty audio slot's `+` lists the library samples,
   as does its right-click *Add audio clip* ▸; audio slots show a mini waveform and share the clip menu. `AudioClipEditor` shows the waveform across the clip's
   length with the beat grid over it (kicks on beats 1 and 3 line up visibly), a playhead, and controls for sample,
@@ -158,7 +169,7 @@ Arrangement), and Tab switches views like in Ableton.
   audio region joined after its start reads from where it is at that beat, `warp: 'off'` included (`joinedPosition`):
   its read position is the beats since its start at the sample's own rate, wrapped when it loops.
 * **Looping regions.** A region with `loop: true` repeats its clip on the timeline: the pass math of
-  `ClipLauncher.clipEvents` (one pass per clip length, notes cut at the pass end, the pass index part of the note
+  `ClipLauncher.clipEvents` (one pass per clip length, notes cut at the pass end, the pass part of the note's
   identity) applied per region, until `arrangementLoopEnd` — the start of the **next region on that track** (any
   region, looping or not, cuts the loop; a pass the loop end falls into is cut short there). A looping region with
   no next region stops at its own end. An audio region loops via the start event carrying a looping clip
@@ -174,7 +185,7 @@ Arrangement), and Tab switches views like in Ableton.
   whole region list (it is small, and edits create new arrays).
 * **Seeking while it plays** (`Engine.seekArrangement`). `arrangement/play` while the arrangement already plays, and
   the loop's jump, move the transport and release what was sounding there: each instrument track cancels the timeline
-  notes of every track in its tap component (scoped to `clipSource(id)`, so a held MIDI key and an audition keep
+  notes of every track in its tap component (scoped to that track's clip source, one number per track given when it is added, so a held MIDI key and an audition keep
   sounding, and notes reaching it through a tap go too), with an all-off at the jump so release tails start there; each
   audio track resets its arrangement player and fades what it plays out in 5 ms, so the region under the new position
   starts there, in phase.

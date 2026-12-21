@@ -7,7 +7,7 @@ scenes) and *Glass Rain* (a self-composing ambient piece, 92 BPM, six scenes). A
 [the examples guide](../guide/examples.md); this section is about how they are made and kept honest.
 
 * **A small DSL, so a patch reads like the patch** (`examples/builder.ts`, `score.ts`, `tracks.ts`). `patchOf(nodes, wires)` takes nodes by
-  readable id and wires as `"from.port>to.port"` (a module's ports are `<inner node>:<port>`; a parameter socket is `param:<name>`), lays the
+  readable id and wires as `"from.port>to.port"` (a module's ports are `<inner node>:<port>`; a parameter socket is `param:<name>`; `@0.3` after the ends makes the wire a modulation route of that depth (-1 to 1; the builder throws otherwise, and when `canConnect` refuses a route there), `@-0.3u` and `@0.3b` set its polarity; `domain: 'notes'` in the options says a graph is a note graph), lays the
   cards out left to right by distance from the sources (a control just before the node it feeds) and **throws on a wire that does not
   fit**, naming it and listing the ports that do exist. It also throws on a parameter that is not there or lies outside its range (a value
   out of range would play now and be clamped the first time the project is saved and loaded: a test pins that a saved copy loads back
@@ -23,8 +23,8 @@ scenes) and *Glass Rain* (a self-composing ambient piece, 92 BPM, six scenes). A
   range), a module's level is an *input* wired from a locked knob in the patch (a use is one node to Randomize: it moves all of the use's
   knobs, or none of them if the use is locked, and the `locked` flag of a node *inside* the module is not looked at), and a test rolls every instrument of both examples and requires finite, audible, un-blown-up sound.
 * **No samples.** Every drum is nodes (the kick is an impulse ringing a resonant low-pass whose cutoff dives, so every hit starts the same
-  way; the hats are noise plus six inharmonic squares), so the projects are self-contained and every sound has knobs. The envelope node is
-  linear, so a voice that should decay naturally multiplies an envelope by itself, and one that must ring its whole length whatever the note's
+  way; the hats are noise plus six inharmonic squares), so the projects are self-contained and every sound has knobs. The shipped envelopes
+  are straight lines (their curves at 0), so a voice that should decay naturally multiplies an envelope by itself, and one that must ring its whole length whatever the note's
   length sets *release equal to decay*.
 * **Real sidechain.** Low Light's *Kick duck* module takes the kick's sound with *Track audio*, follows its level with the envelope
   follower and turns that into a dip in a stereo Gain's CV; it is used by the bass, stab, arp, drone and echo, so it dips exactly where the
@@ -52,7 +52,7 @@ scenes) and *Glass Rain* (a self-composing ambient piece, 92 BPM, six scenes). A
   Basic synth, FM bell, Noise sweep, Sine sub, Synced delay, Low cut, Widener) are written in the same DSL under the same
   rules. `examples/factory/factory.test.ts` holds the Factory to the same bar: the same JSON every build, the library's
   strict checks, every item inserting into the starter project with no warnings, every instrument sounding before and
-  after a Randomize roll, and every effect starting from the input its folder says.
+  after a Randomize roll, and every effect starting from the input its folder says. Adding or removing a scene, an example or a Factory item changes the counts pinned in `tests/harness/*.test.ts` and the reference set, which is rendered again with `scripts/engine-harness/render-references.ts` and its manifest committed ([verification](../dev/verification.md#golden-renders)).
 * **Tests.** `examples.test.ts` (both examples: deterministic, loads back identical with no warnings, well formed, every graph acyclic, every
   reference resolves, a panel everywhere), `builder.test.ts` (the DSL), `low-light.test.ts` and `glass-rain.test.ts` (what each claims:
   the kick is the same on every hit, the bass really ducks, the Cut and Throw buttons work, every note is in the key, the scale module only

@@ -5,6 +5,7 @@ import {
   type SampleEditKind,
   type SampleInfo,
   frameCount,
+  keptChannels,
   originOf,
   revertBlocked,
   sampleEditEntry,
@@ -56,7 +57,7 @@ export interface WaveEditFacts {
   readonly channelCount: number
 }
 
-const channelCountOf = (sample: SampleInfo, wave: WaveAudio | null) => wave?.audio.channels.length ?? Math.min(2, sample.channels)
+const channelCountOf = (sample: SampleInfo, wave: WaveAudio | null) => wave?.audio.channels.length ?? keptChannels(sample.channels)
 
 /** The facts for a sample and its selection; `busy` and `clipboard` are read from the stores unless a component passes what it subscribed to. */
 export const waveEditFacts = (

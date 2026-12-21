@@ -33,6 +33,23 @@ describe('AudioClipLauncher', () => {
     expect(launcher.collectEvents(4.5, 20)).toEqual([])
   })
 
+  it('waits for the next bar line of the bar length it was given', () => {
+    const launcher = new AudioClipLauncher()
+    launcher.setQuantize(3)
+    launcher.launch(clip('a'))
+
+    expect(launcher.collectEvents(0.5, 2.5)).toEqual([])
+    expect(launcher.collectEvents(2.5, 3.5)).toEqual([{ beat: 3, kind: 'start', clip: clip('a') }])
+  })
+
+  it('ignores a bar length that is not a positive number', () => {
+    const launcher = new AudioClipLauncher()
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) launcher.setQuantize(bad)
+    launcher.launch(clip('a'))
+    expect(launcher.collectEvents(0.5, 3.5)).toEqual([])
+    expect(launcher.collectEvents(3.5, 4.5)).toEqual([{ beat: 4, kind: 'start', clip: clip('a') }])
+  })
+
   it('starts immediately when launched at beat 0', () => {
     const launcher = new AudioClipLauncher()
     launcher.launch(clip('a'))

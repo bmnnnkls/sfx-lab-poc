@@ -9,7 +9,7 @@ import { createEngineControls } from './engine-controls'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); useControlStore.getState().clear() })
 const master: ControlTarget = { kind: 'mixer', owner: { kind: 'master' }, control: 'volume' }
-const hostFor = (engine: Engine) => ({ send: (command: EngineCommand) => engine.apply(command), onStatus: () => () => {}, onFailure: () => () => {}, start: async () => {} }) as unknown as AudioHost
+const hostFor = (engine: Engine) => ({ send: (command: EngineCommand) => engine.apply(command), onStatus: () => () => {}, onSampleRate: (listener: (rate: number) => void) => { listener(48000); return () => {} }, onFailure: () => () => {}, start: async () => {} }) as unknown as AudioHost
 const peak = (engine: Engine) => {
   const left = new Float32Array(128), right = new Float32Array(128)
   engine.render(left, right)
@@ -36,6 +36,8 @@ describe('runtime control ownership', () => {
       engine.apply({ type: 'track/audition', trackId: track.id, pitch: 60, velocity: 1 })
       expect(peak(engine)).toBeGreaterThan(0)
       expect(useControlStore.getState().setOverride(master, 0).status).toBe('available')
+      // An override is a set from outside: the master fader ramps to 0 over 10 ms (ADR-0004 "Rates and smoothing" rule 4).
+      for (let block = 0; block < 4; block++) peak(engine)
       expect(peak(engine)).toBe(0)
       useControlStore.getState().release(master)
       expect(peak(engine)).toBeGreaterThan(0)
@@ -60,7 +62,7 @@ describe('runtime control ownership', () => {
     const project = createDemoProject()
     useProjectStore.getState().resetProject(project)
     const sent: EngineCommand[] = []
-    const host = { send: (command: EngineCommand) => sent.push(command), onStatus: () => () => {}, onFailure: () => () => {} } as unknown as AudioHost
+    const host = { send: (command: EngineCommand) => sent.push(command), onStatus: () => () => {}, onSampleRate: (listener: (rate: number) => void) => { listener(48000); return () => {} }, onFailure: () => () => {} } as unknown as AudioHost
     const disconnect = connectEngine(host)
     try {
       useControlStore.getState().setOverride(master, 0.2)
@@ -120,7 +122,7 @@ it('routes held-note controls without document/history writes and panics on repl
   useProjectStore.getState().resetProject(project)
   const engine = new Engine(48000)
   const sent: EngineCommand[] = []
-    const host = { send: (command: EngineCommand) => { sent.push(command); engine.apply(command) }, onStatus: () => () => {}, onFailure: () => () => {}, start: async () => {} } as unknown as AudioHost
+    const host = { send: (command: EngineCommand) => { sent.push(command); engine.apply(command) }, onStatus: () => () => {}, onSampleRate: (listener: (rate: number) => void) => { listener(48000); return () => {} }, onFailure: () => () => {}, start: async () => {} } as unknown as AudioHost
   const disconnect = connectEngine(host)
   const controls = createEngineControls(host)
   const track = project.tracks.find((track) => track.kind === 'instrument')!

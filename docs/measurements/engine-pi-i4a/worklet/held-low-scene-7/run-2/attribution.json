@@ -1,0 +1,143 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 4,
+      "p50": 0.978,
+      "p99": 1.022,
+      "max": 1.022,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 21672,
+      "p50": 1.2,
+      "p99": 1.784,
+      "max": 3.52,
+      "over": 6
+    },
+    "slices": {
+      "count": 4,
+      "p50": 0.257,
+      "p99": 0.268,
+      "max": 0.268,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21676,
+      "p50": 1.199,
+      "p99": 1.783,
+      "max": 3.519,
+      "over": 6
+    },
+    "overQuantum": [
+      {
+        "relativeSeconds": 8.425502,
+        "ms": 3.338,
+        "renderMs": 3.308,
+        "threadMs": 3.334,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.005,
+        "withoutSliceMs": 3.333,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 49.860152,
+        "ms": 3.52,
+        "renderMs": 3.498,
+        "threadMs": 3.517,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 3.519,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 49.892131,
+        "ms": 2.877,
+        "renderMs": 2.868,
+        "threadMs": 2.865,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 2.876,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 50.185449,
+        "ms": 2.92,
+        "renderMs": 2.917,
+        "threadMs": 2.91,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 2.919,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 50.244069,
+        "ms": 2.897,
+        "renderMs": 2.885,
+        "threadMs": 2.896,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 2.896,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 50.302781,
+        "ms": 2.844,
+        "renderMs": 2.831,
+        "threadMs": 2.842,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 2.843,
+        "commandsBefore": [],
+        "collections": []
+      }
+    ]
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.030906,
+        "ms": 29.601,
+        "openingCallbackMs": 0.284,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [],
+        "cause": "none"
+      }
+    ],
+    "afterStart": 0,
+    "byCause": {
+      "command": 0,
+      "collection": 0,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 18,
+    "handlerMs": {
+      "count": 18,
+      "p50": 0.74,
+      "p99": 3.231,
+      "max": 3.231,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 0,
+    "minor": 203
+  }
+}

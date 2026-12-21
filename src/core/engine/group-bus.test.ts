@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultGroupGraph, createDefaultReturnGraph, noteGraphFrom } from '../patch'
 import type { AudioClip } from '../project'
 import { Engine } from './engine'
+import { mixFadeFrames } from './mix-fade'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000
@@ -183,6 +184,8 @@ describe('mute and solo through buses, on rendered audio', () => {
     render(engine)
     engine.apply({ type: 'track/setMute', trackId: 'g', muted: true })
     engine.apply({ type: 'track/stop', trackId: 'a' })
+    // The mute fades over 5 ms (I5 step 13); silent from there.
+    render(engine, mixFadeFrames(SAMPLE_RATE))
     expect(Math.max(...render(engine).left.map(Math.abs))).toBe(0)
     engine.apply({ type: 'track/setMute', trackId: 'g', muted: false })
     engine.apply({ type: 'track/setVolume', trackId: 'a', volume: 0 })

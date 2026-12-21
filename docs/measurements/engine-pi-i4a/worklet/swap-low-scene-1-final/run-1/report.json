@@ -1,0 +1,2692 @@
+{
+  "scenario": "low",
+  "scene": {
+    "index": 0,
+    "number": 1,
+    "name": "Intro",
+    "requested": "1"
+  },
+  "campaign": "pi-i4a",
+  "set": "final",
+  "run": "1",
+  "seconds": 60,
+  "activity": "swap",
+  "check": {
+    "quantumMs": 2.6666666666666665,
+    "pass": true,
+    "underruns": {
+      "events": 0,
+      "duration": 0
+    },
+    "callbacksOverQuantum": 0,
+    "callbacksOverQuantumFromSlices": 0,
+    "gapsOverTwoQuanta": 9,
+    "wholeRun": {
+      "callbacksOverQuantum": 0,
+      "gapsOverTwoQuanta": 10
+    }
+  },
+  "swap": {
+    "track": "capacity_swap",
+    "editMs": 200,
+    "notes": 4,
+    "posted": [
+      {
+        "atSeconds": 2.94,
+        "kind": "add",
+        "commands": [
+          "track/add",
+          "clip/launch"
+        ]
+      },
+      {
+        "atSeconds": 3.181,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 3.418,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 3.651,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 3.877,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 4.11,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 4.346,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 4.573,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 4.801,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 5.032,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 5.265,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 5.498,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 5.73,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 5.964,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 6.198,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 6.426,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 6.654,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 6.885,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 7.123,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 7.357,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 7.593,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 7.821,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 8.048,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 8.281,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 8.514,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 8.745,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 8.977,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 9.214,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 9.448,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 9.678,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 9.914,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 10.148,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 10.374,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 10.609,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 10.843,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 11.077,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 11.316,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 11.552,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 11.779,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 12.014,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 12.243,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 12.477,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 12.709,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 12.942,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 13.176,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 13.41,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 13.641,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 13.873,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 14.108,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 14.338,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 14.568,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 14.797,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 15.028,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 15.26,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 15.491,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 15.721,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 15.953,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 16.186,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 16.417,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 16.648,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 16.882,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 17.116,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 17.347,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 17.583,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 17.811,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 18.053,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 18.282,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 18.51,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 18.741,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 18.977,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 19.211,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 19.442,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 19.671,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 19.9,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 20.13,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 20.362,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 20.594,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 20.824,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 21.054,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 21.282,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 21.512,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 21.742,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 21.976,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 22.21,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 22.446,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 22.681,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 22.902,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 23.132,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 23.361,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 23.591,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 23.82,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 24.051,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 24.281,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 24.514,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 24.746,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 24.978,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 25.209,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 25.439,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 25.671,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 25.904,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 26.133,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 26.364,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 26.595,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 26.826,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 27.057,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 27.291,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 27.522,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 27.749,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 27.979,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 28.21,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 28.438,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 28.668,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 28.899,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 29.128,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 29.354,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 29.585,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 29.818,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 30.051,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 30.283,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 30.516,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 30.747,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 30.978,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 31.207,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 31.442,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 31.671,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 31.899,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 32.132,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 32.364,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 32.596,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 32.828,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 33.05,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 33.273,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 33.495,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 33.715,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 33.936,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 34.158,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 34.379,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 34.601,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 34.825,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 35.046,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 35.275,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 35.501,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 35.723,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 35.946,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 36.17,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 36.392,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 36.615,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 36.838,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 37.066,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 37.288,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 37.513,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 37.736,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 37.958,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 38.183,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 38.405,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 38.628,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 38.852,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 39.074,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 39.295,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 39.517,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 39.738,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 39.96,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 40.185,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 40.406,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 40.628,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 40.85,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 41.072,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 41.293,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 41.514,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 41.737,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 41.959,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 42.181,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 42.402,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 42.623,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 42.849,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 43.072,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 43.294,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 43.516,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 43.737,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 43.959,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 44.181,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 44.402,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 44.624,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 44.846,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 45.068,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 45.29,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 45.512,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 45.734,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 45.956,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 46.178,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 46.401,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 46.623,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 46.847,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 47.068,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 47.293,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 47.518,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 47.738,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 47.96,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 48.183,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 48.405,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 48.629,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 48.852,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 49.073,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 49.296,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 49.518,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 49.738,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 49.961,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 50.183,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 50.405,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 50.626,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 50.848,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 51.069,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 51.291,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 51.515,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 51.736,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 51.959,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 52.182,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 52.402,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 52.625,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 52.848,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 53.07,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 53.293,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 53.527,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 53.758,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 53.99,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 54.225,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 54.455,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 54.687,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 54.929,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 55.16,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 55.405,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 55.637,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 55.87,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 56.104,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 56.338,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 56.57,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 56.803,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 57.036,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 57.271,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 57.517,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 57.749,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 57.979,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 58.211,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 58.442,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 58.672,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 58.904,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 59.134,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      },
+      {
+        "atSeconds": 59.361,
+        "kind": "wire",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 59.592,
+        "kind": "node",
+        "commands": [
+          "track/setPatch"
+        ]
+      },
+      {
+        "atSeconds": 59.821,
+        "kind": "count",
+        "commands": [
+          "track/setVoices"
+        ]
+      }
+    ],
+    "commandsSeen": 534,
+    "buildBlocks": 13477,
+    "installs": 251
+  },
+  "attribution": {
+    "fromSeconds": 2,
+    "quantumMs": 2.6666666666666665,
+    "callbacks": {
+      "withBuild": {
+        "count": 13477,
+        "p50": 0.841,
+        "p99": 1.597,
+        "max": 2.65,
+        "over": 0
+      },
+      "withoutBuild": {
+        "count": 8193,
+        "p50": 0.854,
+        "p99": 1.661,
+        "max": 2.319,
+        "over": 0
+      },
+      "slices": {
+        "count": 13477,
+        "p50": 0.066,
+        "p99": 0.274,
+        "max": 1.572,
+        "over": 0
+      },
+      "withoutSlices": {
+        "count": 21670,
+        "p50": 0.7979999999999999,
+        "p99": 1.5770000000000002,
+        "max": 2.318,
+        "over": 0
+      },
+      "overQuantum": []
+    },
+    "gaps": {
+      "limitMs": 5.333333333333333,
+      "over": [
+        {
+          "relativeSeconds": 0.029808,
+          "ms": 28.686,
+          "openingCallbackMs": 0.313,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        },
+        {
+          "relativeSeconds": 3.439482,
+          "ms": 6.792,
+          "openingCallbackMs": 0.473,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MinorGC",
+              "ms": 1.345
+            },
+            {
+              "name": "MajorGC",
+              "ms": 2
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 6.911585,
+          "ms": 6.261,
+          "openingCallbackMs": 0.74,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 2.11
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 8.996886,
+          "ms": 6.752,
+          "openingCallbackMs": 0.484,
+          "openingBuildUnits": 0,
+          "commands": [
+            {
+              "type": "track/setVoices",
+              "relativeSeconds": 8.994646,
+              "handlerMs": 0.228,
+              "messageMs": 0.586
+            }
+          ],
+          "collections": [
+            {
+              "name": "MinorGC",
+              "ms": 1.958
+            }
+          ],
+          "cause": "both"
+        },
+        {
+          "relativeSeconds": 23.605953,
+          "ms": 7.509,
+          "openingCallbackMs": 0.714,
+          "openingBuildUnits": 0,
+          "commands": [
+            {
+              "type": "track/setVoices",
+              "relativeSeconds": 23.601327,
+              "handlerMs": 0.197,
+              "messageMs": 0.509
+            }
+          ],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 3.549
+            }
+          ],
+          "cause": "both"
+        },
+        {
+          "relativeSeconds": 34.612248,
+          "ms": 5.686,
+          "openingCallbackMs": 0.786,
+          "openingBuildUnits": 0,
+          "commands": [
+            {
+              "type": "track/setVoices",
+              "relativeSeconds": 34.607618,
+              "handlerMs": 0.138,
+              "messageMs": 0.4
+            }
+          ],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 3.82
+            }
+          ],
+          "cause": "both"
+        },
+        {
+          "relativeSeconds": 35.342826,
+          "ms": 5.686,
+          "openingCallbackMs": 0.834,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MinorGC",
+              "ms": 0.552
+            },
+            {
+              "name": "MajorGC",
+              "ms": 3.589
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 38.78315,
+          "ms": 5.958,
+          "openingCallbackMs": 0.776,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 1.625
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 40.752447,
+          "ms": 7.162,
+          "openingCallbackMs": 0.653,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 5.886
+            }
+          ],
+          "cause": "collection"
+        },
+        {
+          "relativeSeconds": 50.441497,
+          "ms": 5.557,
+          "openingCallbackMs": 0.866,
+          "openingBuildUnits": 48,
+          "commands": [],
+          "collections": [
+            {
+              "name": "MajorGC",
+              "ms": 1.525
+            }
+          ],
+          "cause": "collection"
+        }
+      ],
+      "afterStart": 9,
+      "byCause": {
+        "command": 0,
+        "collection": 6,
+        "both": 3,
+        "none": 0
+      }
+    },
+    "commands": {
+      "count": 267,
+      "handlerMs": {
+        "count": 267,
+        "p50": 0.247,
+        "p99": 1.694,
+        "max": 3.703,
+        "over": 2
+      }
+    },
+    "collections": {
+      "major": 27,
+      "minor": 218
+    }
+  },
+  "playout": {
+    "underrunDuration": 0,
+    "underrunEvents": 0,
+    "totalDuration": 59.1186,
+    "averageLatency": 0.028,
+    "minimumLatency": 0,
+    "maximumLatency": 0.028
+  },
+  "diagnostics": false,
+  "hookMode": "instance",
+  "scenes": [
+    {
+      "scene": 0,
+      "requestedBeat": 0,
+      "minimumPatternBeats": 16
+    }
+  ],
+  "harnessSHA256": "2ea2554f5ad24e12db1fc19e6d63f57a7de409bba3d247a48f60b6896a61dfe6",
+  "renderedAudioSeconds": 59.76,
+  "initialLoad": [
+    2.21875,
+    2.05419921875,
+    2.0908203125
+  ],
+  "finalLoad": [
+    2.205078125,
+    2.095703125,
+    2.1015625
+  ],
+  "dataLossOccurred": false,
+  "cpu": "Apple M3 Pro",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "memoryGB": 36,
+    "node": "v24.22.1"
+  },
+  "dirty": false,
+  "dirtyFiles": [],
+  "traceFile": "docs/measurements/engine-pi-i4a/worklet/swap-low-scene-1-final/run-1/trace.json.gz",
+  "elapsed": 62.573,
+  "browser": "156.0.8078.4",
+  "commit": "0cc745212618eec9361a3ef00d8c5ced50d2b3ca",
+  "bundles": {
+    "dist/assets/engine-processor-COyG2p4O.js": "60c3e113bdf7bcf29c2a155a15f3dabfc633df797be584214d1b7b4246fe8a7a"
+  },
+  "traffic": {
+    "statuses": 1724,
+    "clockAnchors": 2,
+    "probes": [
+      {
+        "kind": "capacity-probe",
+        "rate": 48000,
+        "performance": "undefined",
+        "preparation": true
+      }
+    ],
+    "report": {
+      "kind": "capacity-report",
+      "firstState": {
+        "tracks": 16,
+        "playing": true,
+        "automation": false
+      },
+      "frames": 2868480,
+      "quanta": [
+        128
+      ],
+      "nonfinite": 0,
+      "peak": 0.7513042688369751,
+      "jump": 0.7594872117042542,
+      "rate": 48000
+    },
+    "latestStatus": {
+      "effective": {
+        "owner": "kick",
+        "revision": 1,
+        "values": {
+          "0": 0.41999998688697815,
+          "1": 0.41999998688697815,
+          "2": 0.30000001192092896,
+          "3": 55,
+          "4": 7,
+          "5": 1.5,
+          "6": 1.0499999523162842
+        }
+      },
+      "tempo": 125,
+      "automationOverrides": [],
+      "automationOverrideRevision": 0,
+      "automation": [],
+      "playing": true,
+      "mode": "session",
+      "beat": 124.43333333336969,
+      "run": 1,
+      "lap": 0,
+      "peak": 0.08103236556053162,
+      "peaks": {
+        "kick": 0.01370365908369422,
+        "clap": 0,
+        "hat": 0.0020878260894825556,
+        "open": 0,
+        "shaker": 0.023823084572012824,
+        "tok": 0,
+        "bass": 0,
+        "stab": 0,
+        "arp": 0,
+        "drone": 0.06078718602657318,
+        "riser": 0,
+        "crash": 0,
+        "dust": 0.0934749436378479,
+        "room": 0.003955955849960446,
+        "echo": 0.007580988127738237,
+        "hall": 0.07058840543031693,
+        "capacity_swap": 0.016252296324819327
+      },
+      "nonFinite": 0,
+      "readouts": {
+        "kick": {
+          "n_beat": 0
+        },
+        "bass": {
+          "fx_duck/pump": 0.4324781894683838
+        },
+        "stab": {
+          "fx_duck/pump": 0.28925999999046326
+        },
+        "arp": {
+          "fx_duck/pump": 0.3214000165462494
+        },
+        "drone": {
+          "fx_duck/pump": 0.7459200024604797
+        },
+        "dust": {
+          "n_tick": 0
+        },
+        "echo": {
+          "fx_duck/pump": 0.34018445014953613
+        },
+        "master": {
+          "master_dB": -11.674744606018066,
+          "master_bars": -11.674744606018066
+        }
+      },
+      "tracks": {
+        "kick": {
+          "playingClipId": "kick-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "clap": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "hat": {
+          "playingClipId": "hat-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "open": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "shaker": {
+          "playingClipId": "shaker-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "tok": {
+          "playingClipId": "tok-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "bass": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "stab": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "arp": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "drone": {
+          "playingClipId": "drone-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "riser": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "crash": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "dust": {
+          "playingClipId": "dust-s0",
+          "startBeat": 0,
+          "queued": null
+        },
+        "room": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "echo": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "hall": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "capacity_swap": {
+          "playingClipId": "capacity_chord",
+          "startBeat": 8,
+          "queued": null
+        }
+      }
+    },
+    "preparation": [
+      {
+        "kind": "capacity-prepared",
+        "before": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "after": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "prepared": true
+      }
+    ],
+    "readyAfterNodeMs": 235.7000000178814,
+    "firstStatusAfterNodeMs": 240.10000002384186
+  },
+  "edits": 249,
+  "preparation": {
+    "count": 1,
+    "p50": 210.523,
+    "p95": 210.523,
+    "p99": 210.523,
+    "max": 210.523,
+    "overQuantum": 1,
+    "first": 210.523,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 0,
+        "ms": 210.523,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 0.786
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.81
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.647
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.421
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.178
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.186
+          }
+        ]
+      }
+    ],
+    "audioDeadlineApplies": false
+  },
+  "engine": {
+    "count": 22412,
+    "p50": 0.83,
+    "p95": 1.193,
+    "p99": 1.613,
+    "max": 2.647,
+    "overQuantum": 0,
+    "first": 0.74,
+    "afterFirstTwoSeconds": {
+      "count": 21670,
+      "p50": 0.838,
+      "p95": 1.197,
+      "p99": 1.62,
+      "max": 2.647,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "callback": {
+    "count": 22412,
+    "p50": 0.837,
+    "p95": 1.202,
+    "p99": 1.638,
+    "max": 2.65,
+    "overQuantum": 0,
+    "first": 1.097,
+    "afterFirstTwoSeconds": {
+      "count": 21670,
+      "p50": 0.845,
+      "p95": 1.207,
+      "p99": 1.643,
+      "max": 2.65,
+      "overQuantum": 0
+    },
+    "overruns": [],
+    "firstCallbackBaselineMs": 3.265
+  },
+  "callbackGaps": {
+    "count": 22412,
+    "limitMs": 5.333333333333333,
+    "p50": 2.341,
+    "p99": 5.08,
+    "max": 28.686,
+    "overTwoQuanta": 10,
+    "afterFirstTwoSeconds": {
+      "count": 21671,
+      "p99": 5.008,
+      "max": 7.509,
+      "overTwoQuanta": 9
+    },
+    "over": [
+      {
+        "relativeSeconds": 0.029808,
+        "ms": 28.686,
+        "overlappingGC": [],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 3.439482,
+        "ms": 6.792,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 1.345
+          },
+          {
+            "name": "MajorGC",
+            "ms": 2
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      },
+      {
+        "relativeSeconds": 6.911585,
+        "ms": 6.261,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 2.11
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      },
+      {
+        "relativeSeconds": 8.996886,
+        "ms": 6.752,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 1.958
+          }
+        ],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 23.605953,
+        "ms": 7.509,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 3.549
+          }
+        ],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 34.612248,
+        "ms": 5.686,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 3.82
+          }
+        ],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 35.342826,
+        "ms": 5.686,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 0.552
+          },
+          {
+            "name": "MajorGC",
+            "ms": 3.589
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      },
+      {
+        "relativeSeconds": 38.78315,
+        "ms": 5.958,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 1.625
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      },
+      {
+        "relativeSeconds": 40.752447,
+        "ms": 7.162,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 5.886
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      },
+      {
+        "relativeSeconds": 50.441497,
+        "ms": 5.557,
+        "overlappingGC": [
+          {
+            "name": "MajorGC",
+            "ms": 1.525
+          }
+        ],
+        "builds": [
+          "48:0"
+        ]
+      }
+    ]
+  },
+  "overhead": {
+    "count": 1000,
+    "p50": 0,
+    "p95": 0.001,
+    "p99": 0.001,
+    "max": 0.156,
+    "overQuantum": 0,
+    "first": 0.156,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "eventNames": [
+    "thread_name",
+    "process_name",
+    "process_uptime_seconds",
+    "ResourceWillSendRequest",
+    "MetaCharsetCheck",
+    "ParseHTML",
+    "EventDispatch",
+    "FrameStartedLoading",
+    "ResourceSendRequest",
+    "ResourceReceiveResponse",
+    "UpdateLayoutTree",
+    "CommitLoad",
+    "ResourceReceivedData",
+    "HTMLDocumentParser::MaybeFetchQueuedPreloads",
+    "BackgroundProcessor::MaybeStartProcessingResponse",
+    "BackgroundJSStreamManager::TryStartStreamingTask",
+    "BackgroundJSStreamManager::RunScriptStreamingTask",
+    "v8.parseOnBackground",
+    "v8.parseOnBackgroundParsing",
+    "BackgroundJSStreamManager::OnFinishStreaming",
+    "ResourceFinish",
+    "BackgroundJSStreamManager::OnDataPipeReadable",
+    "EvaluateScript",
+    "v8.compile",
+    "v8.parseOnBackgroundWaiting",
+    "PreloadRenderBlockingStatusChange",
+    "ParseAuthorStyleSheet",
+    "v8.compileModule",
+    "Layout",
+    "PrePaint",
+    "Paint",
+    "Layerize",
+    "firstMeaningfulPaintCandidate",
+    "firstPaint",
+    "v8.evaluateModule",
+    "V8.GC_HEAP_EXTERNAL_PROLOGUE",
+    "MinorGC",
+    "V8.GC_HEAP_PROLOGUE",
+    "V8.GC_TIME_TO_SAFEPOINT",
+    "V8.GC_SCAVENGER",
+    "V8.GC_HEAP_PROLOGUE_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY",
+    "ComputeWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE",
+    "Parallel scavenge started",
+    "V8.GC_SCAVENGER_SCAVENGE_ROOTS",
+    "V8.GC_SCAVENGER_BACKGROUND_SCAVENGE_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS",
+    "ClearWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_FINALIZE",
+    "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED",
+    "V8.GC_SCAVENGER_FREE_REMEMBERED_SET",
+    "V8.GC_SCAVENGER_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_RESIZE_NEW_SPACE",
+    "V8.GC_HEAP_EPILOGUE_SAFEPOINT",
+    "V8.GC_HEAP_EPILOGUE",
+    "V8.GC_HEAP_EXTERNAL_EPILOGUE",
+    "V8.GC_MINOR_MS_BACKGROUND_SWEEPING",
+    "V8.GC_BACKGROUND_YOUNG_ARRAY_BUFFER_SWEEP",
+    "ArrayBufferSweeper Finished",
+    "V8.GC_BACKGROUND_SAFEPOINT",
+    "BeginRemoteFontLoad",
+    "TimerInstall",
+    "MarkDOMContent",
+    "RemoteFontLoaded",
+    "MarkLoad",
+    "V8.GC_SCAVENGER_COMPLETE_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL",
+    "FunctionCall",
+    "RequestAnimationFrame",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_RESET_PARALLEL",
+    "CancelAnimationFrame",
+    "FireAnimationFrame",
+    "firstContentfulPaint",
+    "largestContentfulPaint::Candidate",
+    "firstMeaningfulPaint",
+    "HitTest",
+    "TimerRemove",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_BACKGROUND_UNPARK",
+    "TimerFire",
+    "Responsiveness.Renderer.UserInteraction",
+    "TimeStamp",
+    "V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED",
+    "V8.GC_MC_INCREMENTAL_START",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_PROLOGUE",
+    "V8.GC_MC_MARK_EMBEDDER_PROLOGUE",
+    "V8.GC_MC_MARK_ROOTS",
+    "Major concurrent marking started",
+    "V8.GC_MC_BACKGROUND_MARKING",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_EPILOGUE",
+    "V8.GC_MC_INCREMENTAL",
+    "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING",
+    "ConcurrentMarking::RunMajor Finished",
+    "Major concurrent marking rescheduled",
+    "MajorGC",
+    "V8.GC_MARK_COMPACTOR",
+    "V8.GC_MC_PROLOGUE",
+    "V8.GC_MC_MARK",
+    "V8.GC_MC_MARK_FINISH_INCREMENTAL",
+    "V8.GC_MC_MARK_CLIENT_HEAPS",
+    "V8.GC_MC_MARK_RETAIN_MAPS",
+    "V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING",
+    "V8.GC_MC_MARK_EMBEDDER_TRACING",
+    "V8.GC_CONSERVATIVE_STACK_SCANNING",
+    "V8.GC_MC_MARK_FULL_CLOSURE_SERIAL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_LINEAR",
+    "V8.GC_MC_CLEAR",
+    "ClearStringTableJob started",
+    "ClearTrivialWeakRefJob started",
+    "ClearTrustedWeakRefJob started",
+    "ClearNonTrivialWeakRefs started",
+    "V8.GC_MC_CLEAR_JOIN_JOB",
+    "V8.GC_MC_CLEAR_WEAK_COLLECTIONS",
+    "V8.GC_MC_CLEAR_SWEEP_WASM_CODE_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_MAPS",
+    "V8.GC_MC_CLEAR_WEAK_LISTS",
+    "V8.GC_MC_CLEAR_FLUSHED_JS_FUNCTIONS",
+    "V8.GC_MC_CLEAR_JS_WEAK_REFERENCES",
+    "V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES",
+    "V8.GC_MC_CLEAR_FLUSHABLE_BYTECODE",
+    "V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_NON_TRIVIAL",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRUSTED",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRIVIAL",
+    "V8.GC_MC_CLEAR_EXTERNAL_STRING_TABLE",
+    "V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_STRING_TABLE",
+    "V8.GC_MC_SWEEP",
+    "V8.GC_MC_EVACUATE",
+    "V8.GC_MC_EVACUATE_PROLOGUE",
+    "V8.GC_MC_EVACUATE_COPY",
+    "PageEvacuationJob started",
+    "V8.GC_MC_EVACUATE_COPY_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_COPY",
+    "V8.GC_MC_BACKGROUND_SWEEPING",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_CLIENT_HEAPS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN",
+    "PointersUpdatingJob started",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_WEAK",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES",
+    "V8.GC_MC_EVACUATE_CLEAN_UP",
+    "V8.GC_MC_EVACUATE_EPILOGUE",
+    "V8.GC_MC_SWEEP_NEW_LO",
+    "V8.GC_MC_EVACUATE_REBALANCE",
+    "V8.GC_MC_FINISH",
+    "V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_MC_SWEEP_START_JOBS",
+    "V8.GC_BACKGROUND_FULL_ARRAY_BUFFER_SWEEP",
+    "V8.GC_MC_EPILOGUE",
+    "V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE",
+    "Sweeper::ConcurrentMajorSweeper Finished",
+    "V8.GC_MC_COMPLETE_SWEEPING",
+    "ConcurrentMarking::RunMajor Preempted",
+    "V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES",
+    "V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS",
+    "ArrayBufferSweeper Preempted",
+    "V8.GC_MINOR_MS_SWEEP",
+    "V8.GC_YOUNG_ARRAY_BUFFER_SWEEP",
+    "RequestIdleCallback",
+    "FireIdleCallback",
+    "AnimationFrame",
+    "AnimationFrame::FirstUIEvent",
+    "AnimationFrame::Render",
+    "AnimationFrame::StyleAndLayout",
+    "AnimationFrame::Presentation",
+    "AnimationFrame::Script::Compile",
+    "AnimationFrame::Script::Execute",
+    "EventTiming",
+    "Animation"
+  ]
+}

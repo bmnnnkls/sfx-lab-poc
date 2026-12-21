@@ -1,4 +1,4 @@
-import { MAX_AUTOMATION_POINTS, type AutomationSlot, type ControlOwner, automationOwnerKey, automationSlotsOf, type AudioClip, type AudioTrack, type AutomationLane, type AutomationPoint, type Clip, type ControlTarget, type ClipRef, type EngineStatus, type InstrumentTrack, automationPosition, canonicalAutomationPoints, controlFromNormalized, controlTargetKey, controlTargetLabel, controlToNormalized, enumerateControlTargets, resolveControlTarget } from '@core'
+import { MAX_AUTOMATION_POINTS, type AutomationSlot, type ControlOwner, automationOwnerKey, automationSlotsOf, type AudioClip, type AudioTrack, type AutomationLane, type AutomationPoint, type Clip, type ControlTarget, type ClipRef, type EngineStatus, type InstrumentTrack, automationPosition, canonicalAutomationPoints, controlFromNormalized, controlTargetKey, controlTargetLabel, controlToNormalized, enumerateAutomationTargets, resolveControlTarget } from '@core'
 import { automationGestureKey, clipPhase, createClipboard, editOwnerAutomation, editRegionAutomation, useClipboard, useAutomationEditor, useControlStore, useProjectStore, useStatusStore, useTouchStore, finishTargetTouch } from '@state'
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import { Icon } from '../shared/icon'
@@ -118,7 +118,7 @@ export const AutomationEditor = ({ track, clip, owner: explicitOwner, clipRef }:
     return `${prev && (prev.interpolation === 'hold' || available?.interpolation === 'hold') ? `L ${p.beat / clip.lengthBeats * 1000} ${100 - prev.value * 100} ` : ''}L ${p.beat / clip.lengthBeats * 1000} ${100 - p.value * 100}`
   }).join(' ') + ` L 1000 ${100 - points.at(-1)!.value * 100}` : ''
   const only = selected.size === 1 ? points.find((p) => selected.has(p.id)) : undefined
-  const targets = enumerateControlTargets(project).filter((t) => owns(t) && targetName(t).toLowerCase().includes(search.toLowerCase()))
+  const targets = enumerateAutomationTargets(project).filter((t) => owns(t) && targetName(t).toLowerCase().includes(search.toLowerCase()))
   const midiTargets = targets.filter((t) => t.kind === 'expression')
   const instrument = owner.kind === 'track' && project.tracks.find((t) => t.id === owner.trackId)?.kind === 'instrument' ? owner.trackId : undefined
   const targetOption = (target: ControlTarget) => { const r = resolveControlTarget(project, target); return <option key={controlTargetKey(target)} value={controlTargetKey(target)} disabled={r.status !== 'available' || !r.automatable}>{targetName(target)}{r.status !== 'available' || !r.automatable ? ' (unavailable)' : ''}</option> }

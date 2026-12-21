@@ -461,7 +461,7 @@ describe('recording', () => {
   /** Plays at 120 BPM from beat 0, `now` ms after it started. */
   let now = 0
   const status = (clips: Record<string, string>) => ({
-    playing: true, mode: 'session' as const, beat: now / 500, peak: 0, peaks: {}, readouts: {},
+    playing: true, mode: 'session' as const, beat: now / 500, peak: 0, peaks: {}, nonFinite: 0, readouts: {},
     tracks: Object.fromEntries(Object.entries(clips).map(([trackId, clipId]) => [trackId, { playingClipId: clipId, startBeat: 0, queued: null }])),
   })
   const emptySlot = (trackId: string) => {

@@ -16,23 +16,29 @@ import {
   MAX_NODE_NAME,
   MAX_UNIT,
   type ModuleLibrary,
+  type NodeDomain,
   type Patch,
   type PatchNode,
+  type RoutePolarity,
   describeNode,
   defaultPanelSize,
+  disconnect,
   nodeTitles,
   panelItems,
   resizePanelControl,
   setPanelShow,
-  setNodeBypassed,
   setNodeLocked,
   setNodeDisplay,
   setNodeName,
   setNodeParam,
   setNodeSample,
-  setNodeStereo,
+  setNodeChannels,
   setNodeTrack,
+  setNodeTuning,
   setNodeUnit,
+  setRoutePolarity,
+  setWireRole,
+  withRouteDepth,
 } from '@core'
 import { useProjectStore, useControlStore, editPresetProject } from '@state'
 import { useControlGesture } from '../controls/use-control-gesture'
@@ -40,10 +46,12 @@ import { EffectiveValue } from '../controls/EffectiveValue'
 import { useMemo } from 'react'
 import { ParamRow } from './ParamRow'
 import { SamplePicker } from './SamplePicker'
+import { TuningPicker } from './TuningPicker'
 import { TextField } from './TextField'
 import { TrackPicker } from './TrackPicker'
 import { drivenParams } from './visible-shape'
-import { rowsOf } from './property-rows'
+import { rowsOf, withControlTarget } from './property-rows'
+import { wireRowsOf } from './route-rows'
 import styles from './PropertyEditor.module.css'
 
 type Edit = (change: (patch: Patch, modules: ModuleLibrary) => Patch, mergeKey?: string) => void
@@ -56,6 +64,10 @@ interface PropertyEditorProps {
   selected: ReadonlySet<string>
   /** Names the graph being edited, so a drag of one slider merges into one undo step. */
   scope: string
+  /** What kind of graph `patch` is, so a wire is not offered a route where it takes none (a note graph's parameters are set, and so are a note-domain module's, `wiringDomain`). Absent: not a note graph. */
+  domain?: NodeDomain
+  /** `patch` is the inside of a module of controls and math only: its routes play where it is used in a sound graph, and a note graph that uses it reads them as no wire, which their rows say (`routesIgnoredInNotes`). */
+  routesIgnoredInNotes?: boolean
   /** The track whose graph this is (for the track picker). */
   ownerTrackId: string
   edit: Edit
@@ -65,11 +77,17 @@ interface PropertyEditorProps {
 
 const DISPLAY_LABELS: Record<ControlDisplay, string> = { knob: 'Knob', slider: 'Slider', 'slider-horizontal': 'Slider, horizontal' }
 
+/** The Channels select's value for auto (no override). */
+const AUTO_CHANNELS = 'auto'
+
+/** The counts the Channels select offers: 1 and 2 (ADR-0006 rule 5: only mono and stereo until spatial nodes), and a node's own count from a file when it is another. */
+const channelChoices = (channels: number | undefined): number[] => (channels === undefined || channels <= 2 ? [1, 2] : [1, 2, channels])
+
 /**
  * The settings of the selected node: its name, its switches and pickers, and one row per parameter. The cards carry
  * none of this, so the editor is where a value is set; a parameter with a wire into its socket shows by what it is driven.
  */
-export const PropertyEditor = ({ patch, modules, selected, scope, ownerTrackId, edit, onCreateControl, onUnwire, controlOwner, controlDomain }: PropertyEditorProps) => {
+export const PropertyEditor = ({ patch, modules, selected, scope, domain, routesIgnoredInNotes, ownerTrackId, edit, onCreateControl, onUnwire, controlOwner, controlDomain }: PropertyEditorProps) => {
   const chosen = patch.nodes.filter((node) => selected.has(node.id))
   return (
     <aside className={styles.properties} aria-label="Properties" data-testid="properties">
@@ -86,6 +104,8 @@ export const PropertyEditor = ({ patch, modules, selected, scope, ownerTrackId, 
           patch={patch}
           modules={modules}
           scope={scope}
+          domain={domain}
+          routesIgnoredInNotes={routesIgnoredInNotes}
           ownerTrackId={ownerTrackId}
           edit={edit}
           onCreateControl={onCreateControl}
@@ -100,7 +120,7 @@ interface NodePropertiesProps extends Omit<PropertyEditorProps, 'selected'> {
   node: PatchNode
 }
 
-const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCreateControl, onUnwire, controlOwner, controlDomain }: NodePropertiesProps) => {
+const NodeProperties = ({ node, patch, modules, scope, domain, routesIgnoredInNotes = false, ownerTrackId, edit, onCreateControl, onUnwire, controlOwner, controlDomain }: NodePropertiesProps) => {
   const project = useProjectStore((state) => state.project)
   const overrides = useControlStore(s => s.overrides)
   const playback = useControlStore(s => s.playback)
@@ -118,7 +138,7 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
   if (!shape) return null
 
   const driven = drivenParams(node.id, shape, patch, (id) => titles.get(id) ?? '')
-  const rows = rowsOf(node, shape, driven)
+  const rows = rowsOf(node, shape, driven, wireRowsOf(node.id, shape, patch, modules, domain, (id) => titles.get(id) ?? '', routesIgnoredInNotes))
   const timingValues = { ...resolveParams(patch, node.id).values }
   for (const paramId of ['time', 'sync', 'division']) {
     const target = targetFor(paramId)
@@ -132,6 +152,14 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
     const target = targetFor(paramId)
     if (target) gesture.change([{ target, value }])
     else edit((current) => setNodeParam(current, node.id, paramId, value), `param:${scope}:${node.id}:${paramId}`)
+  }
+
+  // A route's depth is a value (a command, no rebuild) and one drag of the field is one undo step; its role and polarity are structure.
+  const wireActions = {
+    onRoute: (wireId: string, route: boolean) => edit((current, library) => setWireRole(current, wireId, route ? 'route' : 'binding', { modules: library, domain })),
+    onDepth: (wireId: string, depth: number) => edit((current) => withRouteDepth(current, wireId, depth), `depth:${scope}:${wireId}`),
+    onPolarity: (wireId: string, polarity: RoutePolarity | undefined) => edit((current) => setRoutePolarity(current, wireId, polarity)),
+    onRemove: (wireId: string) => edit((current) => disconnect(current, wireId)),
   }
 
   return (
@@ -151,20 +179,21 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
       </div>
 
       <div className={styles.switches}>
-        {shape.stereoCapable && (
-          <label data-tooltip="Run one copy of the node per channel, so it works on a left and a right signal.">
-            <input
-              type="checkbox"
-              checked={node.stereo === true}
-              onChange={(event) => edit((current, library) => setNodeStereo(current, node.id, event.target.checked, library))}
-            />
-            Stereo
-          </label>
-        )}
-        {shape.bypassable && (
-          <label data-tooltip="Let notes through unchanged.">
-            <input type="checkbox" checked={node.bypassed === true} onChange={(event) => edit((current) => setNodeBypassed(current, node.id, event.target.checked))} />
-            Bypass
+        {shape.hasChannelOverride && (
+          <label data-tooltip="How many channels the node runs at. Auto: as many as reach it. 1 downmixes a wider signal; 2 runs a copy per channel, a mono signal heard in both.">
+            Channels
+            <select
+              aria-label="Channels"
+              value={node.channels === undefined ? AUTO_CHANNELS : String(node.channels)}
+              onChange={(event) => edit((current, library) => setNodeChannels(current, node.id, event.target.value === AUTO_CHANNELS ? undefined : Number(event.target.value), library))}
+            >
+              <option value={AUTO_CHANNELS}>Auto</option>
+              {channelChoices(node.channels).map((count) => (
+                <option key={count} value={String(count)}>
+                  {count}
+                </option>
+              ))}
+            </select>
           </label>
         )}
         <label data-tooltip="Randomize and Mutate leave this node's settings as they are.">
@@ -174,6 +203,7 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
       </div>
 
       {shape.usesSample && <SamplePicker sampleId={sampleChoice?.status === 'available' ? sampleChoice.sampleId ?? undefined : node.sampleId} onChange={(sampleId) => sampleTarget ? editPresetProject(p => editSampleBinding(p, { target: sampleTarget, sampleId })) : edit((current) => setNodeSample(current, node.id, sampleId))} />}
+      {shape.usesTuning && <TuningPicker tuningId={node.tuningId} onChange={(tuningId) => edit((current) => setNodeTuning(current, node.id, tuningId))} />}
       {shape.usesTrack && (
         <TrackPicker pick={shape.usesTrack} ownerTrackId={ownerTrackId} trackId={node.trackId} onChange={(trackId) => edit((current) => setNodeTrack(current, node.id, trackId))} />
       )}
@@ -228,13 +258,7 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
         {rows.length === 0 && <p className={styles.hint}>Nothing to set on this node.</p>}
         {rows.map((row) => {
           const target = targetFor(row.spec.id)
-          const resolved = target && resolveControlTarget(project, target)
-          const display = resolved?.status === 'available' ? {
-            ...row,
-            spec: { ...resolved.spec, id: row.spec.id, label: row.spec.label },
-            value: resolved.baseValue,
-            ...(resolved.reason?.startsWith('Driven') ? { drivenBy: resolved.reason } : {}),
-          } : row
+          const display = withControlTarget(row, target && resolveControlTarget(project, target))
           return <div key={row.spec.id}>
             <ParamRow
               row={display}
@@ -242,6 +266,7 @@ const NodeProperties = ({ node, patch, modules, scope, ownerTrackId, edit, onCre
               onChange={(value) => set(row.spec.id, value)}
               onCreateControl={(display) => onCreateControl(node.id, row.spec.id, display)}
               onUnwire={() => onUnwire(node.id, row.spec.id)}
+              onWire={wireActions}
             />
             {target && <EffectiveValue target={target} />}
           </div>

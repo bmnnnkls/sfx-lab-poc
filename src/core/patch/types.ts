@@ -45,23 +45,42 @@ export interface PatchNode {
   readonly sampleId?: string
   /** For `trackNotes` nodes: which track the notes are taken from. For `send` nodes: which return track they send to. */
   readonly trackId?: string
+  /** For *Tuning* nodes: id of the project tuning file the node maps through (`Project.tunings`). Absent: 12-TET at 440 Hz. */
+  readonly tuningId?: string
   /**
-   * For nodes that can run in stereo (filter, gain, delay): two copies of the node, one per channel, with the same
-   * settings. Its signal ports are then stereo ports (see `describeNode`).
+   * The node's channel override (ADR-0006 rule 6): absent is auto, what reaches it; a whole count from 1 to 16 fixes what the
+   * node runs at, 1 downmixing its inputs by the table. Only on a node whose definition leaves a port to follow it
+   * (`hasChannelOverride`). Saved files before I3a hold `stereo: true`, read as 2.
    */
-  readonly stereo?: boolean
-  /** For note effects: notes pass through untouched while this is true. */
-  readonly bypassed?: boolean
+  readonly channels?: number
+  /**
+   * What the node or module use does while its `active` switch is off (ADR-0008 rule 2): `bypass` passes its bypass pairs from input
+   * to output; absent is `off` (silent, not running). Part of the graph's structure; `active` itself is a value in `params`.
+   */
+  readonly whenInactive?: 'bypass'
   /** The node keeps its settings when the patch is randomized or mutated (`randomizeParams`). Absent: it does not. */
   readonly locked?: true
   /** For `module` nodes: which module definition this is a use of. `params` then holds the exposed knobs. */
   readonly moduleId?: string
 }
 
+/** Which way a route reads its source: 0..1 as it is, or centred on 0 (ADR-0004 rule 2). Absent: the source's own meaning. */
+export const ROUTE_POLARITIES = ['unipolar', 'bipolar'] as const
+export type RoutePolarity = (typeof ROUTE_POLARITIES)[number]
+
+/**
+ * A wire. Into a parameter's socket it is a **binding** (the default: it sets the parameter's base, as sockets always have)
+ * or a **route** (`role: 'route'`: it adds `depth` times the source to the base, ADR-0004). Only a route carries `depth`
+ * and `polarity`; `role` and `polarity` are structure, `depth` is a value.
+ */
 export interface PatchConnection {
   readonly id: string
   readonly from: PortRef
   readonly to: PortRef
+  readonly role?: 'route'
+  /** A route's depth in units of the parameter's travel, from -1 to 1. */
+  readonly depth?: number
+  readonly polarity?: RoutePolarity
 }
 
 /** A node graph describing one instrument. Immutable; edit via `patch/edit`. */

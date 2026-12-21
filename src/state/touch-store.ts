@@ -82,6 +82,8 @@ export const captureTouch = (source: string, changes: readonly ControlValue[], a
   let captured = false, blocked = false, timeline = false
   for (const change of changes) {
     const resolved = resolveControlTarget(store.project, change.target), dest = touchDestination(store.project, change.target, status)
+    // A structural parameter is no lane target and its base edit applies: nothing to say, wherever the transport is or whether a destination exists.
+    if (resolved.status === 'available' && resolved.spec.structural === true) continue
     if (!dest) { feedback(isFolder(store.project, change.target) ? 'Touch unavailable: a folder has no lanes (give the group a bus)' : status.mode === 'arrangement' ? 'Touch unavailable: this owner has no timeline lanes' : 'Touch unavailable: no active clip or automation slot for this owner'); continue }
     if (dest.kind === 'clip' && beat < dest.start - 1e-7) { feedback('Touch unavailable: event predates the active destination'); blocked = true; continue }
     if (resolved.status !== 'available' || !resolved.automatable) { feedback(`Touch unavailable: ${resolved.reason ?? 'control cannot be automated'}`); continue }

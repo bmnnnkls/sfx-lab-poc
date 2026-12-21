@@ -16,7 +16,7 @@ const entries = (subject: Subject) => describeActions(subject, fakeContext()).ma
 
 beforeEach(() => {
   loadDemo()
-  useLibraryStore.setState({ catalog: { version: 2, folders: [], items: [], revisions: [], samples: [] }, active: null, previewing: null })
+  useLibraryStore.setState({ catalog: { version: 3, folders: [], items: [], revisions: [], samples: [] }, active: null, previewing: null })
 })
 
 describe('a graph of This project', () => {
@@ -101,6 +101,6 @@ describe('a graph of This project', () => {
     stop!()
     expect(useLibraryStore.getState().previewing).toBeNull()
     // It is the capture a save would make.
-    expect(previews[0]!.from!.revisions[0]!.signature).toBe(captureLibraryAsset({ version: 2, folders: [], items: [], revisions: [], samples: [] }, project(), { owner: { kind: 'track', trackId: track('Bass').id }, domain: 'patch' }, 'Bass', null).revisions[0]!.signature)
+    expect(previews[0]!.from!.revisions[0]!.signature).toBe(captureLibraryAsset({ version: 3, folders: [], items: [], revisions: [], samples: [] }, project(), { owner: { kind: 'track', trackId: track('Bass').id }, domain: 'patch' }, 'Bass', null).revisions[0]!.signature)
   })
 })

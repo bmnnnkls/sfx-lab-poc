@@ -60,7 +60,7 @@ describe('controls inside a module', () => {
 
   it('a use has a parameter per value, named after the control, with its live range and unit, defaulting to the module\'s value', () => {
     const shape = describeNode(use(), [definition()])!
-    expect(shape.params.map((spec) => spec.id)).toEqual(['k:value', 'p:x', 'p:y', 's:on'])
+    expect(shape.params.map((spec) => spec.id)).toEqual(['k:value', 'p:x', 'p:y', 's:on', 'active'])
     const value = shape.params.find((spec) => spec.id === 'k:value')!
     expect(value).toMatchObject({ label: 'Brightness', min: 20, max: 20000, unit: 'Hz', default: 440, curve: 'log' })
     expect(shape.params.find((spec) => spec.id === 'p:y')).toMatchObject({ label: 'XY pad Y', default: 0.75 })

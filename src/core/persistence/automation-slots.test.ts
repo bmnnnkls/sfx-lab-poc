@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { CURRENT_VERSION } from './format'
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from './project-file'
-const fixture = readFileSync(new URL('./fixtures/v5-automation-slots.sfxlab.json', import.meta.url), 'utf8')
+const fixture = readFileSync(new URL('./fixtures/v16-automation-slots.sfxlab.json', import.meta.url), 'utf8')
 const read = (raw: string) => { const r = parseProject(raw); if (!r.ok) throw new Error(r.error); return r }
 describe('v5 return/master slots', () => {
   it('round trips dedicated nested/mixer lanes and independent lengths without warnings', () => {
@@ -13,14 +13,6 @@ describe('v5 return/master slots', () => {
     expect(ret.kind === 'return' && ret.automationSlots?.[0]?.lengthBeats).toBe(2)
     expect(JSON.parse(serializeProject(r.project)).version).toBe(CURRENT_VERSION)
     expect(read(serializeProject(r.project)).project).toEqual(r.project)
-  })
-  it('migrates all older versions without reinterpreting formerly unknown slot data', () => {
-    for (const version of [1, 2, 3, 4]) {
-      const raw = JSON.parse(fixture); raw.version = version
-      const p = read(JSON.stringify(raw)).project
-      expect(p.master.automationSlots).toBeUndefined()
-      expect(p.tracks.filter((t) => t.kind === 'return')[0]?.automationSlots).toBeUndefined()
-    }
   })
   it('bounds slot counts, identities, lengths and cross-owner targets', () => {
     const raw = JSON.parse(fixture), slot = raw.project.master.automationSlots[0]

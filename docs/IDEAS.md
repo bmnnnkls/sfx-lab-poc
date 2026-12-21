@@ -24,6 +24,9 @@ weighs the Rust engine against fixing the current one.
 | Touch surfaces on tablets | [§6](archive/EXPLORATIONS-2026-10-14.md#6-a-more-modern-layout-docking-on-the-desktop-surfaces-on-tablets) (the docking half shipped as the workbench) |
 | Visuals, light and installation hosts | [§7](archive/EXPLORATIONS-2026-10-14.md#7-visuals-light-and-installations) |
 | Pure Data patches as nodes | [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
+| A message runtime in the worklet (Max/Pd-style events, typed values) | [idea](active/IDEA-message-runtime.md) (2026-11-07) |
+| WebPd: compiled Pd patches in the worklet | [idea](active/IDEA-webpd.md) (2026-11-07), route A of [§10](archive/EXPLORATIONS-2026-10-14.md#10-pure-data-running-pd-patches-as-nodes) |
+| WebMCP agent tools and a learning lab (lessons, masteries, an AI tutor), apart and fused | [idea](active/IDEA-webmcp-and-learning-lab.md) (2026-11-17) |
 | Band-limited oscillators, oversampling | [reference/limits.md](reference/limits.md) |
 
 ## Nodes, controls and modules: the pick list
@@ -31,7 +34,7 @@ weighs the Rust engine against fixing the current one.
 **How to read it.** Each item has an ID (reply with "A1, C1–C4, G2"), a value (★ to ★★★) and a rough cost (S: a node and its
 tests; M: a node plus new plumbing, or several nodes; L: a new subsystem). `?` marks something not verified against the code.
 
-**Built (marked ✓ in the tables)**: A1 to A4, B0 to B3, C1 to C4 and C10 to C13, D1 with G1, G2 and G4, E1, F1 and F2; since then also D3 (filter modes) and D8 (parametric EQ), from [SPEC-effects-round-2](active/SPEC-effects-round-2.md). What differs from the lists, and what it
+**Built (marked ✓ in the tables)**: A1 to A4, B0 to B3, C1 to C4 and C10 to C13, D1 with G1, G2 and G4, E1, F1, F2 and F8; since then also D3 (filter modes) and D8 (parametric EQ), from [SPEC-effects-round-2](active/SPEC-effects-round-2.md). What differs from the lists, and what it
 left behind:
 
 * **A3 (push button)** is the Switch's `trigger` mode; "latch" is not a separate mode, since a toggle plus the *Flip-flop* (C11) is a latch.
@@ -51,8 +54,8 @@ left behind:
 switch; parameter sockets on every numeric parameter; a global stage; math nodes (arithmetic, shaping, MIDI, unit conversions,
 sample & hold, smooth, quantize, map range, mix); a property editor, quick-add, node pictures; a panel built from control nodes;
 module controls; controls in note graphs. Sound nodes: oscillator (sine, saw, square, triangle; detune; pitch input), LFO
-(sine, triangle, saw, square, random), ADSR, filter (low, high, band pass), delay with feedback, reverb, stereo reverb,
-ping-pong, width, pan, gain, mono sum, sampler (one-shot, hold, loop). Note nodes: arpeggiator, chord, echo, scale lock,
+(sine, triangle, saw, square, random), ADSR, filter (low, high, band pass), delay with feedback, reverb (with a spread between channels),
+ping-pong, width, pan, gain, downmix, sampler (one-shot, hold, loop). Note nodes: arpeggiator, chord, echo, scale lock,
 transpose, velocity, range split, clip and track notes.
 
 ## Facts the lists rest on
@@ -164,7 +167,7 @@ entry in the quick-add picker would surface them (E8).
 | F5 | Automation: record a control's movements. | ★★ | M |
 | F6 | Wire colours by kind; a probe that shows a wire's current value. | ★★ | S |
 | F7 | Comment and frame nodes; align; duplicate. | ★ | S |
-| F8 | Golden-render tests: render patches offline and compare, to catch silent DSP regressions. | ★★ | M |
+| F8 ✓ | Golden-render tests: render patches offline and compare, to catch silent DSP regressions. Built for the engine PI as 61 reference renders (`npm run golden`, [verification](dev/verification.md#golden-renders)); the hand-checked part, accepting an intended change by listening, stays ([ADR-0012](decisions/adr/0012-determinism.md) rule 8). | ★★ | M |
 
 Later, from the [pitch bend, aftertouch and CC spec](archive/midi-expression/SPEC-midi-expression.md#wishes-later)
 (per-note expression and MPE are [BACKLOG](BACKLOG.md) D2, MIDI output D1):
@@ -255,13 +258,12 @@ extras come before the FM module, and the filter modes before the auto-wah). Run
    level: drive then a make-up gain, and oversampling is out of scope (say so in the words).
 2. **Bitcrusher** (D2/G12): `bits` (1 to 16), sample-rate reduction (a hold of 1 to 64 samples, or a rate in Hz), `mix`.
 3. **Chorus / flanger** (D7): one node, a modulated delay line (`delay` ms, `depth` ms, `rate`, `feedback`, `mix`; a flanger is a short delay with
-   feedback). `stereoCapable` like the Delay; the delay time already has a socket, so the LFO can also be wired in.
+   feedback). It has a stereo toggle like the Delay; the delay time already has a socket, so the LFO can also be wired in.
 4. **Stutter** (G9): captures the last `slice` ms (10 to 1000) when its `gate` input rises and loops that slice while the gate is high, then passes
    the input again; a short crossfade at the seam. Slice in milliseconds, or in beats now that `ProcessContext.tempo` exists (the Clock's `beat`
    unit is the model). A *Switch* in trigger or momentary mode drives it.
 5. **More filter modes** (D3): notch, all-pass, peak, low shelf, high shelf, in the existing `filter` node. **Append** them to the mode list
-   (saved projects store the index) and add a `gain` parameter (dB, +-24, used by peak and shelves). The filter picture (`ui/patcher/previews/filter.ts`)
-   has its own copy of the mode list and `responseDb`: update both. A 24 dB slope (two biquads) is a possible follow-up.
+   (saved projects store the index) and add a `gain` parameter (dB, +-24, used by peak and shelves).
 
 **Oscillator and math**
 6. **Oscillator extras** (D4/D5): `width` (pulse width, 0.05 to 0.95, default 0.5 = today's square), a `pm` input (phase modulation, in cycles,

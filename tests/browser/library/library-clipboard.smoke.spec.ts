@@ -27,7 +27,7 @@ test('⌘C then ⌘V copies a Factory sound into a folder; ⌘X marks it, Esc cl
 
   // The Factory's Kick, copied, then pasted on Kit.
   const factory = treeRow(panel, 'Factory')
-  await expect(factory).toHaveAttribute('aria-label', 'Factory, 49 items')
+  await expect(factory).toHaveAttribute('aria-label', 'Factory, 50 items')
   await opened(factory)
   await opened(treeRow(panel, 'Drums'))
   await exactRow(panel, 'Kick').click()
@@ -83,7 +83,7 @@ test('three selected items drag into a folder at once, and onto a track they are
 
   // Three Factory drums, selected with ⇧ and copied in by ⌘C, ⌘V.
   const factory = treeRow(panel, 'Factory')
-  await expect(factory).toHaveAttribute('aria-label', 'Factory, 49 items')
+  await expect(factory).toHaveAttribute('aria-label', 'Factory, 50 items')
   await opened(factory)
   await opened(treeRow(panel, 'Drums'))
   await exactRow(panel, 'Clap').click()

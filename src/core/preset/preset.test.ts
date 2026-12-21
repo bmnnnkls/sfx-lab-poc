@@ -23,6 +23,37 @@ const setup = () => {
   return { p, scope, target }
 }
 describe('snapshots and immutable embedded presets', () => {
+  it('keeps a structural parameter (Reverb’s Spread) in a snapshot, though it is no lane or mapping target', () => {
+    let p = createEmptyProject()
+    const track = p.tracks[0] as InstrumentTrack
+    p = editPatchAt(p, { trackId: track.id }, () => ({ nodes: [{ ...createNode('reverb', 0, 0), id: 'verb', params: { ...createNode('reverb', 0, 0).params, spread: 0.25 } }], connections: [] }))
+    const scope = { owner: { kind: 'track' as const, trackId: track.id }, domain: 'patch' as const }
+    const target: ControlTarget = { kind: 'graph', owner: scope.owner, domain: 'patch', path: [], nodeId: 'verb', nodeType: 'reverb', paramId: 'spread' }
+    const snapshot = captureSnapshot(p, scope, 'A')
+    expect(snapshot.values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(target))?.value).toBe(0.25)
+    const recalled = recallSnapshot(editControlBase(p, target, 1).project, snapshot)
+    expect(recalled.issues).toEqual([])
+    expect(resolveControlTarget(recalled.project, target)).toMatchObject({ baseValue: 0.25 })
+  })
+
+  it('morphs Spread and Downmix’s Layout together by holding each: the start value below the middle, the end value from it', () => {
+    let p = createEmptyProject()
+    const track = p.tracks[0] as InstrumentTrack
+    p = editPatchAt(p, { trackId: track.id }, () => ({ nodes: [{ ...createNode('reverb', 0, 0), id: 'verb' }, { ...createNode('downmix', 0, 0), id: 'mix' }], connections: [] }))
+    const scope = { owner: { kind: 'track' as const, trackId: track.id }, domain: 'patch' as const }
+    const target = (nodeId: string, nodeType: string, paramId: string): ControlTarget => ({ kind: 'graph', owner: scope.owner, domain: 'patch', path: [], nodeId, nodeType, paramId })
+    const spread = target('verb', 'reverb', 'spread'), layout = target('mix', 'downmix', 'layout')
+    const a = captureSnapshot(p, scope, 'A')
+    const b = captureSnapshot(editControlBase(editControlBase(p, spread, 1).project, layout, 1).project, scope, 'B')
+    const at = (amount: number, wanted: ControlTarget) => morphSnapshots(p, a, b, amount).values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(wanted))!.value
+    const start = (wanted: ControlTarget) => a.values.find((entry) => JSON.stringify(entry.target) === JSON.stringify(wanted))!.value
+    for (const wanted of [spread, layout]) {
+      expect(start(wanted)).not.toBe(1)
+      expect([0, 0.25, 0.49].map((amount) => at(amount, wanted))).toEqual([start(wanted), start(wanted), start(wanted)])
+      expect([0.5, 0.75, 1].map((amount) => at(amount, wanted))).toEqual([1, 1, 1])
+    }
+  })
+
   it('saves two sounds, recalls and reloads both with independent instance bases and snapshot CRUD', () => {
     const { p, scope, target } = setup()
     const a = captureSnapshot(p, scope, 'A'), changed = editControlBase(p, target, 3000).project, b = captureSnapshot(changed, scope, 'B')
@@ -145,20 +176,19 @@ describe('snapshots and immutable embedded presets', () => {
     expect(usedSampleIds(project)).toEqual([sample('a').id, sample('c').id])
     expect(projectSampleDependencies(project)).toEqual([sample('a').id, sample('c').id, sample('b').id])
   })
-  it('round trips v6, explicitly migrates older unknown fields and bounds hostile saved state', () => {
+  it('round trips and bounds hostile saved state', () => {
     const { p, scope } = setup()
     let project = saveProjectPreset(putSnapshot(p, captureSnapshot(p, scope, 'A')), scope, 'Preset A')
     project = editSampleBinding(project, { target: enumerateSampleTargets(p)[0]!, sampleId: sample('b').id })
     const fixture = serializeProject(project, 2)
     expect(read(project)).toEqual(project)
     const raw = JSON.parse(fixture)
-    for (const version of [1, 2, 3, 4, 5]) { const r = parseProject(JSON.stringify({ ...raw, version })); expect(r.ok && r.project.presets).toBeUndefined() }
     raw.project.snapshots[0].values.push({ value: 'bad', target: {} })
     raw.project.sampleBindings.push({ target: {}, sampleId: 'x' })
     raw.project.assetRevisions.push({ id: 'bad', payload: {} })
     const hostile = parseProject(JSON.stringify(raw))
     expect(hostile.ok && hostile.warnings.length).toBeGreaterThanOrEqual(3)
-    const committed = parseProject(readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8'))
+    const committed = parseProject(readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8'))
     expect(committed.ok && committed.warnings).toEqual([])
   })
 })
@@ -178,8 +208,12 @@ it('remaps snapshot routes for root, nested and shared-definition group/unlink w
     const reloaded = read(changed)
     for (const snapshot of reloaded.snapshots!) expect(recallSnapshot(reloaded, snapshot).issues).toEqual([])
     expect(() => morphSnapshots(reloaded, reloaded.snapshots![0]!, reloaded.snapshots![1]!, 0.5)).not.toThrow()
-    // Both uses of the shared definition retain their saved values.
-    expect(reloaded.snapshots![0]!.values.length).toBe(a.values.length)
+    // Both uses of the shared definition retain their saved values. A use unlinked at the root takes its own switch with it (I4b
+    // step 1: a use's `active` is a target, and the use is gone), so the snapshot holds one value less, that one.
+    const unlinked = changed === variants[2]
+    const gone = a.values.filter((entry) => entry.target.kind === 'graph' && entry.target.path.length === 0 && entry.target.nodeId === 'left' && entry.target.nodeType === 'module')
+    expect(gone.map((entry) => entry.target.kind === 'graph' && entry.target.paramId)).toEqual(['active'])
+    expect(reloaded.snapshots![0]!.values.length).toBe(a.values.length - (unlinked ? 1 : 0))
   }
 })
 it('keeps unrelated and already-stale snapshot routes through history and a project package round trip', async () => {

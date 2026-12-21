@@ -51,7 +51,7 @@ A group is always a folder, and can also sum its tracks into a **bus** ([round
   `withViewOf(restored, current)`, which keeps what shows now for every group and track both have. So an undo of a note
   edit doesn't unfold a group, and the Tracks tree can collapse on ← without filling the history. One flag per group,
   shared by every view.
-* **Files.** Format version 10; the v9→v10 migration strips `groups`, `groupId` and `hidden`. `sanitize-groups.ts` drops
+* **Files.** Format version 10 (the v9→v10 migration, which stripped `groups`, `groupId` and `hidden`, went with the chain at v16). `sanitize-groups.ts` drops
   a group without an id of its own (or with a track's), makes an unknown colour the first, clears a parent that is
   missing, closes a cycle or nests too deep, and a group on a return or to a missing group; then `normalizeTrackGroups`
   drops groups without tracks and brings members together. Each repair warns. Round 8 added `muted`, `soloed` (only a
@@ -60,7 +60,7 @@ A group is always a folder, and can also sum its tracks into a **bus** ([round
   `repairTrackReferences` and `repairSendLevels` take the groups: tracks are judged among themselves, then a bus's
   Sends, Track audio inputs and knobs with the routing, so a loop through a bus loses the bus's pointer, with a warning
   naming the group. A round-7 build reading a round-8 file drops the bus and the flags silently. The fixtures
-  `v10-track-groups` and `v10-group-buses` load without warnings.
+  `v16-track-groups` and `v16-group-buses` load without warnings.
 * **Actions.** A `group` subject (`state/actions/group.ts`): *Collapse*/*Expand*, *Open effects* (with a bus), *Rename*,
   *Sum to a bus*/*Remove bus* (its tooltip says that removing discards the bus's effects), *Mute*/*Unmute*,
   *Solo*/*Unsolo*, *Colour* ▸, *Move up*, *Move down*, *Hide tracks*/*Show tracks*, *Ungroup*, *Delete group and tracks*.

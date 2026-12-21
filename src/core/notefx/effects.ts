@@ -1,6 +1,6 @@
 import type { ParamSpec } from '../dsp'
-import { clamp } from '../shared'
-import { MappingProcessor, type MappedNote } from './stateless'
+import type { NoteEvents } from '../session'
+import { MappingProcessor } from './stateless'
 import { NOTE_IN, NOTE_OUT, type NoteNodeDefinition } from './types'
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
@@ -30,21 +30,24 @@ export const CHORDS = {
 } as const
 const CHORD_NAMES = Object.keys(CHORDS) as (keyof typeof CHORDS)[]
 
-const clampVelocity = (value: number): number => clamp(value, 0.01, 1)
-
 // ---- Transpose
 
 const TRANSPOSE_PARAMS: readonly ParamSpec[] = [
   { id: 'semitones', label: 'Semitones', min: -24, max: 24, default: 0, step: 1, unit: 'st' },
 ]
 
+/** Where each parameter's value is in `ParamStore.values` (read there: `get` returns a double, boxed where it isn't inlined). */
+const SEMITONES = TRANSPOSE_PARAMS.findIndex((param) => param.id === 'semitones')
+
 class Transpose extends MappingProcessor {
   constructor() {
     super(TRANSPOSE_PARAMS)
   }
 
-  protected map(pitch: number, velocity: number): MappedNote[] {
-    return [{ pitch: pitch + Math.round(this.params.get('semitones')), velocity }]
+  protected map(input: NoteEvents, row: number): number {
+    this.pitches[0] = (input.pitch[row] as number) + Math.round(this.params.values[SEMITONES] as number)
+    this.velocities[0] = input.velocity[row] as number
+    return 1
   }
 }
 
@@ -55,12 +58,17 @@ const SCALE_PARAMS: readonly ParamSpec[] = [
   { id: 'scale', label: 'Scale', min: 0, max: SCALE_NAMES.length - 1, default: 1, step: 1, options: SCALE_NAMES },
 ]
 
+const ROOT = SCALE_PARAMS.findIndex((param) => param.id === 'root')
+const SCALE = SCALE_PARAMS.findIndex((param) => param.id === 'scale')
+
+/** Whether `candidate` is in `scale` from `root`. Out of `snapToScale`, where a closure would allocate a context per call. */
+const inScale = (candidate: number, root: number, scale: readonly number[]): boolean => scale.includes((((candidate - root) % 12) + 12) % 12)
+
 /** The pitch nearest to `pitch` that is in the scale (a tie goes down). */
 export const snapToScale = (pitch: number, root: number, scale: readonly number[]): number => {
-  const inScale = (candidate: number) => scale.includes((((candidate - root) % 12) + 12) % 12)
   for (let distance = 0; distance <= 6; distance++) {
-    if (inScale(pitch - distance)) return pitch - distance
-    if (inScale(pitch + distance)) return pitch + distance
+    if (inScale(pitch - distance, root, scale)) return pitch - distance
+    if (inScale(pitch + distance, root, scale)) return pitch + distance
   }
   return pitch
 }
@@ -70,9 +78,12 @@ class ScaleLock extends MappingProcessor {
     super(SCALE_PARAMS)
   }
 
-  protected map(pitch: number, velocity: number): MappedNote[] {
-    const scale = SCALES[SCALE_NAMES[Math.round(this.params.get('scale'))] ?? 'major']
-    return [{ pitch: snapToScale(pitch, Math.round(this.params.get('root')), scale), velocity }]
+  protected map(input: NoteEvents, row: number): number {
+    const scale = SCALES[SCALE_NAMES[Math.round(this.params.values[SCALE] as number)] ?? 'major']
+    // The root as a whole number (it is 0 to 11), so no double crosses the call.
+    this.pitches[0] = snapToScale(input.pitch[row] as number, Math.round(this.params.values[ROOT] as number) | 0, scale)
+    this.velocities[0] = input.velocity[row] as number
+    return 1
   }
 }
 
@@ -82,14 +93,21 @@ const CHORD_PARAMS: readonly ParamSpec[] = [
   { id: 'chord', label: 'Chord', min: 0, max: CHORD_NAMES.length - 1, default: 2, step: 1, options: CHORD_NAMES },
 ]
 
+const CHORD = CHORD_PARAMS.findIndex((param) => param.id === 'chord')
+
 class Chord extends MappingProcessor {
   constructor() {
     super(CHORD_PARAMS)
   }
 
-  protected map(pitch: number, velocity: number): MappedNote[] {
-    const intervals = CHORDS[CHORD_NAMES[Math.round(this.params.get('chord'))] ?? 'major']
-    return intervals.map((interval) => ({ pitch: pitch + interval, velocity }))
+  protected map(input: NoteEvents, row: number): number {
+    const intervals: readonly number[] = CHORDS[CHORD_NAMES[Math.round(this.params.values[CHORD] as number)] ?? 'major']
+    const pitch = input.pitch[row] as number
+    for (let k = 0; k < intervals.length; k++) {
+      this.pitches[k] = pitch + (intervals[k] as number)
+      this.velocities[k] = input.velocity[row] as number
+    }
+    return intervals.length
   }
 }
 
@@ -100,13 +118,22 @@ const VELOCITY_PARAMS: readonly ParamSpec[] = [
   { id: 'offset', label: 'Offset', min: -1, max: 1, default: 0, step: 0.01 },
 ]
 
+const VELOCITY_SCALE = VELOCITY_PARAMS.findIndex((param) => param.id === 'scale')
+const VELOCITY_OFFSET = VELOCITY_PARAMS.findIndex((param) => param.id === 'offset')
+
 class Velocity extends MappingProcessor {
   constructor() {
     super(VELOCITY_PARAMS)
   }
 
-  protected map(pitch: number, velocity: number): MappedNote[] {
-    return [{ pitch, velocity: clampVelocity(velocity * this.params.get('scale') + this.params.get('offset')) }]
+  /** The velocity scaled, offset and kept in 0.01 to 1: `clamp(value, 0.01, 1)` written out (a tier that calls `Math.min` and `Math.max` boxes their result). */
+  protected map(input: NoteEvents, row: number): number {
+    const values = this.params.values
+    const value = (input.velocity[row] as number) * (values[VELOCITY_SCALE] as number) + (values[VELOCITY_OFFSET] as number)
+    const raised = value !== value ? value : value > 0.01 ? value : 0.01
+    this.pitches[0] = input.pitch[row] as number
+    this.velocities[0] = raised !== raised ? raised : raised < 1 ? raised : 1
+    return 1
   }
 }
 

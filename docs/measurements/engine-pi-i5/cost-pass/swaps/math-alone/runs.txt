@@ -1,0 +1,28 @@
+run 1: a  16:03  1 user, load averages: 5.40 4.68 4.51
+node/quantize                   0.731 us/block
+node/smooth                     0.532 us/block
+node/compare                    0.657 us/block
+node/controlDelay               0.841 us/block
+node/follower                   0.827 us/block
+load 5.40 4.68 4.51 -> 5.40 4.68 4.51  (/private/tmp/claude-502/t/a)
+run 2: b  16:03  1 user, load averages: 5.40 4.68 4.51
+node/quantize                   0.575 us/block
+node/smooth                     0.522 us/block
+node/compare                    0.513 us/block
+node/controlDelay               0.612 us/block
+node/follower                   0.532 us/block
+load 5.40 4.68 4.51 -> 5.40 4.68 4.51  (/private/tmp/claude-502/t/b)
+run 3: b  16:03  1 user, load averages: 5.40 4.68 4.51
+node/quantize                   0.846 us/block
+node/smooth                     0.571 us/block
+node/compare                    0.788 us/block
+node/controlDelay               0.647 us/block
+node/follower                   0.575 us/block
+load 5.40 4.68 4.51 -> 5.40 4.68 4.51  (/private/tmp/claude-502/t/b)
+run 4: a  16:03  1 user, load averages: 5.40 4.68 4.51
+node/quantize                   0.667 us/block
+node/smooth                     0.537 us/block
+node/compare                    0.630 us/block
+node/controlDelay               0.643 us/block
+node/follower                   0.536 us/block
+load 5.29 4.67 4.51 -> 5.29 4.67 4.51  (/private/tmp/claude-502/t/a)
