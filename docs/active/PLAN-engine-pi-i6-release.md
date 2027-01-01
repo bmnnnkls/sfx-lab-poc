@@ -693,7 +693,7 @@ so the patcher's pan and zoom, kept by track id, may carry over from one project
 
 Against the check: no old structure is left without a name and a reason (decisions row 409); 26 of 61 renders moved, 26 the same
 by the measures, 0 open, 0 different; off the shipped settings the highest keys of two patches and two knobs turned live differ,
-kept by the coordinator and told to the owner
+kept, by the owner's word on 2027-01-01
 ([the list](../measurements/engine-pi-i6/steps-7-to-10-moved-renders.md)); no scene costs more
 ([the CPU](../measurements/engine-pi-i6/README.md)). The step texts did not name two more fixtures the rebuild moves: `shipped-channels.json`
 (24 graphs) and the pins of `wire-signatures.test.ts`; `shipped-signatures-v3.json` stays as the bump's proof and the
