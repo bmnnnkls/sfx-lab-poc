@@ -1,0 +1,1049 @@
+{
+  "version": 1,
+  "commit": "975494b8f88b484b0b341e792c9cc2475b9ad482",
+  "renders": [
+    {
+      "id": "low-light/scene-1-intro",
+      "group": "low-light",
+      "options": {
+        "scene": 0,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 560640,
+      "peakDb": -2.8551360416433083,
+      "sha256": "cbe2f5df4a1ecb01144cdfe59bce004a9979deb71849709d1158c87a2875d0ad",
+      "fingerprint": "fingerprints/low-light/scene-1-intro.json"
+    },
+    {
+      "id": "low-light/scene-2-groove",
+      "group": "low-light",
+      "options": {
+        "scene": 1,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 536628,
+      "peakDb": -2.8840767258316973,
+      "sha256": "e967e49bf053ef929061274c76f838f219ff84e3ed358a823b7760974cd410fc",
+      "fingerprint": "fingerprints/low-light/scene-2-groove.json"
+    },
+    {
+      "id": "low-light/scene-3-stab",
+      "group": "low-light",
+      "options": {
+        "scene": 2,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 536675,
+      "peakDb": -2.801253289531362,
+      "sha256": "5fc28a8698b3e98e2dbfa1a1436b2cca44291e56cc06628d92900785bc9e7d38",
+      "fingerprint": "fingerprints/low-light/scene-3-stab.json"
+    },
+    {
+      "id": "low-light/scene-4-hook",
+      "group": "low-light",
+      "options": {
+        "scene": 3,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 536655,
+      "peakDb": -2.687557703366006,
+      "sha256": "59ea5568348f9bf7a8919416194b0cc0822f920eeffc923761f9eb2ab56b7aac",
+      "fingerprint": "fingerprints/low-light/scene-4-hook.json"
+    },
+    {
+      "id": "low-light/scene-5-break",
+      "group": "low-light",
+      "options": {
+        "scene": 4,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 560640,
+      "peakDb": -6.2754698184288396,
+      "sha256": "a19a4f418f29ff949dcd2543ca44318a50856e57541a25465b6a673fe94be8e3",
+      "fingerprint": "fingerprints/low-light/scene-5-break.json"
+    },
+    {
+      "id": "low-light/scene-6-build",
+      "group": "low-light",
+      "options": {
+        "scene": 5,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 560640,
+      "peakDb": -2.7758416538809714,
+      "sha256": "89382f6be114d0a63fcb22438688087c578d2adc62a7c54df811a2621ef6a76f",
+      "fingerprint": "fingerprints/low-light/scene-6-build.json"
+    },
+    {
+      "id": "low-light/scene-7-drop",
+      "group": "low-light",
+      "options": {
+        "scene": 6,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 536972,
+      "peakDb": -2.5016778972022466,
+      "sha256": "fa96cefa5a97b5383121365592e68c4896dfd4267816b01edd80768335fcb879",
+      "fingerprint": "fingerprints/low-light/scene-7-drop.json"
+    },
+    {
+      "id": "low-light/scene-8-outro",
+      "group": "low-light",
+      "options": {
+        "scene": 7,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 560640,
+      "peakDb": -2.7581264449877962,
+      "sha256": "15d2721205513b1a87e04e763e358cb8d0d0786534685ccca0264859da5cdc3b",
+      "fingerprint": "fingerprints/low-light/scene-8-outro.json"
+    },
+    {
+      "id": "glass-rain/scene-1-fog",
+      "group": "glass-rain",
+      "options": {
+        "scene": 0,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -11.578444055567601,
+      "sha256": "9815081b9fb8449c9363089d07eed492b7fb0f97e39dd5799198295f5739eb33",
+      "fingerprint": "fingerprints/glass-rain/scene-1-fog.json"
+    },
+    {
+      "id": "glass-rain/scene-2-rain",
+      "group": "glass-rain",
+      "options": {
+        "scene": 1,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -7.043424315950281,
+      "sha256": "2364020d6b0baf04b085aedecaecc1efb1573f9d36db4670b8002f29e6fc253b",
+      "fingerprint": "fingerprints/glass-rain/scene-2-rain.json"
+    },
+    {
+      "id": "glass-rain/scene-3-glass",
+      "group": "glass-rain",
+      "options": {
+        "scene": 2,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -4.369297815488596,
+      "sha256": "5bd5980ef3eaea261c8bc648e3dfe36636123dc807a0e6fe1aaa8ec65ba2ebbc",
+      "fingerprint": "fingerprints/glass-rain/scene-3-glass.json"
+    },
+    {
+      "id": "glass-rain/scene-4-garden",
+      "group": "glass-rain",
+      "options": {
+        "scene": 3,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -2.718459545079887,
+      "sha256": "6c7156d62f41eeec1dff06c8af87534f2da835a12cd7d248447af9bd58da513c",
+      "fingerprint": "fingerprints/glass-rain/scene-4-garden.json"
+    },
+    {
+      "id": "glass-rain/scene-5-storm",
+      "group": "glass-rain",
+      "options": {
+        "scene": 4,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -1.8688656990266077,
+      "sha256": "33008cbc16bb597fe1d3d220d0648bbe700db910035c58dc2438638fbfb8fdad",
+      "fingerprint": "fingerprints/glass-rain/scene-5-storm.json"
+    },
+    {
+      "id": "glass-rain/scene-6-clearing",
+      "group": "glass-rain",
+      "options": {
+        "scene": 5,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 692870,
+      "peakDb": -8.954244716076808,
+      "sha256": "7766e0707a754ea2a2dad12c3b780551a91d69c47f47a881dffb9544bcc2e8e0",
+      "fingerprint": "fingerprints/glass-rain/scene-6-clearing.json"
+    },
+    {
+      "id": "demo/scene-1",
+      "group": "demo",
+      "options": {
+        "scene": 0,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 545925,
+      "peakDb": -5.678017099975112,
+      "sha256": "e361c6b15017b304e263894e97d3d08bbcc8e60d5fdc77c95511b85c58d1b0c1",
+      "fingerprint": "fingerprints/demo/scene-1.json"
+    },
+    {
+      "id": "demo/scene-2",
+      "group": "demo",
+      "options": {
+        "scene": 1,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 545123,
+      "peakDb": -7.117208995798075,
+      "sha256": "cbf394309482b5cf0497257904296ce21b476ad9e1724bcc854a13d48c99cdae",
+      "fingerprint": "fingerprints/demo/scene-2.json"
+    },
+    {
+      "id": "demo/scene-3",
+      "group": "demo",
+      "options": {
+        "scene": 2,
+        "bars": 4,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 523049,
+      "peakDb": -10.856891082681521,
+      "sha256": "32718dac6d405f30ec42ffa1248e2e6ba067c86a633327baf94a9857f07ff3df",
+      "fingerprint": "fingerprints/demo/scene-3.json"
+    },
+    {
+      "id": "starters/basic-synth",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 587827,
+      "peakDb": -0.18075960322987966,
+      "sha256": "452f112c18241073d17085689ca4b14e1bd7250fc81188954820e87c678c2be4",
+      "fingerprint": "fingerprints/starters/basic-synth.json"
+    },
+    {
+      "id": "starters/fm-bell",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 646809,
+      "peakDb": -0.8082253416796983,
+      "sha256": "7ddfb2529f2eb68e940929ec2639cebc20b89885f72f56ea18fa39137c116dcc",
+      "fingerprint": "fingerprints/starters/fm-bell.json"
+    },
+    {
+      "id": "starters/noise-sweep",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 584187,
+      "peakDb": -7.068055348991226,
+      "sha256": "e9257b762e0efae53dc4895efafec8fa0a03d48a4bc787146cef006dae8a16f0",
+      "fingerprint": "fingerprints/starters/noise-sweep.json"
+    },
+    {
+      "id": "starters/sine-sub",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580280,
+      "peakDb": -0.33176330570700485,
+      "sha256": "b632d84ca9e1ce14782bfa9d9d3505391e75f6fa0728c600599154482305f7dd",
+      "fingerprint": "fingerprints/starters/sine-sub.json"
+    },
+    {
+      "id": "starters/expressive-lead",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 590512,
+      "peakDb": -1.4111138919342943,
+      "sha256": "13eec4c25e34116083e7d20dfdba0e1965074216036a8cdb1a1a1f888105d076",
+      "fingerprint": "fingerprints/starters/expressive-lead.json"
+    },
+    {
+      "id": "starters/synced-delay",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 767982,
+      "peakDb": -1.1756843546398383,
+      "sha256": "33d3b2c724379b21a977a52d13bc99d4ee4d359989a5a94ea273ee05c2a58728",
+      "fingerprint": "fingerprints/starters/synced-delay.json"
+    },
+    {
+      "id": "starters/low-cut",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580526,
+      "peakDb": -0.5001800066545029,
+      "sha256": "5ea0d677fb4f47e2c17ab935371213b02a88d86c454bcc29d2a81ce4a4ea2a6a",
+      "fingerprint": "fingerprints/starters/low-cut.json"
+    },
+    {
+      "id": "starters/widener",
+      "group": "starters",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580280,
+      "peakDb": -0.33176330570700485,
+      "sha256": "b632d84ca9e1ce14782bfa9d9d3505391e75f6fa0728c600599154482305f7dd",
+      "fingerprint": "fingerprints/starters/widener.json"
+    },
+    {
+      "id": "factory/drums/kick",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 584039,
+      "peakDb": -0.603656540647513,
+      "sha256": "07fc3569742b384ba878c8fe4ce7c0b2303821cd0e8d51d82f10fce9b86ddf73",
+      "fingerprint": "fingerprints/factory/drums/kick.json"
+    },
+    {
+      "id": "factory/drums/clap",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 577556,
+      "peakDb": -3.8508226283569584,
+      "sha256": "4f17874a017528387da8475514852411eddb3cb61ce342b53546cc8ab3929e86",
+      "fingerprint": "fingerprints/factory/drums/clap.json"
+    },
+    {
+      "id": "factory/drums/hat",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 576000,
+      "peakDb": -2.4259088400792064,
+      "sha256": "4141a39d70fc8a803e0f5a765ca82169d79d1075289ae9beb175c10bd7c1043e",
+      "fingerprint": "fingerprints/factory/drums/hat.json"
+    },
+    {
+      "id": "factory/drums/open-hat",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 579449,
+      "peakDb": -2.6296817310865976,
+      "sha256": "a1070a5ee356c850f1800234d14abc375345e3e6a711da7abfd5a6279910db7a",
+      "fingerprint": "fingerprints/factory/drums/open-hat.json"
+    },
+    {
+      "id": "factory/drums/shaker",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 576000,
+      "peakDb": -8.897705145933712,
+      "sha256": "bcecaa76c5c5b3b78f7a867824c0019403f3ba15af3d28659472bf1411a9e711",
+      "fingerprint": "fingerprints/factory/drums/shaker.json"
+    },
+    {
+      "id": "factory/drums/knocks",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 577112,
+      "peakDb": -1.0471523070776094,
+      "sha256": "19b1baae598ee80354211517f9bbb213bab45f3da2748bb5b7ea8be0dfd65297",
+      "fingerprint": "fingerprints/factory/drums/knocks.json"
+    },
+    {
+      "id": "factory/drums/crash",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 612693,
+      "peakDb": -0.9598375619273563,
+      "sha256": "67c725a3b02f8fcbfeb20a4afb78ec1bdfaaeeab183b05d3f78a01fe6f82530f",
+      "fingerprint": "fingerprints/factory/drums/crash.json"
+    },
+    {
+      "id": "factory/drums/heart",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580795,
+      "peakDb": -0.0286917130007777,
+      "sha256": "a79a0f0d6cef37653c97365b2a2dd2b47b8145f1a6c76ed4c9bea3c8d6b06ce9",
+      "fingerprint": "fingerprints/factory/drums/heart.json"
+    },
+    {
+      "id": "factory/bass/bass",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 577352,
+      "peakDb": -2.8089660580360425,
+      "sha256": "eaa3ea133803a7652c6534a1761142997a967fe9038b7efe2cd84df13a02b349",
+      "fingerprint": "fingerprints/factory/bass/bass.json"
+    },
+    {
+      "id": "factory/bass/sub",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 617371,
+      "peakDb": -7.450194855223087,
+      "sha256": "306f301d2fb1bcbcaf90980aaedbcedce3fd44427801e1adfa31bdbed478b1d8",
+      "fingerprint": "fingerprints/factory/bass/sub.json"
+    },
+    {
+      "id": "factory/keys-and-synths/organ-stab",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 577957,
+      "peakDb": -0.21293194946289049,
+      "sha256": "aa05074d670b48064c77ff7a0ad80b1be4a296eab882a7e87f81f0cd33213e24",
+      "fingerprint": "fingerprints/factory/keys-and-synths/organ-stab.json"
+    },
+    {
+      "id": "factory/keys-and-synths/pluck",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 581387,
+      "peakDb": -1.2040871784871174,
+      "sha256": "56a7950b4b0c616f57c8f291d22bfd79c9498133f86ba22304d3c598bbf472a8",
+      "fingerprint": "fingerprints/factory/keys-and-synths/pluck.json"
+    },
+    {
+      "id": "factory/keys-and-synths/pad",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 584772,
+      "peakDb": -4.99465163971619,
+      "sha256": "f5bae1a3b707bc818ce3060f039bd792dd5cd2dca5bfaf610c9327d6d53c3eb0",
+      "fingerprint": "fingerprints/factory/keys-and-synths/pad.json"
+    },
+    {
+      "id": "factory/generative/bells",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 583170,
+      "peakDb": -3.478494457042655,
+      "sha256": "5de4dd4e3244dd467148c263b471b4bdce2e205e085395f91836c579ffc7355a",
+      "fingerprint": "fingerprints/factory/generative/bells.json"
+    },
+    {
+      "id": "factory/generative/drops",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 589179,
+      "peakDb": -4.652107131986291,
+      "sha256": "e56cd62359eb9c964060130cb13e1178844ca3412861f27d9ea6939dc7700c63",
+      "fingerprint": "fingerprints/factory/generative/drops.json"
+    },
+    {
+      "id": "factory/generative/ticks",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 576000,
+      "peakDb": -0.6433142272449743,
+      "sha256": "39fb7457ec34586578353510b6ee7ef37a60e480cf475fdfe770f30a7625201c",
+      "fingerprint": "fingerprints/factory/generative/ticks.json"
+    },
+    {
+      "id": "factory/textures/drone",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 581945,
+      "peakDb": -1.0250163224029785,
+      "sha256": "ab988c03e0cffadee5abd6578d40f36d67fbc7504832a2b5605da0d1d29c478e",
+      "fingerprint": "fingerprints/factory/textures/drone.json"
+    },
+    {
+      "id": "factory/textures/riser",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 576000,
+      "peakDb": -3.354131214420382,
+      "sha256": "47fafdbf0e656113351508697a346c96657583a3ac252acc45054aa5bf128173",
+      "fingerprint": "fingerprints/factory/textures/riser.json"
+    },
+    {
+      "id": "factory/textures/dust",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 581925,
+      "peakDb": -11.372199956982659,
+      "sha256": "c0b87db9491462bc2d2fedad8b7943a66f55111faa439b5c43ee6c3b022c84d5",
+      "fingerprint": "fingerprints/factory/textures/dust.json"
+    },
+    {
+      "id": "factory/textures/rain",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 628780,
+      "peakDb": -1.364139957895061,
+      "sha256": "fc8eb801140571c4af98c954a2c989b6d06813b44252046fc7eca32a808e7d4b",
+      "fingerprint": "fingerprints/factory/textures/rain.json"
+    },
+    {
+      "id": "factory/textures/wind",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 741917,
+      "peakDb": -28.96526142651457,
+      "sha256": "00ee4dd13ab4b8c57353a9f1d43590539c5545d166d2d53bd59ac8a00f3db3e6",
+      "fingerprint": "fingerprints/factory/textures/wind.json"
+    },
+    {
+      "id": "factory/effects/tracks/wander",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 580279,
+      "peakDb": -0.6386284243163621,
+      "sha256": "0f4403a67ae4dfbc12fd86ddcd1668aef2252ce781e2b2eab3083ee71521454f",
+      "fingerprint": "fingerprints/factory/effects/tracks/wander.json"
+    },
+    {
+      "id": "factory/effects/tracks/low-cut",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580526,
+      "peakDb": -0.5001800066545029,
+      "sha256": "5ea0d677fb4f47e2c17ab935371213b02a88d86c454bcc29d2a81ce4a4ea2a6a",
+      "fingerprint": "fingerprints/factory/effects/tracks/low-cut.json"
+    },
+    {
+      "id": "factory/effects/tracks/widener",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580280,
+      "peakDb": -0.33176330570700485,
+      "sha256": "b632d84ca9e1ce14782bfa9d9d3505391e75f6fa0728c600599154482305f7dd",
+      "fingerprint": "fingerprints/factory/effects/tracks/widener.json"
+    },
+    {
+      "id": "factory/effects/returns/room",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 643826,
+      "peakDb": -0.27946038638241305,
+      "sha256": "c84d6dc0c00c9d603e725e6ad3e755da0e259b37d978c3aea44b20c6c52b82f3",
+      "fingerprint": "fingerprints/factory/effects/returns/room.json"
+    },
+    {
+      "id": "factory/effects/returns/hall-low-light",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 768000,
+      "peakDb": -0.05056551838180148,
+      "sha256": "555de71a4b15c6d693b6a7a199606bf55d32343c9e8b4cedac1937c4533358d9",
+      "fingerprint": "fingerprints/factory/effects/returns/hall-low-light.json"
+    },
+    {
+      "id": "factory/effects/returns/hall-glass-rain",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 768000,
+      "peakDb": -0.08911032340884895,
+      "sha256": "e0a731d44da472cf56c06b982d8db6e1ded4d040504b5da6c897cf409a25a4ec",
+      "fingerprint": "fingerprints/factory/effects/returns/hall-glass-rain.json"
+    },
+    {
+      "id": "factory/effects/returns/echo",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 768000,
+      "peakDb": -0.31121975951935343,
+      "sha256": "965915864bac669c89ec0b055bac15d2a878ddb78fad9088c12470adf10eadfd",
+      "fingerprint": "fingerprints/factory/effects/returns/echo.json"
+    },
+    {
+      "id": "factory/effects/master/dj-filter",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580938,
+      "peakDb": -0.2835310758473997,
+      "sha256": "524670e9a8d8c8ff6dfdf6e7d6cc1b4f0bfafacf3b6170236849f762463cec5b",
+      "fingerprint": "fingerprints/factory/effects/master/dj-filter.json"
+    },
+    {
+      "id": "factory/effects/master/haze-and-hush",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580281,
+      "peakDb": -0.3318757226245536,
+      "sha256": "51b2ac7840a537541ac6962bfdc604f054e871c119d63b52292883cda59a476f",
+      "fingerprint": "fingerprints/factory/effects/master/haze-and-hush.json"
+    },
+    {
+      "id": "factory/starters/basic-synth",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 587827,
+      "peakDb": -0.18075960322987966,
+      "sha256": "452f112c18241073d17085689ca4b14e1bd7250fc81188954820e87c678c2be4",
+      "fingerprint": "fingerprints/factory/starters/basic-synth.json"
+    },
+    {
+      "id": "factory/starters/fm-bell",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 646809,
+      "peakDb": -0.8082253416796983,
+      "sha256": "7ddfb2529f2eb68e940929ec2639cebc20b89885f72f56ea18fa39137c116dcc",
+      "fingerprint": "fingerprints/factory/starters/fm-bell.json"
+    },
+    {
+      "id": "factory/starters/noise-sweep",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": true,
+      "frames": 584187,
+      "peakDb": -7.068055348991226,
+      "sha256": "e9257b762e0efae53dc4895efafec8fa0a03d48a4bc787146cef006dae8a16f0",
+      "fingerprint": "fingerprints/factory/starters/noise-sweep.json"
+    },
+    {
+      "id": "factory/starters/sine-sub",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 580280,
+      "peakDb": -0.33176330570700485,
+      "sha256": "b632d84ca9e1ce14782bfa9d9d3505391e75f6fa0728c600599154482305f7dd",
+      "fingerprint": "fingerprints/factory/starters/sine-sub.json"
+    },
+    {
+      "id": "factory/starters/expressive-lead",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 590512,
+      "peakDb": -1.4111138919342943,
+      "sha256": "13eec4c25e34116083e7d20dfdba0e1965074216036a8cdb1a1a1f888105d076",
+      "fingerprint": "fingerprints/factory/starters/expressive-lead.json"
+    },
+    {
+      "id": "factory/starters/synced-delay",
+      "group": "factory",
+      "options": {
+        "scene": 0,
+        "bars": 6,
+        "maxTail": 4,
+        "sampleRate": 48000,
+        "bitDepth": 32,
+        "normalize": false
+      },
+      "stochastic": false,
+      "frames": 767982,
+      "peakDb": -1.1756843546398383,
+      "sha256": "33d3b2c724379b21a977a52d13bc99d4ee4d359989a5a94ea273ee05c2a58728",
+      "fingerprint": "fingerprints/factory/starters/synced-delay.json"
+    }
+  ],
+  "skipped": [
+    {
+      "id": "demo/scene-4",
+      "reason": "an empty scene"
+    }
+  ]
+}

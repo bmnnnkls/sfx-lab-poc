@@ -699,4 +699,5 @@ kept by the coordinator and told to the owner
 (24 graphs) and the pins of `wire-signatures.test.ts`; `shipped-signatures-v3.json` stays as the bump's proof and the
 127 of 272 signatures that moved are in `shipped-signatures-i6-content.json`. New: `compare-hearing.ts`. `resOfQ` is gone.
 Gate before the retake: typecheck clean; 8580 unit tests, the 26 moved renders failing on their bytes alone; the preset gate
-50; smoke 286; 192 doc files resolve. The audio specs did not run: no engine, DSP, instrument or audio code changed.
+50; smoke 286; 192 doc files resolve. The audio specs did not run: no engine, DSP, instrument or audio code changed. Commit: `975494b`; the reference set
+retaken at it, in the commit after.
