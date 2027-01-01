@@ -661,3 +661,8 @@ stays; `upload-pages-artifact` leaves dotfiles out since v4, and the build write
 them; step 17's deploy is their first. No test was run locally, at the owner's word; the pull request's CI run is
 the check. Decisions 7 and 8 and the rest of 11 (X44, X47, X46 before the tag) were signed off the same day.
 Commit: this entry's.
+
+Step 6, second half: the merge. The owner merged pull request 11 on 2027-01-01 as a merge commit, `accb345`, so the
+hashes this ledger names are on `main`. The check, read by the coordinator: `main`'s tree is the branch's at `fb390a8`
+(`3ace47e` both); CI on `main` is green at `accb345` (run 53134592975); its deploy job was skipped and the last deployment
+is still `534bcfa` of 2026-11-07, so the site serves the old build. Part A is done. Commit: this entry's.
