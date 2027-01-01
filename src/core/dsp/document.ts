@@ -1,4 +1,4 @@
-import type { NodeCategory, ParamSpec, PortSpec } from './types'
+import type { NodeCategory } from './types'
 
 /**
  * The words that go with a node: what it is for, where the picker files it, what each port and parameter does. Kept in
@@ -21,7 +21,7 @@ const described = <T extends { id: string }>(items: readonly T[], words: Readonl
 
 /** The definition with its words attached (a copy); the definition itself when there are none for it. */
 export const documented = <
-  T extends { inputs: readonly PortSpec[]; outputs: readonly PortSpec[]; params: readonly ParamSpec[] },
+  T extends { inputs: readonly { id: string }[]; outputs: readonly { id: string }[]; params: readonly { id: string }[] },
 >(
   definition: T,
   docs: NodeDocs | undefined,

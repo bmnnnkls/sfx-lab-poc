@@ -1,8 +1,11 @@
+import type { Quality } from '../dsp'
 import type { Project } from '../project'
 import { arrangementEnd } from '../project'
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
 import { type SampleData, type WavBitDepth, encodeWavChannels } from '../sample'
 import { diffProject } from '../sync'
 import { Engine } from './engine'
+import { declaresGap } from './tail'
 
 /**
  * Offline bounce: the project rendered by the very `Engine` the audio worklet runs, faster than real time and with no browser, so
@@ -10,7 +13,9 @@ import { Engine } from './engine'
  *
  * Where it ends. Clips loop forever, so the bounce decides: it plays `bars` bars (the *body*), then stops the transport, as the Stop
  * button does (notes are released, audio clips fade in 5 ms), and keeps rendering the *tail* until the output has stayed under -80 dB
- * for a quarter of a second, but at most `maxTail` seconds, so envelopes, reverbs and delays are not cut. The file ends at the last
+ * for a quarter of a second, but at most `maxTail` seconds, so envelopes, reverbs and delays are not cut. A project with a node that can
+ * fall silent and sound again (ADR-0005 `gapSeconds`: a delay, a ping-pong) renders all of `maxTail`, since gaps add up through nodes in
+ * series and no quiet stretch proves the last echo has come; the file is trimmed all the same. The file ends at the last
  * sample above -80 dB, and is never shorter than the body. A patch that never goes quiet (a clock or noise wired to the output)
  * runs the tail to `maxTail`; set it to 0 to get the body only.
  *
@@ -19,8 +24,12 @@ import { Engine } from './engine'
  * plays — looping regions included, each cut by the next region on its track.
  */
 
-/** The project is in 4/4 everywhere (the launch grid, the piano roll's ruler), so a bar is four beats. */
-export const BEATS_PER_BAR = 4
+/**
+ * A bar is four beats until the project has a time signature (BACKLOG G7). The engine holds the live value (`beatsPerBar`) and the
+ * bounce reads it from there; this constant stays for the screens that lay out bars (the ruler, the timeline, the export dialog's
+ * limits) and for the defaults below.
+ */
+export const BEATS_PER_BAR = DEFAULT_BEATS_PER_BAR
 
 export const BOUNCE_SAMPLE_RATES = [44100, 48000] as const
 export type BounceSampleRate = (typeof BOUNCE_SAMPLE_RATES)[number]
@@ -37,6 +46,16 @@ export interface BounceOptions {
   readonly sampleRate?: BounceSampleRate
   /** How many bars of the loop to play before the tail; may be fractional (a 2-beat clip is 0.5). Default: the longest clip of the scope, once through. */
   readonly bars?: number
+  /**
+   * Beats in a bar, for the engine that renders and for how `bars` count: 1 to 32, anything else is the default `BEATS_PER_BAR` (4). It is here until the
+   * project has a time signature (BACKLOG G7), when the bounce takes it from the project.
+   */
+  readonly beatsPerBar?: number
+  /**
+   * The quality the nodes are built at, over the project's own (ADR-0011 rule 3): *Export at high quality* passes `high`, and the library's preview passes the open project's. Default: the
+   * project's, as it was heard.
+   */
+  readonly quality?: Quality
   /** The most seconds of tail to add after the last bar. Default 10; 0 for none. */
   readonly maxTail?: number
   /** Scale the peak to -1 dBFS. Default off. Silence is left silent. */
@@ -105,17 +124,25 @@ const scopeBeats = (project: Project, scope: BounceScope): number[] => {
   return [clip.lengthBeats]
 }
 
+/** The bar lengths a bounce accepts, in beats; with `MAX_BOUNCE_BARS` they keep the body at 2048 beats at most, and `bars` able to reach its minimum. */
+export const MIN_BOUNCE_BEATS_PER_BAR = 1
+export const MAX_BOUNCE_BEATS_PER_BAR = 32
+
+/** The bar length a bounce uses: the option when it is a number within the accepted range, else the default. */
+const barLength = (beatsPerBar: number | undefined): number =>
+  beatsPerBar !== undefined && beatsPerBar >= MIN_BOUNCE_BEATS_PER_BAR && beatsPerBar <= MAX_BOUNCE_BEATS_PER_BAR ? beatsPerBar : BEATS_PER_BAR
+
 /** How many bars the scope plays once through: its longest clip, or the arrangement to the last region's end. A scene with no clips is one bar of silence. */
-export const defaultBounceBars = (project: Project, scope: BounceScope): number => {
+export const defaultBounceBars = (project: Project, scope: BounceScope, beatsPerBar: number = BEATS_PER_BAR): number => {
   const longest = Math.max(0, ...scopeBeats(project, scope))
-  return longest > 0 ? longest / BEATS_PER_BAR : 1
+  return longest > 0 ? longest / beatsPerBar : 1
 }
 
 /** Fills in the defaults and keeps every number in its range, so a bad option cannot ask for a day of audio. */
 export const resolveBounceOptions = (project: Project, options: BounceOptions): ResolvedBounceOptions => ({
   scope: options.scope,
   sampleRate: options.sampleRate === 44100 ? 44100 : DEFAULT_BOUNCE_SAMPLE_RATE,
-  bars: clamp(finiteOr(options.bars, defaultBounceBars(project, options.scope)), MIN_BOUNCE_BARS, MAX_BOUNCE_BARS),
+  bars: clamp(finiteOr(options.bars, defaultBounceBars(project, options.scope, barLength(options.beatsPerBar))), 1 / barLength(options.beatsPerBar), MAX_BOUNCE_BARS),
   maxTail: clamp(finiteOr(options.maxTail, DEFAULT_MAX_TAIL), 0, MAX_TAIL_LIMIT),
   normalize: options.normalize === true,
   bitDepth: options.bitDepth === 32 ? 32 : 16,
@@ -133,7 +160,8 @@ export class Bounce {
   private readonly bodyFrames: number
   private readonly tailLimit: number
   private readonly silenceFrames: number
-  private readonly hasDelay: boolean
+  /** Whether a node of the project declares a gap (`gapSeconds`), so the tail runs to `maxTail`. */
+  private readonly holdsTail: boolean
   private readonly left: Float32Array[] = []
   private readonly right: Float32Array[] = []
   private frames = 0
@@ -142,15 +170,17 @@ export class Bounce {
   private phase: Phase = 'body'
 
   constructor(project: Project, samples: readonly SampleData[], options: BounceOptions) {
-    // Delay lines can be silent for seconds while an echo is still pending, including in serial graphs.
-    // Render their explicit tail budget, then trim; a short silence window cannot prove they are empty.
-    this.hasDelay = [project.master.fx, ...project.modules.map(m => m.patch), ...project.tracks.flatMap(t => t.kind === 'instrument' ? [t.patch, t.fx] : [t.fx]), ...(project.groups ?? []).flatMap(g => g.bus ? [g.bus.fx] : [])].some(graph => graph.nodes.some(n => n.type === 'delay' || n.type === 'pingPong'))
     this.options = resolveBounceOptions(project, options)
     const { sampleRate, bars, maxTail, scope } = this.options
-    this.engine = new Engine(sampleRate)
+    // Delay lines can be silent for seconds while an echo is still pending, including in serial graphs, where their gaps add up.
+    // Render the explicit tail budget, then trim; a short silence window cannot prove they are empty.
+    this.holdsTail = declaresGap([project.master.fx, ...project.modules.map(m => m.patch), ...project.tracks.flatMap(t => t.kind === 'instrument' ? [t.patch, t.fx] : [t.fx]), ...(project.groups ?? []).flatMap(g => g.bus ? [g.bus.fx] : [])], sampleRate)
+    // Strict, as the worklet's: every graph comes as its plan, compiled by `diffProject` at the bounce's rate (ADR-0010 rule 1).
+    this.engine = new Engine(sampleRate, { strict: true })
+    this.engine.setBeatsPerBar(barLength(options.beatsPerBar))
     // The same commands that build the live engine from an empty one: tempo, master graph, every track.
     // `diffProject` carries `arrangement/set`, so the timeline is already in place for that scope.
-    for (const command of diffProject(null, project)) this.engine.apply(command)
+    for (const command of diffProject(null, project, true, { sampleRate, ...(options.quality !== undefined && { quality: options.quality }) })) this.engine.apply(command)
     // An export renders the whole timeline once, whatever the loop.
     this.engine.apply({ type: 'arrangement/setLoop', loop: null })
     for (const sample of samples) this.engine.apply({ type: 'sample/add', sample })
@@ -162,7 +192,7 @@ export class Bounce {
           : { type: 'arrangement/play', fromBeat: 0 },
     )
     // Launches take effect at the next bar line and the transport starts at beat 0, so the first note is at the first sample.
-    this.bodyFrames = Math.round(((bars * BEATS_PER_BAR * 60) / project.tempo) * sampleRate)
+    this.bodyFrames = Math.round(((bars * this.engine.beatsPerBar * 60) / project.tempo) * sampleRate)
     this.tailLimit = this.bodyFrames + Math.round(maxTail * sampleRate)
     this.silenceFrames = Math.round(SILENCE_SECONDS * sampleRate)
   }
@@ -188,7 +218,7 @@ export class Bounce {
       this.engine.apply({ type: 'transport/stop' })
       this.phase = 'tail'
     }
-    if (this.phase === 'tail' && (this.frames >= this.tailLimit || (!this.hasDelay && this.frames - this.audibleEnd >= this.silenceFrames))) {
+    if (this.phase === 'tail' && (this.frames >= this.tailLimit || (!this.holdsTail && this.frames - this.audibleEnd >= this.silenceFrames))) {
       this.phase = 'done'
     }
   }

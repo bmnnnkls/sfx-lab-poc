@@ -1,0 +1,3840 @@
+{
+  "sites": [
+    {
+      "target": "alloc/scene/low-light/7-drop",
+      "blocks": 2880,
+      "samplingInterval": 256,
+      "bytesPerBlock": 798098.1138888889,
+      "top": [
+        {
+          "bytes": 527189672,
+          "bytesPerBlock": 183051.96944444443,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 263181944,
+          "bytesPerBlock": 91382.61944444444,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 234760832,
+          "bytesPerBlock": 81514.17777777778,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 145282904,
+          "bytesPerBlock": 50445.45277777778,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:19",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 132406552,
+          "bytesPerBlock": 45974.49722222222,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 69087680,
+          "bytesPerBlock": 23988.777777777777,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 68067744,
+          "bytesPerBlock": 23634.633333333335,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 63272576,
+          "bytesPerBlock": 21969.644444444446,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 58506336,
+          "bytesPerBlock": 20314.7,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 49130296,
+          "bytesPerBlock": 17059.130555555555,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 45690592,
+          "bytesPerBlock": 15864.788888888888,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739"
+          ]
+        },
+        {
+          "bytes": 43301744,
+          "bytesPerBlock": 15035.327777777778,
+          "stack": [
+            "process src/core/dsp/nodes/stereo-reverb.node.ts:37",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 41206880,
+          "bytesPerBlock": 14307.944444444445,
+          "stack": [
+            "clipEvents src/core/session/clip-launcher.ts:114",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 34138576,
+          "bytesPerBlock": 11853.672222222222,
+          "stack": [
+            "process src/core/dsp/nodes/mono-sum.node.ts:8",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 33715256,
+          "bytesPerBlock": 11706.68611111111,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "processMaster src/core/engine/engine.ts:511",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 27325288,
+          "bytesPerBlock": 9487.947222222223,
+          "stack": [
+            "process src/core/notefx/graph.ts:148",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 23777536,
+          "bytesPerBlock": 8256.08888888889,
+          "stack": [
+            "sample src/core/dsp/nodes/math/shaping.ts:40",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 23180448,
+          "bytesPerBlock": 8048.766666666666,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:82",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 23180176,
+          "bytesPerBlock": 8048.672222222222,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processStage src/core/instrument/compile.ts:213",
+            "processMaster src/core/engine/engine.ts:511",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 22482464,
+          "bytesPerBlock": 7806.4111111111115,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14",
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 763838080,
+          "bytesPerBlock": 265221.55555555556,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213"
+          ]
+        },
+        {
+          "bytes": 339188296,
+          "bytesPerBlock": 117773.71388888889,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82"
+          ]
+        },
+        {
+          "bytes": 280295664,
+          "bytesPerBlock": 97324.88333333333,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14"
+          ]
+        },
+        {
+          "bytes": 151137896,
+          "bytesPerBlock": 52478.436111111114,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:19"
+          ]
+        },
+        {
+          "bytes": 144298728,
+          "bytesPerBlock": 50103.725,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48"
+          ]
+        },
+        {
+          "bytes": 68067744,
+          "bytesPerBlock": 23634.633333333335,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39"
+          ]
+        },
+        {
+          "bytes": 57942000,
+          "bytesPerBlock": 20118.75,
+          "stack": [
+            "clipEvents src/core/session/clip-launcher.ts:114"
+          ]
+        },
+        {
+          "bytes": 54211024,
+          "bytesPerBlock": 18823.272222222222,
+          "stack": [
+            "process src/core/dsp/nodes/mono-sum.node.ts:8"
+          ]
+        },
+        {
+          "bytes": 45690592,
+          "bytesPerBlock": 15864.788888888888,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185"
+          ]
+        },
+        {
+          "bytes": 43301744,
+          "bytesPerBlock": 15035.327777777778,
+          "stack": [
+            "process src/core/dsp/nodes/stereo-reverb.node.ts:37"
+          ]
+        },
+        {
+          "bytes": 36015424,
+          "bytesPerBlock": 12505.355555555556,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:82"
+          ]
+        },
+        {
+          "bytes": 29724160,
+          "bytesPerBlock": 10320.888888888889,
+          "stack": [
+            "sample src/core/dsp/nodes/math/shaping.ts:40"
+          ]
+        },
+        {
+          "bytes": 28233136,
+          "bytesPerBlock": 9803.172222222222,
+          "stack": [
+            "fractalNoise src/core/dsp/nodes/perlin.node.ts:33"
+          ]
+        },
+        {
+          "bytes": 28194064,
+          "bytesPerBlock": 9789.605555555556,
+          "stack": [
+            "process src/core/dsp/nodes/perlin.node.ts:65"
+          ]
+        },
+        {
+          "bytes": 27325288,
+          "bytesPerBlock": 9487.947222222223,
+          "stack": [
+            "process src/core/notefx/graph.ts:148"
+          ]
+        },
+        {
+          "bytes": 21159408,
+          "bytesPerBlock": 7347.016666666666,
+          "stack": [
+            "process src/core/dsp/nodes/analysis/follower.node.ts:20"
+          ]
+        },
+        {
+          "bytes": 20728328,
+          "bytesPerBlock": 7197.336111111111,
+          "stack": [
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 17566848,
+          "bytesPerBlock": 6099.6,
+          "stack": [
+            "designBiquad src/core/dsp/nodes/biquad.ts:13"
+          ]
+        },
+        {
+          "bytes": 14578832,
+          "bytesPerBlock": 5062.094444444445,
+          "stack": [
+            "schedule src/core/engine/track-runtime.ts:237"
+          ]
+        },
+        {
+          "bytes": 13373712,
+          "bytesPerBlock": 4643.65,
+          "stack": [
+            "process src/core/dsp/nodes/noise.node.ts:51"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/scene/steal",
+      "blocks": 1500,
+      "samplingInterval": 256,
+      "bytesPerBlock": 322111.984,
+      "top": [
+        {
+          "bytes": 168905584,
+          "bytesPerBlock": 112603.72266666667,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 80201944,
+          "bytesPerBlock": 53467.962666666666,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 73537968,
+          "bytesPerBlock": 49025.312,
+          "stack": [
+            "sample src/core/dsp/nodes/math/shaping.ts:40",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 72208832,
+          "bytesPerBlock": 48139.221333333335,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:11",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 32888944,
+          "bytesPerBlock": 21925.962666666666,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 23274720,
+          "bytesPerBlock": 15516.48,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 13157952,
+          "bytesPerBlock": 8771.968,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 6806448,
+          "bytesPerBlock": 4537.632,
+          "stack": [
+            "designBiquad src/core/dsp/nodes/biquad.ts:13",
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 2075472,
+          "bytesPerBlock": 1383.648,
+          "stack": [
+            "clipEvents src/core/session/clip-launcher.ts:114",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 1633240,
+          "bytesPerBlock": 1088.8266666666666,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739"
+          ]
+        },
+        {
+          "bytes": 1536264,
+          "bytesPerBlock": 1024.176,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 1439320,
+          "bytesPerBlock": 959.5466666666666,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "processMaster src/core/engine/engine.ts:511",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 1293264,
+          "bytesPerBlock": 862.176,
+          "stack": [
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642"
+          ]
+        },
+        {
+          "bytes": 969136,
+          "bytesPerBlock": 646.0906666666667,
+          "stack": [
+            "process src/core/notefx/graph.ts:148",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 927376,
+          "bytesPerBlock": 618.2506666666667,
+          "stack": [
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 742392,
+          "bytesPerBlock": 494.928,
+          "stack": [
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739"
+          ]
+        },
+        {
+          "bytes": 324400,
+          "bytesPerBlock": 216.26666666666668,
+          "stack": [
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642"
+          ]
+        },
+        {
+          "bytes": 288640,
+          "bytesPerBlock": 192.42666666666668,
+          "stack": [
+            "setParam src/core/dsp/nodes/oscillator.node.ts:35",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 223744,
+          "bytesPerBlock": 149.16266666666667,
+          "stack": [
+            "push (native)",
+            "process src/core/notefx/graph.ts:148",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 180512,
+          "bytesPerBlock": 120.34133333333334,
+          "stack": [
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 168905584,
+          "bytesPerBlock": 112603.72266666667,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82"
+          ]
+        },
+        {
+          "bytes": 83177528,
+          "bytesPerBlock": 55451.685333333335,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213"
+          ]
+        },
+        {
+          "bytes": 73537968,
+          "bytesPerBlock": 49025.312,
+          "stack": [
+            "sample src/core/dsp/nodes/math/shaping.ts:40"
+          ]
+        },
+        {
+          "bytes": 72208832,
+          "bytesPerBlock": 48139.221333333335,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/arithmetic.ts:11"
+          ]
+        },
+        {
+          "bytes": 32888944,
+          "bytesPerBlock": 21925.962666666666,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39"
+          ]
+        },
+        {
+          "bytes": 23274720,
+          "bytesPerBlock": 15516.48,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14"
+          ]
+        },
+        {
+          "bytes": 13157952,
+          "bytesPerBlock": 8771.968,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48"
+          ]
+        },
+        {
+          "bytes": 6806448,
+          "bytesPerBlock": 4537.632,
+          "stack": [
+            "designBiquad src/core/dsp/nodes/biquad.ts:13"
+          ]
+        },
+        {
+          "bytes": 2075472,
+          "bytesPerBlock": 1383.648,
+          "stack": [
+            "clipEvents src/core/session/clip-launcher.ts:114"
+          ]
+        },
+        {
+          "bytes": 1633240,
+          "bytesPerBlock": 1088.8266666666666,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185"
+          ]
+        },
+        {
+          "bytes": 1293264,
+          "bytesPerBlock": 862.176,
+          "stack": [
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 969136,
+          "bytesPerBlock": 646.0906666666667,
+          "stack": [
+            "process src/core/notefx/graph.ts:148"
+          ]
+        },
+        {
+          "bytes": 927376,
+          "bytesPerBlock": 618.2506666666667,
+          "stack": [
+            "render src/core/instrument/instrument.ts:123"
+          ]
+        },
+        {
+          "bytes": 742392,
+          "bytesPerBlock": 494.928,
+          "stack": [
+            "schedule src/core/engine/track-runtime.ts:237"
+          ]
+        },
+        {
+          "bytes": 324400,
+          "bytesPerBlock": 216.26666666666668,
+          "stack": [
+            "collectEvents src/core/engine/engine.ts:610"
+          ]
+        },
+        {
+          "bytes": 288640,
+          "bytesPerBlock": 192.42666666666668,
+          "stack": [
+            "setParam src/core/dsp/nodes/oscillator.node.ts:35"
+          ]
+        },
+        {
+          "bytes": 234784,
+          "bytesPerBlock": 156.52266666666668,
+          "stack": [
+            "push (native)"
+          ]
+        },
+        {
+          "bytes": 180512,
+          "bytesPerBlock": 120.34133333333334,
+          "stack": [
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 134024,
+          "bytesPerBlock": 89.34933333333333,
+          "stack": [
+            "process src/core/instrument/fx-graph.ts:58"
+          ]
+        },
+        {
+          "bytes": 130416,
+          "bytesPerBlock": 86.944,
+          "stack": [
+            "processMaster src/core/engine/engine.ts:511"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/scene/automation",
+      "blocks": 1500,
+      "samplingInterval": 256,
+      "bytesPerBlock": 463293.84,
+      "top": [
+        {
+          "bytes": 165822952,
+          "bytesPerBlock": 110548.63466666666,
+          "stack": [
+            "designBiquad src/core/dsp/nodes/biquad.ts:13",
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303"
+          ]
+        },
+        {
+          "bytes": 159138672,
+          "bytesPerBlock": 106092.448,
+          "stack": [
+            "tick src/core/engine/automation.ts:101",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642"
+          ]
+        },
+        {
+          "bytes": 150470224,
+          "bytesPerBlock": 100313.48266666666,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 131910352,
+          "bytesPerBlock": 87940.23466666667,
+          "stack": [
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 28283592,
+          "bytesPerBlock": 18855.728,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 17763040,
+          "bytesPerBlock": 11842.026666666667,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 17697280,
+          "bytesPerBlock": 11798.186666666666,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 3709232,
+          "bytesPerBlock": 2472.8213333333333,
+          "stack": [
+            "next (native)",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 2518184,
+          "bytesPerBlock": 1678.7893333333334,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739"
+          ]
+        },
+        {
+          "bytes": 2224824,
+          "bytesPerBlock": 1483.216,
+          "stack": [
+            "Map (native)",
+            "setAutomationCurve src/core/engine/track-runtime.ts:186",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 1712864,
+          "bytesPerBlock": 1141.9093333333333,
+          "stack": [
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642"
+          ]
+        },
+        {
+          "bytes": 1666472,
+          "bytesPerBlock": 1110.9813333333334,
+          "stack": [
+            "Map (native)",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 1469840,
+          "bytesPerBlock": 979.8933333333333,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "process src/core/instrument/fx-graph.ts:58",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370"
+          ]
+        },
+        {
+          "bytes": 1382760,
+          "bytesPerBlock": 921.84,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213",
+            "processMaster src/core/engine/engine.ts:511",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 1224784,
+          "bytesPerBlock": 816.5226666666666,
+          "stack": [
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 1170056,
+          "bytesPerBlock": 780.0373333333333,
+          "stack": [
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 944312,
+          "bytesPerBlock": 629.5413333333333,
+          "stack": [
+            "process src/core/notefx/graph.ts:148",
+            "schedule src/core/engine/track-runtime.ts:237",
+            "collectEvents src/core/engine/engine.ts:610",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353"
+          ]
+        },
+        {
+          "bytes": 832432,
+          "bytesPerBlock": 554.9546666666666,
+          "stack": [
+            "setAutomationCurve src/core/engine/track-runtime.ts:186",
+            "mixSegment src/core/engine/engine.ts:624",
+            "renderBlock src/core/engine/engine.ts:524",
+            "render src/core/engine/engine.ts:370",
+            "run tests/harness/alloc.ts:353",
+            "(anonymous) tests/harness/alloc.ts:739"
+          ]
+        },
+        {
+          "bytes": 769560,
+          "bytesPerBlock": 513.04,
+          "stack": [
+            "entries (native)",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 767280,
+          "bytesPerBlock": 511.52,
+          "stack": [
+            "values (native)",
+            "processAutomatedRun src/core/instrument/automation-run.ts:5",
+            "processStage src/core/instrument/compile.ts:213",
+            "render src/core/instrument/instrument.ts:123",
+            "mixInto src/core/engine/track-runtime.ts:303",
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 165822952,
+          "bytesPerBlock": 110548.63466666666,
+          "stack": [
+            "designBiquad src/core/dsp/nodes/biquad.ts:13"
+          ]
+        },
+        {
+          "bytes": 159138672,
+          "bytesPerBlock": 106092.448,
+          "stack": [
+            "tick src/core/engine/automation.ts:101"
+          ]
+        },
+        {
+          "bytes": 150470224,
+          "bytesPerBlock": 100313.48266666666,
+          "stack": [
+            "process src/core/dsp/nodes/filter.node.ts:48"
+          ]
+        },
+        {
+          "bytes": 131910352,
+          "bytesPerBlock": 87940.23466666667,
+          "stack": [
+            "processAutomatedRun src/core/instrument/automation-run.ts:5"
+          ]
+        },
+        {
+          "bytes": 31136192,
+          "bytesPerBlock": 20757.461333333333,
+          "stack": [
+            "processStage src/core/instrument/compile.ts:213"
+          ]
+        },
+        {
+          "bytes": 17763040,
+          "bytesPerBlock": 11842.026666666667,
+          "stack": [
+            "process src/core/dsp/nodes/oscillator.node.ts:39"
+          ]
+        },
+        {
+          "bytes": 17697280,
+          "bytesPerBlock": 11798.186666666666,
+          "stack": [
+            "process src/core/dsp/nodes/gain.node.ts:14"
+          ]
+        },
+        {
+          "bytes": 3891296,
+          "bytesPerBlock": 2594.1973333333335,
+          "stack": [
+            "Map (native)"
+          ]
+        },
+        {
+          "bytes": 3766472,
+          "bytesPerBlock": 2510.981333333333,
+          "stack": [
+            "next (native)"
+          ]
+        },
+        {
+          "bytes": 2518184,
+          "bytesPerBlock": 1678.7893333333334,
+          "stack": [
+            "clearAutomation src/core/engine/track-runtime.ts:185"
+          ]
+        },
+        {
+          "bytes": 1712864,
+          "bytesPerBlock": 1141.9093333333333,
+          "stack": [
+            "mixSegment src/core/engine/engine.ts:624"
+          ]
+        },
+        {
+          "bytes": 1224784,
+          "bytesPerBlock": 816.5226666666666,
+          "stack": [
+            "render src/core/instrument/instrument.ts:123"
+          ]
+        },
+        {
+          "bytes": 1170056,
+          "bytesPerBlock": 780.0373333333333,
+          "stack": [
+            "renderBlock src/core/engine/engine.ts:524"
+          ]
+        },
+        {
+          "bytes": 944312,
+          "bytesPerBlock": 629.5413333333333,
+          "stack": [
+            "process src/core/notefx/graph.ts:148"
+          ]
+        },
+        {
+          "bytes": 832432,
+          "bytesPerBlock": 554.9546666666666,
+          "stack": [
+            "setAutomationCurve src/core/engine/track-runtime.ts:186"
+          ]
+        },
+        {
+          "bytes": 809088,
+          "bytesPerBlock": 539.392,
+          "stack": [
+            "values (native)"
+          ]
+        },
+        {
+          "bytes": 769560,
+          "bytesPerBlock": 513.04,
+          "stack": [
+            "entries (native)"
+          ]
+        },
+        {
+          "bytes": 452960,
+          "bytesPerBlock": 301.97333333333336,
+          "stack": [
+            "push (native)"
+          ]
+        },
+        {
+          "bytes": 376048,
+          "bytesPerBlock": 250.69866666666667,
+          "stack": [
+            "setParam src/core/dsp/nodes/filter.node.ts:44"
+          ]
+        },
+        {
+          "bytes": 332464,
+          "bytesPerBlock": 221.64266666666666,
+          "stack": [
+            "collectEvents src/core/engine/engine.ts:610"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/node/sampler",
+      "blocks": 3750,
+      "samplingInterval": 256,
+      "bytesPerBlock": 12357.034666666666,
+      "top": [
+        {
+          "bytes": 46337120,
+          "bytesPerBlock": 12356.565333333334,
+          "stack": [
+            "process src/core/dsp/nodes/sampler.node.ts:40",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 46337120,
+          "bytesPerBlock": 12356.565333333334,
+          "stack": [
+            "process src/core/dsp/nodes/sampler.node.ts:40"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/node/stereoReverb",
+      "blocks": 3750,
+      "samplingInterval": 256,
+      "bytesPerBlock": 12314.941866666666,
+      "top": [
+        {
+          "bytes": 38512336,
+          "bytesPerBlock": 10269.956266666666,
+          "stack": [
+            "process src/core/dsp/nodes/stereo-reverb.node.ts:37",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 7667392,
+          "bytesPerBlock": 2044.6378666666667,
+          "stack": [
+            "process src/core/dsp/nodes/reverb-tank.ts:81",
+            "process src/core/dsp/nodes/stereo-reverb.node.ts:37",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 288,
+          "bytesPerBlock": 0.0768,
+          "stack": [
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 38512336,
+          "bytesPerBlock": 10269.956266666666,
+          "stack": [
+            "process src/core/dsp/nodes/stereo-reverb.node.ts:37"
+          ]
+        },
+        {
+          "bytes": 7667392,
+          "bytesPerBlock": 2044.6378666666667,
+          "stack": [
+            "process src/core/dsp/nodes/reverb-tank.ts:81"
+          ]
+        },
+        {
+          "bytes": 288,
+          "bytesPerBlock": 0.0768,
+          "stack": [
+            "run tests/harness/cpu-nodes.ts:258"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/node/random",
+      "blocks": 3750,
+      "samplingInterval": 256,
+      "bytesPerBlock": 9674.903466666667,
+      "top": [
+        {
+          "bytes": 36278648,
+          "bytesPerBlock": 9674.306133333333,
+          "stack": [
+            "process src/core/dsp/nodes/random.node.ts:50",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 1056,
+          "bytesPerBlock": 0.2816,
+          "stack": [
+            "next src/core/dsp/random.ts:24",
+            "process src/core/dsp/nodes/random.node.ts:50",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 288,
+          "bytesPerBlock": 0.0768,
+          "stack": [
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 36278648,
+          "bytesPerBlock": 9674.306133333333,
+          "stack": [
+            "process src/core/dsp/nodes/random.node.ts:50"
+          ]
+        },
+        {
+          "bytes": 1056,
+          "bytesPerBlock": 0.2816,
+          "stack": [
+            "next src/core/dsp/random.ts:24"
+          ]
+        },
+        {
+          "bytes": 288,
+          "bytesPerBlock": 0.0768,
+          "stack": [
+            "run tests/harness/cpu-nodes.ts:258"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/node/compressor/stereo",
+      "blocks": 3750,
+      "samplingInterval": 256,
+      "bytesPerBlock": 8673.354666666666,
+      "top": [
+        {
+          "bytes": 32524160,
+          "bytesPerBlock": 8673.109333333334,
+          "stack": [
+            "process src/core/dsp/nodes/compressor.node.ts:42",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 32524160,
+          "bytesPerBlock": 8673.109333333334,
+          "stack": [
+            "process src/core/dsp/nodes/compressor.node.ts:42"
+          ]
+        }
+      ]
+    },
+    {
+      "target": "alloc/node/mix",
+      "blocks": 3750,
+      "samplingInterval": 256,
+      "bytesPerBlock": 8237.550933333334,
+      "top": [
+        {
+          "bytes": 23170144,
+          "bytesPerBlock": 6178.705066666666,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        },
+        {
+          "bytes": 7719424,
+          "bytesPerBlock": 2058.513066666667,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/shaping.ts:82",
+            "process src/core/dsp/nodes/math/math-node.ts:82",
+            "run tests/harness/cpu-nodes.ts:258",
+            "(anonymous) tests/harness/alloc.ts:742",
+            "sampleSites tests/harness/alloc.ts:642",
+            "(anonymous) (native)"
+          ]
+        }
+      ],
+      "topByFunction": [
+        {
+          "bytes": 23170144,
+          "bytesPerBlock": 6178.705066666666,
+          "stack": [
+            "process src/core/dsp/nodes/math/math-node.ts:82"
+          ]
+        },
+        {
+          "bytes": 7719424,
+          "bytesPerBlock": 2058.513066666667,
+          "stack": [
+            "(anonymous) src/core/dsp/nodes/math/shaping.ts:82"
+          ]
+        }
+      ]
+    }
+  ],
+  "caseOrder": [
+    "node/note",
+    "node/midiCC",
+    "node/oscillator",
+    "node/noise",
+    "node/geiger",
+    "node/sampler",
+    "node/envelope",
+    "node/gain",
+    "node/gain/stereo",
+    "node/filter",
+    "node/filter/stereo",
+    "node/comb",
+    "node/comb/stereo",
+    "node/lfo",
+    "node/perlin",
+    "node/random",
+    "node/delay",
+    "node/delay/stereo",
+    "node/reverb",
+    "node/compressor",
+    "node/compressor/stereo",
+    "node/eq",
+    "node/eq/stereo",
+    "node/output",
+    "node/trackIn",
+    "node/trackIn/stereo",
+    "node/trackOut",
+    "node/pan",
+    "node/width",
+    "node/stereoReverb",
+    "node/pingPong",
+    "node/monoSum",
+    "node/returnIn",
+    "node/masterIn",
+    "node/groupIn",
+    "node/send",
+    "node/trackAudio",
+    "node/control",
+    "node/xyPad",
+    "node/switch",
+    "node/selector",
+    "node/led",
+    "node/display",
+    "node/bar",
+    "node/add",
+    "node/multiply",
+    "node/invert",
+    "node/min",
+    "node/max",
+    "node/clamp",
+    "node/mapRange",
+    "node/quantize",
+    "node/smooth",
+    "node/mix",
+    "node/compare",
+    "node/midiToHz",
+    "node/hzToMidi",
+    "node/subtract",
+    "node/divide",
+    "node/abs",
+    "node/constant",
+    "node/semitonesToRatio",
+    "node/ratioToSemitones",
+    "node/dbToGain",
+    "node/gainToDb",
+    "node/hzToMs",
+    "node/msToHz",
+    "node/sampleHold",
+    "node/schmitt",
+    "node/edge",
+    "node/flipFlop",
+    "node/counter",
+    "node/clock",
+    "node/divider",
+    "node/controlDelay",
+    "node/follower",
+    "node/level",
+    "node/pitch"
+  ],
+  "noiseBytes": 256,
+  "inlining": true,
+  "note": "The scene rows are the arbiter. A node row is that node alone on the harness inputs, in the order of caseOrder; a node that reads clean there can still allocate in the engine (oscillator is clean alone and allocates in Drop), and the math nodes share one process, so a row depends on which cases ran before it. A byte count below noiseBytes a window reads as 0.",
+  "environment": {
+    "commit": "da02c12e76284fcc4819171dcce7e2aff992ce20",
+    "dirtyFiles": [
+      "?? docs/measurements/engine-pi-i0/run-1/cpu-alloc.json"
+    ],
+    "node": "v24.22.1",
+    "v8": "13.6.233.17-node.58",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    2.77001953125,
+    5.2353515625,
+    5.69921875
+  ],
+  "loadAfter": [
+    2.6015625,
+    4.3564453125,
+    5.28515625
+  ],
+  "baseline": true,
+  "alloc": [
+    {
+      "id": "alloc/scene/low-light/7-drop",
+      "unit": "bytes/block",
+      "median": 774610.1973030518,
+      "spread": 0.0010579759745152635,
+      "trials": [
+        774610.1973030518,
+        774413.7467186946,
+        775233.2656970557
+      ],
+      "bytesPerBlock": 774610.1973030518,
+      "collections": 34,
+      "collectionsPerSecond": 4.427083333333334,
+      "clean": false,
+      "blocksPerTrial": 2880,
+      "measuredBlocksPerTrial": 2819,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 20760,
+      "warmUpStable": true,
+      "note": "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
+    },
+    {
+      "id": "alloc/scene/steal",
+      "unit": "bytes/block",
+      "median": 316972.97297297296,
+      "spread": 0.0000064802182811261714,
+      "trials": [
+        316974.24324324325,
+        316972.1891891892,
+        316972.97297297296
+      ],
+      "bytesPerBlock": 316972.97297297296,
+      "collections": 7,
+      "collectionsPerSecond": 1.75,
+      "clean": false,
+      "blocksPerTrial": 1500,
+      "measuredBlocksPerTrial": 1480,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 18000,
+      "warmUpStable": true,
+      "note": "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
+    },
+    {
+      "id": "alloc/scene/automation",
+      "unit": "bytes/block",
+      "median": 429907.4200542006,
+      "spread": 0.000007920663036628289,
+      "trials": [
+        429906.59620596207,
+        429910.00135777326,
+        429907.4200542006
+      ],
+      "bytesPerBlock": 429907.4200542006,
+      "collections": 10,
+      "collectionsPerSecond": 2.5,
+      "clean": false,
+      "blocksPerTrial": 1500,
+      "measuredBlocksPerTrial": 1476,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 19500,
+      "warmUpStable": true,
+      "note": "collectionsPerSecond depends on how far V8's young generation has grown (it read 17 a second for Drop in one build of this harness and 9 in the next, with the same bytes), so compare bytes per block. A trial is a whole number of the scene's loop (blocksPerTrial), so every window sees all of it wherever it starts."
+    },
+    {
+      "id": "alloc/node/note",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "note",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/midiCC",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "midiCC",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/oscillator",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0.1344,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "oscillator",
+      "stereo": false,
+      "inputs": {
+        "freq": "DC 220 Hz (the note's frequency)",
+        "pitch": "sine 220 Hz -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/noise",
+      "unit": "bytes/block",
+      "median": 1024,
+      "spread": 0.00014583333333328952,
+      "trials": [
+        1024,
+        1024.1365333333333,
+        1023.9872
+      ],
+      "bytesPerBlock": 1024,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "noise",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/geiger",
+      "unit": "bytes/block",
+      "median": 2097.3994666666667,
+      "spread": 0.00006509648519664525,
+      "trials": [
+        2097.3994666666667,
+        2097.3269333333333,
+        2097.4634666666666
+      ],
+      "bytesPerBlock": 2097.3994666666667,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "geiger",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/sampler",
+      "unit": "bytes/block",
+      "median": 12288,
+      "spread": 0,
+      "trials": [
+        12288,
+        12288,
+        12288
+      ],
+      "bytesPerBlock": 12288,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "sampler",
+      "stereo": false,
+      "inputs": {
+        "freq": "DC 220 Hz (the note's frequency)",
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/envelope",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "envelope",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/gain",
+      "unit": "bytes/block",
+      "median": 2048,
+      "spread": 0,
+      "trials": [
+        2048,
+        2048,
+        2048
+      ],
+      "bytesPerBlock": 2048,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "gain",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cv": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/gain/stereo",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.00003333333333332966,
+      "trials": [
+        4096,
+        4096.136533333333,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "gain",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cv": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/filter",
+      "unit": "bytes/block",
+      "median": 3296.2986666666666,
+      "spread": 0.000047892100392269796,
+      "trials": [
+        3296.2986666666666,
+        3296.4565333333335,
+        3296.2986666666666
+      ],
+      "bytesPerBlock": 3296.2986666666666,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 61250,
+      "warmUpStable": true,
+      "type": "filter",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cutoff": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/filter/stereo",
+      "unit": "bytes/block",
+      "median": 6592.597333333333,
+      "spread": 0.000023946050196065922,
+      "trials": [
+        6592.597333333333,
+        6592.597333333333,
+        6592.7552
+      ],
+      "bytesPerBlock": 6592.597333333333,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "filter",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "cutoff": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/comb",
+      "unit": "bytes/block",
+      "median": 2128,
+      "spread": 0,
+      "trials": [
+        2128,
+        2128,
+        2128
+      ],
+      "bytesPerBlock": 2128,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "comb",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/comb/stereo",
+      "unit": "bytes/block",
+      "median": 4256,
+      "spread": 0,
+      "trials": [
+        4256,
+        4256,
+        4256
+      ],
+      "bytesPerBlock": 4256,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "comb",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/lfo",
+      "unit": "bytes/block",
+      "median": 0.0896,
+      "spread": 1.7380952380952381,
+      "trials": [
+        0.0896,
+        0.0768,
+        0.23253333333333334
+      ],
+      "bytesPerBlock": 0.0896,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 68750,
+      "warmUpStable": true,
+      "type": "lfo",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/perlin",
+      "unit": "bytes/block",
+      "median": 4175.829333333333,
+      "spread": 0,
+      "trials": [
+        4175.829333333333,
+        4175.829333333333,
+        4175.829333333333
+      ],
+      "bytesPerBlock": 4175.829333333333,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "perlin",
+      "stereo": false,
+      "inputs": {
+        "gate": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/random",
+      "unit": "bytes/block",
+      "median": 9305.2672,
+      "spread": 0.000010316737599920707,
+      "trials": [
+        9305.2672,
+        9305.3248,
+        9305.2288
+      ],
+      "bytesPerBlock": 9305.2672,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "random",
+      "stereo": false,
+      "inputs": {
+        "roll": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/delay",
+      "unit": "bytes/block",
+      "median": 2096,
+      "spread": 0,
+      "trials": [
+        2096,
+        2096,
+        2096
+      ],
+      "bytesPerBlock": 2096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "delay",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/delay/stereo",
+      "unit": "bytes/block",
+      "median": 4192,
+      "spread": 0.000032569974554703795,
+      "trials": [
+        4192.136533333333,
+        4192,
+        4192
+      ],
+      "bytesPerBlock": 4192,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "delay",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/reverb",
+      "unit": "bytes/block",
+      "median": 2048,
+      "spread": 0.00006666666666665932,
+      "trials": [
+        2048,
+        2048.1365333333333,
+        2048
+      ],
+      "bytesPerBlock": 2048,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "reverb",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/compressor",
+      "unit": "bytes/block",
+      "median": 4320.021333333333,
+      "spread": 0.00003061713275486371,
+      "trials": [
+        4320.021333333333,
+        4320.021333333333,
+        4320.1536
+      ],
+      "bytesPerBlock": 4320.021333333333,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "compressor",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "sidechain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/compressor/stereo",
+      "unit": "bytes/block",
+      "median": 8640.046933333333,
+      "spread": 0,
+      "trials": [
+        8640.046933333333,
+        8640.046933333333,
+        8640.046933333333
+      ],
+      "bytesPerBlock": 8640.046933333333,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "compressor",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "sidechain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/eq",
+      "unit": "bytes/block",
+      "median": 2088.0277333333333,
+      "spread": 0,
+      "trials": [
+        2088.0277333333333,
+        2088.0277333333333,
+        2088.0277333333333
+      ],
+      "bytesPerBlock": 2088.0277333333333,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "eq",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/eq/stereo",
+      "unit": "bytes/block",
+      "median": 4176.0576,
+      "spread": 0,
+      "trials": [
+        4176.0576,
+        4176.0576,
+        4176.0576
+      ],
+      "bytesPerBlock": 4176.0576,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "eq",
+      "stereo": true,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/output",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "output",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/trackIn",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "trackIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/trackIn/stereo",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "trackIn",
+      "stereo": true,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/trackOut",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "trackOut",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/pan",
+      "unit": "bytes/block",
+      "median": 2064,
+      "spread": 0.000057881136950842936,
+      "trials": [
+        2064,
+        2064.1194666666665,
+        2064
+      ],
+      "bytesPerBlock": 2064,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "pan",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/width",
+      "unit": "bytes/block",
+      "median": 4112,
+      "spread": 0,
+      "trials": [
+        4112,
+        4112,
+        4112
+      ],
+      "bytesPerBlock": 4112,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "width",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/stereoReverb",
+      "unit": "bytes/block",
+      "median": 12288,
+      "spread": 0,
+      "trials": [
+        12288,
+        12288,
+        12288
+      ],
+      "bytesPerBlock": 12288,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "stereoReverb",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/pingPong",
+      "unit": "bytes/block",
+      "median": 4144,
+      "spread": 0.00003294723294722932,
+      "trials": [
+        4144.136533333333,
+        4144,
+        4144
+      ],
+      "bytesPerBlock": 4144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "pingPong",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/monoSum",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.00003333333333332966,
+      "trials": [
+        4096,
+        4096.136533333333,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "monoSum",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/returnIn",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "returnIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/masterIn",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "masterIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/groupIn",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "groupIn",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/send",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "send",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/trackAudio",
+      "unit": "bytes/block",
+      "median": 224.0512,
+      "spread": 0,
+      "trials": [
+        224.0512,
+        224.0512,
+        224.0512
+      ],
+      "bytesPerBlock": 224.0512,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "trackAudio",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": true,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/control",
+      "unit": "bytes/block",
+      "median": 80,
+      "spread": 0,
+      "trials": [
+        80,
+        80,
+        80
+      ],
+      "bytesPerBlock": 80,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "control",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/xyPad",
+      "unit": "bytes/block",
+      "median": 160,
+      "spread": 0,
+      "trials": [
+        160,
+        160,
+        160
+      ],
+      "bytesPerBlock": 160,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "xyPad",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/switch",
+      "unit": "bytes/block",
+      "median": 64,
+      "spread": 0,
+      "trials": [
+        64,
+        64,
+        64
+      ],
+      "bytesPerBlock": 64,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "switch",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/selector",
+      "unit": "bytes/block",
+      "median": 32,
+      "spread": 0,
+      "trials": [
+        32,
+        32,
+        32
+      ],
+      "bytesPerBlock": 32,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "selector",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/led",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "led",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true
+    },
+    {
+      "id": "alloc/node/display",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "display",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true
+    },
+    {
+      "id": "alloc/node/bar",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "bar",
+      "stereo": false,
+      "inputs": {
+        "in": "constant 0.5"
+      },
+      "needsEngine": false,
+      "indicator": true
+    },
+    {
+      "id": "alloc/node/add",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0.000022222222222219774,
+      "trials": [
+        6144.136533333333,
+        6144,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "add",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/multiply",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0,
+      "trials": [
+        6144,
+        6144,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "multiply",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/invert",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.000033854166666680285,
+      "trials": [
+        4096,
+        4096,
+        4096.138666666667
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "invert",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/min",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0,
+      "trials": [
+        6144,
+        6144,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "min",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/max",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0,
+      "trials": [
+        6144,
+        6144,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "max",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/clamp",
+      "unit": "bytes/block",
+      "median": 3138.304,
+      "spread": 0,
+      "trials": [
+        3138.304,
+        3138.304,
+        3138.304
+      ],
+      "bytesPerBlock": 3138.304,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "clamp",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/mapRange",
+      "unit": "bytes/block",
+      "median": 3154.304,
+      "spread": 0.00004328477322836299,
+      "trials": [
+        3154.4405333333334,
+        3154.304,
+        3154.304
+      ],
+      "bytesPerBlock": 3154.304,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "mapRange",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/quantize",
+      "unit": "bytes/block",
+      "median": 2048,
+      "spread": 0.00006666666666665932,
+      "trials": [
+        2048,
+        2048.1365333333333,
+        2048
+      ],
+      "bytesPerBlock": 2048,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "quantize",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/smooth",
+      "unit": "bytes/block",
+      "median": 4128,
+      "spread": 0.00003307493540051315,
+      "trials": [
+        4128,
+        4128,
+        4128.136533333333
+      ],
+      "bytesPerBlock": 4128,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "smooth",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/mix",
+      "unit": "bytes/block",
+      "median": 8192,
+      "spread": 0,
+      "trials": [
+        8192,
+        8192,
+        8192
+      ],
+      "bytesPerBlock": 8192,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "mix",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS",
+        "t": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/compare",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0,
+      "trials": [
+        4096,
+        4096,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "compare",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/midiToHz",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0,
+      "trials": [
+        4096,
+        4096,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "midiToHz",
+      "stereo": false,
+      "inputs": {
+        "note": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/hzToMidi",
+      "unit": "bytes/block",
+      "median": 2064,
+      "spread": 0.0000661498708010263,
+      "trials": [
+        2064.1365333333333,
+        2064,
+        2064
+      ],
+      "bytesPerBlock": 2064,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "hzToMidi",
+      "stereo": false,
+      "inputs": {
+        "hz": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/subtract",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0.000022222222222219774,
+      "trials": [
+        6144,
+        6144.136533333333,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "subtract",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/divide",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0.000022222222222219774,
+      "trials": [
+        6144,
+        6144,
+        6144.136533333333
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "divide",
+      "stereo": false,
+      "inputs": {
+        "a": "noise -12 dBFS",
+        "b": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/abs",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0,
+      "trials": [
+        4096,
+        4096,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "abs",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/constant",
+      "unit": "bytes/block",
+      "median": 16,
+      "spread": 0,
+      "trials": [
+        16,
+        16,
+        16
+      ],
+      "bytesPerBlock": 16,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "constant",
+      "stereo": false,
+      "inputs": {},
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/semitonesToRatio",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.00003333333333332966,
+      "trials": [
+        4096.136533333333,
+        4096,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "semitonesToRatio",
+      "stereo": false,
+      "inputs": {
+        "st": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/ratioToSemitones",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.00003333333333332966,
+      "trials": [
+        4096,
+        4096.136533333333,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "ratioToSemitones",
+      "stereo": false,
+      "inputs": {
+        "ratio": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/dbToGain",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0.00003333333333332966,
+      "trials": [
+        4096,
+        4096,
+        4096.136533333333
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "dbToGain",
+      "stereo": false,
+      "inputs": {
+        "db": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/gainToDb",
+      "unit": "bytes/block",
+      "median": 3074.304,
+      "spread": 0,
+      "trials": [
+        3074.304,
+        3074.304,
+        3074.304
+      ],
+      "bytesPerBlock": 3074.304,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "gainToDb",
+      "stereo": false,
+      "inputs": {
+        "gain": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/hzToMs",
+      "unit": "bytes/block",
+      "median": 3074.304,
+      "spread": 0,
+      "trials": [
+        3074.304,
+        3074.304,
+        3074.304
+      ],
+      "bytesPerBlock": 3074.304,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "hzToMs",
+      "stereo": false,
+      "inputs": {
+        "hz": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/msToHz",
+      "unit": "bytes/block",
+      "median": 3074.304,
+      "spread": 0,
+      "trials": [
+        3074.304,
+        3074.304,
+        3074.304
+      ],
+      "bytesPerBlock": 3074.304,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "msToHz",
+      "stereo": false,
+      "inputs": {
+        "ms": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/sampleHold",
+      "unit": "bytes/block",
+      "median": 2048,
+      "spread": 0.00006666666666665932,
+      "trials": [
+        2048.1365333333333,
+        2048,
+        2048
+      ],
+      "bytesPerBlock": 2048,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "sampleHold",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "trigger": "gate 2 Hz"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/schmitt",
+      "unit": "bytes/block",
+      "median": 6144,
+      "spread": 0.000022222222222219774,
+      "trials": [
+        6144,
+        6144.136533333333,
+        6144
+      ],
+      "bytesPerBlock": 6144,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "schmitt",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS",
+        "high": "noise -12 dBFS",
+        "low": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/edge",
+      "unit": "bytes/block",
+      "median": 2048,
+      "spread": 0.00006666666666665932,
+      "trials": [
+        2048,
+        2048,
+        2048.1365333333333
+      ],
+      "bytesPerBlock": 2048,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "edge",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/flipFlop",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "flipFlop",
+      "stereo": false,
+      "inputs": {
+        "trigger": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/counter",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 61250,
+      "warmUpStable": true,
+      "type": "counter",
+      "stereo": false,
+      "inputs": {
+        "trigger": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/clock",
+      "unit": "bytes/block",
+      "median": 2064.0853333333334,
+      "spread": 0,
+      "trials": [
+        2064.0853333333334,
+        2064.0853333333334,
+        2064.0853333333334
+      ],
+      "bytesPerBlock": 2064.0853333333334,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "clock",
+      "stereo": false,
+      "inputs": {
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/divider",
+      "unit": "bytes/block",
+      "median": 0,
+      "spread": 0,
+      "trials": [
+        0,
+        0,
+        0
+      ],
+      "bytesPerBlock": 0,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": true,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 65000,
+      "warmUpStable": true,
+      "type": "divider",
+      "stereo": false,
+      "inputs": {
+        "in": "gate 2 Hz",
+        "reset": "gate 1 Hz, a quarter period late"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/controlDelay",
+      "unit": "bytes/block",
+      "median": 4096,
+      "spread": 0,
+      "trials": [
+        4096,
+        4096,
+        4096
+      ],
+      "bytesPerBlock": 4096,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "controlDelay",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/follower",
+      "unit": "bytes/block",
+      "median": 2080,
+      "spread": 0,
+      "trials": [
+        2080,
+        2080,
+        2080
+      ],
+      "bytesPerBlock": 2080,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "follower",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/level",
+      "unit": "bytes/block",
+      "median": 4112,
+      "spread": 0.00003320363164720776,
+      "trials": [
+        4112.136533333333,
+        4112,
+        4112
+      ],
+      "bytesPerBlock": 4112,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 0,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "level",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    },
+    {
+      "id": "alloc/node/pitch",
+      "unit": "bytes/block",
+      "median": 2095.0506666666665,
+      "spread": 0.00011302829271279212,
+      "trials": [
+        2095.0506666666665,
+        2095.1829333333335,
+        2094.9461333333334
+      ],
+      "bytesPerBlock": 2095.0506666666665,
+      "collections": 0,
+      "collectionsPerSecond": 0,
+      "clean": false,
+      "blocksPerTrial": 3750,
+      "measuredBlocksPerTrial": 3750,
+      "arrayBufferBytesPerBlock": 100.5536,
+      "noiseBytes": 256,
+      "absoluteTolerance": 1,
+      "warmUpBlocks": 57500,
+      "warmUpStable": true,
+      "type": "pitch",
+      "stereo": false,
+      "inputs": {
+        "in": "noise -12 dBFS"
+      },
+      "needsEngine": false,
+      "indicator": false
+    }
+  ]
+}

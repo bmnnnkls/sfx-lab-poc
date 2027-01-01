@@ -97,7 +97,7 @@ test('a sample package restores project and audio bytes into a fresh browser', a
 })
 
 test('shared module uses retain independent base values through separate gestures, undo and reload', async ({ page }) => {
-  const text = await readFile(new URL('../../../src/core/persistence/fixtures/v2-instance-values.sfxlab.json', import.meta.url), 'utf8')
+  const text = await readFile(new URL('../../../src/core/persistence/fixtures/v16-instance-values.sfxlab.json', import.meta.url), 'utf8')
   await page.addInitScript((fixture) => {
     if (!localStorage.getItem('sfxlab:project')) localStorage.setItem('sfxlab:project', fixture)
   }, text)

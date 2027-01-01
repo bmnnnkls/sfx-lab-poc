@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { parseProject, serializeProject } from './index'
-const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/v7-library.sfxlab.json', import.meta.url), 'utf8'))
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/v16-library.sfxlab.json', import.meta.url), 'utf8'))
 describe('v7 library provenance', () => {
   it('round trips the committed fixture and reconstructs only bounded known metadata', () => {
     const raw = fixture()

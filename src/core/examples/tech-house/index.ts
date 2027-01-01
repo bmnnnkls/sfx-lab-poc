@@ -1,6 +1,6 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import type { Clip, Project } from '../../project'
-import { patchOf } from '../builder'
+import { type Clip, type Project, defaultVoiceSettings } from '../../project'
+import { patchOf, resOfQ } from '../builder'
 import { chordNotes, clipOf, drumNotes, heldClip, lineNotes, noteAt, pitchOf } from '../score'
 import { type InstrumentSpec, projectOf } from '../tracks'
 import { clapPatch, hatPatch, kickPatch, noiseVoicePatch, openHatPatch, shakerPatch } from './drums'
@@ -238,7 +238,7 @@ const stabNotes = (): Patch =>
       { id: 'out', type: 'noteOut' },
     ],
     ['clip.out>chord.in', 'chord.out>key.in', 'key.out>out.in'],
-    { prefix: 'ng_' },
+    { prefix: 'ng_', domain: 'notes' },
   )
 
 /** The same chord, but the arpeggiator runs it as sixteenths up and down two octaves (a cycle of 14 steps against a bar of 16, so the pattern drifts). */
@@ -253,14 +253,14 @@ const arpNotes = (): Patch =>
       { id: 'out', type: 'noteOut' },
     ],
     ['clip.out>chord.in', 'chord.out>key.in', 'key.out>arp.in', 'arp.out>soft.in', 'soft.out>out.in'],
-    { prefix: 'ng_' },
+    { prefix: 'ng_', domain: 'notes' },
   )
 
 // ---- The project
 
 /** The crash is the open hat's noise voice, left to ring for a second. */
 const crashPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Crash', { filter: 1, seed: 25, tone: 4200, body: 0.8, decay: 0.9, metal: 0.5, level: 0.7, range: { tone: [2500, 10000], body: [0.5, 1.6], decay: [0.4, 0.9], metal: [0, 1] } })
+  noiseVoicePatch(modules, 'Crash', { filter: 1, seed: 25, tone: 4200, body: resOfQ(0.8), decay: 0.9, metal: 0.5, level: 0.7, range: { tone: [2500, 10000], body: [resOfQ(0.5), resOfQ(1.6)], decay: [0.4, 0.9], metal: [0, 1] } })
 
 export const createLowLight = (): Project => {
   const modules: ModuleLibrary = techHouseModules()
@@ -272,10 +272,12 @@ export const createLowLight = (): Project => {
     { id: 'shaker', name: 'Shaker', patch: shakerPatch(modules), voices: 3, volume: 0.6, pan: -0.3, sends: { echo: 0.1 }, clips: shakerClips() },
     { id: 'tok', name: 'Knocks', patch: tokPatch(), voices: 4, volume: 0.38, pan: 0.22, sends: { echo: 0.42, room: 0.12 }, clips: tokClips() },
     { id: 'bass', name: 'Bass', patch: bassPatch(modules), voices: 2, volume: 0.84, fx: duckFx(modules, 0.78, 130), clips: bassClips() },
-    { id: 'stab', name: 'Stab', patch: stabPatch(modules), notes: stabNotes(), voices: 8, volume: 0.44, pan: -0.06, fx: duckHighpassFx(modules, 0.45, 160), sends: { echo: 0.38, room: 0.22 }, clips: stabClips() },
+    // Sixteen voices: a key plays a four-note chord, and a held chord's four keys sixteen notes (the Factory's phrase).
+    { id: 'stab', name: 'Stab', patch: stabPatch(modules), notes: stabNotes(), voices: 16, volume: 0.44, pan: -0.06, fx: duckHighpassFx(modules, 0.45, 160), sends: { echo: 0.38, room: 0.22 }, clips: stabClips() },
     { id: 'arp', name: 'Arp', patch: pluckPatch(), notes: arpNotes(), voices: 5, volume: 0.32, pan: 0.1, fx: duckHighpassFx(modules, 0.5, 200), sends: { echo: 0.3, room: 0.22 }, clips: arpClips() },
     { id: 'drone', name: 'Drone', patch: dronePatch(), voices: 8, volume: 0.5, fx: droneFx(modules), sends: { hall: 0.55 }, clips: droneClips() },
-    { id: 'riser', name: 'Riser', patch: riserPatch(), voices: 2, volume: 0.5, sends: { hall: 0.25 }, clips: riserClips() },
+    // A texture: legato, so a held phrase goes on and a new one takes up the swell from where it is.
+    { id: 'riser', name: 'Riser', patch: riserPatch(), voices: { ...defaultVoiceSettings(2), mode: 'legato' }, volume: 0.5, sends: { hall: 0.25 }, clips: riserClips() },
     { id: 'crash', name: 'Crash', patch: crashPatch(modules), voices: 2, volume: 0.2, sends: { hall: 0.5, room: 0.2 }, clips: crashClips() },
     { id: 'dust', name: 'Dust', patch: dustPatch(), voices: 2, volume: 0.34, pan: 0, clips: dustClips() },
   ]

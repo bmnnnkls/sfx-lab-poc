@@ -12,7 +12,7 @@ The rules that keep [the docs](../README.md) in order. Each question has one hom
 | What is version N, and what's the limit on Y? | [`reference/`](../reference/) |
 | How do I build, test or change things? | [`dev/`](./) |
 | What is being planned right now? | [`active/`](../active/) |
-| What was planned, reviewed or measured before? | [`archive/`](../archive/) and [`measurements/`](../measurements/README.md) |
+| What was planned, reviewed or measured before? | [`archive/`](../archive/) and [`measurements/`](../measurements/INDEX.md) |
 
 No other document has a "next steps", "open tasks" or "status" section.
 
@@ -40,7 +40,10 @@ true or they are bugs.
 2. **Plan**: `active/PLAN-<round>-<topic>.md`, with the sections the redesign rounds use: Goal, Inventory, Design,
    Steps, Behavior changes, Verification, Decisions to sign off, and, filled in while building, **Changes made while
    implementing**.
-3. **While building**, record surprises in "Changes made while implementing", step by step, as now.
+3. **While building**, record surprises in "Changes made while implementing", step by step, as now. The
+   `implement-plans` skill (`.claude/skills/implement-plans/`) runs the steps in order: it briefs an engineer agent
+   chosen from [agent-assignments.md](agent-assignments.md), runs the checks and the reviews, commits per step, keeps
+   a ledger in that section, and stops where the owner is needed.
 4. **When it lands**, before the plan moves:
    1. Describe the shipped behavior in the right `architecture/` file, in the present tense, without dates or
       round numbers. Remove anything the round made untrue.
@@ -67,9 +70,9 @@ STATUS, and the document goes to `archive/`.
 
 ## Measurements
 
-Raw logs, traces and JSON go under [`measurements/<campaign>/`](../measurements/README.md) with a README that states the
-question, the method, the commit and the result. Summaries worth keeping go to `reference/baselines.md`. Commit the
-script that produced the numbers.
+Raw logs, traces and JSON go under [`measurements/<campaign>/`](../measurements/INDEX.md) with a README that states the
+question, the method, the commit and the result, and a row in that index. Summaries worth keeping go to
+`reference/baselines.md`. Commit the script that produced the numbers.
 
 ## Checking links
 

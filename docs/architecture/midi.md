@@ -73,16 +73,21 @@ Each is 0 at rest.
   controls an input and channel set on each track that no longer hears it; a track that starts hearing it takes the
   next message. Two sources on one track: the last message wins.
 * **In the engine** (`TrackRuntime`): one `TrackExpression` per instrument track, kept across instrument rebuilds
-  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each block, a sounding voice's `NoteState.frequency` is
-  `bentFrequency(pitch, bend, bendRange)` and its `pressure` and `bend` are the track's, so a note started while bent
-  starts bent. Values change once per block (at most 128 frames), unsmoothed. `ProcessContext.expression` reaches the
-  three stages of an instrument's patch and nothing else.
+  (`setPatch`, `setVoices`) and handed to each `Instrument`. Each render, a sounding voice fills its facts from it
+  ([ADR-0007](../decisions/adr/0007-voice-architecture.md) rules 6 and 7; the facts are one typed array,
+  `dsp/voice-facts.ts`): `bend` is the wheel, `pressure` the track's pressure and `slide` its CC 74 (`SLIDE_CC`, the CC
+  MPE uses for it), each the track's value until MPE fills them per note; the voice's `pitch` is its glided pitch plus
+  `bend × bendRange`, and its `frequency` that pitch in Hz, so a note started while bent starts bent. The values are
+  read once per render (at most 128 frames), and a new one is not a step: each of `pitch`, `pressure`, `bend` and
+  `slide` moves to it over 128 frames from where it was, carried across the renders an instrument's own notes split, and is a constant
+  once it has arrived ([graphs and nodes](graphs-and-nodes.md#the-note-nodes-facts)). `ProcessContext.expression`
+  reaches the three stages of an instrument's patch and nothing else.
 * **The bend range** (`InstrumentTrack.bendRange`, whole semitones 0 to 24, absent meaning 2) is *Bend ±* in each
   *Track inputs* row of MIDI settings (`setTrackBendRange`, one undo step) and reaches the engine on `track/add` and
   `track/setBendRange` from `diffProject`. It is an optional field with no format bump: an older build drops it and
   bends ±2. The sanitizer drops anything but an integer 0 to 24, with a warning. *Duplicate* keeps it; library
   instrument items (a patch, a note graph and voices) and presets don't carry it.
-* **In patches:** the Note node's *Pressure* and *Bend* outputs and the MIDI CC node
+* **In patches:** the Note node's *Pressure*, *Bend* and *Slide* outputs and the MIDI CC node
   ([graphs and nodes](graphs-and-nodes.md#the-keyboards-wheel-pressure-and-ccs)).
 * **Lanes.** Clips, regions and the timeline can hold pitch bend, pressure and CC lanes, which write the same
   expression from the engine under a source of their own (`LANE_SOURCE`), so a keyboard's release leaves them
@@ -260,8 +265,8 @@ is a separate main-thread store, shown with current resolved values, not copied 
 Format **v3** adds optional `Project.midiMappings`: stable ID, device ID/name selector, zero-based channel, CC, pickup and
 structured `ControlTarget`. No browser object or permission/route setting is saved. The parser caps mappings at 1024,
 IDs/names at 256 and target paths at 32; it rejects invalid selectors, reserved CCs and duplicate IDs/sources with warnings,
-and keeps well-formed unavailable references visible. Explicit v2→v3 migration removes formerly unknown mapping fields;
-v1/v2/v3 fixtures verify compatibility. Group/unlink remap learned targets with saved control values. Project packages and
+and keeps well-formed unavailable references visible. The v2→v3 migration (gone with the chain at v16) removed formerly unknown mapping fields;
+the `v16-midi-mappings` fixture verifies the round trip. Group/unlink remap learned targets with saved control values. Project packages and
 autosave use the same format; mapping CRUD is undoable.
 
 Fake-port unit and production browser tests cover permissions/late grants, learn/cancel/conflicts, device lifecycle,
@@ -332,11 +337,25 @@ disable or destination change: it clears keys, pedals, voices and queued/generat
 continue. Both release envelopes naturally and preserve insert/return/master tails. Ordinary key-up preserves echo
 repeats and lets the current arpeggio gate finish; source release and panic cancel those children immediately.
 
-`LiveNotes` owns only transient input state, never the project. The engine namespaces clip and live source IDs so a
-live caller cannot collide with a clip source. Clip IDs incorporate clip, launch, loop and authored-note identity;
-clip-edit releases retain the identity assigned at note-on. Mapping/range processors, delayed queues, merges, preview
-and voices all retain ownership. Instrument audition still bypasses note processing and auto-releases after 0.3 s;
-its unidentified voices cannot release engine-owned clip/live voices.
+`LiveNotes` owns only transient input state, never the project. A note event is a row of typed-array columns (beat, frame,
+kind, pitch, velocity and the identity's numbers) in a list reused every range, from the launchers, the arrangement and
+the keyboard through every note effect, the merger, the pending notes and the cancellations to the schedule, the voice pool
+and the mono stack; a pitch is a whole note number in an `Int32` column, and a value that is not whole throws a `RangeError` where a note enters a list or the pool (a `track/audition` or `track/noteOn` with one is dropped); a block that schedules notes allocates nothing, and `toArray()` gives objects to the tests, the tools and
+`heardNotes`. A note's identity is numbers: a **source** (one per track's clips and regions, given when the track is added; a
+live source, given when a command first names it, so a live caller cannot collide with a clip source), a channel, an
+**origin** and a **place** (a clip launch's serial or a region's number, then the pass and the note's number, numbered by
+id when the clip is set, so an edit that inserts a note before a sounding one leaves that note's number and its note-off
+still matches; a press's number, counted for the whole engine so one key on two tracks is two notes where a tap joins
+them), and a 64-bit **path**, two hashed 32-bit halves, into which a note effect mixes its token for each child (the
+route out of an effect, which names the effect's graph by its track's source number, the effect's place in it and the
+output; an interval's index; the arpeggiator's and the echo's beats and repeats), so a child differs from its parent and
+its siblings, and one note that two tracks' effects pass on is two notes where a third track's graph joins them. Two
+identities are the same note when every field is; a scope is a source number and a channel or none. A region's identity
+always holds the pass, so a loop turned on under a sounding note releases it. Nothing reads a clock or a random source
+([ADR-0012](../decisions/adr/0012-determinism.md)). Clip-edit releases retain the identity assigned at note-on.
+Mapping/range processors, delayed queues, merges, preview and voices all retain ownership; the note effects keep their
+sounding and pending notes in typed tables keyed by identity. Instrument audition still bypasses note processing and
+auto-releases after 0.3 s; its unidentified voices cannot release engine-owned clip/live voices.
 
 The engine advances a continuous musical render clock even while transport is stopped. Only instrument note graphs
 schedule against that clock while stopped; audio clips and launch queues remain on transport. Clip event times are

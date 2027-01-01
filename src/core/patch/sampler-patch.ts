@@ -15,7 +15,8 @@ export const createSamplerPatch = (sampleId: string): Patch => {
   patch = setNodeParam(patch, gain.id, 'gain', 0.8)
 
   const wires: Array<[string, string, string, string]> = [
-    [note.id, 'frequency', sampler.id, 'freq'],
+    // The Note's pitch bound to the sampler's (a wire into a socket without a role is a binding, ADR-0004 rule 8).
+    [note.id, 'pitch', sampler.id, 'param:pitch'],
     [note.id, 'gate', sampler.id, 'gate'],
     [sampler.id, 'out', gain.id, 'in'],
     [gain.id, 'out', output.id, 'in'],

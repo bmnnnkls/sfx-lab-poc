@@ -38,15 +38,20 @@ for (const rate of [8000, 44100, 48000, 96000]) it(`transforms stopped live inpu
   const noteGraph = noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'v', type: 'control', params: { value: 0, min: 0, max: 12 } }, { id: 's', type: 'smooth', params: { time: .01 } }, { id: 'tr', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['in.out>tr.in', 'tr.out>out.in', 'v.out>s.in', 's.out>tr.param:semitones'])
   const clip = { ...createClip('install', 4, []), automation: [{ id: 'disabled', target, enabled: false, points: [{ id: 'a', beat: 0, value: 1, interpolation: 'hold' as const }] }] }
   const e = new Engine(rate); diffProject(null, { ...p, tracks: [{ ...t, noteGraph, clips: [clip] }] }).forEach(c => e.apply(c))
-  const runtime = (e as unknown as { tracks: Map<string, { apply(e: import('../session').NoteEvent): void }> }).tracks.get(t.id)!
-  const capture = vi.spyOn(runtime, 'apply')
+  const { tracks, sources } = e as unknown as { tracks: Map<string, { apply(events: import('../session').NoteEvents, row: number): void }>; sources: import('./note-sources').NoteSources }
+  const runtime = tracks.get(t.id)!
+  // Every note the track runs, as an object taken when it runs (its list is reused).
+  const notes: import('../session').NoteEvent[] = []
+  const apply = runtime.apply.bind(runtime)
+  vi.spyOn(runtime, 'apply').mockImplementation((events, row) => { notes.push(events.eventAt(row)); apply(events, row) })
   const render = (frames: number) => e.render(new Float32Array(frames), new Float32Array(frames))
   render(1); e.apply({ type: 'automation/overrides', values: [{ target, value: 12 }] }); render(Math.round(rate * .02))
   const note = { sourceId: 'keyboard', channel: 3, noteId: 'held' }
   e.apply({ type: 'track/noteOn', trackId: t.id, note, pitch: 60, velocity: 1 }); render(1)
-  const on = capture.mock.calls.map(([e]) => e).find(e => e.kind === 'noteOn')!
-  expect(on).toMatchObject({ kind: 'noteOn', pitch: 70, identity: { source: JSON.stringify(['live', 'keyboard']), channel: 3, id: 'held' } })
+  const on = notes.find((e): e is Extract<import('../session').NoteEvent, { kind: 'noteOn' }> => e.kind === 'noteOn')!
+  // The keyboard's source number, its channel, and the track's first press (I4a decision 17).
+  expect(on).toMatchObject({ kind: 'noteOn', pitch: 70, identity: { source: sources.live('keyboard'), channel: 3, origin: 1, place: 0 } })
   e.apply({ type: 'automation/overrides', values: [{ target, value: 0 }] }); render(Math.round(rate * .04))
   e.apply({ type: 'track/noteOff', trackId: t.id, note }); render(1)
-  expect(capture.mock.calls.map(([e]) => e).find(e => e.kind === 'noteOff')).toMatchObject({ pitch: 70, identity: on.identity })
+  expect(notes.find(e => e.kind === 'noteOff')).toMatchObject({ pitch: 70, identity: on.identity })
 })

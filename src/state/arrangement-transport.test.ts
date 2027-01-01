@@ -4,7 +4,7 @@ import { playArrangementFromPosition, setArrangementPosition, stopArrangement } 
 import { DEFAULT_ARRANGEMENT_VIEW, useArrangementView } from './arrangement-view-store'
 import { useStatusStore } from './status-store'
 
-const status = (playing: boolean, mode: EngineStatus['mode'] = 'arrangement'): EngineStatus => ({ playing, mode, beat: 0, tempo: 120, peak: 0, peaks: {}, readouts: {}, tracks: {} })
+const status = (playing: boolean, mode: EngineStatus['mode'] = 'arrangement'): EngineStatus => ({ playing, mode, beat: 0, tempo: 120, peak: 0, peaks: {}, nonFinite: 0, readouts: {}, tracks: {} })
 const controls = () => ({ playArrangement: vi.fn(), stop: vi.fn() })
 
 describe('the arrangement transport', () => {

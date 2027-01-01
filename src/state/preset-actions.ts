@@ -15,6 +15,8 @@ const recordRecall = (project: Project, changes: readonly ControlValue[], opened
   let next = project
   for (const entry of changes) {
     const dest = touchDestination(next, entry.target, status), resolved = resolveControlTarget(project, entry.target)
+    // A structural parameter (Reverb's Spread) is no lane target: the recall applies it as a base value and records nothing for it.
+    if (resolved.status === 'available' && resolved.spec.structural === true) continue
     if (!dest || (dest.kind === 'clip' && (beat < dest.start || dest.playing.queued))) throw new Error('Armed recall needs an acknowledged active destination for every affected owner')
     if (resolved.status !== 'available' || !resolved.automatable) throw new Error('Recall control cannot be recorded')
     const key = controlTargetKey(entry.target), lanes = dest.kind === 'clip' ? dest.clip.automation ?? [] : timelineLanesOf(next, dest.owner)

@@ -1,7 +1,11 @@
-export { Engine } from './engine'
+export { Engine, type EngineOptions } from './engine'
+export { BUILD_UNITS_PER_BLOCK, type BuildCounters } from './graph-builds'
 export { METRONOME_DEFAULT_DB, METRONOME_MAX_DB, METRONOME_MIN_DB } from './metronome'
-export type { CountInStart, EngineCommand } from './commands'
+export type { CountInStart, EngineCommand, EngineSettings } from './commands'
+export { PatchForm } from './patch-form'
 export type { CountInStatus, EngineStatus, PreviewStatus } from './status'
+export type { EffectiveStatus } from './effective-report'
+export { POWER_BYPASS, POWER_IDLE, POWER_OFF, POWER_RUNNING, POWER_SLEEPING, POWER_UNFED, POWER_UNHEARD, POWER_UNREAD, type PowerCode, type PowerStatus } from './power-report'
 export { ArrangementPlayer, ArrangementNotes, ArrangementAudio } from './arrangement-player'
 export { heardNotes, type HeardNote } from './heard-notes'
 export {

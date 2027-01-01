@@ -1,7 +1,11 @@
 import { NoteGraph } from '../notefx'
 import { type ModuleLibrary, type Patch, engineNoteGraph } from '../patch'
 import type { Clip } from '../project'
-import { ClipLauncher, noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../session'
+import { DEFAULT_BEATS_PER_BAR } from '../shared'
+import { ClipLauncher, NoteEvents, noteKey, inNoteScope, type NoteIdentity, type NoteEvent } from '../session'
+
+/** The source number the preview's clip notes carry: the preview's own engine-free run, where no other source plays. */
+const PREVIEW_SOURCE = 1
 
 /** A note as the instrument receives it: after the clip player and every MIDI effect. */
 export interface HeardNote {
@@ -22,12 +26,14 @@ export const heardNotes = (clip: Clip, graph: Patch, modules: ModuleLibrary = []
   const length = clip.lengthBeats
   const end = length * 2
 
-  const launcher = new ClipLauncher(4, 'preview')
+  // Launched at beat 0, which is on every bar line, so the bar length does not matter here.
+  const launcher = new ClipLauncher(DEFAULT_BEATS_PER_BAR, PREVIEW_SOURCE)
   launcher.launch(clip)
+  // Numbered 0 (`NoteGraph.owner`), no track's number: it runs alone, and no other graph's notes meet its own.
   const noteGraph = new NoteGraph()
   noteGraph.sync(engineNoteGraph(graph, modules))
   // Notes taken from other tracks are not part of this preview: it shows this track's own clip through its graph.
-  const events = noteGraph.process(launcher.collectEvents(0, end), 0, end, new Map())
+  const events = noteGraph.process(NoteEvents.from(launcher.collectEvents(0, end)), 0, end, new Map()).toArray()
 
   const open = new Map<string, { pitch: number; start: number; velocity: number; identity?: NoteIdentity }>()
   const notes: HeardNote[] = []

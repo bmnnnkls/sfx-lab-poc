@@ -1,5 +1,6 @@
 import { assetSignature, sampleTargetKey, type Snapshot, type SnapshotScope, type SampleBinding, type AssetRevision, type AssetPayload, type ProjectPreset } from '../preset'
 import { type ControlValue, controlTargetKey } from '../control'
+import { sanitizeVoiceSettings } from '../project'
 import { targetOf } from './sanitize-midi-mappings'
 import { asList, isRecord, nonEmptyText, type Warn } from './raw'
 import { sanitizeModules } from './sanitize-modules'
@@ -52,7 +53,7 @@ export const sanitizePresetFields = (raw: Record<string, unknown>, sampleIds: Re
     const p = entry.payload, modules = sanitizeModules(p.modules, sampleIds, warn)
     const deps = asList(p.sampleIds).slice(0, 256).filter(id)
     let payload: AssetPayload
-    if (p.kind === 'instrument') payload = { kind: 'instrument', patch: sanitizePatch(p.patch, 'Preset instrument', sampleIds, modules, warn), noteGraph: sanitizePatch(p.noteGraph, 'Preset notes', sampleIds, modules, warn, 'notes'), voices: Math.min(16, Math.max(1, Math.round(typeof p.voices === 'number' && Number.isFinite(p.voices) ? p.voices : 8))), modules, sampleIds: deps }
+    if (p.kind === 'instrument') payload = { kind: 'instrument', patch: sanitizePatch(p.patch, 'Preset instrument', sampleIds, modules, warn), noteGraph: sanitizePatch(p.noteGraph, 'Preset notes', sampleIds, modules, warn, 'notes'), voices: sanitizeVoiceSettings(p.voices), modules, sampleIds: deps }
     else payload = { kind: p.kind as 'audio-effect' | 'note-effect', graph: sanitizePatch(p.graph, 'Preset graph', sampleIds, modules, warn, p.kind === 'note-effect' ? 'notes' : 'audio'), modules, sampleIds: deps }
     seen.add(entry.id)
     assetRevisions.push({ id: entry.id, signature: assetSignature(payload), payload })

@@ -21,7 +21,7 @@ const sanitize = (markers: unknown, loop?: unknown) => {
 
 describe('format v13: markers and the loop on the arrangement', () => {
   it('loads the committed fixture without warnings', () => {
-    const { project, warnings } = parseOk(fixture('v13-arrangement-marks.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-arrangement-marks.sfxlab.json'))
     expect(warnings).toEqual([])
     expect(project.arrangementMarkers!.map((marker) => [marker.beat, marker.name])).toEqual([[0, 'Intro'], [8, 'Verse'], [24, 'Chorus']])
     expect(project.arrangementLoop).toEqual({ from: 8, to: 16, enabled: true })
@@ -29,14 +29,14 @@ describe('format v13: markers and the loop on the arrangement', () => {
   })
 
   it('round-trips, and saves as the current version', () => {
-    const { project } = parseOk(fixture('v13-arrangement-marks.sfxlab.json'))
+    const { project } = parseOk(fixture('v16-arrangement-marks.sfxlab.json'))
     const text = serializeProject(project)
     expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(parseOk(text).project).toEqual(project)
   })
 
-  it('loads every v12 and older fixture with neither field', () => {
-    for (const name of ['v1-minimal', 'v7-library', 'v10-track-groups', 'v11-sample-markers', 'v12-sample-lineage']) {
+  it('loads the fixtures without marks or a loop with neither field', () => {
+    for (const name of ['v16-minimal', 'v16-library', 'v16-track-groups', 'v16-sample-markers', 'v16-sample-lineage']) {
       const { project } = parseOk(fixture(`${name}.sfxlab.json`))
       expect(Object.keys(project).filter((key) => ['arrangementMarkers', 'arrangementLoop'].includes(key)), name).toEqual([])
     }

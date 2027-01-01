@@ -1,4 +1,4 @@
-import { type SampleInfo, frameCount, savedFrameCount } from '@core'
+import { type SampleInfo, frameCount, keptChannels, savedFrameCount } from '@core'
 import { type WavePane, useProjectStore, useSelectionStore, useWaveAudioStore, useWavePanesStore } from '@state'
 import { Icon } from '../shared/icon'
 import { type MenuEntry, PopupMenu } from '../shared/menu'
@@ -12,7 +12,7 @@ export const formatRate = (rate: number) => `${Number((rate / 1000).toFixed(1))}
 export const SampleFacts = ({ sample, pane }: { sample: SampleInfo; pane: WavePane }) => {
   const wave = useWaveAudioStore((state) => (state.panes[pane]?.sampleId === sample.id ? state.panes[pane] : null))
   const rate = wave?.audio.sampleRate ?? sample.sampleRate
-  const channels = wave?.audio.channels.length ?? Math.min(2, sample.channels)
+  const channels = wave?.audio.channels.length ?? keptChannels(sample.channels)
   const length = (wave ? frameCount(wave.audio) : savedFrameCount(sample)) / rate
   return (
     <>

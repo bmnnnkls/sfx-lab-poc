@@ -73,7 +73,7 @@ check('a node title says what it does', lines.length === 1 && /^Repeats the soun
 await page.getByRole('checkbox', { name: 'Sockets' }).check()
 await hover(node('Gain').getByTestId(`in-${await idOf('Gain')}-param:gain`))
 lines = await texts()
-check('a socket describes its parameter, its range, and how to use it', /How loud/.test(lines[0] ?? '') && lines[1] === 'Range 0 to 2 · default 1' && /^Wire a control or a signal here/.test(lines[2] ?? ''), lines.join(' | '))
+check('a socket describes its parameter, its range, and how to use it', /How loud/.test(lines[0] ?? '') && lines[1] === 'Range 0 to 2 · default 1' && /^Wire a control here to set the value, or any other signal to add to it/.test(lines[2] ?? ''), lines.join(' | '))
 
 await addNode('Control')
 const a = await page.getByTestId(`out-${await idOf('Control')}-out`).boundingBox()

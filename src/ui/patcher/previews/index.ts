@@ -4,6 +4,7 @@ import { lfoPreview } from './lfo'
 import { gainPreview, panPreview, widthPreview } from './level'
 import { delayPreview, reverbPreview } from './space'
 import { oscillatorPreview } from './oscillator'
+import { audioRouterPreview, audioSelectorPreview, audioSwitchPreview, crossfaderPreview } from './routing'
 import { type Preview, type Values } from './types'
 
 export { PREVIEW_HEIGHT, PREVIEW_WIDTH, type Preview, type Shape, type Values } from './types'
@@ -19,7 +20,10 @@ const PREVIEWS: Readonly<Record<string, (values: Values) => Preview>> = {
   delay: delayPreview,
   pingPong: delayPreview,
   reverb: reverbPreview,
-  stereoReverb: reverbPreview,
+  audioSelector: audioSelectorPreview,
+  audioRouter: audioRouterPreview,
+  crossfader: crossfaderPreview,
+  audioSwitch: audioSwitchPreview,
 }
 
 /** Does this kind of node have a picture on its card? */

@@ -1,0 +1,839 @@
+{
+  "scenario": "low",
+  "scene": {
+    "index": 6,
+    "number": 7,
+    "name": "Drop",
+    "requested": null
+  },
+  "campaign": "pi-i4a",
+  "run": "2",
+  "seconds": 60,
+  "activity": "held",
+  "check": {
+    "quantumMs": 2.6666666666666665,
+    "callbacksOverQuantum": 6,
+    "gapsOverTwoQuanta": 0,
+    "pass": false,
+    "wholeRun": {
+      "callbacksOverQuantum": 6,
+      "gapsOverTwoQuanta": 1
+    }
+  },
+  "swap": {
+    "track": "capacity_swap",
+    "editMs": 200,
+    "posted": [
+      {
+        "atSeconds": 2.057,
+        "kind": "add",
+        "commands": [
+          "track/add",
+          "clip/launch"
+        ]
+      }
+    ],
+    "commandsSeen": 36,
+    "buildBlocks": 60,
+    "installs": 2
+  },
+  "attribution": {
+    "fromSeconds": 2,
+    "quantumMs": 2.6666666666666665,
+    "callbacks": {
+      "withBuild": {
+        "count": 4,
+        "p50": 0.978,
+        "p99": 1.022,
+        "max": 1.022,
+        "over": 0
+      },
+      "withoutBuild": {
+        "count": 21672,
+        "p50": 1.2,
+        "p99": 1.784,
+        "max": 3.52,
+        "over": 6
+      },
+      "slices": {
+        "count": 4,
+        "p50": 0.257,
+        "p99": 0.268,
+        "max": 0.268,
+        "over": 0
+      },
+      "withoutSlices": {
+        "count": 21676,
+        "p50": 1.199,
+        "p99": 1.783,
+        "max": 3.519,
+        "over": 6
+      },
+      "overQuantum": [
+        {
+          "relativeSeconds": 8.425502,
+          "ms": 3.338,
+          "renderMs": 3.308,
+          "threadMs": 3.334,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.005,
+          "withoutSliceMs": 3.333,
+          "commandsBefore": [],
+          "collections": []
+        },
+        {
+          "relativeSeconds": 49.860152,
+          "ms": 3.52,
+          "renderMs": 3.498,
+          "threadMs": 3.517,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.001,
+          "withoutSliceMs": 3.519,
+          "commandsBefore": [],
+          "collections": []
+        },
+        {
+          "relativeSeconds": 49.892131,
+          "ms": 2.877,
+          "renderMs": 2.868,
+          "threadMs": 2.865,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.001,
+          "withoutSliceMs": 2.876,
+          "commandsBefore": [],
+          "collections": []
+        },
+        {
+          "relativeSeconds": 50.185449,
+          "ms": 2.92,
+          "renderMs": 2.917,
+          "threadMs": 2.91,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.001,
+          "withoutSliceMs": 2.919,
+          "commandsBefore": [],
+          "collections": []
+        },
+        {
+          "relativeSeconds": 50.244069,
+          "ms": 2.897,
+          "renderMs": 2.885,
+          "threadMs": 2.896,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.001,
+          "withoutSliceMs": 2.896,
+          "commandsBefore": [],
+          "collections": []
+        },
+        {
+          "relativeSeconds": 50.302781,
+          "ms": 2.844,
+          "renderMs": 2.831,
+          "threadMs": 2.842,
+          "buildUnits": 0,
+          "installs": 0,
+          "sliceMs": 0.001,
+          "withoutSliceMs": 2.843,
+          "commandsBefore": [],
+          "collections": []
+        }
+      ]
+    },
+    "gaps": {
+      "limitMs": 5.333333333333333,
+      "over": [
+        {
+          "relativeSeconds": 0.030906,
+          "ms": 29.601,
+          "openingCallbackMs": 0.284,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        }
+      ],
+      "afterStart": 0,
+      "byCause": {
+        "command": 0,
+        "collection": 0,
+        "both": 0,
+        "none": 0
+      }
+    },
+    "commands": {
+      "count": 18,
+      "handlerMs": {
+        "count": 18,
+        "p50": 0.74,
+        "p99": 3.231,
+        "max": 3.231,
+        "over": 2
+      }
+    },
+    "collections": {
+      "major": 0,
+      "minor": 203
+    }
+  },
+  "playout": {
+    "underrunDuration": 0,
+    "underrunEvents": 0,
+    "totalDuration": 59.1186,
+    "averageLatency": 0.0281,
+    "minimumLatency": 0,
+    "maximumLatency": 0.0281
+  },
+  "diagnostics": false,
+  "hookMode": "instance",
+  "scenes": [
+    {
+      "scene": 6,
+      "requestedBeat": 0,
+      "minimumPatternBeats": 16
+    }
+  ],
+  "harnessSHA256": "f60c44c69c699aa99bc5216dfc79ea18c1a574fbd38b8c75556e93743f25925e",
+  "renderedAudioSeconds": 59.776,
+  "initialLoad": [
+    1.86328125,
+    2.28369140625,
+    2.876953125
+  ],
+  "finalLoad": [
+    1.439453125,
+    2.09130859375,
+    2.76318359375
+  ],
+  "dataLossOccurred": false,
+  "cpu": "Apple M3 Pro",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "memoryGB": 36,
+    "node": "v24.22.1"
+  },
+  "dirty": true,
+  "dirtyFiles": [
+    " M .gitignore",
+    " M docs/active/PLAN-engine-pi-i4a-life-cycle.md",
+    " M docs/architecture/graphs-and-nodes.md",
+    " M docs/decisions/adr/0010-graph-swaps.md",
+    " M docs/dev/verification.md",
+    " M scripts/review-benchmark/README.md",
+    " M scripts/review-benchmark/worklet-capacity.ts",
+    " M src/core/engine/control-targets.test.ts",
+    " M src/core/engine/effective.test.ts",
+    " M src/core/engine/engine.ts",
+    " M src/core/engine/graph-builds.ts",
+    " M src/core/engine/held-notes.test.ts",
+    " M src/core/engine/install-by-identity.test.ts",
+    " M src/core/engine/non-finite.test.ts",
+    " M src/core/engine/pending-graph.ts",
+    " M src/core/engine/sliced-builds.test.ts",
+    " M src/core/engine/track-runtime.ts",
+    " M src/core/instrument/automation.ts",
+    " M src/core/instrument/graph-build.test.ts",
+    " M src/core/instrument/graph-build.ts",
+    " M src/core/instrument/instrument-build.ts",
+    " M src/core/instrument/instrument.ts",
+    " M src/core/instrument/lanes.ts",
+    " M src/core/instrument/stage-build.ts",
+    " M src/core/instrument/voice-pool.test.ts",
+    " M src/core/instrument/voice-pool.ts",
+    " M src/core/instrument/voice.ts",
+    " M tests/harness/cpu-build-real.worker.ts",
+    " M tests/harness/cpu-build-slices.test.ts",
+    " M tests/harness/cpu-build-slices.ts",
+    " M tests/harness/patches.ts",
+    "?? scripts/review-benchmark/swap-edits.ts",
+    "?? scripts/review-benchmark/trace-attribution.ts",
+    "?? src/core/engine/background-voices.test.ts"
+  ],
+  "traceFile": "docs/measurements/engine-pi-i4a/worklet/held-low-scene-7/run-2/trace.json.gz",
+  "elapsed": 62.232,
+  "browser": "156.0.8078.4",
+  "commit": "7db0a9a7c5321d958662a35c8acf86040fabb01b",
+  "bundles": {
+    "dist/assets/engine-processor-BSXxvBnj.js": "3faf3e851e3df1a5083ce8131d5ea3b05fe008a4c26e983918bfc98c0eb84ad5"
+  },
+  "traffic": {
+    "statuses": 1725,
+    "clockAnchors": 2,
+    "probes": [
+      {
+        "kind": "capacity-probe",
+        "rate": 48000,
+        "performance": "undefined",
+        "preparation": true
+      }
+    ],
+    "report": {
+      "kind": "capacity-report",
+      "firstState": {
+        "tracks": 16,
+        "playing": true,
+        "automation": false
+      },
+      "frames": 2869248,
+      "quanta": [
+        128
+      ],
+      "nonfinite": 0,
+      "peak": 0.767141580581665,
+      "jump": 0.8424858748912811,
+      "rate": 48000
+    },
+    "latestStatus": {
+      "effective": {
+        "owner": "kick",
+        "revision": 1,
+        "values": {
+          "0": 0.41999998688697815,
+          "1": 0.41999998688697815,
+          "2": 0.30000001192092896,
+          "3": 55,
+          "4": 7,
+          "5": 1.5,
+          "6": 1.0499999523162842
+        }
+      },
+      "tempo": 125,
+      "automationOverrides": [],
+      "automationOverrideRevision": 0,
+      "automation": [],
+      "playing": true,
+      "mode": "session",
+      "beat": 124.50000000003641,
+      "run": 1,
+      "lap": 0,
+      "peak": 0.04212869331240654,
+      "peaks": {
+        "kick": 0.004111234121955931,
+        "clap": 0,
+        "hat": 0,
+        "open": 0.025988914392432998,
+        "shaker": 0.0009773641617739125,
+        "tok": 0,
+        "bass": 0,
+        "stab": 0,
+        "arp": 0.06284817116563193,
+        "drone": 0,
+        "riser": 0,
+        "crash": 0,
+        "dust": 0.07424554347991943,
+        "room": 0.010623589903116225,
+        "echo": 0.01021218191832304,
+        "hall": 3.948594326175225e-7,
+        "capacity_swap": 0.02016926072537899
+      },
+      "nonFinite": 0,
+      "readouts": {
+        "kick": {
+          "n_beat": 0
+        },
+        "bass": {
+          "fx_duck/pump": 0.33869293332099915
+        },
+        "stab": {
+          "fx_duck/pump": 0.23398587107658386
+        },
+        "arp": {
+          "fx_duck/pump": 0.2599843144416809
+        },
+        "drone": {
+          "fx_duck/pump": 0.6453443169593811
+        },
+        "dust": {
+          "n_tick": 1
+        },
+        "echo": {
+          "fx_duck/pump": 0.28503116965293884
+        },
+        "master": {
+          "master_dB": -11.532488822937012,
+          "master_bars": -11.532488822937012
+        }
+      },
+      "tracks": {
+        "kick": {
+          "playingClipId": "kick-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "clap": {
+          "playingClipId": "clap-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "hat": {
+          "playingClipId": "hat-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "open": {
+          "playingClipId": "open-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "shaker": {
+          "playingClipId": "shaker-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "tok": {
+          "playingClipId": "tok-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "bass": {
+          "playingClipId": "bass-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "stab": {
+          "playingClipId": "stab-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "arp": {
+          "playingClipId": "arp-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "drone": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "riser": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "crash": {
+          "playingClipId": "crash-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "dust": {
+          "playingClipId": "dust-s6",
+          "startBeat": 0,
+          "queued": null
+        },
+        "room": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "echo": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "hall": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "capacity_swap": {
+          "playingClipId": "capacity_chord",
+          "startBeat": 4,
+          "queued": null
+        }
+      }
+    },
+    "preparation": [
+      {
+        "kind": "capacity-prepared",
+        "before": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "after": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "prepared": true
+      }
+    ],
+    "readyAfterNodeMs": 219.39999999850988,
+    "firstStatusAfterNodeMs": 222.89999999850988
+  },
+  "edits": 0,
+  "preparation": {
+    "count": 1,
+    "p50": 197.351,
+    "p95": 197.351,
+    "p99": 197.351,
+    "max": 197.351,
+    "overQuantum": 1,
+    "first": 197.351,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 0,
+        "ms": 197.351,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 0.705
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.824
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.631
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.48
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.154
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.169
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.115
+          }
+        ]
+      }
+    ],
+    "audioDeadlineApplies": false
+  },
+  "engine": {
+    "count": 22418,
+    "p50": 1.189,
+    "p95": 1.493,
+    "p99": 1.747,
+    "max": 3.498,
+    "overQuantum": 6,
+    "first": 0.971,
+    "afterFirstTwoSeconds": {
+      "count": 21676,
+      "p50": 1.194,
+      "p95": 1.497,
+      "p99": 1.758,
+      "max": 3.498,
+      "overQuantum": 6
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 8.425382,
+        "ms": 3.308,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 49.860028,
+        "ms": 3.498,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 49.892006,
+        "ms": 2.868,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.185322,
+        "ms": 2.917,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.243944,
+        "ms": 2.885,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.302656,
+        "ms": 2.831,
+        "overlappingGC": []
+      }
+    ]
+  },
+  "callback": {
+    "count": 22418,
+    "p50": 1.195,
+    "p95": 1.506,
+    "p99": 1.778,
+    "max": 3.52,
+    "overQuantum": 6,
+    "first": 1.29,
+    "afterFirstTwoSeconds": {
+      "count": 21676,
+      "p50": 1.2,
+      "p95": 1.51,
+      "p99": 1.784,
+      "max": 3.52,
+      "overQuantum": 6
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 8.425502,
+        "ms": 3.338,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 49.860152,
+        "ms": 3.52,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 49.892131,
+        "ms": 2.877,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.185449,
+        "ms": 2.92,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.244069,
+        "ms": 2.897,
+        "overlappingGC": []
+      },
+      {
+        "relativeSeconds": 50.302781,
+        "ms": 2.844,
+        "overlappingGC": []
+      }
+    ],
+    "firstCallbackBaselineMs": 3.265
+  },
+  "callbackGaps": {
+    "count": 22417,
+    "limitMs": 5.333333333333333,
+    "p50": 2.62,
+    "p99": 4.852,
+    "max": 29.601,
+    "overTwoQuanta": 1,
+    "afterFirstTwoSeconds": {
+      "count": 21676,
+      "p99": 4.638,
+      "max": 5.009,
+      "overTwoQuanta": 0
+    },
+    "over": [
+      {
+        "relativeSeconds": 0.030906,
+        "ms": 29.601,
+        "overlappingGC": [],
+        "builds": []
+      }
+    ]
+  },
+  "overhead": {
+    "count": 1000,
+    "p50": 0,
+    "p95": 0.001,
+    "p99": 0.001,
+    "max": 0.004,
+    "overQuantum": 0,
+    "first": 0.004,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "eventNames": [
+    "thread_name",
+    "process_name",
+    "process_uptime_seconds",
+    "ResourceWillSendRequest",
+    "MetaCharsetCheck",
+    "ParseHTML",
+    "EventDispatch",
+    "FrameStartedLoading",
+    "ResourceSendRequest",
+    "ResourceReceiveResponse",
+    "UpdateLayoutTree",
+    "CommitLoad",
+    "ResourceReceivedData",
+    "HTMLDocumentParser::MaybeFetchQueuedPreloads",
+    "EvaluateScript",
+    "v8.compile",
+    "PreloadRenderBlockingStatusChange",
+    "ResourceFinish",
+    "BackgroundProcessor::MaybeStartProcessingResponse",
+    "BackgroundJSStreamManager::TryStartStreamingTask",
+    "BackgroundJSStreamManager::RunScriptStreamingTask",
+    "v8.parseOnBackground",
+    "v8.parseOnBackgroundParsing",
+    "BackgroundJSStreamManager::OnFinishStreaming",
+    "v8.compileModule",
+    "BackgroundJSStreamManager::OnDataPipeReadable",
+    "ParseAuthorStyleSheet",
+    "v8.parseOnBackgroundWaiting",
+    "Layout",
+    "PrePaint",
+    "Paint",
+    "Layerize",
+    "firstMeaningfulPaintCandidate",
+    "firstPaint",
+    "v8.evaluateModule",
+    "V8.GC_HEAP_EXTERNAL_PROLOGUE",
+    "MinorGC",
+    "V8.GC_HEAP_PROLOGUE",
+    "V8.GC_TIME_TO_SAFEPOINT",
+    "V8.GC_SCAVENGER",
+    "V8.GC_HEAP_PROLOGUE_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY",
+    "ComputeWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE",
+    "Parallel scavenge started",
+    "V8.GC_SCAVENGER_SCAVENGE_ROOTS",
+    "V8.GC_SCAVENGER_BACKGROUND_SCAVENGE_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS",
+    "ClearWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_FINALIZE",
+    "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED",
+    "V8.GC_SCAVENGER_FREE_REMEMBERED_SET",
+    "V8.GC_SCAVENGER_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_RESIZE_NEW_SPACE",
+    "V8.GC_HEAP_EPILOGUE_SAFEPOINT",
+    "V8.GC_MINOR_MS_BACKGROUND_SWEEPING",
+    "V8.GC_BACKGROUND_YOUNG_ARRAY_BUFFER_SWEEP",
+    "ArrayBufferSweeper Finished",
+    "V8.GC_HEAP_EPILOGUE",
+    "V8.GC_HEAP_EXTERNAL_EPILOGUE",
+    "V8.GC_BACKGROUND_UNPARK",
+    "BeginRemoteFontLoad",
+    "TimerInstall",
+    "MarkDOMContent",
+    "RemoteFontLoaded",
+    "MarkLoad",
+    "V8.GC_SCAVENGER_COMPLETE_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_BACKGROUND_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL",
+    "FunctionCall",
+    "RequestAnimationFrame",
+    "CancelAnimationFrame",
+    "FireAnimationFrame",
+    "firstContentfulPaint",
+    "largestContentfulPaint::Candidate",
+    "firstMeaningfulPaint",
+    "HitTest",
+    "TimerRemove",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_RESET_PARALLEL",
+    "TimerFire",
+    "Responsiveness.Renderer.UserInteraction",
+    "TimeStamp",
+    "V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED",
+    "V8.GC_MC_INCREMENTAL_START",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_PROLOGUE",
+    "V8.GC_MC_MARK_EMBEDDER_PROLOGUE",
+    "V8.GC_MC_MARK_ROOTS",
+    "Major concurrent marking started",
+    "V8.GC_MC_BACKGROUND_MARKING",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_EPILOGUE",
+    "V8.GC_MC_INCREMENTAL",
+    "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING",
+    "ConcurrentMarking::RunMajor Finished",
+    "Major concurrent marking rescheduled",
+    "MajorGC",
+    "V8.GC_MARK_COMPACTOR",
+    "V8.GC_MC_PROLOGUE",
+    "V8.GC_MC_MARK",
+    "V8.GC_MC_MARK_FINISH_INCREMENTAL",
+    "V8.GC_MC_MARK_CLIENT_HEAPS",
+    "V8.GC_MC_MARK_RETAIN_MAPS",
+    "V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING",
+    "V8.GC_MC_MARK_EMBEDDER_TRACING",
+    "V8.GC_CONSERVATIVE_STACK_SCANNING",
+    "V8.GC_MC_MARK_FULL_CLOSURE_SERIAL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_LINEAR",
+    "V8.GC_MC_CLEAR",
+    "ClearStringTableJob started",
+    "ClearTrivialWeakRefJob started",
+    "ClearTrustedWeakRefJob started",
+    "ClearNonTrivialWeakRefs started",
+    "V8.GC_MC_CLEAR_JOIN_JOB",
+    "V8.GC_MC_CLEAR_WEAK_COLLECTIONS",
+    "V8.GC_MC_CLEAR_SWEEP_WASM_CODE_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_MAPS",
+    "V8.GC_MC_CLEAR_WEAK_LISTS",
+    "V8.GC_MC_CLEAR_FLUSHED_JS_FUNCTIONS",
+    "V8.GC_MC_CLEAR_JS_WEAK_REFERENCES",
+    "V8.GC_MC_CLEAR_STRING_TABLE",
+    "V8.GC_MC_CLEAR_EXTERNAL_STRING_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES",
+    "V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_FLUSHABLE_BYTECODE",
+    "V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_NON_TRIVIAL",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRUSTED",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRIVIAL",
+    "V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE",
+    "V8.GC_MC_SWEEP",
+    "V8.GC_MC_EVACUATE",
+    "V8.GC_MC_EVACUATE_PROLOGUE",
+    "V8.GC_MC_EVACUATE_COPY",
+    "PageEvacuationJob started",
+    "V8.GC_MC_EVACUATE_COPY_PARALLEL",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_CLIENT_HEAPS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN",
+    "PointersUpdatingJob started",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_WEAK",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES",
+    "V8.GC_MC_EVACUATE_CLEAN_UP",
+    "V8.GC_MC_EVACUATE_EPILOGUE",
+    "V8.GC_MC_SWEEP_NEW_LO",
+    "V8.GC_MC_EVACUATE_REBALANCE",
+    "V8.GC_MC_FINISH",
+    "V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_MC_SWEEP_START_JOBS",
+    "V8.GC_MC_EPILOGUE",
+    "V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE",
+    "V8.GC_BACKGROUND_FULL_ARRAY_BUFFER_SWEEP",
+    "V8.GC_MC_BACKGROUND_SWEEPING",
+    "Sweeper::ConcurrentMajorSweeper Finished",
+    "V8.GC_MC_COMPLETE_SWEEPING",
+    "ConcurrentMarking::RunMajor Preempted",
+    "V8.GC_MC_BACKGROUND_EVACUATE_COPY",
+    "V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES",
+    "V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS",
+    "RequestIdleCallback",
+    "FireIdleCallback",
+    "AnimationFrame",
+    "AnimationFrame::FirstUIEvent",
+    "AnimationFrame::Render",
+    "AnimationFrame::StyleAndLayout",
+    "AnimationFrame::Presentation",
+    "AnimationFrame::Script::Compile",
+    "AnimationFrame::Script::Execute",
+    "EventTiming",
+    "Animation"
+  ]
+}

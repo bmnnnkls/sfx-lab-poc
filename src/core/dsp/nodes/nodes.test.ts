@@ -1,19 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
+import { voiceFacts } from '../voice-facts'
 
 const SAMPLE_RATE = 48000
 const context = (frames: number, gate = false) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate, trigger: 0 }),
   samples: new SampleBank(),
 })
 
 const run = (type: string, input: Float32Array | null, params: Record<string, number> = {}) => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const frames = input?.length ?? 1024
   const outputs = definition.outputs.map(() => new Float32Array(frames))
   node.process(context(frames), [input], outputs)
@@ -27,7 +29,13 @@ const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, v) => sum + 
 
 describe('dsp nodes', () => {
   it('oscillator produces the requested frequency', () => {
-    const out = run('oscillator', null, { frequency: 480, waveform: 0 })
+    // 480 Hz as a pitch: 69 + 12 · log2(480 / 440).
+    // In blocks of 128, the most the engine hands a node (`MAX_BLOCK_FRAMES`): the oscillator's scratch is that long (I5 step 5).
+    const node = probeOf(requireNodeDefinition('oscillator'), SAMPLE_RATE)
+    node.set('pitch', 69 + 12 * Math.log2(480 / 440))
+    node.set('waveform', 0)
+    const out = new Float32Array(1024)
+    for (let at = 0; at < out.length; at += 128) node.process(context(128), [null], [out.subarray(at, at + 128)])
     let crossings = 0
     for (let i = 1; i < out.length; i++) if (out[i - 1]! < 0 && out[i]! >= 0) crossings++
 
@@ -46,8 +54,8 @@ describe('dsp nodes', () => {
 
   it('gain scales its input and honours the cv input', () => {
     const definition = requireNodeDefinition('gain')
-    const node = definition.create(SAMPLE_RATE)
-    node.setParam('gain', 0.5)
+    const node = probeOf(definition, SAMPLE_RATE)
+    node.set('gain', 0.5)
     const out = new Float32Array(4)
     node.process(context(4), [new Float32Array(4).fill(1), new Float32Array(4).fill(0.5)], [out])
 
@@ -56,8 +64,8 @@ describe('dsp nodes', () => {
 
   it('envelope rises to sustain on gate and falls to zero on release', () => {
     const definition = requireNodeDefinition('envelope')
-    const node = definition.create(SAMPLE_RATE)
-    node.setParam('sustain', 0.5)
+    const node = probeOf(definition, SAMPLE_RATE)
+    node.set('sustain', 0.5)
     const frames = 24000
     const out = new Float32Array(frames)
 
@@ -80,12 +88,15 @@ describe('dsp nodes', () => {
 
 describe('note node trigger', () => {
   it('dips the gate for one sample when a note starts on a voice whose gate is already high', () => {
-    const node = requireNodeDefinition('note').create(SAMPLE_RATE)
-    const outputs = () => [new Float32Array(4), new Float32Array(4), new Float32Array(4)]
+    const definition = requireNodeDefinition('note')
+    const node = probeOf(definition, SAMPLE_RATE)
+    // By id: the outputs' order is the definition's (the pitch first), not a position a caller may assume.
+    const gate = definition.outputs.findIndex((port) => port.id === 'gate')
+    const outputs = () => definition.outputs.map(() => new Float32Array(4))
     const render = (trigger: number) => {
       const out = outputs()
-      node.process({ ...context(4, true), note: { frequency: 440, velocity: 1, gate: true, trigger }, samples: new SampleBank() }, [], out)
-      return out[1]!
+      node.process({ ...context(4, true), voice: voiceFacts({ frequency: 440, velocity: 1, gate: true, trigger }), samples: new SampleBank() }, [], out)
+      return out[gate]!
     }
 
     expect(Array.from(render(1))).toEqual([0, 1, 1, 1]) // new note

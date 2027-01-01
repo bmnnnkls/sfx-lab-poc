@@ -15,6 +15,9 @@ export type {
   WarpMode,
   TimelineLanes,
 } from './types'
+export { DEFAULT_END_LAYOUT, END_LAYOUTS, endChannelsOf, endLayoutOf, type EndLayout } from './end-layout'
+export { AUDIO_TRACK_CHANNELS, type InsertOwner, OUTPUT_CHANNELS, insertWidths } from './graph-widths'
+export { graphEnds } from './graph-ends'
 export { isAudioTrack, isInstrumentTrack, isReturnTrack } from './track-kind'
 export {
   addArrangementClip,
@@ -80,15 +83,12 @@ export {
 } from './audio-clip'
 export {
   DEFAULT_SCENE_COUNT,
-  DEFAULT_VOICES,
   MAX_CLIP_BEATS,
   MAX_NAME_LENGTH,
   MAX_PATCH_NODES,
   MAX_SCENES,
   MAX_TRACKS,
-  MAX_VOICES,
   MIN_CLIP_BEATS,
-  MIN_VOICES,
   MAX_TEMPO,
   MIN_TEMPO,
   createEmptyProject,
@@ -100,7 +100,6 @@ export {
   addSamples,
   addTrack,
   createAudioTrack,
-  NEW_AUDIO_TRACK_STEREO,
   createClip,
   createReturnTrack,
   createTrack,
@@ -119,6 +118,7 @@ export {
   panOf,
   setTrackSend,
   setTrackVoices,
+  setTrackLayout,
   setTrackVolume,
   updateAudioClip,
   type AudioClipChanges,
@@ -135,6 +135,7 @@ export {
   patchAt,
   reconcileModules,
   removeModule,
+  takesRoutesAt,
   unlinkModuleNode,
   updateModule,
 } from './module-edit'
@@ -215,6 +216,7 @@ export {
   setGroupBus,
   setGroupMuted,
   setGroupPan,
+  setGroupLayout,
   setGroupSend,
   setGroupSoloed,
   setGroupVolume,
@@ -240,3 +242,36 @@ export { copyNodes, pasteNodes, type CopiedNodes } from './node-copy'
 export { duplicateScene, insertScene, removeScene } from './scenes'
 
 export type { AutomationSlot } from './types'
+export {
+  DEFAULT_VOICES,
+  MAX_VOICES,
+  MIN_VOICES,
+  MAX_VOICE_COPIES,
+  MAX_LANES,
+  MIN_LANES,
+  MAX_DETUNE,
+  MAX_GLIDE_TIME,
+  VOICE_MODES,
+  VOICE_PRIORITIES,
+  GLIDE_MODES,
+  GLIDE_UNITS,
+  capVoiceCount,
+  defaultVoiceSettings,
+  sameVoiceSettings,
+  sanitizeVoiceSettings,
+  type VoiceSettings,
+} from './voice-settings'
+export {
+  DEFAULT_TUNING,
+  MAX_TUNINGS,
+  readTuningChoice,
+  resolveTuning,
+  sameResolvedTuning,
+  sameTuningChoice,
+  tableOfResolved,
+  tuningTableFor,
+  type ResolvedTuning,
+  type TuningChoice,
+} from './tuning-settings'
+export { QUALITIES, qualityOf, readQuality, setProjectQuality } from './quality-edit'
+export { MAX_TUNING_NAME, importTuning, removeTuning, setProjectTuning, setTrackTuning } from './tuning-edit'

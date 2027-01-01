@@ -1,0 +1,175 @@
+{
+  "environment": {
+    "commit": "214d5d40dfd9896fb0b9ad7f8c518138ecbf8e41",
+    "dirtyFiles": [
+      " M docs/BACKLOG.md",
+      " M docs/architecture/clips-and-arrangement.md",
+      " M docs/architecture/control-and-automation.md",
+      " M docs/architecture/graphs-and-nodes.md",
+      " M docs/architecture/midi.md",
+      " M docs/architecture/mixing-and-routing.md",
+      " M docs/dev/common-changes.md",
+      " M docs/dev/gotchas.md",
+      " M docs/dev/verification.md",
+      "?? docs/measurements/engine-pi-i4a/final/"
+    ],
+    "node": "v24.22.1",
+    "v8": "13.6.233.17-node.58",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    2.51318359375,
+    2.65625,
+    3.20947265625
+  ],
+  "loadAfter": [
+    2.51318359375,
+    2.65625,
+    3.20947265625
+  ],
+  "baseline": true,
+  "build-garbage": [
+    {
+      "id": "garbage/voice80/32x1/count-32-24/live",
+      "unit": "bytes/edit",
+      "median": 4099418.6666666665,
+      "spread": 0.012453798327177372,
+      "trials": [
+        4126490.6666666665,
+        4099418.6666666665,
+        4075437.3333333335
+      ],
+      "edit": "count",
+      "posted": false,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 4099419,
+      "bufferBytes": 1853109
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/allocated",
+      "unit": "bytes/edit",
+      "median": 7974048,
+      "spread": 0.0026445790143224623,
+      "trials": [
+        7989152,
+        7974048,
+        7968064
+      ],
+      "edit": "count",
+      "posted": false,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 7974048,
+      "bufferBytes": 2192680
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/live",
+      "unit": "bytes/edit",
+      "median": 3484952,
+      "spread": 0.013071820405752211,
+      "trials": [
+        3484952,
+        3496533.3333333335,
+        3450978.6666666665
+      ],
+      "edit": "node",
+      "posted": false,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 3484952,
+      "bufferBytes": 1996193
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/allocated",
+      "unit": "bytes/edit",
+      "median": 6959712,
+      "spread": 0.016104114653020123,
+      "trials": [
+        6852408,
+        6964488,
+        6959712
+      ],
+      "edit": "node",
+      "posted": false,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 6959712,
+      "bufferBytes": 2420104
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/posted/live",
+      "unit": "bytes/edit",
+      "median": 4287850.666666667,
+      "spread": 0.011728331334922038,
+      "trials": [
+        4289149.333333333,
+        4287850.666666667,
+        4238860
+      ],
+      "edit": "count",
+      "posted": true,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 4287851,
+      "bufferBytes": 1857049
+    },
+    {
+      "id": "garbage/voice80/32x1/count-32-24/posted/allocated",
+      "unit": "bytes/edit",
+      "median": 8205128,
+      "spread": 0.0002998125074953127,
+      "trials": [
+        8205128,
+        8203304,
+        8205764
+      ],
+      "edit": "count",
+      "posted": true,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 8205128,
+      "bufferBytes": 2197408
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/posted/live",
+      "unit": "bytes/edit",
+      "median": 3598945.3333333335,
+      "spread": 0.028753979406559476,
+      "trials": [
+        3598945.3333333335,
+        3654418.6666666665,
+        3550934.6666666665
+      ],
+      "edit": "node",
+      "posted": true,
+      "voices": 32,
+      "measure": "live",
+      "heapBytes": 3598945,
+      "bufferBytes": 1999379
+    },
+    {
+      "id": "garbage/voice80/32x1/one-node/posted/allocated",
+      "unit": "bytes/edit",
+      "median": 7234856,
+      "spread": 0.0025006717479933256,
+      "trials": [
+        7248272,
+        7230180,
+        7234856
+      ],
+      "edit": "node",
+      "posted": true,
+      "voices": 32,
+      "measure": "allocated",
+      "heapBytes": 7234856,
+      "bufferBytes": 2424832
+    }
+  ]
+}

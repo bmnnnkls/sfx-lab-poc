@@ -5,7 +5,7 @@ import { containsModule, flattenPatch, unlinkModuleUse } from './flatten'
 import { createModuleUse, groupIntoModule, pruneModuleInterface, pruneModuleUses } from './group-module'
 import { exposeKnob, exposePort, hideKnob, renameModule, setModulePatch } from './module-edit'
 import { MODULE_NODE_TYPE, type ModuleDefinition } from './module-types'
-import { describeNode } from './node-shape'
+import { bypassPairs, describeNode } from './node-shape'
 import type { Patch } from './types'
 
 const nodeOf = (patch: Patch, type: string) => patch.nodes.find((node) => node.type === type)!
@@ -22,7 +22,7 @@ const grouped = () => {
 describe('grouping nodes into a module', () => {
   it('turns the connections that crossed the selection edge into ports', () => {
     const { module } = grouped()
-    expect(module.inputs.map((port) => port.label)).toEqual(['Freq'])
+    expect(module.inputs.map((port) => port.label)).toEqual(['Pitch']) // the oscillator's pitch socket, bound to the Note's pitch
     expect(module.outputs.map((port) => port.label)).toEqual(['Out'])
     expect(module.patch.nodes).toHaveLength(2)
     expect(module.patch.connections).toHaveLength(1) // oscillator -> filter stays inside
@@ -73,8 +73,9 @@ describe('using a module', () => {
     const withKnob = exposeKnob(module, filter.id, 'cutoff', 'Brightness')
     const shape = describeNode(use, [withKnob])!
     expect(shape.label).toBe('Voice core')
-    expect(shape.inputs.map((p) => p.id)).toEqual(module.inputs.map((p) => p.id))
-    expect(shape.params).toHaveLength(1)
+    // Its ports, then the socket of its own switch; its knobs, then the switch (ADR-0008 rule 12).
+    expect(shape.inputs.map((p) => p.id)).toEqual([...module.inputs.map((p) => p.id), 'param:active'])
+    expect(shape.params.map((spec) => spec.id)).toEqual([withKnob.knobs[0]!.id, 'active'])
     expect(shape.params[0]).toMatchObject({ label: 'Brightness', min: 20, max: 20000, default: filter.params.cutoff })
     expect(describeNode(use, [])).toBeUndefined() // not in the library
   })
@@ -128,8 +129,8 @@ describe('using a module', () => {
     const note = nodeOf(patch, 'note')
     const empty = { ...patch, connections: [] }
     const port = module.inputs[0]!.id
-    expect(connect(empty, { node: note.id, port: 'frequency' }, { node: use.id, port }).connections).toHaveLength(0)
-    expect(connect(empty, { node: note.id, port: 'frequency' }, { node: use.id, port }, { modules: [module] }).connections).toHaveLength(1)
+    expect(connect(empty, { node: note.id, port: 'pitch' }, { node: use.id, port }).connections).toHaveLength(0)
+    expect(connect(empty, { node: note.id, port: 'pitch' }, { node: use.id, port }, { modules: [module] }).connections).toHaveLength(1)
   })
 })
 
@@ -210,6 +211,30 @@ describe('keeping interfaces and uses consistent', () => {
     expect(pruned.knobs).toHaveLength(0)
     expect(pruned.inputs).toHaveLength(1) // the oscillator's freq is still there
     expect(pruneModuleInterface(module, [])).toBe(module)
+  })
+
+  it('a module\'s bypass pairs go with their ports; when every one went, the list goes and the default pair is back', () => {
+    const tone: ModuleDefinition = {
+      id: 't', name: 'Tone',
+      patch: { nodes: [{ ...createNode('filter', 0, 0), id: 'f' }, { ...createNode('gain', 0, 0), id: 'g' }], connections: [] },
+      inputs: [{ id: 'f:in', label: 'In', inner: { node: 'f', port: 'in' } }, { id: 'g:in', label: 'Gain in', inner: { node: 'g', port: 'in' } }],
+      outputs: [{ id: 'f:out', label: 'Out', inner: { node: 'f', port: 'out' } }, { id: 'g:out', label: 'Gain out', inner: { node: 'g', port: 'out' } }],
+      knobs: [],
+      bypass: [{ input: 'f:in', output: 'f:out' }, { input: 'g:in', output: 'g:out' }],
+    }
+    expect(pruneModuleInterface(tone, [])).toBe(tone)
+    // The gain goes: its ports and its pair with it.
+    const noGain = pruneModuleInterface(setModulePatch(tone, removeNode(tone.patch, 'g')), [])
+    expect(noGain.bypass).toEqual([{ input: 'f:in', output: 'f:out' }])
+    // One input and one output left whose pair is gone: no list, so the default pair (that one input and output) stands.
+    const crossed = { ...tone, bypass: [{ input: 'g:in', output: 'g:out' }] }
+    const onlyFilter = pruneModuleInterface(setModulePatch(crossed, removeNode(crossed.patch, 'g')), [])
+    expect(onlyFilter).not.toHaveProperty('bypass')
+    expect(bypassPairs(onlyFilter, [])).toEqual([{ input: 'f:in', output: 'f:out' }])
+    // A list declared empty stays empty: no pair, not even the default.
+    const none = { ...tone, bypass: [] }
+    expect(pruneModuleInterface(none, [])).toBe(none)
+    expect(bypassPairs(pruneModuleInterface(setModulePatch(none, removeNode(none.patch, 'g')), []), [])).toEqual([])
   })
 
   it('uses lose connections and values for things the module no longer exposes', () => {

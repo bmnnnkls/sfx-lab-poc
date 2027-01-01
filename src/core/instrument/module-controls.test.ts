@@ -1,7 +1,8 @@
+import { createNonFiniteCount } from './sanitize'
+import { fxGraphFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { type ModuleDefinition, type Patch, connect, createModuleUse, describeNode, exposePort, flattenPatch, noteGraphFrom } from '../patch'
 import { SampleBank } from '../sample'
-import { FxGraph } from './fx-graph'
 
 const SAMPLE_RATE = 48000
 const FRAMES = 128
@@ -9,9 +10,9 @@ const FRAMES = 128
 const sine = (frequency: number, blocks = 12) =>
   Float32Array.from({ length: blocks * FRAMES }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / SAMPLE_RATE))
 const run = (patch: Patch, input: Float32Array): Float32Array => {
-  const graph = new FxGraph(patch, SAMPLE_RATE, new SampleBank())
+  const graph = fxGraphFromPatch(patch, SAMPLE_RATE, new SampleBank(), undefined, createNonFiniteCount())
   const out = new Float32Array(input.length)
-  for (let at = 0; at < input.length; at += FRAMES) out.set(graph.process(input.subarray(at, at + FRAMES), FRAMES).subarray(0, FRAMES), at)
+  for (let at = 0; at < input.length; at += FRAMES) out.set(graph.process([input.subarray(at, at + FRAMES)], FRAMES)[0]!.subarray(0, FRAMES), at)
   return out
 }
 const rms = (buffer: Float32Array) => Math.sqrt(buffer.reduce((sum, v) => sum + v * v, 0) / buffer.length)
@@ -97,9 +98,11 @@ describe('a parameter socket exposed as a module input', () => {
     const inner: ModuleDefinition = {
       id: 'm2', name: 'F', patch: noteGraphFrom([{ id: 'f', type: 'filter' }], []), inputs: [], outputs: [], knobs: [],
     }
-    const definition = exposePort(inner, 'inputs', { node: 'f', port: 'param:resonance' }, 'Res')
+    const definition = exposePort(inner, 'inputs', { node: 'f', port: 'param:res' }, 'Res')
     const shape = describeNodeOf(definition)
-    expect(shape).toEqual([{ id: 'f:param:resonance', label: 'Res', kind: 'control' }])
+    // Then the socket of the use's own switch (ADR-0008 rule 12).
+    expect(shape[0]).toEqual({ id: 'f:param:res', label: 'Res', kind: 'control' })
+    expect(shape.map((port) => port.id)).toEqual(['f:param:res', 'param:active'])
   })
 })
 

@@ -77,4 +77,15 @@ export interface SampleLookup {
   get(id: string): SampleData | undefined
   /** The stretch a sampler in *loop* mode repeats, when the sample has one (`SampleInfo.loop`). */
   loopOf(id: string): SampleLoop | undefined
+  /**
+   * The imported file's channel count of each sample the project lists (`SampleInfo.channels`), by id, as `sample/setChannels`
+   * sent it: a sampler's output has its sample's played count, worked out when a graph is compiled (ADR-0006). Absent where no
+   * graph is compiled (a node alone), and a sample not here plays one channel.
+   */
+  readonly infos?: ReadonlyMap<string, { readonly channels: number }>
+  /**
+   * The project's tuning files as the *Tuning* node reads them, by id, as `tuning/setFile` sent them (`core/tuning`): another kind of
+   * project file the engine holds beside the samples. Absent where no engine holds any (a node alone); a file not here is 12-TET.
+   */
+  readonly tunings?: ReadonlyMap<string, import('../tuning').TuningData>
 }

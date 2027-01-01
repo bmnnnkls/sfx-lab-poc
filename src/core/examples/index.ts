@@ -53,3 +53,6 @@ export const FLAGSHIP_EXAMPLE = 'low-light'
  * Library needs, so it stays out of the code the app starts with.
  */
 export const loadFactoryModule = () => import('./factory')
+
+/** Small graphs with modulation routes, written in the DSL, for the tests of every place that copies or compares a wire. */
+export { filterModule, moduleRoutedPatch, routedPatch } from './route-fixture'

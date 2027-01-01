@@ -1,0 +1,250 @@
+{
+  "sampleRate": 48000,
+  "oscillator": {
+    "aliasing": [
+      {
+        "wave": "saw",
+        "hz": 2093.004522404789,
+        "inBandDb": -24.08,
+        "inBandHz": 14511.5,
+        "wholeBandDb": -21.58,
+        "wholeBandHz": 22883.1,
+        "coverage": 0.997,
+        "hiddenDb": null
+      },
+      {
+        "wave": "square",
+        "hz": 2000,
+        "inBandDb": -91.55,
+        "inBandHz": 1992.9,
+        "wholeBandDb": -91.55,
+        "wholeBandHz": 1992.9,
+        "coverage": 0.996,
+        "hiddenDb": -22.28
+      },
+      {
+        "wave": "square",
+        "hz": 2000.5,
+        "inBandDb": -24.61,
+        "inBandHz": 13992.2,
+        "wholeBandDb": -22.28,
+        "wholeBandHz": 21993.2,
+        "coverage": 0.997,
+        "hiddenDb": null
+      },
+      {
+        "wave": "square",
+        "hz": 2093.004522404789,
+        "inBandDb": -24.61,
+        "inBandHz": 12419.7,
+        "wholeBandDb": -22.28,
+        "wholeBandHz": 20790.5,
+        "coverage": 0.997,
+        "hiddenDb": null
+      },
+      {
+        "wave": "triangle",
+        "hz": 2093.004522404789,
+        "inBandDb": -49.22,
+        "inBandHz": 12418.9,
+        "wholeBandDb": -44.56,
+        "wholeBandHz": 20790.5,
+        "coverage": 0.997,
+        "hiddenDb": null
+      },
+      {
+        "wave": "triangle",
+        "hz": 2000.5,
+        "inBandDb": -49.22,
+        "inBandHz": 13992.2,
+        "wholeBandDb": -44.56,
+        "wholeBandHz": 21993.9,
+        "coverage": 0.997,
+        "hiddenDb": null
+      }
+    ],
+    "harmonics": [
+      {
+        "wave": "saw",
+        "hz": 110,
+        "lastHarmonicHz": 15950,
+        "againstIdealDb": {
+          "k1": 0,
+          "k3": 0,
+          "k5": 0,
+          "k9": 0,
+          "k21": 0,
+          "k51": 0,
+          "k99": 0.01,
+          "k145": 0.01
+        },
+        "worstAbsTo10kHz": 0.01,
+        "worstAbsTo16kHz": 0.01,
+        "lowestTo16kHz": 0,
+        "unwantedHarmonics": null
+      },
+      {
+        "wave": "square",
+        "hz": 110,
+        "lastHarmonicHz": 15950,
+        "againstIdealDb": {
+          "k1": 0,
+          "k3": 0,
+          "k5": 0,
+          "k9": 0,
+          "k21": 0,
+          "k51": 0,
+          "k99": 0.01,
+          "k145": 0.01
+        },
+        "worstAbsTo10kHz": 0,
+        "worstAbsTo16kHz": 0.01,
+        "lowestTo16kHz": 0,
+        "unwantedHarmonics": {
+          "count": 72,
+          "loudestRelativeDb": -132.04
+        }
+      },
+      {
+        "wave": "triangle",
+        "hz": 110,
+        "lastHarmonicHz": 15950,
+        "againstIdealDb": {
+          "k1": 0,
+          "k3": 0,
+          "k5": 0,
+          "k9": 0,
+          "k21": 0,
+          "k51": 0,
+          "k99": 0.01,
+          "k145": 0.03
+        },
+        "worstAbsTo10kHz": 0.01,
+        "worstAbsTo16kHz": 0.03,
+        "lowestTo16kHz": 0,
+        "unwantedHarmonics": {
+          "count": 72,
+          "loudestRelativeDb": -140.67
+        }
+      }
+    ],
+    "sineCents": [
+      {
+        "note": 12,
+        "hz": 16.352,
+        "cents": -0.00000318
+      },
+      {
+        "note": 36,
+        "hz": 65.406,
+        "cents": 0.00000308
+      },
+      {
+        "note": 60,
+        "hz": 261.626,
+        "cents": -4.25e-7
+      },
+      {
+        "note": 84,
+        "hz": 1046.502,
+        "cents": 1.83e-7
+      },
+      {
+        "note": 96,
+        "hz": 2093.005,
+        "cents": 2.03e-8
+      },
+      {
+        "note": 108,
+        "hz": 4186.009,
+        "cents": 2.37e-8
+      }
+    ]
+  },
+  "filter": {
+    "sweeps": [
+      {
+        "octaves": 2,
+        "at375": {
+          "db": -184.16,
+          "hz": 750
+        },
+        "at3000": {
+          "db": -80.4,
+          "hz": 3000
+        },
+        "multiplesOf3000": [
+          -80.4,
+          -90.32,
+          -96.34,
+          -100.2,
+          -102.73,
+          -104.35,
+          -105.25
+        ]
+      },
+      {
+        "octaves": 4,
+        "at375": {
+          "db": -184.61,
+          "hz": 1125
+        },
+        "at3000": {
+          "db": -77.88,
+          "hz": 3000
+        },
+        "multiplesOf3000": [
+          -77.88,
+          -84.64,
+          -88.12,
+          -90,
+          -90.6,
+          -91.16,
+          -91.62
+        ]
+      }
+    ],
+    "thumps": [
+      {
+        "seed": 1,
+        "lowHz": 80,
+        "highHz": 12000,
+        "steps": 348,
+        "largestFallOctaves": 6.49,
+        "inputPeak": 0.964,
+        "outputPeak": 25.987,
+        "ratio": 26.954
+      },
+      {
+        "seed": 2,
+        "lowHz": 80,
+        "highHz": 12000,
+        "steps": 362,
+        "largestFallOctaves": 6.48,
+        "inputPeak": 0.964,
+        "outputPeak": 15.684,
+        "ratio": 16.268
+      },
+      {
+        "seed": 3,
+        "lowHz": 80,
+        "highHz": 12000,
+        "steps": 371,
+        "largestFallOctaves": 6.86,
+        "inputPeak": 0.964,
+        "outputPeak": 22.277,
+        "ratio": 23.106
+      },
+      {
+        "seed": 1,
+        "lowHz": 200,
+        "highHz": 5000,
+        "steps": 348,
+        "largestFallOctaves": 4.17,
+        "inputPeak": 0.964,
+        "outputPeak": 7.774,
+        "ratio": 8.064
+      }
+    ]
+  }
+}

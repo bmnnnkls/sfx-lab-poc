@@ -1,0 +1,12 @@
+run 1: A in /tmp/claude-502/t/a
+start 2026-12-17 13:15:09  13:15  1 user, load averages: 3.76 4.15 4.12
+end   2026-12-17 13:22:50  13:22  1 user, load averages: 2.44 3.28 3.71
+run 2: B in /tmp/claude-502/t/b
+start 2026-12-17 13:22:50  13:22  1 user, load averages: 2.44 3.28 3.71
+end   2026-12-17 13:30:45  13:30  1 user, load averages: 2.78 3.12 3.47
+run 3: B in /tmp/claude-502/t/b
+start 2026-12-17 13:30:45  13:30  1 user, load averages: 2.78 3.12 3.47
+end   2026-12-17 13:39:10  13:39  1 user, load averages: 2.46 2.85 3.22
+run 4: A in /tmp/claude-502/t/a
+start 2026-12-17 13:39:10  13:39  1 user, load averages: 2.46 2.85 3.22
+end   2026-12-17 13:46:44  13:46  1 user, load averages: 2.27 2.82 3.11

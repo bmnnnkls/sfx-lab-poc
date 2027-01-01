@@ -51,8 +51,8 @@ describe('master graph', () => {
     expect(right[4000]).toBeCloseTo(left[4000]!, 12)
   })
 
-  it('runs in stereo: a mono effect needs the stereo switch, a stereo one works as it is', () => {
-    const wide = render(build(through('stereoReverb', { mix: 1, size: 0.8 })), 24000)
+  it('runs in stereo: a reverb with Spread on the master makes its two channels differ', () => {
+    const wide = render(build(through('reverb', { mix: 1, size: 0.8, spread: 1 })), 24000)
     expect(Math.max(...wide.left)).toBeGreaterThan(0.005)
     expect(wide.left).not.toEqual(wide.right)
   })
@@ -73,6 +73,9 @@ describe('master graph', () => {
     engine.apply({ type: 'master/setParam', nodeId: 'fx', paramId: 'feedback', value: 0.6 })
     expect(Math.max(...render(engine, 4800).left.map(Math.abs))).toBeGreaterThan(0.01)
     engine.apply({ type: 'master/setFx', graph: createDefaultMasterGraph() })
+    // The delay goes, so the install ducks the master (ADR-0010 rule 3): its tail fades over 5 ms, the new graph comes in at the block
+    // edge after, then fades up.
+    render(engine, 512)
     expect(Math.max(...render(engine, 4800).left.map(Math.abs))).toBe(0)
   })
 

@@ -1,0 +1,372 @@
+diff -ruN t0/src/core/dsp/warm-creates.ts t1/src/core/dsp/warm-creates.ts
+--- t0/src/core/dsp/warm-creates.ts	2026-12-03 15:38:07
++++ t1/src/core/dsp/warm-creates.ts	2026-12-03 15:53:24
+@@ -22,6 +22,9 @@
+   lane: 0,
+ })
+ 
++/** Calls of each tail declaration in the warming. */
++const TAIL_WARM_CALLS = 500
++
+ /**
+  * Creates one instance of every type of `definitions` (every registered one by default) at its defaults at `sampleRate`, and keeps
+  * none: they are collectible when it returns. A `create` reads no shared state and writes none, so this changes no render. Returns
+@@ -30,7 +33,14 @@
+ export const warmNodeCreates = (sampleRate: number, definitions: readonly NodeDefinition[] = nodeDefinitions): number => {
+   let made = 0
+   for (const definition of definitions) {
+-    definition.create(defaultNodeSetup(definition, sampleRate))
++    const setup = defaultNodeSetup(definition, sampleRate)
++    definition.create(setup)
++    // Its tail declaration runs rarely in a graph (as silence is counted), so it is run here until V8 compiles it.
++    const declare = definition.tailSeconds
++    if (declare !== undefined) {
++      const values = Float64Array.from(definition.params, (spec) => spec.default)
++      for (let call = 0; call < TAIL_WARM_CALLS; call++) declare(setup, values)
++    }
+     made++
+   }
+   return made
+diff -ruN t0/src/core/instrument/instrument-build.ts t1/src/core/instrument/instrument-build.ts
+--- t0/src/core/instrument/instrument-build.ts	2026-12-03 15:38:07
++++ t1/src/core/instrument/instrument-build.ts	2026-12-03 15:39:01
+@@ -597,7 +597,7 @@
+     // (`Instrument.renderShared`), in the order of the plan's `sum` boundaries (`InstrumentMix.entryChannels`).
+     const sumTargets = plan.boundaries.filter((boundary) => boundary.kind === 'sum').map((boundary) => boundary.target)
+     shared.upstream = global
+-    shared.entryOf = (buffer) => sumTargets.indexOf(buffer)
++    shared.entryOf = indexIn(sumTargets)
+     shared.entryCount = sumTargets.length
+     // A binding of a global buffer read across a use's boundary holds by that use's part in the global stage (ADR-0008 rule 15).
+     const outerScopes = (reader: string, buffer: number) => global.scopeChain(reader, buffer)
+@@ -873,6 +873,9 @@
+     return mix
+   }
+ }
++
++/** A list's place of a value: made here, so the function holds the list only, not all of a build's constructor. */
++const indexIn = (list: readonly number[]) => (value: number): number => list.indexOf(value)
+ 
+ /** The build of an instrument's plan for `voiceSettings` (`InstrumentBuild`). */
+ export const instrumentBuild = (
+diff -ruN t0/src/core/instrument/stage-build.ts t1/src/core/instrument/stage-build.ts
+--- t0/src/core/instrument/stage-build.ts	2026-12-03 15:38:07
++++ t1/src/core/instrument/stage-build.ts	2026-12-03 15:53:10
+@@ -247,18 +247,80 @@
+   }
+   return found
+ }
++/** A listening node's sources by the plan alone (`StageBuild.listeningOf`): each buffer once (or once per port), and the port it reaches. */
++interface ListeningSources {
++  readonly buffers: readonly number[]
++  readonly ports: readonly number[]
++}
++const listeningSources = new WeakMap<PlanNode, ListeningSources>()
++const listeningSourcesByPort = new WeakMap<PlanNode, ListeningSources>()
++const listeningSourcesOf = (node: PlanNode, definition: NodeDefinition, byPort: boolean): ListeningSources => {
++  const cache = byPort ? listeningSourcesByPort : listeningSources
++  let found = cache.get(node)
++  if (found === undefined) {
++    const buffers: number[] = []
++    const ports: number[] = []
++    node.inputs.forEach((buffer, port) => {
++      if (buffer < 0 || definition.inputs[port]?.carries !== 'audio') return
++      const sum = node.sums.find((candidate) => candidate.target === buffer)
++      for (const source of sum === undefined ? [buffer] : sum.sources) {
++        if (!byPort && buffers.includes(source)) continue
++        buffers.push(source)
++        ports.push(port)
++      }
++    })
++    found = { buffers, ports }
++    cache.set(node, found)
++  }
++  return found
++}
+ const column = (columns: Int32Array[], which: number, values: readonly number[]): Int32Array => {
+   const found = columns[which]
+   if (found !== undefined && found.length === values.length && values.every((value, k) => found[k] === value)) return found
+   return (columns[which] = Int32Array.from(values))
+ }
+ 
++/** `column` of the first `count` numbers of a scratch list. */
++const columnFrom = (columns: Int32Array[], which: number, values: number[], count: number): Int32Array => {
++  const found = columns[which]
++  if (found !== undefined && found.length === count) {
++    let same = true
++    for (let k = 0; k < count && same; k++) if (found[k] !== values[k]) same = false
++    if (same) return found
++  }
++  const made = new Int32Array(count)
++  for (let k = 0; k < count; k++) made[k] = values[k] as number
++  return (columns[which] = made)
++}
++const SCRATCH_AT: number[] = []
++const SCRATCH_PAIRED: number[] = []
++const SCRATCH_SCAN_AT: number[] = []
++const SCRATCH_LIVE_AT: number[] = []
++const SCRATCH_BITS: number[] = []
++
+ /** `values`, or, where every one is `value`, one list of that length for every such node (`lists`, by length), only read. */
+ const uniform = <T>(lists: Array<readonly T[]>, value: T, values: readonly T[]): readonly T[] => (values.every((each) => each === value) ? (lists[values.length] ??= values) : values)
+ const NO_SCANS: Array<readonly Uint8Array[]> = []
+ const NO_MASKS: Array<readonly Int32Array[]> = []
+ const NONE_THROUGH: Array<ReadonlyArray<Listening | null>> = []
+ 
++/** What a plan stage's copies all ask of it: whether it has a routing node, and its widest node's inputs. Once per plan stage. */
++const stageFacts = new WeakMap<PlanStage, { readonly routes: boolean; readonly widest: number }>()
++const stageFactsOf = (plan: PlanStage): { readonly routes: boolean; readonly widest: number } => {
++  let found = stageFacts.get(plan)
++  if (found === undefined) {
++    let routes = false
++    let widest = 0
++    for (const node of plan.nodes) {
++      if (requireNodeDefinition(node.type).routing === true) routes = true
++      widest = Math.max(widest, node.inputs.length)
++    }
++    found = { routes, widest }
++    stageFacts.set(plan, found)
++  }
++  return found
++}
++
+ /** Each plan stage's nodes by their output buffers: which node writes a buffer (`StageBuild.switchOf`), worked out once per plan stage. */
+ const producerIndexes = new WeakMap<PlanStage, ReadonlyMap<number, number>>()
+ const producerIndexOf = (plan: PlanStage): ReadonlyMap<number, number> => {
+@@ -546,6 +608,18 @@
+ /** A node that hands what it reads out of the graph as it runs (a *Send*: no output, not an indicator, not a sink): it fades its input. */
+ const handsOut = (definition: NodeDefinition): boolean => definition.sideEffects === true && definition.indicator !== true && definition.sink !== true && definition.outputs.length === 0
+ 
++/** Per plan node, which of its inputs are wired and carry audio: made once, only read. */
++const audioPorts = new WeakMap<PlanNode, Uint8Array>()
++const audioPortsOf = (node: PlanNode, definition: NodeDefinition): Uint8Array => {
++  let found = audioPorts.get(node)
++  if (found === undefined) {
++    found = new Uint8Array(node.inputs.length)
++    for (let p = 0; p < found.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') found[p] = 1
++    audioPorts.set(node, found)
++  }
++  return found
++}
++
+ /** A kept switch's latency line of the pair `key` (`BypassPair.key`), null for none. */
+ const keptLine = (kept: RunningSwitch | null, key: string): BypassLine | null => {
+   const pairs = kept?.bypass?.pairs
+@@ -839,7 +913,8 @@
+     // A byte per node where something can keep one from its turn (a use, dormancy, silence), or could in the graph an install keeps its
+     // nodes from (what they carry is settled at the install): `suspend.ts`.
+     this.reasonBytes = plan.scopes !== undefined || plan.dormancy !== undefined || keep !== null ? new Uint8Array(plan.nodes.length) : NO_REASONS
+-    const routes = plan.nodes.some((node) => requireNodeDefinition(node.type).routing === true)
++    const facts = stageFactsOf(plan)
++    const routes = facts.routes
+     this.liveWords = routes ? new Int32Array(plan.nodes.length).fill(NO_LIVE) : null
+     this.wiredWords = routes ? new Int32Array(plan.nodes.length) : null
+     this.throughs = routes ? new Array<Listening | null>(plan.nodes.length).fill(null) : NO_THROUGHS
+@@ -848,8 +923,7 @@
+     this.frameContext.frames = 1
+     this.units = nodeUnits === null ? plan.nodes.length : nodeUnits.reduce((sum, units) => sum + units, 0)
+     this.sharesValues = new Uint8Array(plan.nodes.length)
+-    let widest = 0
+-    for (let n = 0; n < plan.nodes.length; n++) widest = Math.max(widest, (plan.nodes[n] as PlanNode).inputs.length)
++    const widest = facts.widest
+     this.portScratch = new Uint8Array(widest)
+     this.changedScratch = new Uint8Array(widest)
+     const scopes = plan.scopes
+@@ -1187,31 +1261,43 @@
+    * per input port it reaches, since its mask reads by port; else each source once.
+    */
+   private listeningOf(node: PlanNode, definition: NodeDefinition, byPort: boolean): Listening {
+-    const sources: Array<{ readonly buffer: number; readonly port: number }> = []
+-    node.inputs.forEach((buffer, port) => {
+-      if (buffer < 0 || definition.inputs[port]?.carries !== 'audio') return
+-      const sum = node.sums.find((candidate) => candidate.target === buffer)
+-      for (const source of sum === undefined ? [buffer] : sum.sources) if (byPort || !sources.some((each) => each.buffer === source)) sources.push({ buffer: source, port })
+-    })
++    const { buffers, ports } = listeningSourcesOf(node, definition, byPort)
+     const entries = (this.entryBytes ??= new Uint8Array(Math.max(1, this.entryCount)))
+-    const found = sources.map(({ buffer, port }) => {
++    const count = buffers.length
++    const bytes = new Array<Uint8Array>(count)
++    const switches = new Array<RunningSwitch | null>(count)
++    const scans = new Array<Uint8Array>(count)
++    const lives = new Array<Int32Array>(count)
++    const through = new Array<Listening | null>(count)
++    const at = SCRATCH_AT, paired = SCRATCH_PAIRED, scanAt = SCRATCH_SCAN_AT, liveAt = SCRATCH_LIVE_AT, outBits = SCRATCH_BITS
++    for (let k = 0; k < count; k++) {
++      const buffer = buffers[k] as number
+       const producer = this.producerOf(buffer) ?? this.upstream?.producerOf(buffer) ?? null
+       const entry = producer !== null ? (producer.entry ? 0 : -1) : (this.entryOf?.(buffer) ?? -1)
+-      return { producer, port, scans: entry >= 0 ? entries : NO_BYTE, scanAt: Math.max(0, entry) }
+-    })
++      bytes[k] = producer === null ? NO_BYTE : producer.bytes
++      at[k] = producer === null ? 0 : producer.at
++      switches[k] = producer === null ? null : producer.sw
++      paired[k] = producer !== null && producer.paired ? 1 : 0
++      scans[k] = entry >= 0 ? entries : NO_BYTE
++      scanAt[k] = Math.max(0, entry)
++      lives[k] = producer === null ? NO_LIVES : producer.lives
++      liveAt[k] = producer === null ? 0 : producer.liveAt
++      outBits[k] = producer === null ? 0 : producer.outBit
++      through[k] = producer === null ? null : producer.through
++    }
+     const columns = listeningColumnsOf(node)
+     return {
+-      bytes: found.map((each) => each.producer?.bytes ?? NO_BYTE),
+-      at: column(columns, 0, found.map((each) => each.producer?.at ?? 0)),
+-      switches: found.map((each) => each.producer?.sw ?? null),
+-      paired: column(columns, 1, found.map((each) => (each.producer?.paired === true ? 1 : 0))),
+-      scans: uniform(NO_SCANS, NO_BYTE, found.map((each) => each.scans)),
+-      scanAt: column(columns, 2, found.map((each) => each.scanAt)),
+-      lives: uniform(NO_MASKS, NO_LIVES, found.map((each) => each.producer?.lives ?? NO_LIVES)),
+-      liveAt: column(columns, 3, found.map((each) => each.producer?.liveAt ?? 0)),
+-      outBits: column(columns, 4, found.map((each) => each.producer?.outBit ?? 0)),
+-      through: uniform(NONE_THROUGH, null, found.map((each) => each.producer?.through ?? null)),
+-      ports: column(columns, 5, found.map((each) => each.port)),
++      bytes,
++      at: columnFrom(columns, 0, at, count),
++      switches,
++      paired: columnFrom(columns, 1, paired, count),
++      scans: uniform(NO_SCANS, NO_BYTE, scans),
++      scanAt: columnFrom(columns, 2, scanAt, count),
++      lives: uniform(NO_MASKS, NO_LIVES, lives),
++      liveAt: columnFrom(columns, 3, liveAt, count),
++      outBits: columnFrom(columns, 4, outBits, count),
++      through: uniform(NONE_THROUGH, null, through),
++      ports: column(columns, 5, ports),
+     }
+   }
+ 
+@@ -1551,8 +1637,7 @@
+     const keeps = keepsInput(definition)
+     const latent = !keeps && definition.latencySamples !== undefined
+     if (keeps || latent || handsOut(definition)) {
+-      const ports = new Uint8Array(node.inputs.length)
+-      for (let p = 0; p < ports.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') ports[p] = 1
++      const ports = audioPortsOf(node, definition)
+       if (anyMarked(ports, ports.length)) {
+         if (latent && !handsOut(definition)) wakeInputs = switchInputsOf(ios, ports)
+         else inputs = switchInputsOf(ios, ports)
+@@ -1569,7 +1654,8 @@
+     // fade left in every one (ADR-0008 rule 8).
+     const all = listensForSilence(node, definition)
+     const outputs = ios.length === 1 ? keptOutputs(ios[0] as NodeIO, all) : [[...new Set(ios.flatMap((io) => keptOutputs(io, all).flat()))]]
+-    const pairs = this.bypassOf(node, plan, kept)
++    const declared = plan.bypass
++    const pairs = declared !== undefined && (declared.on || declared.latency > 0 || (kept !== null && mayPass(kept))) ? this.bypassOf(node, declared, kept) : null
+     let unpaired: ReadonlyArray<readonly Float32Array[]> = outputs
+     let pairedBuffers: readonly number[] = NO_BUFFERS
+     if (pairs !== null) {
+@@ -1596,12 +1682,10 @@
+    * widths, and a line per pair when the node declares a latency, made here (a kept node's, of the same latency and width, carried on,
+    * as what it holds goes on through the install). Null for a node without pairs.
+    */
+-  private bypassOf(node: PlanNode, plan: NonNullable<PlanNode['switch']>, kept: RunningSwitch | null): RunningBypass | null {
+-    const declared = plan.bypass
++  private bypassOf(node: PlanNode, declared: NonNullable<NonNullable<PlanNode['switch']>['bypass']>, kept: RunningSwitch | null): RunningBypass {
+     // Only where the pairs can be heard: the plan bypasses the node, a line must be fed whatever its switch says, or the kept node's
+     // leftover may still pass (an install that leaves it off fades it out; a copy still to be read as in a first block under a plan that
+     // leaves it off takes that plan's leftover there, and passes nothing: `mayPass`). Elsewhere (all the shipped content) nothing is made.
+-    if (declared === undefined || !(declared.on || declared.latency > 0 || (kept !== null && mayPass(kept)))) return null
+     const latency = declared.latency
+     const pairs = declared.pairs.map((pair): BypassPair => {
+       const inputs = this.views(pair.input)
+@@ -1879,13 +1963,26 @@
+     if (this.stage) return this.stage
+     if (!this.done) throw new Error('a stage is read before all its nodes are made')
+     const nodes = this.nodes
+-    const blockNodes = nodes.reduce((count, node) => count + (node.blockMode ? 1 : 0), 0)
++    let blockNodes = 0
+     const byId = new Map<string, RunningNode>()
+-    for (let n = 0; n < nodes.length; n++) byId.set((nodes[n] as RunningNode).id, nodes[n] as RunningNode)
++    const switches: RunningNode[] = []
++    for (let n = 0; n < nodes.length; n++) {
++      const node = nodes[n] as RunningNode
++      byId.set(node.id, node)
++      if (node.blockMode) blockNodes++
++      if (node.switch !== null) switches.push(node)
++    }
+     // A use's stand-in is found by its flat id (a set, a curve, MIDI), and its switch is read with the nodes' (`scope.ts`).
+     const scopes = this.finishScopes()
+     for (const scopeNode of this.scopeNodes) byId.set(scopeNode.id, scopeNode)
+-    const switches = [...nodes.filter((node) => node.switch !== null), ...this.scopeNodes]
++    for (const scopeNode of this.scopeNodes) switches.push(scopeNode)
++    let bound = 0
++    let restless = false
++    for (let k = 0; k < switches.length; k++) {
++      const sw = (switches[k] as RunningNode).switch as RunningSwitch
++      if (sw.sources.length > 0) bound++
++      if (sw.sources.length > 0 || (sw.values[sw.param] as number) <= 0.5) restless = true
++    }
+     const dormancy = makeDormancy(this.plan.dormancy)
+     this.stage = {
+       nodes,
+@@ -1898,8 +1995,8 @@
+       fullRate: false,
+       fading: 0,
+       switches,
+-      boundSwitches: switches.reduce((count, node) => count + ((node.switch as RunningSwitch).sources.length > 0 ? 1 : 0), 0),
+-      boundSwitchNodes: switches.some((node) => (node.switch as RunningSwitch).sources.length > 0) ? switches.filter((node) => (node.switch as RunningSwitch).sources.length > 0) : NO_SWITCH_NODES,
++      boundSwitches: bound,
++      boundSwitchNodes: bound > 0 ? switches.filter((node) => (node.switch as RunningSwitch).sources.length > 0) : NO_SWITCH_NODES,
+       switchEvents: this.switchEvents,
+       clock: this.clock,
+       deferScan: false,
+@@ -1929,7 +2026,7 @@
+     }
+     if (this.keep === null && this.stage.marked > 0) settleAll(this.stage)
+     // A switch may be away from rest from the start when one is bound or stored off (`RESTLESS`): a voice's restart then reads them.
+-    this.switchEvents[RESTLESS] = switches.some((node) => (node.switch as RunningSwitch).sources.length > 0 || ((node.switch as RunningSwitch).values[(node.switch as RunningSwitch).param] as number) <= 0.5) ? 1 : 0
++    this.switchEvents[RESTLESS] = restless ? 1 : 0
+     return this.stage
+   }
+ }
+diff -ruN t0/src/core/instrument/switch.ts t1/src/core/instrument/switch.ts
+--- t0/src/core/instrument/switch.ts	2026-12-03 15:38:07
++++ t1/src/core/instrument/switch.ts	2026-12-03 15:39:58
+@@ -424,11 +424,11 @@
+   /** The readers' bindings of its outputs, and their stages' `switchEvents`, each once (what `notify` tells). */
+   readonly holders: HoldLink[]
+   readonly notify: Int32Array[]
+-  readonly sums: Uint16Array[]
+-  readonly sumIndex: number[]
+-  readonly sumAliases: Array<SumAlias | null>
++  sums: Uint16Array[]
++  sumIndex: number[]
++  sumAliases: Array<SumAlias | null>
+   /** Per sum, 1 where it reads a paired output (`skipSources`' `PAIRED`), 0 for an unpaired one. */
+-  readonly sumPaired: number[]
++  sumPaired: number[]
+ }
+ 
+ /** New holds for `count` bindings: each following, and new (`HOLD_NEW`). */
+@@ -560,6 +560,17 @@
+     return (this.links ??= { holders: [], notify: [], sums: [], sumIndex: [], sumAliases: [], sumPaired: [] })
+   }
+ 
++  /** The links with one reading sum, the lists holding exactly it (an empty list grows to 17 places at its first entry). */
++  private firstSum(skip: Uint16Array, k: number, alias: SumAlias | null, paired: number): void {
++    if (this.links === null) this.links = { holders: [], notify: [], sums: [skip], sumIndex: [k], sumAliases: [alias], sumPaired: [paired] }
++    else {
++      this.links.sums = [skip]
++      this.links.sumIndex = [k]
++      this.links.sumAliases = [alias]
++      this.links.sumPaired = [paired]
++    }
++  }
++
+   /** A reader's binding holds while this node is not running; its stage's `switchEvents` are told when it changes. Made by the build, never in a block. */
+   addHolder(link: HoldLink, readerState: Int32Array): void {
+     const links = this.linked()
+@@ -572,7 +583,11 @@
+    * outputs (`paired`) only while the pairs do not pass. Made by the build.
+    */
+   addSum(skip: Uint16Array, k: number, alias: SumAlias | null, paired = false): void {
+-    const links = this.linked()
++    const links = this.links
++    if (links === null || links.sums.length === 0) {
++      this.firstSum(skip, k, alias, paired ? 1 : 0)
++      return
++    }
+     links.sums.push(skip)
+     links.sumIndex.push(k)
+     links.sumAliases.push(alias)

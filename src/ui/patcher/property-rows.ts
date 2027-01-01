@@ -1,4 +1,5 @@
-import { type NodeShape, type ParamSpec, type PatchNode, resolveSpec } from '@core'
+import { ACTIVE_PARAM, type ControlResolution, type NodeShape, type ParamSpec, type PatchNode, resolveSpec } from '@core'
+import type { WireRow } from './route-rows'
 
 /** One line of the property editor: a parameter as this node has it, what drives it, and where "reset" goes. */
 export interface PropertyRow {
@@ -6,6 +7,8 @@ export interface PropertyRow {
   readonly value: number
   /** What is wired into its socket, if anything: the stored value is then ignored. */
   readonly drivenBy?: string
+  /** The wires into its socket that the editor lists under it (`wireRowsOf`), every one of them when it has a route or a binding from a signal. Empty for a parameter nothing or only controls drive. */
+  readonly wires: readonly WireRow[]
   /** The parameter has a socket, so a control can be made for it. */
   readonly hasSocket: boolean
   readonly resetTo: number
@@ -22,17 +25,39 @@ const resetOf = (node: PatchNode, spec: ParamSpec): number => {
   return (holder === undefined ? undefined : node.params[holder]) ?? spec.default
 }
 
-export const rowsOf = (node: PatchNode, shape: NodeShape, driven: ReadonlyMap<string, string>): readonly PropertyRow[] =>
-  shape.params.map((param) => {
+export const rowsOf = (
+  node: PatchNode,
+  shape: NodeShape,
+  driven: ReadonlyMap<string, string>,
+  wires: ReadonlyMap<string, readonly WireRow[]> = new Map(),
+): readonly PropertyRow[] =>
+  // `active` has no row: the power control stands for it (the header's power control, I4b step 9).
+  shape.params.filter((param) => param.id !== ACTIVE_PARAM).map((param) => {
     const spec = resolveSpec(node, param)
     return {
       spec,
       value: node.params[param.id] ?? param.default,
       drivenBy: driven.get(param.id),
+      wires: wires.get(param.id) ?? [],
       hasSocket: spec.options === undefined && shape.inputs.some((port) => port.param === param.id),
       resetTo: resetOf(node, param),
     }
   })
+
+/**
+ * A row as its control target has it: the target's live range and its saved value, under the row's own id and label. A
+ * target bound by a wire marks the row driven; the row names the wire's source itself, so the target's reason ("Driven by
+ * a wire; …", written for the target pickers) only stands in, as "a wire", where the row knows no source.
+ */
+export const withControlTarget = (row: PropertyRow, resolved: ControlResolution | undefined): PropertyRow =>
+  resolved?.status === 'available'
+    ? {
+        ...row,
+        spec: { ...resolved.spec, id: row.spec.id, label: row.spec.label },
+        value: resolved.baseValue,
+        ...(resolved.reason?.startsWith('Driven') ? { drivenBy: row.drivenBy ?? 'a wire' } : {}),
+      }
+    : row
 
 /** What a number field makes of what was typed: a finite number, or nothing (the field keeps what it had). */
 export const parseNumber = (text: string): number | undefined => {

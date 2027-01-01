@@ -1,6 +1,7 @@
 import { Engine, createDefaultFxGraph, createDefaultMasterGraph, type ArrangementClip, type EngineCommand } from '../../../src/core'
 import type { Page } from '@playwright/test'
 import { test, expect, openView } from '../support/fixtures'
+import { inPlanForm, installPlanDecoder } from '../support/plan-form'
 import '../support/audio-tap'
 
 /*
@@ -84,12 +85,14 @@ const installCapture = (page: Page) => page.addInitScript(() => {
 /** The starter, with the engine given the sweep on a track of its own, at 240 BPM, through a neutral master. */
 const prepare = async (page: Page, commands: readonly EngineCommand[]): Promise<number> => {
   await installCapture(page)
+  await installPlanDecoder(page)
   await page.goto('/?starter')
   await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.getByRole('button', { name: 'Stop', exact: true }).first().click()
   await page.waitForFunction(() => !!window.__sendEngineCommand)
   const rate = await page.evaluate(() => new AudioContext().sampleRate)
-  await page.evaluate((commands) => { for (const command of commands) window.__sendEngineCommand(command) }, commands)
+  // The worklet's engine is strict: the graphs go as plans, compiled at the rate of the app's context.
+  await page.evaluate((commands) => { for (const command of commands) window.__sendEngineCommand(window.__planCommand(command)) }, await inPlanForm(page, commands))
   await page.evaluate(({ id, rate }) => {
     const channel = Float32Array.from({ length: rate }, (_, i) => 0.05 + 0.3 * Math.cos((2 * Math.PI * i * (1 + i / rate)) / 97.3))
     window.__sendEngineCommand({ type: 'sample/add', sample: { id, sampleRate: rate, channels: [channel] } })

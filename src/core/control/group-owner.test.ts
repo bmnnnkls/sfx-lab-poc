@@ -68,7 +68,8 @@ describe('a group as a control owner', () => {
   it('is enumerated with a key of its own', () => {
     const { project, groupId } = fixture()
     const targets = enumerateControlTargets(project).filter((target) => target.owner.kind === 'group')
-    expect(targets.map((target) => (target.kind === 'graph' ? target.paramId : target.control))).toEqual(['volume', 'pan', 'send', 'gain'])
+    // The gain's switch is a target too (ADR-0008 rule 1), after its parameter.
+    expect(targets.map((target) => (target.kind === 'graph' ? target.paramId : target.control))).toEqual(['volume', 'pan', 'send', 'gain', 'active'])
     expect(controlTargetKey(fader(groupId))).not.toBe(controlTargetKey({ kind: 'mixer', owner: { kind: 'track', trackId: groupId }, control: 'volume' }))
   })
 
@@ -87,7 +88,7 @@ describe('a group as a control owner', () => {
   it('recalls a snapshot of the bus\'s effects onto it', () => {
     const { project, groupId } = fixture()
     const snapshot = captureSnapshot(project, { owner: owner(groupId), domain: 'fx' }, 'Bus')
-    expect(snapshot.values.map((value) => value.target)).toEqual([gain(groupId)])
+    expect(snapshot.values.map((value) => value.target)).toEqual([gain(groupId), { ...gain(groupId), paramId: 'active' }])
     const changed = editControlBase(project, gain(groupId), 0.9).project
     const recalled = recallSnapshot(changed, snapshot)
     expect(recalled.issues).toEqual([])
@@ -130,7 +131,7 @@ describe('a group as a control owner', () => {
   })
 
   it('loads the bus fixture\'s learned fader', () => {
-    const { project, warnings } = parseOk(readFileSync(new URL('../persistence/fixtures/v10-group-buses.sfxlab.json', import.meta.url), 'utf8'))
+    const { project, warnings } = parseOk(readFileSync(new URL('../persistence/fixtures/v16-group-buses.sfxlab.json', import.meta.url), 'utf8'))
     expect(warnings).toEqual([])
     expect(resolveControlTarget(project, project.midiMappings![0]!.target).status).toBe('available')
   })

@@ -5,7 +5,8 @@ import { installAudioTap, listen } from '../support/audio-tap'
 
 /**
  * One instrument track whose sound is a level, not a tone, so the tap's peak reads it: in `pitch`, how far the held
- * note's (bent) frequency is from A4, 0.01 per semitone; in `mod`, the mod wheel (CC 1) at a tenth.
+ * note's (bent) pitch is from A4, 0.01 per semitone (the Note's `pitch`, which an oscillator is bound to: the bend reaches it
+ * through the voice); in `mod`, the mod wheel (CC 1) at a tenth.
  */
 const oneSynth = (patch: Patch) => {
   const demo = createDemoProject()
@@ -14,14 +15,12 @@ const oneSynth = (patch: Patch) => {
 const pitch: Patch = {
   nodes: [
     { id: 'n', type: 'note', x: 0, y: 0, params: {} },
-    { id: 'midi', type: 'hzToMidi', x: 0, y: 0, params: {} },
     { id: 'less', type: 'subtract', x: 0, y: 0, params: { b: 69 } },
     { id: 'scale', type: 'multiply', x: 0, y: 0, params: { b: 0.01 } },
     { id: 'o', type: 'output', x: 0, y: 0, params: {} },
   ],
   connections: [
-    { id: 'w1', from: { node: 'n', port: 'frequency' }, to: { node: 'midi', port: 'hz' } },
-    { id: 'w2', from: { node: 'midi', port: 'out' }, to: { node: 'less', port: 'a' } },
+    { id: 'w1', from: { node: 'n', port: 'pitch' }, to: { node: 'less', port: 'a' } },
     { id: 'w3', from: { node: 'less', port: 'out' }, to: { node: 'scale', port: 'a' } },
     { id: 'w4', from: { node: 'scale', port: 'out' }, to: { node: 'o', port: 'in' } },
   ],
@@ -34,7 +33,7 @@ const mod: Patch = {
     { id: 'o', type: 'output', x: 0, y: 0, params: {} },
   ],
   connections: [
-    { id: 'w1', from: { node: 'cc', port: 'value' }, to: { node: 'scale', port: 'a' } },
+    { id: 'w1', from: { node: 'cc', port: 'out' }, to: { node: 'scale', port: 'a' } },
     { id: 'w2', from: { node: 'scale', port: 'out' }, to: { node: 'o', port: 'in' } },
   ],
 }

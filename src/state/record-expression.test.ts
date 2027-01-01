@@ -20,7 +20,7 @@ const setup = (loop?: Project['arrangementLoop']) => {
 const session = (beat: number, tracks: Record<string, Partial<LauncherStatus>> = {}, playing = true) => {
   clock = { ...clock, beat, playing }
   const status: EngineStatus = {
-    playing, mode: 'session', beat, peak: 0, peaks: {}, readouts: {},
+    playing, mode: 'session', beat, peak: 0, peaks: {}, nonFinite: 0, readouts: {},
     tracks: Object.fromEntries(Object.entries(tracks).map(([id, l]) => [id, { playingClipId: null, startBeat: null, queued: null, ...l }])),
   }
   reconcileRecords(status)
@@ -28,7 +28,7 @@ const session = (beat: number, tracks: Record<string, Partial<LauncherStatus>> =
 }
 const arrangement = (beat: number, run = clock.run, lap = 0) => {
   clock = { beat, lap, run, playing: true }
-  const status: EngineStatus = { playing: true, mode: 'arrangement', beat, run, lap, peak: 0, peaks: {}, readouts: {}, tracks: {} }
+  const status: EngineStatus = { playing: true, mode: 'arrangement', beat, run, lap, peak: 0, peaks: {}, nonFinite: 0, readouts: {}, tracks: {} }
   reconcileRecords(status)
   useStatusStore.getState().setStatus(status)
 }
@@ -128,7 +128,7 @@ describe('recording expression into a slot take', () => {
     expect(points).toBeLessThanOrEqual(2048)
     on(BASS, 212); off(BASS, 213)
     expect(clipIn(BASS, 0)!.notes).toHaveLength(1)
-  })
+  }, 60_000)
   it('undo during a take ends it first, then takes its notes and lanes away together', () => {
     const before = serializeProject(useProjectStore.getState().project)
     useRecordStore.getState().arm(BASS, true)

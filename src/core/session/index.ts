@@ -1,6 +1,10 @@
-export { ClipLauncher } from './clip-launcher'
+export { ClipLauncher, PASS_SPAN } from './clip-launcher'
 export { AudioClipLauncher } from './audio-clip-launcher'
-export type { AudioEvent, LauncherStatus, NoteEvent, NoteIdentity, NoteScope } from './types'
-export { noteKey, inNoteScope, childIdentity, eventInScope } from './note-identity'
+export type { AudioEvent, BeatSpan, LauncherStatus, NoteEvent, NoteIdentity, NoteScope } from './types'
+export { BeatSpanRecord } from './types'
+export { ALL_OFF, BY_BEAT, BY_FRAME, BY_TIME, CHANNEL_SCOPE, NOTE_OFF, NOTE_ON, NO_NOTES, NO_SCOPE, NoteEvents, SOURCE_SCOPE, wholePitch, writeIdentity } from './note-events'
+export { ROOT_PATH_HI, ROOT_PATH_LO, TOKEN_ARP, TOKEN_ECHO, TOKEN_INTERVAL, TOKEN_ROUTE, mixArp, mixEcho, mixInterval, mixRoute } from './note-path'
+export { NoteTable } from './note-table'
+export { noteKey, inNoteScope, inScope, eventInScope, rowInScope, sameNote, sameRow, scopeKind } from './note-identity'
 
 export { LaunchQueue } from './launch-queue'

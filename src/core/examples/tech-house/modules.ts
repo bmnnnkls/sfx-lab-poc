@@ -1,5 +1,5 @@
 import type { ModuleDefinition } from '../../patch'
-import { type NodeSpec, knob, meter, moduleOf } from '../builder'
+import { type NodeSpec, knob, meter, moduleOf, pitchOfHz, semitonesOf } from '../builder'
 
 /**
  * The three modules "Low Light" shares between tracks. Each is written once and used several times: edit the definition (open
@@ -60,14 +60,14 @@ const kickDuck = (): ModuleDefinition =>
     name: 'Kick duck',
     nodes: [
       { id: 'kick', type: 'trackAudio', name: 'The kick', trackId: KICK_TRACK, params: { tap: 1 } },
-      { id: 'mono', type: 'monoSum' },
+      { id: 'mono', type: 'downmix' },
       knob('release', 'Release', { value: 150, min: 30, max: 500, unit: 'ms', curve: 'log' }),
       { id: 'follow', type: 'follower', name: 'How loud is the kick', params: { mode: 0, attack: 1.5, release: 150 } },
       knob('depth', 'Depth', { value: 0.7, min: 0, max: 1 }),
       // The follower's level (about 0.6 at a full kick) becomes a dip between 0 and `Duck`; anything louder than that is held at the full dip.
       { id: 'dip', type: 'mapRange', name: 'Level to dip', params: { inMin: 0, inMax: 0.6, outMin: 0 } },
       { id: 'rest', type: 'subtract', name: '1 minus the dip', params: { a: 1 } },
-      { id: 'vca', type: 'gain', name: 'Dip the sound', stereo: true },
+      { id: 'vca', type: 'gain', name: 'Dip the sound', channels: 2 },
       meter('pump', 'Pump', 0, 1),
     ],
     wires: [
@@ -91,15 +91,15 @@ const kickDuck = (): ModuleDefinition =>
  * length is (a 16th-note hit and a long one sound the same).
  */
 const noiseHit = (): ModuleDefinition => {
-  // The metal: six square waves at the inharmonic pitches of a classic analogue hi-hat. Only their upper harmonics get through the
-  // filter, and together they are dense and metallic where plain noise is just hiss.
+  // The metal: six square waves at the inharmonic pitches of a classic analogue hi-hat (205.3 to 800 Hz, as note numbers). Only their
+  // upper harmonics get through the filter, and together they are dense and metallic where plain noise is just hiss.
   const metals = [205.3, 304.4, 369.6, 522.7, 540, 800]
   return moduleOf({
     id: NOISE_HIT,
     name: 'Noise hit',
     nodes: [
       { id: 'noise', type: 'noise', params: { colour: 0, level: 1 } },
-      ...metals.map((frequency, index): NodeSpec => ({ id: `metal${index}`, type: 'oscillator', name: `Metal ${index + 1}`, params: { waveform: 2, frequency } })),
+      ...metals.map((hz, index): NodeSpec => ({ id: `metal${index}`, type: 'oscillator', name: `Metal ${index + 1}`, params: { waveform: 2, pitch: pitchOfHz(hz) } })),
       { id: 'metals', type: 'gain', name: 'Metal level', params: { gain: 0 } },
       { id: 'filt', type: 'filter', name: 'Colour', params: { mode: 1 } },
       { id: 'time', type: 'gain', name: 'Decay in' },
@@ -126,7 +126,7 @@ const noiseHit = (): ModuleDefinition => {
       { label: 'Gate', at: 'env.gate' },
       { label: 'Velocity', at: 'hardness.b' },
       { label: 'Tone', at: 'filt.param:cutoff' },
-      { label: 'Body', at: 'filt.param:resonance' },
+      { label: 'Body', at: 'filt.param:res' },
       { label: 'Decay', at: 'time.in' },
       { label: 'Metal', at: 'metals.param:gain' },
       { label: 'Level', at: 'out.param:gain' },
@@ -140,9 +140,9 @@ const noiseHit = (): ModuleDefinition => {
 }
 
 /**
- * Organ: five sine drawbars at harmonics of the pitch it is given (in Hz, on `Pitch`): 16' (half the pitch), 8' (the pitch), 5 1/3'
- * (a fifth above), 4' (an octave up) and 2' (two octaves up). Pull them out for a hollow, a round or a bright stab. Sines only, so
- * there is nothing to alias however high a chord goes.
+ * Organ: five sine drawbars at harmonics of the pitch it is given (a note number, on `Pitch`; ADR-0003): 16' (an octave below), 8'
+ * (the pitch), 5 1/3' (a fifth above), 4' (an octave up) and 2' (two octaves up), each its ratio in semitones added to the pitch.
+ * Pull them out for a hollow, a round or a bright stab. Sines only, so there is nothing to alias however high a chord goes.
  */
 const organ = (): ModuleDefinition => {
   const bars = [
@@ -152,16 +152,17 @@ const organ = (): ModuleDefinition => {
     { id: 'octave', label: "4'", ratio: 2, level: 0.55 },
     { id: 'bright', label: "2'", ratio: 4, level: 0.18 },
   ]
-  const nodes: NodeSpec[] = [{ id: 'pitch', type: 'multiply', name: 'Pitch in', params: { a: 220, b: 1 } }]
+  // 57 (A3, 220 Hz) until something is wired.
+  const nodes: NodeSpec[] = [{ id: 'pitch', type: 'add', name: 'Pitch in', params: { a: 57, b: 0 } }]
   const wires: string[] = []
   for (const bar of bars) {
     nodes.push(
-      { id: `${bar.id}Ratio`, type: 'multiply', name: `${bar.label} pitch`, params: { b: bar.ratio } },
+      { id: `${bar.id}Ratio`, type: 'add', name: `${bar.label} pitch`, params: { b: semitonesOf(bar.ratio) } },
       { id: `${bar.id}Osc`, type: 'oscillator', name: `${bar.label} sine`, params: { waveform: 0 } },
       knob(`${bar.id}Level`, bar.label, { value: bar.level, min: 0.05, max: 1 }),
       { id: `${bar.id}Vca`, type: 'gain', name: `${bar.label} level` },
     )
-    wires.push(`pitch.out>${bar.id}Ratio.a`, `${bar.id}Ratio.out>${bar.id}Osc.freq`, `${bar.id}Osc.out>${bar.id}Vca.in`, `${bar.id}Level.out>${bar.id}Vca.param:gain`, `${bar.id}Vca.out>sum.in`)
+    wires.push(`pitch.out>${bar.id}Ratio.a`, `${bar.id}Ratio.out>${bar.id}Osc.param:pitch`, `${bar.id}Osc.out>${bar.id}Vca.in`, `${bar.id}Level.out>${bar.id}Vca.param:gain`, `${bar.id}Vca.out>sum.in`)
   }
   nodes.push({ id: 'sum', type: 'gain', name: 'Sum', params: { gain: 0.34 } })
   return moduleOf({ id: ORGAN, name: 'Organ', nodes, wires, inputs: [{ label: 'Pitch', at: 'pitch.a' }], outputs: [{ label: 'Out', at: 'sum.out' }] })

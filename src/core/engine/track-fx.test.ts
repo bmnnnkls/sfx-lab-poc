@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, noteGraphFrom, setNodeParam } from '../patch'
 import { type AudioClip, createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000 // frames per beat at 120 bpm
@@ -56,6 +57,8 @@ describe('insert graph of an audio track', () => {
     const engine = audioEngine(createDefaultFxGraph())
     render(engine, 4800)
     engine.apply({ type: 'track/setFx', trackId: 'a', graph: effect('gain', { gain: 0 }) })
+    // A node on the heard path: the install waits for the graph's output to duck, 5 ms, then the edge after (ADR-0010 rule 3).
+    render(engine, 512)
     expect(rms(render(engine, 4800))).toBe(0)
   })
 })
@@ -72,7 +75,7 @@ describe('insert graph of an instrument track', () => {
     const clip = createClip('c', 4, [createNote(69, 0, 0.5, 1)])
     engine.apply({ type: 'transport/setTempo', bpm: 120 })
     engine.apply({
-      type: 'track/add', kind: 'instrument', trackId: 't', fx, clips: [clip], volume: 1, voices: 4,
+      type: 'track/add', kind: 'instrument', trackId: 't', fx, clips: [clip], volume: 1, voices: defaultVoiceSettings(4),
       patch: dryPatch(),
       noteGraph: createDefaultNoteGraph(),
     })
@@ -124,8 +127,8 @@ describe('stereo in the engine', () => {
     expect(left).toEqual(right)
   })
 
-  it('a stereo reverb on a mono sample gives different left and right channels', () => {
-    const { left, right } = renderBoth(audioEngine(effect('stereoReverb', { mix: 1, size: 0.8 })), 24000)
+  it('a reverb with Spread on a mono sample gives different left and right channels', () => {
+    const { left, right } = renderBoth(audioEngine(effect('reverb', { mix: 1, size: 0.8, spread: 1 })), 24000)
     expect(rmsOf(left)).toBeGreaterThan(0.005)
     expect(left).not.toEqual(right)
   })

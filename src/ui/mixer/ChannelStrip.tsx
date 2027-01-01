@@ -17,6 +17,7 @@ import {
   type Track,
   controlOwnerId,
   describeNode,
+  endLayoutOf,
   mixesAfter,
   panOf,
 } from '@core'
@@ -58,20 +59,34 @@ export interface StripOwner {
   readonly name: string
   readonly volume: number
   readonly pan: number
+  /** The channel sums into a mono group bus, which averages it: the pan has nothing to move (ADR-0006 rule 5), so the control shows inert. */
+  readonly panInert?: boolean
   /** Absent for a return, which has no send knobs. */
   readonly sends?: SendLevels
 }
 
 const mixerTarget = (owner: ControlOwner, control: 'volume' | 'pan'): ControlTarget => ({ kind: 'mixer', owner, control })
 
-/** Pan, with its readout: C, L 30, R 100. */
+/** Whether the channel's destination is a group bus of one channel: the strip, the converter slot, averages into it and ignores the pan. */
+export const useMonoDestination = (route: ChannelRoute): boolean =>
+  useProjectStore((state) => {
+    const bus = route.output === null ? undefined : state.project.groups?.find((group) => group.id === route.output)?.bus
+    return bus !== undefined && endLayoutOf(bus) === 'mono'
+  })
+
+/** Pan, with its readout: C, L 30, R 100. Inert (disabled, with a tooltip saying why) into a mono bus. */
 export const PanControl = ({ strip }: { strip: StripOwner }) => {
   const gesture = useControlGesture()
   const target = mixerTarget(strip.owner, 'pan')
   const setPan = (value: number) => gesture.change([{ target, value }])
   const { pan } = strip
   return (
-    <label className={styles.pan} title="Pan (double-click to centre)" {...gesture.events}>
+    <label
+      className={styles.pan}
+      title={strip.panInert ? `${strip.name} sums into a mono bus, which averages it, so its pan has no effect` : 'Pan (double-click to centre)'}
+      data-inert={strip.panInert === true ? '' : undefined}
+      {...gesture.events}
+    >
       <span>{pan === 0 ? 'C' : pan < 0 ? `L${Math.round(-pan * 100)}` : `R${Math.round(pan * 100)}`}</span>
       <ActionMenu subject={{ kind: 'control', targets: [target] }}><input
         type="range"
@@ -80,6 +95,7 @@ export const PanControl = ({ strip }: { strip: StripOwner }) => {
         step={0.01}
         value={pan}
         aria-label={`${strip.name} pan`}
+        disabled={strip.panInert === true}
         onChange={(event) => setPan(Number(event.target.value))}
         onDoubleClick={() => setPan(0)}
       /></ActionMenu>
@@ -171,6 +187,7 @@ export const ChannelStrip = ({ track, stripe }: { track: Track; stripe?: GroupCo
   const selected = useSelectionStore((state) => state.trackId === track.id)
   const selectTrack = useSelectionStore((state) => state.selectTrack)
   const route = useRoute(track.id)
+  const monoDestination = useMonoDestination(route)
   const subject: SubjectOf<'track'> = { kind: 'track', trackId: track.id }
   // A preset or a library graph dropped here goes onto this track; a track or a group lands on the side it is over.
   const drop = useEdgeTarget(subject, 'x')
@@ -183,6 +200,7 @@ export const ChannelStrip = ({ track, stripe }: { track: Track; stripe?: GroupCo
     name: track.name,
     volume: track.volume,
     pan: panOf(track),
+    panInert: monoDestination,
     ...(track.kind !== 'return' && { sends: track.sends }),
   }
 

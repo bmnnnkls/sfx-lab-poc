@@ -1,11 +1,14 @@
-import { Engine, type EngineCommand } from '@core'
+import { Engine, type EngineCommand, warmNodeCreates } from '@core'
 
 /** Prime code paths in a separate engine while the host context is suspended.
  * No reference to the audible engine is accepted; sample assets are read, never transferred or modified.
  * The temporary engine and command references become collectible when this function returns.
  */
 export const prepareEngine = (commands: readonly EngineCommand[], rate: number): void => {
-  const engine = new Engine(rate)
+  // Every node type's `create` and each tail declaration, the project's types or not, so a later edit's build places a new type with warm code (ADR-0010 rule 2).
+  warmNodeCreates(rate)
+  // Strict, as the audible engine: the commands carry the plans the host compiled, which both engines read and neither changes.
+  const engine = new Engine(rate, { strict: true })
   const instruments = new Set<string>()
   for (const command of commands) {
     engine.apply(command)

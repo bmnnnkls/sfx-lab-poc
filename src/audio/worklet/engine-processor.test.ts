@@ -54,7 +54,8 @@ for (const rate of [8000, 44100, 48000, 96000]) it(`prepares only a throwaway en
   const noteGraph = noteGraphFrom([{ id: 'live', type: 'clipNotes' }, { id: 'v', type: 'control', params: { value: 0 } }, { id: 's', type: 'smooth', params: { time: .01 } }, { id: 'tr', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['v.out>s.in','s.out>tr.param:semitones','live.out>tr.in','tr.out>out.in'])
   const target = { kind: 'graph' as const, owner: { kind: 'track' as const, trackId: t.id }, domain: 'notes' as const, path: [], nodeId: 'v', nodeType: 'control', paramId: 'value' }
   const project = { ...p, tracks: [{ ...t, noteGraph, clips: [{ id: 'c', name: 'install', lengthBeats: 4, notes: [], automation: [{ id: 'l', enabled: false, target, points: [] }] }] }] }
-  const commands = diffProject(null, project), address = { sourceId: 'keyboard', channel: 2, noteId: 'held' }
+  // The plan form, as the host sends it: the worklet's engines are strict (ADR-0010 rule 1).
+  const commands = diffProject(null, project, true, { sampleRate: rate }), address = { sourceId: 'keyboard', channel: 2, noteId: 'held' }
   const asset = new Float32Array([.1,.2,.3,.4]), savedAsset = asset.slice()
   commands.push({ type: 'sample/add', sample: { id: 'asset', sampleRate: rate, channels: [asset] } }, { type: 'track/noteOn', trackId: t.id, note: address, pitch: 60, velocity: .5 })
   const processor = new Processor(), reference = new Engine(rate)
@@ -75,21 +76,26 @@ for (const rate of [8000, 44100, 48000, 96000]) it(`prepares only a throwaway en
   expect(messages.filter(m=>m.kind === 'ready')).toHaveLength(2)
   const change = { type: 'track/setParam' as const, trackId: t.id, graph: 'notes' as const, nodeId: 'v', paramId: 'value', value: 1 }
   processor.port.onmessage({ data: { kind: 'command', command: change } }); reference.apply(change)
-  const tracks = (processor.engine as unknown as { tracks: Map<string, { apply(event: import('../../core/session').NoteEvent): void }> }).tracks
-  const notes = vi.spyOn(tracks.get(t.id)!, 'apply')
+  const { tracks, sources } = processor.engine as unknown as { tracks: Map<string, { apply(events: import('../../core/session').NoteEvents, row: number): void }>; sources: { live(sourceId: string): number } }
+  const runtime = tracks.get(t.id)!
+  // Every note the track runs, as an object taken when it runs (its list is reused).
+  const notes: import('../../core/session').NoteEvent[] = []
+  const apply = runtime.apply.bind(runtime)
+  vi.spyOn(runtime, 'apply').mockImplementation((events, row) => { notes.push(events.eventAt(row)); apply(events, row) })
   for (const n of [1,97,128,173]) {
     const l = new Float32Array(n), r = new Float32Array(n), a = new Float32Array(n), b = new Float32Array(n)
     processor.process([], [[l,r]]); reference.render(a,b)
     expect(l).toEqual(a); expect(r).toEqual(b)
   }
-  const on = notes.mock.calls.map(([e])=>e).find(e=>e.kind === 'noteOn')
-  expect(on).toMatchObject({ kind: 'noteOn', pitch: 61, identity: { source: JSON.stringify(['live','keyboard']), channel: 2, id: 'held' } })
+  const on = notes.find(e=>e.kind === 'noteOn')
+  // The keyboard's source number, its channel, and the track's first press (I4a decision 17).
+  expect(on).toMatchObject({ kind: 'noteOn', pitch: 61, identity: { source: sources.live('keyboard'), channel: 2, origin: 1, place: 0 } })
   const off = { type: 'track/noteOff' as const, trackId: t.id, note: address }
   processor.port.onmessage({ data: { kind: 'command', command: off } }); reference.apply(off)
   const l = new Float32Array(173), r = new Float32Array(173), a = new Float32Array(173), b = new Float32Array(173)
   processor.process([], [[l,r]]); reference.render(a,b)
   expect(l).toEqual(a); expect(r).toEqual(b)
-  const released = notes.mock.calls.map(([e])=>e).find(e=>e.kind === 'noteOff')
+  const released = notes.find(e=>e.kind === 'noteOff')
   expect(released?.identity).toEqual(on?.identity)
   expect(released).toMatchObject({ kind: 'noteOff', pitch: 61 })
 })
@@ -177,4 +183,40 @@ it("stamps the start after a count-in with its own frame's time, and the clock r
   expect(clock.beat(10)).toBeCloseTo(-4)
   expect(clock.beat(start - beat / 8)).toBeCloseTo(-1 / 8, 3)
   expect(clock.beat(start + beat)).toBeCloseTo(1, 3)
+})
+
+it('builds every graph at once until prepared, then in slices within the budget; its ready message says whether the scope has performance.now', async () => {
+  const { BUILD_UNITS_PER_BLOCK, createEmptyProject, diffProject, defaultVoiceSettings } = await import('@core')
+  const messages: WorkletMessage[] = []
+  class Shell {
+    port = { onmessage: (_event: { data: HostMessage }) => {}, postMessage: (message: WorkletMessage) => messages.push(message) }
+  }
+  let Processor: new () => Shell & { engine: import('@core').Engine; process(input: Float32Array[][], output: Float32Array[][]): boolean } = undefined!
+  vi.stubGlobal('sampleRate', 48000); vi.stubGlobal('currentTime', 0)
+  vi.stubGlobal('AudioWorkletProcessor', Shell)
+  vi.stubGlobal('registerProcessor', (_name: string, factory: typeof Processor) => { Processor = factory })
+  await import('./engine-processor')
+  const processor = new Processor()
+  const send = (command: import('@core').EngineCommand) => processor.port.onmessage({ data: { kind: 'command', command } })
+  const project = createEmptyProject()
+  const track = project.tracks[0]!
+  if (track.kind !== 'instrument') throw Error('instrument fixture')
+  // The host's plan form; before prepare the track is built inside its command.
+  for (const command of diffProject(null, project, true, { sampleRate: 48000 })) send(command)
+  expect(processor.engine.building.count).toBe(0)
+  processor.port.onmessage({ data: { kind: 'prepare' } })
+  expect(messages.find((message) => message.kind === 'ready')).toEqual({ kind: 'ready', performanceNow: typeof globalThis.performance?.now })
+  // After it, more voices than a block's budget is built across blocks while the running instrument plays on.
+  const more = { ...project, tracks: [{ ...track, voices: defaultVoiceSettings(32) }] }
+  for (const command of diffProject(project, more, true, { sampleRate: 48000 })) send(command)
+  expect(processor.engine.building.count).toBe(1)
+  const output = [[new Float32Array(128), new Float32Array(128)]]
+  let blocks = 0
+  while (processor.engine.building.count > 0 && blocks < 1000) {
+    processor.process([], output)
+    expect(processor.engine.building.lastUnits).toBeLessThanOrEqual(BUILD_UNITS_PER_BLOCK)
+    blocks++
+  }
+  expect(blocks).toBeGreaterThan(1)
+  expect(processor.engine.building.count).toBe(0)
 })

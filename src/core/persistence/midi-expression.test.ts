@@ -10,11 +10,11 @@ const parseOk = (text: string) => {
   return result
 }
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
-const v15 = () => JSON.parse(fixture('v15-midi-expression.sfxlab.json'))
+const v15 = () => JSON.parse(fixture('v16-midi-expression.sfxlab.json'))
 
 describe('format v15: pitch bend, pressure and CC lanes', () => {
   it('loads the committed fixture without warnings, and every lane plays', () => {
-    const { project, warnings } = parseOk(fixture('v15-midi-expression.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-midi-expression.sfxlab.json'))
     expect(warnings).toEqual([])
     const track = project.tracks[0]!
     expect(track.kind === 'instrument' && track.bendRange).toBe(12)
@@ -28,16 +28,15 @@ describe('format v15: pitch bend, pressure and CC lanes', () => {
     expect(timeline.regions[0]!.lanes).toHaveLength(1)
   })
 
-  it('round-trips, and saves as v15', () => {
-    const { project } = parseOk(fixture('v15-midi-expression.sfxlab.json'))
+  it('round-trips, and saves as the current version', () => {
+    const { project } = parseOk(fixture('v16-midi-expression.sfxlab.json'))
     const text = serializeProject(project)
-    expect(CURRENT_VERSION).toBe(15)
-    expect(JSON.parse(text).version).toBe(15)
+    expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(parseOk(text).project).toEqual(project)
   })
 
-  it('loads a v14 file as it was', () => {
-    const { project, warnings } = parseOk(fixture('v14-timeline-automation.sfxlab.json'))
+  it('loads a file with timeline automation as it was', () => {
+    const { project, warnings } = parseOk(fixture('v16-timeline-automation.sfxlab.json'))
     expect(warnings).toEqual([])
     expect(project.arrangementAutomation).toHaveLength(4)
   })

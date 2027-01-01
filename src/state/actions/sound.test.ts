@@ -12,11 +12,11 @@ import { fakeContext, loadDemo } from './test-support'
 const project = () => useProjectStore.getState().project
 const trackNamed = (name: string) => project().tracks.find((track) => track.name === name)!
 const owner = (name: string): ControlOwner => ({ kind: 'track', trackId: trackNamed(name).id })
-/** The first continuous knob of `who`'s instrument, as a control target. */
+/** The first continuous knob of `who`'s instrument that no wire drives (the oscillator's pitch is bound to the Note's), as a control target. */
 const knobOf = (value: Project, who: ControlOwner) =>
   enumerateControlTargets(value).find((target) => {
     const resolved = resolveControlTarget(value, target)
-    return target.kind === 'graph' && target.domain === 'patch' && JSON.stringify(target.owner) === JSON.stringify(who) && resolved.status === 'available' && resolved.interpolation !== 'hold'
+    return target.kind === 'graph' && target.domain === 'patch' && JSON.stringify(target.owner) === JSON.stringify(who) && resolved.status === 'available' && resolved.interpolation !== 'hold' && resolved.automatable
   })!
 /** Its value, normalized from 0 to 1. */
 const valueOf = (who: ControlOwner) => {

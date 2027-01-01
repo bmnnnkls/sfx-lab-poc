@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-11-06
+status: draft
+date: 2026-11-07
 deciders: project owner
 ---
 # ADR-0001: Record architecture decisions
@@ -9,36 +9,38 @@ deciders: project owner
 
 * Decisions live as rows in [decisions/README.md](../README.md), each pointing at the spec or plan that holds the
   reasoning. That works for decisions scoped to one round.
-* The flagship synth and the engine PI need **rules** that every later node, module and preset follows. These are
-  long-lived, cross-cutting and argued once: signal units, the modulation model, the node contract.
-* A row can't carry them. A spec gets archived with its round, and its decisions sink with it.
-* The decisions README already allows "a separate file when a decision needs more than a row".
+* The engine PI and the flagship synth need **rules** that later nodes, modules and presets follow: signal units, the
+  modulation model, the node contract. A row can't carry them, and a spec is archived with its round.
+* The PI is also where those rules are learned. Fixing them as law before the code exists would bind us to guesses,
+  and a change log on each rule buries the rule under its history.
 
 ## Decision
 
 1. Cross-cutting engine, format and convention decisions are recorded as ADRs in `docs/decisions/adr/`, numbered
-   `NNNN-kebab-title.md`, using the template in [the ADR index](README.md).
-2. An ADR starts as `proposed`. It becomes `accepted` when the project owner signs it off. Implementation must not
-   contradict an accepted ADR. A change is a new ADR that supersedes the old one.
-3. Each accepted ADR gets a row in the decisions table that links to it. The table stays the one list of everything
-   decided.
-4. A spec or plan cites the ADRs it relies on rather than restating them. It notes any deviation as a question for a
-   new ADR.
+   `NNNN-kebab-title.md`, using the template in [the index](README.md).
+2. **During the PI every ADR is a draft**: the current rule, edited in place whenever the work learns better. An ADR
+   carries no change log; git holds the history. A contradiction between two ADRs is a bug in one of them, fixed where
+   it is found, not recorded.
+3. **At the next polished major version every draft is reviewed**: accepted (frozen; a change is then a new ADR that
+   supersedes it) or dropped. Each accepted ADR gets a row in the decisions table.
+4. A spec or plan cites the ADRs it relies on rather than restating them. Where a plan needs a rule no ADR gives, the
+   ADR is extended first, so the next plan finds it there.
 5. `architecture/` describes what the code does. ADRs say why, and what must stay true.
 
 ## Options considered
 
-* **Rows only.** These decisions need context and alternatives, and later specs need to cite them as rules.
-* **Put the rules in the specs.** They get archived with the round and are hard to find afterwards.
-* **ADRs beside the table (chosen).** Cheap, and fits the existing "a file when a row is not enough" rule.
+* **Rows only.** No room for context, alternatives and rules that later work cites.
+* **Strict ADRs with superseding records from the start.** Every lesson of the PI would cost a record before anything
+  shipped.
+* **Drafts with a dated change log each** (the previous form). The rule became hard to read under its history.
+* **Drafts edited in place, frozen at the next major version (chosen).**
 
 ## Consequences
 
-* Phase 0 of the flagship becomes reviewing ADR-0002 to ADR-0015.
-* The doc link check covers the new folder like any other.
-* [dev/doc-workflow.md](../../dev/doc-workflow.md) should gain a line on when to write an ADR. Do that once this ADR is accepted.
+* The decisions table has one row for this policy (190); rows per ADR come with the review.
+* The doc link check covers the folder like any other.
 
 ## Related
 
-[Decisions table](../README.md), [flagship report](../../active/REPORT-flagship-synth.md),
-[engine gaps report](../../active/REPORT-engine-gaps.md).
+[Decisions table](../README.md), [engine gaps report](../../active/REPORT-engine-gaps.md),
+[flagship report](../../active/REPORT-flagship-synth.md).

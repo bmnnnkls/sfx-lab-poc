@@ -25,7 +25,7 @@ const clip = (lanes: readonly AutomationLane[], length = 4): Clip => ({ ...creat
 /** An oscillator following the note, so the bend is heard; track 'a' has `clips`. */
 const project = (clips: readonly (Clip | null)[], extra: Partial<Project> = {}): Project => {
   const base = createEmptyProject(), track = base.tracks[0] as InstrumentTrack
-  const patch = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['n.frequency>osc.freq', 'osc.out>out.in'])
+  const patch = noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'osc', type: 'oscillator' }, { id: 'out', type: 'output' }], ['n.pitch>osc.param:pitch', 'osc.out>out.in'])
   return { ...base, tempo: TEMPO, tracks: [{ ...track, id: 'a', patch, clips: [...clips, ...track.clips.slice(clips.length)] }], ...extra }
 }
 const engineFor = (p: Project) => {

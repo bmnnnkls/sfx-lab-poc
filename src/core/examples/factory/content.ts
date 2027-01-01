@@ -91,5 +91,6 @@ export const FACTORY_CONTENT: readonly FactoryEntry[] = [
   { folder: ['Starters'], name: 'FM bell', source: patchOf(ST, 'fm-bell'), note: 'Two-operator FM: Ratio picks the bell, Bright how hard it strikes.' },
   { folder: ['Starters'], name: 'Noise sweep', source: patchOf(ST, 'noise-sweep'), note: 'Noise through a resonant band-pass that sweeps up while the note is held.' },
   { folder: ['Starters'], name: 'Sine sub', source: patchOf(ST, 'sine-sub'), note: 'A sine with a touch of its octave, so it still shows on small speakers.' },
+  { folder: ['Starters'], name: 'Expressive lead', source: patchOf(ST, 'expressive-lead'), note: 'A lead for a MIDI keyboard: velocity sets level and brightness, the mod wheel adds vibrato, pressure opens the filter, the pitch wheel bends (Bend ± in MIDI settings).' },
   { folder: ['Starters'], name: 'Synced delay', source: fxOf(ST, 'synced-delay'), note: 'A quarter-note delay locked to the tempo, darkened, mixed in.' },
 ]

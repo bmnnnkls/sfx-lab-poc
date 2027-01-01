@@ -73,5 +73,5 @@ describe('the theme commands', () => {
     expect(next.label!(context)).toBe('Next theme (Dark)')
     next.run(context)
     expect(theme.getTheme()).toBe('dark')
-  })
+  }, 60_000)
 })

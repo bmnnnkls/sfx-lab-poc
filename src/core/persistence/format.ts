@@ -3,8 +3,11 @@ import { MAX_GROUPS, MAX_PATCH_NODES, MAX_PINS, MAX_SCENES, MAX_TRACKS } from '.
 /** Identifies our files so the importer can reject anything else with a clear message. */
 export const FORMAT = 'sfx-lab-project'
 
-/** Bump when the saved shape changes, and add a step to `migrations.ts`. */
-export const CURRENT_VERSION = 15
+/**
+ * Bump when the saved shape changes. A file below this is refused, not migrated (ADR-0002): the chain from v1 to v15 went
+ * with the bump to v16, and git keeps it.
+ */
+export const CURRENT_VERSION = 16
 
 /** Hard caps so a malformed or hostile file cannot make the app allocate without bound. */
 export const LIMITS = {

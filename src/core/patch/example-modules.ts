@@ -23,21 +23,22 @@ const ROW = 70
 /**
  * An additive voice: one sine oscillator per partial at `ratio` times the pitch, each through its own level, summed. Every level is a
  * knob of the module, so a use of it can be a sawtooth-like stack, a hollow odd-only tone or an organ registration. The input is the
- * pitch in Hz (wire a Note's frequency here; 220 Hz until something is wired), the output is the sum.
+ * pitch as a note number (ADR-0003: wire a Note's pitch here; 57, A3 at 220 Hz, until something is wired), and each partial adds its
+ * ratio in semitones (`12 · log2(ratio)`) to it; the output is the sum.
  */
 const additive = (id: string, name: string, partials: readonly Partial[], outputGain: number): ModuleDefinition => {
   const specs: NoteGraphNodeSpec[] = [
     // The pitch comes in here once and fans out to every partial.
-    { id: 'base', type: 'multiply', params: { a: 220, b: 1 } },
+    { id: 'base', type: 'add', params: { a: 57, b: 0 } },
     ...partials.flatMap((partial, index): NoteGraphNodeSpec[] => [
-      { id: `ratio${index}`, type: 'multiply', params: { b: partial.ratio } },
+      { id: `ratio${index}`, type: 'add', params: { b: 12 * Math.log2(partial.ratio) } },
       { id: `sine${index}`, type: 'oscillator', params: { waveform: 0 } },
       { id: `level${index}`, type: 'gain', params: { gain: partial.level } },
     ]),
     { id: 'sum', type: 'gain', params: { gain: outputGain } },
   ]
   const wires = [
-    ...partials.flatMap((_, index) => [`base.out>ratio${index}.a`, `ratio${index}.out>sine${index}.freq`, `sine${index}.out>level${index}.in`, `level${index}.out>sum.in`]),
+    ...partials.flatMap((_, index) => [`base.out>ratio${index}.a`, `ratio${index}.out>sine${index}.param:pitch`, `sine${index}.out>level${index}.in`, `level${index}.out>sum.in`]),
   ]
   const built = noteGraphFrom(specs, wires)
   // Laid out in columns (pitch, ratio, oscillator, level) with one row per partial, and plain ids for the wires, so the definition is the same every time.

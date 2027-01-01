@@ -1,0 +1,120 @@
+i4a-run-1 cpu before: 13:47  1 user, load averages: 5.25 3.86 3.41
+i4a-run-1 cpu after: 13:47  1 user, load averages: 4.90 3.83 3.40
+i4a-run-1 nodes before: 13:47  1 user, load averages: 4.38 3.76 3.38
+i4a-run-1 nodes after: 13:47  1 user, load averages: 4.27 3.74 3.38
+i4a-run-1 presets before: 13:47  1 user, load averages: 4.27 3.74 3.38
+i4a-run-1 presets after: 13:47  1 user, load averages: 3.82 3.68 3.36
+i4a-run-1 modulation before: 13:47  1 user, load averages: 3.82 3.68 3.36
+i4a-run-1 modulation after: 13:48  1 user, load averages: 3.38 3.58 3.34
+run-1 cpu before: 13:48  1 user, load averages: 3.51 3.60 3.35
+run-1 cpu after: 13:48  1 user, load averages: 3.74 3.65 3.37
+run-1 nodes before: 13:48  1 user, load averages: 3.74 3.65 3.37
+run-1 nodes after: 13:49  1 user, load averages: 3.76 3.65 3.37
+run-1 presets before: 13:49  1 user, load averages: 3.76 3.65 3.37
+run-1 presets after: 13:49  1 user, load averages: 3.51 3.61 3.36
+run-1 modulation before: 13:49  1 user, load averages: 3.51 3.61 3.36
+run-1 modulation after: 13:50  1 user, load averages: 3.55 3.59 3.37
+run-2 cpu before: 13:50  1 user, load averages: 3.42 3.56 3.36
+run-2 cpu after: 13:50  1 user, load averages: 3.52 3.58 3.37
+run-2 nodes before: 13:50  1 user, load averages: 3.52 3.58 3.37
+run-2 nodes after: 13:50  1 user, load averages: 3.56 3.58 3.37
+run-2 presets before: 13:50  1 user, load averages: 3.56 3.58 3.37
+run-2 presets after: 13:50  1 user, load averages: 3.49 3.58 3.37
+run-2 modulation before: 13:50  1 user, load averages: 3.49 3.58 3.37
+run-2 modulation after: 13:51  1 user, load averages: 4.17 3.77 3.46
+i4a-run-2 cpu before: 13:51  1 user, load averages: 4.17 3.77 3.46
+i4a-run-2 cpu after: 13:51  1 user, load averages: 4.08 3.76 3.45
+i4a-run-2 nodes before: 13:51  1 user, load averages: 4.08 3.76 3.45
+i4a-run-2 nodes after: 13:51  1 user, load averages: 4.55 3.86 3.49
+i4a-run-2 presets before: 13:51  1 user, load averages: 4.55 3.86 3.49
+i4a-run-2 presets after: 13:52  1 user, load averages: 4.25 3.84 3.49
+i4a-run-2 modulation before: 13:52  1 user, load averages: 4.25 3.84 3.49
+i4a-run-2 modulation after: 13:53  1 user, load averages: 3.32 3.67 3.45
+i4a-rerun-1 nodes before: 13:53  1 user, load averages: 2.63 3.46 3.39
+i4a-rerun-1 nodes after: 13:53  1 user, load averages: 2.74 3.47 3.39
+i4a-rerun-1 presets before: 13:53  1 user, load averages: 2.74 3.47 3.39
+i4a-rerun-1 presets after: 13:54  1 user, load averages: 3.20 3.53 3.41
+rerun-1 nodes before: 13:54  1 user, load averages: 3.20 3.53 3.41
+rerun-1 nodes after: 13:54  1 user, load averages: 3.10 3.51 3.41
+rerun-1 presets before: 13:54  1 user, load averages: 3.10 3.51 3.41
+rerun-1 presets after: 13:54  1 user, load averages: 3.82 3.63 3.45
+rerun-2 nodes before: 13:54  1 user, load averages: 3.82 3.63 3.45
+rerun-2 nodes after: 13:54  1 user, load averages: 3.67 3.60 3.44
+rerun-2 presets before: 13:54  1 user, load averages: 3.67 3.60 3.44
+rerun-2 presets after: 13:55  1 user, load averages: 3.44 3.56 3.43
+i4a-rerun-2 nodes before: 13:55  1 user, load averages: 3.44 3.56 3.43
+i4a-rerun-2 nodes after: 13:55  1 user, load averages: 3.44 3.56 3.43
+i4a-rerun-2 presets before: 13:55  1 user, load averages: 3.44 3.56 3.43
+i4a-rerun-2 presets after: 13:55  1 user, load averages: 2.88 3.42 3.38
+run-1 alloc before: 13:55  1 user, load averages: 2.91 3.41 3.38
+run-1 alloc after: 14:01  1 user, load averages: 3.14 3.12 3.21
+run-1 build before: 14:01  1 user, load averages: 3.14 3.12 3.21
+run-1 build after: 14:01  1 user, load averages: 3.28 3.14 3.22
+run-1 dormancy before: 14:01  1 user, load averages: 3.28 3.14 3.22
+run-1 dormancy after: 14:02  1 user, load averages: 3.33 3.17 3.22
+run-1 note-on before: 14:02  1 user, load averages: 3.33 3.17 3.22
+run-1 note-on after: 14:02  1 user, load averages: 3.31 3.17 3.22
+i4a-run-1 alloc before: 14:02  1 user, load averages: 3.31 3.17 3.22
+i4a-run-1 alloc after: 14:08  1 user, load averages: 2.37 2.74 3.00
+i4a-run-1 build before: 14:08  1 user, load averages: 2.37 2.74 3.00
+i4a-run-1 build after: 14:08  1 user, load averages: 2.50 2.76 3.00
+run-2 alloc before: 14:08  1 user, load averages: 2.30 2.69 2.97
+run-2 alloc after: 14:14  1 user, load averages: 5.07 4.09 3.50
+worklet run-1 before: 14:15  up 13 days,  5:31, 1 user, load averages: 3.72 3.90 3.48
+worklet run-1 after: 14:16  up 13 days,  5:33, 1 user, load averages: 3.32 3.73 3.44
+worklet run-2 before: 14:17  up 13 days,  5:33, 1 user, load averages: 3.19 3.69 3.43
+worklet run-2 after: 14:18  up 13 days,  5:34, 1 user, load averages: 2.48 3.39 3.34
+worklet run-3 before: 14:18  up 13 days,  5:34, 1 user, load averages: 2.48 3.39 3.34
+worklet run-3 after: 14:19  up 13 days,  5:35, 1 user, load averages: 3.44 3.45 3.36
+worklet run-4 before: 14:19  up 13 days,  5:35, 1 user, load averages: 3.40 3.44 3.35
+worklet run-4 after: 14:20  up 13 days,  5:36, 1 user, load averages: 3.24 3.38 3.33
+worklet run-5 before: 14:20  up 13 days,  5:36, 1 user, load averages: 3.24 3.38 3.33
+worklet run-5 after: 14:21  up 13 days,  5:37, 1 user, load averages: 3.23 3.35 3.32
+i4a-run-2 build before: 14:22  1 user, load averages: 3.52 3.42 3.35
+i4a-run-2 build after: 14:22  1 user, load averages: 3.90 3.51 3.38
+run-2 build before: 14:22  1 user, load averages: 3.90 3.51 3.38
+run-2 build after: 14:22  1 user, load averages: 3.99 3.53 3.39
+e86b154 a load before  5.75 10.31 7.85
+e86b154 a load after  7.22 10.48 7.94 exit 0
+88d7943 a load before  5.65 9.85 7.79
+88d7943 a load after  5.84 9.82 7.79 exit 0
+3b943a0 a load before  5.84 9.82 7.79
+3b943a0 a load after  5.25 9.57 7.72 exit 0
+2d96337 a load before  5.25 9.57 7.72
+2d96337 a load after  5.47 9.54 7.72 exit 0
+4e735e5 a load before  5.47 9.54 7.72
+4e735e5 a load after  6.15 9.55 7.75 exit 0
+cc26db4 a load before  5.72 9.24 7.68
+cc26db4 a load after  6.63 9.37 7.73 exit 0
+5f4adc7 a load before  5.76 9.09 7.65
+5f4adc7 a load after  5.70 9.02 7.63 exit 0
+c80cbe8 a load before  5.70 9.02 7.63
+c80cbe8 a load after  5.73 8.92 7.62 exit 0
+4e735e5 b load before  5.82 8.78 7.59
+4e735e5 b load after  5.92 8.75 7.58 exit 0
+c80cbe8 b load before  5.92 8.75 7.58
+c80cbe8 b load after  5.90 8.66 7.56 exit 0
+2d96337 b load before  5.90 8.66 7.56
+2d96337 b load after  6.23 8.68 7.58 exit 0
+03905a9 b load before  5.73 8.41 7.51
+03905a9 b load after  5.99 8.38 7.50 exit 0
+3b943a0 b load before  5.99 8.38 7.50
+3b943a0 b load after  5.75 8.29 7.48 exit 0
+5f4adc7 b load before  5.75 8.29 7.48
+5f4adc7 b load after  5.71 8.20 7.45 exit 0
+88d7943 b load before  5.71 8.20 7.45
+88d7943 b load after  5.49 8.11 7.43 exit 0
+cc26db4 b load before  5.49 8.11 7.43
+cc26db4 b load after  5.94 8.16 7.45 exit 0
+faab2e7 b load before  5.94 8.16 7.45
+faab2e7 b load after  5.62 8.05 7.42 exit 0
+e86b154 b load before  5.62 8.05 7.42
+e86b154 b load after  5.49 7.99 7.40 exit 0
+noteon 88d7943 30108 before  5.54 7.78 7.34
+noteon 88d7943 30108 after  5.49 7.73 7.33
+noteon 4e735e5 30784 before  5.49 7.73 7.33
+noteon 4e735e5 30784 after  5.49 7.73 7.33
+noteon 88d7943 27504 before  5.49 7.73 7.33
+noteon 88d7943 27504 after  5.53 7.70 7.32
+noteon 4e735e5 8743 before  5.53 7.70 7.32
+noteon 4e735e5 8743 after  5.33 7.62 7.29

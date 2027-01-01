@@ -1,8 +1,10 @@
 import { type ControlOwner, type ControlTarget, controlOwnerId } from '../control'
-import { type AssetPayload, type ProjectPreset, type SampleTarget, type SnapshotScope, assetSignature, captureAsset, recallPresetState } from '../preset'
+import { type AssetPayload, type AssetRevision, type ProjectPreset, type SampleTarget, type SnapshotScope, assetSignature, captureAsset, recallPresetState } from '../preset'
 import type { Project } from '../project'
 import { createId } from '../shared'
 import { saveLibraryItem } from './catalog'
+import { type AssetIds, copyAsset } from './copy-asset'
+import { presetRevision } from './preset-revision'
 import { LINK_LIMITS, type LibraryCatalog, type LibraryItem, type LibraryLink, type LibraryOrigin } from './types'
 
 /**
@@ -162,8 +164,10 @@ export const presetLink = (project: Project, preset: ProjectPreset): LinkedOrigi
 
 /**
  * Adds a project preset to the library sound it is linked to, as a new preset of that sound: its targets put through
- * the link's maps, backward, onto the sound's own owner and revision. Refuses when the sound is gone or trashed, or
- * the preset uses a sample the project has no metadata for.
+ * the link's maps, backward, onto the sound's own owner. Its revision is one the sound or its presets have where that restores
+ * the preset, else the preset's own project revision put through the maps backward (`presetRevision`), so it keeps
+ * its voice settings and depths. Refuses when the sound is gone or trashed, or the preset uses a sample the project has no
+ * metadata for.
  */
 export const presetToLibrary = (project: Project, catalog: LibraryCatalog, origin: LinkedOrigin, preset: ProjectPreset): { readonly catalog: LibraryCatalog; readonly item: LibraryItem; readonly sound: LibraryItem } => {
   const { sound, trashed } = linkedSounds(catalog, origin)
@@ -172,11 +176,33 @@ export const presetToLibrary = (project: Project, catalog: LibraryCatalog, origi
   checkOwnState(preset)
   const owner = sound.content.state.scope.owner
   const nodes = new Map(origin.link.nodes.map(([library, copy]) => [copy, library])), modules = new Map(origin.link.modules.map(([library, copy]) => [copy, library]))
-  const state: ProjectPreset = { ...preset, revisionId: origin.revisionId, scope: { ...preset.scope, owner }, values: preset.values.map((value) => ({ ...value, target: translate(value.target, owner, nodes, modules) })), samples: preset.samples.map((binding) => ({ ...binding, target: translate(binding.target, owner, nodes, modules) })) }
-  const sampleIds = new Set(state.samples.flatMap((binding) => (binding.sampleId ? [binding.sampleId] : [])))
+  const values = preset.values.map((value) => ({ ...value, target: translate(value.target, owner, nodes, modules) })), samples = preset.samples.map((binding) => ({ ...binding, target: translate(binding.target, owner, nodes, modules) }))
+  const chosen = libraryRevision(project, catalog, sound, origin.revisionId, preset, owner, { nodes, modules }, { values, samples })
+  const revisionId = chosen.revision.id
+  const state: ProjectPreset = { ...preset, revisionId, scope: { ...preset.scope, owner }, values, samples }
+  const sampleIds = new Set([...state.samples.flatMap((binding) => (binding.sampleId ? [binding.sampleId] : [])), ...(chosen.added?.payload.sampleIds ?? [])])
   const missing = [...sampleIds].filter((id) => !catalog.samples.some((known) => known.id === id) && !project.samples.some((known) => known.id === id))
   if (missing.length) throw new Error(`Missing sample metadata: ${missing.join(', ')}`)
-  const item: LibraryItem = { id: createId('item'), name: preset.name, folderId: sound.folderId, content: { kind: 'preset', assetId: sound.id, revisionId: origin.revisionId, state } }
-  const withSamples: LibraryCatalog = { ...catalog, samples: [...catalog.samples, ...project.samples.filter((known) => sampleIds.has(known.id) && !catalog.samples.some((each) => each.id === known.id))] }
+  const item: LibraryItem = { id: createId('item'), name: preset.name, folderId: sound.folderId, content: { kind: 'preset', assetId: sound.id, revisionId, state } }
+  const withSamples: LibraryCatalog = { ...catalog, revisions: chosen.added ? [...catalog.revisions, chosen.added] : catalog.revisions, samples: [...catalog.samples, ...project.samples.filter((known) => sampleIds.has(known.id) && !catalog.samples.some((each) => each.id === known.id))] }
   return { catalog: saveLibraryItem(withSamples, item), item, sound }
+}
+
+/**
+ * The library revision `presetToLibrary` keeps a preset with: of the revisions the sound and its live presets use (the one the
+ * link was inserted from first), one that restores it, else a new one from the preset's own project revision, its ids put
+ * through `back` (the link's maps, backward) onto the sound's `owner`. Where that copy does not sign as the link's revision (it cannot: the link matched
+ * its shape), the link's revision as it is.
+ */
+const libraryRevision = (project: Project, catalog: LibraryCatalog, sound: LibraryItem, linked: string, preset: ProjectPreset, owner: ControlOwner, back: AssetIds, state: Pick<ProjectPreset, 'values' | 'samples'>): { readonly revision: AssetRevision; readonly added?: AssetRevision } => {
+  const revision = (id: string) => catalog.revisions.find((candidate) => candidate.id === id)
+  const fallback = { revision: revision(linked)! }
+  const projectRevision = project.assetRevisions?.find((candidate) => candidate.id === preset.revisionId)
+  if (!projectRevision) return fallback
+  const payload = copyAsset(projectRevision.payload, owner, back).payload
+  const own: AssetRevision = { id: projectRevision.id, payload, signature: assetSignature(payload) }
+  if (own.signature !== fallback.revision.signature) return fallback
+  const used = [linked, ...catalog.items.filter((item) => !item.trashed && (item.id === sound.id || (item.content.kind === 'preset' && item.content.assetId === sound.id))).flatMap((item) => ('revisionId' in item.content ? [item.content.revisionId] : []))]
+  const candidates = [...new Set(used)].flatMap((id) => { const found = revision(id); return found ? [found] : [] })
+  return presetRevision(candidates, own, state)
 }

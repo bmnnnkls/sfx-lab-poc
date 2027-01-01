@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { ArrangementAudio, ArrangementNotes } from './arrangement-player'
+import { type NoteEvent, PASS_SPAN, ROOT_PATH_HI, ROOT_PATH_LO } from '../session'
+
+/** The notes' source number (I4a decision 17). */
+const SOURCE = 7
+/** Where an event's note comes from: its identity's origin (the region's number) and place (its pass and number). */
+const origin = (event: NoteEvent): [number, number] | null => ('identity' in event && event.identity ? [event.identity.origin, event.identity.place] : null)
 
 const midiRegion = (id: string, startBeat: number) => ({
   id,
@@ -51,16 +57,16 @@ const loopRegion = (id: string, startBeat: number, loop = false) => ({
 
 describe('arrangement notes', () => {
   it('emit the notes of the region under the playhead', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([midiRegion('r1', 4)])
     const events = player.collectEvents(4, 5)
     expect(events).toEqual([
-      { beat: 4, kind: 'noteOn', pitch: 60, velocity: 0.9, identity: { source: 'track:t', channel: 0, id: JSON.stringify(['arr', 'r1', 'n1']) } },
+      { beat: 4, kind: 'noteOn', pitch: 60, velocity: 0.9, identity: { source: SOURCE, channel: 0, origin: 0, place: 0, pathHi: ROOT_PATH_HI, pathLo: ROOT_PATH_LO } },
     ])
   })
 
   it('emit the note off of a note that ends within the range', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([midiRegion('r1', 0)])
     const events = player.collectEvents(2, 4)
     expect(events.map((event) => [event.beat, event.kind, 'pitch' in event ? event.pitch : null])).toEqual([
@@ -70,7 +76,7 @@ describe('arrangement notes', () => {
   })
 
   it('play what is under the playhead when the transport starts mid-clip', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([midiRegion('r1', 4)])
     // Seeking into the middle of the region: notes that start in the range fire, earlier ones do not.
     const events = player.collectEvents(6, 8)
@@ -81,7 +87,7 @@ describe('arrangement notes', () => {
   })
 
   it('play once: nothing after the region ends', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([midiRegion('r1', 0)])
     // The boundary range releases the note that runs to the region end, then the region is done.
     expect(player.collectEvents(4, 8).map((event) => [event.beat, event.kind])).toEqual([[4, 'noteOff']])
@@ -89,29 +95,30 @@ describe('arrangement notes', () => {
   })
 
   it('loop: the notes repeat each pass until the next region on the track', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([loopRegion('r1', 0, true), loopRegion('r2', 16)])
     const events = player.collectEvents(0, 16)
     expect(events.filter((event) => event.kind === 'noteOn').map((event) => event.beat)).toEqual([0, 4, 8, 12])
     // The note runs to the clip end, so it is released at every pass boundary (the last on the boundary range, checked below).
     expect(events.filter((event) => event.kind === 'noteOff').map((event) => event.beat)).toEqual([4, 8, 12])
-    expect(events.filter((event) => event.kind === 'noteOn').map((event) => event.identity?.id)).toEqual([
-      JSON.stringify(['arr', 'r1', 0, 'n1']),
-      JSON.stringify(['arr', 'r1', 1, 'n1']),
-      JSON.stringify(['arr', 'r1', 2, 'n1']),
-      JSON.stringify(['arr', 'r1', 3, 'n1']),
+    // Each pass is its own note: the region's number (r1 is the first numbered), and the pass times `PASS_SPAN` plus the note's number.
+    expect(events.filter((event) => event.kind === 'noteOn').map(origin)).toEqual([
+      [0, 0 * PASS_SPAN],
+      [0, 1 * PASS_SPAN],
+      [0, 2 * PASS_SPAN],
+      [0, 3 * PASS_SPAN],
     ])
     // Past the loop end, the boundary range releases the last pass and the next region plays its own notes once.
     const after = player.collectEvents(16, 24)
-    expect(after.map((event) => [event.beat, event.kind, 'identity' in event && event.identity ? event.identity.id : null])).toEqual([
-      [16, 'noteOff', JSON.stringify(['arr', 'r1', 3, 'n1'])],
-      [16, 'noteOn', JSON.stringify(['arr', 'r2', 'n1'])],
-      [20, 'noteOff', JSON.stringify(['arr', 'r2', 'n1'])],
+    expect(after.map((event) => [event.beat, event.kind, origin(event)])).toEqual([
+      [16, 'noteOff', [0, 3 * PASS_SPAN]],
+      [16, 'noteOn', [1, 0]],
+      [20, 'noteOff', [1, 0]],
     ])
   })
 
   it('loop: a pass the loop end falls into is cut short there', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([loopRegion('r1', 0, true), loopRegion('r2', 6)])
     // The second pass runs 4 to 6: the note starts there and is cut at the loop end. The next region's own note starts at 6.
     const events = player.collectEvents(0, 8)
@@ -122,7 +129,7 @@ describe('arrangement notes', () => {
   })
 
   it('loop: with no next region, a lone looping region still stops at its own end', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([loopRegion('r1', 0, true)])
     expect(player.collectEvents(0, 8).map((event) => [event.beat, event.kind])).toEqual([
       [0, 'noteOn'],
@@ -132,7 +139,7 @@ describe('arrangement notes', () => {
   })
 
   it('skip audio regions', () => {
-    const player = new ArrangementNotes('track:t')
+    const player = new ArrangementNotes(SOURCE)
     player.setRegions([audioRegion('r1', 0)])
     expect(player.collectEvents(0, 8)).toEqual([])
   })

@@ -1,0 +1,63 @@
+engine-cpu
+scene/low-light/1-intro                          0.146 |     0.146 |     0.146 |     0.145
+scene/low-light/2-groove                         0.145 |     0.142 |     0.144 |     0.144
+scene/low-light/3-stab                           0.154 |     0.153 |     0.156 |     0.155
+scene/low-light/4-hook                           0.186 |     0.184 |     0.185 |     0.186
+scene/low-light/5-break                          0.159 |     0.159 |     0.159 |     0.159
+scene/low-light/6-build                          0.231 |     0.230 |     0.230 |     0.231
+scene/low-light/7-drop                           0.192 |     0.194 |     0.196 |     0.191
+scene/low-light/8-outro                          0.146 |     0.144 |     0.146 |     0.144
+scene/glass-rain/1-fog                           0.131 |     0.132 |     0.131 |     0.132
+scene/glass-rain/2-rain                          0.157 |     0.155 |     0.157 |     0.157
+scene/glass-rain/3-glass                         0.156 |     0.155 |     0.157 |     0.156
+scene/glass-rain/4-garden                        0.180 |     0.178 |     0.181 |     0.178
+scene/glass-rain/5-storm                         0.186 |     0.186 |     0.186 |     0.185
+scene/glass-rain/6-clearing                      0.155 |     0.155 |     0.157 |     0.155
+scene/demo/1                                     0.027 |     0.026 |     0.027 |     0.027
+scene/demo/2                                     0.023 |     0.023 |     0.023 |     0.023
+scene/demo/3                                     0.014 |     0.014 |     0.014 |     0.014
+scene/demo/4                                     0.009 |     0.009 |     0.009 |     0.009
+scene/starters/1-start                           0.024 |     0.024 |     0.024 |     0.025
+scene/arpeggio/1-32nds-and-pads                  0.648 |     0.662 |     0.674 |     0.646
+dormancy/switched-off/with-branch                1.342 (0.016 fl 0.012) |     1.334 (0.011 fl 0.009) |     1.338 (0.015 fl 0.044) |     1.340 (0.013 fl 0.055)
+dormancy/switched-off/without                    1.323 |     1.323 |     1.324 |     1.321
+dormancy/off-reader/with-branch                  1.325 (0.000 fl 0.006) |     1.320 (0.001 fl 0.019) |     1.326 (0.006 fl 0.035) |     1.326 (0.005 fl 0.054)
+dormancy/off-reader/without                      1.324 |     1.319 |     1.319 |     1.321
+dormancy/unwired/with-branch                     1.335 (0.014 fl 0.014) |     1.336 (0.014 fl 0.016) |     1.336 (0.013 fl 0.017) |     1.337 (0.014 fl 0.056)
+dormancy/unwired/without                         1.323 |     1.321 |     1.322 |     1.323
+dormancy/selector/with-branch                   10.241 (-0.010 fl 0.151) |    10.242 (0.070 fl 0.104) |    10.268 (0.009 fl 0.387) |    10.296 (0.046 fl 0.050)
+dormancy/selector/without                       10.242 |    10.168 |    10.267 |    10.249
+dormancy/sleeping-return/with-reverb             0.718 (0.123 fl 0.015) |     0.711 (0.117 fl 0.009) |     0.712 (0.118 fl 0.011) |     0.711 (0.117 fl 0.020)
+dormancy/sleeping-return/empty                   0.595 |     0.594 |     0.594 |     0.594
+dormancy/voice-off-reader/with-branch          390.305 (14.556 fl 6.253) |   380.600 (6.266 fl 2.968) |   374.588 (4.522 fl 3.185) |   383.911 (13.188 fl 4.516)
+dormancy/voice-off-reader/without              375.193 |   374.347 |   370.027 |   370.746
+dormancy/voice-off-reader/local                384.485 (9.339 fl 20.003) |   385.387 (11.158 fl 10.913) |   378.964 (9.075 fl 3.173) |   379.432 (8.442 fl 4.493)
+walk/flagship-32x4/running                       2.004 |     1.942 |     1.992 |     1.997
+walk/flagship-32x4/level-off                     2.667 |     2.604 |     2.639 |     2.653
+walk/flagship-32x4/toggled                     401.597 |   398.907 |   393.868 |   401.874
+walk/flagship-32x4/toggled-static              400.459 |   396.950 |   396.392 |   401.039
+walk/flagship-32x4/toggled-3                   362.256 |   359.897 |   356.377 |   361.752
+walk/flagship-32x4/toggled-3-static            387.818 |   384.214 |   383.985 |   389.034
+walk/flagship-32x4/note-on                     804.554 |   822.073 |   796.408 |   796.638
+walk/flagship-32x4/note-on-static              780.931 |   796.462 |   780.842 |   780.933
+note-on/one-oscillator                           2.701 |     2.699 |     2.688 |     2.674
+note-on/four-oscillators                         6.829 |     6.808 |     6.818 |     6.803
+note-on/four-three-stored-off                    3.006 |     3.047 |     2.982 |     3.024
+note-on/four-three-off-by-velocity               3.185 |     3.167 |     3.209 |     3.169
+note-on/one-use                                  2.742 |     2.720 |     2.723 |     2.718
+note-on/four-uses                                7.222 |     7.310 |     7.229 |     7.217
+note-on/four-uses-three-stored-off               3.215 |     3.141 |     3.140 |     3.134
+note-on/four-uses-three-off-by-velocity          3.653 |     3.724 |     3.680 |     3.595
+build/flagship/8x1                               1.248 heap 923674 ab 242908 |     1.276 heap 889792 ab 242908 |     1.226 heap 889784 ab 242908 |     1.216 heap 923674 ab 242908
+build/flagship/32x1                              3.669 heap 2808170 ab 726716 |     3.422 heap 2680382 ab 726716 |     3.609 heap 2680374 ab 726716 |     3.578 heap 2808170 ab 726716
+build/flagship/32x4                             12.047 heap 10667940 ab 2815084 |     8.197 heap 10074890 ab 2815084 |     8.351 heap 10074974 ab 2815084 |    12.532 heap 10667866 ab 2815084
+build/flagship/16x8                             12.042 heap 8195330 ab 2219673 |    12.287 heap 10544484 ab 2959564 |    12.619 heap 7719658 ab 2219673 |    12.029 heap 8196788 ab 2219673
+build/flagship/32x8                             18.084 heap 21062912 ab 5551820 |    17.121 heap 19851496 ab 5551820 |    17.423 heap 19857600 ab 5551820 |    18.536 heap 21062768 ab 5551820
+garbage/voice80/32x1/count-32-24/live        7431353.333 heap 7431353 ab undefined | 5925217.333 heap 5925217 ab undefined | 5904578.667 heap 5904579 ab undefined | 7436425.333 heap 7436425 ab undefined
+garbage/voice80/32x1/count-32-24/allocated   17822136.000 heap 17822136 ab undefined | 14194200.000 heap 14194200 ab undefined | 14308412.000 heap 14308412 ab undefined | 17824340.000 heap 17824340 ab undefined
+garbage/voice80/32x1/one-node/live           7059924.000 heap 7059924 ab undefined | 5412716.000 heap 5412716 ab undefined | 5436336.000 heap 5436336 ab undefined | 7115402.667 heap 7115403 ab undefined
+garbage/voice80/32x1/one-node/allocated      18052124.000 heap 18052124 ab undefined | 13945628.000 heap 13945628 ab undefined | 14050076.000 heap 14050076 ab undefined | 18032948.000 heap 18032948 ab undefined
+garbage/voice80/32x1/count-32-24/posted/live 5793074.667 heap 5793075 ab undefined | 6181525.333 heap 6181525 ab undefined | 4669740.000 heap 4669740 ab undefined | 7643414.667 heap 7643415 ab undefined
+garbage/voice80/32x1/count-32-24/posted/allocated 18482284.000 heap 18482284 ab undefined | 14848800.000 heap 14848800 ab undefined | 14832804.000 heap 14832804 ab undefined | 18414400.000 heap 18414400 ab undefined
+garbage/voice80/32x1/one-node/posted/live    7296338.667 heap 7296339 ab undefined | 5718682.667 heap 5718683 ab undefined | 4592676.000 heap 4592676 ab undefined | 7325668.000 heap 7325668 ab undefined
+garbage/voice80/32x1/one-node/posted/allocated 18839824.000 heap 18839824 ab undefined | 14737636.000 heap 14737636 ab undefined | 14732572.000 heap 14732572 ab undefined | 18823952.000 heap 18823952 ab undefined

@@ -1,5 +1,5 @@
 import { decodeAudio } from '@audio'
-import { bytesKeyOf, type LibraryCatalog, type LibraryItem, type Project, type SampleData, captureLibraryAsset, captureLibraryClip, captureLibraryPreset, captureLibrarySample, presetLink, presetToLibrary, insertLibraryAsset, insertLibraryClip, libraryDependencies, libraryPreviewProject, Bounce, commit } from '@core'
+import { qualityOf, bytesKeyOf, type LibraryCatalog, type LibraryItem, type Project, type SampleData, captureLibraryAsset, captureLibraryClip, captureLibraryPreset, captureLibrarySample, presetLink, presetToLibrary, insertLibraryAsset, insertLibraryClip, libraryDependencies, libraryPreviewProject, Bounce, commit } from '@core'
 import { type PersonalLibrary, useProjectStore } from '@state'
 import { type LibraryStorage, type SampleStorage, stageLibraryBundle, commitLibraryBundle, exportLibraryBundle, downloadFile } from '@storage'
 import { loadFactoryLibrary } from './factory-library'
@@ -81,6 +81,8 @@ export const createPersonalLibrary = (storage: LibraryStorage, samples: SampleSt
       stopPreview()
       onStopped = onStop
       const token = generation
+      // The open project's sound quality, as it is when the preview starts: what you hear is what the project plays at (ADR-0011 rule 3).
+      const quality = qualityOf(useProjectStore.getState().project)
       // Create/resume during the click gesture, before asynchronous storage/decode work.
       const previewContext = new AudioContext(), localSource = previewContext.createBufferSource()
       context = previewContext; source = localSource
@@ -105,7 +107,7 @@ export const createPersonalLibrary = (storage: LibraryStorage, samples: SampleSt
           left = channels[0]!.slice(0, sampleRate * 4); right = (channels[1] ?? channels[0]!).slice(0, sampleRate * 4); rate = sampleRate
         } else {
           const project = libraryPreviewProject(catalog, item)
-          const bounce = new Bounce(project, decoded, { scope: { kind: 'scene', scene: 0 }, bars: 1, maxTail: 0.5 })
+          const bounce = new Bounce(project, decoded, { scope: { kind: 'scene', scene: 0 }, bars: 1, maxTail: 0.5, quality })
           while (!bounce.done) { if (generation !== token) return 'cancelled'; bounce.step(); await new Promise(resolve => setTimeout(resolve, 0)) }
           const result = bounce.result(); left = result.left; right = result.right; rate = result.sampleRate
         }

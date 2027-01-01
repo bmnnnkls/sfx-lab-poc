@@ -4,7 +4,7 @@ import type { Patch, PatchNode } from './types'
 const EMPTY: Patch = { nodes: [], connections: [] }
 
 /**
- * A classic subtractive voice: note -> oscillator -> filter -> VCA (enveloped) -> delay -> out.
+ * A classic subtractive voice: note -> oscillator (its pitch bound to the note's) -> filter -> VCA (enveloped) -> delay -> out.
  */
 export const createDefaultPatch = (): Patch => {
   const note = createNode('note', 20, 120)
@@ -22,7 +22,7 @@ export const createDefaultPatch = (): Patch => {
   patch = setNodeParam(patch, vca.id, 'gain', 0.3)
 
   const wires: Array<[PatchNode, string, PatchNode, string]> = [
-    [note, 'frequency', osc, 'freq'],
+    [note, 'pitch', osc, 'param:pitch'],
     [note, 'gate', envelope, 'gate'],
     [osc, 'out', filter, 'in'],
     [filter, 'out', vca, 'in'],

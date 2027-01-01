@@ -1,5 +1,6 @@
 import {
   type Clip,
+  type EndLayout,
   type ControlOwner,
   setTimelineLanesOpen,
   type ClipRef,
@@ -74,6 +75,19 @@ import {
   setTrackPan,
   setTrackSoloed,
   setTrackVoices,
+  DEFAULT_TUNING,
+  sameTuningChoice,
+  sameVoiceSettings,
+  sanitizeVoiceSettings,
+  type TuningChoice,
+  type TuningResult,
+  importTuning,
+  removeTuning,
+  setProjectQuality,
+  setProjectTuning,
+  setTrackTuning,
+  setTrackLayout,
+  setGroupLayout,
   setTrackMidiInput,
   setTrackBendRange,
   setTrackSend,
@@ -105,7 +119,7 @@ import {
   unpinPanel,
 } from '@core'
 import { create } from 'zustand'
-import type { ArrangementChanges, AudioClip } from '@core'
+import type { ArrangementChanges, AudioClip, Quality, VoiceSettings } from '@core'
 import { useSelectionStore } from './selection-store'
 
 const DEFAULT_CLIP_BEATS = 4
@@ -206,7 +220,20 @@ interface ProjectActions {
    * one undo step.
    */
   updateAudioClip(ref: ClipRef, changes: AudioClipChanges): void
-  setTrackVoices(trackId: string, voices: number): void
+  setTrackVoices(trackId: string, voices: VoiceSettings): void
+  /** Sets the project's quality setting (`normal` is the same as none). One undo step; the same setting is no edit. */
+  setProjectQuality(quality: Quality): void
+  /** Sets the project's tuning, or (undefined) puts it back to 12-TET at 440 Hz; a choice the core refuses leaves the project as it was. One undo step. */
+  setProjectTuning(choice: TuningChoice | undefined): void
+  /** Sets an instrument track's own tuning, or (undefined) lets it follow the project's. One undo step. */
+  setTrackTuning(trackId: string, choice: TuningChoice | undefined): void
+  /** Adds a tuning file from its texts, or says why the texts are not a tuning (the message names the line). One undo step. */
+  importTuning(name: string, scl: string, kbm?: string): TuningResult<{ readonly id: string }>
+  /** Removes a tuning file; the project and the tracks that chose it go back to their defaults. One undo step. */
+  removeTuning(id: string): void
+  /** Sets the layout of a track's graph and strip (mono or stereo), or of a group bus's (`setTrackLayout`, `setGroupLayout`). One undo step. */
+  setTrackLayout(trackId: string, layout: EndLayout): void
+  setGroupLayout(groupId: string, layout: EndLayout): void
   /** Gives an instrument track its own MIDI input, or (undefined) lets it follow the selection again. One undo step. */
   setTrackMidiInput(trackId: string, input: MidiTrackInput | undefined): void
   /** Sets how far an instrument track's pitch wheel bends, 0 to 24 semitones. One undo step. */
@@ -430,7 +457,26 @@ export const useProjectStore = create<ProjectState>((set, get) => {
         (project) => updateAudioClip(project, ref, changes),
         `audio:${ref.kind === 'region' ? ref.regionId : ref.clipId}:${Object.keys(changes).sort().join(',')}`,
       ),
-    setTrackVoices: (trackId, voices) => edit((project) => setTrackVoices(project, trackId, voices)),
+    // What the sanitizer maps back to the track's settings (the same value typed again, a count the cap lowers to where it was) is not an edit.
+    setTrackVoices: (trackId, voices) =>
+      edit((project) => {
+        const track = project.tracks.find((candidate) => candidate.id === trackId)
+        return track?.kind === 'instrument' && sameVoiceSettings(track.voices, sanitizeVoiceSettings(voices)) ? project : setTrackVoices(project, trackId, voices)
+      }),
+    // An absent tuning is 12-TET at 440 Hz, so choosing that is not an edit.
+    setProjectTuning: (choice) =>
+      edit((project) => (sameTuningChoice(project.tuning ?? DEFAULT_TUNING, choice ?? DEFAULT_TUNING) ? project : setProjectTuning(project, choice))),
+    setProjectQuality: (quality) => edit((project) => setProjectQuality(project, quality)),
+    setTrackTuning: (trackId, choice) => edit((project) => setTrackTuning(project, trackId, choice)),
+    importTuning: (name, scl, kbm) => {
+      const result = importTuning(get().project, name, scl, kbm)
+      if (!result.ok) return result
+      edit(() => result.value.project)
+      return { ok: true, value: { id: result.value.id } }
+    },
+    removeTuning: (id) => edit((project) => removeTuning(project, id)),
+    setTrackLayout: (trackId, layout) => edit((project) => setTrackLayout(project, trackId, layout)),
+    setGroupLayout: (groupId, layout) => edit((project) => setGroupLayout(project, groupId, layout)),
     setTrackMidiInput: (trackId, input) => edit((project) => setTrackMidiInput(project, trackId, input)),
     setTrackBendRange: (trackId, range) => edit((project) => setTrackBendRange(project, trackId, range)),
 

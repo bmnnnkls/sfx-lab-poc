@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createDemoProject, createEmptyProject, serializeProject } from '@core'
 import { CURRENT_VERSION } from '../core/persistence/format'
 import { describe, expect, it } from 'vitest'
@@ -5,30 +6,36 @@ import { type KeyValueStore, createMemoryStore } from './key-value-store'
 import { ProjectStorage } from './project-storage'
 
 describe('ProjectStorage', () => {
-  it('preserves the exact old envelope once before rewriting it as the current version', () => {
+  it('refuses an autosave below the current version with the reason, and keeps its text in quarantine', () => {
     const store = createMemoryStore()
-    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: 8 }, null, 2)
+    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: CURRENT_VERSION - 1 })
     store.setItem('sfxlab:project', old)
     const storage = new ProjectStorage(store)
-    expect(storage.loadCurrent().status).toBe('loaded')
-    expect(storage.saveCurrent(createEmptyProject())).toEqual({ ok: true })
-    expect(store.getItem('sfxlab:pre-signature-v9')).toBe(old)
-    expect(JSON.parse(store.getItem('sfxlab:project')!).version).toBe(CURRENT_VERSION)
-    storage.saveCurrent(createDemoProject())
-    storage.saveBackup(createEmptyProject())
-    expect(store.getItem('sfxlab:pre-signature-v9')).toBe(old)
+
+    expect(storage.loadCurrent()).toEqual({
+      status: 'corrupt',
+      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.',
+    })
+    expect(store.getItem('sfxlab:corrupt')).toBe(old)
+    expect(store.getItem('sfxlab:project')).toBeNull()
+    expect(storage.loadCurrent()).toEqual({ status: 'empty' })
   })
 
-  it('leaves the old current project untouched if its migration backup cannot be saved', () => {
+  it('refuses the autosave the build on main leaves, and keeps its text as it was', () => {
+    // What main's autosave stores, made with its code (`scripts/make-v2-library-fixtures.ts`): the whole envelope, not one built here.
+    const main = readFileSync(new URL('./fixtures/project-v15-main.json', import.meta.url), 'utf8')
     const store = createMemoryStore()
-    const old = JSON.stringify({ ...JSON.parse(serializeProject(createDemoProject())), version: 8 })
-    store.setItem('sfxlab:project', old)
-    const storage = new ProjectStorage({ ...store, setItem: (key, value) => {
-      if (key === 'sfxlab:pre-signature-v9') throw new Error('QuotaExceededError')
-      store.setItem(key, value)
-    } })
-    expect(storage.saveCurrent(createEmptyProject())).toEqual({ ok: false, error: 'QuotaExceededError' })
-    expect(store.getItem('sfxlab:project')).toBe(old)
+    store.setItem('sfxlab:project', main)
+    const storage = new ProjectStorage(store)
+
+    expect(storage.loadCurrent()).toEqual({
+      status: 'corrupt',
+      error: 'The file was saved by an older version of SFX Lab (format v15); this version reads v16 only.',
+    })
+    expect(store.getItem('sfxlab:corrupt')).toBe(main)
+    expect(store.getItem('sfxlab:project')).toBeNull()
+    expect(storage.hasBackup()).toBe(false)
+    expect(storage.slotTexts()).toEqual([main])
   })
 
   it('reports empty storage', () => {

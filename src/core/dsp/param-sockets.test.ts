@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { liveSpec, nodeDefinitions, paramOfPort, paramPortId, paramSockets, requireNodeDefinition } from '.'
+import { ACTIVE_SPEC, liveSpec, nodeDefinitions, paramOfPort, paramPortId, paramSockets, requireNodeDefinition } from '.'
 
 describe('parameter sockets', () => {
+  it('a socketed parameter without a real knob range (the ±100000 bounds, or 0 to 100000) takes bindings only (ADR-0004 "The value of a parameter" rule 7)', () => {
+    const BOUND = 100000
+    const wide = nodeDefinitions.flatMap((definition) =>
+      paramSockets(definition)
+        .map((port) => definition.params.find((spec) => spec.id === port.param)!)
+        .filter((spec) => (spec.min === -BOUND || spec.min === 0) && spec.max === BOUND)
+        .map((spec) => ({ id: `${definition.type}.${spec.id}`, bindingsOnly: spec.bindingsOnly === true })),
+    )
+    expect(wide.length).toBeGreaterThan(20)
+    expect(wide.filter((entry) => !entry.bindingsOnly).map((entry) => entry.id)).toEqual([])
+  })
+
   it('a socket is named param:<id> and the name round-trips', () => {
     expect(paramPortId('cutoff')).toBe('param:cutoff')
     expect(paramOfPort('param:cutoff')).toBe('cutoff')
@@ -9,12 +21,12 @@ describe('parameter sockets', () => {
     expect(paramOfPort('in')).toBeUndefined()
   })
 
-  it('every numeric parameter gets one control input, in parameter order, and enums get none', () => {
+  it('every numeric parameter gets one input, in parameter order, and enums get none', () => {
     const filter = requireNodeDefinition('filter')
     const sockets = paramSockets(filter)
     const numeric = filter.params.filter((spec) => spec.options === undefined)
     expect(sockets.map((port) => port.param)).toEqual(numeric.map((spec) => spec.id))
-    expect(sockets.every((port) => port.kind === 'control' && port.id === `param:${port.param}`)).toBe(true)
+    expect(sockets.every((port) => port.kind === 'audio' && port.id === `param:${port.param}`)).toBe(true)
     expect(filter.params.some((spec) => spec.options !== undefined)).toBe(true)
     expect(sockets.some((port) => filter.params.find((spec) => spec.id === port.param)?.options)).toBe(false)
   })
@@ -37,10 +49,21 @@ describe('parameter sockets', () => {
       {
         id: 'param:gain',
         label: 'Gain',
-        kind: 'control',
+        kind: 'audio',
+        carries: 'value',
         param: 'gain',
         description: requireNodeDefinition('gain').params[0]!.description,
         range: { min: 0, max: 2, default: 1 },
+      },
+      // The switch the registry appends (ADR-0008 rule 1), its socket last.
+      {
+        id: 'param:active',
+        label: 'Active',
+        kind: 'audio',
+        carries: 'value',
+        param: 'active',
+        description: ACTIVE_SPEC.description,
+        range: { min: 0, max: 1, default: 1 },
       },
     ])
   })

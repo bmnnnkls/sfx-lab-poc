@@ -1,0 +1,370 @@
+{
+  "format": "sfx-lab-project",
+  "version": 16,
+  "project": {
+    "name": "Fixture final",
+    "tunings": [
+      {
+        "id": "tuning_zq9l2ir4",
+        "name": "Just major",
+        "scl": "! just-major.scl\nJust major\n 7\n!\n 9/8\n 5/4\n 4/3\n 3/2\n 5/3\n 15/8\n 2/1\n"
+      }
+    ],
+    "tuning": {
+      "kind": "12tet",
+      "a4": 432
+    },
+    "quality": "high",
+    "tempo": 120,
+    "sceneCount": 4,
+    "samples": [],
+    "modules": [],
+    "master": {
+      "fx": {
+        "nodes": [
+          {
+            "id": "node_s8f8y4d7",
+            "type": "masterIn",
+            "x": 20,
+            "y": 40,
+            "params": {}
+          },
+          {
+            "id": "node_8yosmafu",
+            "type": "trackOut",
+            "x": 620,
+            "y": 40,
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "id": "wire_bqkmogtf",
+            "from": {
+              "node": "node_s8f8y4d7",
+              "port": "out"
+            },
+            "to": {
+              "node": "node_8yosmafu",
+              "port": "in"
+            }
+          }
+        ]
+      }
+    },
+    "tracks": [
+      {
+        "kind": "instrument",
+        "id": "track_ftvv3apm",
+        "name": "Track 1",
+        "volume": 0.8,
+        "layout": "mono",
+        "fx": {
+          "nodes": [
+            {
+              "id": "node_kbukm6di",
+              "type": "trackIn",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_6oksrox5",
+              "type": "trackOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_f2f1pitc",
+              "from": {
+                "node": "node_kbukm6di",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_6oksrox5",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "sends": {},
+        "voices": {
+          "count": 6,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 3,
+            "detune": 15,
+            "spread": 0.6,
+            "blend": 0.8
+          }
+        },
+        "patch": {
+          "nodes": [
+            {
+              "id": "node_ptwd74ac",
+              "type": "note",
+              "x": 20,
+              "y": 120,
+              "params": {}
+            },
+            {
+              "id": "node_qqv19msz",
+              "type": "oscillator",
+              "x": 220,
+              "y": 40,
+              "params": {
+                "waveform": 1,
+                "pitch": 57,
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
+              }
+            },
+            {
+              "id": "node_e5q4qp0k",
+              "type": "filter",
+              "x": 420,
+              "y": 40,
+              "params": {
+                "mode": 0,
+                "cutoff": 2000,
+                "res": 0.4,
+                "keyTrack": 0,
+                "gain": 0,
+                "slope": 0,
+                "drive": 0
+              }
+            },
+            {
+              "id": "node_o57cm9u3",
+              "type": "envelope",
+              "x": 220,
+              "y": 260,
+              "params": {
+                "delay": 0,
+                "attack": 0.01,
+                "hold": 0,
+                "decay": 0.15,
+                "sustain": 0.6,
+                "release": 0.25,
+                "attackCurve": 0,
+                "decayCurve": 0,
+                "releaseCurve": 0,
+                "loop": 0,
+                "velocity": 0
+              }
+            },
+            {
+              "id": "node_qng9zbvj",
+              "type": "gain",
+              "x": 620,
+              "y": 120,
+              "params": {
+                "gain": 0.3
+              }
+            },
+            {
+              "id": "node_9f7aw6d1",
+              "type": "delay",
+              "x": 820,
+              "y": 120,
+              "params": {
+                "time": 0.3,
+                "feedback": 0.4,
+                "mix": 0.35,
+                "sync": 0,
+                "division": 0,
+                "spread": 0,
+                "active": 0
+              },
+              "whenInactive": "bypass"
+            },
+            {
+              "id": "node_7pzism4j",
+              "type": "output",
+              "x": 1020,
+              "y": 150,
+              "params": {}
+            },
+            {
+              "id": "node_0rmkjqw4",
+              "type": "lfo",
+              "x": 200,
+              "y": 300,
+              "params": {
+                "shape": 0,
+                "rate": 2,
+                "sync": 0,
+                "depth": 1,
+                "phase": 0,
+                "fade": 0,
+                "retrigger": 0,
+                "seed": 1,
+                "voices": 1
+              }
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_di1g59pl",
+              "from": {
+                "node": "node_ptwd74ac",
+                "port": "pitch"
+              },
+              "to": {
+                "node": "node_qqv19msz",
+                "port": "param:pitch"
+              }
+            },
+            {
+              "id": "wire_wgsglvzd",
+              "from": {
+                "node": "node_ptwd74ac",
+                "port": "gate"
+              },
+              "to": {
+                "node": "node_o57cm9u3",
+                "port": "gate"
+              }
+            },
+            {
+              "id": "wire_y8hw11n5",
+              "from": {
+                "node": "node_qqv19msz",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_e5q4qp0k",
+                "port": "in"
+              }
+            },
+            {
+              "id": "wire_j45hnhrj",
+              "from": {
+                "node": "node_e5q4qp0k",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_qng9zbvj",
+                "port": "in"
+              }
+            },
+            {
+              "id": "wire_aczp9ss6",
+              "from": {
+                "node": "node_o57cm9u3",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_qng9zbvj",
+                "port": "cv"
+              }
+            },
+            {
+              "id": "wire_d2qj29qj",
+              "from": {
+                "node": "node_qng9zbvj",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_9f7aw6d1",
+                "port": "in"
+              }
+            },
+            {
+              "id": "wire_2dof27f8",
+              "from": {
+                "node": "node_9f7aw6d1",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_7pzism4j",
+                "port": "in"
+              }
+            },
+            {
+              "id": "wire_foae0f2z",
+              "from": {
+                "node": "node_0rmkjqw4",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_e5q4qp0k",
+                "port": "param:cutoff"
+              },
+              "role": "route",
+              "depth": -0.25,
+              "polarity": "bipolar"
+            },
+            {
+              "id": "wire_eqg83yn8",
+              "from": {
+                "node": "node_o57cm9u3",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_e5q4qp0k",
+                "port": "param:cutoff"
+              },
+              "role": "route",
+              "depth": 0.5,
+              "polarity": "unipolar"
+            }
+          ]
+        },
+        "noteGraph": {
+          "nodes": [
+            {
+              "id": "node_4kxp4tjr",
+              "type": "clipNotes",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_yc7se5is",
+              "type": "noteOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_odjfoh9h",
+              "from": {
+                "node": "node_4kxp4tjr",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_yc7se5is",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "clips": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "tuning": {
+          "kind": "scala",
+          "tuningId": "tuning_zq9l2ir4"
+        }
+      }
+    ]
+  }
+}

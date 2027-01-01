@@ -7,6 +7,7 @@ import { editPatchAt } from './module-edit'
 import { tapSourcesOf } from './note-taps'
 import { duplicateTrack } from './track-duplicate'
 import type { InstrumentTrack, Project, ReturnTrack } from './types'
+import { defaultVoiceSettings } from './voice-settings'
 
 const demo = createDemoProject()
 const [bass, lead] = demo.tracks as InstrumentTrack[]
@@ -25,7 +26,7 @@ const furnished = (): Project => {
   const clips = bass!.clips.map((clip, scene) => (clip && scene === 0 ? { ...clip, automation: [lane(volume(bass!.id))] } : clip))
   return {
     ...project,
-    tracks: project.tracks.map((track) => (track.id === bass!.id ? { ...track, volume: 0.3, pan: -0.5, muted: true, voices: 4, clips } as InstrumentTrack : track)),
+    tracks: project.tracks.map((track) => (track.id === bass!.id ? { ...track, volume: 0.3, pan: -0.5, muted: true, voices: defaultVoiceSettings(4), clips } as InstrumentTrack : track)),
     controlValues: [{ target: pan(bass!.id), value: -0.5 }, { target: volume(lead!.id), value: 0.7 }],
     midiMappings: [{ id: 'map', deviceId: 'd', deviceName: 'D', channel: 0, controller: 1, target: volume(bass!.id) } as never],
     snapshots: [{ id: 'snap', name: 'Loud', scope: { owner: { kind: 'track', trackId: bass!.id }, domain: 'track' }, values: [] }],
@@ -45,7 +46,7 @@ describe('duplicateTrack', () => {
     const source = furnished()
     const { project, trackId } = duplicateTrack(source, bass!.id)
     const original = project.tracks[0] as InstrumentTrack, copy = project.tracks[1] as InstrumentTrack
-    expect(copy).toMatchObject({ volume: 0.3, pan: -0.5, muted: true, voices: 4, sends: { ret: 0.6 } })
+    expect(copy).toMatchObject({ volume: 0.3, pan: -0.5, muted: true, voices: defaultVoiceSettings(4), sends: { ret: 0.6 } })
     expect(copy.patch).toEqual(original.patch)
     expect(copy.fx).toEqual(original.fx)
     expect(copy.noteGraph).toEqual(original.noteGraph)

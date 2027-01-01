@@ -25,7 +25,7 @@ const setup = (loop?: Project['arrangementLoop']) => {
 const tick = (beat: number, run = clock.run, lap = 0, extra: Partial<EngineStatus> = {}) => {
   const playing = extra.playing ?? true
   clock = { beat, lap, run, playing }
-  const status: EngineStatus = { playing, mode: 'arrangement', beat, run, lap, peak: 0, peaks: {}, readouts: {}, tracks: {}, ...extra }
+  const status: EngineStatus = { playing, mode: 'arrangement', beat, run, lap, peak: 0, peaks: {}, nonFinite: 0, readouts: {}, tracks: {}, ...extra }
   reconcileRecords(status)
   useStatusStore.getState().setStatus(status)
 }

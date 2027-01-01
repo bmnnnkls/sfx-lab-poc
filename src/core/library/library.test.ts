@@ -10,7 +10,7 @@ import { emptyLibrary, captureLibraryAsset, insertLibraryAsset, saveLibraryFolde
 const sample = (letter: string) => ({ id: letter.repeat(64), name: letter, extension: 'wav', sampleRate: 8000, channels: 1, bytes: 16000, durationSeconds: 1 })
 const load = (project: Project) => { const result = parseProject(serializeProject(project)); if (!result.ok) throw new Error(result.error); expect(result.warnings).toEqual([]); return result.project }
 const setup = () => {
-  const raw = readFileSync(new URL('../persistence/fixtures/v6-presets.sfxlab.json', import.meta.url), 'utf8')
+  const raw = readFileSync(new URL('../persistence/fixtures/v16-presets.sfxlab.json', import.meta.url), 'utf8')
   const result = parseProject(raw)
   if (!result.ok) throw new Error(result.error)
   return result.project
@@ -64,10 +64,10 @@ describe('library catalog', () => {
     let project = createEmptyProject(), track = project.tracks[0] as InstrumentTrack
     const oscillator = { ...createNode('oscillator', 0, 0), id: 'osc' }, output = { ...createNode('output', 0, 0), id: 'output' }
     const knob = { ...createNode('control', 0, 0), id: 'knob' }
-    const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:frequency', label: 'Tune', node: 'osc', param: 'frequency' }] }
-    const use = { ...createModuleUse(inner, 0, 0), id: 'inner-use', params: { 'osc:frequency': 330, 'knob:value': 0.7 } }
-    const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: inner.outputs[0]!.id } }], knobs: [{ id: 'inner-use:osc:frequency', label: 'Nested', node: use.id, param: 'osc:frequency' }] }
-    const root = { ...createModuleUse(outer, 0, 0), id: 'root', params: { 'inner-use:osc:frequency': 440 } }
+    const inner: ModuleDefinition = { id: 'inner', name: 'Inner', patch: { nodes: [oscillator, knob], connections: [] }, inputs: [], outputs: [{ id: 'osc:out', label: 'Out', inner: { node: 'osc', port: 'out' } }], knobs: [{ id: 'osc:pitch', label: 'Tune', node: 'osc', param: 'pitch' }] }
+    const use = { ...createModuleUse(inner, 0, 0), id: 'inner-use', params: { 'osc:pitch': 64, 'knob:value': 0.7 } }
+    const outer: ModuleDefinition = { id: 'outer', name: 'Outer', patch: { nodes: [use], connections: [] }, inputs: [], outputs: [{ id: 'inner-use:osc:out', label: 'Out', inner: { node: use.id, port: inner.outputs[0]!.id } }], knobs: [{ id: 'inner-use:osc:pitch', label: 'Nested', node: use.id, param: 'osc:pitch' }] }
+    const root = { ...createModuleUse(outer, 0, 0), id: 'root', params: { 'inner-use:osc:pitch': 69 } }
     track = { ...track, patch: { nodes: [root, output], connections: [{ id: 'wire', from: { node: root.id, port: outer.outputs[0]!.id }, to: { node: output.id, port: 'in' } }] }, clips: [createClip('Tone', 4, [createNote(60, 0, 4)]), ...track.clips.slice(1)] }
     project = { ...project, tracks: [track], modules: [inner, outer] }
     const target = enumerateControlTargets(project).find(t => t.kind === 'graph' && t.nodeId === 'knob' && t.paramId === 'value')!
@@ -80,7 +80,7 @@ describe('library catalog', () => {
     expect(recallProjectPreset(reloaded, reloaded.presets!.at(-1)!).issues).toEqual([])
     const options = { scope: { kind: 'scene' as const, scene: 0 }, bars: 0.25, maxTail: 0 }
     expect(renderProject(reloaded, [], options).left).toEqual(renderProject(project, [], options).left)
-    expect(reloaded.modules.at(-1)!.knobs[0]!.id).not.toBe('inner-use:osc:frequency')
+    expect(reloaded.modules.at(-1)!.knobs[0]!.id).not.toBe('inner-use:osc:pitch')
   })
   it('rejects external routing inside nested dependencies and requires an explicit compatible replacement domain', () => {
     const p = setup(), module = p.modules[0]!
@@ -195,13 +195,10 @@ describe('portable library clips and samples', () => {
     const invalid = { ...p, tracks: [{ ...p.tracks[0]!, clips: [{ ...clip, automation: [{ id: 'send', enabled: true, target: { kind: 'mixer' as const, owner: { kind: 'track' as const, trackId: track.id }, control: 'send' as const, returnId: 'unrelated' }, points: [] }] }] }] }
     expect(() => captureLibraryClip(c, invalid, track.id, clip.id, 'Unsafe', null)).toThrow(/external routing/)
   })
-  it('loads the committed v7 origin fixture and drops unknown origins during migration from v6', () => {
-    const raw = JSON.parse(readFileSync(new URL('../persistence/fixtures/v7-library.sfxlab.json', import.meta.url), 'utf8'))
+  it('loads the committed origin fixture', () => {
+    const raw = JSON.parse(readFileSync(new URL('../persistence/fixtures/v16-library.sfxlab.json', import.meta.url), 'utf8'))
     const result = parseProject(JSON.stringify(raw))
     expect(result.ok && result.project.libraryOrigins?.[0]?.itemId).toBe('library-instrument')
-    raw.version = 6
-    const old = parseProject(JSON.stringify(raw))
-    expect(old.ok && old.project.libraryOrigins).toBeUndefined()
     expect(load(setup()).libraryOrigins).toBeUndefined()
   })
 })

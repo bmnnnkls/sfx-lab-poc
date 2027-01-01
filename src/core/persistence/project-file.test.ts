@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import type { InstrumentTrack } from '../project'
 import { describe, expect, it } from 'vitest'
 import { addNode, createNode, describeNode, noteGraphFrom } from '../patch'
-import { type Project, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule } from '../project'
+import { type Project, defaultVoiceSettings, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule } from '../project'
+import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 
 const parseOk = (text: string) => {
@@ -11,7 +12,7 @@ const parseOk = (text: string) => {
   return result
 }
 
-const envelope = (project: unknown, version = 1) =>
+const envelope = (project: unknown, version = CURRENT_VERSION) =>
   JSON.stringify({ format: 'sfx-lab-project', version, project })
 
 const project = (overrides: Record<string, unknown>) => ({
@@ -32,8 +33,8 @@ describe('project file round trip', () => {
     }
   })
 
-  it('reads the committed v1 fixture without warnings', () => {
-    const text = readFileSync(new URL('./fixtures/v1-minimal.sfxlab.json', import.meta.url), 'utf8')
+  it('reads the committed minimal fixture without warnings', () => {
+    const text = readFileSync(new URL('./fixtures/v16-minimal.sfxlab.json', import.meta.url), 'utf8')
     const { project: loaded, warnings } = parseOk(text)
 
     expect(warnings).toEqual([])
@@ -43,17 +44,22 @@ describe('project file round trip', () => {
     expect((loaded.tracks[0] as InstrumentTrack).clips[1]).toBeNull()
   })
 
-  it('gives files saved before polyphony the default voice count, silently', () => {
-    const text = readFileSync(new URL('./fixtures/v1-minimal.sfxlab.json', import.meta.url), 'utf8')
-    const { project: loaded, warnings } = parseOk(text)
+  it('gives an instrument track without voice settings the defaults, silently', () => {
+    const { project: loaded, warnings } = parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [] }] })))
 
-    expect((loaded.tracks[0] as InstrumentTrack).voices).toBe(8)
+    expect((loaded.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(8))
     expect(warnings).toEqual([])
   })
 
+  it('round-trips the whole settings, and lowers a count over the cap on load', () => {
+    const settings = { count: 20, mode: 'legato', priority: 'low', glide: { mode: 'legato', time: 1, unit: 'perOctave' }, unison: { lanes: 8, detune: 40, spread: 0.3, blend: 0.6 } }
+    const raw = project({ tracks: [{ id: 't', name: 'T', voices: settings, patch: {}, clips: [] }] })
+    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toEqual({ ...settings, count: 16 })
+  })
+
   it('clamps an out-of-range voice count', () => {
-    const raw = project({ tracks: [{ id: 't', name: 'T', voices: 500, patch: {}, clips: [] }] })
-    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toBe(16)
+    const raw = project({ tracks: [{ id: 't', name: 'T', voices: { count: 500 }, patch: {}, clips: [] }] })
+    expect((parseOk(envelope(raw)).project.tracks[0] as InstrumentTrack).voices).toEqual(defaultVoiceSettings(32))
   })
 })
 
@@ -115,40 +121,62 @@ describe('insert graphs in files', () => {
   })
 })
 
-describe('stereo in files', () => {
+describe('channel overrides in files', () => {
   const fx = (nodes: unknown[], connections: unknown[] = []) =>
     parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [], fx: { nodes, connections } }] }))).project.tracks[0]!.fx
   const node = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, x: 0, y: 0, params: {}, ...extra })
 
-  it('keeps the stereo switch on nodes that can run in stereo, with the wires that need it', () => {
-    const patch = fx(
-      [node('i', 'trackIn'), node('p', 'pan'), node('f', 'filter', { stereo: true }), node('o', 'trackOut')],
-      [
-        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'p', port: 'in' } },
-        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } },
-        { id: 'c', from: { node: 'f', port: 'out' }, to: { node: 'o', port: 'in' } },
-      ],
-    )
-    expect(patch.nodes.find((n) => n.id === 'f')?.stereo).toBe(true)
-    expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b', 'c'])
+  it('skips a saved Stereo reverb or Mono sum, removed in I3a step 5, as any unknown type: with a warning, and its wires with it (ADR-0014 rule 4)', () => {
+    const raw = [node('i', 'trackIn'), node('r', 'stereoReverb', { params: { size: 0.8 } }), node('m', 'monoSum'), node('o', 'trackOut')]
+    const wires = [
+      { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'r', port: 'in' } },
+      { id: 'b', from: { node: 'r', port: 'out' }, to: { node: 'm', port: 'in' } },
+      { id: 'c', from: { node: 'm', port: 'out' }, to: { node: 'o', port: 'in' } },
+    ]
+    const result = parseOk(envelope(project({ tracks: [{ id: 't', name: 'T', patch: {}, clips: [], fx: { nodes: raw, connections: wires } }] })))
+    const patch = result.project.tracks[0]!.fx
+    expect(patch.nodes.map((n) => n.type)).toEqual(['trackIn', 'trackOut'])
+    expect(patch.connections).toEqual([])
+    expect(result.warnings.filter((warning) => /unknown node type "(stereoReverb|monoSum)"/.test(warning))).toHaveLength(2)
   })
 
-  it('drops a stereo wire into a mono input, and ignores the switch on a node that cannot go stereo', () => {
+  it('keeps a whole count from 1 to 16; drops one out of range, not whole or not a number, and reads no `stereo`, beside a count or alone', () => {
+    const counts: unknown[] = [1, 2, 4, 16, 0, -1, 17, 1.5, '2', null, true, Number.NaN]
+    const patch = fx(counts.map((channels, at) => node(`f${at}`, 'filter', { channels })))
+    expect(patch.nodes.map((n) => n.channels)).toEqual([1, 2, 4, 16, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    expect(patch.nodes.filter((n) => n.channels === undefined).every((n) => !('channels' in n))).toBe(true)
+    const both = fx([node('a', 'filter', { channels: 1, stereo: true }), node('b', 'filter', { channels: 0, stereo: true }), node('c', 'gain', { stereo: false }), node('d', 'filter', { stereo: true })])
+    expect(both.nodes.map((n) => n.channels)).toEqual([1, undefined, undefined, undefined])
+    expect(both.nodes.some((n) => 'stereo' in n)).toBe(false)
+  })
+
+  it('drops the override, and a saved `stereo`, on a node whose definition fixes every port and on the converters (Pan, Downmix), and keeps it on Reverb, lifted since I3a step 5; keeps a stereo wire into a mono input', () => {
     const patch = fx(
-      [node('i', 'trackIn'), node('p', 'pan', { stereo: true }), node('f', 'filter'), node('o', 'trackOut')],
+      [
+        node('i', 'trackIn', { channels: 2 }),
+        node('p', 'pingPong', { stereo: true }),
+        node('w', 'width', { channels: 2 }),
+        node('r', 'reverb', { channels: 2 }),
+        node('osc', 'oscillator', { channels: 1 }),
+        node('d', 'downmix', { channels: 2 }),
+        node('n', 'pan', { channels: 2, stereo: true }),
+        node('f', 'filter'),
+        node('o', 'trackOut', { channels: 4 }),
+      ],
       [
         { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'p', port: 'in' } },
-        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: not allowed
+        { id: 'b', from: { node: 'p', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo -> mono: downmixed (ADR-0006 rule 3)
       ],
     )
-    expect(patch.nodes.find((n) => n.id === 'p')).not.toHaveProperty('stereo')
-    expect(patch.connections.map((c) => c.id)).toEqual(['a'])
+    expect(patch.nodes.map((n) => [n.id, n.channels])).toEqual([['i', 2], ['p', undefined], ['w', undefined], ['r', 2], ['osc', undefined], ['d', undefined], ['n', undefined], ['f', undefined], ['o', undefined]])
+    expect(patch.nodes.some((n) => 'stereo' in n)).toBe(false)
+    expect(patch.connections.map((c) => c.id)).toEqual(['a', 'b'])
   })
 
   it('round-trips a stereo graph', () => {
     const base = createDemoProject()
     const stereoFx = noteGraphFrom(
-      [{ id: 'i', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.4 } }, { id: 'r', type: 'stereoReverb' }, { id: 'o', type: 'trackOut' }],
+      [{ id: 'i', type: 'trackIn' }, { id: 'p', type: 'pan', params: { pan: 0.4 } }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'o', type: 'trackOut' }],
       ['i.out>p.in', 'p.out>r.in', 'r.out>o.in'],
     )
     const withFx = { ...base, tracks: base.tracks.map((track) => ({ ...track, fx: stereoFx })) }
@@ -300,7 +328,7 @@ describe('the master bus in files', () => {
     const base = createDemoProject()
     const withMaster = {
       ...base,
-      master: { fx: noteGraphFrom([{ id: 'i', type: 'masterIn' }, { id: 'w', type: 'width', params: { width: 1.5 } }, { id: 'r', type: 'stereoReverb' }, { id: 'o', type: 'trackOut' }], ['i.out>w.in', 'w.out>r.in', 'r.out>o.in']) },
+      master: { fx: noteGraphFrom([{ id: 'i', type: 'masterIn' }, { id: 'w', type: 'width', params: { width: 1.5 } }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'o', type: 'trackOut' }], ['i.out>w.in', 'w.out>r.in', 'r.out>o.in']) },
     }
     const result = parseOk(serializeProject(withMaster))
     expect(result.project).toEqual(withMaster)
@@ -311,14 +339,15 @@ describe('the master bus in files', () => {
     const fx = {
       nodes: [node('i', 'masterIn'), node('n', 'transpose'), node('f', 'filter', { params: { cutoff: 1e9 } }), node('o', 'trackOut')],
       connections: [
-        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo into a mono filter: not allowed
+        { id: 'a', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'nope' } }, // a port the filter doesn't have
         { id: 'b', from: { node: 'f', port: 'out' }, to: { node: 'o', port: 'in' } },
+        { id: 'c', from: { node: 'i', port: 'out' }, to: { node: 'f', port: 'in' } }, // stereo into a mono filter: downmixed (ADR-0006 rule 3)
       ],
     }
     const { project: loaded, warnings } = parseOk(envelope(project({ master: { fx } })))
     expect(types(loaded.master.fx)).toEqual(['masterIn', 'filter', 'trackOut'])
     expect(loaded.master.fx.nodes[1]!.params.cutoff).toBe(20000)
-    expect(loaded.master.fx.connections.map((c) => c.id)).toEqual(['b'])
+    expect(loaded.master.fx.connections.map((c) => c.id)).toEqual(['b', 'c'])
     expect(warnings.join('\n')).toMatch(/Master effects/)
 
     for (const master of ['x', 5, null, [], { fx: 'y' }]) {
@@ -333,11 +362,32 @@ describe('rejecting bad files', () => {
     ['a different JSON file', '{"hello":1}', /not an SFX Lab project/],
     ['a missing version', JSON.stringify({ format: 'sfx-lab-project', project: {} }), /version/],
     ['a newer version', envelope({}, 99), /newer version/],
+    ['the last version before v16', envelope({}, 15), /older version of SFX Lab \(format v15\); this version reads v16 only\.$/],
+    ['the first version', envelope({}, 1), /older version of SFX Lab \(format v1\); this version reads v16 only\./],
     ['no project payload', envelope(null), /no project data/],
   ])('%s', (_label, text, message) => {
     const result = parseProject(text)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toMatch(message)
+  })
+})
+
+describe('the current version only', () => {
+  it('refuses an older file with its version, without reading what it holds', () => {
+    const demo = JSON.parse(serializeProject(createDemoProject()))
+    for (const version of [1, 9, 15]) {
+      const result = parseProject(JSON.stringify({ ...demo, version }))
+      expect(result).toEqual({ ok: false, error: `The file was saved by an older version of SFX Lab (format v${version}); this version reads v16 only.` })
+    }
+  })
+
+  it('reads the same project back from a v16 file, with no warnings', () => {
+    const demo = createDemoProject()
+    const text = serializeProject(demo)
+    expect(JSON.parse(text).version).toBe(16)
+    const result = parseOk(text)
+    expect(result.project).toEqual(demo)
+    expect(result.warnings).toEqual([])
   })
 })
 
@@ -367,7 +417,7 @@ describe('sanitizing', () => {
 
   it('clamps params and numbers to valid ranges', () => {
     const patch = {
-      nodes: [{ id: 'f', type: 'filter', x: 'oops', y: 5, params: { cutoff: 1e9, resonance: 'x' } }],
+      nodes: [{ id: 'f', type: 'filter', x: 'oops', y: 5, params: { cutoff: 1e9, res: 'x' } }],
       connections: [],
     }
     const clip = { id: 'c', name: 'C', lengthBeats: 4, notes: [
@@ -382,11 +432,20 @@ describe('sanitizing', () => {
     expect(loaded.tempo).toBe(240)
     expect(loaded.tracks[0]?.volume).toBe(1)
     expect(node.x).toBe(0)
-    expect(node.params).toMatchObject({ cutoff: 20000, resonance: 0.707 })
+    expect(node.params).toMatchObject({ cutoff: 20000, res: 0.3 })
     expect((loaded.tracks[0] as InstrumentTrack).clips[0]?.notes).toEqual([
       { id: expect.stringMatching(/^note_/), pitch: 127, start: 0, duration: 1 / 16, velocity: 1 },
     ])
     expect(warnings.join('\n')).toMatch(/dropped 2 invalid note/)
+  })
+
+  it('drops a saved filter `resonance` (its Q before I5) and loads `res` at its default (ADR-0002; I5 decision 14)', () => {
+    const patch = { nodes: [{ id: 'f', type: 'filter', x: 0, y: 0, params: { cutoff: 800, resonance: 4 } }], connections: [] }
+    const { project: loaded } = parseOk(envelope(project({ tracks: [track(patch)] })))
+    const node = (loaded.tracks[0] as InstrumentTrack).patch.nodes[0]!
+
+    expect(node.params).not.toHaveProperty('resonance')
+    expect(node.params).toMatchObject({ cutoff: 800, res: 0.3 })
   })
 
   it('makes ids unique and fits clip slots to the scene count', () => {

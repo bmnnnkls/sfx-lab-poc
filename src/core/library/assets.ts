@@ -1,24 +1,37 @@
 import { type ControlOwner, type ControlTarget, editControlBase } from '../control'
-import { type Patch, type ModuleDefinition } from '../patch'
-import { EXTERNAL_ROUTING, assetSignature, saveProjectPreset, editSampleBinding, resolveSampleTarget, type AssetPayload, type ProjectPreset, type SampleTarget, type SnapshotScope } from '../preset'
+import type { Patch } from '../patch'
+import { EXTERNAL_ROUTING, assetSignature, saveProjectPreset, editSampleBinding, resolveSampleTarget, type AssetPayload, type AssetRevision, type ProjectPreset, type SampleTarget, type SnapshotScope } from '../preset'
 import { type Project, createTrack } from '../project'
 import { createId } from '../shared'
 import { saveLibraryItem } from './catalog'
+import { copyAsset } from './copy-asset'
 import { insertedOrigin } from './link'
+import { presetRevision } from './preset-revision'
 import type { LibraryCatalog, LibraryItem } from './types'
 
-/** Save the current authored state plus every compatible embedded preset, not unrelated owners' sounds. */
+/**
+ * Save the current authored state plus every compatible embedded preset, not unrelated owners' sounds. A preset is kept with the
+ * sound's revision where that restores it, else with a revision of its own (`presetRevision`), so it keeps its
+ * voice settings and depths.
+ */
 export const captureLibraryAsset = (catalog: LibraryCatalog, project: Project, scope: SnapshotScope, name: string, folderId: string | null): LibraryCatalog => {
   const captured = saveProjectPreset({ ...project, presets: [], assetRevisions: [] }, scope, name)
   const state = captured.presets![0]!, revision = captured.assetRevisions![0]!, id = createId('item')
   const presets = (project.presets ?? []).filter(p => p.scope.domain === scope.domain && JSON.stringify(p.scope.owner) === JSON.stringify(scope.owner) && project.assetRevisions?.find(r => r.id === p.revisionId)?.signature === revision.signature)
   const sampleIds = new Set([...revision.payload.sampleIds, ...state.samples.flatMap(s => s.sampleId ? [s.sampleId] : []), ...presets.flatMap(p => p.samples.flatMap(s => s.sampleId ? [s.sampleId] : []))])
-  const missing = [...sampleIds].filter(id => !project.samples.some(s => s.id === id))
-  if (missing.length) throw new Error(`Missing sample metadata: ${missing.join(', ')}`)
   const complete = { ...revision, payload: { ...revision.payload, sampleIds: [...sampleIds] } }
-  let next: LibraryCatalog = { ...catalog, revisions: [...catalog.revisions, complete], samples: [...catalog.samples, ...project.samples.filter(s => sampleIds.has(s.id) && !catalog.samples.some(known => known.id === s.id))] }
+  const stored: AssetRevision[] = [complete]
+  const kept = presets.map(preset => {
+    const chosen = presetRevision(stored, project.assetRevisions!.find(r => r.id === preset.revisionId)!, preset)
+    if (chosen.added) stored.push(chosen.added)
+    return { preset, revisionId: chosen.revision.id }
+  })
+  const needed = new Set(stored.flatMap(r => r.payload.sampleIds))
+  const missing = [...needed].filter(id => !project.samples.some(s => s.id === id))
+  if (missing.length) throw new Error(`Missing sample metadata: ${missing.join(', ')}`)
+  let next: LibraryCatalog = { ...catalog, revisions: [...catalog.revisions, ...stored], samples: [...catalog.samples, ...project.samples.filter(s => needed.has(s.id) && !catalog.samples.some(known => known.id === s.id))] }
   next = saveLibraryItem(next, { id, name, folderId, content: { kind: revision.payload.kind, revisionId: revision.id, state } })
-  for (const preset of presets) next = saveLibraryItem(next, { id: createId('item'), name: preset.name, folderId, content: { kind: 'preset', assetId: id, revisionId: revision.id, state: { ...preset, revisionId: revision.id } } })
+  for (const { preset, revisionId } of kept) next = saveLibraryItem(next, { id: createId('item'), name: preset.name, folderId, content: { kind: 'preset', assetId: id, revisionId, state: { ...preset, revisionId } } })
   return next
 }
 
@@ -45,60 +58,9 @@ export const captureLibraryPreset = (catalog: LibraryCatalog, project: Project, 
   return saveLibraryItem(next, { id: createId('item'), name: preset.name, folderId, content: { kind: revision.payload.kind, revisionId: stored.id, state: { ...preset, revisionId: stored.id } } })
 }
 
-/** Remap the closure, including derived interface/knob IDs and every reference to those IDs. */
 /** The start nodes of insert graphs: an effect made from one fits only an owner that starts there. */
 export const EFFECT_INPUTS: readonly string[] = ['masterIn', 'returnIn', 'trackIn', 'groupIn']
 
-const copyAsset = (payload: AssetPayload, owner: ControlOwner) => {
-  const nodes = new Map<string, string>(), modules = new Map(payload.modules.map(m => [m.id, createId('module')]))
-  const graphs = payload.kind === 'instrument' ? [payload.patch, payload.noteGraph] : [payload.graph]
-  for (const graph of [...graphs, ...payload.modules.map(m => m.patch)]) for (const node of graph.nodes) if (!nodes.has(node.id)) nodes.set(node.id, createId('node'))
-  const nodeId = (id: string) => nodes.get(id) ?? id
-  const copies = new Map<string, ModuleDefinition>(), visiting = new Set<string>()
-  const parameter = (moduleId: string | undefined, key: string): string => {
-    const original = payload.modules.find(m => m.id === moduleId)
-    if (!original) return key
-    const copied = module(original.id), knobIndex = original.knobs.findIndex(k => k.id === key)
-    if (knobIndex >= 0) return copied.knobs[knobIndex]!.id
-    const control = original.patch.nodes.find(n => key.startsWith(`${n.id}:`))
-    return control ? `${nodeId(control.id)}${key.slice(control.id.length)}` : key
-  }
-  const port = (moduleId: string | undefined, key: string): string => {
-    if (key.startsWith('param:')) return `param:${parameter(moduleId, key.slice(6))}`
-    const original = payload.modules.find(m => m.id === moduleId)
-    if (!original) return key
-    const copied = module(original.id)
-    for (const direction of ['inputs', 'outputs'] as const) {
-      const index = original[direction].findIndex(p => p.id === key)
-      if (index >= 0) return copied[direction][index]!.id
-    }
-    return key
-  }
-  const ref = (graph: Patch, r: { node: string; port: string }) => ({ node: nodeId(r.node), port: port(graph.nodes.find(n => n.id === r.node)?.moduleId, r.port) })
-  const patch = (graph: Patch): Patch => ({
-    nodes: graph.nodes.map(n => ({ ...n, id: nodeId(n.id), ...(n.moduleId && { moduleId: modules.get(n.moduleId) ?? n.moduleId }), params: Object.fromEntries(Object.entries(n.params).map(([key, value]) => [n.type === 'module' ? parameter(n.moduleId, key) : key, value])) })),
-    connections: graph.connections.map(c => ({ id: createId('wire'), from: ref(graph, c.from), to: ref(graph, c.to) })),
-  })
-  const module = (id: string): ModuleDefinition => {
-    const known = copies.get(id)
-    if (known) return known
-    if (visiting.has(id)) throw new Error('Cyclic module dependency')
-    const original = payload.modules.find(m => m.id === id)
-    if (!original) throw new Error('Module dependency is missing')
-    visiting.add(id)
-    const ports = (direction: 'inputs' | 'outputs') => original[direction].map(p => { const inner = ref(original.patch, p.inner); return { ...p, id: `${inner.node}:${inner.port}`, inner } })
-    const copied = { ...original, id: modules.get(id)!, patch: patch(original.patch), inputs: ports('inputs'), outputs: ports('outputs'), knobs: original.knobs.map(k => {
-      const param = parameter(original.patch.nodes.find(n => n.id === k.node)?.moduleId, k.param), node = nodeId(k.node)
-      return { ...k, id: `${node}:${param}`, node, param }
-    }) }
-    copies.set(id, copied); visiting.delete(id)
-    return copied
-  }
-  const library = payload.modules.map(m => module(m.id))
-  const target = <T extends ControlTarget | SampleTarget>(t: T): T => ({ ...t, owner, ...(t.kind === 'graph' && { nodeId: nodeId(t.nodeId), path: t.path.map(s => ({ nodeId: nodeId(s.nodeId), moduleId: modules.get(s.moduleId) ?? s.moduleId })) }) })
-  const copied: AssetPayload = payload.kind === 'instrument' ? { ...payload, modules: library, patch: patch(payload.patch), noteGraph: patch(payload.noteGraph) } : { ...payload, modules: library, graph: patch(payload.graph) }
-  return { payload: copied, target, nodes, modules }
-}
 
 /**
  * Where an insert goes. `carry`: the scope of this project the item was captured from (a project graph copied to
@@ -137,23 +99,41 @@ export const insertLibraryAsset = (project: Project, catalog: LibraryCatalog, it
   const revisionId = createId('revision')
   const associated = catalog.items.filter(i => !i.trashed && i.content.kind === 'preset' && i.content.assetId === (content.kind === 'preset' ? content.assetId : item.id))
   const sounds = [item, ...associated.filter(i => i.id !== item.id)].filter(i => 'state' in i.content)
-  if ((next.presets?.length ?? 0) + sounds.length > 128 || (next.assetRevisions?.length ?? 0) >= 64 || next.modules.length + payload.modules.length > 128) throw new Error('Project preset/revision/module limit reached')
+  const signature = assetSignature(payload)
+  // A state kept with a revision of its own gets a copy of it, its ids mapped as the inserted graph's; one copy per
+  // library revision. A copy that does not sign as the inserted graph does (it cannot, as the validator holds) takes the graph's.
+  const own = new Map<string, AssetRevision>()
+  const revisionOf = (libraryRevisionId: string): string => {
+    if (libraryRevisionId === original.id) return revisionId
+    const known = own.get(libraryRevisionId)
+    if (known) return known.id
+    const stored = catalog.revisions.find(r => r.id === libraryRevisionId)
+    const copied = stored && copyAsset(stored.payload, owner, copy).payload
+    if (!copied || assetSignature(copied) !== signature) return revisionId
+    const revision: AssetRevision = { id: createId('revision'), payload: copied, signature }
+    own.set(libraryRevisionId, revision)
+    return revision.id
+  }
+  if ((next.presets?.length ?? 0) + sounds.length > 128 || next.modules.length + payload.modules.length > 128) throw new Error('Project preset/revision/module limit reached')
   const presets: ProjectPreset[] = sounds.map(i => {
     const state = (i.content as typeof content).state
     const domains = payload.kind === 'instrument' ? ['patch', 'notes'] : [domain]
     const belongs = (target: ControlTarget | SampleTarget) => target.kind === 'graph' && domains.includes(target.domain) && JSON.stringify(target.owner) === JSON.stringify(state.scope.owner)
     if (state.scope.domain !== domain || state.values.some(v => !belongs(v.target)) || state.samples.some(b => !belongs(b.target))) throw new Error('Preset contains unresolved external routing or controls outside its asset scope')
-    return { ...state, id: createId('preset'), revisionId, scope: { ...state.scope, owner }, values: state.values.map(v => ({ ...v, target: copy.target(v.target) })), samples: state.samples.map(s => ({ ...s, target: copy.target(s.target) })) }
+    return { ...state, id: createId('preset'), revisionId: revisionOf((i.content as typeof content).revisionId), scope: { ...state.scope, owner }, values: state.values.map(v => ({ ...v, target: copy.target(v.target) })), samples: state.samples.map(s => ({ ...s, target: copy.target(s.target) })) }
   })
+  if ((next.assetRevisions?.length ?? 0) + 1 + own.size > 64) throw new Error('Project preset/revision/module limit reached')
+  const sampleIds = new Set([payload, ...[...own.values()].map(r => r.payload)].flatMap(p => p.sampleIds))
+  for (const id of sampleIds) if (!catalog.samples.some(s => s.id === id) && !project.samples.some(s => s.id === id)) throw new Error(`Sample metadata missing: ${id}`)
   const affected = (target: { owner: ControlOwner; domain?: string }) => JSON.stringify(target.owner) === JSON.stringify(owner) && (target.domain === domain || payload.kind === 'instrument' && target.domain === 'notes')
   next = { ...next,
     tracks: next.tracks.map(t => owner.kind === 'track' && t.id === owner.trackId ? payload.kind === 'instrument' && t.kind === 'instrument' ? { ...t, patch: payload.patch, noteGraph: payload.noteGraph, voices: payload.voices } : payload.kind === 'note-effect' && t.kind === 'instrument' ? { ...t, noteGraph: payload.graph } : payload.kind === 'audio-effect' ? { ...t, fx: payload.graph } : t : t),
     master: owner.kind === 'master' && payload.kind === 'audio-effect' ? { ...next.master, fx: payload.graph } : next.master,
     ...(owner.kind === 'group' && payload.kind === 'audio-effect' && { groups: next.groups?.map(g => g.id === owner.groupId && g.bus ? { ...g, bus: { ...g.bus, fx: payload.graph } } : g) }),
     modules: [...next.modules, ...payload.modules],
-    samples: [...next.samples, ...catalog.samples.filter(s => payload.sampleIds.includes(s.id) && !next.samples.some(known => known.id === s.id))],
+    samples: [...next.samples, ...catalog.samples.filter(s => sampleIds.has(s.id) && !next.samples.some(known => known.id === s.id))],
     controlValues: next.controlValues?.filter(v => !affected(v.target)), sampleBindings: next.sampleBindings?.filter(b => !affected(b.target)),
-    assetRevisions: [...(next.assetRevisions ?? []), { id: revisionId, payload, signature: assetSignature(payload) }], presets: [...(next.presets ?? []), ...presets],
+    assetRevisions: [...(next.assetRevisions ?? []), { id: revisionId, payload, signature }, ...own.values()], presets: [...(next.presets ?? []), ...presets],
     libraryOrigins: [...(next.libraryOrigins ?? []), insertedOrigin(project, item.id, original.id, { owner, domain }, copy, destination.carry)],
   }
   if ((next.libraryOrigins?.length ?? 0) > 4096 || (next.controlValues?.length ?? 0) > 4096 || (next.sampleBindings?.length ?? 0) > 4096) throw new Error('Project library/control collection limit reached (4096)')
@@ -171,6 +151,12 @@ export const insertLibraryAsset = (project: Project, catalog: LibraryCatalog, it
 /** Dependency preview is also used to preflight blob availability before a project transaction. */
 export const libraryDependencies = (catalog: LibraryCatalog, item: LibraryItem) => {
   const c = item.content, revision = 'revisionId' in c ? catalog.revisions.find(r => r.id === c.revisionId) : undefined
-  const sampleIds = revision?.payload.sampleIds ?? (c.kind === 'sample' ? [c.sampleId] : c.kind === 'audio-clip' ? [c.clip.sampleId] : [])
+  // An insert takes the sound's presets along, each with its revision: their samples are dependencies too.
+  const presets = 'revisionId' in c ? catalog.items.filter(i => !i.trashed && i.content.kind === 'preset' && i.content.assetId === (c.kind === 'preset' ? c.assetId : item.id)) : []
+  const presetRevisions = presets.flatMap(i => {
+    const own = 'revisionId' in i.content ? catalog.revisions.find(r => r.id === (i.content as { revisionId: string }).revisionId) : undefined
+    return own && own !== revision ? [own] : []
+  })
+  const sampleIds = revision ? [...new Set([...revision.payload.sampleIds, ...presetRevisions.flatMap(r => r.payload.sampleIds)])] : (c.kind === 'sample' ? [c.sampleId] : c.kind === 'audio-clip' ? [c.clip.sampleId] : [])
   return { sampleIds, modules: revision?.payload.modules.length ?? 0, presets: catalog.items.filter(i => !i.trashed && i.content.kind === 'preset' && i.content.assetId === item.id).length, routing: 'Project sends and track taps excluded; external routing graphs cannot be saved.' }
 }

@@ -1,0 +1,250 @@
+{
+  "format": "sfx-lab-project",
+  "version": 16,
+  "project": {
+    "name": "Fixture v8 delay timing",
+    "tempo": 100,
+    "sceneCount": 2,
+    "samples": [],
+    "modules": [],
+    "master": {
+      "fx": {
+        "nodes": [
+          {
+            "id": "node_yd7qatc8",
+            "type": "masterIn",
+            "x": 20,
+            "y": 40,
+            "params": {}
+          },
+          {
+            "id": "node_i9opnzti",
+            "type": "trackOut",
+            "x": 620,
+            "y": 40,
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "id": "wire_jsehzgeh",
+            "from": {
+              "node": "node_yd7qatc8",
+              "port": "out"
+            },
+            "to": {
+              "node": "node_i9opnzti",
+              "port": "in"
+            }
+          }
+        ]
+      }
+    },
+    "tracks": [
+      {
+        "kind": "instrument",
+        "id": "track_fixture",
+        "name": "Beep",
+        "volume": 0.5,
+        "fx": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "trackIn",
+              "x": 0,
+              "y": 0,
+              "params": {}
+            },
+            {
+              "id": "echo",
+              "type": "pingPong",
+              "x": 200,
+              "y": 0,
+              "params": {
+                "time": 0.75,
+                "feedback": 0.5,
+                "mix": 0.35,
+                "sync": 1,
+                "division": 8
+              }
+            },
+            {
+              "id": "out",
+              "type": "trackOut",
+              "x": 400,
+              "y": 0,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "fx1",
+              "from": {
+                "node": "in",
+                "port": "out"
+              },
+              "to": {
+                "node": "echo",
+                "port": "in"
+              }
+            },
+            {
+              "id": "fx2",
+              "from": {
+                "node": "echo",
+                "port": "out"
+              },
+              "to": {
+                "node": "out",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "sends": {},
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
+        "patch": {
+          "nodes": [
+            {
+              "id": "n1",
+              "type": "note",
+              "x": 10,
+              "y": 20,
+              "params": {}
+            },
+            {
+              "id": "n2",
+              "type": "oscillator",
+              "x": 200,
+              "y": 20,
+              "params": {
+                "waveform": 2,
+                "pitch": 57,
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
+              }
+            },
+            {
+              "id": "delay",
+              "type": "delay",
+              "x": 300,
+              "y": 20,
+              "params": {
+                "time": 1.8,
+                "feedback": 0.4,
+                "mix": 0.35,
+                "sync": 0,
+                "division": 24,
+                "spread": 0
+              }
+            },
+            {
+              "id": "n3",
+              "type": "output",
+              "x": 400,
+              "y": 20,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "w1",
+              "from": {
+                "node": "n1",
+                "port": "pitch"
+              },
+              "to": {
+                "node": "n2",
+                "port": "param:pitch"
+              }
+            },
+            {
+              "id": "w2",
+              "from": {
+                "node": "n2",
+                "port": "out"
+              },
+              "to": {
+                "node": "n3",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "noteGraph": {
+          "nodes": [
+            {
+              "id": "node_khevagcj",
+              "type": "clipNotes",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_a5sdhryp",
+              "type": "noteOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_wkbza457",
+              "from": {
+                "node": "node_khevagcj",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_a5sdhryp",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "clips": [
+          {
+            "id": "clip_fixture",
+            "name": "Two notes",
+            "lengthBeats": 4,
+            "notes": [
+              {
+                "id": "note_iv3c1nzz",
+                "pitch": 60,
+                "start": 0,
+                "duration": 1,
+                "velocity": 0.8
+              },
+              {
+                "id": "note_u7maa5w3",
+                "pitch": 64,
+                "start": 2,
+                "duration": 1,
+                "velocity": 0.8
+              }
+            ]
+          },
+          null
+        ]
+      }
+    ]
+  }
+}

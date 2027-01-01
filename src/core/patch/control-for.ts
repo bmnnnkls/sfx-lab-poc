@@ -1,4 +1,5 @@
 import { isWideRange, paramPortId } from '../dsp'
+import { boundParams } from './bound-params'
 import { addNode, connect, createNode } from './edit'
 import type { ModuleLibrary } from './module-types'
 import { describeNode, resolveSpec } from './node-shape'
@@ -12,7 +13,7 @@ export interface ControlForOptions {
   readonly id?: string
 }
 
-/** A parameter that a control can be made for: it has a socket, is not an enum and nothing is wired into it yet. */
+/** A parameter that a control can be made for: it has a socket, is not an enum and nothing is bound to it yet (routes leave its base free). */
 const eligible = (patch: Patch, modules: ModuleLibrary, ref: PortRef) => {
   const node = patch.nodes.find((candidate) => candidate.id === ref.node)
   const shape = node && describeNode(node, modules)
@@ -20,7 +21,7 @@ const eligible = (patch: Patch, modules: ModuleLibrary, ref: PortRef) => {
   const socket = paramPortId(ref.port)
   if (!node || !shape || !spec || spec.options !== undefined) return undefined
   if (!shape.inputs.some((port) => port.id === socket)) return undefined
-  if (patch.connections.some((c) => c.to.node === ref.node && c.to.port === socket)) return undefined
+  if (boundParams(patch, ref.node).has(ref.port)) return undefined
   return { node, spec: resolveSpec(node, spec), stored: node.params[ref.port] ?? spec.default, socket }
 }
 
@@ -49,8 +50,8 @@ const prefixed = (fields: ReturnType<typeof fieldsOf>, axis: 'x' | 'y') => ({
 /**
  * "Create knob / slider" on a socket: adds a *Control* set up from the parameter (its range, curve, step, unit and
  * default, named after it, holding its current value) and wires it into the parameter's socket, in one edit. Nothing
- * happens (undefined) for a parameter that has no socket, is an enum, or already has a wire into it, since a second
- * wire would add to the first rather than replace the value.
+ * happens (undefined) for a parameter that has no socket, is an enum, or is already bound, since a second
+ * binding would add to the first rather than replace the value.
  */
 export const createControlFor = (
   patch: Patch,
@@ -99,7 +100,7 @@ export const createXyFor = (
     ...(second.spec.unit === undefined ? {} : { unitY: second.spec.unit }),
     params: { ...base.params, ...prefixed(fieldsOf(first), 'x'), ...prefixed(fieldsOf(second), 'y') },
   }
-  let next = connect(addNode(patch, pad), { node: pad.id, port: 'x' }, { node: x.node, port: first.socket }, { modules })
+  let next = connect(addNode(patch, pad), { node: pad.id, port: 'out' }, { node: x.node, port: first.socket }, { modules })
   next = connect(next, { node: pad.id, port: 'y' }, { node: y.node, port: second.socket }, { modules })
   return next.connections.length === patch.connections.length + 2 ? { patch: next, controlId: pad.id } : undefined
 }

@@ -1,0 +1,104 @@
+--- a/src/core/instrument/stage-build.ts
++++ a/src/core/instrument/stage-build.ts
+@@ -590,6 +590,18 @@
+ 
+ /** A node that hands what it reads out of the graph as it runs (a *Send*: no output, not an indicator, not a sink): it fades its input. */
+ const handsOut = (definition: NodeDefinition): boolean => definition.sideEffects === true && definition.indicator !== true && definition.sink !== true && definition.outputs.length === 0
++
++/** Per plan node, which of its inputs are wired and carry audio: made once, only read. */
++const audioPorts = new WeakMap<PlanNode, Uint8Array>()
++const audioPortsOf = (node: PlanNode, definition: NodeDefinition): Uint8Array => {
++  let found = audioPorts.get(node)
++  if (found === undefined) {
++    found = new Uint8Array(node.inputs.length)
++    for (let p = 0; p < found.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') found[p] = 1
++    audioPorts.set(node, found)
++  }
++  return found
++}
+ 
+ /** A kept switch's latency line of the pair `key` (`BypassPair.key`), null for none. */
+ const keptLine = (kept: RunningSwitch | null, key: string): BypassLine | null => {
+@@ -1608,8 +1620,7 @@
+     const keeps = keepsInput(definition)
+     const latent = !keeps && definition.latencySamples !== undefined
+     if (keeps || latent || handsOut(definition)) {
+-      const ports = new Uint8Array(node.inputs.length)
+-      for (let p = 0; p < ports.length; p++) if ((node.inputs[p] as number) >= 0 && definition.inputs[p]?.carries === 'audio') ports[p] = 1
++      const ports = audioPortsOf(node, definition)
+       if (anyMarked(ports, ports.length)) {
+         if (latent && !handsOut(definition)) wakeInputs = switchInputsOf(ios, ports)
+         else inputs = switchInputsOf(ios, ports)
+@@ -1626,7 +1637,8 @@
+     // fade left in every one (ADR-0008 rule 8).
+     const all = listensForSilence(node, definition)
+     const outputs = ios.length === 1 ? keptOutputs(ios[0] as NodeIO, all) : [[...new Set(ios.flatMap((io) => keptOutputs(io, all).flat()))]]
+-    const pairs = this.bypassOf(node, plan, kept)
++    const declared = plan.bypass
++    const pairs = declared !== undefined && (declared.on || declared.latency > 0 || (kept !== null && mayPass(kept))) ? this.bypassOf(node, declared, kept) : null
+     let unpaired: ReadonlyArray<readonly Float32Array[]> = outputs
+     let pairedBuffers: readonly number[] = NO_BUFFERS
+     if (pairs !== null) {
+@@ -1653,12 +1665,10 @@
+    * widths, and a line per pair when the node declares a latency, made here (a kept node's, of the same latency and width, carried on,
+    * as what it holds goes on through the install). Null for a node without pairs.
+    */
+-  private bypassOf(node: PlanNode, plan: NonNullable<PlanNode['switch']>, kept: RunningSwitch | null): RunningBypass | null {
+-    const declared = plan.bypass
++  private bypassOf(node: PlanNode, declared: NonNullable<NonNullable<PlanNode['switch']>['bypass']>, kept: RunningSwitch | null): RunningBypass {
+     // Only where the pairs can be heard: the plan bypasses the node, a line must be fed whatever its switch says, or the kept node's
+     // leftover may still pass (an install that leaves it off fades it out; a copy still to be read as in a first block under a plan that
+     // leaves it off takes that plan's leftover there, and passes nothing: `mayPass`). Elsewhere (all the shipped content) nothing is made.
+-    if (declared === undefined || !(declared.on || declared.latency > 0 || (kept !== null && mayPass(kept)))) return null
+     const latency = declared.latency
+     const pairs = declared.pairs.map((pair): BypassPair => {
+       const inputs = this.views(pair.input)
+--- a/src/core/instrument/switch.ts
++++ a/src/core/instrument/switch.ts
+@@ -424,11 +424,11 @@
+   /** The readers' bindings of its outputs, and their stages' `switchEvents`, each once (what `notify` tells). */
+   readonly holders: HoldLink[]
+   readonly notify: Int32Array[]
+-  readonly sums: Uint16Array[]
+-  readonly sumIndex: number[]
+-  readonly sumAliases: Array<SumAlias | null>
++  sums: Uint16Array[]
++  sumIndex: number[]
++  sumAliases: Array<SumAlias | null>
+   /** Per sum, 1 where it reads a paired output (`skipSources`' `PAIRED`), 0 for an unpaired one. */
+-  readonly sumPaired: number[]
++  sumPaired: number[]
+ }
+ 
+ /** New holds for `count` bindings: each following, and new (`HOLD_NEW`). */
+@@ -560,6 +560,17 @@
+     return (this.links ??= { holders: [], notify: [], sums: [], sumIndex: [], sumAliases: [], sumPaired: [] })
+   }
+ 
++  /** The links with one reading sum, the lists holding exactly it (an empty list grows to 17 places at its first entry). */
++  private firstSum(skip: Uint16Array, k: number, alias: SumAlias | null, paired: number): void {
++    if (this.links === null) this.links = { holders: [], notify: [], sums: [skip], sumIndex: [k], sumAliases: [alias], sumPaired: [paired] }
++    else {
++      this.links.sums = [skip]
++      this.links.sumIndex = [k]
++      this.links.sumAliases = [alias]
++      this.links.sumPaired = [paired]
++    }
++  }
++
+   /** A reader's binding holds while this node is not running; its stage's `switchEvents` are told when it changes. Made by the build, never in a block. */
+   addHolder(link: HoldLink, readerState: Int32Array): void {
+     const links = this.linked()
+@@ -572,7 +583,11 @@
+    * outputs (`paired`) only while the pairs do not pass. Made by the build.
+    */
+   addSum(skip: Uint16Array, k: number, alias: SumAlias | null, paired = false): void {
+-    const links = this.linked()
++    const links = this.links
++    if (links === null || links.sums.length === 0) {
++      this.firstSum(skip, k, alias, paired ? 1 : 0)
++      return
++    }
+     links.sums.push(skip)
+     links.sumIndex.push(k)
+     links.sumAliases.push(alias)

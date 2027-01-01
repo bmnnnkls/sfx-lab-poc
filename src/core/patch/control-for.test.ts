@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type Patch, addNode, createControlFor, createNode, describeNode, nodeTitles, resolveSpec, setNodeDisplay, setNodeName, setNodeParam, setNodeUnit } from '.'
+import { routedPatch } from '../examples'
+import { type Patch, addNode, createControlFor, createXyFor, createNode, describeNode, nodeTitles, resolveSpec, setNodeDisplay, setNodeName, setNodeParam, setNodeUnit } from '.'
 
 const empty: Patch = { nodes: [], connections: [] }
 const withFilter = () => {
@@ -21,6 +22,20 @@ describe('createControlFor', () => {
     expect(made.patch.nodes.find((node) => node.id === 'f')!.params.cutoff).toBe(700) // the stored value stays
   })
 
+  it('is made for a parameter that has only routes, and refused for one that has a binding', () => {
+    // `routedPatch`: the filter's cutoff and resonance have routes only; the oscillator's detune has a binding.
+    const patch = routedPatch()
+    const made = createControlFor(patch, [], 'filter', 'cutoff', { at: { x: 0, y: 0 }, id: 'k' })!
+    expect(made).toBeDefined()
+    expect(made.patch.connections).toHaveLength(patch.connections.length + 1)
+    // The control binds the parameter; the route stays and adds on top.
+    expect(made.patch.connections.filter((c) => c.to.node === 'filter' && c.to.port === 'param:cutoff').map((c) => c.role)).toEqual(['route', undefined])
+    expect(createControlFor(patch, [], 'osc', 'detune', { at: { x: 0, y: 0 } })).toBeUndefined()
+    expect(createControlFor(made.patch, [], 'filter', 'cutoff', { at: { x: 0, y: 0 } })).toBeUndefined()
+    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'filter', port: 'res' }, { at: { x: 0, y: 0 } })).toBeDefined()
+    expect(createXyFor(patch, [], { node: 'filter', port: 'cutoff' }, { node: 'osc', port: 'detune' }, { at: { x: 0, y: 0 } })).toBeUndefined()
+  })
+
   it('a linear parameter gets a straight curve, a stepped one keeps its step, a slider is remembered', () => {
     const gain = { ...createNode('gain', 0, 0), id: 'g' }
     const made = createControlFor(addNode(empty, gain), [], 'g', 'gain', { at: { x: 0, y: 0 }, display: 'slider', id: 'k' })!
@@ -35,9 +50,9 @@ describe('createControlFor', () => {
 
   it('the control it makes plays the same value: replacing the parameter with it changes nothing', () => {
     const { patch } = withFilter()
-    const made = createControlFor(patch, [], 'f', 'resonance', { at: { x: 0, y: 0 }, id: 'k' })!
+    const made = createControlFor(patch, [], 'f', 'res', { at: { x: 0, y: 0 }, id: 'k' })!
     const control = made.patch.nodes.find((node) => node.id === 'k')!
-    expect(control.params.value).toBe(patch.nodes[0]!.params.resonance)
+    expect(control.params.value).toBe(patch.nodes[0]!.params.res)
   })
 
   it('refuses (the same patch) an enum, a missing parameter, a missing node and a parameter that is already wired', () => {
@@ -48,7 +63,7 @@ describe('createControlFor', () => {
     expect(createControlFor(patch, [], 'nobody', 'cutoff', { at })).toBeUndefined()
     const once = createControlFor(patch, [], 'f', 'cutoff', { at })!.patch
     expect(createControlFor(once, [], 'f', 'cutoff', { at })).toBeUndefined()
-    expect(createControlFor(once, [], 'f', 'resonance', { at })).toBeDefined() // another parameter is fine
+    expect(createControlFor(once, [], 'f', 'res', { at })).toBeDefined() // another parameter is fine
   })
 
   it('a control node has no sockets, so nothing can be made for it', () => {

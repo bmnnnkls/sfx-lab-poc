@@ -19,6 +19,15 @@ export const livePath = (path: readonly string[], exists: (moduleId: string) => 
   return missing === -1 ? path : path.slice(0, missing)
 }
 
+/**
+ * The flat id of the use a level of an open path was entered through (`<use>/<use>/…` from the top level down, as the engine names a
+ * use inside uses), or undefined where any use on the way isn't known. `level` is how many levels of the path to count.
+ */
+export const flatUseId = (uses: readonly string[], level: number): string | undefined => {
+  const ids = uses.slice(0, level)
+  return level > 0 && ids.length === level && ids.every((id) => id !== '') ? ids.join('/') : undefined
+}
+
 /** Where the node picker was asked for, in a graph's canvas coordinates. */
 export interface AddRequest {
   readonly graph: string
@@ -30,6 +39,11 @@ interface GraphViewState {
   readonly viewports: Readonly<Record<string, GraphViewport>>
   /** The sub-patch open in each graph, by `graphKey`: module ids from the top level down. */
   readonly paths: Readonly<Record<string, readonly string[]>>
+  /**
+   * The use each level of `paths` was opened from, by `graphKey`: one node id per module id, '' where it isn't known (a path set without
+   * it). Session only, like the path: it lets the editor tell which use of a module it is showing (its banner, its parts' states).
+   */
+  readonly uses: Readonly<Record<string, readonly string[]>>
   /** Whether a module's ports-and-knobs interface shows beside its inside. */
   readonly moduleInterface: boolean
   /** The node picker asked for from a menu, for the graph editor showing that graph to open. */
@@ -42,7 +56,8 @@ interface GraphViewState {
    */
   readonly sockets: Readonly<Record<string, readonly string[]>>
   setViewport(canvas: string, viewport: GraphViewport): void
-  setPath(graph: string, path: readonly string[]): void
+  /** Opens `path` in a graph; `uses` are the nodes it was entered through, else those kept for the levels that stay. */
+  setPath(graph: string, path: readonly string[], uses?: readonly string[]): void
   toggleModuleInterface(): void
   requestAdd(request: AddRequest | null): void
   requestPin(key: string | null): void
@@ -57,8 +72,15 @@ interface GraphViewState {
 export const useGraphViewStore = create<GraphViewState>((set) => ({
   viewports: {},
   paths: {},
+  uses: {},
   setViewport: (canvas, viewport) => set((state) => ({ viewports: { ...state.viewports, [canvas]: viewport } })),
-  setPath: (graph, path) => set((state) => ({ paths: { ...state.paths, [graph]: path } })),
+  setPath: (graph, path, uses) =>
+    set((state) => {
+      // A use is kept only where its level still holds the same module: another module there was entered some other way.
+      const was = state.paths[graph]
+      const kept = uses ?? path.map((id, level) => (was?.[level] === id ? (state.uses[graph]?.[level] ?? '') : ''))
+      return { paths: { ...state.paths, [graph]: path }, uses: { ...state.uses, [graph]: kept } }
+    }),
   moduleInterface: true,
   addRequest: null,
   pinRequest: null,

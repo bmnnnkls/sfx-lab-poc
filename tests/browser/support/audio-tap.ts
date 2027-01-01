@@ -11,6 +11,8 @@ declare global {
   interface Window {
     __sendEngineCommand(command: EngineCommand): void
     __audioTap: { reset(): void; read(): AudioWindow }
+    /** Status reports the worklet has posted: one every 1/30 s of audio it renders (`STATUS_INTERVAL_SECONDS`), a clock in audio time. */
+    __engineStatuses: number
   }
 }
 
@@ -22,7 +24,9 @@ export const installAudioTap = (page: Page) => page.addInitScript(() => {
       super(context, name, options)
       // Raw fixture commands bypass AudioHost's startup queue. Expose them only after its queued
       // play/stop commands have drained and the first real quantum has reported, rather than at construction.
+      window.__engineStatuses = 0
       this.port.addEventListener('message', ({ data }) => {
+        if (data.kind === 'status') window.__engineStatuses++
         if (data.kind === 'status' && context.state === 'running') {
           window.__sendEngineCommand = (command) => this.port.postMessage({ kind: 'command', command })
         }

@@ -1,0 +1,113 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 13301,
+      "p50": 1.007,
+      "p99": 1.564,
+      "max": 2.407,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 8367,
+      "p50": 1.016,
+      "p99": 1.575,
+      "max": 2.695,
+      "over": 2
+    },
+    "slices": {
+      "count": 13301,
+      "p50": 0.091,
+      "p99": 0.28,
+      "max": 0.606,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21668,
+      "p50": 0.945,
+      "p99": 1.4980000000000002,
+      "max": 2.694,
+      "over": 2
+    },
+    "overQuantum": [
+      {
+        "relativeSeconds": 10.824009,
+        "ms": 2.695,
+        "renderMs": 2.687,
+        "threadMs": 2.682,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.001,
+        "withoutSliceMs": 2.694,
+        "commandsBefore": [],
+        "collections": []
+      },
+      {
+        "relativeSeconds": 59.454615,
+        "ms": 2.676,
+        "renderMs": 1.301,
+        "threadMs": 1.499,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0,
+        "withoutSliceMs": 2.676,
+        "commandsBefore": [],
+        "collections": []
+      }
+    ]
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.029578,
+        "ms": 28.177,
+        "openingCallbackMs": 0.302,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [],
+        "cause": "none"
+      },
+      {
+        "relativeSeconds": 43.344882,
+        "ms": 7.678,
+        "openingCallbackMs": 1.148,
+        "openingBuildUnits": 48,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MinorGC",
+            "ms": 1.036
+          },
+          {
+            "name": "MajorGC",
+            "ms": 4.393
+          }
+        ],
+        "cause": "collection"
+      }
+    ],
+    "afterStart": 1,
+    "byCause": {
+      "command": 0,
+      "collection": 1,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 263,
+    "handlerMs": {
+      "count": 263,
+      "p50": 0.27,
+      "p99": 1.506,
+      "max": 3.538,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 20,
+    "minor": 248
+  }
+}

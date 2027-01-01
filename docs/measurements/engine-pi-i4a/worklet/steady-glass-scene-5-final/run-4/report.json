@@ -1,0 +1,622 @@
+{
+  "scenario": "glass",
+  "scene": {
+    "index": 4,
+    "number": 5,
+    "name": "Storm",
+    "requested": "5"
+  },
+  "campaign": "pi-i4a",
+  "set": "final",
+  "run": "4",
+  "seconds": 60,
+  "activity": "steady",
+  "check": {
+    "quantumMs": 2.6666666666666665,
+    "pass": true,
+    "underruns": {
+      "events": 0,
+      "duration": 0
+    },
+    "callbacksOverQuantum": 0,
+    "callbacksOverQuantumFromSlices": 0,
+    "gapsOverTwoQuanta": 1,
+    "wholeRun": {
+      "callbacksOverQuantum": 0,
+      "gapsOverTwoQuanta": 2
+    }
+  },
+  "swap": null,
+  "attribution": {
+    "fromSeconds": 2,
+    "quantumMs": 2.6666666666666665,
+    "callbacks": {
+      "withBuild": {
+        "count": 0,
+        "over": 0
+      },
+      "withoutBuild": {
+        "count": 21704,
+        "p50": 0.47,
+        "p99": 1.107,
+        "max": 1.615,
+        "over": 0
+      },
+      "slices": {
+        "count": 0,
+        "over": 0
+      },
+      "withoutSlices": {
+        "count": 21704,
+        "p50": 0.47,
+        "p99": 1.107,
+        "max": 1.615,
+        "over": 0
+      },
+      "overQuantum": []
+    },
+    "gaps": {
+      "limitMs": 5.333333333333333,
+      "over": [
+        {
+          "relativeSeconds": 0.030739,
+          "ms": 29.457,
+          "openingCallbackMs": 0.388,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        },
+        {
+          "relativeSeconds": 2.308075,
+          "ms": 5.335,
+          "openingCallbackMs": 0.185,
+          "openingBuildUnits": 0,
+          "commands": [],
+          "collections": [],
+          "cause": "none"
+        }
+      ],
+      "afterStart": 1,
+      "byCause": {
+        "command": 0,
+        "collection": 0,
+        "both": 0,
+        "none": 1
+      }
+    },
+    "commands": {
+      "count": 0,
+      "handlerMs": {
+        "count": 0,
+        "over": 0
+      }
+    },
+    "collections": {
+      "major": 0,
+      "minor": 22
+    }
+  },
+  "playout": {
+    "underrunDuration": 0,
+    "underrunEvents": 0,
+    "totalDuration": 59.1186,
+    "averageLatency": 0.0281,
+    "minimumLatency": 0,
+    "maximumLatency": 0.0281
+  },
+  "diagnostics": false,
+  "hookMode": "instance",
+  "scenes": [
+    {
+      "scene": 4,
+      "requestedBeat": 0,
+      "minimumPatternBeats": 64
+    }
+  ],
+  "harnessSHA256": "2ea2554f5ad24e12db1fc19e6d63f57a7de409bba3d247a48f60b6896a61dfe6",
+  "renderedAudioSeconds": 59.845333333333336,
+  "initialLoad": [
+    1.45751953125,
+    2.0126953125,
+    2.544921875
+  ],
+  "finalLoad": [
+    1.9853515625,
+    2.029296875,
+    2.50830078125
+  ],
+  "dataLossOccurred": false,
+  "cpu": "Apple M3 Pro",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "memoryGB": 36,
+    "node": "v24.22.1"
+  },
+  "dirty": true,
+  "dirtyFiles": [
+    " M docs/BACKLOG.md",
+    " M docs/architecture/clips-and-arrangement.md",
+    " M docs/architecture/control-and-automation.md",
+    " M docs/architecture/graphs-and-nodes.md",
+    " M docs/architecture/midi.md",
+    " M docs/architecture/mixing-and-routing.md",
+    " M docs/dev/common-changes.md",
+    " M docs/dev/gotchas.md",
+    " M docs/dev/verification.md",
+    " M docs/reference/baselines.md",
+    " M docs/reference/limits.md",
+    "?? docs/measurements/engine-pi-i4a/final/"
+  ],
+  "traceFile": "docs/measurements/engine-pi-i4a/worklet/steady-glass-scene-5-final/run-4/trace.json.gz",
+  "elapsed": 61.876,
+  "browser": "156.0.8078.4",
+  "commit": "214d5d40dfd9896fb0b9ad7f8c518138ecbf8e41",
+  "bundles": {
+    "dist/assets/engine-processor-COyG2p4O.js": "60c3e113bdf7bcf29c2a155a15f3dabfc633df797be584214d1b7b4246fe8a7a"
+  },
+  "traffic": {
+    "statuses": 1727,
+    "clockAnchors": 1,
+    "probes": [
+      {
+        "kind": "capacity-probe",
+        "rate": 48000,
+        "performance": "undefined",
+        "preparation": true
+      }
+    ],
+    "report": {
+      "kind": "capacity-report",
+      "firstState": {
+        "tracks": 11,
+        "playing": true,
+        "automation": false
+      },
+      "frames": 2872576,
+      "quanta": [
+        128
+      ],
+      "nonfinite": 0,
+      "peak": 0.8502556085586548,
+      "jump": 0.5261130332946777,
+      "rate": 48000
+    },
+    "latestStatus": {
+      "effective": {
+        "owner": "pad",
+        "revision": 1,
+        "values": {
+          "0": 72,
+          "1": 72,
+          "2": 9,
+          "3": 72,
+          "4": -9,
+          "5": 3286.157470703125,
+          "6": 0.5,
+          "7": 0.056224603205919266
+        }
+      },
+      "tempo": 92,
+      "automationOverrides": [],
+      "automationOverrideRevision": 0,
+      "automation": [],
+      "playing": true,
+      "mode": "session",
+      "beat": 91.75057777774796,
+      "run": 1,
+      "lap": 0,
+      "peak": 0.4206492006778717,
+      "peaks": {
+        "pad": 0.27716657280921936,
+        "sub": 0.31712954640388485,
+        "heart": 0.0038887484930455684,
+        "bells": 0.03544212482869625,
+        "drops": 0.01304846104234457,
+        "rain": 0.5993021607398986,
+        "wind": 0.009704229310154914,
+        "ticks": 0,
+        "arp": 0.060954589396715164,
+        "hall": 0.2814733564853668,
+        "echo": 0.03693437211215496
+      },
+      "nonFinite": 0,
+      "readouts": {
+        "heart": {
+          "n_beat": 1
+        },
+        "bells": {
+          "n_tick": 0
+        },
+        "drops": {
+          "n_drip": 0
+        },
+        "master": {
+          "master_dB": -11.164864540100098,
+          "master_bars": -11.164864540100098
+        }
+      },
+      "tracks": {
+        "pad": {
+          "playingClipId": "pad-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "sub": {
+          "playingClipId": "sub-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "heart": {
+          "playingClipId": "heart-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "bells": {
+          "playingClipId": "bells-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "drops": {
+          "playingClipId": "drops-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "rain": {
+          "playingClipId": "rain-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "wind": {
+          "playingClipId": "wind-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "ticks": {
+          "playingClipId": "ticks-s4",
+          "startBeat": 0,
+          "queued": null
+        },
+        "arp": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "hall": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        },
+        "echo": {
+          "playingClipId": null,
+          "startBeat": null,
+          "queued": null
+        }
+      }
+    },
+    "preparation": [
+      {
+        "kind": "capacity-prepared",
+        "before": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "after": {
+          "audioTime": 0,
+          "noteBeat": 0,
+          "transportBeat": 0,
+          "renderedFrames": 0
+        },
+        "prepared": true
+      }
+    ],
+    "readyAfterNodeMs": 138.5,
+    "firstStatusAfterNodeMs": 141.40000000596046
+  },
+  "edits": 0,
+  "preparation": {
+    "count": 1,
+    "p50": 120.08,
+    "p95": 120.08,
+    "p99": 120.08,
+    "max": 120.08,
+    "overQuantum": 1,
+    "first": 120.08,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": [
+      {
+        "relativeSeconds": 0,
+        "ms": 120.08,
+        "overlappingGC": [
+          {
+            "name": "MinorGC",
+            "ms": 0.517
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.867
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.831
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.181
+          },
+          {
+            "name": "MinorGC",
+            "ms": 0.108
+          }
+        ]
+      }
+    ],
+    "audioDeadlineApplies": false
+  },
+  "engine": {
+    "count": 22446,
+    "p50": 0.456,
+    "p95": 0.823,
+    "p99": 1.048,
+    "max": 1.554,
+    "overQuantum": 0,
+    "first": 1.016,
+    "afterFirstTwoSeconds": {
+      "count": 21704,
+      "p50": 0.459,
+      "p95": 0.825,
+      "p99": 1.048,
+      "max": 1.554,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "callback": {
+    "count": 22446,
+    "p50": 0.466,
+    "p95": 0.856,
+    "p99": 1.107,
+    "max": 1.615,
+    "overQuantum": 0,
+    "first": 1.266,
+    "afterFirstTwoSeconds": {
+      "count": 21704,
+      "p50": 0.47,
+      "p95": 0.858,
+      "p99": 1.107,
+      "max": 1.615,
+      "overQuantum": 0
+    },
+    "overruns": [],
+    "firstCallbackBaselineMs": 3.265
+  },
+  "callbackGaps": {
+    "count": 22445,
+    "limitMs": 5.333333333333333,
+    "p50": 1.657,
+    "p99": 5.129,
+    "max": 29.457,
+    "overTwoQuanta": 2,
+    "afterFirstTwoSeconds": {
+      "count": 21704,
+      "p99": 5.128,
+      "max": 5.335,
+      "overTwoQuanta": 1
+    },
+    "over": [
+      {
+        "relativeSeconds": 0.030739,
+        "ms": 29.457,
+        "overlappingGC": [],
+        "builds": []
+      },
+      {
+        "relativeSeconds": 2.308075,
+        "ms": 5.335,
+        "overlappingGC": [],
+        "builds": []
+      }
+    ]
+  },
+  "overhead": {
+    "count": 1000,
+    "p50": 0,
+    "p95": 0.001,
+    "p99": 0.001,
+    "max": 0.003,
+    "overQuantum": 0,
+    "first": 0.003,
+    "afterFirstTwoSeconds": {
+      "count": 0,
+      "overQuantum": 0
+    },
+    "overruns": []
+  },
+  "eventNames": [
+    "thread_name",
+    "process_name",
+    "process_uptime_seconds",
+    "ResourceWillSendRequest",
+    "MetaCharsetCheck",
+    "ParseHTML",
+    "EventDispatch",
+    "FrameStartedLoading",
+    "ResourceSendRequest",
+    "ResourceReceiveResponse",
+    "UpdateLayoutTree",
+    "CommitLoad",
+    "ResourceReceivedData",
+    "HTMLDocumentParser::MaybeFetchQueuedPreloads",
+    "EvaluateScript",
+    "v8.compile",
+    "PreloadRenderBlockingStatusChange",
+    "ResourceFinish",
+    "BackgroundProcessor::MaybeStartProcessingResponse",
+    "BackgroundJSStreamManager::TryStartStreamingTask",
+    "BackgroundJSStreamManager::RunScriptStreamingTask",
+    "v8.parseOnBackground",
+    "v8.parseOnBackgroundParsing",
+    "BackgroundJSStreamManager::OnFinishStreaming",
+    "v8.compileModule",
+    "BackgroundJSStreamManager::OnDataPipeReadable",
+    "ParseAuthorStyleSheet",
+    "v8.parseOnBackgroundWaiting",
+    "Layout",
+    "PrePaint",
+    "Paint",
+    "Layerize",
+    "firstMeaningfulPaintCandidate",
+    "firstPaint",
+    "v8.evaluateModule",
+    "V8.GC_HEAP_EXTERNAL_PROLOGUE",
+    "MinorGC",
+    "V8.GC_HEAP_PROLOGUE",
+    "V8.GC_TIME_TO_SAFEPOINT",
+    "V8.GC_SCAVENGER",
+    "V8.GC_HEAP_PROLOGUE_SAFEPOINT",
+    "V8.GC_SCAVENGER_SCAVENGE",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY",
+    "ComputeWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE",
+    "Parallel scavenge started",
+    "V8.GC_SCAVENGER_SCAVENGE_ROOTS",
+    "V8.GC_SCAVENGER_BACKGROUND_SCAVENGE_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS",
+    "ClearWeaknessProcessor start",
+    "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL",
+    "V8.GC_SCAVENGER_SCAVENGE_FINALIZE",
+    "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED",
+    "V8.GC_SCAVENGER_FREE_REMEMBERED_SET",
+    "V8.GC_SCAVENGER_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_RESIZE_NEW_SPACE",
+    "V8.GC_HEAP_EPILOGUE_SAFEPOINT",
+    "V8.GC_MINOR_MS_BACKGROUND_SWEEPING",
+    "V8.GC_BACKGROUND_YOUNG_ARRAY_BUFFER_SWEEP",
+    "ArrayBufferSweeper Finished",
+    "V8.GC_HEAP_EPILOGUE",
+    "V8.GC_HEAP_EXTERNAL_EPILOGUE",
+    "V8.GC_BACKGROUND_UNPARK",
+    "BeginRemoteFontLoad",
+    "TimerInstall",
+    "MarkDOMContent",
+    "RemoteFontLoaded",
+    "MarkLoad",
+    "FunctionCall",
+    "RequestAnimationFrame",
+    "V8.GC_BACKGROUND_SAFEPOINT",
+    "CancelAnimationFrame",
+    "V8.GC_SCAVENGER_COMPLETE_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL",
+    "FireAnimationFrame",
+    "firstContentfulPaint",
+    "firstMeaningfulPaint",
+    "largestContentfulPaint::Candidate",
+    "HitTest",
+    "TimerRemove",
+    "TimerFire",
+    "V8.GC_SCAVENGER_SCAVENGE_PARALLEL",
+    "V8.GC_SCAVENGER_BACKGROUND_TRACED_HANDLES_RESET_PARALLEL",
+    "Responsiveness.Renderer.UserInteraction",
+    "TimeStamp",
+    "V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED",
+    "V8.GC_MC_INCREMENTAL_START",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_PROLOGUE",
+    "V8.GC_MC_MARK_EMBEDDER_PROLOGUE",
+    "V8.GC_MC_MARK_ROOTS",
+    "Major concurrent marking started",
+    "V8.GC_MC_BACKGROUND_MARKING",
+    "V8.GC_MC_INCREMENTAL_EXTERNAL_EPILOGUE",
+    "ConcurrentMarking::RunMajor Finished",
+    "V8.GC_MC_INCREMENTAL",
+    "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING",
+    "ConcurrentMarking::RunMajor Preempted",
+    "Major concurrent marking rescheduled",
+    "MajorGC",
+    "V8.GC_MARK_COMPACTOR",
+    "V8.GC_MC_PROLOGUE",
+    "V8.GC_MC_MARK",
+    "V8.GC_MC_MARK_FINISH_INCREMENTAL",
+    "V8.GC_MC_MARK_CLIENT_HEAPS",
+    "V8.GC_MC_MARK_RETAIN_MAPS",
+    "V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL",
+    "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING",
+    "V8.GC_MC_MARK_EMBEDDER_TRACING",
+    "V8.GC_CONSERVATIVE_STACK_SCANNING",
+    "V8.GC_MC_MARK_FULL_CLOSURE_SERIAL",
+    "V8.GC_MC_CLEAR",
+    "ClearStringTableJob started",
+    "ClearTrivialWeakRefJob started",
+    "ClearTrustedWeakRefJob started",
+    "ClearNonTrivialWeakRefs started",
+    "V8.GC_MC_CLEAR_JOIN_JOB",
+    "V8.GC_MC_CLEAR_WEAK_COLLECTIONS",
+    "V8.GC_MC_CLEAR_SWEEP_WASM_CODE_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_MAPS",
+    "V8.GC_MC_CLEAR_WEAK_LISTS",
+    "V8.GC_MC_CLEAR_FLUSHED_JS_FUNCTIONS",
+    "V8.GC_MC_CLEAR_JS_WEAK_REFERENCES",
+    "V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE",
+    "V8.GC_MC_CLEAR_EXTERNAL_STRING_TABLE",
+    "V8.GC_MC_CLEAR_STRING_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES",
+    "V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_FLUSHABLE_BYTECODE",
+    "V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_NON_TRIVIAL",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRUSTED",
+    "V8.GC_MC_CLEAR_WEAK_REFERENCES_TRIVIAL",
+    "V8.GC_MC_SWEEP",
+    "V8.GC_MC_EVACUATE",
+    "V8.GC_MC_EVACUATE_PROLOGUE",
+    "V8.GC_MC_EVACUATE_COPY",
+    "PageEvacuationJob started",
+    "V8.GC_MC_EVACUATE_COPY_PARALLEL",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_CLIENT_HEAPS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN",
+    "PointersUpdatingJob started",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL",
+    "V8.GC_MC_BACKGROUND_EVACUATE_UPDATE_POINTERS",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_WEAK",
+    "V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES",
+    "V8.GC_MC_EVACUATE_CLEAN_UP",
+    "V8.GC_MC_EVACUATE_EPILOGUE",
+    "V8.GC_MC_SWEEP_NEW_LO",
+    "V8.GC_MC_EVACUATE_REBALANCE",
+    "V8.GC_MC_FINISH",
+    "V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS",
+    "V8.GC_MC_SWEEP_START_JOBS",
+    "V8.GC_MC_EPILOGUE",
+    "V8.GC_BACKGROUND_FULL_ARRAY_BUFFER_SWEEP",
+    "V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES",
+    "V8.GC_MC_BACKGROUND_SWEEPING",
+    "Sweeper::ConcurrentMajorSweeper Finished",
+    "V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE",
+    "V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS",
+    "V8.GC_MC_COMPLETE_SWEEPING",
+    "RequestIdleCallback",
+    "FireIdleCallback",
+    "V8.GC_MC_BACKGROUND_EVACUATE_COPY",
+    "AnimationFrame",
+    "AnimationFrame::FirstUIEvent",
+    "AnimationFrame::Render",
+    "AnimationFrame::StyleAndLayout",
+    "AnimationFrame::Presentation",
+    "AnimationFrame::Script::Compile",
+    "AnimationFrame::Script::Execute",
+    "EventTiming",
+    "Animation"
+  ]
+}

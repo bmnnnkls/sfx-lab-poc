@@ -1,0 +1,21 @@
+1 cpu before: 22:04  1 user, load averages: 1.52 2.57 3.61
+1 cpu after: 22:04  1 user, load averages: 1.64 2.57 3.61
+1 nodes before: 22:04  1 user, load averages: 1.64 2.57 3.61
+1 nodes after: 22:04  1 user, load averages: 1.75 2.58 3.60
+1 presets before: 22:04  1 user, load averages: 1.75 2.58 3.60
+1 presets after: 22:05  1 user, load averages: 2.07 2.59 3.58
+1 modulation before: 22:05  1 user, load averages: 2.07 2.59 3.58
+1 modulation after: 22:05  1 user, load averages: 2.13 2.54 3.51
+2 cpu before: 22:05  1 user, load averages: 2.13 2.54 3.51
+2 cpu after: 22:06  1 user, load averages: 2.41 2.58 3.51
+2 nodes before: 22:06  1 user, load averages: 2.41 2.58 3.51
+2 nodes after: 22:06  1 user, load averages: 2.46 2.59 3.51
+2 presets before: 22:06  1 user, load averages: 2.46 2.59 3.51
+2 presets after: 22:06  1 user, load averages: 2.18 2.52 3.46
+2 modulation before: 22:06  1 user, load averages: 2.18 2.52 3.46
+2 modulation after: 22:07  1 user, load averages: 2.10 2.46 3.39
+1 alloc before: 22:07  1 user, load averages: 2.10 2.46 3.39
+1 alloc after: 22:12  1 user, load averages: 2.47 2.65 3.21
+1 build before: 22:12  1 user, load averages: 2.47 2.65 3.21
+1 build after: 22:12  1 user, load averages: 2.51 2.66 3.21
+DONE

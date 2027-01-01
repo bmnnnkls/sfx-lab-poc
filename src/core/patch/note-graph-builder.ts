@@ -1,3 +1,4 @@
+import { defaultValues } from '../dsp'
 import { createId } from '../shared'
 import { describeNode } from './node-shape'
 import type { Patch, PatchNode } from './types'
@@ -8,7 +9,7 @@ export interface NoteGraphNodeSpec {
   readonly type: string
   readonly params?: Readonly<Record<string, number>>
   readonly trackId?: string
-  readonly bypassed?: boolean
+  readonly whenInactive?: 'bypass'
 }
 
 /**
@@ -24,9 +25,10 @@ export const noteGraphFrom = (nodes: readonly NoteGraphNodeSpec[], wires: readon
       type: node.type,
       x: 20 + index * 200,
       y: 40,
-      params: { ...Object.fromEntries(shape.params.map((spec) => [spec.id, spec.default])), ...node.params },
+      // Every default but `active`, which is never filled (absent is on).
+      params: { ...defaultValues(shape.params), ...node.params },
       ...(node.trackId === undefined ? {} : { trackId: node.trackId }),
-      ...(node.bypassed ? { bypassed: true } : {}),
+      ...(node.whenInactive === undefined ? {} : { whenInactive: node.whenInactive }),
     }
   }),
   connections: wires.map((wire) => {

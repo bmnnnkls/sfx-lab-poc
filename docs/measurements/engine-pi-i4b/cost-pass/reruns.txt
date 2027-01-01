@@ -1,0 +1,150 @@
+--- 09:52:08 heap S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 2.46 3.18 3.26
+heap per instrument 10681890 arrayBuffers 3302508
+    load after: 2.46 3.18 3.26
+--- 09:52:08 heap A root: <scratch>/partA
+    load before: 2.46 3.18 3.26
+heap per instrument 10707676 arrayBuffers 2815084
+    load after: 2.46 3.18 3.26
+--- 09:52:09 heap B root: <repo>
+    load before: 2.46 3.18 3.26
+heap per instrument 10116728 arrayBuffers 2815084
+    load after: 2.46 3.18 3.26
+--- 09:52:09 heap B root: <repo>
+    load before: 2.46 3.18 3.26
+heap per instrument 10117160 arrayBuffers 2815084
+    load after: 2.50 3.17 3.26
+--- 09:52:10 heap A root: <scratch>/partA
+    load before: 2.50 3.17 3.26
+heap per instrument 10685852 arrayBuffers 2815084
+    load after: 2.50 3.17 3.26
+--- 09:52:10 heap S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 2.50 3.17 3.26
+heap per instrument 10691290 arrayBuffers 3302508
+    load after: 2.50 3.17 3.26
+--- 09:52:11 useheap S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 2.50 3.17 3.26
+instruments 8 heap 9003836 arrayBuffers 3388032 build ms median 5.20 p25 4.79
+    load after: 2.50 3.17 3.26
+--- 09:52:12 useheap A root: <scratch>/partA
+    load before: 2.50 3.17 3.26
+instruments 8 heap 9022128 arrayBuffers 3168896 build ms median 5.43 p25 4.89
+    load after: 2.50 3.17 3.26
+--- 09:52:13 useheap B root: <repo>
+    load before: 2.50 3.17 3.26
+instruments 8 heap 8197542 arrayBuffers 3168896 build ms median 4.86 p25 4.55
+    load after: 2.50 3.17 3.26
+--- 09:52:14 useheap B root: <repo>
+    load before: 2.50 3.17 3.26
+instruments 8 heap 8196473 arrayBuffers 3168896 build ms median 4.79 p25 4.48
+    load after: 2.62 3.19 3.26
+--- 09:52:16 useheap A root: <scratch>/partA
+    load before: 2.62 3.19 3.26
+instruments 8 heap 9016211 arrayBuffers 3168896 build ms median 5.32 p25 4.95
+    load after: 2.62 3.19 3.26
+--- 09:52:17 useheap S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 2.62 3.19 3.26
+instruments 8 heap 9002944 arrayBuffers 3388032 build ms median 5.36 p25 4.92
+    load after: 2.62 3.19 3.26
+--- 09:58:01 skip S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 3.89 7.36 5.74
+ns per unheard node a block 2.74 [2.57..2.94]
+    load after: 3.66 7.26 5.72
+--- 09:58:02 skip A root: <scratch>/partA
+    load before: 3.66 7.26 5.72
+ns per unheard node a block 2.63 [2.58..2.74]
+    load after: 3.66 7.26 5.72
+--- 09:58:04 skip B root: <repo>
+    load before: 3.66 7.26 5.72
+ns per unheard node a block 2.28 [2.15..2.40]
+    load after: 3.66 7.26 5.72
+--- 09:58:05 skip B root: <repo>
+    load before: 3.66 7.26 5.72
+ns per unheard node a block 2.50 [2.45..2.55]
+    load after: 3.66 7.26 5.72
+--- 09:58:06 skip A root: <scratch>/partA
+    load before: 3.66 7.26 5.72
+ns per unheard node a block 2.85 [2.68..2.98]
+    load after: 3.69 7.20 5.71
+--- 09:58:07 skip S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 3.69 7.20 5.71
+ns per unheard node a block 2.69 [2.56..2.84]
+    load after: 3.69 7.20 5.71
+--- 09:58:08 vp S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 3.69 7.20 5.71
+391.0 377.6 385.1 | with-without 13.23 [12.70..13.80] | local-without 7.20 [6.69..7.82]
+    load after: 4.00 7.03 5.68
+--- 09:58:30 vp A root: <scratch>/partA
+    load before: 4.00 7.03 5.68
+385.2 368.1 374.1 | with-without 17.02 [16.54..17.47] | local-without 6.05 [5.59..6.46]
+    load after: 3.15 6.64 5.57
+--- 09:58:51 vp B root: <repo>
+    load before: 3.15 6.64 5.57
+369.3 361.4 371.6 | with-without 7.80 [7.35..8.24] | local-without 10.13 [9.71..10.60]
+    load after: 2.55 6.22 5.44
+--- 09:59:12 vp B root: <repo>
+    load before: 2.55 6.22 5.44
+366.5 360.4 368.8 | with-without 6.13 [5.56..6.43] | local-without 8.27 [7.80..8.98]
+    load after: 2.25 5.91 5.35
+--- 09:59:33 vp A root: <scratch>/partA
+    load before: 2.25 5.91 5.35
+380.1 362.0 371.9 | with-without 17.96 [17.49..18.46] | local-without 10.17 [9.68..10.72]
+    load after: 1.90 5.59 5.25
+--- 09:59:54 vp S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 1.90 5.59 5.25
+404.6 389.3 396.8 | with-without 15.37 [14.88..15.78] | local-without 7.63 [7.16..8.06]
+    load after: 1.70 5.31 5.16
+--- 10:00:16 rest S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 1.70 5.31 5.16
+kick     scoped 71.40 flat 69.90 diff 1.50 [1.20..1.87]
+clap     scoped 52.99 flat 51.88 diff 1.10 [0.99..1.22]
+bass     scoped 67.82 flat 66.77 diff 1.09 [0.91..1.29]
+stab     scoped 208.20 flat 203.32 diff 4.83 [4.43..5.07]
+crash    scoped 57.63 flat 56.06 diff 1.56 [1.47..1.59]
+total 458.0 447.9 2.26%
+    load after: 1.74 5.20 5.12
+--- 10:00:27 rest A root: <scratch>/partA
+    load before: 1.74 5.20 5.12
+kick     scoped 69.05 flat 67.60 diff 1.44 [1.26..1.74]
+clap     scoped 50.83 flat 51.17 diff -0.31 [-0.41..-0.19]
+bass     scoped 66.69 flat 65.60 diff 1.09 [1.06..1.15]
+stab     scoped 202.04 flat 202.99 diff -0.97 [-1.26..-0.83]
+crash    scoped 53.77 flat 52.17 diff 1.55 [1.43..1.70]
+total 442.4 439.5 0.65%
+    load after: 1.95 5.08 5.08
+--- 10:00:38 rest B root: <repo>
+    load before: 1.95 5.08 5.08
+kick     scoped 71.33 flat 68.68 diff 2.67 [2.26..2.82]
+clap     scoped 51.99 flat 51.34 diff 0.61 [0.51..0.69]
+bass     scoped 63.09 flat 64.48 diff -1.37 [-1.58..-1.19]
+stab     scoped 206.69 flat 201.12 diff 5.49 [4.72..5.84]
+crash    scoped 52.91 flat 51.48 diff 1.40 [1.29..1.54]
+total 446.0 437.1 2.04%
+    load after: 2.13 5.01 5.05
+--- 10:00:50 rest B root: <repo>
+    load before: 2.13 5.01 5.05
+kick     scoped 68.92 flat 66.44 diff 2.55 [2.30..2.67]
+clap     scoped 51.58 flat 50.84 diff 0.72 [0.61..0.93]
+bass     scoped 64.02 flat 63.92 diff 0.09 [-0.23..0.23]
+stab     scoped 201.10 flat 202.65 diff -1.72 [-2.03..-1.31]
+crash    scoped 52.35 flat 51.01 diff 1.35 [1.22..1.49]
+total 438.0 434.9 0.71%
+    load after: 2.19 4.92 5.02
+--- 10:01:01 rest A root: <scratch>/partA
+    load before: 2.19 4.92 5.02
+kick     scoped 70.57 flat 68.06 diff 2.54 [2.40..2.62]
+clap     scoped 51.16 flat 50.80 diff 0.36 [0.03..0.50]
+bass     scoped 62.93 flat 63.61 diff -0.64 [-0.92..-0.53]
+stab     scoped 201.55 flat 201.52 diff 0.09 [-0.21..0.39]
+crash    scoped 54.70 flat 53.06 diff 1.63 [1.57..1.72]
+total 440.9 437.1 0.88%
+    load after: 2.25 4.84 4.99
+--- 10:01:12 rest S9 root: <repo>/.claude/worktrees/i4b-step10-base
+    load before: 2.25 4.84 4.99
+kick     scoped 73.86 flat 70.44 diff 3.45 [3.17..3.86]
+clap     scoped 53.24 flat 52.71 diff 0.51 [0.44..0.63]
+bass     scoped 65.41 flat 65.19 diff 0.22 [0.07..0.35]
+stab     scoped 206.21 flat 201.96 diff 4.27 [3.96..4.43]
+crash    scoped 54.12 flat 53.49 diff 0.67 [0.30..0.87]
+total 452.8 443.8 2.04%
+    load after: 2.33 4.74 4.95

@@ -1,0 +1,168 @@
+run 1: a  16:06  1 user, load averages: 4.92 5.20 4.79
+preset/factory/drums/clap/pattern                           16.37 us/block
+preset/factory/drums/clap/per-voice                          6.20 us/voice/block
+preset/factory/drums/knocks/pattern                         17.00 us/block
+preset/factory/drums/knocks/per-voice                        6.64 us/voice/block
+preset/low-light/crash/pattern                              18.91 us/block
+preset/low-light/crash/per-voice                             6.36 us/voice/block
+preset/glass-rain/pad/pattern                               30.53 us/block
+preset/glass-rain/pad/per-voice                              7.64 us/voice/block
+preset/reference/flagship/pattern                           45.08 us/block
+preset/reference/flagship/per-voice                         11.78 us/voice/block
+preset/reference/unison-7/pattern                           27.96 us/block
+preset/reference/unison-7/per-voice                          6.18 us/voice/block
+load 4.92 5.20 4.79 -> 4.92 5.20 4.79  (/private/tmp/claude-502/t/a)
+run 2: b  16:06  1 user, load averages: 4.92 5.20 4.79
+preset/factory/drums/clap/pattern                           20.16 us/block
+preset/factory/drums/clap/per-voice                          8.31 us/voice/block
+preset/factory/drums/knocks/pattern                         14.82 us/block
+preset/factory/drums/knocks/per-voice                        5.16 us/voice/block
+preset/low-light/crash/pattern                              23.61 us/block
+preset/low-light/crash/per-voice                             8.47 us/voice/block
+preset/glass-rain/pad/pattern                               33.59 us/block
+preset/glass-rain/pad/per-voice                              8.66 us/voice/block
+preset/reference/flagship/pattern                           60.02 us/block
+preset/reference/flagship/per-voice                         16.47 us/voice/block
+preset/reference/unison-7/pattern                           36.41 us/block
+preset/reference/unison-7/per-voice                          8.17 us/voice/block
+load 4.92 5.20 4.79 -> 4.61 5.13 4.77  (/private/tmp/claude-502/t/b)
+run 3: o  16:06  1 user, load averages: 4.61 5.13 4.77
+preset/factory/drums/clap/pattern                           16.54 us/block
+preset/factory/drums/clap/per-voice                          6.65 us/voice/block
+preset/factory/drums/knocks/pattern                         16.71 us/block
+preset/factory/drums/knocks/per-voice                        7.04 us/voice/block
+preset/low-light/crash/pattern                              18.85 us/block
+preset/low-light/crash/per-voice                             6.81 us/voice/block
+preset/glass-rain/pad/pattern                               30.50 us/block
+preset/glass-rain/pad/per-voice                              7.96 us/voice/block
+preset/reference/flagship/pattern                           48.06 us/block
+preset/reference/flagship/per-voice                         13.45 us/voice/block
+preset/reference/unison-7/pattern                           29.16 us/block
+preset/reference/unison-7/per-voice                          6.67 us/voice/block
+load 4.61 5.13 4.77 -> 4.61 5.13 4.77  (/private/tmp/claude-502/t/o)
+run 4: f  16:06  1 user, load averages: 4.61 5.13 4.77
+preset/factory/drums/clap/pattern                           19.66 us/block
+preset/factory/drums/clap/per-voice                          8.44 us/voice/block
+preset/factory/drums/knocks/pattern                         14.43 us/block
+preset/factory/drums/knocks/per-voice                        5.35 us/voice/block
+preset/low-light/crash/pattern                              22.69 us/block
+preset/low-light/crash/per-voice                             8.52 us/voice/block
+preset/glass-rain/pad/pattern                               32.53 us/block
+preset/glass-rain/pad/per-voice                              8.48 us/voice/block
+preset/reference/flagship/pattern                           57.85 us/block
+preset/reference/flagship/per-voice                         15.94 us/voice/block
+preset/reference/unison-7/pattern                           33.28 us/block
+preset/reference/unison-7/per-voice                          8.15 us/voice/block
+load 4.61 5.13 4.77 -> 4.61 5.13 4.77  (/private/tmp/claude-502/t/f)
+run 5: e  16:06  1 user, load averages: 4.61 5.13 4.77
+preset/factory/drums/clap/pattern                           20.28 us/block
+preset/factory/drums/clap/per-voice                          8.56 us/voice/block
+preset/factory/drums/knocks/pattern                         14.96 us/block
+preset/factory/drums/knocks/per-voice                        5.14 us/voice/block
+preset/low-light/crash/pattern                              23.73 us/block
+preset/low-light/crash/per-voice                             8.72 us/voice/block
+preset/glass-rain/pad/pattern                               34.67 us/block
+preset/glass-rain/pad/per-voice                              8.76 us/voice/block
+preset/reference/flagship/pattern                           61.71 us/block
+preset/reference/flagship/per-voice                         16.56 us/voice/block
+preset/reference/unison-7/pattern                           36.61 us/block
+preset/reference/unison-7/per-voice                          8.18 us/voice/block
+load 4.72 5.14 4.78 -> 4.72 5.14 4.78  (/private/tmp/claude-502/t/e)
+run 6: l  16:06  1 user, load averages: 4.72 5.14 4.78
+preset/factory/drums/clap/pattern                           19.97 us/block
+preset/factory/drums/clap/per-voice                          8.58 us/voice/block
+preset/factory/drums/knocks/pattern                         14.52 us/block
+preset/factory/drums/knocks/per-voice                        5.33 us/voice/block
+preset/low-light/crash/pattern                              23.22 us/block
+preset/low-light/crash/per-voice                             8.69 us/voice/block
+preset/glass-rain/pad/pattern                               33.26 us/block
+preset/glass-rain/pad/per-voice                              8.69 us/voice/block
+preset/reference/flagship/pattern                           59.45 us/block
+preset/reference/flagship/per-voice                         16.36 us/voice/block
+preset/reference/unison-7/pattern                           35.49 us/block
+preset/reference/unison-7/per-voice                          8.22 us/voice/block
+load 4.72 5.14 4.78 -> 4.72 5.14 4.78  (/private/tmp/claude-502/t/l)
+run 7: l  16:06  1 user, load averages: 4.72 5.14 4.78
+preset/factory/drums/clap/pattern                           20.01 us/block
+preset/factory/drums/clap/per-voice                          8.56 us/voice/block
+preset/factory/drums/knocks/pattern                         14.56 us/block
+preset/factory/drums/knocks/per-voice                        5.34 us/voice/block
+preset/low-light/crash/pattern                              23.19 us/block
+preset/low-light/crash/per-voice                             8.65 us/voice/block
+preset/glass-rain/pad/pattern                               33.40 us/block
+preset/glass-rain/pad/per-voice                              8.69 us/voice/block
+preset/reference/flagship/pattern                           59.46 us/block
+preset/reference/flagship/per-voice                         16.27 us/voice/block
+preset/reference/unison-7/pattern                           35.54 us/block
+preset/reference/unison-7/per-voice                          8.13 us/voice/block
+load 4.58 5.11 4.77 -> 4.58 5.11 4.77  (/private/tmp/claude-502/t/l)
+run 8: e  16:06  1 user, load averages: 4.58 5.11 4.77
+preset/factory/drums/clap/pattern                           19.98 us/block
+preset/factory/drums/clap/per-voice                          8.31 us/voice/block
+preset/factory/drums/knocks/pattern                         14.83 us/block
+preset/factory/drums/knocks/per-voice                        5.12 us/voice/block
+preset/low-light/crash/pattern                              23.20 us/block
+preset/low-light/crash/per-voice                             8.73 us/voice/block
+preset/glass-rain/pad/pattern                               33.35 us/block
+preset/glass-rain/pad/per-voice                              8.74 us/voice/block
+preset/reference/flagship/pattern                           60.15 us/block
+preset/reference/flagship/per-voice                         16.39 us/voice/block
+preset/reference/unison-7/pattern                           35.55 us/block
+preset/reference/unison-7/per-voice                          8.18 us/voice/block
+load 4.58 5.11 4.77 -> 4.58 5.11 4.77  (/private/tmp/claude-502/t/e)
+run 9: f  16:06  1 user, load averages: 4.58 5.11 4.77
+preset/factory/drums/clap/pattern                           19.80 us/block
+preset/factory/drums/clap/per-voice                          8.50 us/voice/block
+preset/factory/drums/knocks/pattern                         14.89 us/block
+preset/factory/drums/knocks/per-voice                        5.36 us/voice/block
+preset/low-light/crash/pattern                              22.98 us/block
+preset/low-light/crash/per-voice                             8.54 us/voice/block
+preset/glass-rain/pad/pattern                               33.01 us/block
+preset/glass-rain/pad/per-voice                              8.55 us/voice/block
+preset/reference/flagship/pattern                           58.36 us/block
+preset/reference/flagship/per-voice                         16.11 us/voice/block
+preset/reference/unison-7/pattern                           33.50 us/block
+preset/reference/unison-7/per-voice                          8.03 us/voice/block
+load 4.58 5.11 4.77 -> 4.70 5.12 4.77  (/private/tmp/claude-502/t/f)
+run 10: o  16:06  1 user, load averages: 4.70 5.12 4.77
+preset/factory/drums/clap/pattern                           16.82 us/block
+preset/factory/drums/clap/per-voice                          6.64 us/voice/block
+preset/factory/drums/knocks/pattern                         16.96 us/block
+preset/factory/drums/knocks/per-voice                        6.68 us/voice/block
+preset/low-light/crash/pattern                              19.13 us/block
+preset/low-light/crash/per-voice                             6.57 us/voice/block
+preset/glass-rain/pad/pattern                               30.86 us/block
+preset/glass-rain/pad/per-voice                              7.73 us/voice/block
+preset/reference/flagship/pattern                           48.17 us/block
+preset/reference/flagship/per-voice                         13.03 us/voice/block
+preset/reference/unison-7/pattern                           29.05 us/block
+preset/reference/unison-7/per-voice                          6.47 us/voice/block
+load 4.70 5.12 4.77 -> 4.70 5.12 4.77  (/private/tmp/claude-502/t/o)
+run 11: b  16:06  1 user, load averages: 4.70 5.12 4.77
+preset/factory/drums/clap/pattern                           19.96 us/block
+preset/factory/drums/clap/per-voice                          8.58 us/voice/block
+preset/factory/drums/knocks/pattern                         14.65 us/block
+preset/factory/drums/knocks/per-voice                        5.34 us/voice/block
+preset/low-light/crash/pattern                              23.31 us/block
+preset/low-light/crash/per-voice                             8.69 us/voice/block
+preset/glass-rain/pad/pattern                               33.57 us/block
+preset/glass-rain/pad/per-voice                              8.73 us/voice/block
+preset/reference/flagship/pattern                           59.75 us/block
+preset/reference/flagship/per-voice                         16.50 us/voice/block
+preset/reference/unison-7/pattern                           35.41 us/block
+preset/reference/unison-7/per-voice                          8.17 us/voice/block
+load 4.70 5.12 4.77 -> 4.40 5.05 4.75  (/private/tmp/claude-502/t/b)
+run 12: a  16:06  1 user, load averages: 4.40 5.05 4.75
+preset/factory/drums/clap/pattern                           16.57 us/block
+preset/factory/drums/clap/per-voice                          6.25 us/voice/block
+preset/factory/drums/knocks/pattern                         17.35 us/block
+preset/factory/drums/knocks/per-voice                        6.63 us/voice/block
+preset/low-light/crash/pattern                              19.33 us/block
+preset/low-light/crash/per-voice                             6.29 us/voice/block
+preset/glass-rain/pad/pattern                               31.14 us/block
+preset/glass-rain/pad/per-voice                              7.67 us/voice/block
+preset/reference/flagship/pattern                           45.23 us/block
+preset/reference/flagship/per-voice                         11.77 us/voice/block
+preset/reference/unison-7/pattern                           28.64 us/block
+preset/reference/unison-7/per-voice                          6.21 us/voice/block
+load 4.40 5.05 4.75 -> 4.40 5.05 4.75  (/private/tmp/claude-502/t/a)

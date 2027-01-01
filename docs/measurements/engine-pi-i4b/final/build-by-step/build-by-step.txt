@@ -1,0 +1,66 @@
+# Build figures per commit, extracted by ex.mjs from each run's cpu-builds.json, cpu-build-slices.json and cpu-build-garbage.json.
+# a and b are two runs of the commit (faab2e7 has b only). Columns: folder, real@48 p99Uncollected ms, real@48 median ms, real-cold@48 p99Uncollected ms, 32x4 ms, 16x8 ms, allocated MB per edit (count 32-24, one node), live MB (count 32-24).
+e86b154-a      0.359  0.103  0.370  5.561  5.945  7.94  6.98  4.11
+e86b154-b      0.351  0.098  0.396  5.709  5.869  7.94  6.96  4.12
+faab2e7-b      0.378  0.100  0.363  5.455  5.697  8.03  6.99  4.13
+cc26db4-a      0.605  0.145  0.529  6.684  7.452  10.10  9.41  5.25
+cc26db4-b      0.506  0.133  0.525  5.948  6.000  10.00  9.43  5.24
+88d7943-a      0.629  0.123  0.607  6.071  5.861  10.59  9.93  5.31
+88d7943-b      0.629  0.125  0.642  6.109  6.114  10.53  9.85  5.32
+5f4adc7-a      0.558  0.124  0.599  6.899  6.139  10.57  9.88  5.34
+5f4adc7-b      0.647  0.129  0.599  7.222  5.940  10.63  9.98  5.34
+3b943a0-a      0.591  0.153  0.618  7.991  12.347  14.81  14.69  6.55
+3b943a0-b      0.611  0.148  0.666  8.303  11.925  14.83  14.49  6.52
+03905a9-b      0.595  0.145  0.680  12.566  12.906  17.49  17.74  7.40
+2d96337-a      0.615  0.150  0.686  12.190  11.967  17.58  17.68  7.38
+2d96337-b      0.636  0.154  0.688  12.531  12.248  17.46  17.76  7.39
+c80cbe8-a      0.613  0.156  0.721  8.830  13.916  14.28  13.95  5.91
+c80cbe8-b      0.608  0.148  0.651  8.299  12.110  14.29  14.04  5.90
+4e735e5-a      0.606  0.145  0.701  8.275  12.224  14.25  14.05  5.91
+4e735e5-b      0.647  0.154  0.704  8.729  12.506  14.28  14.10  5.91
+
+# Note-on blocks, us (median, above the one-use voice's median) from cpu-noteOns.json and cpu-noteOnUses.json; the folder name is the commit and a run id.
+no-4e735e5-30784
+  one-oscillator 2.767 (+0.000)
+  four-oscillators 6.990 (+4.223)
+  four-three-stored-off 3.082 (+0.315)
+  four-three-off-by-velocity 3.292 (+0.525)
+  floor 0.341
+  one-use 2.834 (+0.000)
+  four-uses 7.372 (+4.538)
+  four-uses-three-stored-off 3.186 (+0.352)
+  four-uses-three-off-by-velocity 3.806 (+0.972)
+  floor 0.428
+no-4e735e5-8743
+  one-oscillator 2.745 (+0.000)
+  four-oscillators 6.998 (+4.253)
+  four-three-stored-off 3.033 (+0.288)
+  four-three-off-by-velocity 3.302 (+0.557)
+  floor 0.388
+  one-use 2.775 (+0.000)
+  four-uses 7.344 (+4.569)
+  four-uses-three-stored-off 3.291 (+0.516)
+  four-uses-three-off-by-velocity 3.795 (+1.020)
+  floor 0.149
+no-88d7943-27504
+  one-oscillator 2.908 (+0.000)
+  four-oscillators 7.096 (+4.188)
+  four-three-stored-off 3.024 (+0.116)
+  four-three-off-by-velocity 3.187 (+0.279)
+  floor 0.168
+  one-use 3.341 (+0.000)
+  four-uses 9.298 (+5.957)
+  four-uses-three-stored-off 3.522 (+0.182)
+  four-uses-three-off-by-velocity 3.936 (+0.595)
+  floor 0.225
+no-88d7943-30108
+  one-oscillator 2.910 (+0.000)
+  four-oscillators 7.048 (+4.138)
+  four-three-stored-off 2.948 (+0.038)
+  four-three-off-by-velocity 3.207 (+0.297)
+  floor 0.120
+  one-use 3.341 (+0.000)
+  four-uses 9.325 (+5.985)
+  four-uses-three-stored-off 3.513 (+0.172)
+  four-uses-three-off-by-velocity 3.962 (+0.621)
+  floor 0.265

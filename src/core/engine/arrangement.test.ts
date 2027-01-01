@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type ArrangementClip, createClip, createNote } from '../project'
 import { createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch } from '../patch'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const BEAT = 24000 // frames per beat at 120 bpm
@@ -22,7 +23,7 @@ const setup = (arrangement: readonly ArrangementClip[]) => {
     fx: createDefaultFxGraph(),
     clips: [{ ...createClip('Session', 4, [createNote(60, 0, 4)]), id: 'clip' }],
     volume: 1,
-    voices: 8,
+    voices: defaultVoiceSettings(8),
   })
   engine.apply({ type: 'track/add', kind: 'audio', trackId: 'loop', fx: createDefaultFxGraph(), clips: [], volume: 1 })
   engine.apply({ type: 'arrangement/set', clips: arrangement })
@@ -125,7 +126,7 @@ describe('the arrangement in the engine', () => {
         fx: createDefaultFxGraph(),
         clips: [],
         volume: 1,
-        voices: 8,
+        voices: defaultVoiceSettings(8),
       })
       engine.apply({ type: 'track/setPan', trackId, pan: trackId === 'synth' ? 1 : -1 })
     }

@@ -26,7 +26,7 @@ const lane = (owner: unknown, beats: readonly number[] = [0, 8]) => ({
 
 describe('format v14: automation lanes on the timeline', () => {
   it('loads the committed fixture without warnings', () => {
-    const { project, warnings } = parseOk(fixture('v14-timeline-automation.sfxlab.json'))
+    const { project, warnings } = parseOk(fixture('v16-timeline-automation.sfxlab.json'))
     expect(warnings).toEqual([])
     expect(project.arrangementAutomation!.map((entry) => [entry.owner.kind, entry.lanes.length, entry.open ?? false])).toEqual([
       ['track', 1, true],
@@ -38,20 +38,20 @@ describe('format v14: automation lanes on the timeline', () => {
   })
 
   it('round-trips, and saves as the current version', () => {
-    const { project } = parseOk(fixture('v14-timeline-automation.sfxlab.json'))
+    const { project } = parseOk(fixture('v16-timeline-automation.sfxlab.json'))
     const text = serializeProject(project)
     expect(JSON.parse(text).version).toBe(CURRENT_VERSION)
     expect(parseOk(text).project).toEqual(project)
   })
 
-  it('loads a v13 file with no timeline lanes', () => {
-    const { project, warnings } = parseOk(fixture('v13-arrangement-marks.sfxlab.json'))
+  it('loads a file with no timeline lanes', () => {
+    const { project, warnings } = parseOk(fixture('v16-arrangement-marks.sfxlab.json'))
     expect(warnings).toEqual([])
     expect(project.arrangementAutomation).toBeUndefined()
   })
 
   it("warns about a region lane naming another track, and keeps it", () => {
-    const file = JSON.parse(fixture('v14-timeline-automation.sfxlab.json'))
+    const file = JSON.parse(fixture('v16-timeline-automation.sfxlab.json'))
     file.project.arrangement[0].content.automation[0].target.owner = { kind: 'track', trackId: 'track_iiaje4lg' }
     const { project, warnings } = parseOk(JSON.stringify(file))
     expect(warnings.some((warning) => warning.includes('Unsupported automation owner'))).toBe(true)

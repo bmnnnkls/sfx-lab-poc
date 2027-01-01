@@ -8,3 +8,10 @@ test-results/
 .vscode/settings.json
 
 *.tmp.md
+
+# reference WAVs (engine PI golden renders), outside git
+/renders/
+
+# The engine PI I0 worklet traces sit beside their committed reports, as do I4a's.
+/docs/measurements/engine-pi-i0/worklet-*/trace.json.gz
+/docs/measurements/engine-pi-i4a/worklet/**/trace.json.gz

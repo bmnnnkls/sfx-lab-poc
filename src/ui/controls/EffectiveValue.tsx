@@ -1,10 +1,36 @@
-import { type ControlTarget, controlTargetKey, resolveControlTarget } from '@core'
-import { useControlStore, useMidiStore, useProjectSelect, useProjectStore, useTouchStore, finishTargetTouch, touchDestination, useStatusStore } from '@state'
+import { type ControlTarget, controlOwnerId, controlTargetKey, effectiveKeyOf, resolveControlTarget } from '@core'
+import { useControlStore, useMidiStore, useProjectSelect, useProjectStore, useTouchStore, effectiveValueOf, finishTargetTouch, touchDestination, useStatusStore } from '@state'
 import { formatParam } from '../shared/param-scale'
 import { Icon } from '../shared/icon'
 import styles from './controls.module.css'
-/** Compact feedback only for an active override; the ordinary widget continues to display authored values. */
-export const EffectiveValue = ({ target }: { target: ControlTarget }) => {
+/**
+ * What the engine holds for a parameter a wire moves (a binding or a route), while a view watches its owner (`useWatchParams`): the
+ * value the parameter has after the last block, for the newest sounding voice where it is a voice's (ADR-0004 "Voices and
+ * visibility"). Absent where nothing is watched, for any other target, and while no voice sounds.
+ */
+const Modulated = ({ target }: { target: ControlTarget }) => {
+  const key = effectiveKeyOf(target)
+  const owner = controlOwnerId(target.owner) ?? 'master'
+  const value = useStatusStore((state) => (key === null ? undefined : effectiveValueOf(state.effective, owner, key)))
+  const spec = useProjectSelect(
+    // Only a parameter the engine reports needs its spec: a mixer control or an expression lane has no key, and `Override` resolves it.
+    (project) => { if (key === null) return null; const resolved = resolveControlTarget(project, target); return resolved.status === 'available' ? resolved.spec : null },
+    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  )
+  if (value === undefined || spec === null) return null
+  return <output data-testid="modulated-value" title="Value after the wires that move it">Modulated: {formatParam(spec, value)}</output>
+}
+
+/** Compact feedback for an active override and for a modulated parameter; the ordinary widget continues to display authored values. */
+export const EffectiveValue = ({ target }: { target: ControlTarget }) => (
+  <>
+    <Modulated target={target} />
+    <Override target={target} />
+  </>
+)
+
+/** Compact feedback only for an active override. */
+const Override = ({ target }: { target: ControlTarget }) => {
   const armed = useTouchStore((s) => s.armed)
   const recording = useTouchStore((s) => s.recording.includes(controlTargetKey(target)))
   const entry = useControlStore((state) => state.overrides.find((entry) => controlTargetKey(entry.target) === controlTargetKey(target)))

@@ -46,6 +46,17 @@ describe('Count-in', () => {
     expect(onsets(left)).toEqual(Array.from({ length: bars * 4 }, (_, beat) => Math.ceil(beat * perBeat - 1e-6) + 0))
   })
 
+  it('counts bars of the engine\'s bar length', () => {
+    const three = new Engine(48000)
+    three.setBeatsPerBar(3)
+    for (const command of [level, countIn(2)]) three.apply(command)
+    expect(three.status()).toMatchObject({ playing: false, countIn: { barsLeft: 2, beat: -6 } })
+    // Two bars of three beats at 120 BPM are 3 s: the transport starts there, after six clicks.
+    const { left, edges } = render(three, 24000 * 6 + 2000)
+    expect(edges).toEqual([{ frame: 24000 * 6, beat: 0 }])
+    expect(onsets(left)).toEqual([0, 1, 2, 3, 4, 5].map((beat) => beat * 24000))
+  })
+
   it('reports the bars left and its beat, counting up to 0, while the transport stays stopped', () => {
     const engine = engineWith(48000, level, countIn(2))
     expect(engine.status()).toMatchObject({ playing: false, countIn: { barsLeft: 2, beat: -8 } })

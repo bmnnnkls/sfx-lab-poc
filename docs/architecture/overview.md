@@ -55,7 +55,7 @@ Each folder exposes one `index.ts`; everything else in it is private.
 | `sync` | diffs two `Project`s into `EngineCommand`s | `diffProject` |
 | `sample` | sample metadata/data types, engine-side `SampleBank`, mono mixdown, peaks, WAV encoder (mono, stereo, 16-bit or 32-bit float), demo samples | `SampleInfo`, `SampleData`, `SampleBank`, `createDemoSamples`, … |
 | `examples` | the shipped example projects (*Low Light*, *Glass Rain*), written as code with a small DSL for patches and scores; what a first visit opens on | `exampleProjects`, `findExampleProject`, `FLAGSHIP_EXAMPLE` |
-| `persistence` | project file format: envelope, versioned migrations, sanitizing | `serializeProject`, `parseProject` |
+| `persistence` | project file format: envelope, version check, sanitizing | `serializeProject`, `parseProject` |
 | `history` | generic undo/redo over immutable snapshots | `createHistory`, `commit`, `undo`, `redo` |
 
 ### Data flow

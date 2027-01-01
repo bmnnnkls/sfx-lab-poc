@@ -1,0 +1,21 @@
+--- a/src/core/instrument/instrument-build.ts
++++ a/src/core/instrument/instrument-build.ts
+@@ -597,7 +597,7 @@
+     // (`Instrument.renderShared`), in the order of the plan's `sum` boundaries (`InstrumentMix.entryChannels`).
+     const sumTargets = plan.boundaries.filter((boundary) => boundary.kind === 'sum').map((boundary) => boundary.target)
+     shared.upstream = global
+-    shared.entryOf = (buffer) => sumTargets.indexOf(buffer)
++    shared.entryOf = indexIn(sumTargets)
+     shared.entryCount = sumTargets.length
+     // A binding of a global buffer read across a use's boundary holds by that use's part in the global stage (ADR-0008 rule 15).
+     const outerScopes = (reader: string, buffer: number) => global.scopeChain(reader, buffer)
+@@ -874,6 +874,9 @@
+   }
+ }
+ 
++/** A list's place of a value: made here, so the function holds the list only, not all of a build's constructor. */
++const indexIn = (list: readonly number[]) => (value: number): number => list.indexOf(value)
++
+ /** The build of an instrument's plan for `voiceSettings` (`InstrumentBuild`). */
+ export const instrumentBuild = (
+   plan: InstrumentPlan,

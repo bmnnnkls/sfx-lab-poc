@@ -80,7 +80,7 @@ test('the library is one tree: saved from a track, organised by dragging, search
   // A search shows the matches under their folders; clearing it brings the tree back.
   await panel.getByLabel('Search library', { exact: true }).fill('warm')
   const labels = () => panel.getByRole('treeitem').evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
-  await expect.poll(labels).toEqual(['Demo project', 'My library, 2 items', 'Pads, 1 item', 'Kicks, 1 item', 'Lead', 'Warm', 'Lead', 'Warm', 'Factory, 49 items', 'Trash'])
+  await expect.poll(labels).toEqual(['Demo project', 'My library, 2 items', 'Pads, 1 item', 'Kicks, 1 item', 'Lead', 'Warm', 'Lead', 'Warm', 'Factory, 50 items', 'Trash'])
   await panel.getByLabel('Search library', { exact: true }).fill('')
   await expect(treeRow(panel, 'Drums')).toBeVisible()
 
@@ -159,7 +159,7 @@ test('records production Chromium timings for a near-limit library: the collapse
     const folders: unknown[] = []; for (let a = 0; a < 32; a++) { folders.push({ id: `t${a}`, name: `Folder ${a}`, parentId: null }); for (let b = 0; b < 31; b++) folders.push({ id: `t${a}-${b}`, name: `Folder ${a}.${b}`, parentId: `t${a}` }) }
     const items: unknown[] = []; for (let i = 0; i < 3072; i++) items.push({ id: `i${i}`, name: `Sound ${i}`, folderId: (folders[i % 1024] as { id: string }).id, content: { kind: 'sample', sampleId: 's' } })
     for (let i = 0; i < 1024; i++) items.push({ id: `p${i}`, name: `Preset ${i}`, folderId: (folders[i] as { id: string }).id, content: { kind: 'preset', assetId: `i${i}`, revisionId: 'r', state: {} } })
-    const catalog = { version: 2, folders, items, revisions: [], samples: [{ id: 's', name: 'S', extension: 'wav', sampleRate: 48000, channels: 1, bytes: 10, durationSeconds: 1 }] }
+    const catalog = { version: 3, folders, items, revisions: [], samples: [{ id: 's', name: 'S', extension: 'wav', sampleRate: 48000, channels: 1, bytes: 10, durationSeconds: 1 }] }
     await new Promise<void>((resolve, reject) => { const r = indexedDB.open('sfxlab'); r.onsuccess = () => { const tx = r.result.transaction('catalog', 'readwrite'); tx.objectStore('catalog').put(catalog, 'current'); tx.oncomplete = () => { r.result.close(); resolve() }; tx.onerror = () => reject(tx.error) }; r.onerror = () => reject(r.error) })
   })
   await page.reload()
@@ -188,8 +188,8 @@ test('records production Chromium timings for a near-limit library: the collapse
   const timings = await measure()
   // Again with This project and the Factory open too: four roots, searched together.
   const panel = libraryPanel(page)
-  await expect(panel.getByRole('treeitem', { name: 'Factory, 49 items' })).toBeVisible()
-  for (const root of ['Demo project', 'Factory, 49 items']) {
+  await expect(panel.getByRole('treeitem', { name: 'Factory, 50 items' })).toBeVisible()
+  for (const root of ['Demo project', 'Factory, 50 items']) {
     await panel.getByRole('treeitem', { name: root, exact: true }).click()
     await page.keyboard.press('ArrowRight')
   }
@@ -208,7 +208,7 @@ test('the first-run hint shows in the empty Library and under a selected item un
   await expect(hint).toHaveText(/Drag onto a track, a slot or a graph to use it\./)
   // A Factory sound selected: the hint is under its details too.
   const factory = treeRow(panel, 'Factory')
-  await expect(factory).toHaveAttribute('aria-label', 'Factory, 49 items')
+  await expect(factory).toHaveAttribute('aria-label', 'Factory, 50 items')
   await factory.click()
   await factory.press('ArrowRight')
   await treeRow(panel, 'Drums').click()

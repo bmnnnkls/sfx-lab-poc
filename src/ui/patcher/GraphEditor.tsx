@@ -1,40 +1,41 @@
 import {
   type BusGroup,
   type ControlOwner,
-  GROUP_IN_TYPE,
-  MASTER_IN_TYPE,
+  type EndLayout,
   controlTargetForGraphParam,
-  RETURN_IN_TYPE,
-  SEND_TYPE,
-  TRACK_AUDIO_TYPE,
-  TRACK_IN_TYPE,
   type ModuleLibrary,
+  type NodeDomain,
   type Patch,
   type PortRef,
   type PatchTarget,
   type Track,
   type TrackGraph,
   addNode,
-  connect,
+  boundParams,
   containsModule,
   createControlFor,
   createModuleUse,
   createNode,
   describeNode,
   disconnect,
+  drawWire,
+  endLayoutOf,
   moduleDomain,
   moveNode,
-  noteNodeDefinitions,
-  nodeDefinitions,
   setNodeParam,
   exampleModules,
+  graphEnds,
+  wireWidths,
   findExampleModule,
   randomizeParams,
   canPin,
   isPinned,
+  routesIgnoredInNotes,
+  sourceMeaning,
+  wiringDomain,
 } from '@core'
-import { type Subject, canvasKey, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore } from '@state'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type Subject, canvasKey, flatUseId, graphKey, livePath, runAction, useGraphViewStore, useProjectSelect, useProjectStore, useWatchParams } from '@state'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useControlGesture } from '../controls/use-control-gesture'
 import { PanelView } from '../panel/PanelView'
 import { Icon } from '../shared/icon'
@@ -46,8 +47,11 @@ import { type Catalog, buildCatalog } from './node-catalog'
 import { PatchCanvas, type PatchCanvasHandle } from './PatchCanvas'
 import { QuickAdd } from './QuickAdd'
 import { NODE_WIDTH, type Point } from './geometry'
+import { paletteFor } from './palette'
 import { RandomizeBar } from './RandomizeBar'
+import { VoicesPopover } from './VoicesPopover'
 import { PropertyEditor } from './PropertyEditor'
+import { wireKey } from './wire-key'
 import { centredOn, freeSpot } from './placement'
 import { targetInput } from './wire-drop'
 import styles from './Patcher.module.css'
@@ -59,7 +63,20 @@ const SUFFIX: Record<TrackGraph, string> = { patch: '', fx: ' effects', notes: '
 const graphOf = (track: Track, graph: TrackGraph): Patch =>
   graph === 'fx' || track.kind !== 'instrument' ? track.fx : graph === 'notes' ? track.noteGraph : track.patch
 
-const VOICE_OPTIONS = [1, 2, 3, 4, 6, 8, 12, 16]
+/**
+ * The layouts the Layout select lists (ADR-0006 rule 5): mono and stereo can be chosen; the others are in the engine's tables but
+ * no graph runs at them yet, so they show, disabled, as "later".
+ */
+const LAYOUT_OPTIONS: readonly { value: string; label: string; later?: true }[] = [
+  { value: 'mono', label: 'Mono' },
+  { value: 'stereo', label: 'Stereo' },
+  { value: 'quad', label: 'Quad', later: true },
+  { value: '5.1', label: '5.1', later: true },
+  { value: '7.1', label: '7.1', later: true },
+  { value: '7.1.4', label: '7.1.4', later: true },
+]
+
+const isEndLayout = (value: string): value is EndLayout => value === 'mono' || value === 'stereo'
 
 const isFlag = (value: unknown): value is boolean => typeof value === 'boolean'
 
@@ -67,32 +84,6 @@ const TOP_LEVEL: readonly string[] = []
 
 type View = 'graph' | 'panel'
 const isView = (value: unknown): value is View => value === 'graph' || value === 'panel'
-
-/**
- * Where an insert graph starts: a return track at Return in, the master at Master in, a group bus at Group in, every
- * other track at Track in.
- */
-const START: Record<Track['kind'] | 'master' | 'group', string> = {
-  instrument: TRACK_IN_TYPE,
-  audio: TRACK_IN_TYPE,
-  return: RETURN_IN_TYPE,
-  master: MASTER_IN_TYPE,
-  group: GROUP_IN_TYPE,
-}
-const STARTS = new Set(Object.values(START))
-
-/** What each kind of graph may offer in its palette: the insert graph has its own ends and no note-driven sources. */
-const paletteFor = (graph: TrackGraph, kind: Track['kind'] | 'master' | 'group') => {
-  // A note graph also takes controls and math: they work out constants that drive the note nodes' parameters.
-  if (graph === 'notes') return [...noteNodeDefinitions, ...nodeDefinitions.filter((definition) => definition.inNotes === true)]
-  return nodeDefinitions.filter((definition) => {
-    if (graph !== 'fx') return definition.insertOnly !== true
-    if (STARTS.has(definition.type)) return definition.type === START[kind]
-    // The master graph runs on the whole block, after the tracks: nothing to send to, and no tracks to read one by one.
-    if (kind === 'master' && (definition.type === SEND_TYPE || definition.type === TRACK_AUDIO_TYPE)) return false
-    return definition.type !== 'note' && definition.type !== 'output' && definition.usesSample !== true
-  })
-}
 
 interface GraphEditorProps {
   /** The track whose graph is edited, a group with a bus (its bus's graph), or `master` for the master bus's. */
@@ -120,15 +111,19 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const controlOwner: ControlOwner = track ? { kind: 'track', trackId: track.id } : group ? { kind: 'group', groupId: group.id } : { kind: 'master' }
   const ownerTarget: PatchTarget = track ? { trackId: track.id, graph } : group ? { groupId: group.id } : { master: true }
   const domain = graph === 'notes' ? 'notes' : 'audio'
+  // The engine reports this owner's modulated parameters while the editor is open (the note graph has no routes).
+  useWatchParams(graph === 'notes' ? null : ownerId)
   const modules = useProjectStore((state) => state.project.modules)
   const store = useProjectStore.getState
-  const setTrackVoices = useProjectStore((state) => state.setTrackVoices)
+  const setTrackLayout = useProjectStore((state) => state.setTrackLayout)
+  const setGroupLayout = useProjectStore((state) => state.setGroupLayout)
 
   const context = useActionContext()
   // The sub-patch open here, kept per graph for the session, so switching tracks and back finds it open again. A
   // module use's *Open module* sets it too.
   const graphId = graphKey(ownerId, graph)
   const path = useGraphViewStore((state) => state.paths[graphId]) ?? TOP_LEVEL
+  const uses = useGraphViewStore((state) => state.uses[graphId]) ?? TOP_LEVEL
   const [picked, setSelected] = useState<ReadonlySet<string>>(new Set())
   const interfaceOpen = useGraphViewStore((state) => state.moduleInterface)
   // In a narrow editor the property editor and the module's interface are a drawer over the canvas.
@@ -147,11 +142,46 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const known = livePath(path, (id) => modules.some((module) => module.id === id))
   const definition = modules.find((module) => module.id === known.at(-1))
   const target: PatchTarget = definition ? { moduleId: definition.id } : ownerTarget
+  // The graph the open module's use is in: the owner's own graph one level in, else the module above.
+  const hostDefinition = known.length > 1 ? modules.find((module) => module.id === known.at(-2)) : undefined
+  const host = hostDefinition ? hostDefinition.patch : track ? graphOf(track, graph) : group ? group.bus.fx : masterFx
+  // The uses the open levels were entered through name the parts in the engine's flat graph (`<use>/<use>/<part>`): the host's by the
+  // levels above the open one, the open module's by all of them. Where one is not known (a path set without it) the status can't be read.
+  const depth = known.length
+  const hostUse = depth <= 1 ? '' : flatUseId(uses, depth - 1)
+  const openUse = depth === 0 ? '' : flatUseId(uses, depth)
+  const hostPrefix = hostUse === undefined ? undefined : hostUse === '' ? '' : `${hostUse}/`
+  const openPrefix = openUse === undefined ? undefined : openUse === '' ? '' : `${openUse}/`
+  const hostWatched = useMemo(() => (depth > 0 && graph !== 'notes' && hostPrefix !== undefined ? { owner: ownerId, domain: graph, prefix: hostPrefix } : undefined), [depth, graph, ownerId, hostPrefix])
   const patch = definition ? definition.patch : track ? graphOf(track, graph) : group ? group.bus.fx : masterFx
   const scope = definition ? definition.id : `${ownerId}:${graph}`
+  // Where the status speaks for the cards: the owner's own graphs, not the inside of a module (its parts' ids need the use's path) nor a note graph.
+  const inModule = definition !== undefined
+  const watched = useMemo(() => (graph === 'notes' || (inModule && openPrefix === undefined) ? undefined : { owner: ownerId, domain: graph, prefix: openPrefix ?? '' }), [inModule, graph, ownerId, openPrefix])
+  // The width of every wire, from the counts the engine compiles with (the owner's layout, what it hands the graph, the samples' channels).
+  // Inside a module there is none: a module is one definition used in many places, each handing it something else, so what reaches
+  // its inputs is not known there and its wires are drawn by their ports' declared counts alone, with no downmix marks. A note graph's
+  // wires carry no sound. Worked out when the structure changes, not on a drag or a knob turn, so it is keyed on `wireKey` and what
+  // the ends depend on, not on object identity (a group bus's owner is a fresh object each render).
+  const samples = useProjectStore((state) => state.project.samples)
+  const sampleKey = samples.map((sample) => `${sample.id}:${sample.channels}`).join(',')
+  const ownerKey = !track ? (group ? endLayoutOf(group.bus) : '') : `${track.kind}:${endLayoutOf(track)}:${graph === 'fx' && track.kind === 'instrument' ? wireKey(track.patch) : ''}`
+  const latest = useRef({ patch, owner, samples })
+  latest.current = { patch, owner, samples }
+  const structure = wireKey(patch)
+  const widths = useMemo(() => {
+    if (graph === 'notes' || definition) return undefined
+    const { patch: current, owner: who, samples: infos } = latest.current
+    const played = new Map(infos.map((sample) => [sample.id, sample]))
+    return wireWidths(current, modules, graphEnds({ modules, samples: infos }, who === 'master' ? 'master' : who, graph, played), played)
+  }, [structure, ownerKey, sampleKey, modules, graph, definition])
   // Indicators show live values reported per track (a bus by its group's id, the master bus as `master`); a module's
   // inside has no track of its own.
   const readoutTrack = definition ? undefined : ownerId
+  // The kind of graph a wire is drawn in, for the gesture, the property editor and the sockets' tooltips (ADR-0004 rule 8): a
+  // note module's inside is a note graph wherever it is used, so its sockets take bindings only, as the engine bakes them; a
+  // module of controls and math only takes routes like a module of sound.
+  const domainOf = (current: Patch, library: ModuleLibrary): NodeDomain | undefined => wiringDomain(current, library, domain, definition)
 
   const enter = (next: readonly string[]) => useGraphViewStore.getState().setPath(graphId, next)
   // Another level shows nothing selected; nodes an action removed (a menu's Delete, Group) drop out of the selection.
@@ -207,8 +237,10 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
   const dropped = picker?.from
   const droppedNode = dropped && patch.nodes.find((node) => node.id === dropped.node)
   const droppedKind = droppedNode && describeNode(droppedNode, modules)?.outputs.find((port) => port.id === dropped.port)?.kind
+  // What the dropped wire carries: a pitch lands on a pitch parameter (`targetInput`).
+  const droppedMeaning = dropped && sourceMeaning(patch, dropped, modules)
   const droppedLabel = droppedNode && `${describeNode(droppedNode, modules)?.label ?? ''} ${describeNode(droppedNode, modules)?.outputs.find((port) => port.id === dropped?.port)?.label ?? ''}`.trim()
-  const accepts = (shape: ReturnType<typeof describeNode>) => dropped === undefined || (shape !== undefined && targetInput(shape, droppedKind) !== undefined)
+  const accepts = (shape: ReturnType<typeof describeNode>) => dropped === undefined || (shape !== undefined && targetInput(shape, droppedKind, droppedMeaning) !== undefined)
   const catalog: Catalog | null = picker
     ? buildCatalog(
         palette.filter((definition) => accepts(describeNode(createNode(definition.type, 0, 0), modules))),
@@ -242,8 +274,8 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
       const from = picker.from
       edit((current, library) => {
         const added = addNode(current, node)
-        const input = from && targetInput(describeNode(node, library)!, droppedKind)
-        return from && input ? connect(added, from, { node: node.id, port: input.id }, { modules: library }) : added
+        const input = from && targetInput(describeNode(node, library)!, droppedKind, droppedMeaning)
+        return from && input ? drawWire(added, from, { node: node.id, port: input.id }, { modules: library, domain: domainOf(added, library) }) : added
       })
       setSelected(new Set([node.id]))
     }
@@ -260,11 +292,11 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
     edit(() => made.patch)
     setSelected(new Set([made.controlId]))
   }
-  /** Removes every wire into one port (a socket may have several). */
-  const disconnectPort = (nodeId: string, portId: string) =>
+  /** Removes the wires into one port (a socket may have several); `bindingsOnly` leaves the routes, which add to the parameter's own value. */
+  const disconnectPort = (nodeId: string, portId: string, bindingsOnly = false) =>
     edit((current) =>
       current.connections
-        .filter((connection) => connection.to.node === nodeId && connection.to.port === portId)
+        .filter((connection) => connection.to.node === nodeId && connection.to.port === portId && !(bindingsOnly && connection.role === 'route'))
         .reduce((next, connection) => disconnect(next, connection.id), current),
     )
   const inputMenu = (nodeId: string, portId: string): readonly MenuEntry[] => {
@@ -273,8 +305,8 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
     if (!port) return []
     const wired = patch.connections.some((connection) => connection.to.node === nodeId && connection.to.port === portId)
     const entries: MenuEntry[] = []
-    // A parameter that is already wired has its value; a second wire would add to it, so the menu offers no new control.
-    if (port.param !== undefined && !wired) {
+    // A parameter that is already bound has its value; a second binding would add to it, so the menu offers no new control.
+    if (port.param !== undefined && !boundParams(patch, nodeId).has(port.param)) {
       entries.push({ label: 'Create knob', onSelect: () => createControl(nodeId, port.param!, 'knob') })
       entries.push({ label: 'Create slider', onSelect: () => createControl(nodeId, port.param!, 'slider') })
     }
@@ -302,17 +334,36 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
           </nav>
         )}
         {definition && (
-          <ModuleBar definition={definition} interfaceOpen={interfaceOpen} />
+          <ModuleBar definition={definition} interfaceOpen={interfaceOpen} host={host} watched={hostWatched} opened={uses[depth - 1] || undefined} />
         )}
         <div className={styles.toolbar}>
           {!definition && <strong>{title}</strong>}
           {!definition && graph === 'patch' && track?.kind === 'instrument' && (
-            <label className={styles.voices} title="Maximum simultaneous notes for this instrument">
-              Voices
-              <select value={track.voices} onChange={(event) => setTrackVoices(track.id, Number(event.target.value))}>
-                {VOICE_OPTIONS.map((count) => (
-                  <option key={count} value={count}>
-                    {count}
+            <VoicesPopover track={track} />
+          )}
+          {!definition && graph !== 'notes' && (
+            <label
+              className={styles.voices}
+              title={
+                owner === 'master'
+                  ? 'The master’s output is stereo'
+                  : `The channels of ${track ? 'this track’s' : 'this bus’s'} effects and strip: mono or stereo. A stereo signal reaching a mono end is downmixed (marked on the wire).`
+              }
+            >
+              Layout
+              <select
+                value={owner === 'master' ? 'stereo' : endLayoutOf(track ?? group!.bus)}
+                disabled={owner === 'master'}
+                onChange={(event) => {
+                  const layout = event.target.value
+                  if (!isEndLayout(layout)) return
+                  if (track) setTrackLayout(track.id, layout)
+                  else if (group) setGroupLayout(group.id, layout)
+                }}
+              >
+                {(owner === 'master' ? LAYOUT_OPTIONS.filter((option) => option.value === 'stereo') : LAYOUT_OPTIONS).map((option) => (
+                  <option key={option.value} value={option.value} disabled={option.later === true}>
+                    {option.later ? `${option.label} (later)` : option.label}
                   </option>
                 ))}
               </select>
@@ -345,7 +396,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             </button>
           )}
           {view === 'graph' && (
-            <label className={styles.socketsToggle} title="Show a socket for every parameter, so a wire can drive it (the wire replaces the parameter's value)">
+            <label className={styles.socketsToggle} title="Show a socket for every parameter, so a wire can drive it (a control's wire sets the value; where the parameter takes routes, any other signal's adds to it)">
               <input type="checkbox" checked={showSockets} onChange={(event) => setShowSockets(event.target.checked)} />
               Sockets
             </label>
@@ -408,6 +459,9 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             selected={selected}
             showStages={graph === 'patch'}
             showSockets={showSockets}
+            widths={widths}
+            routes={domainOf(patch, modules) !== 'notes'}
+            watched={watched}
             readoutTrack={readoutTrack}
             onSelectionChange={setSelected}
             onSetNodeParams={(id, changes) => {
@@ -424,7 +478,7 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
             }}
             onMoveNode={(id, x, y) => edit((current) => moveNode(current, id, x, y), `move:${scope}:${id}`)}
             inputMenu={inputMenu}
-            onConnect={(from, to) => edit((current, library) => connect(current, from, to, { modules: library }))}
+            onConnect={(from, to) => edit((current, library) => drawWire(current, from, to, { modules: library, domain: domainOf(current, library) }))}
             onDisconnect={(id) => edit((current) => disconnect(current, id))}
             onRequestAdd={({ anchor, at, from }) => setPicker({ anchor, at, fromButton: false, from })}
           />
@@ -437,12 +491,14 @@ export const GraphEditor = ({ owner, graph, aside }: GraphEditorProps) => {
               modules={modules}
               selected={selected}
               scope={scope}
+              domain={domainOf(patch, modules)}
+              routesIgnoredInNotes={routesIgnoredInNotes(patch, modules, definition)}
               controlOwner={definition ? undefined : controlOwner}
               controlDomain={graph}
               ownerTrackId={track?.id ?? group?.id ?? ''}
               edit={edit}
               onCreateControl={createControl}
-              onUnwire={(nodeId, paramId) => disconnectPort(nodeId, `param:${paramId}`)}
+              onUnwire={(nodeId, paramId) => disconnectPort(nodeId, `param:${paramId}`, true)}
             />
             {definition && interfaceOpen && <ModuleInterface definition={definition} />}
           </div>

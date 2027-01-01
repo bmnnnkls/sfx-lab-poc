@@ -83,7 +83,7 @@ test("a preset saved on one track lists and recalls onto another whose graph mat
     ...copied.project,
     tracks: [
       ...copied.project.tracks.map((track) => (track.id === copyId && track.kind === 'instrument' ? { ...track, patch: { ...track.patch, nodes: track.patch.nodes.map((node) => (node.id === 'filter' ? { ...node, params: { ...node.params, cutoff: 500 } } : node)) } } : track)),
-      { ...sweep, id: 'other', name: 'Other', clips: [null, null, null, null], patch: noteGraphFrom([{ id: 'osc', type: 'oscillator', params: { frequency: 220 } }, { id: 'out', type: 'output' }], ['osc.out>out.in']) },
+      { ...sweep, id: 'other', name: 'Other', clips: [null, null, null, null], patch: noteGraphFrom([{ id: 'osc', type: 'oscillator', params: { pitch: 57 } }, { id: 'out', type: 'output' }], ['osc.out>out.in']) },
     ],
   }
   await page.addInitScript(saved => { if (!localStorage.getItem('sfxlab:project')) localStorage.setItem('sfxlab:project', saved) }, serializeProject(project))

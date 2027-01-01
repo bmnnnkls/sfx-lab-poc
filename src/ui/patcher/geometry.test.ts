@@ -6,7 +6,7 @@ import { formatParam, fromSlider, snapToStep, toSlider } from '../shared/param-s
 describe('patcher geometry', () => {
   it('places inputs on the left edge and outputs on the right edge', () => {
     const node = { ...createNode('gain', 100, 50) }
-    const definition = requireNodeDefinition('gain')
+    const definition = describeNode(node)!
 
     expect(portPosition(node, definition, 'inputs', 'in').x).toBe(100)
     expect(portPosition(node, definition, 'outputs', 'out').x).toBe(100 + NODE_WIDTH)

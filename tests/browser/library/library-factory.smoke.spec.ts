@@ -6,7 +6,7 @@ const openFactory = async (page: Page): Promise<Locator> => {
   await openView(page, 'Library')
   const panel = libraryPanel(page)
   const factory = treeRow(panel, 'Factory')
-  await expect(factory).toHaveAttribute('aria-label', 'Factory, 49 items')
+  await expect(factory).toHaveAttribute('aria-label', 'Factory, 50 items')
   await factory.click()
   await factory.press('ArrowRight')
   return panel
@@ -24,10 +24,10 @@ test('the Factory shows its folders after My library, read-only, and previews a 
   await page.goto('/?starter')
   const panel = await openFactory(page)
   const roots = await panel.getByRole('treeitem', { level: 1 }).evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
-  expect(roots).toEqual(['Demo project', 'My library', 'Factory, 49 items', 'Trash'])
+  expect(roots).toEqual(['Demo project', 'My library', 'Factory, 50 items', 'Trash'])
   await expect(treeRow(panel, 'Factory')).toHaveAttribute('aria-description', 'Read-only')
   const folders = await panel.getByRole('treeitem', { level: 2 }).evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
-  expect(folders).toEqual(['Bass, 2 items', 'Clips', 'Drums, 8 items', 'Effects', 'Generative, 3 items', 'Keys and synths, 3 items', 'Note effects, 2 items', 'Starters, 5 items', 'Textures, 5 items'])
+  expect(folders).toEqual(['Bass, 2 items', 'Clips', 'Drums, 8 items', 'Effects', 'Generative, 3 items', 'Keys and synths, 3 items', 'Note effects, 2 items', 'Starters, 6 items', 'Textures, 5 items'])
 
   await opened(panel, 'Drums')
   const kick = itemRow(panel, 'Kick')

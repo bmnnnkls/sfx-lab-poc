@@ -1,33 +1,50 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../sample'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
+import { MAX_BLOCK_FRAMES } from '../block'
 import { requireNodeDefinition } from '../registry'
+import { probeOf } from '../probe'
 import { DelayTap, delayTiming, DELAY_DIVISIONS, MAX_DELAY_SECONDS } from './delay-timing'
+import { voiceFacts } from '../voice-facts'
 
 const divisionOf = (label: string) => DELAY_DIVISIONS.findIndex(d => d.label === label)
 const run = (type: string, values: Record<string, number>, rate: number, frames: number, options: {
   tempo?: number; changeAt?: number; nextTempo?: number; blocks?: number; signal?: (i: number, channel: number) => number
 } = {}) => {
-  const node = requireNodeDefinition(type).create(rate)
-  for (const [id, value] of Object.entries(values)) node.setParam(id, value)
+  const node = probeOf(requireNodeDefinition(type), rate)
+  for (const [id, value] of Object.entries(values)) node.set(id, value)
   const left = new Float32Array(frames), right = new Float32Array(frames)
-  const input = new Float32Array(STEREO_FRAMES), output = new Float32Array(STEREO_FRAMES)
+  const input = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)], output = [new Float32Array(MAX_BLOCK_FRAMES), new Float32Array(MAX_BLOCK_FRAMES)]
   const samples = new SampleBank()
   for (let start = 0; start < frames;) {
     const length = Math.min(options.blocks ?? 128, frames - start, start < (options.changeAt ?? Infinity) ? (options.changeAt ?? Infinity) - start : Infinity)
-    input.fill(0); output.fill(0)
+    for (const channel of [...input, ...output]) channel.fill(0)
     for (let i = 0; i < length; i++) {
-      input[i] = options.signal ? options.signal(start + i, 0) : Number(start + i === 0)
-      input[RIGHT + i] = options.signal ? options.signal(start + i, 1) : Number(start + i === 0)
+      input[0]![i] = options.signal ? options.signal(start + i, 0) : Number(start + i === 0)
+      input[1]![i] = options.signal ? options.signal(start + i, 1) : Number(start + i === 0)
     }
-    node.process({ frames: length, sampleRate: rate, tempo: start >= (options.changeAt ?? Infinity) ? options.nextTempo : options.tempo, samples, note: { frequency: 0, velocity: 0, gate: false, trigger: 0 } }, [input], [output])
-    left.set(output.subarray(0, length), start); right.set(output.subarray(RIGHT, RIGHT + length), start)
+    node.process({ frames: length, sampleRate: rate, tempo: start >= (options.changeAt ?? Infinity) ? options.nextTempo : options.tempo, samples, voice: voiceFacts({ frequency: 0, velocity: 0, gate: false, trigger: 0 }) }, [input], [output])
+    left.set(output[0]!.subarray(0, length), start); right.set(output[1]!.subarray(0, length), start)
     start += length
   }
   return { left, right }
 }
 
 describe('bounded musical delay timing', () => {
+  it('names a division by its note value, 1/1 being four beats (I5 decision 22): every index and its beats as before, three labels and their dotted and triplet forms renamed', () => {
+    const bases: ReadonlyArray<readonly [string, number]> = [['1/32', 1 / 8], ['1/16', 1 / 4], ['1/8', 1 / 2], ['1/4', 1], ['1/2', 2], ['1/1', 4], ['2/1', 8], ['4/1', 16]]
+    expect(DELAY_DIVISIONS.map((division) => [division.label, division.beats])).toEqual([
+      ['Time in beats', 0],
+      ...bases.flatMap(([label, beats]) => [[label, beats], [`${label} dotted`, beats * 1.5], [`${label} triplet`, (beats * 2) / 3]]),
+    ])
+    // The renamed ones at the indices they had as `1 bar`, `2 bars` and `4 bars`: a saved project keeps its division.
+    expect([16, 17, 18, 19, 20, 21, 22, 23, 24].map((index) => DELAY_DIVISIONS[index]?.label)).toEqual(['1/1', '1/1 dotted', '1/1 triplet', '2/1', '2/1 dotted', '2/1 triplet', '4/1', '4/1 dotted', '4/1 triplet'])
+    expect(DELAY_DIVISIONS.some((division) => division.label.includes('bar'))).toBe(false)
+    // The delay and the ping-pong read the one list.
+    for (const type of ['delay', 'pingPong']) expect(requireNodeDefinition(type).params.find((spec) => spec.id === 'division')?.options, type).toEqual(DELAY_DIVISIONS.map((division) => division.label))
+    expect(delayTiming({ sync: 1, division: 16 }, { tempo: 120 })).toMatchObject({ seconds: 2, label: '1/1' })
+    expect(delayTiming({ sync: 1, division: 19 }, { tempo: 120 })).toMatchObject({ seconds: 4, label: '2/1' })
+  })
+
   it.each([40, 90, 120, 240])('resolves every straight/dotted/triplet division at %s BPM', tempo => {
     DELAY_DIVISIONS.forEach((division, index) => {
       const result = delayTiming({ sync: 1, division: index, time: 0.75 }, { tempo })
@@ -40,11 +57,11 @@ describe('bounded musical delay timing', () => {
   it('keeps free seconds and numeric beats, with safe tempo fallback', () => {
     expect(delayTiming({ time: 1.9, sync: 0, division: 24 }, { tempo: 40 }).seconds).toBe(1.9)
     for (const tempo of [undefined, 0, NaN, Infinity]) expect(delayTiming({ time: 0.75, sync: 1 }, { tempo }).seconds).toBe(0.375)
-    expect(delayTiming({ sync: 1, division: divisionOf('4 bars dotted') }, { tempo: 40 })).toMatchObject({ seconds: 8, requested: 36, capped: true })
-    expect(delayTiming({ sync: 1, division: divisionOf('4 bars') }, { tempo: 120 }).capped).toBe(false)
+    expect(delayTiming({ sync: 1, division: divisionOf('4/1 dotted') }, { tempo: 40 })).toMatchObject({ seconds: 8, requested: 36, capped: true })
+    expect(delayTiming({ sync: 1, division: divisionOf('4/1') }, { tempo: 120 }).capped).toBe(false)
   })
   for (const type of ['delay', 'pingPong']) {
-    it.each([[40, '1/8', 0.75], [90, '1/8 dotted', 0.5], [120, '1/4 triplet', 1 / 3], [240, '2 bars', 2]] as const)(`${type}: impulse at %s BPM / %s agrees within one sample`, (tempo, label, seconds) => {
+    it.each([[40, '1/8', 0.75], [90, '1/8 dotted', 0.5], [120, '1/4 triplet', 1 / 3], [240, '2/1', 2]] as const)(`${type}: impulse at %s BPM / %s agrees within one sample`, (tempo, label, seconds) => {
       const division = divisionOf(label), rate = 48000
       const { left, right } = run(type, { sync: 1, division, mix: 1, feedback: 0.5 }, rate, Math.ceil(seconds * rate * 2 + 10), { tempo })
       const first = left.findIndex(v => Math.abs(v) > 0.05)
@@ -77,7 +94,7 @@ describe('bounded musical delay timing', () => {
       expect(largest).toBeLessThanOrEqual(0.051)
     })
     it(`${type}: caps the actual impulse at capacity rather than wrapping it`, () => {
-      const { left } = run(type, { sync: 1, division: divisionOf('4 bars dotted'), mix: 1, feedback: 0 }, 1000, 8100, { tempo: 40 })
+      const { left } = run(type, { sync: 1, division: divisionOf('4/1 dotted'), mix: 1, feedback: 0 }, 1000, 8100, { tempo: 40 })
       expect(left.findIndex(v => v > 0.1)).toBe(MAX_DELAY_SECONDS * 1000)
     })
     it(`${type}: free seconds ignore tempo edits and preserve tails`, () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createDefaultFxGraph, createDefaultNoteGraph, type Patch } from '../patch'
 import { type ArrangementClip, type AudioClip, createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const RATE = 48000
 const AMPLITUDE = 0.2
@@ -19,7 +20,7 @@ const HELD = Math.tanh(0.1)
 const setup = (regions: readonly ArrangementClip[], bpm = 120, sample?: Float32Array) => {
   const engine = new Engine(RATE)
   engine.apply({ type: 'transport/setTempo', bpm })
-  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch: gatePatch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 0.1, voices: 8 })
+  engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'synth', patch: gatePatch, noteGraph: createDefaultNoteGraph(), fx: createDefaultFxGraph(), clips: [], volume: 0.1, voices: defaultVoiceSettings(8) })
   engine.apply({ type: 'track/add', kind: 'audio', trackId: 'audio', fx: createDefaultFxGraph(), clips: [], volume: 1 })
   if (sample) engine.apply({ type: 'sample/add', sample: { id: SAMPLE_ID, sampleRate: RATE, channels: [sample] } })
   engine.apply({ type: 'arrangement/set', clips: regions })

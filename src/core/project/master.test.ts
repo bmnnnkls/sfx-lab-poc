@@ -16,7 +16,7 @@ describe('the master bus in the project', () => {
   })
 
   it('is edited through the same path as every other graph', () => {
-    const next = addNodes(demo, { id: 'r', type: 'stereoReverb' })
+    const next = addNodes(demo, { id: 'r', type: 'reverb' })
     expect(patchAt(next, { master: true })!.nodes).toHaveLength(3)
     expect(next.tracks).toBe(demo.tracks)
     expect(editPatchAt(demo, { master: true }, (fx) => fx)).toBe(demo) // no change, same project

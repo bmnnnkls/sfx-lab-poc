@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { describeNode } from '../patch'
 import { knob, led, meter, moduleOf, patchOf, toggle, useModule, xyPad } from './builder'
+import { instrumentTrack } from './tracks'
 import { chordNotes, clipOf, drumNotes, heldClip, lineNotes, pitchOf } from './score'
 
 describe('patchOf', () => {
@@ -12,7 +13,7 @@ describe('patchOf', () => {
         { id: 'amp', type: 'gain' },
         { id: 'out', type: 'output' },
       ],
-      ['note.frequency>osc.freq', 'osc.out>amp.in', 'amp.out>out.in'],
+      ['note.pitch>osc.param:pitch', 'osc.out>amp.in', 'amp.out>out.in'],
     )
 
   it('wires nodes by readable id and gives wires stable ids', () => {
@@ -42,6 +43,41 @@ describe('patchOf', () => {
     expect(x('level')).toBe(x('a'))
   })
 
+  describe('routes (@depth)', () => {
+    const nodes = [{ id: 'lfo', type: 'lfo' }, { id: 'filter', type: 'filter' }, { id: 'mul', type: 'multiply' }]
+    const route = (suffix: string) => patchOf(nodes, [`lfo.out>filter.param:cutoff${suffix}`]).connections[0]!
+
+    it('reads @depth as a route, and u or b as its polarity', () => {
+      expect(route('@0.3')).toMatchObject({ role: 'route', depth: 0.3 })
+      expect('polarity' in route('@0.3')).toBe(false)
+      expect(route('@-0.3u')).toMatchObject({ role: 'route', depth: -0.3, polarity: 'unipolar' })
+      expect(route('@0.3b')).toMatchObject({ role: 'route', depth: 0.3, polarity: 'bipolar' })
+      expect(route('@1')).toMatchObject({ depth: 1 })
+      expect(route('@-.5')).toMatchObject({ depth: -0.5 })
+      expect(Object.is(route('@-0').depth, 0)).toBe(true)
+    })
+
+    it('fails clearly on a malformed or out-of-range depth', () => {
+      for (const bad of ['@', '@abc', '@0.3x', '@0.3ub', '@1.5', '@-2b', '@0.3@0.2', '@ 0.3', '@--1']) {
+        expect(() => route(bad), bad).toThrow(/Bad route depth|Bad wire/)
+      }
+      expect(() => route('@')).toThrow(/@0\.3, @-0\.3u, @0\.3b/)
+    })
+
+    it('is refused in a note graph, where the same wire is fine as a binding or without saying so', () => {
+      const notes = [{ id: 'k', type: 'control' }, { id: 't', type: 'transpose' }]
+      expect(() => patchOf(notes, ['k.out>t.param:semitones@0.5'], { domain: 'notes' })).toThrow(/a route goes into a parameter socket/)
+      expect(patchOf(notes, ['k.out>t.param:semitones@0.5']).connections[0]).toMatchObject({ role: 'route', depth: 0.5 })
+      expect(patchOf(notes, ['k.out>t.param:semitones'], { domain: 'notes' }).connections[0]).not.toHaveProperty('role')
+    })
+
+    it('says why a route cannot be made', () => {
+      expect(() => patchOf(nodes, ['lfo.out>filter.in@0.3'])).toThrow(/a route goes into a parameter socket/)
+      expect(() => patchOf(nodes, ['lfo.out>mul.param:a@0.3'])).toThrow(/a route goes into a parameter socket/)
+      expect(() => patchOf(nodes, ['lfo.out>filter.param:cutoff', 'lfo.out>filter.param:cutoff@0.3'])).toThrow(/wired twice/)
+    })
+  })
+
   it('prefixes node and wire ids, so ids stay unique across the graphs of a track', () => {
     const patch = patchOf([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in'], { prefix: 'fx_' })
     expect(patch.nodes.map((node) => node.id)).toEqual(['fx_in', 'fx_out'])
@@ -50,10 +86,12 @@ describe('patchOf', () => {
 
   it('starts every node at its defaults and applies only what was given', () => {
     const osc = chain().nodes.find((node) => node.id === 'osc')!
-    expect(osc.params).toEqual(Object.fromEntries(describeNode(osc)!.params.map((param) => [param.id, param.default])))
+    // Every default but the switch, which is never filled (absent is on; ADR-0008 rule 1).
+    expect(osc.params).toEqual(Object.fromEntries(describeNode(osc)!.params.filter((param) => param.id !== 'active').map((param) => [param.id, param.default])))
+    expect(osc.params.active).toBeUndefined()
     const tuned = patchOf([{ id: 'f', type: 'filter', params: { cutoff: 300 } }], []).nodes[0]!
     expect(tuned.params.cutoff).toBe(300)
-    expect(tuned.params.resonance).toBeCloseTo(0.707)
+    expect(tuned.params.res).toBe(0.3)
   })
 
   it('refuses what the sound could not use, and says what is wrong', () => {
@@ -62,7 +100,7 @@ describe('patchOf', () => {
     expect(() => patchOf(nodes, ['osc.out>amp.nope'])).toThrow(/no input "nope"/)
     expect(() => patchOf(nodes, ['osc.out>ghost.in'])).toThrow(/no node "ghost"/)
     expect(() => patchOf(nodes, ['osc.out>amp.in', 'osc.out>amp.in'])).toThrow(/twice/)
-    expect(() => patchOf(nodes, ['amp.out>osc.freq', 'osc.out>amp.in'])).toThrow(/loop/)
+    expect(() => patchOf(nodes, ['amp.out>osc.fm', 'osc.out>amp.in'])).toThrow(/loop/)
     expect(() => patchOf(nodes, ['osc-out-amp-in'])).toThrow(/from.port>to.port/)
     expect(() => patchOf([{ id: 'x', type: 'oscillator' }, { id: 'x', type: 'gain' }], [])).toThrow(/twice/)
     expect(() => patchOf([{ id: 'x', type: 'nonsense' }], [])).toThrow(/Unknown node type/)
@@ -212,5 +250,14 @@ describe('clips', () => {
 
   it('clipOf drops notes that start after the loop ends', () => {
     expect(clipOf('c', 'C', { notes: drumNotes('c', 'xxxxxxxx').notes, beats: 2 }, 1).notes).toHaveLength(4)
+  })
+})
+
+describe('instrumentTrack', () => {
+  it("refuses a note graph that holds a route, naming the track", () => {
+    const nodes = [{ id: 'k', type: 'control' }, { id: 't', type: 'transpose' }]
+    const spec = { id: 'x', name: 'Lead', patch: patchOf([], []), clips: {} }
+    expect(() => instrumentTrack({ ...spec, notes: patchOf(nodes, ['k.out>t.param:semitones@0.5']) }, 4)).toThrow(/Track "Lead": a note graph cannot hold a route/)
+    expect(instrumentTrack({ ...spec, notes: patchOf(nodes, ['k.out>t.param:semitones']) }, 4).noteGraph.connections).toHaveLength(1)
   })
 })

@@ -3,6 +3,7 @@ import {
   type NodeShape,
   type Patch,
   type PatchNode,
+  type WireWidth,
   type PatchTarget,
   type PortRef,
   MODULE_NODE_TYPE,
@@ -11,13 +12,15 @@ import {
   flattenPatch,
   resolveParams,
 } from '@core'
-import { type Subject, useGraphViewStore, useProjectStore } from '@state'
+import { type Subject, powerCodeOf, useGraphViewStore, useProjectStore, useStatusStore } from '@state'
 import { type PointerEvent, forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { NODE_WIDTH, type Point, nodeHeight } from './geometry'
 import { useDropTarget } from '../shared/drag'
 import { ActionMenu, type MenuEntry, useFocusSubjects } from '../shared/menu'
 import type { ParamChange } from '../panel/ControlWidget'
 import { NodeView } from './NodeView'
+import { type PowerLook, powerAttr, powerTip } from './power-look'
+import type { Watched } from './RoutingChoice'
 import { nodeTitles } from '@core'
 import { hasPreview, nodePreview } from './previews'
 import { drivenParams, visibleShape } from './visible-shape'
@@ -42,6 +45,12 @@ interface PatchCanvasProps {
   showStages: boolean
   /** Draw every parameter socket, not only the wired ones. */
   showSockets: boolean
+  /** What each wire carries and whether it is downmixed where it ends (`wireWidths`); absent in a note graph. */
+  widths?: ReadonlyMap<string, WireWidth>
+  /** Whether a socket here can take a route: not in a note graph or a note-domain module's inside (its tooltips say so). */
+  routes: boolean
+  /** Which owner's graph this is, where the status can speak for it (a track's or bus's patch or effects, the master's): absent inside a module and in a note graph. */
+  watched?: Watched
   /** Where indicator cards get their live value (see `PanelView`). */
   readoutTrack?: string
   onSelectionChange(selected: ReadonlySet<string>): void
@@ -68,6 +77,9 @@ export interface PatchCanvasHandle {
 
 /** Two presses on empty canvas this close in time and place are a double-click. */
 const NO_NODES: readonly string[] = []
+
+/** A card with no state of its own to show, for a node the looks don't list (a canvas with nothing watched lists none). */
+const NO_LOOK: PowerLook = {}
 
 const DOUBLE_MS = 450
 const DOUBLE_PX = 8
@@ -98,6 +110,9 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
   selected,
   showStages,
   showSockets,
+  widths,
+  routes,
+  watched,
   readoutTrack,
   onSetNodeParams,
   onSelectionChange,
@@ -229,6 +244,31 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
   }, [patch, tempo])
   const titles = useMemo(() => nodeTitles(patch, modules), [patch, modules])
   const visible = patch.nodes.filter((node) => shapes.has(node.id))
+  // The engine's state of each part (`EngineStatus.power`): the reading keeps its identity while the codes stay as they are.
+  const reading = useStatusStore((state) => (watched === undefined ? null : state.power))
+  // The flattened graph, for the tooltips' readers and feeders: once per patch while a status is read, not at every change of a code.
+  const reported = reading !== null
+  const flat = useMemo(() => (reported ? flattenPatch(patch, modules) : undefined), [reported, patch, modules])
+  // Each card's look is kept while its own state and words are the same, so a note starting elsewhere changes no other card's props.
+  const lastLooks = useRef<ReadonlyMap<string, PowerLook>>(new Map())
+  const looks = useMemo(() => {
+    const result = new Map<string, PowerLook>()
+    const codeOf = (id: string) => (watched === undefined ? undefined : powerCodeOf(reading, watched.owner, watched.domain, `${watched.prefix ?? ''}${id}`))
+    // A part inside a module use has no title here: it goes by what it is.
+    const titleOf = (id: string) => {
+      const inner = flat?.nodes.find((node) => node.id === id)
+      return titles.get(id) ?? (inner && describeNode(inner, modules)?.label) ?? id
+    }
+    for (const node of patch.nodes) {
+      const code = codeOf(node.id)
+      const tip = flat === undefined ? undefined : powerTip(node.id, code, { flat, shown: patch, codeOf, titleOf })
+      const look: PowerLook = { power: powerAttr(node, code), ...(tip === undefined ? {} : { tip }) }
+      const before = lastLooks.current.get(node.id)
+      result.set(node.id, before !== undefined && before.power === look.power && before.tip === look.tip ? before : look)
+    }
+    lastLooks.current = result
+    return result
+  }, [patch, modules, reading, watched, titles, flat])
 
   const width = Math.max(...visible.map((node) => node.x + NODE_WIDTH), 0) + PADDING
   const height =
@@ -371,7 +411,7 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
           data-testid="patch-surface"
         >
-          <WireLayer patch={patch} shapes={shapes} pending={pending} onDisconnect={onDisconnect} />
+          <WireLayer patch={patch} shapes={shapes} widths={widths} modules={modules} pending={pending} onDisconnect={onDisconnect} />
           {visible.map((node) => (
             <NodeView
               key={node.id}
@@ -379,10 +419,13 @@ export const PatchCanvas = forwardRef<PatchCanvasHandle, PatchCanvasProps>(funct
               zoom={view.zoom}
               shape={shapes.get(node.id)!}
               title={titles.get(node.id) ?? node.type}
+              look={looks.get(node.id) ?? NO_LOOK}
+              watched={watched}
               picture={pictures.get(node.id)}
               readoutTrack={readoutTrack}
               onSetParams={(changes) => onSetNodeParams(node.id, changes)}
               driven={drivenParams(node.id, shapes.get(node.id)!, patch, (id) => titles.get(id) ?? '')}
+              routes={routes}
               inputMenu={(portId) => inputMenu(node.id, portId)}
               shared={isShared(node)}
               selected={selected.has(node.id)}

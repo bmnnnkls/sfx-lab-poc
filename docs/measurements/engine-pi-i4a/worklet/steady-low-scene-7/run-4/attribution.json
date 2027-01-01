@@ -1,0 +1,66 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 0,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 21676,
+      "p50": 0.462,
+      "p99": 1.244,
+      "max": 2.493,
+      "over": 0
+    },
+    "slices": {
+      "count": 0,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21676,
+      "p50": 0.462,
+      "p99": 1.244,
+      "max": 2.493,
+      "over": 0
+    },
+    "overQuantum": []
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.030357,
+        "ms": 28.974,
+        "openingCallbackMs": 0.349,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 0.679
+          }
+        ],
+        "cause": "collection"
+      }
+    ],
+    "afterStart": 0,
+    "byCause": {
+      "command": 0,
+      "collection": 0,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 0,
+    "handlerMs": {
+      "count": 0,
+      "over": 0
+    }
+  },
+  "collections": {
+    "major": 0,
+    "minor": 32
+  }
+}

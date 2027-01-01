@@ -37,10 +37,22 @@ describe('return/master automation slots', () => {
     expect(e.status().masterAutomation?.startBeat).toBe(4)
     expect(e.status().automationOverrides).toEqual([{ target: ret, value: 0.2 }])
     expect(value(e, master)).toBeCloseTo(0, 5)
-    e.apply({ type: 'scene/launch', scene: 1 }); render(e, BEAT * 4 + 1)
+    e.apply({ type: 'scene/launch', scene: 1 })
+    const across = render(e, BEAT * 4 + 1)
     expect(e.status().automation).toEqual([])
     expect(e.status().automationOverrides).toEqual([])
     expect(e.status().masterAutomation?.playingClipId).toBeNull()
+    // The slots stop at the bar (frame 32000, the last frame but one) and hand their bases back from where they left the faders:
+    // the master's sweep at 15999 frames into its 3-beat loop, the return's override 0.2. Each ramps over 10 ms (80 frames at
+    // 8 kHz; ADR-0004 "Rates and smoothing" rule 4), to 0.8 and 0.5. Scene 1's clip starts its note there too, silent for its
+    // first frame.
+    const after = [...across.subarray(across.length - 2), ...render(e, 100)]
+    const master0 = (15999 % (BEAT * 3)) / (BEAT * 3)
+    for (let k = 2; k <= after.length; k++) {
+      const t = Math.min(k, 80) / 80
+      const mv = master0 + (0.8 - master0) * t, rv = 0.2 + (0.5 - 0.2) * t
+      expect(after[k - 1], `frame ${k} of the hand-back`).toBeCloseTo(Math.tanh((0.2 + 0.2 * rv) * mv), 5)
+    }
     expect(render(e, 1)[0]).toBeCloseTo(Math.tanh(0.3 * 0.8), 5)
   })
   it('cancels an idle queued launch when an empty slot is launched before rendering', () => {
@@ -66,11 +78,22 @@ describe('return/master automation slots', () => {
     const changed = setAutomationSlot(p, master.owner, 0, { ...slot(master, 3), name: 'Edited' })
     diffProject(p, changed).forEach((c) => e.apply(c)); render(e, 1)
     expect(e.status().masterAutomation?.startBeat).toBeCloseTo(0, 9)
+    // Where the lanes leave the faders: their last frames, which the readouts show.
+    const master0 = value(e, master)!, return0 = value(e, ret)!
     e.apply({ type: 'automation/overrides', values: [{ target: master, value: 0.1 }, { target: ret, value: 0.1 }] })
     const cleared = setAutomationSlot(setAutomationSlot(changed, master.owner, 0, null), ret.owner, 0, null)
-    diffProject(changed, cleared).forEach((c) => e.apply(c)); render(e, 1)
+    diffProject(changed, cleared).forEach((c) => e.apply(c))
+    const first = render(e, 1)
     expect(e.status().automationOverrides).toEqual([])
     expect(e.status().automation).toEqual([])
+    // The lanes hand their bases back as sets from outside (the overrides went with the slots), which ramp from there over 10 ms
+    // (80 frames at 8 kHz; ADR-0004 "Rates and smoothing" rule 4) to 0.8 and 0.5.
+    const after = [...first, ...render(e, 100)]
+    for (let k = 1; k <= after.length; k++) {
+      const t = Math.min(k, 80) / 80
+      const mv = master0 + (0.8 - master0) * t, rv = return0 + (0.5 - return0) * t
+      expect(after[k - 1], `frame ${k} of the hand-back`).toBeCloseTo(Math.tanh((0.2 + 0.2 * rv) * mv), 5)
+    }
     expect(render(e, 1)[0]).toBeCloseTo(Math.tanh(0.3 * 0.8), 5)
   })
   it('keeps return removal local and removes send mappings/lanes referencing the deleted return', () => {

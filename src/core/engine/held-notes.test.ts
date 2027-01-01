@@ -4,6 +4,7 @@ import { createClip, createNote } from '../project'
 import type { EngineCommand } from './commands'
 import { Engine } from './engine'
 import type { LiveNoteAddress } from './live-notes'
+import { defaultVoiceSettings } from '../project'
 
 const RATE = 48000
 const BEAT = 24000
@@ -24,7 +25,7 @@ const setup = (graph = createDefaultNoteGraph(), voices = 8, patch = gatePatch) 
   const engine = new Engine(RATE)
   const clip = createClip('held', 4, [createNote(60, 0, 3, 1)])
   const add = (trackId: string, noteGraph = graph, volume = 0.1) => engine.apply({
-    type: 'track/add', kind: 'instrument', trackId, patch, noteGraph, voices,
+    type: 'track/add', kind: 'instrument', trackId, patch, noteGraph, voices: defaultVoiceSettings(voices),
     fx: createDefaultFxGraph(), clips: [clip], volume,
   })
   add('a')
@@ -262,19 +263,66 @@ describe('held-note engine input', () => {
     expect(peak(render(engine, BEAT * 2))).toBe(0)
   })
 
-  it.each(['patch', 'voices', 'graph', 'bypass', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
+  // A rebuilding `track/setVoices` no longer ends the notes since I4a's step 4: the count, the lanes and the spread are built by identity
+  // (ADR-0010 rule 2), below in "track/setVoices and held notes".
+  it.each(['graph', 'remove', 'replace'] as const)('cleans up %s rebuilds and transitive Track notes readers', (change) => {
     const { engine, add } = setup(chain(['echo']))
     const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
     add('b', tap('a')); add('c', tap('b'))
     on(engine, address('a'))
     expect(level(engine)).toBeGreaterThan(oneVoice * 2)
-    if (change === 'patch') engine.apply({ type: 'track/setPatch', trackId: 'a', patch: gatePatch })
-    if (change === 'voices') engine.apply({ type: 'track/setVoices', trackId: 'a', voices: 2 })
     if (change === 'graph') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: createDefaultNoteGraph() })
-    if (change === 'bypass') engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, bypassed: true } : node) } })
     if (change === 'remove') engine.apply({ type: 'track/remove', trackId: 'a' })
     if (change === 'replace') add('a')
     expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+  })
+
+  // The `bypass` row of the rebuilds above until I4b step 5, when a bypass restarted the graph and ended the notes of the track and of every
+  // track reading it: now a switch is a value (ADR-0008 rule 19), which rebuilds nothing and ends no note but those the switched echo made.
+  it('a switch into bypass rebuilds nothing and ends no note but what the switched effect made, in the track and in its transitive Track notes readers', () => {
+    const { engine, add } = setup(chain(['echo']))
+    // The readers pass what they read straight on (an echo of their own would play its repeats of a's note, as it should), and b plays its
+    // own notes too.
+    const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'o', type: 'noteOut' }], ['t.out>o.in'])
+    const own = noteGraphFrom([{ id: 'c', type: 'clipNotes' }, { id: 't', type: 'trackNotes', trackId: 'a', params: { tap: 1 } }, { id: 'o', type: 'noteOut' }], ['c.out>o.in', 't.out>o.in'])
+    add('b', own); add('c', tap('b'))
+    on(engine, address('a'))
+    // A note of the reader's own, which a rebuild of 'a' used to end (b reads a), and c with it.
+    on(engine, address('own'), 72, 'b')
+    expect(level(engine)).toBeCloseTo(Math.tanh(0.1 * 5), 6)
+    const bypassed = { ...chain(['echo']), nodes: chain(['echo']).nodes.map((node) => node.id === 'e0' ? { ...node, params: { ...node.params, active: 0 }, whenInactive: 'bypass' as const } : node) }
+    engine.apply({ type: 'track/setNoteGraph', trackId: 'a', graph: bypassed })
+    // The echo released the held note it passed on, through a, b and c; the key is not struck again; b's own note goes on, in b and c.
+    expectVoices(engine, 2)
+    off(engine, address('own'), 'b')
+    expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+    // Pressed again, the key passes the bypassed echo and sounds in all three; released, nothing is left.
+    on(engine, address('again'))
+    expectVoices(engine, 3)
+    off(engine, address('again'))
+    expect(peak(render(engine, BEAT * 5, 157))).toBe(0)
+  })
+
+  it.each([
+    ['the same plan', gatePatch],
+    ['an unheard node added', { ...gatePatch, nodes: [...gatePatch.nodes, { id: 'loose', type: 'lfo', x: 0, y: 0, params: {} }] }],
+  ] as const)('a patch rebuild (%s), installed by identity, keeps the notes of the track and of its transitive Track notes readers, and their note-offs end them', (_, edit) => {
+    // Before I4a's step 3 a `track/setPatch` cleaned these up as the other rebuilds above do; now its notes go on (ADR-0010 rule 3).
+    const tap = (source: string) => noteGraphFrom([{ id: 't', type: 'trackNotes', trackId: source, params: { tap: 1 } }, { id: 'e', type: 'echo' }, { id: 'o', type: 'noteOut' }], ['t.out>e.in', 'e.out>o.in'])
+    const [edited, twin] = [setup(chain(['echo'])), setup(chain(['echo']))].map(({ engine, add }) => {
+      add('b', tap('a')); add('c', tap('b'))
+      on(engine, address('a'))
+      return engine
+    }) as [Engine, Engine]
+    expect(level(edited)).toBeGreaterThan(oneVoice * 2)
+    level(twin)
+    // Every node kept, nothing heard changed, nothing to duck: the edited engine is the twin bit for bit, through the note-off.
+    edited.apply({ type: 'track/setPatch', trackId: 'a', patch: edit })
+    expect(Array.from(render(edited, BEAT * 2, 157))).toEqual(Array.from(render(twin, BEAT * 2, 157)))
+    off(edited, address('a'))
+    off(twin, address('a'))
+    expect(Array.from(render(edited, BEAT * 5, 157))).toEqual(Array.from(render(twin, BEAT * 5, 157)))
+    expect(peak(render(edited, BEAT, 157))).toBe(0)
   })
 
   it('structural cleanup preserves unrelated tracks', () => {
@@ -376,5 +424,57 @@ describe('held-note engine input', () => {
     on(engine, address('bad'), 60, 'absent')
     on(engine, address('bad'), NaN)
     off(engine, address('json')); expectVoices(engine, 0)
+  })
+})
+
+describe('track/setVoices and held notes', () => {
+  const held = (command?: EngineCommand): Float32Array => {
+    const { engine } = setup()
+    on(engine, address('n'))
+    render(engine)
+    if (command) engine.apply(command)
+    return render(engine, 4096, 173)
+  }
+
+  it('leaves a held note sounding through a change of any setting that is not structural (decision 8)', () => {
+    const base = defaultVoiceSettings(8)
+    const without = held()
+    expect(peak(without)).toBeGreaterThan(0.05)
+    const live = [
+      { ...base, mode: 'mono' as const },
+      { ...base, mode: 'legato' as const, priority: 'high' as const },
+      { ...base, glide: { mode: 'always' as const, time: 2, unit: 'perOctave' as const } },
+      { ...base, unison: { ...base.unison, detune: 60, blend: 0.2, spread: 0.9 } },
+      // With one lane the spread sums nothing: across 0 it rebuilds nothing either.
+      { ...base, unison: { ...base.unison, spread: 0 } },
+    ]
+    for (const voices of live) expect(held({ type: 'track/setVoices', trackId: 'a', voices })).toEqual(without)
+  })
+
+  it('with unison lanes, a spread change across 0 rebuilds and one on the same side of it does not (decision 8): the note goes on through both', () => {
+    const lanes = { ...defaultVoiceSettings(8), unison: { lanes: 4, detune: 20, spread: 0.5, blend: 1 } }
+    const engine = new Engine(RATE)
+    engine.apply({ type: 'track/add', kind: 'instrument', trackId: 'a', patch: gatePatch, noteGraph: createDefaultNoteGraph(), voices: lanes, fx: createDefaultFxGraph(), clips: [], volume: 0.1 })
+    on(engine, address('n'))
+    render(engine)
+    const sounding = level(engine)
+    expect(sounding).toBeGreaterThan(0.05)
+    // The gains ramp to the new spread over 10 ms, and the note goes on.
+    engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0.9, detune: 40 } } })
+    render(engine, 1024)
+    expect(level(engine)).toBeGreaterThan(0.05)
+    // Across 0 the instrument is rebuilt, by identity under one dip where its shared side changes width (ADR-0010 rule 2): until I4a's
+    // step 4 the track's notes ended there, and this was silent.
+    engine.apply({ type: 'track/setVoices', trackId: 'a', voices: { ...lanes, unison: { ...lanes.unison, spread: 0 } } })
+    render(engine, 512)
+    expect(peak(render(engine, 1024))).toBeGreaterThan(0.05)
+  })
+
+  it('keeps the track’s notes when the count or the lanes change: those rebuild, by identity (ADR-0010 rule 2)', () => {
+    const base = defaultVoiceSettings(8)
+    // Until I4a's step 4 these ended the notes where the rebuild was installed, after the mix ducked, and this was silent.
+    for (const voices of [defaultVoiceSettings(4), { ...base, unison: { ...base.unison, lanes: 3 } }]) {
+      expect(peak(held({ type: 'track/setVoices', trackId: 'a', voices }).subarray(512))).toBeGreaterThan(0.05)
+    }
   })
 })

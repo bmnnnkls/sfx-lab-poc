@@ -15,16 +15,25 @@ export const axisParams = (prefix: '' | 'x' | 'y', label: string, initial: numbe
   const named = (text: string) => (label === '' ? text : `${label} ${text.toLowerCase()}`)
   const range = { min: id('min'), max: id('max'), step: id('step'), curve: id('curve'), reset: id('default') }
   const unitFrom = prefix === 'y' ? ('unitY' as const) : ('unit' as const)
+  // The range, the step and the default have no knob range of their own (ADR-0005): they take bindings, no routes.
   return [
     { id: prefix === '' ? 'value' : prefix, label: label === '' ? 'Value' : label, min: -BOUND, max: BOUND, default: initial, range, unitFrom },
-    { id: id('min'), label: named('Min'), min: -BOUND, max: BOUND, default: 0, unitFrom },
-    { id: id('max'), label: named('Max'), min: -BOUND, max: BOUND, default: 1, unitFrom },
-    { id: id('curve'), label: named('Curve'), min: 0, max: CURVE_OPTIONS.length - 1, default: 0, step: 1, options: CURVE_OPTIONS },
-    { id: id('step'), label: named('Step'), min: 0, max: BOUND, default: 0, unitFrom },
+    { id: id('min'), label: named('Min'), min: -BOUND, max: BOUND, default: 0, unitFrom, bindingsOnly: true },
+    { id: id('max'), label: named('Max'), min: -BOUND, max: BOUND, default: 1, unitFrom, bindingsOnly: true },
+    // An enum is picked, not ramped.
+    { id: id('curve'), label: named('Curve'), min: 0, max: CURVE_OPTIONS.length - 1, default: 0, step: 1, options: CURVE_OPTIONS, smoothMs: 0 },
+    { id: id('step'), label: named('Step'), min: 0, max: BOUND, default: 0, unitFrom, bindingsOnly: true },
     // What "reset" returns to; the engine ignores it.
-    { id: id('default'), label: named('Default'), min: -BOUND, max: BOUND, default: initial, range, unitFrom },
+    { id: id('default'), label: named('Default'), min: -BOUND, max: BOUND, default: initial, range, unitFrom, bindingsOnly: true },
   ]
 }
+
+/** The offsets of an axis's parameters in the order `axisParams` lists them; an axis starts at 0 (a control, the pad's x) or 6 (the pad's y). */
+export const AXIS_SIZE = 6
+
+/** The output of the axis that starts at `base` in a node's held values (`HeldParams.current`): see `controlValue`. */
+export const axisValue = (current: Float64Array, base: number): number =>
+  controlValue(current[base] as number, current[base + 1] as number, current[base + 2] as number, current[base + 4] as number)
 
 /** A control's output: its value kept inside its range and, when it has a step, on it. Never NaN. */
 export const controlValue = (value: number, min: number, max: number, step: number): number => {

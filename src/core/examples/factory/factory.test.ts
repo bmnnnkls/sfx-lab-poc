@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { EFFECT_INPUTS, type LibraryCatalog, type LibraryItem, emptyLibrary, insertLibraryAsset, insertLibraryClip, isFactoryId, saveLibraryFolder, validateLibraryCatalog } from '../../library'
-import { randomizeParams } from '../../patch'
 import { parseProject, serializeProject } from '../../persistence'
-import { type Project, createClip, createDemoProject, createNote, createReturnTrack, createTrack } from '../../project'
-import { SLOW, allFinite, peak, renderScene } from '../test-helpers'
+import { type Project, createDemoProject, createReturnTrack, createTrack } from '../../project'
+import { SLOW, allFinite, peak } from '../test-helpers'
 import { FACTORY_CONTENT, createFactoryCatalog, factoryIdOf, factoryNotes, withStableIds } from '.'
+import { FACTORY_AUDIBLE_PEAK, FACTORY_PEAK_LIMIT, playHeldNote } from './held-note'
 
 const catalog = createFactoryCatalog()
 const sounds = catalog.items.filter((item) => 'revisionId' in item.content)
@@ -35,11 +35,11 @@ describe('the Factory catalog', () => {
     expect(() => validateLibraryCatalog(JSON.parse(JSON.stringify(catalog)))).not.toThrow()
   })
 
-  it('holds the table: 49 items, 12 clips, 5 starters, no presets or samples, and a description for each item', () => {
+  it('holds the table: 50 items, 12 clips, 6 starters, no presets or samples, and a description for each item', () => {
     expect(catalog.items).toHaveLength(FACTORY_CONTENT.length)
     expect(catalog.items.map((item) => item.id)).toEqual(FACTORY_CONTENT.map(factoryIdOf))
     expect(catalog.items.filter((item) => item.content.kind === 'midi-clip')).toHaveLength(12)
-    expect(catalog.items.filter((item) => folderPath(item) === 'Starters').map((item) => item.name)).toEqual(['Basic synth', 'FM bell', 'Noise sweep', 'Sine sub', 'Synced delay'])
+    expect(catalog.items.filter((item) => folderPath(item) === 'Starters').map((item) => item.name)).toEqual(['Basic synth', 'FM bell', 'Noise sweep', 'Sine sub', 'Expressive lead', 'Synced delay'])
     expect(catalog.items.some((item) => item.content.kind === 'preset' || item.content.kind === 'sample')).toBe(false)
     expect(catalog.samples).toEqual([])
     expect(Object.keys(factoryNotes).sort()).toEqual(catalog.items.map((item) => item.id).sort())
@@ -114,27 +114,13 @@ describe('Factory items in a project', () => {
     if (parsed.ok) expect(parsed.warnings).toEqual([])
   })
 
-  /**
-   * The instrument alone on a track, holding one note for two bars: the generative ones play while it is held, and a rain
-   * that Randomize slowed to a drop a second needs a couple of bars to be heard at all (as Glass Rain's own test says).
-   */
-  const played = (item: LibraryItem, randomize: boolean) => {
-    const inserted = insertLibraryAsset({ ...createDemoProject(), tracks: [] }, catalog, item, { mode: 'new-track' }).project
-    const track = inserted.tracks[0]!
-    if (track.kind !== 'instrument') throw new Error('Not an instrument')
-    const pitch = /bass|sub/i.test(item.name) ? 40 : 60
-    const patch = randomize ? randomizeParams(track.patch, inserted.modules, { seed: 7, amount: 1 }) : track.patch
-    const project = { ...inserted, tracks: [{ ...track, patch, clips: [createClip('Held', 8, [createNote(pitch, 0, 8, 0.8)]), ...track.clips.slice(1)] }] }
-    return renderScene(project, 0, 2, 1)
-  }
-
   it.each(instruments.map((item) => [item.id, item] as const))('%s plays finite, audible and under full scale, and after a Randomize roll', { timeout: SLOW }, (_id, item) => {
     for (const randomize of [false, true]) {
-      const { left, right } = played(item, randomize)
+      const { left, right } = playHeldNote(catalog, item, randomize)
       const label = `${item.name}${randomize ? ' after Randomize' : ''}`
       expect(allFinite(left) && allFinite(right), label).toBe(true)
-      expect(peak(left, right), `${label} is audible`).toBeGreaterThan(0.001)
-      expect(peak(left, right), `${label} is not blown up`).toBeLessThan(0.97)
+      expect(peak(left, right), `${label} is audible`).toBeGreaterThan(FACTORY_AUDIBLE_PEAK)
+      expect(peak(left, right), `${label} is not blown up`).toBeLessThan(FACTORY_PEAK_LIMIT)
     }
   })
 })

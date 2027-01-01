@@ -6,7 +6,7 @@ import { Icon } from '../shared/icon'
 import { ActionMenu } from '../shared/menu'
 import { InPlaceRename, useRenaming } from '../shared/RenameField'
 import { GroupMuteSolo, useRoute } from '../shared/MuteSolo'
-import { EffectsBadge, FaderRow, OutputLine, PanControl, SendKnobs, type StripOwner, useEffectLabels } from './ChannelStrip'
+import { EffectsBadge, FaderRow, OutputLine, PanControl, SendKnobs, type StripOwner, useEffectLabels, useMonoDestination } from './ChannelStrip'
 import styles from './Mixer.module.css'
 
 const colourOf = (group: TrackGroup) => ({ '--group': `var(--group-${group.colour})` }) as CSSProperties
@@ -44,11 +44,12 @@ const GroupName = ({ group }: { group: TrackGroup }) => {
 export const BusStrip = ({ group, bus, count }: { group: TrackGroup; bus: GroupBus; count: number }) => {
   const selected = useSelectionStore((state) => state.groupId === group.id)
   const route = useRoute(group.id)
+  const monoDestination = useMonoDestination(route)
   const subject: SubjectOf<'group'> = { kind: 'group', groupId: group.id }
   // Presets and library effects land on the bus; a track or a group on the side it is over.
   const drop = useEdgeTarget(subject, 'x')
   const labels = useEffectLabels(bus.fx)
-  const strip: StripOwner = { owner: { kind: 'group', groupId: group.id }, name: group.name, volume: bus.volume, pan: bus.pan ?? 0, sends: bus.sends }
+  const strip: StripOwner = { owner: { kind: 'group', groupId: group.id }, name: group.name, volume: bus.volume, pan: bus.pan ?? 0, panInert: monoDestination, sends: bus.sends }
   return (
     <ActionMenu subject={subject}>
       <section

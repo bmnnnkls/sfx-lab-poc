@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { defaultVoiceSettings } from '../project'
+import { describe, expect, it, vi } from 'vitest'
 import { Engine } from './engine'
 import { renderProject } from './bounce'
+import { TrackRuntime } from './track-runtime'
 import { diffProject } from '../sync'
 import { type AutomationLane, type AutomationPoint, compileAutomation } from '../automation'
 import { type ControlTarget, controlFromNormalized, resolveControlTarget } from '../control'
 import { createClip, createEmptyProject, createNote, type InstrumentTrack, type Project } from '../project'
-import { noteGraphFrom, type Patch } from '../patch'
+import { type ModuleDefinition, addNode, connect, createModuleUse, createNode, drawWire, exposedPortId, noteGraphFrom, type Patch, wiringDomain } from '../patch'
+import { NOTE_ON, type NoteEvents } from '../session'
 const RATE = 8000, BEAT = RATE / 2
 const point = (beat: number, value: number, interpolation: 'linear' | 'hold' = 'linear'): AutomationPoint => ({ id: `p${beat}`, beat, value, interpolation })
 const target: ControlTarget = { kind: 'mixer', owner: { kind: 'track', trackId: 'a' }, control: 'volume' }
@@ -92,7 +95,7 @@ it('automates upstream controls in note graphs before note events, retaining wir
   const p = make(), t = p.tracks[0] as InstrumentTrack
   const noteTarget: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'notes', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
   const c = t.clips[0]!
-  const project = { ...p, tracks: [{ ...t, voices: 1,
+  const project = { ...p, tracks: [{ ...t, voices: defaultVoiceSettings(1),
     patch: noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'gain', type: 'gain', params: { gain: 0.001 } }, { id: 'out', type: 'output' }], ['n.frequency>gain.in', 'gain.out>out.in']),
     noteGraph: noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 12, step: 1 } }, { id: 'transpose', type: 'transpose' }, { id: 'out', type: 'noteOut' }], ['in.out>transpose.in', 'amount.out>transpose.param:semitones', 'transpose.out>out.in']),
     clips: [{ ...c, notes: [createNote(60, 0, 0.5), createNote(60, 1, 0.5)], automation: [{ id: 'lane', enabled: true, target: noteTarget, points: [point(0, 0, 'hold'), point(1, 1)] }] }],
@@ -103,7 +106,45 @@ it('automates upstream controls in note graphs before note events, retaining wir
   expect(compileAutomation(project)[0]?.clips[0]?.lanes).toHaveLength(1)
 })
 
-it('applies automated upstream control buffers smoothly through parameter sockets across instrument stages', () => {
+it('a lane in a note graph leaves a route inside a module of controls and math no wire there (ADR-0004 rule 8): a bound parameter keeps its value', () => {
+  // The module of `draw-wire.test.ts`: Hz to MIDI of its own 440 Hz less 60, 9, whose tuning takes a route from a constant (a sound
+  // graph plays it; a note graph reads it as no wire). Its output sets a Transpose's semitones: the clip's 60 plays as 69, once in the
+  // clip's two beats.
+  const constant = (id: string, value: number) => ({ ...createNode('constant', 0, 0), id, params: { ...createNode('constant', 0, 0).params, value } })
+  const body = [constant('a4', 440 * 2 ** (1 / 12)), constant('c', 60), { ...createNode('hzToMidi', 0, 0), id: 'h' }, { ...createNode('subtract', 0, 0), id: 's' }].reduce(addNode, noteGraphFrom([], []))
+  const wired = drawWire(drawWire(body, { node: 'h', port: 'out' }, { node: 's', port: 'a' }), { node: 'c', port: 'out' }, { node: 's', port: 'b' })
+  const out = { node: 's', port: 'out' }
+  const definitionOf = (patch: Patch): ModuleDefinition => ({ id: 'math', name: 'math', patch, inputs: [], outputs: [{ id: exposedPortId(out), label: 'Out', inner: out }], knobs: [] })
+  const routed = drawWire(wired, { node: 'a4', port: 'out' }, { node: 'h', port: 'param:tuning' }, { modules: [definitionOf(wired)], domain: wiringDomain(wired, [definitionOf(wired)], 'notes', definitionOf(wired)) })
+  expect(routed.connections.at(-1)).toMatchObject({ role: 'route' })
+  const math = definitionOf(routed)
+  const chain = noteGraphFrom([{ id: 'in', type: 'clipNotes' }, { id: 'transpose', type: 'transpose' }, { id: 'velocity', type: 'velocity' }, { id: 'out', type: 'noteOut' }], ['in.out>transpose.in', 'transpose.out>velocity.in', 'velocity.out>out.in'])
+  const noteGraph = connect(addNode(chain, { ...createModuleUse(math, 0, 0), id: 'use' }), { node: 'use', port: exposedPortId(out) }, { node: 'transpose', port: 'param:semitones' }, { modules: [math] })
+  expect(noteGraph.connections).toHaveLength(4)
+  const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
+  const scale: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'notes', path: [], nodeId: 'velocity', nodeType: 'velocity', paramId: 'scale' }
+  const lane: AutomationLane = { id: 'lane', enabled: true, target: scale, points: [point(0, 0.5)] }
+  const noteOnsWith = (automation: AutomationLane[]): number[] => {
+    const project: Project = { ...p, modules: [math], tracks: [{ ...t, noteGraph, clips: [{ ...c, notes: [createNote(60, 0, 1, 1)], automation }, null] }] }
+    const pitches: number[] = []
+    const original = TrackRuntime.prototype.apply
+    const spy = vi.spyOn(TrackRuntime.prototype, 'apply').mockImplementation(function (this: TrackRuntime, events: NoteEvents, row: number) {
+      if (events.kind[row] === NOTE_ON) pitches.push(events.pitch[row] as number)
+      original.call(this, events, row)
+    })
+    try {
+      renderProject(project, [], { scope: { kind: 'scene', scene: 0 }, bars: 0.5, maxTail: 0, sampleRate: 44100 })
+    } finally {
+      spy.mockRestore()
+    }
+    return pitches
+  }
+  expect(noteOnsWith([])).toEqual([69])
+  expect(noteOnsWith([{ ...lane, enabled: false }])).toEqual([69])
+  expect(noteOnsWith([{ ...lane, points: [] }])).toEqual([69])
+})
+
+it('applies automated upstream control buffers through parameter sockets across instrument stages, frame by frame along the line (an audio-rate gain)', () => {
   const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
   const upstream: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'patch', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
   const project = { ...p, tracks: [{ ...t,
@@ -111,7 +152,27 @@ it('applies automated upstream control buffers smoothly through parameter socket
     clips: [{ ...c, automation: [{ id: 'lane', enabled: true, target: upstream, points: [point(0, 0), point(2, 1)] }] }],
   }] }
   const signal = render(setup(project), BEAT + 128, 137)
+  // The gain is audio rate: it reads the control's buffer, the lane's line, at every frame (ADR-0004 "Rates and smoothing" rule 2).
   for (const i of [11, 127, BEAT, BEAT + 10]) expect(signal[i]).toBeCloseTo(Math.tanh(i / (BEAT * 2) * 0.2), 4)
   const driven: ControlTarget = { ...upstream, nodeId: 'gain', nodeType: 'gain', paramId: 'gain' }
   expect(resolveControlTarget(project, driven)).toMatchObject({ status: 'available', automatable: false })
+})
+
+it('a lane on a knob bound to a block-rate parameter is followed at block rate: a hold step becomes a line over its block; bound to an audio-rate gain, it steps at its frame', () => {
+  // A hold at 0 until beat 1 (frame 4000 at 8 kHz and 120 BPM, frame 32 of the block from 3968), then 1.
+  const p = make(), t = p.tracks[0] as InstrumentTrack, c = t.clips[0]!
+  const upstream: ControlTarget = { kind: 'graph', owner: { kind: 'track', trackId: 'a' }, domain: 'patch', path: [], nodeId: 'amount', nodeType: 'control', paramId: 'value' }
+  const projectOf = (blockRate: boolean): Project => ({ ...p, tracks: [{ ...t,
+    patch: blockRate
+      // A constant's value (block rate) is its output, frame by frame.
+      ? noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 1 } }, { id: 'level', type: 'constant', params: { value: 0 } }, { id: 'out', type: 'output' }], ['amount.out>level.param:value', 'level.out>out.in'])
+      : noteGraphFrom([{ id: 'n', type: 'note' }, { id: 'amount', type: 'control', params: { value: 0, min: 0, max: 1 } }, { id: 'gain', type: 'gain' }, { id: 'out', type: 'output' }], ['n.gate>gain.in', 'amount.out>gain.param:gain', 'gain.out>out.in']),
+    clips: [{ ...c, automation: [{ id: 'lane', enabled: true, target: upstream, points: [point(0, 0, 'hold'), point(1, 1)] }] }],
+  }] })
+  const start = BEAT - 32
+  const block = render(setup(projectOf(true)), BEAT + 128).subarray(start, start + 128)
+  for (const i of [0, 16, 31, 32, 64, 127]) expect(block[i], `frame ${i}`).toBeCloseTo(Math.tanh(((i + 1) / 128) * 0.2), 5)
+  const stepped = render(setup(projectOf(false)), BEAT + 128).subarray(start, start + 128)
+  for (const i of [0, 16, 31]) expect(stepped[i], `frame ${i}`).toBe(0)
+  for (const i of [32, 64, 127]) expect(stepped[i], `frame ${i}`).toBeCloseTo(Math.tanh(0.2), 5)
 })

@@ -1,0 +1,6 @@
+--- 00:30:53 A load before: 2.47 3.49 4.36
+voice nodes 12 switches 10 listening 3 sources [ 3, 1, 1 ] tails 3 inputs 1 holds 0 sums 1 block nodes 0 tables 8
+    00:30:53 load after: 2.47 3.49 4.36
+--- 00:30:53 B load before: 2.47 3.49 4.36
+voice nodes 12 switches 10 listening 3 sources [ 3, 1, 1 ] tails 3 inputs 1 holds 0 sums 1 block nodes 0 tables 8
+    00:30:53 load after: 2.47 3.49 4.36

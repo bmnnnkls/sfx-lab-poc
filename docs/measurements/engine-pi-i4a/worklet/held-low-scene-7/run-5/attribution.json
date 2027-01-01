@@ -1,0 +1,104 @@
+{
+  "fromSeconds": 2,
+  "quantumMs": 2.6666666666666665,
+  "callbacks": {
+    "withBuild": {
+      "count": 8,
+      "p50": 0.869,
+      "p99": 1.055,
+      "max": 1.055,
+      "over": 0
+    },
+    "withoutBuild": {
+      "count": 21669,
+      "p50": 1.212,
+      "p99": 1.705,
+      "max": 2.688,
+      "over": 1
+    },
+    "slices": {
+      "count": 8,
+      "p50": 0.202,
+      "p99": 0.275,
+      "max": 0.275,
+      "over": 0
+    },
+    "withoutSlices": {
+      "count": 21677,
+      "p50": 1.211,
+      "p99": 1.7040000000000002,
+      "max": 2.684,
+      "over": 1
+    },
+    "overQuantum": [
+      {
+        "relativeSeconds": 6.744562,
+        "ms": 2.688,
+        "renderMs": 2.67,
+        "threadMs": 2.686,
+        "buildUnits": 0,
+        "installs": 0,
+        "sliceMs": 0.004,
+        "withoutSliceMs": 2.684,
+        "commandsBefore": [],
+        "collections": []
+      }
+    ]
+  },
+  "gaps": {
+    "limitMs": 5.333333333333333,
+    "over": [
+      {
+        "relativeSeconds": 0.02998,
+        "ms": 28.566,
+        "openingCallbackMs": 0.311,
+        "openingBuildUnits": 0,
+        "commands": [],
+        "collections": [
+          {
+            "name": "MajorGC",
+            "ms": 0.819
+          }
+        ],
+        "cause": "collection"
+      },
+      {
+        "relativeSeconds": 1.864846,
+        "ms": 5.371,
+        "openingCallbackMs": 0.298,
+        "openingBuildUnits": 0,
+        "commands": [
+          {
+            "type": "track/add",
+            "relativeSeconds": 1.864451,
+            "handlerMs": 0.371,
+            "messageMs": 0.682
+          }
+        ],
+        "collections": [],
+        "cause": "command"
+      }
+    ],
+    "afterStart": 0,
+    "byCause": {
+      "command": 0,
+      "collection": 0,
+      "both": 0,
+      "none": 0
+    }
+  },
+  "commands": {
+    "count": 18,
+    "handlerMs": {
+      "count": 18,
+      "p50": 0.768,
+      "p99": 3.113,
+      "max": 3.113,
+      "over": 2
+    }
+  },
+  "collections": {
+    "major": 0,
+    "minor": 203
+  }
+}

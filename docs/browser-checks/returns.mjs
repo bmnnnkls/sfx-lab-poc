@@ -70,14 +70,14 @@ check('the Instrument tab says a return has no instrument', (await page.getByTex
 await effects()
 
 await surface.locator('[data-testid^="wire-"]').first().click({ force: true })
-await add('Stereo reverb')
-await wire('Return in', 'Stereo reverb')
-await wire('Stereo reverb', 'Track out')
-await selectNode('Stereo reverb')
+await add('Reverb')
+await wire('Return in', 'Reverb')
+await wire('Reverb', 'Track out')
+await selectNode('Reverb')
 const knob = (n) => slider(['Size', 'Damp', 'Predelay', 'Mix'][n])
 await knob(0).fill('1000') // size
 await knob(3).fill('1000') // mix: all wet
-check('Return in -> Stereo reverb -> Track out', (await wireCount()) === 2, String(await wireCount()))
+check('Return in -> Reverb -> Track out', (await wireCount()) === 2, String(await wireCount()))
 
 // ---- send the audio track to it
 await trackBtn('Audio').click()

@@ -1,4 +1,4 @@
-import { type AudioClip, type ControlTarget, type InstrumentTrack, type Track, controlTargetKey, createArrangementClip, originOf, savedFrameCount, timelineLanesOf, timelineLanesOpen } from '@core'
+import { type AudioClip, type ControlTarget, type InstrumentTrack, type Track, addNode, controlTargetKey, createArrangementClip, createNode, editPatchAt, originOf, savedFrameCount, timelineLanesOf, timelineLanesOpen } from '@core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useAutomationEditor, useTimelineLaneRequest } from '../automation-store'
 import { useLayoutStore } from '../layout-store'
@@ -252,6 +252,40 @@ describe('control', () => {
     const axes = ['x', 'y'].map((paramId): ControlTarget => ({ kind: 'graph', owner: owner(), domain: 'instrument', path: [], nodeId: node.id, paramId } as unknown as ControlTarget))
     const entries = describeActions({ kind: 'control', targets: axes }, fakeContext()).flatMap((item) => item.choices!.map((choice) => choice.title.split(' — ')[0]))
     expect(entries).toEqual(['MIDI learn X', 'MIDI learn Y', 'Show automation in clip X', 'Show automation in clip Y', 'Show automation on timeline X', 'Show automation on timeline Y'])
+  })
+
+  it('offers no clip lane for a parameter latched as a set, which a curve cannot make', () => {
+    const bass = track('Bass')
+    const noise = { ...createNode('noise', 0, 0), id: 'dust' }, toggle = { ...createNode('switch', 0, 0), id: 'toggle' }
+    useProjectStore.getState().resetProject(editPatchAt(project(), { trackId: bass.id }, (patch) => addNode(addNode(patch, noise), toggle)))
+    const target = (paramId: string, node = noise): ControlTarget => ({ kind: 'graph', owner: owner(), domain: 'patch', path: [], nodeId: node.id, nodeType: node.type, paramId })
+    const show = (...paramIds: string[]) => describeActions({ kind: 'control', targets: paramIds.map((id) => target(id)) }, fakeContext()).find((item) => item.id === 'control.show-automation')
+    // `seed` is latched as a set, `level` is not latched.
+    expect(show('seed')).toBeUndefined()
+    expect(show('level')?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip'])
+    // Of two targets on one control, only the one that is not latched has an entry.
+    expect(show('seed', 'level')?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip LEVEL'])
+    // The timeline's entry follows the same rule.
+    const onTimeline = (...paramIds: string[]) => describeActions({ kind: 'control', targets: paramIds.map((id) => target(id)) }, fakeContext()).find((item) => item.id === 'control.show-timeline-automation')
+    expect(onTimeline('seed')).toBeUndefined()
+    expect(onTimeline('level')?.choices?.map((choice) => choice.title)).toEqual(['Show automation on timeline'])
+    expect(onTimeline('seed', 'level')?.choices?.map((choice) => choice.title)).toEqual(['Show automation on timeline LEVEL'])
+    // A switch's `on` is latched as a rise: a curve on it is its state, so it keeps the entry.
+    const on = describeActions({ kind: 'control', targets: [target('on', toggle)] }, fakeContext()).find((item) => item.id === 'control.show-automation')
+    expect(on?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip'])
+  })
+
+  it('offers no lane for a structural parameter, and MIDI learn is disabled with the reason', () => {
+    const bass = track('Bass')
+    const verb = { ...createNode('reverb', 0, 0), id: 'verb' }
+    useProjectStore.getState().resetProject(editPatchAt(project(), { trackId: bass.id }, (patch) => addNode(patch, verb)))
+    const target = (paramId: string): ControlTarget => ({ kind: 'graph', owner: owner(), domain: 'patch', path: [], nodeId: verb.id, nodeType: verb.type, paramId })
+    const entry = (id: string, paramId: string) => describeActions({ kind: 'control', targets: [target(paramId)] }, fakeContext()).find((item) => item.id === id)
+    expect(entry('control.show-automation', 'spread')).toBeUndefined()
+    expect(entry('control.show-timeline-automation', 'spread')).toBeUndefined()
+    expect(entry('control.show-automation', 'mix')?.choices?.map((choice) => choice.title)).toEqual(['Show automation in clip'])
+    expect(entry('control.midi-learn', 'spread')?.choices?.[0]).toMatchObject({ enabled: false, title: expect.stringContaining('rebuilds the graph') })
+    expect(entry('control.midi-learn', 'mix')?.choices?.[0]?.enabled).toBe(true)
   })
 
   it('disables Show automation on a track without clips', () => {

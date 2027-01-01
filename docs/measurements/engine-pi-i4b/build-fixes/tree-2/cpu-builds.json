@@ -1,0 +1,145 @@
+{
+  "environment": {
+    "commit": "00364e6e6f44fe35acd8d92d89390739f1ad151b",
+    "dirtyFiles": [
+      " M src/core/dsp/warm-creates.test.ts",
+      " M src/core/dsp/warm-creates.ts",
+      " M src/core/instrument/instrument-build.ts",
+      " M src/core/instrument/stage-build.ts",
+      "?? src/core/instrument/listening.test.ts",
+      "?? src/core/instrument/warm-creates-render.test.ts"
+    ],
+    "node": "v24.22.1",
+    "v8": "13.6.233.17-node.58",
+    "cpu": "Apple M3 Pro",
+    "cores": 12,
+    "platform": "darwin",
+    "arch": "arm64",
+    "runner": "vitest-native",
+    "sampleRate": 48000,
+    "blockSize": 128
+  },
+  "loadBefore": [
+    3.24462890625,
+    2.822265625,
+    2.61962890625
+  ],
+  "loadAfter": [
+    3.24462890625,
+    2.822265625,
+    2.61962890625
+  ],
+  "baseline": true,
+  "builds": [
+    {
+      "id": "build/flagship/8x1",
+      "unit": "ms/build",
+      "median": 1.178666000000021,
+      "spread": 0.4398684614640622,
+      "trials": [
+        1.4550840000000562,
+        1.556583000000046,
+        1.2654999999999745,
+        1.178666000000021,
+        1.0740829999999733,
+        1.0381250000000364,
+        1.0761669999999413
+      ],
+      "count": 8,
+      "lanes": 1,
+      "copies": 10,
+      "withinCap": true,
+      "planMs": 0.21833400000002712,
+      "arrayBufferBytes": 242908,
+      "heapBytes": 873590
+    },
+    {
+      "id": "build/flagship/32x1",
+      "unit": "ms/build",
+      "median": 3.2855839999999716,
+      "spread": 0.19291334508567942,
+      "trials": [
+        3.497833000000014,
+        3.4357080000000906,
+        3.3996660000000247,
+        3.2855839999999716,
+        3.033792000000062,
+        2.8640000000000327,
+        3.0252080000000205
+      ],
+      "count": 32,
+      "lanes": 1,
+      "copies": 34,
+      "withinCap": true,
+      "planMs": 0.19675000000006548,
+      "arrayBufferBytes": 726716,
+      "heapBytes": 2680774
+    },
+    {
+      "id": "build/flagship/32x4",
+      "unit": "ms/build",
+      "median": 7.195583000000056,
+      "spread": 0.31754438799468127,
+      "trials": [
+        7.788415999999984,
+        7.913250000000062,
+        6.371040999999991,
+        7.195583000000056,
+        8.655957999999941,
+        6.380707999999913,
+        6.858082999999965
+      ],
+      "count": 32,
+      "lanes": 4,
+      "copies": 136,
+      "withinCap": true,
+      "planMs": 0.22733400000004167,
+      "arrayBufferBytes": 2815084,
+      "heapBytes": 10071516
+    },
+    {
+      "id": "build/flagship/16x8",
+      "unit": "ms/build",
+      "median": 6.557374999999979,
+      "spread": 0.5634304885720428,
+      "trials": [
+        9.374082999999928,
+        6.557374999999979,
+        6.342499999999973,
+        7.917042000000038,
+        6.50162499999999,
+        6.448750000000018,
+        10.03712500000006
+      ],
+      "count": 16,
+      "lanes": 8,
+      "copies": 144,
+      "withinCap": true,
+      "planMs": 0.20150000000001,
+      "arrayBufferBytes": 2959564,
+      "heapBytes": 10552740
+    },
+    {
+      "id": "build/flagship/32x8",
+      "unit": "ms/build",
+      "median": 11.056957999999895,
+      "spread": 0.3980374168012588,
+      "trials": [
+        12.009875000000193,
+        11.091832999999951,
+        10.93141700000001,
+        14.449749999999995,
+        10.713874999999916,
+        11.056957999999895,
+        10.048667000000023
+      ],
+      "count": 32,
+      "lanes": 8,
+      "copies": 272,
+      "withinCap": false,
+      "planMs": 0.23120799999992414,
+      "arrayBufferBytes": 5551820,
+      "heapBytes": 19857574
+    }
+  ]
+}

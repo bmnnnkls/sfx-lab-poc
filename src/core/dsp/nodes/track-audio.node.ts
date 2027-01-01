@@ -1,41 +1,80 @@
-import { Params } from '../params'
-import { RIGHT, STEREO_FRAMES } from '../stereo'
-import type { DspNode, NodeDefinition, ParamSpec, ProcessContext } from '../types'
+import { clamp } from '../../shared'
+import { MAX_BLOCK_FRAMES } from '../block'
+import type { Channels, DspNode, NodeDefinition, NodeIO, ParamFrame, ParamSpec, ProcessContext, SignalTaps } from '../types'
 
 export const TRACK_AUDIO_TYPE = 'trackAudio'
 
 /** Where a Track audio node takes the other track's sound from. */
 const TAPS = ['before its effects', 'after its effects'] as const
 
-const PARAMS: readonly ParamSpec[] = [{ id: 'tap', label: 'Take', min: 0, max: TAPS.length - 1, default: 1, step: 1, options: TAPS }]
+const TAP: ParamSpec = { id: 'tap', label: 'Take', min: 0, max: TAPS.length - 1, default: 1, step: 1, options: TAPS, smoothMs: 0 }
 
 /**
  * Another track's sound as a source in this graph, before or after that track's own effects (both before its fader, so a
  * track turned all the way down can still be taken). The mirror of Track notes: use it for a parallel chain, or to
  * modulate with another track (wire it into a Gain's CV). Silent with no track chosen, and in a graph that cannot see
- * other tracks.
+ * other tracks. The tap is held inside its range, and a value that is not a finite number keeps the last one.
  */
 class TrackAudio implements DspNode {
-  private readonly params = new Params(PARAMS)
+  private tap = TAP.default
   private trackId: string | null = null
-
-  setParam(id: string, value: number): void {
-    this.params.set(id, value)
+  reset(): void {
+    this.tap = TAP.default
   }
 
   setTrack(trackId: string | null): void {
     this.trackId = trackId
   }
 
-  process({ frames, taps }: ProcessContext, _inputs: ReadonlyArray<Float32Array | null>, [out]: readonly Float32Array[]): void {
-    if (!out) return
-    const source = this.trackId === null ? undefined : taps?.read(this.trackId, Math.round(this.params.get('tap')))
-    if (source?.length !== STEREO_FRAMES) {
-      out.fill(0)
+  /** The two channels of the chosen track at `tap`, or undefined when there is none (or it is not stereo). */
+  private source(taps: SignalTaps | undefined, tap: number): Channels | undefined {
+    const source = this.trackId === null ? undefined : taps?.read(this.trackId, tap)
+    return source?.length === 2 ? source : undefined
+  }
+
+  process({ frames, taps }: ProcessContext, io: NodeIO, { values, buffers }: ParamFrame): void {
+    const value = values[0] as number
+    if (Number.isFinite(value)) this.tap = clamp(value, TAP.min, TAP.max)
+    const channels = io.outputs[0]
+    const left = channels?.[0]
+    const right = channels?.[1]
+    if (!left || !right) return
+    const buffer = buffers[0]
+    if (!buffer) {
+      const source = this.source(taps, Math.round(this.tap))
+      if (!source) {
+        left.fill(0, 0, frames)
+        right.fill(0, 0, frames)
+      } else {
+        const sourceLeft = source[0] as Float32Array, sourceRight = source[1] as Float32Array
+        if (frames === MAX_BLOCK_FRAMES && left.length === MAX_BLOCK_FRAMES && right.length === MAX_BLOCK_FRAMES && sourceLeft.length === MAX_BLOCK_FRAMES && sourceRight.length === MAX_BLOCK_FRAMES) {
+          // A whole block: each channel copied whole (block copies).
+          left.set(sourceLeft)
+          right.set(sourceRight)
+        } else {
+          for (let i = 0; i < frames; i++) {
+            left[i] = sourceLeft[i] as number
+            right[i] = sourceRight[i] as number
+          }
+        }
+      }
       return
     }
-    out.set(source.subarray(0, frames), 0)
-    out.set(source.subarray(RIGHT, RIGHT + frames), RIGHT)
+    // Under a curve the tap may change from frame to frame: each frame is read from the tap it has then, the source looked
+    // up again only when the tap does.
+    let tap = -1
+    let source: Channels | undefined
+    for (let i = 0; i < frames; i++) {
+      const at = buffer[i] as number
+      if (Number.isFinite(at)) this.tap = clamp(at, TAP.min, TAP.max)
+      const rounded = Math.round(this.tap)
+      if (rounded !== tap) {
+        tap = rounded
+        source = this.source(taps, rounded)
+      }
+      left[i] = source ? ((source[0] as Float32Array)[i] as number) : 0
+      right[i] = source ? ((source[1] as Float32Array)[i] as number) : 0
+    }
   }
 }
 
@@ -43,9 +82,13 @@ export const trackAudioNode: NodeDefinition = {
   type: TRACK_AUDIO_TYPE,
   label: 'Track audio',
   inputs: [],
-  outputs: [{ id: 'out', label: 'Out', kind: 'stereo' }],
-  params: PARAMS,
+  // Two channels, until I3a's layouts (ADR-0006).
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio', carries: 'audio', channels: 2 }],
+  params: [TAP],
   insertOnly: true,
   usesTrack: 'audio',
+  channels: 'layout',
+  // It reads another track: never dormant, so that track's sound is always taken when it is there (ADR-0008).
+  sideEffects: true,
   create: () => new TrackAudio(),
 }

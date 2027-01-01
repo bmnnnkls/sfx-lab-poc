@@ -1,11 +1,16 @@
 name: Deploy to GitHub Pages
 
-# The deploy job only succeeds for branches the github-pages environment allows (Settings > Environments >
-# github-pages > Deployment branches): add `main` there, or the run fails with "not allowed to deploy ... due to
-# environment protection rules".
+# Every run tests. Only a pushed tag `v*` or a run started by hand builds the site with the Pages base path and
+# deploys it; a push to `main` and a pull request stop after the tests, so merging does not publish.
+# The deploy job only succeeds for refs the github-pages environment allows (Settings > Environments > github-pages >
+# Deployment branches and tags): add a tag rule `v*`, and a branch rule for each branch a hand run may start from
+# (`main`), or the run fails with "not allowed to deploy ... due to environment protection rules".
+# Every action here is at a major version that runs on Node 24, as the project does (.nvmrc, package.json's engines).
+# upload-pages-artifact leaves dotfiles out of the site since its v4; the build writes none.
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -20,16 +25,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm test
+      # The preset gate (ADR-0015 rule 6, I6 step 5): a suite of its own, not in npm test; a failing item fails the job.
+      - run: npm run test:gate
       - run: npx playwright install --with-deps chromium
       - run: npm run test:smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: browser-failures
@@ -37,20 +44,20 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
-      - uses: actions/configure-pages@v5
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - uses: actions/configure-pages@v6
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
       - run: npm run build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         env:
           # Project pages are served from /<repo>/, so assets need that prefix.
           BASE_PATH: /${{ github.event.repository.name }}/
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     permissions:
       pages: write
@@ -61,4 +68,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

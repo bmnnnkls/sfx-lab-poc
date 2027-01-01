@@ -1,4 +1,4 @@
-import { type ModuleLibrary, type PortRef, type Patch, describeNode, nodeTitles } from '@core'
+import { type ModuleLibrary, type PortRef, type Patch, boundParams, describeNode, nodeTitles } from '@core'
 import { useMemo, useState } from 'react'
 import styles from './panel.module.css'
 
@@ -24,14 +24,15 @@ const pack = (ref: PortRef): string => `${ref.node}\u0000${ref.port}`
  * node: with a parameter it is made and wired to it, without one it is a blank control to wire in the graph.
  */
 export const AddControl = ({ patch, modules, onAdd }: { patch: Patch; modules: ModuleLibrary; onAdd(draft: AddDraft): void }) => {
-  // The parameters a control can be made for: numbers with a socket and nothing wired to it yet.
+  // The parameters a control can be made for: numbers with a socket and nothing bound to it yet.
   const choices = useMemo<Choice[]>(() => {
     const titles = nodeTitles(patch, modules)
     return patch.nodes.flatMap((node) => {
       const shape = describeNode(node, modules)
+      const bound = boundParams(patch, node.id)
       return (shape?.params ?? [])
         .filter((spec) => spec.options === undefined && shape?.inputs.some((port) => port.param === spec.id))
-        .filter((spec) => !patch.connections.some((c) => c.to.node === node.id && c.to.port === `param:${spec.id}`))
+        .filter((spec) => !bound.has(spec.id))
         .map((spec) => ({ id: pack({ node: node.id, port: spec.id }), text: `${titles.get(node.id) ?? node.type}: ${spec.label}`, ref: { node: node.id, port: spec.id } }))
     })
   }, [patch, modules])

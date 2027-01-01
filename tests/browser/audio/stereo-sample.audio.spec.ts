@@ -3,8 +3,8 @@ import { installAudioTap, listen } from '../support/audio-tap'
 
 /*
  * A stereo file through an audio track on the real worklet (round 11a): a sine on the left and silence on the right.
- * A new audio track's `Track in` runs in stereo, so only the left is heard; switched off, the track plays the average
- * of the channels, half the level, in both.
+ * A new audio track's `Track in` is on Auto, which gives out the two channels the track hands it (I3a step 4), so only the
+ * left is heard; set to one, the track plays the average of the channels, half the level, in both.
  */
 
 const SILENT = 0.0001
@@ -31,7 +31,7 @@ const leftOnlyWav = (): Buffer => {
   return Buffer.concat([header, data])
 }
 
-test('a stereo file plays in stereo through a new audio track, and as its average once Track in is switched off', async ({ page }) => {
+test('a stereo file plays in stereo through a new audio track, and as its average once Track in is set to one channel', async ({ page }) => {
   await installAudioTap(page)
   await page.goto('/?starter')
   const samples = await openView(page, 'Samples')
@@ -47,12 +47,12 @@ test('a stereo file plays in stereo through a new audio track, and as its averag
   expect(stereo.peak[0]).toBeGreaterThan(0.1)
   expect(stereo.peak[1]).toBeLessThan(SILENT)
 
-  // The new track is selected; its Track in is the node that runs in stereo.
+  // The new track is selected; its Track in is on Auto.
   const effects = await openView(page, 'Effects')
   await effects.locator('[data-node]').filter({ hasText: 'Track in' }).first().click()
-  const stereoSwitch = page.getByRole('checkbox', { name: 'Stereo', exact: true })
-  await expect(stereoSwitch).toBeChecked()
-  await stereoSwitch.uncheck()
+  const channels = page.getByRole('combobox', { name: 'Channels', exact: true })
+  await expect(channels).toHaveValue('auto')
+  await channels.selectOption('1')
   await page.waitForTimeout(300) // Drain audio buffered before the graph reached the worklet.
   const mono = await listen(page)
   expect(mono.diffPeak).toBeLessThan(SILENT)

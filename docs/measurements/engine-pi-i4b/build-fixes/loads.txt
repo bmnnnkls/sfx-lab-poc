@@ -1,0 +1,21 @@
+17:24:52 i4a-1 before: load averages: 2.20 2.60 2.54
+exit 0
+17:24:58 i4a-1 after: load averages: 3.09 2.78 2.60
+17:24:58 base-1 before: load averages: 3.09 2.78 2.60
+exit 0
+17:25:05 base-1 after: load averages: 3.01 2.77 2.60
+17:25:05 tree-1 before: load averages: 3.01 2.77 2.60
+exit 0
+17:25:12 tree-1 after: load averages: 3.00 2.77 2.60
+17:25:12 tree-2 before: load averages: 3.00 2.77 2.60
+exit 0
+17:25:18 tree-2 after: load averages: 3.46 2.88 2.64
+17:25:18 base-2 before: load averages: 3.46 2.88 2.64
+exit 0
+17:25:26 base-2 after: load averages: 3.67 2.93 2.66
+17:25:26 i4a-2 before: load averages: 3.67 2.93 2.66
+exit 0
+17:25:31 i4a-2 after: load averages: 3.53 2.91 2.65
+17:25:40 alloc-tree before: load averages: 3.22 2.86 2.64
+exit 0
+17:31:28 alloc-tree after: load averages: 2.59 2.93 2.80

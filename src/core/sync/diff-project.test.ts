@@ -1,6 +1,6 @@
-import type { InstrumentTrack } from '../project'
+import type { InstrumentTrack, Project } from '../project'
 import { describe, expect, it } from 'vitest'
-import { createDefaultFxGraph, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeStereo, setNodeTrack } from '../patch'
+import { type ConnectOptions, addNode, connect, createDefaultFxGraph, createNode, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeChannels, setNodeTrack } from '../patch'
 import {
   addModuleUse,
   editPatchAt,
@@ -22,6 +22,7 @@ import {
 } from '../project'
 import { addAudioTrackWithClip, addSamples, createAudioTrack, addTrack, sessionClipRef, setTrackVolume as setVolume, updateAudioClip, isAudioTrack } from '../project'
 import { diffProject } from './diff-project'
+import { defaultVoiceSettings } from '../project'
 
 describe('diffProject', () => {
   const project = createDemoProject()
@@ -45,6 +46,42 @@ describe('diffProject', () => {
     ])
   })
 
+  it('rebuilds the patch for a route, or a change of its polarity, and not for a change of its depth alone', () => {
+    const osc = track.patch.nodes.find((n) => n.type === 'oscillator')!
+    const lfo = { ...createNode('lfo', 0, 0), id: 'route-lfo' }
+    const withLfo = addNode(track.patch, lfo)
+    const base = setTrackPatch(project, track.id, withLfo)
+    const routeTo = (options: ConnectOptions) => setTrackPatch(project, track.id, connect(withLfo, { node: lfo.id, port: 'out' }, { node: osc.id, port: 'param:detune' }, { id: 'route', ...options }))
+    const route = routeTo({ role: 'route', depth: 0.5, polarity: 'unipolar' })
+    const rebuilt = (before: Project, after: Project) => diffProject(before, after).map((c) => c.type)
+    // A wire is new structure, a route or a binding.
+    expect(rebuilt(base, route)).toEqual(['track/setPatch'])
+    expect(rebuilt(base, routeTo({}))).toEqual(['track/setPatch'])
+    // A route is not the binding of the same ports, nor the same route read the other way.
+    expect(rebuilt(routeTo({}), route)).toEqual(['track/setPatch'])
+    expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5, polarity: 'bipolar' }))).toEqual(['track/setPatch'])
+    expect(rebuilt(route, routeTo({ role: 'route', depth: 0.5 }))).toEqual(['track/setPatch'])
+    // Its depth is a value: a command by the wire's id writes it in place, without a rebuild (I2 decision 9).
+    expect(diffProject(route, routeTo({ role: 'route', depth: -0.2, polarity: 'unipolar' }))).toEqual([
+      { type: 'track/setRouteDepth', graph: 'patch', trackId: track.id, wireId: 'route', depth: -0.2 },
+    ])
+    // The same route drawn again under another id is new structure: the engine finds a route by its id.
+    const redrawn = setTrackPatch(project, track.id, connect(withLfo, { node: lfo.id, port: 'out' }, { node: osc.id, port: 'param:detune' }, { id: 'again', role: 'route', depth: 0.5, polarity: 'unipolar' }))
+    expect(rebuilt(route, redrawn)).toEqual(['track/setPatch'])
+  })
+
+  it('sends a depth change in an insert graph and in the master graph as their own commands', () => {
+    const fx = createDefaultFxGraph()
+    const lfo = { ...createNode('lfo', 0, 0), id: 'fx-lfo' }
+    const gain = { ...createNode('gain', 0, 0), id: 'fx-gain' }
+    const graph = addNode(addNode(fx, lfo), gain)
+    const routed = (depth: number) => connect(graph, { node: lfo.id, port: 'out' }, { node: gain.id, port: 'param:gain' }, { id: 'fx-route', role: 'route', depth })
+    const withFx = (depth: number): Project => ({ ...project, tracks: project.tracks.map((candidate) => (candidate.id === track.id ? { ...candidate, fx: routed(depth) } : candidate)) })
+    expect(diffProject(withFx(0.3), withFx(0.7))).toEqual([{ type: 'track/setRouteDepth', graph: 'fx', trackId: track.id, wireId: 'fx-route', depth: 0.7 }])
+    const withMaster = (depth: number): Project => ({ ...project, master: { ...project.master, fx: routed(depth) } })
+    expect(diffProject(withMaster(0.3), withMaster(-0.4))).toEqual([{ type: 'master/setRouteDepth', wireId: 'fx-route', depth: -0.4 }])
+  })
+
   it('ignores canvas position changes', () => {
     const node = track.patch.nodes[0]!
     const next = setTrackPatch(project, track.id, moveNode(track.patch, node.id, 500, 500))
@@ -62,8 +99,8 @@ describe('diffProject', () => {
   })
 
   it('maps a voice-count change to its own command', () => {
-    const next = setTrackVoices(project, track.id, 3)
-    expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices: 3 }])
+    const next = setTrackVoices(project, track.id, defaultVoiceSettings(3))
+    expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices: defaultVoiceSettings(3) }])
   })
 
   it('maps clip, volume and tempo edits to their own commands', () => {
@@ -84,7 +121,7 @@ describe('diffProject', () => {
 
     it('adds every track with its insert graph', () => {
       const adds = diffProject(null, project).filter((c) => c.type === 'track/add')
-      expect(adds.every((c) => c.fx.nodes.some((n) => n.type === 'trackIn') && c.fx.nodes.some((n) => n.type === 'trackOut'))).toBe(true)
+      expect(adds.every((c) => c.fx!.nodes.some((n) => n.type === 'trackIn') && c.fx!.nodes.some((n) => n.type === 'trackOut'))).toBe(true)
     })
 
     it('sends the new graph when its wiring changes, and nothing for the sound patch', () => {
@@ -99,11 +136,30 @@ describe('diffProject', () => {
       expect(diffProject(first, next)).toEqual([{ type: 'track/setParam', graph: 'fx', trackId: track.id, nodeId: delay.id, paramId: 'feedback', value: 0.7 }])
     })
 
-    it('switching a node to stereo rebuilds the graph, since its ports change', () => {
+    it('a change of a node’s channel override rebuilds the graph, since its channels change (ADR-0010, ADR-0006 rule 6)', () => {
       const first = withFx(effect('filter'))
       const filter = first.tracks[0]!.fx.nodes.find((n) => n.type === 'filter')!
-      const next = editPatchAt(first, { trackId: track.id, graph: 'fx' }, (fx) => setNodeStereo(fx, filter.id, true))
-      expect(diffProject(first, next).map((c) => c.type)).toEqual(['track/setFx'])
+      const at = (channels: number | undefined) => editPatchAt(first, { trackId: track.id, graph: 'fx' }, (fx) => setNodeChannels(fx, filter.id, channels))
+      const [two, one, four] = [at(2), at(1), at(4)]
+      expect(diffProject(first, two).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(first, one).map((c) => c.type)).toEqual(['track/setFx']) // auto to 1, though auto runs it mono here too
+      expect(diffProject(two, four).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(one, first).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(two, at(2))).toEqual([])
+    })
+
+    it('a change of a structural parameter rebuilds the graph: a Reverb’s Spread, a Downmix’s Layout; their other knobs do not (ADR-0005, ADR-0010)', () => {
+      const first = withFx(effect('reverb'))
+      const verb = first.tracks[0]!.fx.nodes.find((n) => n.type === 'reverb')!
+      const set = (from: Project, paramId: string, value: number) => editPatchAt(from, { trackId: track.id, graph: 'fx' }, (fx) => setNodeParam(fx, verb.id, paramId, value))
+      expect(diffProject(first, set(first, 'spread', 1)).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(set(first, 'spread', 1), set(first, 'spread', 0.5)).map((c) => c.type)).toEqual(['track/setFx'])
+      expect(diffProject(first, set(first, 'spread', 0))).toEqual([]) // the default, stored: the same tank
+      expect(diffProject(first, set(first, 'size', 0.9))).toEqual([{ type: 'track/setParam', graph: 'fx', trackId: track.id, nodeId: verb.id, paramId: 'size', value: 0.9 }])
+      const downmix = withFx(effect('downmix'))
+      const node = downmix.tracks[0]!.fx.nodes.find((n) => n.type === 'downmix')!
+      const stereo = editPatchAt(downmix, { trackId: track.id, graph: 'fx' }, (fx) => setNodeParam(fx, node.id, 'layout', 1))
+      expect(diffProject(downmix, stereo).map((c) => c.type)).toEqual(['track/setFx'])
     })
 
     it('ignores moving a node of the insert graph', () => {
@@ -143,7 +199,7 @@ describe('diffProject', () => {
   })
 
   describe('the master bus', () => {
-    const reverb = noteGraphFrom([{ id: 'in', type: 'masterIn' }, { id: 'r', type: 'stereoReverb' }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
+    const reverb = noteGraphFrom([{ id: 'in', type: 'masterIn' }, { id: 'r', type: 'reverb', params: { spread: 1 } }, { id: 'out', type: 'trackOut' }], ['in.out>r.in', 'r.out>out.in'])
     const withMaster = editPatchAt(project, { master: true }, () => reverb)
 
     it('sends the master graph when the project is loaded', () => {
@@ -163,7 +219,7 @@ describe('diffProject', () => {
     it('flattens a module used on the master, like everywhere else', () => {
       const grouped = groupNodesAsModule(withMaster, { master: true }, ['r'], 'Wash')
       const [command] = diffProject(null, grouped).filter((c) => c.type === 'master/setFx')
-      expect(command?.type === 'master/setFx' && command.graph.nodes.some((n) => n.type === 'module')).toBe(false)
+      expect(command?.type === 'master/setFx' && command.graph!.nodes.some((n) => n.type === 'module')).toBe(false)
     })
   })
 
@@ -254,7 +310,7 @@ describe('diffProject', () => {
     it('sends the engine plain nodes, never a module', () => {
       const commands = diffProject(null, grouped)
       const add = commands.find((c) => c.type === 'track/add' && c.trackId === track.id)!
-      expect(add.type === 'track/add' && add.kind === 'instrument' && add.patch.nodes.some((n) => n.type === 'module')).toBe(false)
+      expect(add.type === 'track/add' && add.kind === 'instrument' && add.patch!.nodes.some((n) => n.type === 'module')).toBe(false)
     })
 
     it('grouping renames the inner nodes for the engine, so it rebuilds that one track (and nothing else)', () => {
@@ -386,5 +442,29 @@ describe('diffProject: mixer settings', () => {
     const commands = diffProject(null, mixed)
     expect(commands).toContainEqual({ type: 'master/setVolume', volume: 0.5 })
     expect(commands.find((c) => c.type === 'track/add' && c.trackId === id)).toMatchObject({ pan: -0.5, muted: true, soloed: true })
+  })
+})
+
+describe('diffProject and the voice settings (I3b step 1)', () => {
+  it('sends one track/setVoices, carrying the whole settings, for a change of any one of them', () => {
+    const project = createDemoProject()
+    const track = project.tracks[0] as InstrumentTrack
+    const base = track.voices
+    const changes = [
+      { ...base, count: 3 },
+      { ...base, mode: 'mono' as const },
+      { ...base, priority: 'low' as const },
+      { ...base, glide: { ...base.glide, mode: 'always' as const } },
+      { ...base, glide: { ...base.glide, time: 0.5 } },
+      { ...base, unison: { ...base.unison, lanes: 3 } },
+      { ...base, unison: { ...base.unison, detune: 50 } },
+      { ...base, unison: { ...base.unison, spread: 0.1 } },
+      { ...base, unison: { ...base.unison, blend: 0.4 } },
+    ]
+    for (const voices of changes) {
+      const next = setTrackVoices(project, track.id, voices)
+      expect(diffProject(project, next)).toEqual([{ type: 'track/setVoices', trackId: track.id, voices }])
+    }
+    expect(diffProject(project, setTrackVoices(project, track.id, { ...base }))).toEqual([])
   })
 })

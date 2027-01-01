@@ -46,7 +46,7 @@ The piece is about restraint: a kick that never changes, a bass that sits *betwe
   (an oscillator carries its phase from one note to the next, so each kick would attack differently). A little noise is the beater, a *Soft clip* module rounds it.
 * **The hats, shaker, clap and crash** are five uses of one module, *Noise hit*: filtered noise (and, for the hats and the crash, six square waves at the inharmonic pitches of an analogue hi-hat for *Metal*), with a decay shaped by multiplying an
   envelope by itself and a *release equal to the decay*, so a hit rings the same however short the note is. The clap is three quick notes (a flam) in the clip.
-* **The sidechain** is *Track audio* (the kick's own sound) → *Mono sum* → *Envelope follower* → *Map range* → a stereo *Gain*'s CV. It listens to the audio, not to a pattern, so it ducks wherever the kick sounds.
+* **The sidechain** is *Track audio* (the kick's own sound) → *Downmix* → *Envelope follower* → *Map range* → a stereo *Gain*'s CV. It listens to the audio, not to a pattern, so it ducks wherever the kick sounds.
 * **The notes.** The stab's clip is one note a bar; its **Notes** tab runs it through *Chord* (minor seventh) and *Scale lock* (A minor), so the chords come for free and nothing can sound out of key. The arp does the same and then runs the chord with an *Arpeggiator*: sixteenths, up and down two octaves, fourteen notes to a cycle against a bar of sixteen, so the pattern drifts.
 * **The groove** is in the clips: a swing of 54 to 60 % on the off-beat sixteenths, a few milliseconds of timing wander and some velocity wander on every part, from a seed, so it is the same every time.
 * **The mix** was set by measuring it (loudness of every part and scene, peaks, how the energy falls across the spectrum) rather than guessing: the scenes sit between about -20 (the break) and -15 LUFS, the peaks stay under -2 dBFS, and there is no limiter on the master (the engine's soft clip is the last stage), so the headroom is real.
@@ -92,10 +92,17 @@ Six scenes, from fog to storm and back. Nobody typed the melodies here: the clip
 The Library's **🔒 Factory** folder (after *My library*) holds the sounds of both examples, taken apart: the drums, the
 basses, the organ stab with its chord, the pad, the self-playing bells, drops and ticks, the textures, the returns'
 reverbs and echo, both masters, the stab's chord and the arp as note effects, a dozen clips of Low Light's groove and
-drop and Glass Rain's pad, and five starters (*Basic synth*, *FM bell*, *Noise sweep*, *Sine sub*, *Synced delay*) to build
-from. Press **▶** on any of them to hear it, drag it onto a track (or use **Add as new track**) to use it, and choose
+drop and Glass Rain's pad, and six starters (*Basic synth*, *FM bell*, *Noise sweep*, *Sine sub*, *Expressive lead*,
+*Synced delay*) to build from. Press **▶** on any of them to hear it, drag it onto a track (or use **Add as new track**) to use it, and choose
 **Copy to My library** (or drag it onto a folder of yours) for a copy you can rename, move and change. The Factory itself
 never changes. The sidechained sounds come without their duck, since that listens to the Kick track.
+
+**Expressive lead** is the one to try a MIDI keyboard with: **Add as new track**, enable MIDI (*MIDI settings*), and
+play. Velocity sets how loud and how bright a note starts, the mod wheel adds vibrato, pressure (aftertouch) opens the
+filter while a key is held, and the pitch wheel bends by the track's *Bend ±* (2 semitones unless changed in *Track
+inputs*). Arm the track (●) and record into a slot or the Arrangement: the wheel, the bend and the pressure come back as
+lanes in the clip. Its panel sets how much each one does (*Velocity level*, *Velocity bright*, *Wheel vibrato*,
+*Vibrato rate*, *Pressure bright*).
 
 ---
 

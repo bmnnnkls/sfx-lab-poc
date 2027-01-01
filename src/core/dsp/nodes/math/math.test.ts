@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { SampleBank } from '../../../sample'
 import { requireNodeDefinition } from '../../registry'
+import { probeOf } from '../../probe'
+import { voiceFacts } from '../../voice-facts'
 
 const SAMPLE_RATE = 48000
 
 const context = (frames: number) => ({
   frames,
   sampleRate: SAMPLE_RATE,
-  note: { frequency: 440, velocity: 1, gate: false, trigger: 0 },
+  voice: voiceFacts({ frequency: 440, velocity: 1, gate: false, trigger: 0 }),
   samples: new SampleBank(),
 })
 
@@ -19,8 +21,8 @@ const run = (
   frames = inputs.find((input) => input)?.length ?? 128,
 ): Float32Array => {
   const definition = requireNodeDefinition(type)
-  const node = definition.create(SAMPLE_RATE)
-  for (const [id, value] of Object.entries(params)) node.setParam(id, value)
+  const node = probeOf(definition, SAMPLE_RATE)
+  for (const [id, value] of Object.entries(params)) node.set(id, value)
   const out = new Float32Array(frames)
   for (let start = 0; start < frames; start += 128) {
     const length = Math.min(128, frames - start)
@@ -199,6 +201,26 @@ describe('smooth', () => {
     expect(slew[100 + 9]!).toBeCloseTo(1, 5)
   })
 
+  it('recovers from a NaN or an infinite frame in its input instead of staying silent', () => {
+    // 0.5 for a block, one bad frame, then 0.25: the frame itself is silent (a node never outputs NaN or Infinity), and the
+    // next finite input is taken as it is and followed from there.
+    const withFrame = (bad: number) => Float32Array.from({ length: 512 }, (_, i) => (i < 128 ? 0.5 : i === 128 ? bad : 0.25))
+    for (const [settings, bad] of [
+      [{ time: 0.01 }, NaN],
+      [{ time: 0.01 }, Infinity],
+      [{ time: 0.01 }, -Infinity],
+      [{ mode: 1, rate: 4800 }, NaN],
+    ] as const) {
+      const out = run('smooth', settings, [withFrame(bad)])
+      const label = `${JSON.stringify(settings)} then ${bad}`
+      expect(out[127]!, label).toBeCloseTo(0.5, 5)
+      expect(out[128]!, label).toBe(0)
+      expect(out[129]!, label).toBe(0.25)
+      expect([...out].every(Number.isFinite), label).toBe(true)
+      expect(out[511]!, label).toBeCloseTo(0.25, 5)
+    }
+  })
+
   it('does not depend on how the signal is cut into blocks', () => {
     const whole = run('smooth', { time: 0.01 }, [step])
     const again = run('smooth', { time: 0.01 }, [step])
@@ -260,7 +282,7 @@ describe('every math node', () => {
 
   it.each(MATH)('%s writes exactly the frames it is asked for, for any block length', (type) => {
     const definition = requireNodeDefinition(type)
-    const node = definition.create(SAMPLE_RATE)
+    const node = probeOf(definition, SAMPLE_RATE)
     for (const frames of [0, 1, 7, 64, 127, 128]) {
       const out = new Float32Array(128).fill(-9)
       node.process(context(frames), definition.inputs.map(() => null), [out])
@@ -279,12 +301,12 @@ describe('every math node', () => {
 
 describe('parameters are read once per block', () => {
   it('a change takes effect at the next block, for every sample of it', () => {
-    const node = requireNodeDefinition('mapRange').create(SAMPLE_RATE)
+    const node = probeOf(requireNodeDefinition('mapRange'), SAMPLE_RATE)
     const input = new Float32Array(128).fill(0.5)
     const out = new Float32Array(128)
     node.process(context(128), [input], [out])
     expect([...new Set(out)]).toEqual([0.5])
-    node.setParam('outMax', 3)
+    node.set('outMax', 3)
     node.process(context(128), [input], [out])
     expect([...new Set(out)]).toEqual([1.5])
   })
@@ -298,5 +320,27 @@ describe('parameters are read once per block', () => {
     const out = run('clock', { rate: 1000, unit: 0, width: 0.5 }, [], 480)
     const rises = out.reduce((count, v, i) => count + (v === 1 && out[i - 1] === 0 ? 1 : 0), 0)
     expect(rises).toBe(9) // ten cycles in 10 ms, the first starting high
+  })
+})
+
+describe('the conversions on an input that holds one value (their constant shortcut)', () => {
+  /** The same input one frame per block: every frame converted on its own. */
+  const frameByFrame = (type: string, input: Float32Array): Float32Array => {
+    const definition = requireNodeDefinition(type)
+    const node = probeOf(definition, SAMPLE_RATE)
+    const out = new Float32Array(input.length)
+    for (let i = 0; i < input.length; i++) node.process(context(1), [input.subarray(i, i + 1)], [out.subarray(i, i + 1)])
+    return out
+  }
+  const bits = (values: Float32Array) => Array.from(new Uint32Array(values.buffer, values.byteOffset, values.length))
+
+  it.each(['semitonesToRatio', 'ratioToSemitones', 'dbToGain', 'gainToDb', 'hzToMs', 'msToHz'])('%s: a held value, a block that moves, and runs of each, bit for bit as each frame converted alone', (type) => {
+    for (const held of [0, -0, 1, 0.73, 2.76, -12.5, 440, 1e-9, -3]) {
+      const input = new Float32Array(300).fill(held)
+      expect(bits(run(type, {}, [input])), `${type} ${held}`).toEqual(bits(frameByFrame(type, input)))
+    }
+    // Held stretches that change mid-block, a NaN among them.
+    const stepped = Float32Array.from({ length: 300 }, (_, i) => (i === 150 ? Number.NaN : [0.5, 0.5, 2, -0, 0][Math.floor(i / 61)] as number))
+    expect(bits(run(type, {}, [stepped])), type).toEqual(bits(frameByFrame(type, stepped)))
   })
 })

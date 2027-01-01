@@ -1,0 +1,371 @@
+{
+ "insert-chain": {
+  "kind": "audio-effect",
+  "graph": {
+   "nodes": [
+    {
+     "id": "in",
+     "type": "trackIn",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "f",
+     "type": "filter",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "mode": 0,
+      "cutoff": 1200,
+      "res": 0.6428571428571428
+     }
+    },
+    {
+     "id": "d",
+     "type": "delay",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "time": 0.25,
+      "feedback": 0.4,
+      "mix": 0.3
+     }
+    },
+    {
+     "id": "g",
+     "type": "gain",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "gain": 0.8
+     }
+    },
+    {
+     "id": "p",
+     "type": "pan",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "out",
+     "type": "trackOut",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "k",
+     "type": "control",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "value": 900,
+      "min": 20,
+      "max": 20000,
+      "curve": 1
+     }
+    },
+    {
+     "id": "k2",
+     "type": "control",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "value": 0.3,
+      "min": 0,
+      "max": 1
+     }
+    },
+    {
+     "id": "l",
+     "type": "lfo",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "rate": 0.5
+     }
+    }
+   ],
+   "connections": [
+    {
+     "id": "w0",
+     "from": {
+      "node": "in",
+      "port": "out"
+     },
+     "to": {
+      "node": "f",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w1",
+     "from": {
+      "node": "f",
+      "port": "out"
+     },
+     "to": {
+      "node": "d",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w2",
+     "from": {
+      "node": "d",
+      "port": "out"
+     },
+     "to": {
+      "node": "g",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w3",
+     "from": {
+      "node": "g",
+      "port": "out"
+     },
+     "to": {
+      "node": "p",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w4",
+     "from": {
+      "node": "p",
+      "port": "out"
+     },
+     "to": {
+      "node": "out",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w5",
+     "from": {
+      "node": "k",
+      "port": "out"
+     },
+     "to": {
+      "node": "f",
+      "port": "param:cutoff"
+     }
+    },
+    {
+     "id": "w6",
+     "from": {
+      "node": "k2",
+      "port": "out"
+     },
+     "to": {
+      "node": "d",
+      "port": "param:mix"
+     }
+    },
+    {
+     "id": "w7",
+     "from": {
+      "node": "l",
+      "port": "out"
+     },
+     "to": {
+      "node": "g",
+      "port": "cv"
+     }
+    },
+    {
+     "id": "w8",
+     "from": {
+      "node": "l",
+      "port": "uni"
+     },
+     "to": {
+      "node": "p",
+      "port": "param:pan"
+     }
+    }
+   ]
+  }
+ },
+ "insert-tone": {
+  "kind": "audio-effect",
+  "graph": {
+   "nodes": [
+    {
+     "id": "in",
+     "type": "trackIn",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "hp",
+     "type": "filter",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "mode": 1,
+      "cutoff": 150,
+      "res": 0.2857142857142857
+     }
+    },
+    {
+     "id": "rv",
+     "type": "reverb",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "size": 0.6,
+      "mix": 0.3
+     }
+    },
+    {
+     "id": "out",
+     "type": "trackOut",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "k",
+     "type": "control",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "value": 150,
+      "min": 20,
+      "max": 1200,
+      "curve": 1
+     }
+    }
+   ],
+   "connections": [
+    {
+     "id": "w0",
+     "from": {
+      "node": "in",
+      "port": "out"
+     },
+     "to": {
+      "node": "hp",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w1",
+     "from": {
+      "node": "hp",
+      "port": "out"
+     },
+     "to": {
+      "node": "rv",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w2",
+     "from": {
+      "node": "rv",
+      "port": "out"
+     },
+     "to": {
+      "node": "out",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w3",
+     "from": {
+      "node": "k",
+      "port": "out"
+     },
+     "to": {
+      "node": "hp",
+      "port": "param:cutoff"
+     }
+    }
+   ]
+  }
+ },
+ "notes-transpose": {
+  "kind": "note-effect",
+  "graph": {
+   "nodes": [
+    {
+     "id": "in",
+     "type": "clipNotes",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "tr",
+     "type": "transpose",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "semitones": 0
+     }
+    },
+    {
+     "id": "out",
+     "type": "noteOut",
+     "x": 0,
+     "y": 0,
+     "params": {}
+    },
+    {
+     "id": "k",
+     "type": "control",
+     "x": 0,
+     "y": 0,
+     "params": {
+      "value": 7,
+      "min": -12,
+      "max": 12,
+      "step": 1
+     }
+    }
+   ],
+   "connections": [
+    {
+     "id": "w0",
+     "from": {
+      "node": "in",
+      "port": "out"
+     },
+     "to": {
+      "node": "tr",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w1",
+     "from": {
+      "node": "tr",
+      "port": "out"
+     },
+     "to": {
+      "node": "out",
+      "port": "in"
+     }
+    },
+    {
+     "id": "w2",
+     "from": {
+      "node": "k",
+      "port": "out"
+     },
+     "to": {
+      "node": "tr",
+      "port": "param:semitones"
+     }
+    }
+   ]
+  }
+ }
+}

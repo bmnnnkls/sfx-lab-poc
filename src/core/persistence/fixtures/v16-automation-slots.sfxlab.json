@@ -1,0 +1,493 @@
+{
+  "format": "sfx-lab-project",
+  "version": 16,
+  "project": {
+    "controlValues": [
+      {
+        "target": {
+          "kind": "graph",
+          "owner": {
+            "kind": "track",
+            "trackId": "track_fixture"
+          },
+          "domain": "patch",
+          "nodeId": "amount",
+          "nodeType": "control",
+          "paramId": "value",
+          "path": [
+            {
+              "nodeId": "a",
+              "moduleId": "module_fixture"
+            }
+          ]
+        },
+        "value": 0.7
+      }
+    ],
+    "midiMappings": [
+      {
+        "id": "filter",
+        "deviceId": "fixture-controller",
+        "deviceName": "Fixture keyboard",
+        "channel": 0,
+        "cc": 21,
+        "pickup": true,
+        "target": {
+          "kind": "graph",
+          "owner": {
+            "kind": "track",
+            "trackId": "track_fixture"
+          },
+          "domain": "patch",
+          "nodeId": "amount",
+          "nodeType": "control",
+          "paramId": "value",
+          "path": [
+            {
+              "nodeId": "a",
+              "moduleId": "module_fixture"
+            }
+          ]
+        }
+      },
+      {
+        "id": "volume",
+        "deviceId": "fixture-controller",
+        "deviceName": "Fixture keyboard",
+        "channel": 1,
+        "cc": 22,
+        "pickup": false,
+        "target": {
+          "kind": "mixer",
+          "owner": {
+            "kind": "master"
+          },
+          "control": "volume"
+        }
+      }
+    ],
+    "name": "Fixture v4",
+    "tempo": 100,
+    "sceneCount": 4,
+    "samples": [],
+    "modules": [
+      {
+        "id": "module_fixture",
+        "name": "Shared",
+        "patch": {
+          "nodes": [
+            {
+              "id": "amount",
+              "type": "control",
+              "name": "Amount",
+              "x": 0,
+              "y": 0,
+              "params": {
+                "value": 0.2,
+                "min": 0,
+                "max": 1,
+                "curve": 0,
+                "step": 0,
+                "default": 0.2
+              }
+            }
+          ],
+          "connections": []
+        },
+        "inputs": [],
+        "outputs": [],
+        "knobs": []
+      }
+    ],
+    "master": {
+      "automationSlots": [
+        {
+          "id": "master-sweep",
+          "name": "Sweep",
+          "lengthBeats": 3,
+          "automation": [
+            {
+              "id": "lane-master-sweep",
+              "target": {
+                "kind": "mixer",
+                "owner": {
+                  "kind": "master"
+                },
+                "control": "volume"
+              },
+              "enabled": true,
+              "points": [
+                {
+                  "id": "a",
+                  "beat": 0,
+                  "value": 0,
+                  "interpolation": "linear"
+                },
+                {
+                  "id": "b",
+                  "beat": 3,
+                  "value": 1,
+                  "interpolation": "linear"
+                }
+              ]
+            }
+          ]
+        },
+        null,
+        null,
+        null
+      ],
+      "fx": {
+        "nodes": [
+          {
+            "id": "in",
+            "type": "masterIn",
+            "x": 0,
+            "y": 0,
+            "params": {}
+          },
+          {
+            "id": "out",
+            "type": "trackOut",
+            "x": 200,
+            "y": 0,
+            "params": {}
+          }
+        ],
+        "connections": [
+          {
+            "id": "w",
+            "from": {
+              "node": "in",
+              "port": "out"
+            },
+            "to": {
+              "node": "out",
+              "port": "in"
+            }
+          }
+        ]
+      }
+    },
+    "tracks": [
+      {
+        "kind": "instrument",
+        "id": "track_fixture",
+        "name": "Beep",
+        "volume": 0.5,
+        "fx": {
+          "nodes": [
+            {
+              "id": "node_6mdjslqx",
+              "type": "trackIn",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_li7h3lou",
+              "type": "trackOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_j6glrjaw",
+              "from": {
+                "node": "node_6mdjslqx",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_li7h3lou",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "sends": {},
+        "voices": {
+          "count": 8,
+          "mode": "poly",
+          "priority": "last",
+          "glide": {
+            "mode": "off",
+            "time": 0.1,
+            "unit": "seconds"
+          },
+          "unison": {
+            "lanes": 1,
+            "detune": 20,
+            "spread": 0.5,
+            "blend": 1
+          }
+        },
+        "patch": {
+          "nodes": [
+            {
+              "id": "n1",
+              "type": "note",
+              "x": 10,
+              "y": 20,
+              "params": {}
+            },
+            {
+              "id": "n2",
+              "type": "oscillator",
+              "x": 200,
+              "y": 20,
+              "params": {
+                "waveform": 2,
+                "pitch": 57,
+                "detune": 0,
+                "width": 0.5,
+                "phase": 0,
+                "retrigger": 0,
+                "lofi": 0
+              }
+            },
+            {
+              "id": "n3",
+              "type": "output",
+              "x": 400,
+              "y": 20,
+              "params": {}
+            },
+            {
+              "id": "a",
+              "type": "module",
+              "name": "A",
+              "moduleId": "module_fixture",
+              "x": 150,
+              "y": 200,
+              "params": {}
+            },
+            {
+              "id": "b",
+              "type": "module",
+              "name": "B",
+              "moduleId": "module_fixture",
+              "x": 450,
+              "y": 200,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "w1",
+              "from": {
+                "node": "n1",
+                "port": "pitch"
+              },
+              "to": {
+                "node": "n2",
+                "port": "param:pitch"
+              }
+            },
+            {
+              "id": "w2",
+              "from": {
+                "node": "n2",
+                "port": "out"
+              },
+              "to": {
+                "node": "n3",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "noteGraph": {
+          "nodes": [
+            {
+              "id": "node_we03eh8e",
+              "type": "clipNotes",
+              "x": 20,
+              "y": 40,
+              "params": {}
+            },
+            {
+              "id": "node_jr1zb48s",
+              "type": "noteOut",
+              "x": 620,
+              "y": 40,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "wire_3pnevkov",
+              "from": {
+                "node": "node_we03eh8e",
+                "port": "out"
+              },
+              "to": {
+                "node": "node_jr1zb48s",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "clips": [
+          {
+            "id": "clip_fixture",
+            "name": "Two notes",
+            "lengthBeats": 4,
+            "notes": [
+              {
+                "id": "note_lwft8xzx",
+                "pitch": 60,
+                "start": 0,
+                "duration": 1,
+                "velocity": 0.8
+              },
+              {
+                "id": "note_f8fs4z7f",
+                "pitch": 64,
+                "start": 2,
+                "duration": 1,
+                "velocity": 0.8
+              }
+            ],
+            "automation": [
+              {
+                "id": "lane-nested",
+                "target": {
+                  "kind": "graph",
+                  "owner": {
+                    "kind": "track",
+                    "trackId": "track_fixture"
+                  },
+                  "domain": "patch",
+                  "nodeId": "amount",
+                  "nodeType": "control",
+                  "paramId": "value",
+                  "path": [
+                    {
+                      "nodeId": "a",
+                      "moduleId": "module_fixture"
+                    }
+                  ]
+                },
+                "enabled": true,
+                "points": [
+                  {
+                    "id": "p1",
+                    "beat": 0,
+                    "value": 0,
+                    "interpolation": "linear"
+                  },
+                  {
+                    "id": "p2",
+                    "beat": 4,
+                    "value": 1,
+                    "interpolation": "linear"
+                  }
+                ]
+              },
+              {
+                "id": "lane-volume",
+                "target": {
+                  "kind": "mixer",
+                  "owner": {
+                    "kind": "track",
+                    "trackId": "track_fixture"
+                  },
+                  "control": "volume"
+                },
+                "enabled": true,
+                "points": [
+                  {
+                    "id": "p3",
+                    "beat": 0,
+                    "value": 0.5,
+                    "interpolation": "hold"
+                  }
+                ]
+              }
+            ]
+          },
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "kind": "return",
+        "id": "return",
+        "name": "Throw",
+        "volume": 0.5,
+        "fx": {
+          "nodes": [
+            {
+              "id": "in",
+              "type": "returnIn",
+              "x": 0,
+              "y": 0,
+              "params": {}
+            },
+            {
+              "id": "out",
+              "type": "trackOut",
+              "x": 200,
+              "y": 0,
+              "params": {}
+            }
+          ],
+          "connections": [
+            {
+              "id": "w",
+              "from": {
+                "node": "in",
+                "port": "out"
+              },
+              "to": {
+                "node": "out",
+                "port": "in"
+              }
+            }
+          ]
+        },
+        "automationSlots": [
+          {
+            "id": "return-throw",
+            "name": "Sweep",
+            "lengthBeats": 2,
+            "automation": [
+              {
+                "id": "lane-return-throw",
+                "target": {
+                  "kind": "mixer",
+                  "owner": {
+                    "kind": "track",
+                    "trackId": "return"
+                  },
+                  "control": "volume"
+                },
+                "enabled": true,
+                "points": [
+                  {
+                    "id": "a",
+                    "beat": 0,
+                    "value": 0,
+                    "interpolation": "linear"
+                  },
+                  {
+                    "id": "b",
+                    "beat": 2,
+                    "value": 1,
+                    "interpolation": "linear"
+                  }
+                ]
+              }
+            ]
+          },
+          null,
+          null,
+          null
+        ]
+      }
+    ]
+  }
+}

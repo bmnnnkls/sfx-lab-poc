@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type Patch, createDefaultNoteGraph, noteGraphFrom } from '../patch'
 import { createClip, createNote } from '../project'
 import { Engine } from './engine'
+import { defaultVoiceSettings } from '../project'
 
 const SAMPLE_RATE = 48000
 const BEAT = (bpm: number) => (60 / bpm) * SAMPLE_RATE
@@ -37,7 +38,7 @@ const KINDS: Record<string, Add> = {
   'an instrument track (insert graph)': (engine) =>
     engine.apply({
       type: 'track/add', kind: 'instrument', trackId: 't', patch: { nodes: [], connections: [] }, noteGraph: createDefaultNoteGraph(),
-      fx: clocked('trackIn', 'trackOut'), clips: [], volume: 1, voices: 2,
+      fx: clocked('trackIn', 'trackOut'), clips: [], volume: 1, voices: defaultVoiceSettings(2),
     }),
 }
 
@@ -86,7 +87,7 @@ describe('tempo reaches the nodes', () => {
     engine.apply({ type: 'transport/setTempo', bpm: 90 })
     engine.apply({
       type: 'track/add', kind: 'instrument', trackId: 't', patch: clocked(null, 'output'), noteGraph: createDefaultNoteGraph(),
-      fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [clip], volume: 1, voices: 2,
+      fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [clip], volume: 1, voices: defaultVoiceSettings(2),
     })
     engine.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
     const edges = edgesOf(render(engine, Math.round(BEAT(90) * 4.5)))
@@ -121,11 +122,11 @@ describe('tempo reaches the nodes', () => {
     instrument.apply({ type: 'transport/setTempo', bpm: 90 })
     instrument.apply({
       type: 'track/add', kind: 'instrument', trackId: 't', patch: { nodes: [], connections: [] }, noteGraph: createDefaultNoteGraph(),
-      fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [clip], volume: 1, voices: 2,
+      fx: noteGraphFrom([{ id: 'in', type: 'trackIn' }, { id: 'out', type: 'trackOut' }], ['in.out>out.in']), clips: [clip], volume: 1, voices: defaultVoiceSettings(2),
     })
     // Both rebuild the instrument: it must start with the tempo the track has, not with 120.
     instrument.apply({ type: 'track/setPatch', trackId: 't', patch: clocked(null, 'output') })
-    instrument.apply({ type: 'track/setVoices', trackId: 't', voices: 3 })
+    instrument.apply({ type: 'track/setVoices', trackId: 't', voices: defaultVoiceSettings(3) })
     instrument.apply({ type: 'clip/launch', trackId: 't', clipId: clip.id })
     const edgesAfter = edgesOf(render(instrument, Math.round(BEAT(90) * 3.5)))
     expect(edgesAfter.length).toBeGreaterThanOrEqual(3)
